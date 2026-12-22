@@ -111,6 +111,7 @@ bundle worker/_rt_entry.ts          rt_bundle.mjs
 bundle src/lib/tz.ts                tz_bundle.mjs
 bundle worker/cardSanitize.ts      card_sanitize_bundle.mjs
 bundle src/lib/courseAlias.ts      course_alias_bundle.mjs
+bundle worker/providerCards.ts     provider_cards_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
 bundle src/lib/account.ts           acct_bundle.mjs
 bundle src/lib/outbox.ts            outbox_bundle.mjs

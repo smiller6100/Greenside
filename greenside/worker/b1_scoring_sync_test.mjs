@@ -67,7 +67,9 @@ async function run() {
   const o4 = op({ kind: "score", player: "p1", hole: 1, value: 6, scorer: "s2", seq: 1, basis: 2 });
   c.send({ type: "op", op: o4 });
   const a4 = await c.waitFor((m) => m.type === "opAck" && m.opId === o4.opId && m.applied === true);
-  ok(a4 && a4.rev === 3 && lastState(c.inbox)?.scores?.p1?.[1] === 6, "5: a fresh edit (basis == current rev) from another author wins (rev 3)");
+  // The state broadcast can land just after the ack on a loaded runner: wait for it (full suite under load, 2026-12-22).
+  const st5 = await c.waitFor((m) => m.type === "state" && m.state?.scores?.p1?.[1] === 6, 3000);
+  ok(a4 && a4.rev === 3 && st5, "5: a fresh edit (basis == current rev) from another author wins (rev 3)");
 
   // 6. Clear op removes the score.
   const o5 = op({ kind: "clear", player: "p1", hole: 1, scorer: "s2", seq: 2, basis: 3 });

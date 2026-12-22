@@ -1,7 +1,8 @@
 /// <reference types="@cloudflare/workers-types" />
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
-import { sameCourseListing, courseAliasKey } from "../src/lib/courseAlias"; // P11
+import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
+import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCards"; // P11-A/B
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
 import { UserProfile } from "./UserProfile";
@@ -455,78 +456,10 @@ function buildCrowdHole(ref: number, par: number | null, greenC: number[] | null
   return deriveGeom({ ref, par, tee: tee || null, greenC: greenC || null, fairways: [], rough: [], tees: [], hazards: [] });
 }
 
-// Club + course into one label. Collapses the common case where a course's club
-// and course names are identical ("Westmoor Country Club — Westmoor Country Club"),
-// or one already contains the other, while keeping genuinely distinct pairs
-// ("Marquette Gc — Greywalls").
-function courseName(club: any, course: any): string {
-  const a = String(club || "").trim();
-  const b = String(course || "").trim();
-  if (!a) return b || "Course";
-  if (!b) return a;
-  const na = a.toLowerCase().replace(/\s+/g, " ");
-  const nb = b.toLowerCase().replace(/\s+/g, " ");
-  if (na === nb) return a;
-  if (nb.includes(na)) return b; // course label already carries the club name
-  if (na.includes(nb)) return a; // club label already carries the course name
-  return `${a} — ${b}`;
-}
-
 function simplifyCourse(c: any) {
   const loc = c.location || {};
   const name = courseName(c.club_name, c.course_name);
   return { id: c.id, name, where: [loc.city, loc.state].filter(Boolean).join(", "), lat: loc.latitude ?? null, lng: loc.longitude ?? null, saved: false };
-}
-
-function courseToHoles(course: any) {
-  const loc = course.location || {};
-  const tees = course.tees || {};
-  const teeArr = (tees.male && tees.male.length ? tees.male : tees.female && tees.female.length ? tees.female : []) as any[];
-
-  const mkHoles = (t: any) => (Array.isArray(t.holes) ? t.holes : []).map((h: any, i: number) => ({ num: i + 1, par: Number(h.par) || 4, yards: Number(h.yardage) || 0, si: Number(h.handicap) || 0 }));
-  const teeData = teeArr.map((t) => ({ name: String(t.tee_name || "Tee"), total: Number(t.total_yards) || 0, holes: mkHoles(t) })).filter((t) => t.holes.length);
-
-  // Shared stroke index across all tees: use a tee with real handicaps, else estimate from the longest tee.
-  const siByNum: Record<number, number> = {};
-  const withHcp = teeData.find((t) => { const u = new Set(t.holes.map((h) => h.si)); return t.holes.some((h) => h.si > 0) && u.size === t.holes.length; });
-  let siEstimated = false;
-  if (withHcp) { withHcp.holes.forEach((h) => { siByNum[h.num] = h.si; }); }
-  else if (teeData.length) {
-    siEstimated = true;
-    const longest = [...teeData].sort((a, b) => b.total - a.total)[0];
-    [...longest.holes].sort((a, b) => b.yards - a.yards).forEach((h, idx) => { siByNum[h.num] = idx + 1; });
-  }
-  teeData.forEach((t) => t.holes.forEach((h) => { h.si = siByNum[h.num] || h.si; }));
-
-  const sorted = [...teeData].sort((a, b) => b.total - a.total);
-  const def = sorted[Math.floor(sorted.length / 2)] || teeData[0] || null; // middle tee by distance
-  const holes = def ? def.holes : [];
-
-  return {
-    name: courseName(course.club_name, course.course_name),
-    where: [loc.city, loc.state].filter(Boolean).join(", "),
-    lat: loc.latitude ?? null, lng: loc.longitude ?? null,
-    holes, tees: teeData, defaultTee: def ? def.name : "", siEstimated,
-  };
-}
-
-// Map a GolfCore course detail into the GSS course shape (same as courseToHoles). GolfCore gives the
-// stroke index from its own database, so SI is authoritative here — no OCR, no estimate. No geometry.
-function gcToHoles(gc: any) {
-  const where = [gc.city, gc.region].filter(Boolean).join(", ");
-  const base = { name: gc.name || "Course", where, lat: gc.lat ?? null, lng: gc.lng ?? null, holes: [] as any[], tees: [] as any[], defaultTee: "", siEstimated: false, rating: null as number | null, slope: null as number | null, source: "golfcore", sourceUrl: gc.url || gc.app_url || null };
-  const layout = Array.isArray(gc.layouts) && gc.layouts.length ? gc.layouts[0] : null;
-  if (!layout) return base;
-  // Reference par + stroke index per hole position (tee-agnostic, from GolfCore's DB).
-  const ref: Record<number, { par: number; si: number }> = {};
-  (layout.holes || []).forEach((h: any) => { const pos = Number(h.position); if (Number.isFinite(pos)) ref[pos] = { par: Number(h.par) || 0, si: Number(h.stroke_index) || 0 }; });
-  const mkHoles = (t: any) => (Array.isArray(t.holes) ? t.holes : []).map((h: any) => { const pos = Number(h.position) || 0; const r = ref[pos] || ({} as any); return { num: pos, par: Number(h.par) || r.par || 0, yards: Number(h.yards) || 0, si: Number(h.stroke_index) || r.si || 0 }; });
-  const teeData = (Array.isArray(layout.tees) ? layout.tees : []).map((t: any) => ({ name: String(t.name || "Tee"), total: Number(t.yards) || 0, rating: Number(t.rating) || null, slope: Number(t.slope) || null, gender: t.gender || null, holes: mkHoles(t) })).filter((t: any) => t.holes.length);
-  const sorted = [...teeData].sort((a, b) => b.total - a.total);
-  const def = sorted[Math.floor(sorted.length / 2)] || teeData[0] || null;
-  let holes = def ? def.holes.map((h: any) => ({ num: h.num, par: h.par || (ref[h.num]?.par) || 0, yards: h.yards, si: h.si || (ref[h.num]?.si) || 0 })) : [];
-  if (!holes.length && Object.keys(ref).length) holes = Object.keys(ref).map(Number).sort((a, b) => a - b).map((pos) => ({ num: pos, par: ref[pos].par, yards: 0, si: ref[pos].si }));
-  return { ...base, holes, tees: teeData, defaultTee: def ? def.name : "", rating: def?.rating ?? null, slope: def?.slope ?? null };
 }
 
 async function cachedJson(cacheUrl: string, ttl: number, produce: () => Promise<Response>): Promise<Response> {
@@ -966,8 +899,13 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   // so sandbox play can't create or overwrite real course geometry (or feed AutoMapper datasets).
   if (!isTest && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
     try {
-      const catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
-      const catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
+      let catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
+      let catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
+      // P11-A — an estimated stroke index never becomes shared card data: bank it as unknown (0).
+      if (cfg.siEstimated) {
+        const z = (hs: any) => (Array.isArray(hs) ? hs.map((h: any) => (h && typeof h === "object" ? { ...h, si: 0 } : h)) : hs);
+        catHoles = z(catHoles); if (Array.isArray(catTees)) catTees = catTees.map((t: any) => (t && typeof t === "object" ? { ...t, holes: z(t.holes) } : t));
+      }
       await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, source: "round" }) });
     } catch { /* non-fatal */ }
@@ -1071,30 +1009,9 @@ export default {
         } catch { /* */ }
       }
 
-      // Pool all sources, dedup by normalized name (saved first, then GolfCore, then GolfCourseAPI —
-      // so a banked or higher-quality card wins a tie).
+      const pool = poolListings(saved, gc, online); // P11-B (worker/providerCards.ts)
       const norm = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
       const nq = norm(q);
-      const seen = new Set<string>();
-      const pool: any[] = [];
-      for (const c of [...saved, ...gc, ...online]) {
-        const k = norm(c.name);
-        if (!k || seen.has(k)) continue;
-        // P11 — aliases ("The Legends of Brandybrook" / "The Legend At Brandybrook", same town) are ONE course.
-        // Keep the single best listing (ties keep source order); the hidden listing is kept as an alias for the record.
-        const dup = pool.findIndex((p) => sameCourseListing(p, c));
-        if (dup >= 0) {
-          const p = pool[dup];
-          // Quality: verified card > saved card at its confidence > provider listing (0.5, card not yet seen).
-          const qual = (x: any) => (x.verified ? 2 : x.saved ? (typeof x.confidence === "number" ? x.confidence : 0.5) : 0.5);
-          if (qual(c) > qual(p)) { pool[dup] = { ...c, aliases: [...(p.aliases || []), { id: p.id, name: p.name }] }; }
-          else p.aliases = [...(p.aliases || []), { id: c.id, name: c.name }];
-          seen.add(k);
-          continue;
-        }
-        seen.add(k);
-        pool.push(c);
-      }
       // Rank by how well the name matches what was typed, so the course the user searched for always
       // surfaces regardless of source and is never cut off by the result limit. Stable within a score,
       // so source order (saved > GolfCore > GolfCourseAPI) breaks ties.
@@ -1210,7 +1127,7 @@ export default {
         // GolfCore scorecard course. Slug is everything after the gc_ prefix.
         const slug = id.slice(3);
         if (!env.GOLFCORE_KEY) return new Response("Not configured", { status: 503 });
-        return cachedJson(`https://cache/gc/v2/${slug}`, 31536000, async () => {
+        return cachedJson(`https://cache/gc/v3/${slug}`  /* P11-A: all layouts */, 31536000, async () => {
           let status = 0;
           for (let attempt = 0; attempt < 3; attempt++) {
             const r = await fetch(`${GOLFCORE}/courses/${encodeURIComponent(slug)}`, { headers: { Authorization: `Bearer ${env.GOLFCORE_KEY}` } });
@@ -1242,17 +1159,8 @@ export default {
         const c: any = await r.json();
         // Self-heal: a scanned course with no coords gets geocoded once so its rounds can show a map.
         if ((c.lat == null || c.lng == null) && c.name) {
-          // P11 — first borrow coordinates from an alias listing of the same course already in the catalog
-          // (instant, no external calls); only then go out to the geocoders.
+          // P11-D: coordinates are never borrowed from a name match; only a geocoder result is stored.
           let g: { lat: number; lng: number } | null = null;
-          try {
-            const tok = courseAliasKey(c.name).split(" ").sort((x, y) => y.length - x.length)[0] || "";
-            if (tok.length >= 4) {
-              const hits: any[] = (((await (await catalog(env).fetch(`https://do/search?q=${encodeURIComponent(tok)}`)).json()) as any).courses) || [];
-              const al = hits.find((h) => h.id !== id && sameCourseListing(h, c) && validLatLng(h.lat, h.lng));
-              if (al) g = { lat: al.lat, lng: al.lng };
-            }
-          } catch { /* fall through to geocoding */ }
           if (!g) g = await geocodeCourse(env, c.name, c.where || "");
           if (g) {
             c.lat = g.lat; c.lng = g.lng;
@@ -1265,13 +1173,17 @@ export default {
       // Accepting digits only made every provider search result 404 ("no scorecard") on the detail call.
       if (/^[A-Za-z0-9]{1,32}$/.test(id)) {
         if (!env.GOLF_API_KEY) return new Response("Not configured", { status: 503 });
-        return cachedJson(`https://cache/course/v4/${id}`, 31536000, async () => {
+        return cachedJson(`https://cache/course/v5/${id}`  /* P11-A: v4 held defaulted pars / estimated SI */, 31536000, async () => {
           let status = 0;
           for (let attempt = 0; attempt < 3; attempt++) {
             const r = await fetch(`${GOLF_API}/courses/${id}`, { headers: { Authorization: `Key ${env.GOLF_API_KEY}` } });
             if (r.ok) {
-              const d: any = await r.json();
+              // P11-A — an invalid body or a changed schema (no course / no tee holes) is an upstream error, never a
+              // year-cached empty course.
+              const d: any = await r.json().catch(() => null);
+              if (!d || typeof d.course !== "object" || !d.course) return Response.json({ error: "upstream-schema" }, { status: 502 });
               const course = courseToHoles(d.course);
+              if (!course.holes.length) return Response.json({ error: "upstream-no-holes", name: course.name || null }, { status: 502 });
               if ((course.lat == null || course.lng == null) && course.name) {
                 try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; } } catch { /* */ }
               }
@@ -1337,7 +1249,7 @@ export default {
           return [...numArr(f), ...numArr(b)];
         };
         const strip = (arr: number[], isTotal: (v: number) => boolean): number[] => arr.filter((v) => !isTotal(v)).slice(0, HOLES);
-        const clampPar = (p: number) => (p >= 3 && p <= 6 ? p : 4);
+        const clampPar = (p: number) => (Number.isInteger(p) && p >= 3 && p <= 6 ? p : 0); // P11-A: unreadable par = unknown (0), never 4
 
         // Build per-nine data from a {nines:[...]} reply for a 27-hole card.
         const buildNines = (parsed: any) => {

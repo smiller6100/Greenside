@@ -96,3 +96,25 @@ No production deploy without explicit owner authorization. Seven-state register 
     screenshots, failure injection, regression, a11y, capacity, onboarding, QR/sponsors, policy decisions,
     physical checklist, release recommendation + rollback. States: implemented / functionally verified /
     independently verified / deployed / physically accepted.
+
+## ChatGPT checkpoint review of 3f1084a (2026-12-22) — accepted as incremental; no deploy authorized
+New P0 findings to resolve:
+- A. Provider conversion (courseToHoles / gcToHoles): missing par -> 4; SI estimated from length; male tees exclude
+  female; one SI row overwrites other tees; GolfCourseAPI rating/slope dropped; numbering by array order;
+  GolfCore uses layouts[0] only. Keep unknown as unknown; keep tee categories, rating, slope, per-tee par/SI;
+  never estimate authoritative attributes; audit siEstimated consumers + eligibility; audit OCR pipeline too.
+- B. Search: name-only seen-set hides same-name courses in other towns/states/countries. Regression cases:
+  same name diff town/state/country, same facility diff layouts, alt names, missing town, conflicting coords,
+  same name diff provider ids.
+- C. Alias match must only generate candidates; no persistent association without corroboration
+  (coordinates, provider id, facility/layout). Blank town is not a match. Ambiguous stays recoverable.
+- D. Coordinate self-heal must not borrow/persist from a weak name match (first hit). Upserts must not erase
+  existing coordinates with null; protect verified location.
+- E. Sanitizer: does not fix par/SI/yardage; may refill from a misread tee; refill only when all hole yards
+  absent; positional. Use hole identity; handle partial/reordered/negative/implausible/9-hole/multi-nine;
+  never imply verification; re-classify verified cards with structural defects.
+- Brandybrook not accepted: needs authoritative card comparison (par/SI/yards/numbering/rating/slope).
+- Provider: realistic response fixtures (alphanumeric ids, tee categories, layouts, missing/partial/invalid,
+  429, outage, schema change); live smoke test when credentials/network exist, else report outstanding.
+- Fairway: reproduce the exact owner workflow with fresh rounds (persist, reload, History, Stats).
+- Tests must challenge assumptions; expected results independent of the code under test.

@@ -39,3 +39,51 @@ the deployed geocode path. Both need a post-deploy check.
   side stored, and Stats reports that honestly.
 - Shotgun: groups filled holes front-first and were all labelled "A". Now the owner rule (see tourFormats
   `shotgunSlots`), shared by tournaments and outings.
+
+## Corrections after ChatGPT's review of 3f1084a (findings A-E)
+Items 4 and 5 above were revised: a name match no longer associates records or supplies coordinates.
+- **A. Provider conversion** (`worker/providerCards.ts`, pure and unit-tested). GolfCourseAPI: men's AND women's
+  tees kept (a women's tee sharing a men's name is "<name> (W)"), each with its own par, stroke index, course
+  rating and slope. A missing or implausible par is 0 (unknown), never 4. A stroke-index row that is not a
+  permutation of 1..N is unknown for that tee, never estimated and never copied from another tee. Yards 0 =
+  unknown. Holes are numbered in the provider's order (its schema has no hole numbers). GolfCore: every layout
+  kept, each tee labelled "<layout> · <tee>" with that layout's par/SI. An invalid body, a changed schema or a
+  course without holes is a 502, not a year-cached empty card. Provider caches bumped (course v5, gc v3).
+  Photo scan: an unreadable par is 0, not 4. A round whose stroke index was estimated (shown as "estimated" to
+  the golfer) banks it as unknown in the shared catalog. Round setup names any hole with no par and opens the
+  card. 27-hole catalog banking no longer defaults par to 4.
+  Downstream: `hasUsablePar` already excludes rounds with unknown par from to-par stats and handicap.
+- **B. Search** (`poolListings`). An exact duplicate means the same name in the same town with no conflicting
+  coordinates. Alias spellings collapse only with evidence (same known town without conflicting coordinates, or
+  coordinates within 3 km). Two listings from the same source with different ids never collapse. Covered: same
+  name in a different town, state or country; same facility, different layouts; alternate names; missing town;
+  conflicting coordinates; different provider ids.
+- **C. Identity evidence** (`src/lib/courseAlias.ts`). `aliasCandidates` (name and compatible town) only
+  produces candidates. The catalog associates a save with an existing record only when `corroborated` holds:
+  both records have coordinates within 3 km, and it is the only candidate. Blank town and no coordinates never
+  associate; the save becomes a separate, recoverable record.
+- **D. Coordinates.** Name-based coordinate borrowing removed; only a geocoder result is stored. A save with
+  null coordinates never erases a stored location (COALESCE). `setcoords` refuses invalid or null values.
+  Renaming a verified course keeps its location.
+- **E. Sanitizer.** Refill is per hole, by hole number (and nine), with no positional guess unless an unnumbered
+  tee has exactly as many holes as the card. Implausible yards (<50, >800, negative) are blanked and reported.
+  A row is a tee only if most of its values are plausible lengths. Bad par and invalid stroke indexes are
+  reported, never changed. Structural defects found at save time are kept in `scan_issues` (in-DO column add, no
+  migration). A card with such defects is returned as `needsReview` and is never `verified` until an admin
+  verifies or corrects it.
+- **Tests.** `worker/p11_course_data_test.mjs` has 94 checks. Expected values are written from the fixture
+  scorecards, not from the converter. Provider replies are stubbed through the real route: complete card, 429
+  with retries, a 429 then success, outage, invalid body, schema change, no holes, a real miss, and errors not
+  cached. Fixtures: `worker/fixtures/p11_gca_course.json` and `p11_golfcore_course.json` are synthetic values in
+  each provider's published response format, not an authoritative card.
+
+### Still outstanding (cannot be done from this environment)
+- **Live provider smoke test.** This container has no provider key or provider network access, so provider
+  behaviour has been verified against format-faithful fixtures only. This is a release acceptance item: after
+  an authorized deploy, open 3 provider courses (including t5qtw9te) and compare them with their published cards.
+- **Brandybrook authoritative comparison.** The official scorecard is not reachable from here. The production
+  record still holds the scanned pars and stroke indexes, which are now flagged needs-review. Needed: a photo or
+  link of the official card (owner), then a hole-by-hole comparison and an admin correction through the existing
+  correction path, which keeps history and never recalculates finalized competitions.
+- **Fairway.** Reproduced through ordinary UI on fresh rounds: `ux/stats9_app_test.mjs` covers missed left and
+  right on the strip and the map dock, reload, a second device, History, and Stats on two devices. 64/0.

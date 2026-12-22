@@ -272,13 +272,18 @@ export default function Home() {
       return;
     }
     const holes: Hole[] = rawHoles.map((h) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
-    const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
+    // P11-A — the catalog keeps a missing stroke index UNKNOWN. So net play still works, THIS round estimates one from
+    // hole length and says so ("Stroke index was estimated"); the estimate is never written back as card data.
+    const siUnknown = holes.length > 0 && !holes.every((h) => Number(h.si) >= 1) ;
+    const estSi: Record<number, number> = {};
+    if (siUnknown && holes.some((h) => Number(h.yards) > 0)) [...holes].sort((x, y) => (Number(y.yards) || 0) - (Number(x.yards) || 0)).forEach((h, i) => { h.si = i + 1; estSi[h.num] = i + 1; });
+    const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: Number(h.si) >= 1 ? h.si : (estSi[h.num] || 0) })) }));
     const tfinal = tlist.length ? tlist : [{ name: "Tees", total: holes.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes }];
     setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
     setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || ""); setCourseId(cid);
     setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
     setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
-    setSiEstimated(!!data.siEstimated); setScanned(false); setLoaded(true);
+    setSiEstimated(!!data.siEstimated || (siUnknown && holes.some((h) => Number(h.yards) > 0))); setScanned(false); setLoaded(true);
     if (!nameTouched) setRoundName(data.name || hit.name);
   }
   // No scorecard on file: keep the course identity + location, so a scan (or starting anyway) still gets a
@@ -496,6 +501,9 @@ export default function Home() {
     const named = buildRoster().map((p) => p.name.trim()).filter(Boolean);
     if (!named.length) { setErr("Add a name for your round first."); return; }
     if (!Object.values(formats).some(Boolean)) { setErr("Pick at least one format."); return; }
+    // P11-A — a card's unknown par stays unknown (never assumed 4). Scoring needs it, so name the holes and open the card.
+    { const miss = (course || []).filter((h: any) => !(Number(h.par) >= 3 && Number(h.par) <= 6)).map((h: any) => h.num);
+      if (course?.length && miss.length) { setEditing(true); setErr(`The scorecard has no par for hole${miss.length > 1 ? "s" : ""} ${miss.join(", ")}. Enter it below to start.`); return; } }
     pendingPayload.current = null;
     if (last.code) { setConfirmNew(true); return; }
     doCreate();
@@ -516,12 +524,12 @@ export default function Home() {
     // 27-hole course on future searches — the round itself still uses the composed selection.
     let catalogHoles: any = null, catalogTees: any = null;
     if (ninesRaw && ninesRaw.length) {
-      catalogHoles = ninesRaw.flatMap((n) => n.par.map((p, k) => ({ num: k + 1, par: Number(p) || 4, yards: 0, si: Number(n.si[k]) || 0, nine: n.name })));
+      catalogHoles = ninesRaw.flatMap((n) => n.par.map((p, k) => ({ num: k + 1, par: Number(p) || 0, yards: 0, si: Number(n.si[k]) || 0, nine: n.name })));
       const lists = ninesRaw.map((n) => n.tees.map((t) => t.name));
       let names = lists[0] || []; for (const a of lists.slice(1)) names = names.filter((nm) => a.includes(nm));
       if (!names.length) names = lists[0] || [];
       catalogTees = names.map((tn) => {
-        const holes = ninesRaw.flatMap((n) => { const tee = n.tees.find((t) => t.name === tn); return n.par.map((p, k) => ({ num: k + 1, par: Number(p) || 4, yards: tee ? Number(tee.yards[k]) || 0 : 0, si: Number(n.si[k]) || 0, nine: n.name })); });
+        const holes = ninesRaw.flatMap((n) => { const tee = n.tees.find((t) => t.name === tn); return n.par.map((p, k) => ({ num: k + 1, par: Number(p) || 0, yards: tee ? Number(tee.yards[k]) || 0 : 0, si: Number(n.si[k]) || 0, nine: n.name })); });
         return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes };
       });
     }
@@ -554,6 +562,8 @@ export default function Home() {
       // course rating is a separate published value we don't have, so a 9-hole round carries none.
       rating: range ? null : (selTee?.rating ?? null), slope: range ? null : (selTee?.slope ?? null), holesPlayed: playedCourse.length,
       catalogHoles, catalogTees,
+      // P11-A — an estimated stroke index is for THIS round only: the worker banks it as unknown in the shared catalog.
+      siEstimated: !!siEstimated,
       players: named.map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim(), hcp: Math.max(0, Math.min(54, parseInt(p.hcp) || 0)), ...(outing ? { group: p.group } : {}) })),
     };
     return submitPayload(payload);

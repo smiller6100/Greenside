@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import { mergeHole } from "./holeMerge";
 import { sanitizeCard } from "./cardSanitize"; // P11
-import { courseAliasKey, sameCourseListing } from "../src/lib/courseAlias"; // P11
+import { courseAliasKey, aliasCandidates, corroborated } from "../src/lib/courseAlias"; // P11
 import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
@@ -48,6 +48,9 @@ export class CourseCatalog implements DurableObject {
       // automatically — reviewed in course QA).
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN provenance TEXT"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN verified INTEGER DEFAULT 0"); } catch {}
+      // P11-E — structural defects the sanitizer found when this card was SAVED (rows removed etc.): kept so the cleaned
+      // card is still reported as needing review, never as clean or verified. JSON array of issue codes or NULL.
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN scan_issues TEXT"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN version INTEGER DEFAULT 1"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN candidates TEXT"); } catch {}
       // PAR9 — the scorecard trust verdict at last write (status / confidence / holes in doubt / issue codes) and an
@@ -477,15 +480,16 @@ export class CourseCatalog implements DurableObject {
       if (q.length < 2) return Response.json({ courses: [] });
       const like = `%${q}%`;
       const rows = sql.exec(
-        "SELECT id,name,where_txt,lat,lng,holes,tees,provenance,verified FROM courses WHERE lower(name) LIKE ?1 OR lower(where_txt) LIKE ?1 ORDER BY plays DESC LIMIT 8",
+        "SELECT id,name,where_txt,lat,lng,holes,tees,provenance,verified,scan_issues FROM courses WHERE lower(name) LIKE ?1 OR lower(where_txt) LIKE ?1 ORDER BY plays DESC LIMIT 8",
         like
       ).toArray();
       // P11 — each saved hit carries its card confidence so the worker can prefer a trustworthy listing when
       // two listings are the same physical course (aliases). Read-only; nothing is rewritten.
       const conf = (r: any) => { try { const pj = (v: any) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
-        const sc = sanitizeCard(pj(r.holes) || [], pj(r.tees), null); return CourseCatalog.trustOf(sc.holes, sc.tees, r.provenance, r.verified).confidence; } catch { return 0; } };
+        const sc = sanitizeCard(pj(r.holes) || [], pj(r.tees), null); if (pj(r.scan_issues)?.length) sc.structural = true; return { c: CourseCatalog.trustOf(sc.holes, sc.tees, r.provenance, r.verified && !sc.structural ? 1 : 0).confidence, bad: sc.structural }; } catch { return { c: 0, bad: true }; } };
+      // P11-E — a verified card that has structural defects is NOT presented as verified (it needs review).
       return Response.json({
-        courses: rows.map((r: any) => ({ id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, saved: true, verified: !!Number(r.verified), confidence: conf(r) })),
+        courses: rows.map((r: any) => { const t = conf(r); return { id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, saved: true, verified: !!Number(r.verified) && !t.bad, needsReview: t.bad, confidence: t.c }; }),
       });
     }
 
@@ -562,7 +566,9 @@ export class CourseCatalog implements DurableObject {
       sql.exec("UPDATE courses SET plays = plays + 1 WHERE id = ?", id);
       let tees = null; try { tees = r.tees ? JSON.parse(r.tees) : null; } catch {}
       const sc = sanitizeCard(JSON.parse(r.holes), tees, r.default_tee || null); // P11 — repair on read, never rewrite
-      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: sc.holes, tees: sc.tees, defaultTee: sc.defaultTee, yardsMissing: sc.yardsMissing, provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1 });
+      let saved: string[] = []; try { saved = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { /* */ }
+      if (saved.length) { sc.structural = true; for (const code of saved) if (!sc.issues.some((i) => i.code === code)) sc.issues.push({ code, detail: "found when saved" }); }
+      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: sc.holes, tees: sc.tees, defaultTee: sc.defaultTee, yardsMissing: sc.yardsMissing, provenance: r.provenance || null, verified: !!Number(r.verified) && !sc.structural, needsReview: sc.structural, cardIssues: sc.issues.map((i) => i.code), version: Number(r.version) || 1 });
     }
 
     // P3 — the full stored record for course QA (no play-count bump), incl. provenance + candidates.
@@ -595,7 +601,8 @@ export class CourseCatalog implements DurableObject {
       const b = await request.json<any>().catch(() => null);
       const c = b?.course;
       if (!c?.name || !Array.isArray(c.holes) || !c.holes.length) return Response.json({ ok: false, error: "bad-course" });
-      { const sc = sanitizeCard(c.holes, c.tees, c.defaultTee); c.holes = sc.holes; c.tees = sc.tees; c.defaultTee = sc.defaultTee; } // P11
+      let saveIssues: string | null = null;
+      { const sc = sanitizeCard(c.holes, c.tees, c.defaultTee); c.holes = sc.holes; c.tees = sc.tees; c.defaultTee = sc.defaultTee; if (sc.structural) saveIssues = JSON.stringify([...new Set(sc.issues.map((i) => i.code))]); } // P11
       const prov = { source: String(b.provenance?.source || "scan-user").slice(0, 20), acct: b.provenance?.acct ? String(b.provenance.acct).slice(0, 60) : null, at: Date.now() };
       const key = (c.name + "|" + (c.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
       const ex: any = sql.exec("SELECT id, candidates FROM courses WHERE key = ?", key).toArray()[0];
@@ -607,6 +614,7 @@ export class CourseCatalog implements DurableObject {
       const id = "c_" + crypto.randomUUID().slice(0, 8);
       sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,0,1)",
         id, key, String(c.name).slice(0, 120), String(c.where || "").slice(0, 80), c.lat ?? null, c.lng ?? null, JSON.stringify(c.holes), card.tees ? JSON.stringify(card.tees) : null, card.defaultTee, Date.now(), prov.source);
+      if (saveIssues) sql.exec("UPDATE courses SET scan_issues=? WHERE id=?", saveIssues, id); // P11-E
       this.stampAudit(id); // PAR9
       return Response.json({ ok: true, id, status: "created" });
     }
@@ -616,6 +624,7 @@ export class CourseCatalog implements DurableObject {
       const b = await request.json<any>().catch(() => null);
       if (!b?.id) return Response.json({ ok: false });
       sql.exec("UPDATE courses SET verified=? WHERE id=?", b.verified ? 1 : 0, String(b.id));
+      if (b.verified) sql.exec("UPDATE courses SET scan_issues=NULL WHERE id=?", String(b.id)); // P11-E: an admin reviewed it
       this.stampAudit(String(b.id)); // PAR9
       return Response.json({ ok: true, verified: !!b.verified });
     }
@@ -673,7 +682,7 @@ export class CourseCatalog implements DurableObject {
       let log: any[] = []; try { log = JSON.parse((sql.exec("SELECT corrlog FROM courses WHERE id = ?", id).toArray()[0] as any)?.corrlog || "[]"); } catch { log = []; }
       const entry = { at: Date.now(), by, reason, evidence: String(b.evidence || "").slice(0, 300) || null, fromVersion: Number(r.version) || 1, changes, verified: !!b.verify };
       log.push(entry);
-      sql.exec("UPDATE courses SET holes=?, tees=?, version=COALESCE(version,1)+1, provenance='admin', verified=?, corrlog=? WHERE id=?",
+      sql.exec("UPDATE courses SET holes=?, tees=?, version=COALESCE(version,1)+1, provenance='admin', verified=?, corrlog=?, scan_issues=NULL WHERE id=?",
         JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, b.verify ? 1 : Number(r.verified) ? 1 : 0, JSON.stringify(log.slice(-50)), id);
       this.stampAudit(id);
       const t = CourseCatalog.trustOf(holes, tees, "admin", b.verify ? 1 : r.verified);
@@ -682,7 +691,8 @@ export class CourseCatalog implements DurableObject {
     if (url.pathname.endsWith("/upsert") && request.method === "POST") {
       const c = await request.json<any>();
       if (!c?.name || !Array.isArray(c.holes) || !c.holes.length) return Response.json({ ok: false });
-      { const sc = sanitizeCard(c.holes, c.tees, c.defaultTee); c.holes = sc.holes; c.tees = sc.tees; c.defaultTee = sc.defaultTee; } // P11
+      let saveIssues: string | null = null;
+      { const sc = sanitizeCard(c.holes, c.tees, c.defaultTee); c.holes = sc.holes; c.tees = sc.tees; c.defaultTee = sc.defaultTee; if (sc.structural) saveIssues = JSON.stringify([...new Set(sc.issues.map((i) => i.code))]); } // P11
       const key = (c.name + "|" + (c.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
       const holes = JSON.stringify(c.holes);
       const teesJson = c.tees && Array.isArray(c.tees) && c.tees.length ? JSON.stringify(c.tees) : null;
@@ -695,9 +705,12 @@ export class CourseCatalog implements DurableObject {
       if (!existing.length) {
         const tok = courseAliasKey(c.name).split(" ").sort((x, y) => y.length - x.length)[0] || "";
         if (tok.length >= 4) {
-          const al = (sql.exec("SELECT id, name, where_txt FROM courses WHERE lower(name) LIKE ? LIMIT 40", `%${tok}%`).toArray() as any[])
-            .filter((r) => sameCourseListing({ name: r.name, where: r.where_txt }, c));
-          if (al.length === 1) { existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE id = ?", al[0].id).toArray(); aliasOf = al[0].id; }
+          // P11-C — the name only generates candidates. Association needs corroboration: both records carry
+          // coordinates within 3 km, and that is the ONLY candidate. Otherwise a new record is kept (recoverable).
+          const cands = (sql.exec("SELECT id, name, where_txt, lat, lng FROM courses WHERE lower(name) LIKE ? LIMIT 40", `%${tok}%`).toArray() as any[])
+            .filter((r) => aliasCandidates({ name: r.name, where: r.where_txt }, c));
+          const al = cands.filter((r) => corroborated({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng }, c));
+          if (al.length === 1 && cands.length === 1) { existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE id = ?", al[0].id).toArray(); aliasOf = al[0].id; }
         }
       }
       if (existing.length) {
@@ -726,7 +739,7 @@ export class CourseCatalog implements DurableObject {
         // A blank/par-only re-scan shouldn't wipe out a richer saved card. Keep the existing
         // holes/tees (which have yardages) and just refresh name/location.
         if (inYards === 0 && exYards > 0) {
-          sql.exec("UPDATE courses SET name=?,where_txt=?,lat=?,lng=? WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, ex.id);
+          sql.exec("UPDATE courses SET name=?,where_txt=?,lat=COALESCE(?,lat),lng=COALESCE(?,lng) WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, ex.id); // P11-D: null never erases
           return Response.json({ id: ex.id, kept: true });
         }
         // P3 / Hole 8 root cause — a ROUND re-saving its course must not rewrite the shared card. Before this,
@@ -753,13 +766,15 @@ export class CourseCatalog implements DurableObject {
             return Response.json({ id: ex.id, kept: true, reason: dec.reason });
           }
         }
-        sql.exec("UPDATE courses SET name=?,where_txt=?,lat=?,lng=?,holes=?,tees=?,default_tee=?,version=COALESCE(version,1)+1,provenance=COALESCE(?,provenance) WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, source, ex.id);
+        sql.exec("UPDATE courses SET name=?,where_txt=?,lat=COALESCE(?,lat),lng=COALESCE(?,lng),holes=?,tees=?,default_tee=?,version=COALESCE(version,1)+1,provenance=COALESCE(?,provenance) WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, source, ex.id);
+        sql.exec("UPDATE courses SET scan_issues=? WHERE id=?", saveIssues, ex.id); // P11-E: the card was replaced
         this.stampAudit(ex.id); // PAR9
         return Response.json({ id: ex.id });
       }
       const id = "c_" + crypto.randomUUID().slice(0, 8);
       sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,0,1)",
         id, key, c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, Date.now(), source);
+      if (saveIssues) sql.exec("UPDATE courses SET scan_issues=? WHERE id=?", saveIssues, id); // P11-E
       this.stampAudit(id); // PAR9
       return Response.json({ id });
     }
@@ -780,7 +795,10 @@ export class CourseCatalog implements DurableObject {
     if (url.pathname.endsWith("/setcoords") && request.method === "POST") {
       const { id, lat, lng } = await request.json<any>();
       if (!id) return Response.json({ ok: false });
-      sql.exec("UPDATE courses SET lat=?,lng=? WHERE id=?", lat ?? null, lng ?? null, id);
+      // P11-D — only a valid coordinate is stored; this route never erases an existing location.
+      const la = Number(lat), ln = Number(lng);
+      if (lat == null || lng == null || !Number.isFinite(la) || !Number.isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180 || (la === 0 && ln === 0)) return Response.json({ ok: false, reason: "invalid-coords" });
+      sql.exec("UPDATE courses SET lat=?,lng=? WHERE id=?", la, ln, id);
       return Response.json({ ok: true });
     }
 
@@ -789,9 +807,11 @@ export class CourseCatalog implements DurableObject {
       if (!id || !name) return Response.json({ ok: false });
       const key = (name + "|" + (where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
       const clash = sql.exec("SELECT id FROM courses WHERE key=? AND id<>?", key, id).toArray();
-      // Renaming corrects a bad scan, so wipe coords to force a fresh geocode under the new name.
-      if (clash.length) sql.exec("UPDATE courses SET name=?,where_txt=?,lat=NULL,lng=NULL WHERE id=?", name, where || "", id);
-      else sql.exec("UPDATE courses SET name=?,where_txt=?,key=?,lat=NULL,lng=NULL WHERE id=?", name, where || "", key, id);
+      // Renaming corrects a bad scan, so wipe coords to force a fresh geocode under the new name, EXCEPT on a verified
+      // course (P11-D: a verified location is protected; an admin re-places it explicitly).
+      const wipe = "CASE WHEN COALESCE(verified,0)=1 THEN lat ELSE NULL END", wipeL = "CASE WHEN COALESCE(verified,0)=1 THEN lng ELSE NULL END";
+      if (clash.length) sql.exec(`UPDATE courses SET name=?,where_txt=?,lat=${wipe},lng=${wipeL} WHERE id=?`, name, where || "", id);
+      else sql.exec(`UPDATE courses SET name=?,where_txt=?,key=?,lat=${wipe},lng=${wipeL} WHERE id=?`, name, where || "", key, id);
       return Response.json({ ok: true });
     }
 
