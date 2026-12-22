@@ -450,3 +450,7 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 | P11 review 3: Stats by canonical course identity | automated ✓ | ws_h_stats 36/0 |
 | Brandybrook hole view: root cause (prod record has no location) + fix, real OSM data | automated + running app ✓ | p11_osm_brandybrook 16/0; ux p11_osm_journey_app 6/0 |
 | Universal any-course mapper entry point | OUTSTANDING | legacy public/mapper.html only |
+| P11 review 4: identity never implied (no name / unknown name / unknown id / ambiguous), schema-checked catalog answers, whole-layout holes, category rows, custom cards never touch the catalog | automated ✓ | p11_gate 55/0 |
+| P11 review 4: 9-hole own-index stroke allocation | automated ✓ | p11_nine_hole_strokes 15/0 |
+| Universal course mapper (any course and layout, discover, whole-course + hole views, audited edits, verification) | automated + running app ✓ | p11_mapper 42/0; ux p11_mapper_app 23/0 |
+| Capacity 20 courses / 400 golfers / isolation / outage recovery (local measurement) | measured ✓ | capacity20_bench 12/0; docs/review/p11/CAPACITY20.md |

@@ -280,3 +280,29 @@ Outstanding:
 - MEMO11 workstreams (league scheduling and dashboards, Ryder Cup settings and privacy, Course Management
   separation and onboarding, QR and branding, friends and privacy, commercial capacity test of 20 courses and 400
   golfers).
+
+## Review of 37f3544 (ChatGPT "Package 11 Development Continuation")
+**Competition gate (worker/compGate.ts):**
+- A competition is refused when it has no course name and no id, when the catalog doesn't know the course name, or when its catalog id is unknown. The only exception is an explicit customCard, and an unknown catalog id is refused even with one.
+- Name lookup covers disambiguated keys and aliases kept by merges. A name shared by two records is ambiguous, so the organizer must pick the course by id. A provider id resolves through its mapping.
+- The catalog's answer must have the expected status and shape, otherwise the gate fails closed.
+- Physical holes: a duplicate hole or a skipped hole is refused.
+- teeCategory selects that category's par/SI row.
+- Custom cards never upsert the catalog. GS2 computes no handicap differentials, so a custom card can't reach official handicap data.
+
+**9-hole and 27-hole review:**
+- A nine printed with its own 1..9 indexes is now read as the odd 18-hole indexes (a 16 handicap got strokes on all 9 holes; now 8).
+- A nine printed with the 18-hole card's indexes is valid card data.
+- Full 18s, shortened competitions and the Ryder Cup are unchanged.
+- An 18 made of two nines that each restart at 1 is not a valid stroke-index table, so the gate refuses net play on it. This is unresolved evidence, not something to guess.
+
+**Universal mapper:** Course data admin -> Course mapper. Server test 42/0 covers all 18 Brandybrook holes against the official card; running app 23/0. See bb2e2cb.
+
+**Capacity:** 20 courses / 400 golfers / outage recovery, measured locally. See CAPACITY20.md.
+
+**Outstanding:**
+- Leagues (A), Ryder Cup simplification and privacy (B), Course Management separation (C), QR and branding (D), friends (E) and the app-wide pass (F) were not reworked in this batch.
+- Facility/layout/tee revision tables.
+- Per-category par/SI in the golfer tee picker. The server gate supports teeCategory, but the app does not send it yet.
+- Wanaki and Timber Ridge official cards.
+- Live-provider OSM acceptance (needs the owner's OK to call the live services).
