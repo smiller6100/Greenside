@@ -32,7 +32,7 @@ const P = await member(org, A, "proshop"), V = await member(org, A, "viewer");
 const X = await acct("Outsider");
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5];
 const course = PARS.map((par, i) => ({ num: 10 + i, par, si: i + 1 }));   // a BACK-NINE round: holes 10..18
-const code = (await J(await post(`/api/org/${org}/outing`, A, { name: "Back Nine Scramble", courseName: "Riverside", lat: 43.07, lng: -89.4, course, players: [] }))).code;
+const code = (await J(await post(`/api/org/${org}/outing`, A, { name: "Back Nine Scramble", courseName: "Riverside", customCard: { reason: "test scorecard" }, lat: 43.07, lng: -89.4, course, players: [] }))).code;
 ok(!!code, "outing created (back-nine layout)");
 ok((await J(await post(`/api/org/${org}/outing/${code}/schedule`, A, { startsAt: Date.now() - 30 * 60000, tz: "America/Chicago" }))).ok, "schedule set");
 

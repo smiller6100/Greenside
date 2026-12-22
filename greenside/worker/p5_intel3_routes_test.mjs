@@ -56,7 +56,7 @@ const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
 const board = async (a = A) => J(await get(`/api/org/${org}/board`, a));
 
 // ---------------- outing: physical observation (ranger sighting) ----------------
-const code = (await J(await post(`/api/org/${org}/outing`, A, { name: "Member Outing", courseName: "Lakeside", lat: 44.1, lng: -88.2, course, players: [] }))).code;
+const code = (await J(await post(`/api/org/${org}/outing`, A, { name: "Member Outing", courseName: "Lakeside", customCard: { reason: "test scorecard" }, lat: 44.1, lng: -88.2, course, players: [] }))).code;
 await post(`/api/org/${org}/outing/${code}/schedule`, A, { startsAt: Date.now() - 40 * 60000, tz: "America/Chicago" });
 const amy = await sock(code, null, { id: "pAmy", name: "Amy Lee", group: "1" });
 const bo = await sock(code, null, { id: "pBo", name: "Bo Park", group: "2" });
@@ -97,7 +97,7 @@ ok(!b.rounds.find((x) => x.code === code)?.positions?.pAmy, "the stored fix is g
 
 // ---------------- shared everyday round: withdrawal purges club-side records ----------------
 await post(`/api/org/${org}/pace-settings`, A, { acceptShared: true });
-const rr = await J(await post("/api/round", null, { name: "Weekend four", courseName: "Lakeside", lat: 44.1, lng: -88.2, course, players: [{ id: "pS", name: "Sam Smith", hcp: 8 }] }));
+const rr = await J(await post("/api/round", null, { name: "Weekend four", courseName: "Lakeside", customCard: { reason: "test scorecard" }, lat: 44.1, lng: -88.2, course, players: [{ id: "pS", name: "Sam Smith", hcp: 8 }] }));
 const RC = rr.code, HOST = rr.adminToken;
 const host = await sock(RC, { pid: "pS", token: HOST });
 ok((await J(await post(`/api/round/${RC}/pace-share`, null, { orgId: org, token: HOST }))).ok, "host shares the everyday round");
@@ -132,7 +132,7 @@ const prog = await J(await GR.get(GR.idFromName(RC)).fetch("https://do/progress"
 ok(prog.ok && Object.keys(prog.groups).length === 0 && !prog.attach, "withdrawal: the round's own stamps and consent record are deleted");
 // the freed number is NOT handed to a new group while it may still be on a screen
 const newCodes = [];
-for (let i = 0; i < 3; i++) { const c = (await J(await post(`/api/org/${org}/outing`, A, { name: "Fill " + i, courseName: "Lakeside", lat: 44.1, lng: -88.2, course, players: [] }))).code; newCodes.push(c); await post(`/api/org/${org}/outing/${c}/schedule`, A, { startsAt: Date.now() - 10 * 60000, tz: "America/Chicago" }); }
+for (let i = 0; i < 3; i++) { const c = (await J(await post(`/api/org/${org}/outing`, A, { name: "Fill " + i, courseName: "Lakeside", customCard: { reason: "test scorecard" }, lat: 44.1, lng: -88.2, course, players: [] }))).code; newCodes.push(c); await post(`/api/org/${org}/outing/${c}/schedule`, A, { startsAt: Date.now() - 10 * 60000, tz: "America/Chicago" }); }
 for (const c of newCodes) { const s = await sock(c, null, { id: "p" + c, name: "Golfer " + c, group: "1" }); s.ws.send(JSON.stringify({ type: "score", playerId: "p" + c, hole: 1, strokes: 4 })); await sleep(120); try { s.ws.close(); } catch { /* */ } }
 b = await board();
 const nowNums = Object.values(b.tv);
@@ -162,7 +162,7 @@ ok((await mf.dispatchFetch(`${base}/api/round/${RC}/pace-detach-org`, { method: 
 
 // ---------------- Cup: staff removal detaches it too ----------------
 const CREATOR = await acct("Cup Creator"); // P10-A: creating a Cup requires a signed-in account
-const cc = await J(await post("/api/cup/create", CREATOR, { name: "Club Cup", course: { name: "Lakeside", lat: 44.1, lng: -88.2, holes: course }, roster: [{ id: "a1", name: "Ann", hcp: 5, team: "A" }, { id: "b1", name: "Bob", hcp: 6, team: "B" }] }));
+const cc = await J(await post("/api/cup/create", CREATOR, { name: "Club Cup", course: { customCard: { reason: "test scorecard" }, name: "Lakeside", lat: 44.1, lng: -88.2, holes: course }, roster: [{ id: "a1", name: "Ann", hcp: 5, team: "A" }, { id: "b1", name: "Bob", hcp: 6, team: "B" }] }));
 ok((await J(await post(`/api/cup/${cc.code}/pace-share`, null, { orgId: org, token: cc.adminToken }))).ok, "commissioner shares the Cup");
 ok((await J(await post(`/api/org/${org}/pace-links`, P, { code: cc.code }))).ok, "pro-shop removes the Cup");
 const CE = await mf.getDurableObjectNamespace("CUP_EVENT");

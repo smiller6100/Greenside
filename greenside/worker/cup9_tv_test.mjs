@@ -34,7 +34,7 @@ const meter = async () => (await meterAll()).total;
 const rnd = () => Math.random().toString(36).slice(2, 12);
 
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
-const COURSE = { id: "c9", name: "Coastal Links", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 72, slope: 128 };
+const COURSE = { customCard: { reason: "test scorecard" }, id: "c9", name: "Coastal Links", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 72, slope: 128 };
 const OWN = await acct("Owner Cup9");
 const org = (await J(await post("/api/org/create", OWN, { name: "Cup9 Club" }))).orgId;
 const CODE = (await J(await post(`/api/org/${org}/tournament`, OWN, { cfg: { name: "Display Open", startsAt: Date.now() + 3600000, course: COURSE, format: "net", groupSize: 4, checkin: "off" } }))).code;

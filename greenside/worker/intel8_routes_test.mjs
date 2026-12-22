@@ -46,7 +46,7 @@ const B = await acct("Owner2");
 const org2 = (await J(await post("/api/org/create", B, { name: "Hilltop" }))).orgId;
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5];
 const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
-const LOC = { courseName: "Meadowbrook", lat: 43.2, lng: -89.1 };
+const LOC = { customCard: { reason: "test scorecard" }, courseName: "Meadowbrook", customCard: { reason: "test scorecard" }, lat: 43.2, lng: -89.1 };
 const board = async () => J(await get(`/api/org/${org}/board`, A));
 
 // ---------------- 1. protected aliases ----------------

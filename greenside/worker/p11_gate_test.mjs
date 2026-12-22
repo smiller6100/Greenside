@@ -28,7 +28,7 @@ ok((await api("/api/round", { ...base0, course: card(PAR.map((p, i) => (i === 3 
 const dupSi = SI.map((v, i) => (i === 1 ? SI[0] : v));
 { const r = await api("/api/round", { ...base0, courseName: "Gate B", outing: true, course: card(PAR, dupSi) });
   ok(r.status === 422 && r.body.issues.some((i) => i.code === "si-duplicate"), "net outing with a repeated stroke index refused");
-  const g = await api("/api/round", { ...base0, courseName: "Gate B", outing: true, handicapMode: "gross", formats: { gross: true }, course: card(PAR, dupSi) });
+  const g = await api("/api/round", { ...base0, courseName: "Gate B", customCard: { reason: "our own card" }, outing: true, handicapMode: "gross", formats: { gross: true }, course: card(PAR, dupSi) });
   ok(g.status === 200, `gross-only outing does not need a stroke index (${g.status} ${g.body.error || ""})`); }
 // 4. league round type is gated like an outing
 ok((await api("/api/round", { ...base0, courseName: "Gate C", roundType: "league", course: card(PAR.map((p, i) => (i === 0 ? 0 : p))) })).status === 422, "a league-typed round with a missing par is refused");
@@ -36,7 +36,7 @@ ok((await api("/api/round", { ...base0, courseName: "Gate C", roundType: "league
 { const red = { name: "Red", holes: card(PAR.map((p, i) => (i === 7 ? 5 : p)), SI) }, blue = { name: "Blue", holes: card() };
   const r = await api("/api/round", { ...base0, courseName: "Gate D", outing: true, tees: [blue, red], teeName: "Red", course: card() });
   ok(r.status === 422 && r.body.error === "tee-card-mismatch", "an outing on Red with Blue's par row is refused");
-  ok((await api("/api/round", { ...base0, courseName: "Gate D", outing: true, tees: [blue, red], teeName: "Red", course: red.holes })).status === 200, "the same outing with Red's own card is accepted"); }
+  ok((await api("/api/round", { ...base0, courseName: "Gate D", customCard: { reason: "our own card" }, outing: true, tees: [blue, red], teeName: "Red", course: red.holes })).status === 200, "the same outing with Red's own card is accepted"); }
 // 6. a catalog card flagged for review blocks events using it, by id and by name+town
 const flaggedCard = card(PAR, dupSi);
 ok((await api("/api/round", { ...base0, courseName: "Flagged Links", courseWhere: "Flagtown, WI", course: flaggedCard })).status === 200, "casual round banks a flawed card (catalog flags it)");
@@ -55,7 +55,7 @@ ok(fid && fg.needsReview === true, `catalog flags the card (needsReview ${fg.nee
   ok((await api("/api/round", { ...gross, outing: false, handicapMode: undefined })).status === 200, "a casual round may still use the flagged card"); }
 // 6b. Ryder Cup: a Cup created on the flagged card starts with no course; one with its own complete card keeps it
 { const ns = await mf.getDurableObjectNamespace("CUP_EVENT");
-  const mk = async (code, holes, cn = "Flagged Links", cw = "Flagtown, WI") => { const st = ns.get(ns.idFromName(code)); await st.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, adminToken: "t".repeat(20), name: "Cup", env: "prod", owner: null, course: { name: cn, where: cw, holes } }) }); return (await (await mf.dispatchFetch(`${base}/api/cup/${code}`)).json()); };
+  const mk = async (code, holes, cn = "Flagged Links", cw = "Flagtown, WI") => { const st = ns.get(ns.idFromName(code)); await st.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, adminToken: "t".repeat(20), name: "Cup", env: "prod", owner: null, course: { name: cn, where: cw, holes, ...(cn === "Own Card Cup" ? { customCard: { reason: "the club's own card" } } : {}) } }) }); return (await (await mf.dispatchFetch(`${base}/api/cup/${code}`)).json()); };
   const s1 = await mk("CUPFLAG1", flaggedCard), s2 = await mk("CUPFLAG2", card(PAR, SI), "Own Card Cup", "Elsewhere, WI");
   ok(s1 && !s1.defaultCourseId, `a Cup on the flagged card gets no course snapshot (${s1?.defaultCourseId})`);
   ok(s2 && !!s2.defaultCourseId, "a Cup with its own complete card (not a catalog course) keeps it");
@@ -97,6 +97,60 @@ ok(fid && fg.needsReview === true, `catalog flags the card (needsReview ${fg.nee
   ok(v0.error === "evidence-required", "verifying needs authoritative evidence");
   const v1 = await adm("/api/admin/courses/correct", { id: rid, baseVersion: p1.version, reason: "reviewed against the printed card", evidence: "club printed card photo, Dec 2026", verify: true });
   ok(v1.ok && v1.verified && (await api(`/api/courses/${rid}`)).body.needsReview === false && v1.entry?.findingsCleared?.length > 0, `a verified correction with evidence resolves the review, and the log records which findings it cleared (${v1.error || ""})`); }
+// 10. P11 review 4 — identity is never implied; custom cards are explicit and never touch the catalog.
+{ const ns = mf.getDurableObjectNamespace ? await mf.getDurableObjectNamespace("COURSE_CATALOG") : null;
+  const C = ns.get(ns.idFromName("global"));
+  const up = async (b) => (await C.fetch("https://do/upsert", { method: "POST", body: JSON.stringify(b) })).json();
+  const nc = await api("/api/round", { ...base0, courseName: "Nowhere Links", outing: true, course: card() });
+  ok(nc.status === 422 && nc.body.error === "course-not-in-catalog", `a course the catalog doesn't know is not silently custom (${nc.body.error})`);
+  const nn = await api("/api/round", { ...base0, courseName: "", outing: true, course: card() });
+  ok(nn.status === 422 && nn.body.error === "course-identity-required", `no course name and no id: refused (${nn.body.error})`);
+  ok((await api("/api/round", { ...base0, courseName: "", customCard: { reason: "our own card" }, outing: true, course: card() })).status === 200, "no name, explicit own card: accepted");
+  const bad = await api("/api/round", { ...base0, courseId: "c_doesnotexist", customCard: { reason: "x card" }, outing: true, course: card() });
+  ok(bad.status === 422 && bad.body.error === "course-id-unknown", `an unknown catalog id is refused even with a custom declaration (${bad.body.error})`);
+  // ambiguous name: two records with the same name + town (different layouts) -> pick by id
+  const a1 = await up({ name: "Twin Oaks GC", where: "Oakville WI", holes: card(), tees: [{ name: "Blue", holes: card() }], defaultTee: "Blue", source: "provider", coordSrc: "provider", lat: 44.0, lng: -88.0 });
+  const a2 = await up({ name: "Twin Oaks GC", where: "Oakville WI", holes: card().slice(0, 9), tees: [{ name: "Blue", holes: card().slice(0, 9) }], defaultTee: "Blue", source: "provider", coordSrc: "provider", lat: 45.5, lng: -89.5 });
+  const amb = await api("/api/round", { ...base0, courseName: "Twin Oaks GC", courseWhere: "Oakville WI", teeName: "Blue", tees: [{ name: "Blue", holes: card() }], outing: true, course: card() });
+  ok(a1.id !== a2.id && amb.status === 422 && amb.body.error === "course-ambiguous", `a name two records share is refused as ambiguous (${amb.body.error})`);
+  ok((await api("/api/round", { ...base0, courseName: "Twin Oaks GC", courseWhere: "Oakville WI", courseId: a1.id, teeName: "Blue", tees: [{ name: "Blue", holes: card() }], outing: true, course: card() })).status === 200, "the same event by catalog id is accepted");
+  // a provider id resolves through its mapping
+  const pv = await up({ name: "Mapped Meadows", where: "Mapton WI", holes: card(), tees: [{ name: "White", holes: card() }], defaultTee: "White", source: "provider", provider: "golfcourseapi", extId: "zz9map", coordSrc: "provider", lat: 42.9, lng: -88.9 });
+  const pvr = await api("/api/round", { ...base0, courseName: "Mapped Meadows (renamed in app)", courseWhere: "", courseId: "zz9map", teeName: "White", tees: [{ name: "White", holes: card() }], outing: true, course: card(PAR.map((p, i) => (i === 0 ? 5 : p))) });
+  ok(pv.id && pvr.status === 422 && pvr.body.error === "tee-card-mismatch", `a provider id resolves to its catalog record, whose card is the authority (${pvr.body.error})`);
+  // an alias kept by a merge finds the survivor
+  const s1 = await up({ name: "Survivor Ridge", where: "Ridge WI", holes: card(), tees: [{ name: "Gold", holes: card() }], defaultTee: "Gold", source: "provider", coordSrc: "provider", lat: 43.5, lng: -88.5 });
+  const s2 = await up({ name: "Old Ridge Name", where: "Ridge WI", holes: card(), tees: [{ name: "Gold", holes: card() }], defaultTee: "Gold", source: "provider", coordSrc: "provider", lat: 43.501, lng: -88.501 });
+  const adm = async (p, b) => (await mf.dispatchFetch(base + p, { method: "POST", headers: { "x-admin-key": "K", "content-type": "application/json" }, body: JSON.stringify(b) })).json();
+  const pre = await adm("/api/admin/courses/merge", { survivor: s1.id, absorbed: s2.id, reason: "same course renamed", preview: true });
+  const mg = await adm("/api/admin/courses/merge", { survivor: s1.id, absorbed: s2.id, reason: "same course renamed", previewToken: pre.previewToken, evidence: pre.expected ? "club confirmed rename in 2025" : undefined, confirm: pre.expected });
+  const al = await api("/api/round", { ...base0, courseName: "Old Ridge Name", courseWhere: "Ridge WI", teeName: "Gold", tees: [{ name: "Gold", holes: card() }], outing: true, course: card(PAR.map((p, i) => (i === 2 ? 3 : p))) });
+  ok(mg.ok && al.status === 422 && al.body.error === "tee-card-mismatch", `an old name kept as an alias is checked against the survivor's card (${mg.error || ""} ${al.body.error})`);
+  // an explicit custom card on a catalog course never changes the catalog
+  const before = (await api(`/api/courses/${s1.id}`)).body;
+  const q0 = await (await mf.dispatchFetch(`${base}/api/admin/courses/qa?id=${s1.id}`, { headers: { "x-admin-key": "K" } })).json();
+  const cc = await api("/api/round", { ...base0, courseName: "Survivor Ridge", courseWhere: "Ridge WI", customCard: { reason: "winter tees" }, outing: true, course: card(PAR.map((p, i) => (i === 4 ? 3 : p))) });
+  await new Promise((r) => setTimeout(r, 200));
+  const after = (await api(`/api/courses/${s1.id}`)).body;
+  const q = await (await mf.dispatchFetch(`${base}/api/admin/courses/qa?id=${s1.id}`, { headers: { "x-admin-key": "K" } })).json();
+  ok(cc.status === 200 && JSON.stringify(after.holes) === JSON.stringify(before.holes) && (q.candidates || []).length === (q0.candidates || []).length, `a custom card is the event's own: the catalog card is unchanged and no candidate is filed (${cc.status}, ${(q.candidates || []).length})`);
+  // whole physical layout
+  const dup = await api("/api/round", { ...base0, courseName: "", customCard: { reason: "own" }, outing: true, course: card().map((h, i) => (i === 5 ? { ...h, num: 5 } : h)) });
+  ok(dup.status === 422 && dup.body.error === "course-holes-invalid", `a card listing a hole twice is refused (${dup.body.error})`);
+  const gap = await api("/api/round", { ...base0, courseName: "", customCard: { reason: "own" }, outing: true, course: card().filter((h) => h.num !== 7) });
+  ok(gap.status === 422 && gap.body.error === "course-holes-invalid", `a card that skips a hole is refused (${gap.body.error})`);
+  const back9 = card().slice(9).map((h, i) => ({ ...h, si: [2,4,6,8,10,12,14,16,18][i] }));
+  const b9 = await api("/api/round", { ...base0, courseName: "", customCard: { reason: "own" }, outing: true, course: back9 });
+  ok(b9.status === 200, `a back-nine event (holes 10-18) is a whole layout (${b9.body.error} ${JSON.stringify(b9.body.issues || "").slice(0, 120)})`);
+  // scoring category: the ladies' row of the Red tee
+  const cat = await up({ name: "Category Glen", where: "Glen WI", holes: card(), tees: [{ name: "Red", holes: card() }], defaultTee: "Red", source: "provider", coordSrc: "provider", lat: 44.4, lng: -87.4 });
+  const qq = await (await mf.dispatchFetch(`${base}/api/admin/courses/qa?id=${cat.id}`, { headers: { "x-admin-key": "K" } })).json();
+  const ce = await adm("/api/admin/courses/correct", { id: cat.id, baseVersion: qq.version, reason: "ladies par row from the card", evidence: "printed card, ladies par row", holes: [{ num: 2, tee: "Red", category: "F", par: 6 }] });
+  const ladies = card(PAR.map((p, i) => (i === 1 ? 6 : p)));
+  const noCat = await api("/api/round", { ...base0, courseName: "Category Glen", courseWhere: "Glen WI", teeName: "Red", tees: [{ name: "Red", holes: ladies }], outing: true, course: ladies });
+  const withCat = await api("/api/round", { ...base0, courseName: "Category Glen", courseWhere: "Glen WI", teeName: "Red", teeCategory: "F", tees: [{ name: "Red", holes: ladies }], outing: true, course: ladies });
+  ok(ce.ok && noCat.status === 422 && withCat.status === 200, `the event's scoring category selects that category's par row (${ce.error || ""} no category ${noCat.status}, F ${withCat.status})`);
+}
 await mf.dispose();
 
 // 9. the gate module itself: catalog outage / nonsense fails CLOSED; a draft may have no course but activation needs one
@@ -115,6 +169,12 @@ await mf.dispose();
   ok((await courseGate({}, { outing: true, course: [] }, { requireCourse: true }))?.error === "course-required", "activation without a course is refused");
   ok((await courseGate({}, { outing: true, course: card(), env: "test" }, { requireCourse: true })) === null, "a sandbox event is judged on structure only (never reads the shared catalog)");
   ok((await courseGate({}, { roundType: "tournament", course: card().map((h, i) => (i ? h : { ...h, par: 0 })), env: "test" }, { requireCourse: true }))?.error === "course-incomplete", "activation with a missing par is refused");
+  const shape = async (body, status = 200) => courseGate(envOf(async () => new Response(JSON.stringify(body), { status })), { ...cfg });
+  ok((await shape({ found: true }))?.error === "course-check-unavailable", "a 'found' answer without an id or card refuses the event");
+  ok((await shape({ found: true, id: "c_x", needsReview: false, cardHoles: "nope" }))?.error === "course-check-unavailable", "a 'found' answer with a malformed card refuses the event");
+  ok((await shape({ found: false }, 500))?.error === "course-check-unavailable", "an error status from the catalog refuses the event (even with a plausible body)");
+  ok((await shape({ found: false }))?.error === "course-not-in-catalog", "found:false without an explicit custom card is refused");
+  ok((await courseGate(envOf(async () => new Response(JSON.stringify({ found: false }))), { ...cfg, customCard: { reason: "our card" } })) === null, "found:false with an explicit custom card is allowed");
 }
 console.log(`\nP11 gate: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

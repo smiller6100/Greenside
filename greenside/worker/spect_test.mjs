@@ -33,7 +33,7 @@ const meter = async () => (await (await mf.dispatchFetch(`${base}/__dometer`)).j
 const rnd = () => Math.random().toString(36).slice(2, 12);
 
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
-const COURSE = { id: "sp1", name: "Spect Links", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 72, slope: 128 };
+const COURSE = { customCard: { reason: "test scorecard" }, id: "sp1", name: "Spect Links", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 72, slope: 128 };
 const OWN = await acct("Owner Spect");
 const org = (await J(await post("/api/org/create", OWN, { name: "Spect Club" }))).orgId;
 const CODE = (await J(await post(`/api/org/${org}/tournament`, OWN, { cfg: { name: "Spect Open", startsAt: Date.now() + 3600000, course: COURSE, format: "both", start: { type: "shotgun" }, groupSize: 4, checkin: "off" } }))).code;

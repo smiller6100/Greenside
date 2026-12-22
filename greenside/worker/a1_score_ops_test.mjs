@@ -38,7 +38,7 @@ let n = 0; const oid = (tag) => `cup:test:cup:g:${tag}:${++n}:${Math.random().to
 
 console.log("A1 — score-operation integrity (real CupEvent + GolfRound)");
 const holes = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: i === 2 ? 3 : 4, si: i + 1 }));
-const cup = await post("/api/cup/create", { name: "Ops Cup", course: { name: "C", holes } }, await creatorH());
+const cup = await post("/api/cup/create", { name: "Ops Cup", course: { customCard: { reason: "test scorecard" }, name: "C", holes } }, await creatorH());
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(`/api/cup/${C}`);
 admin.send({ type: "inviteGet", token: ADM }); const INV = (await admin.waitFor((m) => m.type === "invite", 1500, 0))?.token;

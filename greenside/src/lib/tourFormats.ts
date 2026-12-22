@@ -11,7 +11,7 @@
 //
 // Only TYPE imports from ./tournament (it imports values from here), so the module graph has one direction.
 import type { TourConfig, BoardHole, TourCourse } from "./tournament";
-import { strokesOn } from "./golf";
+import { strokesOn, sisOf } from "./golf";
 import { computeMatch, type MatchResult } from "./cup";
 import { matchStatus, type MatchStatus } from "./matchStatus";
 import { routeFrom } from "./pace";
@@ -238,7 +238,7 @@ export function computeTourSkins(o: { holes: BoardHole[]; entries: SkinsEntry[];
   const won: Record<string, number> = {}; for (const e of o.entries) won[e.pid] = 0;
   const holes: SkinsResult["holes"] = []; let settled = 0;
   for (const h of o.holes) {
-    const vals = o.entries.map((e) => { const v = Number(o.scores[e.pid]?.[h.num]); return Number.isFinite(v) && v >= 1 ? { pid: e.pid, v: o.competition === "net" ? v - strokesOn(e.playingHcp, h.si) : v } : null; });
+    const vals = o.entries.map((e) => { const v = Number(o.scores[e.pid]?.[h.num]); return Number.isFinite(v) && v >= 1 ? { pid: e.pid, v: o.competition === "net" ? v - strokesOn(e.playingHcp, h.si, sisOf(o.holes)) : v } : null; });
     const have = vals.filter(Boolean) as { pid: string; v: number }[];
     const done = o.entries.length >= 2 && (have.length === o.entries.length || (!!o.closed && have.length >= 2));
     if (!done) { holes.push({ num: h.num, settled: false, winner: null, score: null, tie: 0 }); continue; }

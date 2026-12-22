@@ -126,7 +126,7 @@ const host = await connect(R.code); await host.identify("p1", { token: R.adminTo
 
 // ===== C. managed outing: verified credentials, group scoring =====
 {
-  const O = await post("/api/round", { name: "Member outing", outing: true, teamMode: "individual", players: [], course: course18 });
+  const O = await post("/api/round", { name: "Member outing", outing: true, teamMode: "individual", players: [], customCard: { reason: "test scorecard" }, course: course18 });
   const joinAs = async (id, group) => { const c = await connect(O.code); const from = c.inbox.length; c.send({ type: "addPlayer", id, name: id, hcp: 0, group }); const ses = await c.waitFor((m) => m.type === "session" && m.pid === id, 1500, from); await c.identify(id, { sk: ses?.sk }); return { c, sk: ses?.sk }; };
   const u1 = await joinAs("u1", "1"), u2 = await joinAs("u2", "1"), u3 = await joinAs("u3", "2");
   ok(u1.sk && u2.sk && u3.sk, "C: three verified golfers (groups 1, 1, 2)");
@@ -158,7 +158,7 @@ const host = await connect(R.code); await host.identify("p1", { token: R.adminTo
   const ev = (await post(`/api/league/${lc.code}/admin`, { op: "event.save", event: { seasonId: sid, date: today, holes: 18 } }, LA)).events[0];
   const annA = await creatorH("Ann Fox"); // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
   const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" }, annA);
-  const LR = await post("/api/round", { name: "League night", courseName: "Wanaki GC", players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
+  const LR = await post("/api/round", { name: "League night", courseName: "Wanaki GC", customCard: { reason: "test scorecard" }, players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
   const c = await connect(LR.code); let from = c.inbox.length;
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });
   const ses = await c.waitFor((m) => m.type === "session" && m.pid === "a1", 1500, from); await c.identify("a1", { sk: ses?.sk, token: LR.adminToken });

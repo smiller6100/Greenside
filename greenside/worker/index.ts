@@ -918,7 +918,8 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   }
   // A test/sandbox round never writes to the SHARED course catalog — it selects existing layouts only,
   // so sandbox play can't create or overwrite real course geometry (or feed AutoMapper datasets).
-  if (!isTest && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
+  // P11 — an explicit custom competition card is the event's own card: it never writes to the shared catalog.
+  if (!isTest && cfg.courseSource !== "custom" && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
     try {
       let catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
       let catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);

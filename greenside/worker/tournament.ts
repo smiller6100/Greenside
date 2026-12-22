@@ -119,7 +119,7 @@ import { courseGate } from "./compGate.ts"; // P11 (review 3): activation re-che
 // A draft may be saved without a finished course; a round may not START until its course passes the shared gate
 // (catalog authority, server tee card, needsReview, fail-closed on catalog outage).
 const tourCourseGate = (env: any, t: any, c: any) => courseGate(env, { roundType: "tournament", course: toStateCourse(c) || [], tees: c?.tees, teeName: c?.teeName,
-  courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: t.cfg?.customCard,
+  courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: c?.customCard || t.cfg?.customCard,
   formats: t.cfg?.format === "gross" ? { gross: true } : { net: true, gross: true }, env: t.env }, { requireCourse: true });
 import { svCorrection, svApplyCorrection } from "./scoreRules.ts"; // WS-SV
 

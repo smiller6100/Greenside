@@ -42,7 +42,7 @@ const merrill = fx("catalog/c_d33c5b93.json");
 const white = merrill.tees.find((t) => t.name === "White");
 const badHoles = white.holes.map((h) => ({ num: h.num, par: h.num === 9 ? 5 : h.par, si: h.si, yards: h.yards }));
 const goodHoles = white.holes.map((h) => ({ num: h.num, par: h.par, si: h.si, yards: h.yards }));
-const cupCourse = (holes) => ({ catalogCourseId: null, name: "The Legends At  Merrill Hills", where: "Waukesha WI", lat: merrill.lat, lng: merrill.lng, holes, teeName: "White", layout: "18", qa: { ok: true, errors: [], warnings: 1 } });
+const cupCourse = (holes) => ({ catalogCourseId: null, customCard: { reason: "organizer card" }, name: "The Legends At  Merrill Hills", where: "Waukesha WI", lat: merrill.lat, lng: merrill.lng, holes, teeName: "White", layout: "18", qa: { ok: true, errors: [], warnings: 1 } });
 const sock = async (code, token) => {
   const r = await mf.dispatchFetch(`${base}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const inbox = []; ws.addEventListener("message", (e) => { try { inbox.push(JSON.parse(e.data)); } catch { /* */ } });

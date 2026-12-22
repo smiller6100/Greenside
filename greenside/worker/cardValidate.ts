@@ -30,7 +30,9 @@ export function siRowIssues(holes: H[], requireAll: boolean): CardIssue[] {
   const nines = new Set(holes.map((h) => String(h.nine || "")));
   const groups: H[][] = n > 18 && nines.size > 1 ? [...nines].map((x) => holes.filter((h) => String(h.nine || "") === x)) : [holes];
   for (const g of groups) {
-    const max = n > 18 ? 18 : n;
+    // A nine played from an 18-hole card keeps that card's indexes (e.g. 2, 4, ... 18 on the back): any distinct
+    // values 1..18 are valid; strokes go by their rank among the holes played (src/lib/golf.ts strokesOn).
+    const max = 18;
     const vals = g.filter((h) => h.si != null && Number(h.si) !== 0).map((h) => Number(h.si));
     if (vals.some((v) => !Number.isInteger(v) || v < 1 || v > max)) out.push({ code: "si-range", nine: g[0]?.nine ?? null });
     if (new Set(vals).size !== vals.length) out.push({ code: "si-duplicate", nine: g[0]?.nine ?? null });

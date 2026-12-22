@@ -39,7 +39,7 @@ const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
 const NUMS = PARS.map((_, i) => i + 1);
 // Lakeside's own course — the private events below are PLAYED here, which must give Lakeside nothing.
-const LAKESIDE = { id: "lake1", name: "Lakeside Golf Club", where: "Lakeside, WI", lat: 43.1, lng: -88.1, teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
+const LAKESIDE = { customCard: { reason: "club card" }, id: "lake1", name: "Lakeside Golf Club", where: "Lakeside, WI", lat: 43.1, lng: -88.1, teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const CUPCOURSE = { name: "Lakeside Golf Club", where: "Lakeside, WI", lat: 43.1, lng: -88.1, holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: 380 })) };
 const orgEvents = async (org, a) => (await J(await get(`/api/org/${org}/get`, a))).events || [];
 const comps = async (org, a) => J(await get(`/api/org/${org}/competitions`, a));

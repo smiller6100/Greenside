@@ -89,7 +89,7 @@ async function run() {
   // Create a richer outing (roster, groups, partial scores) to verify truthful counts + scoring reuse.
   const course18 = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 }));
   const rich = await J(await post(`/api/org/${org1}/outing`, A, {
-    name: "Member-Guest", lat: 43.0, lng: -88.0, formats: { net: true }, course: course18,
+    name: "Member-Guest", lat: 43.0, lng: -88.0, formats: { net: true }, customCard: { reason: "test scorecard" }, course: course18,
     players: [{ id: "a", name: "Al", hcp: 5, group: "1" }, { id: "b", name: "Bo", hcp: 10, group: "1" }, { id: "c", name: "Cy", hcp: 3, group: "2" }],
     scores: { a: { 1: 4, 2: 5 }, b: { 1: 5 } },
   }));

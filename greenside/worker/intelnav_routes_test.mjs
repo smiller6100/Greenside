@@ -52,7 +52,7 @@ const P = await member(org, A, "proshop"), V = await member(org, A, "viewer"), M
 await post(`/api/org/${org}/pace-settings`, A, { acceptShared: true, targetMin18: 240 });
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5];
 const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
-const LOC = { courseName: "Meadowbrook", lat: 43.2, lng: -89.1 };
+const LOC = { customCard: { reason: "test scorecard" }, courseName: "Meadowbrook", customCard: { reason: "test scorecard" }, lat: 43.2, lng: -89.1 };
 const board = async (a = A) => J(await get(`/api/org/${org}/board`, a));
 
 // ---------------- 1. a club outing (organizer = the club) ----------------
@@ -101,7 +101,7 @@ await t1.waitFor((m) => m.type === "__test_prog_ok");
 // ---------------- 4. Ryder Cup match AND an everyday round of the same golfers (overlapping projections) ----------------
 const H = await acct("Hal"), K = await acct("Kim");
 const CREATOR = await acct("Cup Creator"); // P10-A: creating a Cup requires a signed-in account
-const cc = await J(await post("/api/cup/create", CREATOR, { name: "Members Cup", course: { name: "Meadowbrook", lat: 43.2, lng: -89.1, holes: course }, roster: [{ id: "acct_" + H.id, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + K.id, name: "Kim Kerr", hcp: 6, team: "B" }] }));
+const cc = await J(await post("/api/cup/create", CREATOR, { name: "Members Cup", course: { customCard: { reason: "test scorecard" }, name: "Meadowbrook", lat: 43.2, lng: -89.1, holes: course }, roster: [{ id: "acct_" + H.id, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + K.id, name: "Kim Kerr", hcp: 6, team: "B" }] }));
 const CUPC = cc.code, CTOK = cc.adminToken;
 const cws = await sock(`/api/cup/${CUPC}/connect`);
 await sleep(120);
@@ -245,7 +245,7 @@ ok(!pr.attach && Object.keys(pr.groups || {}).length === 0, "removal detached th
   const b0 = await board();
   const cupG0 = b0.intel.groups.filter((g) => g.src === "cup").length, tourG0 = b0.intel.groups.filter((g) => g.src === "tournament").length;
   // a CLUB Ryder Cup (COURSE-COMP owner marker = this club): no share needed, the club's own event
-  const cc2 = await J(await post(`/api/org/${org}/cup`, M, { cfg: { name: "Club Cup", course: { name: "Meadowbrook", lat: 43.2, lng: -89.1, holes: course } } }));
+  const cc2 = await J(await post(`/api/org/${org}/cup`, M, { cfg: { name: "Club Cup", course: { customCard: { reason: "test scorecard" }, name: "Meadowbrook", lat: 43.2, lng: -89.1, holes: course } } }));
   ok(cc2.ok && cc2.code && cc2.adminToken, "manager creates a club-owned Ryder Cup (COURSE-COMP route)");
   const ccs = await sock(`/api/cup/${cc2.code}/connect`); await sleep(120);
   // P10-G: a staff grant works only on a socket that has proven the grant's own account.
@@ -278,7 +278,7 @@ ok(!pr.attach && Object.keys(pr.groups || {}).length === 0, "removal detached th
   ok(cl.ok && cl.competitions.some((c) => c.code === cc2.code) && !JSON.stringify(cl).includes(CUPC) && !JSON.stringify(cl).includes(EVC), "competitions list: club code kept, no golfer-shared code");
   // a PRIVATE (golfer-organized) tournament: only its organizer can share it; then it counts once, pace-only, aliased
   const G1 = await acct("Org Golfer"), G2 = await acct("Reg One"), G3 = await acct("Reg Two");
-  const pt = await J(await post("/api/tournaments/private", G1, { cfg: { name: "Buddies Open", startsAt: Date.now() + 3600000, checkin: "off", course: { id: "mb", name: "Meadowbrook", where: "WI", lat: 43.2, lng: -89.1, teeName: "Blue", layout: "9", holeNums: course.map((h) => h.num), pars: PARS, si: course.map((h) => h.si), yards: PARS.map(() => 360) } }, lat: 43.2, lng: -89.1 }));
+  const pt = await J(await post("/api/tournaments/private", G1, { cfg: { name: "Buddies Open", startsAt: Date.now() + 3600000, checkin: "off", course: { customCard: { reason: "test scorecard" }, id: "mb", name: "Meadowbrook", where: "WI", lat: 43.2, lng: -89.1, teeName: "Blue", layout: "9", holeNums: course.map((h) => h.num), pars: PARS, si: course.map((h) => h.si), yards: PARS.map(() => 360) } }, lat: 43.2, lng: -89.1 }));
   ok(pt.ok && pt.owner?.kind === "golfer", "a golfer creates a private tournament at the club's course");
   await post(`/api/tournament/${pt.code}/organize`, G1, { action: "publish" });
   for (const g of [G2, G3]) await post(`/api/tournament/${pt.code}/register`, g, { name: g === G2 ? "Rex Reed" : "Ria Rowe", hcpIndex: 9 });

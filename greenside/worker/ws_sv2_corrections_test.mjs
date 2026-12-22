@@ -133,7 +133,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
 
 // ===== M: verified outing =====
 {
-  const O = await post("/api/round", { name: "Member outing", outing: true, teamMode: "individual", players: [], course: course18 });
+  const O = await post("/api/round", { name: "Member outing", outing: true, teamMode: "individual", players: [], customCard: { reason: "test scorecard" }, course: course18 });
   const c = await connect(O.code); const from = c.inbox.length; c.send({ type: "addPlayer", id: "u1", name: "Uma", hcp: 0, group: "1" });
   const ses = await c.waitFor((m) => m.type === "session" && m.pid === "u1", 2000, from); await c.identify("u1", { sk: ses?.sk });
   await matrix("M outing", c, O.code, "u1", 6);
@@ -149,7 +149,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
   const ANN_AH = await creatorH("Ann Fox");
   const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" }, ANN_AH);
   ok(!!ann.memberToken, "L: Ann joins the league signed in");
-  const LR = await post("/api/round", { name: "League night", courseName: "Wanaki GC", players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
+  const LR = await post("/api/round", { name: "League night", courseName: "Wanaki GC", customCard: { reason: "test scorecard" }, players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
   const c = await connect(LR.code); const from = c.inbox.length;
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });
   const ses = await c.waitFor((m) => m.type === "session" && m.pid === "a1", 2000, from); await c.identify("a1", { sk: ses?.sk });
@@ -188,7 +188,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
   const auth = (a) => ({ "x-account-id": a.id, "x-account-secret": a.secret });
   const OWN = await acct("Sam Owner"); const G1 = await acct("Ava Reed"), G2 = await acct("Ben Cole");
   const org = (await post("/api/org/create", { name: "SV2 Club" }, auth(OWN))).orgId;
-  const COURSE = { id: "sv2", name: "SV2 GC", where: "", teeName: "White", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 70, slope: 120 };
+  const COURSE = { customCard: { reason: "test scorecard" }, id: "sv2", name: "SV2 GC", where: "", teeName: "White", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 70, slope: 120 };
   const startsAt = Date.now() + 2 * 3600000;
   const cr = await post(`/api/org/${org}/tournament`, { cfg: { name: "SV2 Open", startsAt, course: COURSE, format: "gross", rounds: 2, laterRounds: [{ startsAt: startsAt + 86400000, course: COURSE }], checkin: "off", groupSize: 2 } }, auth(OWN));
   const CODE = cr.code, CODE2 = CODE + "R2";
@@ -251,7 +251,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
 {
   const sockC = async (C) => { const r = await mf.dispatchFetch(`${base}/api/cup/${C}`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept(); const msgs = []; ws.addEventListener("message", (e) => { try { msgs.push(JSON.parse(e.data)); } catch {} }); const waitFor = async (pred, ms = 2000, from = msgs.length) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const h = msgs.slice(from).find(pred); if (h) return h; await sleep(10); } return null; }; return { ws, msgs, waitFor, send: (o) => ws.send(JSON.stringify(o)), close: () => { try { ws.close(); } catch {} } }; };
   const cupState = (C) => get(`/api/cup/${C}`);
-  const cup = await post("/api/cup/create", { name: "SV2 Cup", course: { name: "C", holes: course18.map((h) => ({ num: h.num, par: h.par, si: h.si })) } }, await creatorH());
+  const cup = await post("/api/cup/create", { name: "SV2 Cup", course: { customCard: { reason: "test scorecard" }, name: "C", holes: course18.map((h) => ({ num: h.num, par: h.par, si: h.si })) } }, await creatorH());
   const C = cup.code, ADM = cup.adminToken;
   const admin = await sockC(C);
   admin.send({ type: "inviteGet", token: ADM }); const INV = (await admin.waitFor((m) => m.type === "invite", 2000, 0))?.token;

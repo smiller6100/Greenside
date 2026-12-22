@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { computeStandings, fmtToPar, strokesOn } from "../lib/golf";
+import { computeStandings, fmtToPar, strokesOn, sisOf } from "../lib/golf";
 import Scorecard, { ScorecardStats } from "./Scorecard";
 import { validHoleStat, statIssueOf } from "../lib/statValidity";
 
@@ -73,7 +73,7 @@ export default function RoundSnapshot({ snap, board = true, partialNote }: { sna
           key: p.id, name: String(p.name || ""), isMe: !!snap.me && p.id === snap.me,
           scores: course.map((h: any) => (scores[p.id] || {})[h.num] ?? null),
           cellStatus: (hi: number) => (statIssueOf((scores[p.id] || {})[course[hi]?.num], (rstats[p.id] || {})[course[hi]?.num]) ? "fix" as const : undefined),   // WS-SV
-          pops: useHcp ? course.map((h: any) => strokesOn(p.hcp, h.si)) : undefined,
+          pops: useHcp ? course.map((h: any) => strokesOn(p.hcp, h.si, sisOf(course))) : undefined,
         }))}
       />
       {anyStats && (

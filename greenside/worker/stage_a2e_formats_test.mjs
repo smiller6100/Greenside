@@ -31,19 +31,19 @@ async function run() {
   const COURSE = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 }));
 
   // (1) format-LESS org outing → defaults to net+gross
-  const c1 = (await J(await post(`/api/org/${org}/outing`, A, { name: "No Formats", lat: 43, lng: -88, course: COURSE }))).code;
+  const c1 = (await J(await post(`/api/org/${org}/outing`, A, { name: "No Formats", lat: 43, lng: -88, customCard: { reason: "test scorecard" }, course: COURSE }))).code;
   const d1 = await J(await get(`/api/org/${org}/outing/${c1}/detail`, A));
   ok(d1.ok && d1.outing.formats && d1.outing.formats.net === true && d1.outing.formats.gross === true, "(1) a format-less outing defaults to net+gross at init");
   ok(Object.keys(d1.outing.formats).filter((k) => d1.outing.formats[k]).length === 2, "(1) exactly net+gross defaulted (no extra formats fabricated)");
 
   // (2) an EXPLICIT single-format selection is preserved verbatim — NOT overridden to net/gross
-  const c2 = (await J(await post(`/api/org/${org}/outing`, A, { name: "Stableford Only", lat: 43, lng: -88, course: COURSE, formats: { stableford: true } }))).code;
+  const c2 = (await J(await post(`/api/org/${org}/outing`, A, { name: "Stableford Only", lat: 43, lng: -88, customCard: { reason: "test scorecard" }, course: COURSE, formats: { stableford: true } }))).code;
   const d2 = await J(await get(`/api/org/${org}/outing/${c2}/detail`, A));
   ok(d2.outing.formats.stableford === true, "(2) an explicitly selected format (stableford) is preserved");
   ok(!d2.outing.formats.net && !d2.outing.formats.gross, "(2) the default did NOT inject net/gross over an explicit selection");
 
   // (2b) an explicit selection that EXCLUDES net (gross-only) is preserved (net stays off)
-  const c3 = (await J(await post(`/api/org/${org}/outing`, A, { name: "Gross Only", lat: 43, lng: -88, course: COURSE, formats: { gross: true, net: false } }))).code;
+  const c3 = (await J(await post(`/api/org/${org}/outing`, A, { name: "Gross Only", lat: 43, lng: -88, customCard: { reason: "test scorecard" }, course: COURSE, formats: { gross: true, net: false } }))).code;
   const d3 = await J(await get(`/api/org/${org}/outing/${c3}/detail`, A));
   ok(d3.outing.formats.gross === true && !d3.outing.formats.net, "(2b) a gross-only selection keeps net OFF (not silently re-enabled)");
 
@@ -63,7 +63,7 @@ async function run() {
   await sleep(80);
   const st = JSON.parse(last).state;
   const golf = await import(process.cwd() + "/golf_bundle.mjs");
-  const rs = { players: st.players, scores: st.scores, course: COURSE, handicapMode: st.handicapMode };
+  const rs = { players: st.players, scores: st.scores, customCard: { reason: "test scorecard" }, course: COURSE, handicapMode: st.handicapMode };
   const net = golf.computeStandings(rs, "net");
   const row = net.find((r) => r.id === asg.pid);
   ok(row && Number.isFinite(row.net) && Number.isFinite(row.gross), "(3) net+gross standings are finite/valid (no NaN) on a defaulted-format round");

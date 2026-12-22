@@ -4,7 +4,7 @@
 // (gross / net / stableford over the holes actually played) and `strokesOn` (handicap strokes per hole).
 // This module only adds league rules on top: course handicap, flights, substitutes, weekly finish points
 // (ties split), season totals and drop-worst-N.
-import { computeStandings, strokesOn, type RoundState } from "./golf";
+import { computeStandings, strokesOn, sisOf, type RoundState } from "./golf";
 import { playSides, DEFAULT_MATCH_POINTS, cleanAllowance, defaultAllowance, sideA, sideB, type MatchPointsRule, type MatchOutcome, type LeagueMatchFormat, type Pairing } from "./leagueMatch";
 import { cleanSchedule, cleanPolicy, classifyPlay, type ScheduleConfig, type PlayPolicy, type PlayMode, type Timing, type PlayException } from "./leagueSchedule"; // LGSCHED9
 
@@ -249,7 +249,7 @@ export function resultFromRound(state: RoundState & { courseName?: string; teeNa
   return {
     memberId: o.memberId, playedBy: o.playedBy, isSub: o.isSub, hcpIndex: o.hcpIndex, courseHcp: ch, provisionalHcp,
     holeNums: course.map((h) => h.num), pars, sis, yards: course.map((h) => (typeof h.yards === "number" ? h.yards : null)),
-    scores, pops: course.map((h) => strokesOn(ch, h.si)),
+    scores, pops: course.map((h) => strokesOn(ch, h.si, sisOf(course))),
     thru, holes: course.length, complete: thru === course.length && course.length === o.eventHoles,
     gross: row.gross, net: row.net, toParGross: row.toParGross, toParNet: row.toParNet, stableford: row.points,
     roundCode: String(state.code || ""), courseName: String(state.courseName || ""), teeName: state.teeName || null,

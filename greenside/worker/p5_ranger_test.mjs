@@ -25,7 +25,7 @@ const A = await acct("Owner");
 const org = (await J(await post("/api/org/create", A, { name: "Riverside" }))).orgId;
 const M = await member(org, A, "manager"), P = await member(org, A, "proshop"), V = await member(org, A, "viewer");
 const X = await acct("Outsider");
-const code = (await J(await post(`/api/org/${org}/outing`, A, { name: "Member-Guest", lat: 43, lng: -88, course: [{ num: 1, par: 4, si: 1 }] }))).code;
+const code = (await J(await post(`/api/org/${org}/outing`, A, { name: "Member-Guest", lat: 43, lng: -88, customCard: { reason: "test scorecard" }, course: [{ num: 1, par: 4, si: 1 }] }))).code;
 const startsAt = Date.now() - 60 * 60000;
 ok((await J(await post(`/api/org/${org}/outing/${code}/schedule`, A, { startsAt, tz: "America/Chicago" }))).ok, "schedule set");
 

@@ -66,7 +66,7 @@ async function sock(code) {
 }
 const state = async (code) => (await get(`/api/cup/${code}`)).json();
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
-const cup = await (await post("/api/cup/create", { name: "Coastal Cup", course: { name: "Oak Hollow", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, await creatorH())).json();
+const cup = await (await post("/api/cup/create", { name: "Coastal Cup", course: { customCard: { reason: "test scorecard" }, name: "Oak Hollow", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, await creatorH())).json();
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C);
 let rq = 0;

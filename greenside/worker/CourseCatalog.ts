@@ -1025,8 +1025,27 @@ export class CourseCatalog implements DurableObject {
     // is then refused), its version, and the server's own card for the named tee (null if no such tee).
     if (url.pathname.endsWith("/compcheck") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
-      let r: any = b.courseId ? sql.exec("SELECT * FROM courses WHERE id = ?", this.resolveId(String(b.courseId))).toArray()[0] : null;
-      if (!r && b.name) { r = sql.exec("SELECT * FROM courses WHERE key = ?", (String(b.name) + "|" + String(b.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "")).toArray()[0]; if (r?.merged_into) r = sql.exec("SELECT * FROM courses WHERE id = ?", this.resolveId(r.id)).toArray()[0]; }
+      // A catalog id (c_...) must resolve; a provider id (search result) resolves through its mapping, and one the
+      // catalog hasn't banked yet falls back to the name lookup below.
+      const cid = b.courseId ? String(b.courseId) : "";
+      let r: any = cid.startsWith("c_") ? sql.exec("SELECT * FROM courses WHERE id = ?", this.resolveId(cid)).toArray()[0] : null;
+      if (cid.startsWith("c_") && !r) return Response.json({ found: false, idUnknown: true });
+      if (!r && cid) { const m: any = sql.exec("SELECT course_id FROM course_ext WHERE ext_id = ? LIMIT 2", cid).toArray(); if (m.length === 1) r = sql.exec("SELECT * FROM courses WHERE id = ?", this.resolveId(m[0].course_id)).toArray()[0]; }
+      if (!r && b.name) {
+        // Name + town: the exact key, its disambiguated variants (key~xxxxxx) and records that carry the name as an
+        // alias (kept by merges), each resolved through merges. More than one survivor = ambiguous (pick by id).
+        const key = (String(b.name) + "|" + String(b.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
+        const ids = new Set<string>();
+        for (const x of sql.exec("SELECT id FROM courses WHERE key = ? OR substr(key, 1, ?) = ?", key, key.length + 1, `${key}~`).toArray() as any[]) ids.add(this.resolveId(x.id));
+        const al = String(b.name).trim().toLowerCase();
+        if (al.length >= 3) for (const x of sql.exec("SELECT id, aliases, where_txt FROM courses WHERE lower(COALESCE(aliases,'')) LIKE ? AND merged_into IS NULL LIMIT 20", `%${al.replace(/[%_]/g, "")}%`).toArray() as any[]) {
+          let list: string[] = []; try { list = JSON.parse(x.aliases || "[]"); } catch { /* */ }
+          const town = String(b.where || "").toLowerCase().replace(/[^a-z0-9]/g, ""), xt = String(x.where_txt || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+          if (list.some((v: any) => String(v).trim().toLowerCase() === al) && (!town || !xt || town === xt)) ids.add(this.resolveId(x.id));
+        }
+        if (ids.size > 1) return Response.json({ found: false, ambiguous: true, candidates: [...ids].slice(0, 8) });
+        if (ids.size === 1) r = sql.exec("SELECT * FROM courses WHERE id = ?", [...ids][0]).toArray()[0];
+      }
       if (!r) return Response.json({ found: false });
       let tees: any[] | null = null; try { tees = r.tees ? JSON.parse(r.tees) : null; } catch { /* */ }
       const holes = JSON.parse(r.holes || "[]");
@@ -1034,7 +1053,14 @@ export class CourseCatalog implements DurableObject {
       let saved: string[] = []; try { saved = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { /* */ }
       const tn = b.teeName ? String(b.teeName) : null;
       const tee = tn ? (tees || []).find((t: any) => t && t.name === tn) : null;
-      const teeHoles = tee ? tee.holes : (tn && (!tees || !tees.length) && (!r.default_tee || r.default_tee === tn) ? holes : null);
+      let teeHoles = tee ? tee.holes : (tn && (!tees || !tees.length) && (!r.default_tee || r.default_tee === tn) ? holes : null);
+      // Scoring category: that tee's category par/SI row when the card prints one (rating categories without a row
+      // never imply one — the tee's own row stays the authority).
+      const cat = b.category ? String(b.category) : null;
+      if (cat && Array.isArray(teeHoles)) teeHoles = teeHoles.map((h: any) => {
+        const bc = h && h.byCat && h.byCat[cat]; if (!bc) return h;
+        return { ...h, par: Number(bc.par) || h.par, si: Number(bc.si) || h.si };
+      });
       return Response.json({ found: true, id: r.id, version: r.version || 1, verified: !!r.verified, needsReview: sc.structural || saved.length > 0, issues: [...new Set([...sc.issues.map((i) => i.code), ...saved])], teeHoles, cardHoles: holes });
     }
     if (url.pathname.endsWith("/flagcheck") && request.method === "POST") {

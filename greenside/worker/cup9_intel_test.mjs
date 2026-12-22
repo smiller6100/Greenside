@@ -40,10 +40,10 @@ const AL = (c) => "S" + createHmac("sha256", Buffer.from(AK, "hex")).update(`pac
 await post(`/api/org/${org}/pace-settings`, A, { acceptShared: true, targetMin18: 240 });
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5];
 const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
-const LOC = { courseName: "Meadowbrook", lat: 43.2, lng: -89.1 };
+const LOC = { customCard: { reason: "test scorecard" }, courseName: "Meadowbrook", customCard: { reason: "test scorecard" }, lat: 43.2, lng: -89.1 };
 const board = async () => J(await get(`/api/org/${org}/board`, A));
 const G1 = await acct("Organizer"), G2 = await acct("Reg One"), G3 = await acct("Reg Two");
-const pt = await J(await post("/api/tournaments/private", G1, { cfg: { name: "Buddies Two-Day", rounds: 2, startsAt: Date.now() + 3600000, checkin: "off", course: { id: "mb", name: "Meadowbrook", where: "WI", lat: 43.2, lng: -89.1, teeName: "Blue", layout: "9", holeNums: course.map((h) => h.num), pars: PARS, si: course.map((h) => h.si), yards: PARS.map(() => 360) } }, lat: 43.2, lng: -89.1 }));
+const pt = await J(await post("/api/tournaments/private", G1, { cfg: { name: "Buddies Two-Day", rounds: 2, startsAt: Date.now() + 3600000, checkin: "off", course: { customCard: { reason: "test scorecard" }, id: "mb", name: "Meadowbrook", where: "WI", lat: 43.2, lng: -89.1, teeName: "Blue", layout: "9", holeNums: course.map((h) => h.num), pars: PARS, si: course.map((h) => h.si), yards: PARS.map(() => 360) } }, lat: 43.2, lng: -89.1 }));
 ok(pt.ok && pt.owner?.kind === "golfer", "setup: a golfer creates a two-round private tournament");
 const P = pt.code;
 await post(`/api/tournament/${P}/organize`, G1, { action: "publish" });
@@ -82,7 +82,7 @@ console.log("C2 adoption rules");
 const X1 = `${P}R3`; // beyond the tournament's round count
 await init(X1, { tourParent: P, tourRound: 3 });
 const Y = await acct("Other Organizer");
-const pt2 = await J(await post("/api/tournaments/private", Y, { cfg: { name: "Other", startsAt: Date.now() + 3600000, checkin: "off", course: { id: "mb", name: "Meadowbrook", where: "WI", lat: 43.2, lng: -89.1, teeName: "Blue", layout: "9", holeNums: course.map((x) => x.num), pars: PARS, si: course.map((x) => x.si), yards: PARS.map(() => 360) } }, lat: 43.2, lng: -89.1 }));
+const pt2 = await J(await post("/api/tournaments/private", Y, { cfg: { name: "Other", startsAt: Date.now() + 3600000, checkin: "off", course: { customCard: { reason: "test scorecard" }, id: "mb", name: "Meadowbrook", where: "WI", lat: 43.2, lng: -89.1, teeName: "Blue", layout: "9", holeNums: course.map((x) => x.num), pars: PARS, si: course.map((x) => x.si), yards: PARS.map(() => 360) } }, lat: 43.2, lng: -89.1 }));
 ok(pt2.ok, "setup: a second private tournament");
 b = await board();
 ok(!b.rounds.some((x) => x.code === AL(P) + "R3"), "C2a a child beyond the tournament's round count is not adopted");
