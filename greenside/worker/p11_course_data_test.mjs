@@ -113,8 +113,15 @@ ok(none.tees === null && none.defaultTee === null && none.yardsMissing.length ==
 
 // ---- routes ----
 const DO = (c) => ({ className: c, useSQLite: true });
+// No outbound network: results must not depend on whether the runner can reach a geocoder or OSM (CI can; this
+// container cannot — a geocoded "no coordinates" listing made the alias check environment-dependent on CI).
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
+  // A stubbed geocoder answers ONLY for "Legends Brandybrook" (with the Wales location), reproducing what CI's real
+  // geocoder did: coordinates derived from the name itself must never count as identity evidence.
+  outboundService: (req) => { const u = new URL(req.url);
+    if (u.hostname === "nominatim.openstreetmap.org" && /legends brandybrook/i.test(u.searchParams.get("q") || "")) return Response.json([{ class: "leisure", type: "golf_course", lat: "43.0068", lon: "-88.3547" }]);
+    return new Response("no network in test", { status: 599 }); },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const base = "http://127.0.0.1:8787";
@@ -153,10 +160,13 @@ await api("/api/round", { name: "Mon", courseName: "Brandybrook Links", courseWh
 s = await api("/api/courses/search?q=brandybrook");
 ok((s.body.courses || []).filter((c) => c.saved).length === 2, "a different course is not merged");
 
-// D. an alias spelling WITHOUT coordinates is not associated (name evidence only) -> its own, recoverable record.
+// C/D. an alias spelling WITHOUT its own coordinates is not associated, even when a geocoder finds the alias's location
+// from the name (circular evidence) -> its own, recoverable record.
 await api("/api/round", { name: "Tue", courseName: "Legends Brandybrook", courseWhere: "", course: SCAN.tees[0].holes || SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Cy" }], formats: { gross: true } });
 const all = await (await mf.getDurableObjectNamespace("COURSE_CATALOG")).get((await mf.getDurableObjectNamespace("COURSE_CATALOG")).idFromName("catalog"));
 s = await api("/api/courses/search?q=brandybrook");
+{ const tue = (s.body.courses || []).find((c) => c.saved && c.name === "Legends Brandybrook");
+  ok(tue && Math.abs(tue.lat - 43.0068) < 1e-6, `scenario check: the name-only listing did get geocoded coordinates (${tue?.lat})`); }
 ok((s.body.courses || []).filter((c) => c.saved).length === 3, `a name-only alias (no coords, no town) is NOT merged into the Wales record (${(s.body.courses || []).filter((c) => c.saved).map((c) => c.name)})`);
 // D. a later save with null coordinates never erases the stored location.
 await api("/api/round", { name: "Wed", courseName: "The Legends of Brandybrook", courseWhere: "Wales WI", lat: null, lng: null, course: SCAN.tees[0].holes || SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Di" }], formats: { gross: true } });

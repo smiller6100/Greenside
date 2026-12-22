@@ -62,6 +62,11 @@ Items 4 and 5 above were revised: a name match no longer associates records or s
   produces candidates. The catalog associates a save with an existing record only when `corroborated` holds:
   both records have coordinates within 3 km, and it is the only candidate. Blank town and no coordinates never
   associate; the save becomes a separate, recoverable record.
+- **C (CI finding).** On CI, which can reach the real geocoder, a name-only listing got a location looked up from
+  its own name, and that location then "corroborated" the alias, which is circular evidence. A round's catalog
+  save now marks coordinates geocoded from the name (`coordsFromName`), and those never associate records. The
+  test stubs the geocoder to reproduce this, and blocks all other outbound calls so it gives the same result on
+  every runner.
 - **D. Coordinates.** Name-based coordinate borrowing removed; only a geocoder result is stored. A save with
   null coordinates never erases a stored location (COALESCE). `setcoords` refuses invalid or null values.
   Renaming a verified course keeps its location.

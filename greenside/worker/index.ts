@@ -881,8 +881,9 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   const isTest = normEnv(cfg.env) === "test";
   const v0 = validLatLng(cfg.lat, cfg.lng); // P10-F: a missing/zero/invalid coordinate is "unknown", never (0,0)
   let lat: any = v0 ? v0.lat : undefined, lng: any = v0 ? v0.lng : undefined;
+  let geocoded = false; // P11-C: coordinates looked up FROM the name are never identity evidence
   if (!v0 && cfg.courseName) {
-    try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); const vg = gg ? validLatLng(gg.lat, gg.lng) : null; if (vg) { lat = vg.lat; lng = vg.lng; } } catch { /* non-fatal */ }
+    try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); const vg = gg ? validLatLng(gg.lat, gg.lng) : null; if (vg) { lat = vg.lat; lng = vg.lng; geocoded = true; } } catch { /* non-fatal */ }
   }
   const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
   const { lgTag: _dropTag, ...clean } = cfg || {}; // a client can never plant a tag
@@ -907,7 +908,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
         catHoles = z(catHoles); if (Array.isArray(catTees)) catTees = catTees.map((t: any) => (t && typeof t === "object" ? { ...t, holes: z(t.holes) } : t));
       }
       await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, source: "round" }) });
+        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, source: "round", coordsFromName: geocoded }) });
     } catch { /* non-fatal */ }
   }
   // Register a PROD round at its course for the near-course clubhouse board. Test rounds are never

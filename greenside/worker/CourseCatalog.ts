@@ -709,7 +709,8 @@ export class CourseCatalog implements DurableObject {
           // coordinates within 3 km, and that is the ONLY candidate. Otherwise a new record is kept (recoverable).
           const cands = (sql.exec("SELECT id, name, where_txt, lat, lng FROM courses WHERE lower(name) LIKE ? LIMIT 40", `%${tok}%`).toArray() as any[])
             .filter((r) => aliasCandidates({ name: r.name, where: r.where_txt }, c));
-          const al = cands.filter((r) => corroborated({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng }, c));
+          // Coordinates the worker looked up from this same NAME are not independent evidence (circular): no association.
+          const al = c.coordsFromName ? [] : cands.filter((r) => corroborated({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng }, c));
           if (al.length === 1 && cands.length === 1) { existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE id = ?", al[0].id).toArray(); aliasOf = al[0].id; }
         }
       }
