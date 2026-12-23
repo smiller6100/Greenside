@@ -47,6 +47,11 @@ const TEES = OFF.tees.map(teeCard), BLUE = TEES.find((t) => t.name === "Blue");
 const bb = await up({ name: OFF.course, where: OFF.where, holes: BLUE.holes, tees: TEES, defaultTee: "Blue", source: "provider", coordSrc: "provider", lat: LAT, lng: LNG });
 ok(bb && bb.id, "Brandybrook is a catalog record");
 ok((await adm(`/api/admin/courses/mapview?id=${bb.id}`, null, "nope")).status === 401, "the mapper needs the admin key");
+ok((await adm(`/api/admin/courses/mapedit`, { id: bb.id, reason: "x", edits: [] }, "nope")).status === 401, "map edits need the admin key");
+{ const r = await mf.dispatchFetch(base + `/api/admin/courses/mapview?id=${bb.id}`); ok(r.status === 401, "no key at all: refused"); }
+{ const a = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Signed In Golfer" }) })).json();
+  const r = await mf.dispatchFetch(base + `/api/admin/courses/mapedit`, { method: "POST", headers: { "x-account-id": a.accountId, "x-account-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ id: bb.id, reason: "x", edits: [] }) });
+  ok(r.status === 401, "a signed-in golfer account (not a platform admin) cannot edit maps"); }
 let v = (await adm(`/api/admin/courses/mapview?id=${bb.id}`)).body;
 ok(v.ok && v.location && v.saved === null && v.layouts.length === 1, `opens any catalog course: location known, no saved map yet, one layout (${v.layouts?.length})`);
 // discover + generate (the same call a round makes)

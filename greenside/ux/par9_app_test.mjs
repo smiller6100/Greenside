@@ -25,8 +25,8 @@ await build({ entryPoints: [join(ROOT, "worker/index.ts")], bundle: true, format
   plugins: [{ name: "prodgate", setup(b) { b.onLoad({ filter: /worker[\\/]competition\.ts$/ }, (a) => ({ contents: readFileSync(a.path, "utf8").replace(/\/\/ PAR9-GATE-START[\s\S]*?\/\/ PAR9-GATE-END/, ""), loader: "ts" })); } }] });
 const PERSIST = mkdtempSync(join(tmpdir(), "par9app-"));
 let mf = null;
-const boot = async (script) => { if (mf) await mf.dispose(); mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: script, compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
-  bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
+const boot = async (script) => { if (mf) await mf.dispose(); mf = new Miniflare({ outboundService: () => Response.json({ version: 0.6, elements: [] }) /* no network: every map provider answers "no geometry here" */, modules: true, scriptPath: script, compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
+  bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } }); await mf.ready; };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
 const server = createServer(async (req, res) => { try { const u = new URL(req.url, `http://127.0.0.1:${PORT}`); if (u.pathname.startsWith("/api")) { const c = []; for await (const x of req) c.push(x); const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { method: req.method, headers: req.headers, body: (req.method === "GET" || req.method === "HEAD") ? undefined : Buffer.concat(c) }); res.statusCode = r.status; r.headers.forEach((v, k) => { if (k !== "content-encoding" && k !== "content-length") res.setHeader(k, v); }); res.end(Buffer.from(await r.arrayBuffer())); return; } let p = normalize(join(DIST, decodeURIComponent(u.pathname))); if (!p.startsWith(DIST) || !existsSync(p) || !statSync(p).isFile()) p = join(DIST, "index.html"); res.setHeader("content-type", CT[extname(p)] || "application/octet-stream"); res.end(readFileSync(p)); } catch (e) { res.statusCode = 500; res.end(String(e)); } });
@@ -79,12 +79,21 @@ const cup = await J(await api("/api/cup/create", { name: "Merrill Hills Cup", me
 const C = cup.code, ADM = cup.adminToken;
 let adm = await sock(C);
 let A = (o) => adm.send({ ...o, token: ADM });
-A({ type: "addCourse", setDefault: true, course: { catalogCourseId: CID, name: merrill.name, where: merrill.where, holes: badHoles, teeName: "White", layout: "18" } }); await sleep(300);
+// Today the course check refuses the contradictory card outright (P11: hole 9 must match the catalog's par)...
+A({ type: "addCourse", setDefault: true, course: { catalogCourseId: CID, name: merrill.name, where: merrill.where, holes: badHoles, teeName: "White", layout: "18" } });
+for (let t = 0; t < 200 && !adm.msgs.some((m) => m.type === "denied" && m.action === "addCourse"); t++) await sleep(10);
+ok(adm.msgs.some((m) => m.type === "denied" && m.action === "addCourse"), "today's course check refuses 'hole 9: par 5' against the catalog's par 3");
+// ...so the owner's LEGACY Cup (saved before these checks) is reproduced: the correct card is added, then its stored
+// snapshot is given the historical hole-9 row through the TEST_MODE-only seam (exactly what the production record holds).
+A({ type: "addCourse", setDefault: true, course: { catalogCourseId: CID, name: merrill.name, where: merrill.where, holes: white.holes.map((h) => ({ num: h.num, par: h.par, si: h.si, yards: h.yards })), teeName: "White", layout: "18" } }); await sleep(300);
+{ const s0 = await cupState(C); const sid0 = s0.defaultCourseId; const CUPNS = await mf.getDurableObjectNamespace("CUP_EVENT");
+  const legacy = { ...s0.courses[sid0], holes: s0.courses[sid0].holes.map((h) => (h.num === 9 ? { ...h, par: 5 } : h)) };
+  await CUPNS.get(CUPNS.idFromName(C)).fetch("https://do/__test_cup9", { method: "POST", body: JSON.stringify({ top: { courses: { ...s0.courses, [sid0]: legacy } } }) }); }
 A({ type: "rosterAdd", players: [{ name: "Jane Whitfield", acctId: jane.accountId, hcp: 9, team: "A" }, { name: "Lee Lomax", hcp: 8, team: "B" }] }); await sleep(300);
 A({ type: "sessionAdd", name: "Sunday Singles", format: "singles" }); await sleep(200);
 let st = await cupState(C);
 const JANE = "acct_" + jane.accountId, LEE = st.roster.find((p) => p.name.startsWith("Lee")).id, SNAP = st.defaultCourseId;
-ok(SNAP && st.courses[SNAP].holes[8].par === 5 && st.courses[SNAP].holes[8].yards === 170, "pre-PAR9 gate accepts 'hole 9: par 5, 170 yds' (the owner's Cup)");
+ok(SNAP && st.courses[SNAP].holes[8].par === 5 && st.courses[SNAP].holes[8].yards === 170, "legacy Cup record carries 'hole 9: par 5, 170 yds' (the owner's Cup)");
 A({ type: "matchAdd", sessionId: st.sessions[0].id, sideA: [JANE], sideB: [LEE] }); await sleep(250);
 st = await cupState(C);
 const MT = st.matches[0];

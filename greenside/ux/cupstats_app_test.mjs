@@ -65,8 +65,14 @@ const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C); const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", statsOn: true, method: "gross" }); A({ type: "inviteGet" }); await sleep(200);
 const INV = admin.last("invite")?.token;
-const annS = await sock(C); annS.send({ type: "join", id: "g_ann_cupapp01", name: "Ann Archer", hcp: 8, invite: INV, nonce: "nonce_ann_cupapp_abcdefgh" }); await sleep(250);
-const ANN = "g_ann_cupapp01", annTok = annS.last("youare")?.token;
+// P10-A2: a golfer seats THEMSELVES only with a GS2 account. The shared invite alone no longer mints a guest seat.
+const gS = await sock(C); gS.send({ type: "join", id: "g_guest_cupapp01", name: "Gus Guest", hcp: 8, invite: INV, nonce: "nonce_gus_cupapp_abcdefgh" });
+for (let t = 0; t < 200 && !gS.last("joindenied") && !gS.last("youare"); t++) await sleep(10);
+ok(gS.last("joindenied")?.reason === "account-required" && !gS.last("youare"), "a guest holding the invite is refused a seat (sign-in required)"); gS.close();
+// Ann signs in and joins with the invite through the authenticated route, as the app does.
+const ANNA = await creatorAcct("Ann Archer");
+const annJ = await J(await api(`/api/cup/${C}/account`, { action: "join", name: "Ann Archer", hcp: 8, invite: INV }, { "x-account-id": ANNA.id, "x-account-secret": ANNA.secret }));
+const ANN = annJ.id, annTok = annJ.token;
 ok(!!annTok, "setup: Ann's seat credential");
 A({ type: "rosterAdd", players: [{ name: "Bob Baker", hcp: 12, team: "B" }, { name: "Ida Iver", hcp: 5, team: "A" }, { name: "Gil Grant", hcp: 10, team: "B" }] }); await sleep(250);
 let st = await cupState(C);
@@ -99,7 +105,7 @@ const newCtx = async (w, h, { mode = "coastal", seat = false, adminTok = false }
     if (a.seat) { localStorage.setItem("gs:cup:" + a.C + ":ptoken", a.tok); localStorage.setItem("gs:cup:" + a.C + ":me", a.me); }
     if (a.adminTok) localStorage.setItem("gs:cup:" + a.C + ":token", a.adminTok);
     if (!localStorage.getItem("gs:cups")) localStorage.setItem("gs:cups", JSON.stringify([{ code: a.C, name: "Lakeside Cup", ts: Date.now() }]));
-  } catch {} }, { mode, seat, adminTok: adminTok ? ADM : null, acc: adminTok ? CUPC : null, C, tok: annTok, me: ANN });
+  } catch {} }, { mode, seat, adminTok: adminTok ? ADM : null, acc: adminTok ? CUPC : (seat ? ANNA : null), C, tok: annTok, me: ANN });
   return ctx;
 };
 const settle = async (pg) => { await pg.waitForSelector(".cuph, .cup-panel", { timeout: 10000 }).catch(() => {}); await pg.waitForSelector(".cup-conn", { state: "detached", timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(500); };
@@ -286,7 +292,7 @@ for (const [who, w, h, mode] of [["ann", 390, 844, "coastal"], ["ann", 1280, 860
   await ctx.close();
 }
 
-admin.close(); annS.close();
+admin.close();
 await browser.close(); server.close(); await mf.dispose();
 console.log(`WS-CUPSTATS running app: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

@@ -214,7 +214,12 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   const lc = await post("/api/league/create", { name: "Tuesday League", tz: "UTC" }, LCH); const LA = { "x-league-admin": lc.adminSecret, ...LCH };
   const sid = (await post(`/api/league/${lc.code}/admin`, { op: "season.save", season: { name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } }, LA)).seasons[0].id;
   await post(`/api/league/${lc.code}/admin`, { op: "event.save", event: { seasonId: sid, date: today, holes: 18 } }, LA);
-  const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" });
+  // P10-A2: leagues use GS2 accounts — a guest join is refused; Ann joins signed in.
+  { const g = await mf.dispatchFetch(`${base}/api/league/${lc.code}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Gus Guest" }) });
+    ok(g.status === 401, "L: a guest (no account) cannot join the league"); }
+  const ANNA = await creatorAcct("Ann Fox");
+  const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" }, { "x-account-id": ANNA.id, "x-account-secret": ANNA.secret });
+  ok(!!ann.memberId, "L: Ann joins the league with her account");
   const made = await post("/api/round", { name: "League night", courseName: "SV GC", customCard: { reason: "test scorecard" }, players: [], course: card, formats: { net: true }, handicapMode: "perHole" });
   const code = made.code;
   const c = await sock(code); let from = c.inbox.length;
@@ -225,7 +230,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   // LGCID integration — this scripted "phone" scored the round, so it is an expected device; like the real app it checks
   // in with its (empty) outbox before leaving, otherwise filing is rightly held as "a phone hasn't checked in".
   c.send({ type: "syncReport", dev: "dev-x", pend: {} }); await sleep(300); c.close();
-  const { ctx, pg, errs } = await page({ init: { [`gs:me:${code}`]: "a1", [`gs:claimed:${code}`]: "1", [`gs:sk:${code}:a1`]: ses?.sk || "", "gs:leagues": JSON.stringify([{ code: lc.code, name: "Tuesday League", memberId: ann.memberId, memberToken: ann.memberToken }]) } });
+  const { ctx, pg, errs } = await page({ init: { [`gs:me:${code}`]: "a1", [`gs:claimed:${code}`]: "1", [`gs:sk:${code}:a1`]: ses?.sk || "", "gs:account": JSON.stringify(ANNA), "gs:leagues": JSON.stringify([{ code: lc.code, name: "Tuesday League", memberId: ann.memberId, memberToken: ann.memberToken }]) } });
   await openCard(pg, code);
   ok(/sv-fix/.test(await cellTd(pg, 6).getAttribute("class") || ""), "L: the league card shows the hole to fix");
   await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click(); await pg.waitForTimeout(500);
