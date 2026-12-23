@@ -265,7 +265,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged }: { adminK
   const useOsm = async (c: any) => {
     if (dirty && !(await askConfirm("Replace the draft with this OpenStreetMap course? Your unsaved changes will be lost.", { confirmLabel: "Replace" }))) return;
     setHist([base]); setHi(0);
-    await save({ useOsm: { osmId: c.osmId, sig: c.sig }, edits: [], renumber: undefined, create: undefined });
+    await save({ useOsm: { osmId: c.osmId, sig: c.sig, ...(c.loop ? { loop: c.loop } : {}) }, edits: [], renumber: undefined, create: undefined });
     setOsm(null);
   };
 
@@ -393,7 +393,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged }: { adminK
             <div className="mw-osmlist" data-testid="mw-osm">
               <div className="mw-review-h"><b>OpenStreetMap courses at this facility</b><button className="cda-icon" onClick={() => setOsm(null)} aria-label="Close OpenStreetMap courses"><X size={18} /></button></div>
               {(osm.courses || []).map((c: any) => (
-                <div className="mw-osmrow" key={c.osmId || c.i} data-osm={c.osmId}>
+                <div className="mw-osmrow" key={(c.osmId || c.i) + (c.loop ? `/${c.loop}` : "")} data-osm={c.osmId} data-loop={c.loop || undefined}>
                   <div><b>{c.name || "Unnamed course"}</b><span>{c.holes} holes{c.atPoint ? " · at the saved location" : ` · ${c.meters} m away`}</span></div>
                   <span className={`cda-chip ${c.assoc?.status === "ok" ? "ok" : c.assoc?.status === "mismatch" ? "bad" : "warn"}`}>{!c.assoc ? "Not compared" : c.assoc.status === "ok" ? "Matches the scorecard" : c.assoc.status === "mismatch" ? `Does not match (${c.assoc.fails} holes)` : "Partly matches"}</span>
                   <button className="ghostbtn" disabled={!!busy} onClick={() => void useOsm(c)}>Use this course</button>
