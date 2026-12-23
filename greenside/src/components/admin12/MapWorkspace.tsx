@@ -19,6 +19,9 @@
 // Imagery: Esri World Imagery tiles, displayed with attribution and never stored (same terms as the hole view).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, Plus, Minus, RotateCcw, RotateCw, Compass, Maximize2, Ruler, MousePointer2, Flag, CircleDot, Spline, Pentagon, Trash2, Check, X, RefreshCw, Layers, ArrowUp, ChevronLeft, ChevronRight, History, Eye, AlertTriangle, MapPin } from "lucide-react";
+import ConflictResolve from "./ConflictResolve"; // P12R3 — verified-map conflict resolution
+import EarlierMap from "./EarlierMap"; // P12R3 — assign an earlier, unassigned map
+import LoopAssign from "./LoopAssign"; // P12R3 — which OpenStreetMap loop is which nine
 import { askText, askConfirm } from "../ui/ask9";
 import { assocReport, measureHole, geoYards, geoMeters, bearingDeg, type CardHole } from "../../lib/holeAssoc";
 
@@ -344,41 +347,6 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       else { setMsg(errText(d)); if (d.error === "stale-map") await load(layout, true); }
     } catch { setMsg("Couldn't save — check the connection."); } finally { setBusy(""); }
   };
-  // P12R3 — a VERIFIED map the official scorecard contradicts on some holes: guidance is withheld for those holes until
-  // an administrator who has reviewed them says so here (reason + evidence, audited). Geometry and scorecard are not
-  // changed; the resolution lapses by itself when either changes. `revoke` withdraws one.
-  const resolveConflict = async (holeNums: number[], revoke = false) => {
-    if (!view?.integrity || !holeNums.length) return;
-    const list = holeNums.join(", ");
-    const reason = await askText(revoke ? `Why is the resolution for hole${holeNums.length > 1 ? "s" : ""} ${list} being withdrawn? Distances are hidden again for ${holeNums.length > 1 ? "them" : "it"}.` : `Hole${holeNums.length > 1 ? "s" : ""} ${list}: the verified map and the official scorecard disagree. Why is the map right as it stands? Neither the map nor the scorecard is changed.`, { required: true, confirmLabel: revoke ? "Withdraw" : "Continue" });
-    if (!reason) return;
-    let evidence = "";
-    if (!revoke) { evidence = (await askText("Evidence (what you checked: walked the hole, yardage book, club confirmation)", { required: true, confirmLabel: "Show distances again" })) || ""; if (!evidence) return; }
-    setBusy("save"); setMsg("");
-    try {
-      const d: any = await wf("mapresolve", { holes: holeNums, reason, evidence, cardRev: view.integrity.cardRev, geoSig: view.integrity.geoSig, revoke });
-      if (d.ok) { await load(layout, true); onChanged?.(); setMsg(revoke ? `Resolution withdrawn for hole${holeNums.length > 1 ? "s" : ""} ${list}.` : `Resolved: golfers see distances for hole${holeNums.length > 1 ? "s" : ""} ${list} again.`); }
-      else { setMsg(d.error === "stale-review" ? "The scorecard or the map changed since it was opened. It has been reloaded: review it again." : d.error === "evidence-required" ? "Evidence is required (at least a few words on what you checked)." : d.error === "reason-required" ? "A reason is required." : d.error === "not-in-conflict" ? "That hole is no longer in conflict." : "Couldn't record the resolution."); if (d.error === "stale-review" || d.error === "not-in-conflict") await load(layout, true); }
-    } catch { setMsg("Couldn't record the resolution — check the connection."); } finally { setBusy(""); }
-  };
-  // P12R3 — an earlier map stored for this location before the course had its own id is never used for the course
-  // until an administrator assigns it (the server asks for the course and layout to be typed, and audits it).
-  const adoptEarlier = async () => {
-    if (!view?.earlier) return;
-    setBusy("save"); setMsg("");
-    try {
-      const call = async (confirm: string) => (await fetch("/api/admin/courses/claimmap", { method: "POST", headers: H8, body: JSON.stringify({ id: courseId, layout: view.layout ?? null, sourceKey: view.earlier.key, confirm, by: "platform admin", note: "assigned in the mapping workspace" }) })).json();
-      let d: any = await call("");
-      if (!d.ok && d.error === "confirm-required" && d.expected) {
-        setBusy("");
-        const typed = await askText(`Assign the earlier map (${view.earlier.holes} holes) to this course? To confirm which course and layout it belongs to, type exactly: ${d.expected}`, { required: true, confirmLabel: "Assign map" });
-        if (!typed) return;
-        setBusy("save"); d = await call(typed.trim());
-      }
-      if (d.ok) { await load(layout, false); onChanged?.(); setMsg("The earlier map is now this course's map. Check it against the scorecard, then verify or correct it."); }
-      else setMsg(d.message || (d.error === "confirm-required" ? "Not assigned: the confirmation text did not match." : "Couldn't assign the earlier map."));
-    } catch { setMsg("Couldn't assign the earlier map — check the connection."); } finally { setBusy(""); }
-  };
   // Revision history: every published revision, who / when / why; restore one as a NEW revision.
   const openHistory = async () => {
     setBusy("revs"); setMsg("");
@@ -438,14 +406,21 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const course = view?.course;
   const drawing = cur && tool !== "move" && tool !== "tee" && tool !== "greenC" && tool !== "measure";
   const fitOf = (num: number) => rep?.holes.find((h) => h.num === num) || null;
+  // P12R3 — the unit of the scorecard's distances: recorded by an administrator, declared by the card's source,
+  // inferred from the mapped lengths (said so), or not known (read as yards).
+  const cardUnit = (() => { const rec = course?.unit === "m" || course?.unit === "yd" ? course.unit : null; const inf = rep?.unit && rep.unit.source !== "assumed" ? rep.unit : null;
+    const unit: "m" | "yd" = rec || (inf ? inf.unit : "yd"); const how = rec ? (course?.unitRecorded ? "recorded" : "declared") : inf ? inf.source : "unknown";
+    return { unit, how, abbr: unit === "m" ? "m" : "yds", word: unit === "m" ? "metres" : "yards" }; })();
+  const inCard = (yds: number | null | undefined) => (yds == null ? null : cardUnit.unit === "m" ? Math.round(yds / M2Y) : yds);
   // the current hole's scorecard rows (every tee) beside what is mapped
   const curCard = (() => {
     if (!cur) return null; const idx = cardHoles.findIndex((c: any, i: number) => (view?.layout ? i + 1 : c.num) === cur.ref); const c: any = idx >= 0 ? cardHoles[idx] : null;
     const m = measureHole(cur); const f = fitOf(cur.ref); const g = cur.greenC || null;
-    const tees = ((course?.tees || []) as any[]).map((t) => { const th = c ? (t.holes || []).find((x: any) => x.num === c.num && (x.nine || "") === (c.nine || "")) : null; const p = cur.teePts[String(t?.name || "").trim()] || null; return { name: String(t?.name || "Tee"), yards: th && Number(th.yards) > 0 ? Number(th.yards) : null, mapped: p && g ? Math.round(geoYards(p, g)) : null }; });
+    // P12R3 — per-tee numbers are shown and compared in the CARD's unit (a metric card is not read as yards)
+    const tees = ((course?.tees || []) as any[]).map((t) => { const th = c ? (t.holes || []).find((x: any) => x.num === c.num && (x.nine || "") === (c.nine || "")) : null; const p = cur.teePts[String(t?.name || "").trim()] || null; return { name: String(t?.name || "Tee"), yards: th && Number(th.yards) > 0 ? Number(th.yards) : null, mapped: p && g ? Math.round(geoYards(p, g) / (cardUnit.unit === "m" ? M2Y : 1)) : null }; });
     const warn: string[] = [];
     if (f && (f.verdict === "fails" || f.verdict === "loose")) warn.push(...f.notes.slice(0, 3));
-    for (const t of tees) if (t.yards && t.mapped != null && Math.abs(t.mapped - t.yards) > Math.max(25, t.yards * 0.08)) warn.push(`${t.name}: mapped ${t.mapped} yds from its tee point, the card says ${t.yards}. Check the tee point or the green.`);
+    for (const t of tees) if (t.yards && t.mapped != null && Math.abs(t.mapped - t.yards) > Math.max(25, t.yards * 0.08)) warn.push(`${t.name}: mapped ${t.mapped} ${cardUnit.abbr} from its tee point, the card says ${t.yards}. Check the tee point or the green.`);
     if (rep?.suggestion && rep.suggestion.mapping.some((x) => x.ref === cur.ref && x.num !== cur.ref)) warn.push(`Likely the wrong hole number: ${rep.suggestion.detail}.`);
     if (c && c.par && Number(cur.par) && Number(cur.par) !== c.par) warn.push(`OpenStreetMap tags this hole par ${Number(cur.par)}; the scorecard (par ${c.par}) is the authority.`);
     if (!c) warn.push("This hole number is not on the scorecard.");
@@ -489,23 +464,9 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           <button className="cda-icon sm" onClick={() => setIssue(null)} aria-label="Dismiss the issue"><X size={14} /></button>
         </div>
       )}
-      {view?.saved?.verified && (view.integrity?.hold?.length > 0 || view.integrity?.resolved?.length > 0) && (
-        <div className="mw-suggest mw-conflict" data-testid="mw-conflict">
-          <span>{view.integrity.hold.length > 0
-            ? <>This map is verified, but the official scorecard disagrees with it on hole{view.integrity.hold.length > 1 ? "s" : ""} <b>{view.integrity.hold.join(", ")}</b>. Golfers are not shown distances for {view.integrity.hold.length > 1 ? "those holes" : "that hole"}. Correct the map (or the scorecard), or confirm the map is right.</>
-            : <>Every conflict with the scorecard on this verified map has been resolved.</>}
-            {view.integrity.resolved.length > 0 ? ` Resolved by an administrator: hole${view.integrity.resolved.length > 1 ? "s" : ""} ${view.integrity.resolved.join(", ")}.` : ""}</span>
-          {view.integrity.hold.map((n: number) => <button key={n} className="ghostbtn" disabled={!!busy} data-hole={n} onClick={() => void resolveConflict([n])}>Hole {n} is right</button>)}
-          {view.integrity.hold.length > 1 && <button className="ghostbtn" disabled={!!busy} onClick={() => void resolveConflict(view.integrity.hold)}>All are right</button>}
-          {view.integrity.resolved.map((n: number) => <button key={`r${n}`} className="ghostbtn" disabled={!!busy} data-reopen={n} onClick={() => void resolveConflict([n], true)}>Withdraw hole {n}</button>)}
-        </div>
-      )}
-      {view?.earlier && !view.saved && (
-        <div className="mw-suggest" data-testid="mw-earlier">
-          <span>An earlier map with {view.earlier.holes} hole{view.earlier.holes === 1 ? "" : "s"} is stored for this location, from before this course had its own record{view.earlier.status === "mismatch" ? "; it does not match this scorecard" : view.earlier.status === "ok" ? "; it matches this scorecard" : ""}. It is not used for this course until it is assigned.</span>
-          <button className="ghostbtn" disabled={!!busy} onClick={() => void adoptEarlier()}>Assign it to this course</button>
-        </div>
-      )}
+      <LoopAssign adminKey={adminKey} courseId={courseId} onChanged={() => { void load(layout, true); onChanged?.(); }} />
+      {view && <EarlierMap adminKey={adminKey} courseId={courseId} layout={layout} view={view} onChanged={() => { void load(layout, true); onChanged?.(); }} />}
+      {view && <ConflictResolve key={`${view.integrity?.cardRev}|${view.integrity?.geoSig}|${(view.integrity?.hold || []).join(",")}`} adminKey={adminKey} courseId={courseId} layout={layout} view={view} onChanged={() => { void load(layout, true); onChanged?.(); }} />}
       {stale && (
         <div className="mw-suggest" data-testid="mw-stale">
           <span>The published map changed (now version {baseVersion}) after this draft was started on version {stale.from}. Your draft is kept and has not been published.</span>
@@ -675,8 +636,8 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
               <div className="mw-hc-len" data-testid="mw-hc-len">Mapped: {curCard.m.lineYds != null ? <b>{ydm(curCard.m.lineYds)}</b> : <b>—</b>} along the centerline{curCard.m.straightYds != null && curCard.m.straightYds !== curCard.m.lineYds ? `, ${ydm(curCard.m.straightYds)} straight` : ""}</div>
               {curCard.tees.length > 0 ? (
                 <table className="mw-hc-tees"><thead><tr><th>Tee</th><th>Card</th><th>From its point</th></tr></thead>
-                  <tbody>{curCard.tees.map((t) => <tr key={t.name}><td>{t.name}</td><td>{t.yards != null ? `${t.yards} yds` : "—"}</td><td>{t.mapped != null ? `${t.mapped} yds${t.yards ? ` (${t.mapped - t.yards >= 0 ? "+" : ""}${t.mapped - t.yards})` : ""}` : "no point"}</td></tr>)}</tbody></table>
-              ) : curCard.c && Number(curCard.c.yards) > 0 ? <div className="mw-hc-len">Card: {curCard.c.yards} yds</div> : <div className="mw-hc-len">The scorecard has no yardage for this hole.</div>}
+                  <tbody>{curCard.tees.map((t) => <tr key={t.name}><td>{t.name}</td><td>{t.yards != null ? `${t.yards} ${cardUnit.abbr}` : "—"}</td><td>{t.mapped != null ? `${t.mapped} ${cardUnit.abbr}${t.yards ? ` (${t.mapped - t.yards >= 0 ? "+" : ""}${t.mapped - t.yards})` : ""}` : "no point"}</td></tr>)}</tbody></table>
+              ) : curCard.c && Number(curCard.c.yards) > 0 ? <div className="mw-hc-len">Card: {curCard.c.yards} {cardUnit.abbr}</div> : <div className="mw-hc-len">The scorecard has no yardage for this hole.</div>}
               {curCard.warn.length > 0 && <ul className="mw-hc-warn" data-testid="mw-hc-warn">{curCard.warn.map((w, i) => <li key={i}>{w}</li>)}</ul>}
             </div>
           )}
@@ -687,8 +648,9 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
                 <li key={i} className={x.severity === "block" ? "bad" : ""}>{x.hole ? <button className="cda-link" onClick={() => { if (h) { setSelHole(h.uid); setSel(null); setTool("move"); holeUp(h); } else addHole(x.hole); }}>Hole {x.hole}</button> : <span>Course</span>} {x.detail}</li>); })}</ul>
               {list.length > 14 && <p className="hint left">and {list.length - 14} more.</p>}
             </div>); })()}
+          {cardHoles.length > 0 && <p className="hint left" data-testid="mw-card-unit" data-unit={cardUnit.unit} data-how={cardUnit.how}>Scorecard distances are in <b>{cardUnit.word}</b>{cardUnit.how === "recorded" ? " (recorded for this course)" : cardUnit.how === "declared" ? " (stated by the card's source)" : cardUnit.how === "inferred" ? " — worked out from the mapped lengths, not recorded. Record the unit on the Scorecard tab." : " — no unit is recorded; they are read as yards. Record the unit on the Scorecard tab if this card is metric."}{cardUnit.unit === "m" ? " The map column is shown in metres to match." : ""}</p>}
           <table className="mw-table" data-testid="mw-table">
-            <thead><tr><th>Hole</th><th>Par</th><th>Card yds</th><th>Map yds</th><th>Check</th><th>Number</th></tr></thead>
+            <thead><tr><th>Hole</th><th>Par</th><th>Card {cardUnit.abbr}</th><th>Map {cardUnit.abbr}</th><th>Check</th><th>Number</th></tr></thead>
             <tbody>
               {cardHoles.map((c: any, i: number) => {
                 const num = view?.layout ? i + 1 : c.num; const h = holes.find((x) => x.ref === num) || null; const m = h ? measureHole(h) : null; const f = fitOf(num);
@@ -697,8 +659,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
                   <tr key={`${c.nine || ""}${c.num}`} className={`${cur && h && cur.uid === h.uid ? "on" : ""} ${f?.verdict === "fails" ? "bad" : ""} ${issue?.hole === num ? "issue" : ""}`} onClick={() => { if (!h) { addHole(num); try { boxRef.current?.scrollIntoView({ block: "start" }); } catch { /* */ } } if (h) { setSelHole(h.uid); setSel(null); setTool("move"); holeUp(h); /* phone: the table sits under the map */ try { const r = boxRef.current?.getBoundingClientRect(); if (r && (r.top < 0 || r.top > window.innerHeight * 0.5)) boxRef.current?.scrollIntoView({ block: "start" }); } catch { /* */ } } }}>
                     <td>{c.nine ? `${c.nine} ` : ""}{c.num}</td>
                     <td>{c.par ?? "—"}{h && Number(h.par) && c.par && Number(h.par) !== c.par ? <em className="mw-osmpar" title="OpenStreetMap's par tag differs; the scorecard is used"> (OSM {Number(h.par)})</em> : null}</td>
-                    <td>{lo == null ? "—" : lo === hi2 ? lo : `${lo}–${hi2}`}</td>
-                    <td>{m ? (m.lineYds ?? m.straightYds ?? "—") : "—"}</td>
+                    <td>{(() => { if (cardUnit.unit !== "m") return lo == null ? "—" : lo === hi2 ? lo : `${lo}–${hi2}`;
+                      // a metric card: the numbers as printed (not converted there and back)
+                      const raw = [...((course?.tees || []) as any[]).map((t) => (t.holes || []).find((x: any) => x.num === c.num && (x.nine || "") === (c.nine || ""))?.yards), c.yards].map(Number).filter((v) => v > 0);
+                      return raw.length ? (Math.min(...raw) === Math.max(...raw) ? raw[0] : `${Math.min(...raw)}–${Math.max(...raw)}`) : "—"; })()}</td>
+                    <td>{m ? (inCard(m.lineYds ?? m.straightYds) ?? "—") : "—"}</td>
                     <td>{!h ? <span className="cda-chip">Not mapped</span> : !f || f.verdict === "unknown" ? <span className="cda-chip">—</span> : <span className={`cda-chip ${f.verdict === "fits" ? "ok" : f.verdict === "fails" ? "bad" : "warn"}`} title={f.notes.join("; ")}>{f.verdict === "fits" ? "Fits" : f.verdict === "fails" ? "Does not fit" : "Loose"}</span>}</td>
                     <td onClick={(e) => e.stopPropagation()}>{h && <select aria-label={`Hole number for the geometry now numbered ${h.ref}`} value={h.ref} onChange={(e) => setNumber(h.uid, Number(e.target.value))}>{numberOpts.map((n) => <option key={n} value={n}>{n}</option>)}</select>}</td>
                   </tr>

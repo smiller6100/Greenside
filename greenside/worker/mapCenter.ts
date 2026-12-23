@@ -26,7 +26,7 @@
 //      count cap for resolved tasks, and a bounded history per task. A cap that is hit is recorded and shown.
 //   6. Every state change is written to the task's history with actor, time and reason; an administrator's change is
 //      also written to the catalog's audit trail (mapaudit).
-import { mapIssues, structuralEvidence, structSummary, type CardHole } from "../src/lib/holeAssoc";
+import { mapIssues, structuralEvidence, structSummary, structuralHolds, type CardHole } from "../src/lib/holeAssoc";
 
 export type McSeverity = "block" | "review" | "info";
 export type McIssue = { code: string; severity: McSeverity; hole: number; detail: string };
@@ -43,7 +43,10 @@ export type McReport = { cid: string; layout: string | null; src: "golfer" | "wa
 /** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
  *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make
  *  in the mapping workspace, and the last one would file a task for every golfer-created course. */
-export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect"]);
+export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion"]);
+/** Codes whose tasks are kept from the catalog's own records (mcDirect), not from a map report: a report neither files
+ *  nor resolves them. `pin-suggestion`: a golfer's pin waiting for review is an outstanding correction. */
+export const MC_DIRECT = new Set(["pin-suggestion"]);
 const SEV_W: Record<string, number> = { block: 3, review: 2, info: 1 };
 
 /** PURE: what is wrong with this course's map, from facts already computed. `map` is the hole-map answer (or the saved
@@ -60,17 +63,28 @@ export function buildReport(i: { cid: string; layout: string | null; src: McRepo
   const add = (code: string, severity: McSeverity, detail: string, hole?: number | null) => { const h = Number.isInteger(Number(hole)) && Number(hole) >= 1 && Number(hole) <= 99 ? Number(hole) : 0; const k = `${code}|${h}`; if (seen.has(k) || !MC_CODES.has(code) || out.length >= 120) return; seen.add(k); out.push({ code, severity, hole: h, detail: String(detail || "").slice(0, 240) }); };
   if (outage) { add("provider-outage", "info", "no geometry source could be reached; this says nothing about the course"); return { cid: i.cid, layout: i.layout || null, src: i.src, basis, issues: out }; }
   // Scorecard-level and map-level issues: the one description shared with the admin workspace (mapIssues).
+  // Several loops are mapped on this ground and nothing says which one this course (or each nine of this layout) plays:
+  // ONE task, whose correction is the nine-to-loop assignment in the workspace. It stands for the "blended build" the
+  // same unresolved choice produces (the first hole of each number), which would only repeat it.
+  const amb = avail && !i.verified && m.ambiguous && typeof m.ambiguous === "object" ? m.ambiguous : null;
+  const loopTask = !!(amb && amb.loopChoice === true && Array.isArray(m.loops) && m.loops.length > 1);
+  if (loopTask) add("loop-unassigned", "block", `${m.loops.length} loops are mapped on this ground (${m.loops.slice(0, 6).map((l: any) => String(l?.label || l?.key || "?").slice(0, 24)).join(", ")}) and none is assigned to ${i.layout ? "each nine of this selection" : "this course"}${amb.why ? `: ${String(amb.why).slice(0, 110)}` : ""}`);
   const raw = cs ? mapIssues({ map: avail ? m : null, card, cardState: cs, verified: !!i.verified, resolved: i.resolved || [], stamp: i.stamp, banked: true }) : [];
   for (const x of raw) {
     if (x.code === "map-missing") { if (none) add("map-missing", "review", m.detail === "no-holes-mapped" ? `OpenStreetMap has the course${m.osmName ? ` (${String(m.osmName).slice(0, 60)})` : ""} but no holes drawn in it` : "OpenStreetMap has no golf holes mapped here"); continue; } // an unknown "no map" is not evidence of anything
     // On a VERIFIED map a contradicted hole is one task, `verified-conflict` (it closes when an administrator corrects the
     // map or the scorecard, or resolves the conflict); the per-hole comparison codes would only repeat it.
     if (i.verified && (x.code === "hole-fails-card" || x.code === "duplicate-number")) continue;
+    if (loopTask && x.code === "ambiguous-build") continue;
     add(x.code, x.severity, x.detail, x.hole);
   }
   // Structural evidence (card or no card). A person verified a verified map: its routing is not second-guessed.
   if (avail && !i.verified) {
-    let s: any = null; try { s = m.struct && typeof m.struct === "object" ? m.struct : structSummary(structuralEvidence(m)); } catch { s = null; }
+    let s: any = null, se: any = null; try { se = structuralEvidence(m); s = m.struct && typeof m.struct === "object" ? m.struct : structSummary(se); } catch { s = null; }
+    // Structural HOLDS (structuralHolds: measured well outside the boundary, or reversed with no green of its own fixing
+    // the direction): the golfer is shown no distances on that hole, so its task blocks. Same code as the suspicion,
+    // so one hole and one problem is still one task.
+    try { for (const h of se ? structuralHolds(se) : []) add(h.why === "outside" ? "hole-outside" : "reversed-suspect", "block", `distances are withheld on this hole: ${h.detail}`, h.num); } catch { /* the report below still lists them */ }
     if (s) {
       const arr = (v: any): number[] => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n >= 1) : []);
       for (const h of arr(s.breaks)) add("routing-break", "review", `the green of hole ${h} is far from the tee of hole ${h + 1}: these may not be consecutive holes`, h);
@@ -101,6 +115,7 @@ export function gone(code: string, hole: number, b: McBasis): string | null {
     case "tee-missing": case "green-missing": return b.map && has >= 1 ? "the hole now has it mapped" : null;
     case "hole-fails-card": case "verified-conflict": return b.map && b.card && has >= 1 ? "the hole now agrees with the scorecard (or the conflict was resolved)" : null;
     case "course-mismatch": case "numbering-suggestion": return b.map && b.card ? "the map now fits the scorecard" : null;
+    case "loop-unassigned": return b.map ? (b.verified ? "the map was verified by a person" : "the loop this course plays is now identified") : null;
     case "ambiguous-build": case "hole-unnumbered": return b.map ? "no longer detected in the map" : null;
     case "routing-break": case "hole-outside": case "reversed-suspect": case "swap-suspect": case "shift-suspect": return b.map ? (b.verified ? "the map was verified by a person" : "no longer detected in the map") : null;
     default: return null;
@@ -170,7 +185,7 @@ export function mcApply(sql: Sql, host: McHost, rep: McReport, now = Date.now())
   const byKey = new Map<string, any>(rows.map((r) => [`${r.code}|${r.hole}`, r]));
   const hourKey = `new:${new Date(now).toISOString().slice(0, 13)}`;
   for (const is of rep.issues) {
-    if (!MC_CODES.has(is.code)) continue;
+    if (!MC_CODES.has(is.code) || MC_DIRECT.has(is.code)) continue;
     const r = byKey.get(`${is.code}|${is.hole}`);
     if (r) {
       const reopen = r.status === "resolved"; // a dismissed task stays dismissed (an administrator decided); it is still counted
@@ -202,6 +217,41 @@ export function mcApply(sql: Sql, host: McHost, rep: McReport, now = Date.now())
   }
   try { sql.exec("DELETE FROM mc_meta WHERE k LIKE 'new:%' AND k != ?", hourKey); } catch { /* */ }
   prune(sql, host.env, now);
+  return res;
+}
+
+/** Keep the tasks of one catalog-held code (MC_DIRECT) equal to what the catalog holds for the course: `want` is every
+ *  layout + hole that has it now. A missing task is filed (same caps), a resolved one re-opens, a dismissed one stays
+ *  dismissed, and an active one no longer wanted is resolved with `why`. Never counts golfer demand. */
+export function mcDirect(sql: Sql, host: McHost, cidIn: string, code: string, want: { layout: string | null; hole: number; severity: McSeverity; detail: string }[], why: string, now = Date.now()): any {
+  const c = host.course(cidIn); if (!c || !c.ok || !MC_DIRECT.has(code)) return { ok: false, error: "not-a-catalog-course" };
+  const cid = c.id, L = mcLimits(host.env), res = { ok: true, created: 0, updated: 0, resolved: 0, reopened: 0, capped: 0 };
+  const rows = sql.exec("SELECT * FROM mc_task WHERE cid = ? AND code = ?", cid, code).toArray() as any[];
+  const byKey = new Map<string, any>(rows.map((r) => [`${r.layout || ""}|${r.hole}`, r])); const found = new Set<string>();
+  const hourKey = `new:${new Date(now).toISOString().slice(0, 13)}`;
+  for (const w of want.slice(0, 200)) {
+    const layout = w.layout || "", hole = Number.isInteger(w.hole) && w.hole >= 1 && w.hole <= 99 ? w.hole : 0, k = `${layout}|${hole}`, detail = String(w.detail || "").slice(0, 240);
+    if (found.has(k)) continue; found.add(k);
+    const r = byKey.get(k);
+    if (r) {
+      const reopen = r.status === "resolved";
+      if (reopen) { sql.exec("UPDATE mc_task SET status = 'open', last_at = ?, detail = ?, severity = ?, reopened = reopened + 1, resolved_at = NULL, resolved_by = NULL, resolution = NULL WHERE id = ?", now, detail, w.severity, r.id); log(sql, r.id, now, "system", "reopened", `detected again: ${detail}`); res.reopened++; }
+      else if (r.detail !== detail || r.severity !== w.severity) { sql.exec("UPDATE mc_task SET last_at = ?, detail = ?, severity = ? WHERE id = ?", now, detail, w.severity, r.id); res.updated++; }
+      continue;
+    }
+    const hour = Number(metaGet(sql, hourKey)) || 0;
+    if (hour >= L.newPerHour) { capHit(sql, "rate", now, cid); res.capped++; continue; }
+    if (cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE cid = ? AND ${ACTIVE}`, cid) >= L.perCourse) { capHit(sql, "course", now, cid); res.capped++; continue; }
+    if (cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE}`) >= L.maxActive) { capHit(sql, "total", now, cid); res.capped++; continue; }
+    sql.exec("INSERT INTO mc_task (cid,layout,hole,code,severity,detail,status,first_at,last_at,n,days,retry_n,src) VALUES (?,?,?,?,?,?,'open',?,?,0,0,0,'system')", cid, layout, hole, code, w.severity, detail, now, now);
+    const id = Number(one(sql, "SELECT id FROM mc_task WHERE cid = ? AND layout = ? AND hole = ? AND code = ?", cid, layout, hole, code)?.id);
+    metaSet(sql, hourKey, hour + 1); log(sql, id, now, "system", "detected", detail); res.created++;
+  }
+  for (const r of rows) {
+    if ((r.status !== "open" && r.status !== "in-progress") || found.has(`${r.layout || ""}|${r.hole}`)) continue;
+    sql.exec("UPDATE mc_task SET status = 'resolved', resolved_at = ?, resolved_by = 'system', resolution = ? WHERE id = ?", now, `Checked again automatically: ${why}.`, r.id);
+    log(sql, r.id, now, "system", "auto-resolved", why); res.resolved++;
+  }
   return res;
 }
 

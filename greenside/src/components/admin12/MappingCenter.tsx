@@ -17,7 +17,8 @@ export const MC_LABEL: Record<string, string> = {
   "hole-missing": "Hole not mapped", "hole-unnumbered": "Mapped holes without numbers", "tee-missing": "Tee not mapped", "green-missing": "Green not mapped", "hole-fails-card": "Hole does not fit the scorecard",
   "duplicate-number": "Hole number mapped twice", "ambiguous-build": "Several courses or nines blended", "course-mismatch": "Map does not match the scorecard", "numbering-suggestion": "Hole numbers look wrong",
   "verified-conflict": "Verified map and scorecard disagree", "routing-break": "Routing break", "hole-outside": "Hole outside the course boundary", "reversed-suspect": "Hole may be drawn backwards",
-  "swap-suspect": "Hole numbers may be swapped", "shift-suspect": "Numbering may be shifted" };
+  "swap-suspect": "Hole numbers may be swapped", "shift-suspect": "Numbering may be shifted",
+  "loop-unassigned": "Nine not assigned to its mapped loop", "pin-suggestion": "Golfer pin waiting for review" };
 const SEV: Record<string, [string, string]> = { block: ["Distances withheld", "bad"], review: ["Needs review", "warn"], info: ["For information", ""] };
 const HIST: Record<string, string> = { detected: "Detected", reopened: "Met again: reopened", "auto-resolved": "Resolved automatically", assigned: "Assigned", unassigned: "Assignment removed", started: "Work started", stopped: "Work paused", resolved: "Marked resolved", dismissed: "Dismissed", retry: "Provider asked again" };
 const VIEWS: [string, string][] = [["active", "Outstanding"], ["in-progress", "In progress"], ["resolved", "Completed"], ["dismissed", "Dismissed"], ["outage", "Provider outages"]];

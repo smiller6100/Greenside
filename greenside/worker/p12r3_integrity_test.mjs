@@ -127,8 +127,12 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   ok((await SM.resolveIdent(mk(() => json({ ...good, auth: "yes", holes: "many", lat: 999 })).cat, 1, 2, "c_client999", null))?.auth === false, "C: half-formed fields are never read as authority (auth must be exactly true)");
   // INTEGRATION (sandbox security): an answer that does not say, as a boolean, whether it is the test course is no identity at all.
   for (const sb of [1, "false", null, undefined]) ok((await SM.resolveIdent(mk(() => json({ ...good, sandbox: sb })).cat, 1, 2, "c_client999", null)) === null, `C: a catalog answer whose sandbox flag is ${JSON.stringify(sb)} (not a boolean) is no identity`);
+  const tH = Date.now();
   const hang = await Promise.race([SM.resolveIdent(mk(() => new Promise(() => {})).cat, 1, 2, "c_client999", null), new Promise((r) => setTimeout(() => r("still waiting"), 5000))]);
-  ok(hang === null, "C: a catalog that never answers is no identity (bounded wait)");
+  const hangMs = Date.now() - tH;
+  ok(hang === null && SM.IDENT_TIMEOUT_MS <= 2000 && hangMs >= SM.IDENT_TIMEOUT_MS - 50 && hangMs < SM.IDENT_TIMEOUT_MS + 700, `C: a catalog that never answers is no identity, given up on after ${SM.IDENT_TIMEOUT_MS} ms (took ${hangMs} ms)`);
+  const tN = Date.now(); const hangName = await SM.resolveIdent(mk(() => new Promise(() => {})).cat, 1, 2, null, null, "Some Club");
+  ok(hangName === null && Date.now() - tN < SM.IDENT_TIMEOUT_MS + 700, "C: the same bound applies to the by-name identity lookup");
 
   const ident = { cid: "c_abcd1234", layout: null, at: [BRI.lat, BRI.lng], auth: true, sandbox: false, name: "Legend at Bristlecone", holes: 18, cardRev: "c18-x" };
   const live = (seen) => async (lat, lng, want, name, card) => { seen.push({ lat, lng, want, name, card: !!card }); return json(JSON.parse(JSON.stringify(liveMap))); };

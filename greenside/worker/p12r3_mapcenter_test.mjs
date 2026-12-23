@@ -108,7 +108,9 @@ const A8 = await up("No Green Fifth Golf Club");
   ok(g && t, `missing green and missing tee: one task each (${sig(await tasksOf(A8))})`); }
 // ambiguous build: two courses drawn in one boundary, nothing to tell them apart
 const A9 = await cat("upsert", { name: "Twin Loops Resort", where: "x", holes: HOLES.map((h) => ({ num: h.num, par: 4, si: h.num })), source: "round", ...GG_AT }); const a9 = await golfer(A9, GG_AT);
-{ const t = await waitTask(A9, "ambiguous-build"); ok(a9.available && a9.guidance === "withheld" && t && t.severity === "block", `ambiguous build: withheld for the golfer; a blocking task (${t && t.detail})`); }
+// (integration 2: when the loops themselves are known and only the choice is open, the one task is the loop assignment
+// that settles it, not a second "blended build" task for the same cause)
+{ const t = await waitTask(A9, "loop-unassigned"); const all = await tasksOf(A9); ok(a9.available && a9.guidance === "withheld" && t && t.severity === "block" && !all.some((x) => x.code === "ambiguous-build"), `ambiguous build: withheld for the golfer; one blocking "assign the loop" task (${sig(all)}: ${t && t.detail})`); }
 // verified-map conflict: a verified map, then the official card says hole 3 is a 140-yard par 3
 const altTees = TEES.map((t) => ({ ...t, holes: t.holes.map((h) => (h.num === 3 ? { ...h, par: 3, yards: 140 } : h)) }));
 const A10 = await cat("upsert", { name: "Verified Conflict Golf Club", where: "x", holes: altTees.find((t) => t.name === "Blue").holes, tees: altTees, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT });

@@ -110,6 +110,7 @@ bundle src/lib/golf.ts              golf_bundle.mjs
 bundle worker/_rt_entry.ts          rt_bundle.mjs
 bundle src/lib/tz.ts                tz_bundle.mjs
 bundle worker/cardSanitize.ts      card_sanitize_bundle.mjs
+bundle worker/pinSuggest.ts        pinsuggest_bundle.mjs
 bundle src/lib/courseAlias.ts      course_alias_bundle.mjs
 bundle worker/providerCards.ts     provider_cards_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
@@ -313,6 +314,11 @@ run "P12R3 account-based platform administration" "node" worker/p12r3_adminauth_
 run "P12R3 integration (admin gate x shared map x workspace x sandbox x engine)" "node" worker/p12r3_integration_test.mjs
 run "P12R3 mapping workspace workflow (draft, preview, publish, revisions)" "node" worker/p12r3_workspace_test.mjs
 run "P12R3 Mapping Center (automatic review tasks, dedup, caps, outage, revalidation)" "node" worker/p12r3_mapcenter_test.mjs
+run "P12R3 golfer pin suggestions (plausibility, binding, abuse controls, review)" "node" worker/p12r3_pins_test.mjs
+run "P12R3 nine-to-loop assignment (27/36-hole fixtures, banking, admin apply with a loop)" "node" worker/p12r3_loops_test.mjs
+run "P12R3 card unit (recorded per course; metric card end to end)" "node" worker/p12r3_cardunit_test.mjs
+run "P12R3 structural hold policy (outside the boundary / reversed, no false hold on real courses)" "node" worker/p12r3_structhold_test.mjs
+run "P12R3 integration 2 (Mapping Center x pins x structural holds x loop assignment)" "node" worker/p12r3_integration2_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

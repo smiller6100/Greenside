@@ -168,13 +168,20 @@ export function useHoleGeometry(opts: {
     const madeBy = pinOwner(); // P12R3 — the pin belongs to whoever is signed in NOW; a switch before the reply drops it
     try {
       const ident = courseMapIdent({ courseId: opts.courseId, layout: opts.courseLayout, nines: opts.nines });
-      const body = { ...(opts.saveExtra || {}), lat, lng, holeNum, par, courseName: opts.courseName || "crowd", ...(mapScope(opts.courseName) ? { mapCourse: opts.courseName, holes: n } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout, holes: n } : {}), tee: ends.tee, green: ends.green };
+      const body = { ...(opts.saveExtra || {}), lat, lng, holeNum, par, courseName: opts.courseName || "crowd", ...(mapScope(opts.courseName) ? { mapCourse: opts.courseName, holes: n } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout, holes: n } : {}), tee: ends.tee, green: ends.green,
+        // P12R3 — which scorecard revision / geometry this device was looking at when the pin was made (binds the suggestion)
+        ...(holeMap?.validation?.geoSig ? { seen: { cardRev: holeMap.validation.cardRev || null, geoSig: holeMap.validation.geoSig } } : {}) };
       const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
       const d: any = await r.json();
       if (d && d.ok && d.hole) {
         const next = { ...pins, [String(holeNum)]: { hole: { ...d.hole, ref: holeNum, mine: true }, ends } };
         if (pinKey && pinOwner() === madeBy) { setPins(next); writePins(pinKey, madeBy, next); }
+        // P12R3 — the pin is always kept for this golfer; say so when it could not also be sent for review.
+        if (d.filed === false) setSaveMsg(d.reason === "rate-limited" ? "Saved on this device. Too many pins were sent in a short time, so this one was not sent for review." : "Saved on this device. The review list for this course is full, so this pin was not sent for review.");
       }
+      else if (d && d.reason === "off-course" || d && d.reason === "far-from-course") setSaveMsg("That pin is a long way from this course, so it was not saved. Check the spot and try again.");
+      else if (d && d.reason === "card-distance") setSaveMsg("Those pins do not fit this hole's scorecard yardage, so they were not saved. Check the tee and green.");
+      else if (d && d.reason === "bad-coordinate") setSaveMsg("That position could not be read. Tap the spot on the map again.");
       else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
       else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");
     } catch { /* */ }

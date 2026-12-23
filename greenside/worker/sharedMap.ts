@@ -20,17 +20,19 @@
 //
 // Dependencies are injected (catalog fetch, live geometry source) so the fail-closed behaviour is testable with a
 // catalog that fails in every way a real one can.
-import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
+import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, structuralHolds, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
 import { idMapKey, validCourseId, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { mapScope, legacyMapKey, scopedMapKey } from "../src/lib/teeAssoc";
 
 /** A catalog-confirmed identity with everything a shared map is built from. */
-export type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean; name?: string | null; holes?: number; cardRev?: string | null };
+/** An administrator's assignment of a catalog nine ("" = the whole course) to one OpenStreetMap loop of the ground. */
+export type LoopLink = { nine: string; loop: string; start: [number, number] | null };
+export type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean; name?: string | null; holes?: number; cardRev?: string | null; loops?: LoopLink[] | null };
 export type CatalogFetch = (path: string, init?: RequestInit) => Promise<Response>;
 export type MapDeps = {
   cat: CatalogFetch;
   /** live geometry for a point (the OSM pipeline); the Response body is the hole-map JSON */
-  live: (lat: number, lng: number, wantHoles: number, courseName: string | null, card: CardHole[] | null, layout?: string | null) => Promise<Response>;
+  live: (lat: number, lng: number, wantHoles: number, courseName: string | null, card: CardHole[] | null, layout?: string | null, loops?: LoopLink[] | null) => Promise<Response>;
   /** number unnumbered mapped holes from a card (forced assignments only); returns how many were numbered */
   number?: (map: any, card: { num: number; par: number | null | undefined; yards: number | null | undefined }[]) => number;
   metric?: (map: any, type?: string) => void;
@@ -45,6 +47,10 @@ async function catJson(cat: CatalogFetch, path: string, init?: RequestInit, ms =
     return j && typeof j === "object" && !Array.isArray(j) ? j : null;
   } catch { return null; }
 }
+/** P12R3 — how long a hole-map request waits for the catalog to say which course this is. A catalog that does not
+ *  answer in this time is treated exactly like one that answered with an error: no identity, nothing banked, and the
+ *  test course's own gate falls back to refusing by name / ground (fail closed, quickly). */
+export const IDENT_TIMEOUT_MS = 2000;
 const validCardRows = (c: any): c is CardHole[] => Array.isArray(c) && c.length >= 3 && c.every((h) => h && Number.isInteger(Number(h.num)) && Number(h.num) >= 1);
 
 /** Saved-map keys. With an identity the key is the immutable "cid:<id>[/n:..]"; the name / coordinate keys are only
@@ -65,7 +71,7 @@ export function keysForRequest(ident: IdentAt | null, lat: number, lng: number, 
 
 /** Resolve a claimed course identity through the catalog. null = no identity (unknown course, a claim the catalog
  *  refuses, or a catalog that did not give a well-formed answer). The identity never echoes a request value. */
-export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null): Promise<IdentAt | null> {
+export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null, timeoutMs: number = IDENT_TIMEOUT_MS): Promise<IdentAt | null> {
   const shape = (d: any, lay: string | null): IdentAt | null => {
     // An answer that does not say (as a boolean) whether this is the test course is no identity: sandbox decisions fail closed.
     if (!d || d.ok !== true || !validCourseId(d.cid) || typeof d.name !== "string" || typeof d.sandbox !== "boolean") return null;
@@ -73,16 +79,20 @@ export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, 
     const la = num(d.lat), ln = num(d.lng);
     const at: [number, number] | null = la != null && ln != null && Math.abs(la) <= 90 && Math.abs(ln) <= 180 ? [la, ln] : null;
     const holes = Number.isInteger(Number(d.holes)) && Number(d.holes) >= 0 && Number(d.holes) <= 54 ? Number(d.holes) : 0;
-    return { cid: d.cid, layout: lay, at, sandbox: d.sandbox === true, auth: d.auth === true, name: d.name, holes, cardRev: typeof d.cardRev === "string" ? d.cardRev : null };
+    // the stored nine -> loop assignments: taken only when well-formed for every nine being played (else none)
+    const wantN = lay ? lay.slice(2).split("+") : [""];
+    const ll: LoopLink[] = (Array.isArray(d.loops) ? d.loops : []).filter((x: any) => x && typeof x.nine === "string" && typeof x.loop === "string" && x.loop && x.loop.length <= 60).map((x: any) => ({ nine: x.nine, loop: x.loop, start: Array.isArray(x.start) && num(x.start[0]) != null && num(x.start[1]) != null ? [Number(x.start[0]), Number(x.start[1])] as [number, number] : null }));
+    const loops = ll.length === wantN.length && wantN.every((n) => ll.some((x) => x.nine === n)) ? ll : null;
+    return { cid: d.cid, layout: lay, at, sandbox: d.sandbox === true, auth: d.auth === true, name: d.name, holes, cardRev: typeof d.cardRev === "string" ? d.cardRev : null, loops };
   };
   if (!validCourseId(courseId)) {
     // No id (older round, typed name): the catalog may still resolve it when the name is unambiguous at this facility.
     if (!courseName || (layout != null && layout !== "")) return null;
-    return shape(await catJson(cat, `courseident?name=${encodeURIComponent(courseName)}&lat=${lat}&lng=${lng}`), null);
+    return shape(await catJson(cat, `courseident?name=${encodeURIComponent(courseName)}&lat=${lat}&lng=${lng}`, undefined, timeoutMs), null);
   }
   const lay = layout == null || layout === "" ? null : (validLayout(layout) ? (layout as string) : undefined);
   if (lay === undefined) return null;
-  return shape(await catJson(cat, `courseident?cid=${encodeURIComponent(courseId as string)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`), lay);
+  return shape(await catJson(cat, `courseident?cid=${encodeURIComponent(courseId as string)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`, undefined, timeoutMs), lay);
 }
 
 export type MapLoad = {
@@ -101,6 +111,9 @@ export type MapLoad = {
 /** Load the map for a request. Everything shared is decided from catalog answers only. */
 export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number; wantHoles: number; course: string | null; ident: IdentAt | null; layoutHint?: string | null }): Promise<MapLoad> {
   const ident = q.ident;
+  // P12R3: a selection of nines IS validated and may be banked under its layout key, but only when the catalog holds an
+  // administrator's nine -> loop assignment for each of its nines (the catalog then answers with the layout's card and
+  // repeats the check in /savemap). Without the assignments a layout is served "unchecked" and never banked, as before.
   // Which nines (OSM loops) a live build selects: the layout of the catalog-confirmed identity. A layout the request
   // names without such an identity only steers that one private, never-banked answer (no identity = nothing is banked).
   const loopLayout = ident ? (ident.layout || null) : (typeof q.layoutHint === "string" && validLayout(q.layoutHint) ? q.layoutHint : null);
@@ -148,7 +161,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
 
   if (!out.map) {
     let lm: any = null;
-    try { lm = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout)).json(); } catch { lm = null; }
+    try { lm = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout, ident ? ident.loops || null : null)).json(); } catch { lm = null; }
     if (deps.metric) deps.metric(lm);
     if (lm && lm.available && Array.isArray(lm.holes)) {
       out.map = lm; out.source = "live"; out.verified = false; out.prov = "osm"; out.integ = null;
@@ -176,16 +189,20 @@ export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean,
   if (!map || !map.available || !Array.isArray(map.holes)) return;
   for (const k of ["assoc", "guidance", "trusted", "holdHoles", "geoState", "conflict", "resolvedHoles", "validation"]) delete map[k];
   if (verified) map.trusted = true; // a person verified this geometry: devices keep it without re-deriving
-  // Structural evidence (numbering, routing continuity, containment, missing tee/green), card or no card. Report only.
-  try { map.struct = structSummary(structuralEvidence(map)); } catch { delete map.struct; }
+  // Structural evidence (numbering, routing continuity, containment, missing tee/green), card or no card. A report,
+  // except the two findings with positive evidence (structuralHolds: a hole measured well outside the boundary, a hole
+  // routing shows reversed with no mapped green fixing its direction): on an UNVERIFIED map those holes are held, with
+  // or without a scorecard. A verified map is never altered by structure (a person checked it).
+  let sHold: number[] = [];
+  try { const se = structuralEvidence(map); map.struct = structSummary(se); if (!verified) sHold = structuralHolds(se).map((x) => x.num); } catch { delete map.struct; }
   const authCard = !!opt.authCard && !!card;
   const amb = !verified && map.ambiguous ? map.ambiguous : null;
-  if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (amb) map.guidance = "withheld"; return; }
+  if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (amb) map.guidance = "withheld"; if (sHold.length) map.holdHoles = sHold; return; }
   const rep = assocReport(map.holes, card); map.assoc = assocSummary(rep);
   if (!authCard) (map.assoc as any).private = true;
   if (guidanceWithheld(rep, verified)) map.guidance = "withheld";
   if (amb && rep.status !== "ok") map.guidance = "withheld";
-  const bad = [...new Set([...holesToHold(rep), ...(amb ? amb.dup : [])])].map(Number).sort((x, y) => x - y);
+  const bad = [...new Set([...holesToHold(rep), ...(amb ? amb.dup : []), ...sHold])].map(Number).sort((x, y) => x - y);
   if (verified) {
     const res = (Array.isArray(opt.integ?.resolved) ? opt.integ.resolved.map(Number) : []).filter((h: number) => bad.includes(h));
     const hold = bad.filter((h) => !res.includes(h));

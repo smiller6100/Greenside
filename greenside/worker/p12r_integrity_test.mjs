@@ -80,14 +80,17 @@ const players = [{ id: "p1", name: "A", hcp: 10 }];
 }
 // ---- D. golfer pins ----
 { const before = await saved(`cid:${GW.id}`); const v0 = before.version; const h3 = before.map.holes.find((h) => h.ref === 3);
-  const pin = { lat: CLUB.lat, lng: CLUB.lng, holeNum: 3, par: 4, courseName: "Marquette Gc — Greywalls", mapCourse: "Marquette Gc — Greywalls", holes: 18, courseId: GW.id, green: { lat: 46.50, lng: -87.40, src: "tap" }, tee: { lat: 46.5027, lng: -87.40, src: "tap" } };
+  const pin = { lat: CLUB.lat, lng: CLUB.lng, holeNum: 3, par: 4, courseName: "Marquette Gc — Greywalls", mapCourse: "Marquette Gc — Greywalls", holes: 18, courseId: GW.id, green: { lat: h3.greenC[0] + 0.003, lng: h3.greenC[1], src: "tap" }, tee: { lat: h3.greenC[0] + 0.0057, lng: h3.greenC[1], src: "tap" } };
+  // P12R3: a pin 3.7 km from every mapped hole of the course (what this section used to file) is now refused at the door.
+  const farPin = await call("/api/savehole", { body: { ...pin, green: { lat: 46.50, lng: -87.40, src: "tap" }, tee: { lat: 46.5027, lng: -87.40, src: "tap" } } });
+  ok(farPin.j.ok === false && farPin.j.reason === "off-course" && !((await call("/api/admin/courses/suggestions", { admin: true })).j.suggestions || []).length, `D: a pin kilometres from the mapped course is refused, not queued (${farPin.j.reason})`);
   const r = await call("/api/savehole", { body: pin });
   const after = await saved(`cid:${GW.id}`);
   ok(r.j.ok && r.j.pending === true && r.j.hole?.ref === 3 && after.version === v0 && JSON.stringify(after.map.holes.find((h) => h.ref === 3).greenC) === JSON.stringify(h3.greenC), "D: a golfer's pin is acknowledged (and returned for their own device) but the shared map is unchanged");
   const list = await call("/api/admin/courses/suggestions", { admin: true }); const sg = (list.j.suggestions || []).find((x) => x.cid === GW.id && x.hole === 3);
   ok((await call("/api/admin/courses/suggestions")).status === 401 && sg && sg.course === "Marquette Gc — Greywalls" && sg.by === "guest", `D: it waits in the administrator's queue (${(list.j.suggestions || []).length} open)`);
   ok((await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "accept" } })).j.error === "reason-required", "D: accepting needs a reason");
-  const dz = await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "dismiss", reason: "pin is 3 km from the course" } });
+  const dz = await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "dismiss", reason: "pin is 300 m from the mapped green" } });
   const after2 = await saved(`cid:${GW.id}`);
   ok(dz.j.ok && dz.j.status === "dismissed" && after2.version === v0 && !((await call("/api/admin/courses/suggestions", { admin: true })).j.suggestions || []).some((x) => x.id === sg.id), "D: dismissing leaves the map alone and clears the queue");
   const good = { ...pin, holeNum: 4, green: { lat: h3.greenC[0] + 0.00002, lng: h3.greenC[1], src: "tap" }, tee: undefined };

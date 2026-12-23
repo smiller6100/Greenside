@@ -6463,7 +6463,6 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .mw-issues li { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
 .mw-issues li > span:first-child, .mw-issues li > .cda-link { flex: 0 0 auto; min-width: 64px; min-height: 44px; display: inline-flex; align-items: center; font-weight: 650; }
 .mw-issues li.bad { color: var(--error); }
-.mw-conflict { border: 1.5px solid var(--error); }
 .mw-issue-ring { fill: none; stroke: #ff5a47; stroke-width: 3; stroke-dasharray: 5 4; pointer-events: none; }
 .mw-num.issue { stroke: #ff5a47; stroke-width: 3.2; }
 @media (min-width: 1100px) { .mw-strip-nums { flex-wrap: wrap; overflow: visible; } }
@@ -6499,3 +6498,45 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .cda-row.cda-row-static { cursor: default; grid-template-areas: "main main" "chips chips"; }
 .cda-row.cda-row-static .cda-chips { flex-wrap: wrap; gap: 8px; }
 .cda-row.cda-row-static .ghostbtn { min-height: 44px; }
+
+/* P12R3 — golfer pin review: the pin on its hole, beside the scorecard */
+.pinrev { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.pinrev-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 10px; color: var(--ink); }
+.pinrev-b { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 12px 16px; align-items: start; }
+.pinrev-map { width: 100%; height: auto; display: block; }
+.pinrev-bg { fill: var(--card-2); }
+.pinrev-nb { fill: none; stroke: var(--mut); stroke-width: 2; opacity: .35; }
+.pinrev-ex { fill: none; stroke: var(--ink); stroke-width: 2.5; opacity: .7; }
+.pinrev-exmark { fill: var(--card); stroke: var(--ink); stroke-width: 2; }
+.pinrev-new { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; }
+.pinrev-move { fill: none; stroke: var(--warn); stroke-width: 2; stroke-dasharray: 2 4; }
+.pinrev-pin { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.pinrev-lab { fill: #fff; font-size: 10px; font-weight: 800; text-anchor: middle; }
+.pinrev-nbt { fill: var(--mut); font-size: 11px; font-weight: 700; }
+.pinrev-scale { stroke: var(--ink); stroke-width: 2; }
+.pinrev-scalet { fill: var(--ink); font-size: 10px; font-weight: 650; }
+.pinrev-facts { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.pinrev-facts > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; }
+.pinrev-facts dt { color: var(--mut); font-weight: 600; }
+.pinrev-facts dd { margin: 0; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.pinrev-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pinrev-acts .ghostbtn { width: auto; min-height: 44px; padding: 0 14px; border-radius: 12px; background: var(--card-2); color: var(--ink); }
+@media (max-width: 640px) { .pinrev-b { grid-template-columns: minmax(0, 1fr); } .pinrev-acts .ghostbtn { flex: 1 1 auto; } }
+
+/* P12R3 — verified-map conflict resolution in the mapping workspace */
+.cfr { padding: 12px; margin-bottom: 10px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: 14px; background: color-mix(in srgb, var(--warn) 7%, var(--card)); color: var(--ink); }
+.cfr h3 { margin: 0 0 4px; font-size: 16px; }
+.cfr-rows { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.cfr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 14px; }
+.cfr-row input[type="checkbox"] { width: 22px; height: 22px; }
+.cfr-cmp em { font-style: normal; color: var(--mut); font-weight: 600; margin-right: 4px; }
+.cfr-row .ghostbtn { width: auto; min-height: 36px; padding: 0 12px; margin-left: auto; border-radius: 10px; }
+.cfr-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px 10px; align-items: end; }
+.cfr-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 650; color: var(--mut); }
+.cfr-form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
+.cfr-form .primary { width: auto; min-height: 44px; padding: 0 14px; border-radius: 12px; white-space: nowrap; }
+@media (max-width: 720px) { .cfr-form { grid-template-columns: minmax(0, 1fr); } .cfr-form .primary { white-space: normal; } }
+.lpa { border-color: var(--line); background: var(--card); }
+.lpa .cfr-row select { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
+.lpa .cfr-row .ghostbtn { margin-left: 0; min-height: 44px; }
+.lpa .cfr-row b { flex: 0 0 auto; min-width: 64px; }

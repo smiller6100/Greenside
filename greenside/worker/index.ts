@@ -32,6 +32,7 @@ import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCo
 import { assocReport, assocSummary, cardFromRecord, mapIssues, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
 import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
+import { guestTag, validCoord, PIN_RATES } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
@@ -122,7 +123,7 @@ async function adminPrincipal(env: Env, request: Request): Promise<AdminPrincipa
 }
 // Routes whose own audit row already carries the actor; every other admin write gets a generic "admin-action" row.
 // (mapdraft stores its author on the private draft and mappreview writes nothing: neither is a published change.)
-const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/administrators", "/api/admin/courses/mapcenter/task"]);
+const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task"]);
 /** Returns the authorized principal, or the Response to send. Also answers the three sign-in routes itself. */
 async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path: string): Promise<AdminPrincipal | Response> {
   const cfg = adminCfg(env), method = request.method;
@@ -185,16 +186,19 @@ async function handleAdministrators(path: string, request: Request, env: Env, ad
 // P12 §2: `card` (the played layout's scorecard rows, when the course is a catalog course) lets the parser choose, at a
 // multi-course facility, the course whose holes can actually be that card. It is part of the cache identity.
 const cardSig = (card?: CardHole[] | null) => { if (!card || card.length < 3) return ""; let h = 2166136261; for (const c of card) for (const v of [c.num, c.par || 0, c.yardsMin || c.yards || 0, c.yardsMax || c.yards || 0, ...(c.tees || []).map((t) => t || 0)]) { h ^= Number(v) | 0; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
-async function holeMapFor(lat: number, lng: number, wantHoles: number, courseName?: string | null, card?: CardHole[] | null, layout?: string | null): Promise<Response> {
+async function holeMapFor(lat: number, lng: number, wantHoles: number, courseName?: string | null, card?: CardHole[] | null, layout?: string | null, loops?: { nine: string; loop: string; start: [number, number] | null }[] | null): Promise<Response> {
   const sc = mapScope(courseName); const cs = cardSig(card); const lay = layout && validLayout(layout) ? layout : null; // P12R3: the nines asked for select OSM loops
   let sc0 = !!sc;
-  const pOpt = lay ? { layout: lay } : undefined;
+  // P12R3: the administrator's nine -> loop assignments (from the catalog identity only) select the loops; part of the cache identity
+  const loopMap = loops && loops.length ? Object.fromEntries(loops.map((x) => [x.nine, { loop: x.loop, start: x.start }])) : null;
+  let lh = 2166136261; if (loopMap) for (const ch of JSON.stringify(loops)) { lh ^= ch.codePointAt(0) as number; lh = Math.imul(lh, 16777619); }
+  const pOpt = lay || loopMap ? { ...(lay ? { layout: lay } : {}), ...(loopMap ? { loopMap } : {}) } : undefined;
   // P12R3: a name with no Latin letters has no scope ("霞ヶ関カンツリー倶楽部 西コース") but still names the course and its
   // loop; it reaches the parser, and the cache entry is kept apart by a hash of the name.
   const rawName = String(courseName || "").trim(); const nl = !sc && /\p{L}{2,}/u.test(rawName) ? rawName : null;
   let nh = 2166136261; if (nl) for (const ch of nl.normalize("NFKC").toLowerCase()) { nh ^= ch.codePointAt(0) as number; nh = Math.imul(nh, 16777619); }
   if (nl) { sc0 = true; }
-  return cachedJson((sc ? `https://cache/holemap/v18s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v18/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`) + (nl ? `,h${(nh >>> 0).toString(36)}` : "") + (cs ? `,c${cs}` : "") + (lay ? `,l${lay}` : ""), 7 * 86400, async () => {
+  return cachedJson((sc ? `https://cache/holemap/v18s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v18/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`) + (nl ? `,h${(nh >>> 0).toString(36)}` : "") + (cs ? `,c${cs}` : "") + (lay ? `,l${lay}` : "") + (loopMap ? `,m${(lh >>> 0).toString(36)}` : ""), 7 * 86400, async () => {
     // A course fits inside ~2.5km of its center, so we ask only for that plus nearby water.
     const qFull = `[out:json][timeout:20];(way["golf"](around:2500,${lat},${lng});relation["golf"](around:2500,${lat},${lng});way["leisure"="golf_course"](around:2500,${lat},${lng});relation["leisure"="golf_course"](around:2500,${lat},${lng});way["natural"="water"](around:2000,${lat},${lng});relation["natural"="water"](around:2000,${lat},${lng});node["golf"~"^(pin|green|tee)$"](around:2500,${lat},${lng}););out geom;`;
     const servers = [
@@ -314,7 +318,7 @@ async function overpassJson(q: string): Promise<any | null> {
 // catalog answers only). These are the Worker's bindings for it.
 const mapDeps = (env: any, ctx: any): MapDeps => ({
   cat: (path, init) => catalog(env).fetch(`https://do/${path}`, init),
-  live: (lat, lng, wantHoles, courseName, card, layout) => holeMapFor(lat, lng, wantHoles, courseName, card, layout),
+  live: (lat, lng, wantHoles, courseName, card, layout, loops) => holeMapFor(lat, lng, wantHoles, courseName, card, layout, loops),
   number: (map, card) => numberHolesFromCard(map, card as any[]),
   metric: (map, type) => mapMetric(env, ctx, map, type),
 });
@@ -785,7 +789,7 @@ function hmStitch(parts: number[][][]): { ring: number[][]; closed: boolean; n: 
   }
   return out;
 }
-function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null, opt?: { pick?: number; pickOsm?: string; list?: boolean; layout?: string | null; group?: string | null }): any {
+function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null, opt?: { pick?: number; pickOsm?: string; list?: boolean; layout?: string | null; group?: string | null; loopMap?: Record<string, { loop: string; start?: number[] | null }> | null }): any {
   const els = (data && data.elements) || [];
   const ways = els.filter((e: any) => e.type === "way" && Array.isArray(e.geometry) && e.geometry.length);
   const g = (v: string) => ways.filter((w: any) => w.tags && w.tags.golf === v);
@@ -1024,9 +1028,20 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   else if (multi) {
     const byKey = (k: string) => grouping.groups.find((x) => x.key === k)!;
     const nines = opt?.layout && /^n:/.test(opt.layout) ? opt.layout.slice(2).split("+").filter(Boolean) : opt?.group ? [opt.group] : null;
+    // P12R3 — an administrator's stored assignment (nine -> loop key) decides before any name is compared. It is honoured
+    // only while a loop with that key still starts where it did when it was assigned (OpenStreetMap may have changed):
+    // undefined = nothing stored for that nine, null = stored but no longer matching (never guessed around).
+    const LM = !opt?.group && opt?.loopMap ? opt.loopMap : null; let usedLink = false, brokenLink = false;
+    const linked = (nm: string): string | null | undefined => { const l = LM ? LM[nm] : null; if (!l) return undefined; usedLink = true;
+      const g0 = grouping.groups.find((x) => x.key === l.loop); const st: any = l.start;
+      if (!g0 || (Array.isArray(st) && st.length >= 2 && g0.start && haversineMeters(Number(g0.start[0]), Number(g0.start[1]), Number(st[0]), Number(st[1])) > 80)) { brokenLink = true; return null; } return g0.key; };
+    const wholeLink = !nines ? linked("") : undefined;
     if (nines) {
-      const picked = nines.map((nm) => { const c = grouping.groups.filter((x) => (opt?.group ? x.key === nm : groupMatchesName(x, nm))); return c.length === 1 ? c[0].key : null; });
-      if (picked.every(Boolean) && new Set(picked).size === picked.length) { selected = picked as string[]; selHow = opt?.group ? "picked" : "layout"; } else unresolved = `the nines asked for (${nines.join(" + ")}) do not name loops mapped here`;
+      const picked = nines.map((nm) => { const k = linked(nm); if (k !== undefined) return k; const c = grouping.groups.filter((x) => (opt?.group ? x.key === nm : groupMatchesName(x, nm))); return c.length === 1 ? c[0].key : null; });
+      if (picked.every(Boolean) && new Set(picked).size === picked.length) { selected = picked as string[]; selHow = opt?.group ? "picked" : usedLink ? "assigned" : "layout"; }
+      else unresolved = brokenLink ? "the loop assigned to this course's nine no longer matches the loops mapped in OpenStreetMap" : `the nines asked for (${nines.join(" + ")}) do not name loops mapped here`;
+    } else if (wholeLink !== undefined) {
+      if (wholeLink) { selected = [wholeLink]; selHow = "assigned"; } else unresolved = "the loop assigned to this course no longer matches the loops mapped in OpenStreetMap";
     } else {
       // the words of the course name that the OSM boundary's own name does not have ("... — West Course", "... 西コース")
       const tk = (x: string) => String(x || "").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
@@ -1095,7 +1110,10 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     const tp = !holeTees.length && teePts.length ? nearest(tee, teePts) : null;
     const q: any = { g: green ? "area" : pin ? "node" : "end", t: holeTees.length ? "area" : tp && tp.best && tp.bd < 40 ? "node" : "end" };
     if (line.length === 2) q.two = 1; if (rev) q.rev = 1;
-    if (chosenRings.length) q.in = chosenRings.some((r) => inBoundary(tee, r)) && chosenRings.some((r) => inBoundary(greenC, r)) ? 1 : 0;
+    if (chosenRings.length) { const inT = chosenRings.some((r) => inBoundary(tee, r)), inG = chosenRings.some((r) => inBoundary(greenC, r)); q.in = inT && inG ? 1 : 0;
+      // P12R3 — HOW FAR outside (metres from the nearest boundary edge, the farther of tee and green; `og` = the green's
+      // own distance). A boundary drawn a little tight is common; a hole far outside it is not this course's hole.
+      if (!q.in) { const far = (pt: number[]) => Math.round(Math.min(...chosenRings.map((r) => hmPerpToPath(pt, r)))); const ot = inT ? 0 : far(tee), og = inG ? 0 : far(greenC); q.out = Math.max(ot, og); q.og = og; } }
     return { ref: ref != null && isFinite(ref) ? ref : null, par, line, tee, green: green ? green.poly : null, greenC, fairways: holeFairways, rough: holeRough, tees: holeTees, hazards, teeToGreenYds: hmYds(hmHav(tee, greenC)), q };
   }).sort((a: any, b: any) => (a.ref || 99) - (b.ref || 99));
 
@@ -1108,7 +1126,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   // A suffix on the number ("1N", "Birr - 1") names a nine the parser cannot select: the same ambiguity.
   // P12R3: a label on the number ("1N", "East 3") is no longer ambiguous in itself — only an UNRESOLVED choice of loop is.
   const suffixed = unresolved ? holeWays.filter((w: any) => !!HR(w).group).length : 0;
-  const ambiguous = dupRefs.size || unresolved ? { dup: [...dupRefs].sort((a2, b2) => a2 - b2), suffixed, ways: holeWays.length, ...(unresolved ? { why: unresolved } : {}) } : null;
+  const ambiguous = dupRefs.size || unresolved ? { dup: [...dupRefs].sort((a2, b2) => a2 - b2), suffixed, ways: holeWays.length, ...(unresolved ? { why: unresolved, ...(grouping.determined && multi ? { loopChoice: true } : {}) } : {}) } : null; // loopChoice: the loops are known, which one is played is not (an administrator's nine-to-loop assignment settles it)
   // The loops mapped on this ground (so an administrator, or a layout's nine names, can be matched to them).
   const loops = grouping.groups.length > 1 || grouping.groups.some((x) => x.key) ? grouping.groups.map((x) => ({ key: x.key, label: x.label, source: x.source, holes: x.holes, nums: x.nums, missing: x.missing, dup: x.dup, start: x.start })) : null;
   if (openBoundaries) (counts as any).openBoundaries = openBoundaries; if (stitched) (counts as any).stitchedBoundaries = stitched;
@@ -1949,8 +1967,10 @@ export default {
         // PAR9 — scorecard trust (par integrity, swaps, placeholders, conflicts incl. map par tags as evidence) + yardage alerts.
         const trust = assessCard(card, { provenance: rec.provenance, verified: rec.verified, candidates: rec.candidates || null, mapHoles: map && Array.isArray(map.holes) ? map.holes : null });
         const tRow = (rec.tees || []).find((t: any) => t.name === tee);
-        const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(tRow.holes || [], map.holes) : [];
-        return Response.json({ ok: true, version: rec.version, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, corrections: rec.corrections || [], teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+        // P12R3 — a card recorded in metres is compared with the mapped yards in yards (the alert text states yards)
+        const qUnit = declaredUnit(tRow) || declaredUnit(rec);
+        const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(qUnit === "m" ? (tRow.holes || []).map((h: any) => (Number(h?.yards) > 0 ? { ...h, yards: Math.round(Number(h.yards) * 1.0936133) } : h)) : tRow.holes || [], map.holes) : [];
+        return Response.json({ ok: true, version: rec.version, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, corrections: rec.corrections || [], cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
           candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
           card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
       }
@@ -2029,8 +2049,8 @@ export default {
       // path rounds use, to discover OSM geometry and save it). mapedit applies audited tee / green placements and
       // verification to the SAVED map of that course + layout.
       // ---- P12 §3 — Course Data Admin workspace (platform administration; admin key enforced above for /api/admin/*) ----
-      if (path === "/api/admin/courses/suggestions" && request.method === "GET") { const k = url.searchParams.get("key"); return new Response(await (await catalog(env).fetch(`https://do/suggestions${k ? `?key=${encodeURIComponent(k)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
-      if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, by: adm.legacy ? String(b.by || "admin").slice(0, 80) : adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/suggestions" && request.method === "GET") { const k = url.searchParams.get("key"), sc = url.searchParams.get("cid"); return new Response(await (await catalog(env).fetch(`https://do/suggestions${k ? `?key=${encodeURIComponent(k)}` : sc ? `?cid=${encodeURIComponent(sc)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, acceptStale: b.acceptStale === true, cardRev: b.cardRev ?? null, geoSig: b.geoSig ?? null, by: adm.legacy ? String(b.by || "admin").slice(0, 80) : adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/dashboard" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/admindash")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/list" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/adminlist")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
@@ -2072,6 +2092,39 @@ export default {
         const r = await catalog(env).fetch(`https://do/${path.endsWith("archive") ? "archive" : "geoqa"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by }) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
+      // P12R3 — which OpenStreetMap loop is which catalog nine. For 27 / 36-hole properties whose catalog nine names
+      // differ from the loop names (or whose loops carry no name), an administrator assigns each nine (or, for a course
+      // with no named nines on a ground that holds several loops, the whole course) to one loop. The loop is re-read
+      // from OpenStreetMap here: only a loop that exists on this course's ground can be assigned. Audited in the catalog.
+      if ((path === "/api/admin/courses/looplinks" && request.method === "GET") || (path === "/api/admin/courses/looplink" && request.method === "POST")) {
+        const b: any = request.method === "POST" ? await request.json<any>().catch(() => ({})) : {};
+        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(String(request.method === "POST" ? b.id || "" : url.searchParams.get("id") || ""))}`)).json().catch(() => ({ found: false }));
+        if (!rec || !rec.found || !validCourseId(rec.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        const nineNames: string[] = []; for (const h of rec.holes || []) { const raw = String(h?.nine ?? "").trim(); if (raw && !nineNames.includes(raw)) nineNames.push(raw); }
+        const nk = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16);
+        const nines = nineNames.length ? nineNames.map((n) => ({ nine: nk(n), label: n })) : [{ nine: "", label: "Whole course" }];
+        const osmLoops = async (): Promise<{ loops: any[] | null; osmName: string | null; error?: string; status?: number }> => {
+          if (rec.lat == null || rec.lng == null) return { loops: null, osmName: null, error: "no-location", status: 400 };
+          const raw = await osmRawFor(Number(rec.lat), Number(rec.lng));
+          if (!raw.elements) return { loops: null, osmName: null, error: raw.answered ? "no-geometry" : "provider-unavailable", status: raw.answered ? 404 : 503 };
+          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, rec.name, null);
+          return { loops: built && built.available && Array.isArray(built.loops) ? built.loops : [], osmName: (built && built.osmName) || null };
+        };
+        if (request.method === "GET") {
+          const lk: any = await (await catalog(env).fetch(`https://do/looplinks?id=${encodeURIComponent(rec.id)}`)).json().catch(() => ({ links: [] }));
+          const o = await osmLoops();
+          const live = (l: any) => { const g = (o.loops || []).find((x: any) => x.key === l.loop); return !o.loops ? null : !!g && (!l.start || !g.start || haversineMeters(Number(g.start[0]), Number(g.start[1]), Number(l.start[0]), Number(l.start[1])) <= 80); };
+          return Response.json({ ok: true, course: { id: rec.id, name: rec.name }, nines, links: (lk.links || []).map((l: any) => ({ ...l, current: live(l) })), osmName: o.osmName, loops: o.loops, ...(o.error ? { osmError: o.error } : {}) });
+        }
+        const by = adm.actor, nine = nk(String(b.nine ?? ""));
+        if (b.remove) { const r = await catalog(env).fetch("https://do/looplink", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: rec.id, nine, remove: true, reason: b.reason, by }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+        const o = await osmLoops();
+        if (!o.loops) return Response.json({ ok: false, error: o.error }, { status: o.status || 503 });
+        const g = o.loops.find((x: any) => x.key && x.key === String(b.loop || ""));
+        if (!g || !Array.isArray(g.start)) return Response.json({ ok: false, error: "unknown-loop", loops: o.loops.map((x: any) => ({ key: x.key, label: x.label })), message: "That loop is not mapped on this course's ground in OpenStreetMap." }, { status: 400 });
+        const r = await catalog(env).fetch("https://do/looplink", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: rec.id, nine, loop: g.key, label: g.label, start: g.start, reason: b.reason, by }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
       // The OpenStreetMap courses drawn at this facility, each judged against the scorecard. Read-only: nothing is saved.
       if (path === "/api/admin/courses/osmcourses" && request.method === "GET") {
         const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(url.searchParams.get("id") || "")}`)).json().catch(() => ({ found: false }));
@@ -2107,7 +2160,7 @@ export default {
         const layouts = courseLayouts(rec.holes);
         const layoutIn = (request.method === "POST" ? b.layout : url.searchParams.get("layout")) || null;
         const lay = layouts.find((x) => x.layout === layoutIn); if (!lay) return Response.json({ ok: false, error: "bad-layout" }, { status: 400 });
-        const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1 };
+        const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1, unit: rec.unit || null, unitRecorded: !!rec.unitRecorded };
         if (wfOp && (rec.lat == null || rec.lng == null)) return Response.json({ ok: false, error: "no-location" }, { status: 400 });
         if (rec.lat == null || rec.lng == null) return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: false, map: null });
         const ident: MapIdent = { cid: rec.id, layout: lay.layout };
@@ -2166,6 +2219,9 @@ export default {
           if (!want || typeof want.osmId !== "string" || typeof want.sig !== "string") return Response.json({ ok: false, error: "osm-choice-required", message: "Choose the OpenStreetMap course again." }, { status: 400 });
           const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pickOsm: want.osmId, ...(typeof want.loop === "string" && want.loop ? { group: want.loop } : {}) });
           if (!built || !built.available) return Response.json({ ok: false, error: built?.reason === "osm-course-gone" ? "osm-changed" : "no-geometry", message: "OpenStreetMap no longer has that course as previewed. Reload the list." }, { status: built?.reason === "osm-course-gone" ? 409 : 404 });
+          // P12R3 — a loop was chosen: exactly that loop must have been built. A loop key that is not on this ground is
+          // refused (it used to fall through to whichever loop the parser shows by default).
+          if (typeof want.loop === "string" && want.loop && !(Array.isArray(built.loop) && built.loop.length === 1 && built.loop[0] === want.loop)) return Response.json({ ok: false, error: "osm-changed", message: "OpenStreetMap no longer has that loop as previewed. Reload the list." }, { status: 409 });
           const bh = built.holes.filter((h: any) => Number.isFinite(h.ref));
           if (osmSig(bh) !== want.sig) return Response.json({ ok: false, error: "osm-changed", message: "OpenStreetMap's data for that course changed since the preview. Reload the list and check it again." }, { status: 409 });
           replace = { holes: bh, osmName: built.osmName || null };
@@ -4094,10 +4150,12 @@ export default {
       }
       // Each endpoint is optional and independent; at least one confirmed endpoint is required. Only
       // confirmed endpoints are ever sent here — placeholder pins the golfer never touched are not.
-      const parseEnd = (e: any) => (e && isFinite(+e.lat) && isFinite(+e.lng))
+      const parseEnd = (e: any) => (e && e.lat != null && e.lng != null && e.lat !== "" && e.lng !== "" && isFinite(+e.lat) && isFinite(+e.lng))
         ? { coord: [Number(e.lat), Number(e.lng)], src: String(e.src || "tap"), acc: Number(e.acc) } : null;
       const green = parseEnd(b.green), tee = parseEnd(b.tee);
       if (!green && !tee) return Response.json({ ok: false, reason: "bad-input" });
+      // P12R3 — a position that cannot exist (out of range, or the 0,0 default) is refused before anything else.
+      if (!validCoord([lat, lng]) || [green, tee].some((e) => e && !validCoord(e.coord))) return Response.json({ ok: false, reason: "bad-coordinate" });
       // GPS accuracy gate — a sloppy fix (worse than 15 m) is rejected per endpoint rather than banked.
       for (const e of [green, tee]) if (e && e.src === "gps" && Number(e.acc) > 15)
         return Response.json({ ok: false, reason: "low-accuracy", acc: Number(e.acc) });
@@ -4127,10 +4185,20 @@ export default {
       }
       // P12R §1 — a golfer's pin never changes the shared map. It is kept on that golfer's device (the response carries
       // the built hole) and filed as a suggestion an administrator can accept into the course's map.
+      // P12R3 — abuse controls. Requests are rate-limited per account and per network address (guests: a tighter
+      // per-address budget); the catalog then bounds the queue per reporter, per course and overall, and merges
+      // near-identical pins. A pin that is not filed for either reason is still returned for the golfer's own device.
       const who = await accountAuth(env, request).catch(() => null);
+      const pip = clientIp(request), src = who ? `acct:${who.id}` : await guestTag(pip, String(env.ADMIN_KEY || "gs2"));
+      const rl = await rateLimited(env, [
+        ...(who ? PIN_RATES.account.map((x, i) => ({ key: `pin:acct${i}:${who.id}`, ...x })) : []),
+        ...(who ? PIN_RATES.ip : PIN_RATES.guestIp).map((x, i) => ({ key: `pin:${who ? "ip" : "gip"}${i}:${pip}`, ...x })),
+      ], { required: false });
+      if (rl.limited) return Response.json({ ok: true, pending: false, filed: false, reason: "rate-limited", retryAfterMs: rl.retryAfterMs, hole: { ...hole, ref: holeNum } });
+      const seen = b.seen && typeof b.seen === "object" ? { cardRev: typeof b.seen.cardRev === "string" ? b.seen.cardRev.slice(0, 40) : null, geoSig: typeof b.seen.geoSig === "string" ? b.seen.geoSig.slice(0, 40) : null } : null;
       const r = await catalog(env).fetch("https://do/suggesthole", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ coordkey: smk.key, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), courseName: b.mapCourse || b.courseName || "crowd", by: who ? `acct:${who.id}` : "guest" }),
+        body: JSON.stringify({ coordkey: smk.key, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), courseName: b.mapCourse || b.courseName || "crowd", by: who ? `acct:${who.id}` : "guest", src, at: [lat, lng], seen }),
       });
       return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
     }

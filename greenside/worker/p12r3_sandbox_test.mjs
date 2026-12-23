@@ -156,6 +156,10 @@ for (const mode of ["500", "text", "missing", "type"]) {
 }
 { await fault({ catalog: "hang" }); const t0 = Date.now();
   const c1 = await J(await get(`/api/courses/${cid}`, GOLF)); const el = Date.now() - t0;
+  // P12R3 (round 3 follow-up): the hole-map identity lookup has its own short timeout, so a hung catalog cannot hold a
+  // hole-map request open; with no identity the test course is still refused by its name and ground.
+  const t1 = Date.now(); const hh = await J(await post("/api/holemap", GOLF, { lat: LAT, lng: LNG, holes: 18, courseId: cid, course: NAME, card: [] })); const el2 = Date.now() - t1;
+  ok(hh.available === false && !hh.holes && el2 < 2800, `D: with the catalog hung, the hole map for the test course is refused quickly, not after the hang (${el2} ms)`);
   await fault({ catalog: "" });
   ok(c1.s === 503 && !c1.holes && el < 7000, `D: a catalog that does not answer is given up on and the card is refused (${c1.s}, ${el} ms)`); }
 await fault({ catalog: "" });
