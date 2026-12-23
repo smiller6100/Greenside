@@ -1,0 +1,355 @@
+// P12 §3 — Course Data Admin: the full-screen PLATFORM workspace for course data (replaces the Home "Course admin"
+// popup). Platform administration only: it is reached with the platform admin key, which the server checks on every
+// request; it is separate from Course Management (a club's own events and staff), which has no route into it.
+//   #/admin                      dashboard (real stored counts; each tile opens the matching database filter)
+//   #/admin/courses[?f=filter]   the course database: search, filters, one row per course
+//   #/admin/course/<id>[/tab]    one course: scorecard QA, the mapping workspace, history
+//   #/admin/review               what needs a person: map mismatches, scorecards in doubt; the geometry check
+//   #/admin/duplicates           duplicate / identity reconciliation
+//   #/admin/imports              OpenStreetMap import (dry run first)
+//   #/admin/activity             the audit trail
+// Nothing here deletes data: a course is archived (hidden from golfer search, restorable), merged or corrected.
+import { useEffect, useMemo, useState } from "react";
+import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, RefreshCw, Archive, ArchiveRestore, Pencil } from "lucide-react";
+import { LogoMark } from "../components/Logo";
+import CourseQAPanel from "../components/CourseQAPanel";
+import CourseReviewQueue from "../components/CourseReviewQueue";
+import CourseReconcilePanel from "../components/CourseReconcilePanel";
+import MapWorkspace from "../components/admin12/MapWorkspace";
+import { askText, askConfirm } from "../components/ui/ask9";
+import { adminKeyGet, adminKeySet, adminKeyClear } from "../lib/adminSession";
+
+type Row = any;
+const NAV: [string, string, any][] = [["", "Dashboard", LayoutDashboard], ["courses", "Courses", Database], ["review", "Review", ClipboardCheck], ["duplicates", "Duplicates", GitMerge], ["imports", "Imports", DownloadCloud], ["activity", "Activity", HistoryIcon]];
+const FILTERS: [string, string, (c: Row) => boolean][] = [
+  ["all", "All", (c) => !c.archived],
+  ["review", "Needs review", (c) => !c.archived && c.review.length > 0],
+  ["mismatch", "Map does not match", (c) => !c.archived && c.map.assoc === "mismatch"],
+  ["nomap", "No map", (c) => !c.archived && c.map.status === "none"],
+  ["partial", "Map incomplete", (c) => !c.archived && c.map.status === "partial"],
+  ["noloc", "No location", (c) => !c.archived && !c.located],
+  ["cardreview", "Scorecard in doubt", (c) => !c.archived && c.card.status === "review"],
+  ["cardincomplete", "Scorecard incomplete", (c) => !c.archived && c.card.status === "incomplete"],
+  ["verified", "Map verified", (c) => !c.archived && c.map.status === "verified"],
+  ["archived", "Archived", (c) => c.archived],
+];
+const CARD_CHIP: Record<string, [string, string]> = { complete: ["Scorecard complete", "ok"], review: ["Scorecard in doubt", "bad"], incomplete: ["Scorecard incomplete", "warn"] };
+const MAP_CHIP: Record<string, [string, string]> = { verified: ["Map verified", "ok"], complete: ["Map complete", ""], partial: ["Map incomplete", "warn"], none: ["No map", "warn"] };
+const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused" };
+const when = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
+const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const [p, q] = h.split("?"); const seg = p.split("/").filter(Boolean); return { seg, f: new URLSearchParams(q || "").get("f") || "all" }; };
+const go = (p: string) => { location.hash = `#/admin${p ? "/" + p : ""}`; };
+
+export function Chips({ c }: { c: Row }) {
+  const cc = CARD_CHIP[c.card.status] || ["Scorecard", ""], mc = MAP_CHIP[c.map.status] || ["Map", ""];
+  return (
+    <span className="cda-chips">
+      <span className={`cda-chip ${c.card.verified ? "ok" : cc[1]}`}>{c.card.verified ? "Scorecard verified" : cc[0]}</span>
+      <span className={`cda-chip ${mc[1]}`}>{mc[0]}{c.map.status === "partial" && c.map.holes != null ? ` ${c.map.holes}/${c.map.want}` : ""}</span>
+      {c.map.assoc === "mismatch" && <span className="cda-chip bad">Map does not match</span>}
+      {!c.located && <span className="cda-chip warn">No location</span>}
+      {c.conflicts > 0 && <span className="cda-chip warn">Identity conflict</span>}
+      {c.archived && <span className="cda-chip">Archived</span>}
+    </span>
+  );
+}
+
+export default function CourseDataAdmin() {
+  const [key, setKey] = useState(adminKeyGet());
+  const [pw, setPw] = useState("");
+  const [authMsg, setAuthMsg] = useState("");
+  const [route, setRoute] = useState(parse());
+  const [list, setList] = useState<Row[] | null>(null);
+  const [dash, setDash] = useState<any>(null);
+  const [err, setErr] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => { const on = () => setRoute(parse()); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  const H = { "x-admin-key": key, "content-type": "application/json" };
+  const get = async (p: string) => (await fetch(p, { headers: H })).json();
+  const reload = async () => {
+    setErr("");
+    try { const [l, d]: any[] = await Promise.all([get("/api/admin/courses/list"), get("/api/admin/courses/dashboard")]); if (l.ok) setList(l.courses); if (d.ok) setDash(d); if (!l.ok) setErr("Couldn't load the course database."); }
+    catch { setErr("Couldn't load the course database — check the connection."); }
+  };
+  useEffect(() => { if (key) void reload(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [key]);
+  const login = async () => {
+    setAuthMsg("");
+    try {
+      const d: any = await (await fetch("/api/admin/check", { method: "POST", headers: { "x-admin-key": pw } })).json();
+      if (d.ok) { adminKeySet(pw); setKey(pw); setPw(""); }
+      else setAuthMsg(d.configured === false ? "Admin isn't set up yet — add the ADMIN_KEY secret in Cloudflare." : "Wrong password.");
+    } catch { setAuthMsg("Couldn't reach the server."); }
+  };
+  const exit = () => { adminKeyClear(); setKey(""); location.hash = "#/"; };
+  const sec = route.seg[0] || "";
+  const navOn = sec === "course" ? "courses" : sec;
+
+  if (!key) return (
+    <div className="cda cda-auth">
+      <div className="cda-authcard">
+        <div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div>
+        <h1>Course Data Admin</h1>
+        <p>Platform administration for course scorecards and maps. Sign in with the platform admin password.</p>
+        <input className="admin-pw" type="password" placeholder="Password" aria-label="Admin password" value={pw} autoFocus onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void login(); }} />
+        {authMsg && <p className="err" role="alert">{authMsg}</p>}
+        <button className="primary" onClick={() => void login()}>Log in</button>
+        <button className="ghostbtn" onClick={() => { location.hash = "#/"; }}>Back to GS2</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="cda" data-testid="course-data-admin">
+      <header className="cda-top">
+        <div className="cda-brand"><LogoMark size={22} /><span>GS2</span><em>Course Data Admin</em></div>
+        <button className="cda-icon" onClick={exit} aria-label="Exit Course Data Admin"><X size={20} /></button>
+      </header>
+      <nav className="cda-nav" aria-label="Course Data Admin sections">
+        {NAV.map(([p, label, Icon]) => <button key={p} className={navOn === p ? "on" : ""} aria-current={navOn === p ? "page" : undefined} onClick={() => go(p)}><Icon size={18} /><span>{label}</span></button>)}
+      </nav>
+      <main className={`cda-main ${sec === "course" && (route.seg[2] || "scorecard") === "map" ? "wide" : ""}`}>
+        {err && <p className="err" role="alert">{err} <button className="ghostbtn sm" onClick={() => void reload()}>Try again</button></p>}
+        {sec === "" && <Dashboard dash={dash} adminKey={key} onRefresh={reload} />}
+        {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
+        {sec === "course" && route.seg[1] && <CoursePage key={route.seg[1]} id={route.seg[1]} tab={route.seg[2] || "scorecard"} row={(list || []).find((c) => c.id === route.seg[1]) || null} adminKey={key} onChanged={reload} />}
+        {sec === "review" && <Review list={list} adminKey={key} onChanged={reload} />}
+        {sec === "duplicates" && <div className="cda-panel"><CourseReconcilePanel adminKey={key} onOpen={(id) => go(`course/${id}`)} /></div>}
+        {sec === "imports" && <Imports adminKey={key} />}
+        {sec === "activity" && <Activity adminKey={key} />}
+      </main>
+    </div>
+  );
+}
+
+function Tile({ n, label, to, tone }: { n: number | string; label: string; to?: string; tone?: string }) {
+  const body = <><b>{n}</b><span>{label}</span></>;
+  return to != null ? <button className={`cda-tile ${tone || ""}`} onClick={() => go(to)}>{body}<ChevronRight size={16} className="cda-tile-go" /></button> : <div className={`cda-tile ${tone || ""}`}>{body}</div>;
+}
+
+function Dashboard({ dash, adminKey, onRefresh }: { dash: any; adminKey: string; onRefresh: () => void }) {
+  const [imp, setImp] = useState<any>(null);
+  useEffect(() => { fetch("/api/admin/osm-import", { headers: { "x-admin-key": adminKey } }).then((r) => r.json()).then(setImp).catch(() => {}); }, [adminKey]);
+  if (!dash) return <p className="hint left"><span className="spin xs" /> Loading the dashboard…</p>;
+  const c = dash.counts, p = dash.provider;
+  const resetUsage = async () => { if (!(await askConfirm("Reset all usage counts? This clears the rounds and scans totals (used before launch to clear test data).", { confirmLabel: "Reset counts" }))) return; await fetch("/api/admin/stats/reset", { method: "POST", headers: { "x-admin-key": adminKey } }).catch(() => {}); onRefresh(); };
+  return (
+    <div data-testid="cda-dashboard">
+      <div className="cda-h"><h1>Dashboard</h1><button className="cda-icon" onClick={onRefresh} aria-label="Refresh"><RefreshCw size={18} /></button></div>
+      <h2>Needs attention</h2>
+      <div className="cda-tiles">
+        <Tile n={c.needsReview} label="Courses needing review" to="courses?f=review" tone={c.needsReview ? "warn" : ""} />
+        <Tile n={c.mapMismatch} label="Maps that do not match the scorecard" to="courses?f=mismatch" tone={c.mapMismatch ? "bad" : ""} />
+        <Tile n={c.cardReview} label="Scorecards in doubt" to="courses?f=cardreview" tone={c.cardReview ? "warn" : ""} />
+        <Tile n={c.conflicts} label="Identity conflicts open" to="duplicates" tone={c.conflicts ? "warn" : ""} />
+      </div>
+      <h2>Catalog</h2>
+      <div className="cda-tiles">
+        <Tile n={c.courses} label="Courses" to="courses" />
+        <Tile n={c.cardComplete} label="Complete scorecards" />
+        <Tile n={c.cardVerified} label="Verified scorecards" />
+        <Tile n={c.mapComplete} label="Complete maps" />
+        <Tile n={c.mapVerified} label="Verified maps" to="courses?f=verified" />
+        <Tile n={c.mapPartial} label="Incomplete maps" to="courses?f=partial" />
+        <Tile n={c.mapMissing} label="Courses with no map" to="courses?f=nomap" />
+        <Tile n={c.noLocation} label="Courses with no location" to="courses?f=noloc" />
+        <Tile n={c.cardIncomplete} label="Incomplete scorecards" to="courses?f=cardincomplete" />
+        <Tile n={c.merges} label="Duplicates merged" to="duplicates" />
+        <Tile n={c.archived} label="Archived" to="courses?f=archived" />
+      </div>
+      {c.mapUnchecked > 0 && <p className="hint left">{c.mapUnchecked} saved map{c.mapUnchecked > 1 ? "s have" : " has"} not been checked against the scorecard yet — run the geometry check under Review.</p>}
+      <h2>Usage</h2>
+      <div className="cda-tiles">
+        <Tile n={c.rounds7} label="Rounds · last 7 days" />
+        <Tile n={c.rounds30} label="Rounds · last 30 days" />
+        <Tile n={c.scans30} label="Scorecards scanned · 30 days" />
+      </div>
+      <h2>Map provider · last {p.days} days</h2>
+      {p.total === 0 ? <p className="hint left">No live OpenStreetMap lookups were recorded in this period (saved maps are served without one).</p> : (
+        <div className="cda-tiles">
+          <Tile n={p.total} label="Live lookups" />
+          <Tile n={p.ok} label="Map found" />
+          <Tile n={p.none} label="Nothing mapped there" />
+          <Tile n={p.unavailable} label="Provider unreachable" tone={p.unavailable ? "warn" : ""} />
+          <Tile n={p.withheld} label="Distances withheld" tone={p.withheld ? "warn" : ""} />
+        </div>
+      )}
+      <h2>Imports</h2>
+      {imp && imp.counts ? <p className="hint left">Last OpenStreetMap import: {imp.status}{imp.dryRun ? " (dry run)" : ""} · {imp.counts.saved || 0} saved · {(imp.counts.failed || 0) + (imp.counts.skipped || 0)} failed or skipped. <button className="cda-link" onClick={() => go("imports")}>Open imports</button></p> : <p className="hint left">No import has been run. <button className="cda-link" onClick={() => go("imports")}>Open imports</button></p>}
+      <p className="hint left cda-foot">{dash.lastMapEdit ? `Last map change ${when(dash.lastMapEdit)}. ` : ""}<button className="cda-link" onClick={() => void resetUsage()}>Reset usage counts</button></p>
+    </div>
+  );
+}
+
+function CourseDb({ list, f, q, setQ }: { list: Row[] | null; f: string; q: string; setQ: (s: string) => void }) {
+  const flt = FILTERS.find((x) => x[0] === f) || FILTERS[0];
+  const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = useMemo(() => (list || []).filter(flt[2]).filter((c) => { const hay = `${c.name} ${c.where}`.toLowerCase(); return toks.every((t) => hay.includes(t)); }), [list, f, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [n, setN] = useState(60);
+  useEffect(() => { setN(60); }, [f, q]);
+  return (
+    <div data-testid="cda-courses">
+      <div className="cda-h"><h1>Courses</h1><span className="cda-count">{list ? `${rows.length} of ${list.filter((c) => !c.archived).length}` : ""}</span></div>
+      <div className="cda-search"><Search size={18} aria-hidden /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by course or town" aria-label="Search the course database" />{q && <button className="cda-icon sm" onClick={() => setQ("")} aria-label="Clear search"><X size={16} /></button>}</div>
+      <div className="cda-filters" role="group" aria-label="Filter courses">
+        {FILTERS.map(([id, label, fn]) => { const cnt = (list || []).filter(fn).length; return <button key={id} className={f === id ? "on" : ""} aria-pressed={f === id} onClick={() => go(`courses${id === "all" ? "" : `?f=${id}`}`)}>{label}{list && id !== "all" ? <i>{cnt}</i> : null}</button>; })}
+      </div>
+      {!list && <p className="hint left"><span className="spin xs" /> Loading courses…</p>}
+      {list && !rows.length && <p className="hint left">{q ? "No course matches that search." : "No courses in this view."}</p>}
+      <div className="cda-list" role="list">
+        {rows.slice(0, n).map((c) => (
+          <button key={c.id} role="listitem" className="cda-row" data-course={c.id} onClick={() => go(`course/${c.id}`)}>
+            <span className="cda-row-main"><b>{c.name}</b><span className="cda-row-sub">{[c.where, c.layout].filter(Boolean).join(" · ")}</span></span>
+            <Chips c={c} />
+            <ChevronRight size={18} className="cda-row-go" aria-hidden />
+          </button>
+        ))}
+      </div>
+      {rows.length > n && <button className="ghostbtn" onClick={() => setN(n + 120)}>Show more ({rows.length - n} more)</button>}
+    </div>
+  );
+}
+
+function CoursePage({ id, tab, row, adminKey, onChanged }: { id: string; tab: string; row: Row | null; adminKey: string; onChanged: () => void }) {
+  const H = { "x-admin-key": adminKey, "content-type": "application/json" };
+  const [edit, setEdit] = useState(false);
+  const [name, setName] = useState(""); const [where, setWhere] = useState("");
+  const [msg, setMsg] = useState("");
+  const [hist, setHist] = useState<any[] | null>(null);
+  useEffect(() => { if (tab === "history") fetch(`/api/admin/courses/activity?id=${encodeURIComponent(id)}`, { headers: H }).then((r) => r.json()).then((d: any) => setHist(d.activity || [])).catch(() => setHist([])); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [tab, id]);
+  const rename = async () => {
+    if (!name.trim()) return;
+    try { const d: any = await (await fetch("/api/admin/courses/rename", { method: "POST", headers: H, body: JSON.stringify({ id, name: name.trim(), where: where.trim() }) })).json(); if (d.ok) { setEdit(false); setMsg("Saved."); onChanged(); } else setMsg("Couldn't rename the course."); }
+    catch { setMsg("Couldn't rename the course — check the connection."); }
+  };
+  const archive = async () => {
+    const restore = !!row?.archived;
+    const reason = await askText(restore ? "Why is this course being restored?" : "Why is this course being archived? It is hidden from golfer search; its scorecard, maps and played rounds are kept and it can be restored.", { required: true, confirmLabel: restore ? "Restore" : "Archive" });
+    if (!reason) return;
+    try { const d: any = await (await fetch("/api/admin/courses/archive", { method: "POST", headers: H, body: JSON.stringify({ id, reason, restore }) })).json(); setMsg(d.ok ? (restore ? "Course restored." : "Course archived.") : "Couldn't update the course."); if (d.ok) onChanged(); }
+    catch { setMsg("Couldn't update the course — check the connection."); }
+  };
+  const tabs: [string, string][] = [["scorecard", "Scorecard"], ["map", "Map"], ["history", "History"]];
+  return (
+    <div data-testid="cda-course">
+      <button className="cda-back" onClick={() => go("courses")}><ChevronLeft size={18} /> Courses</button>
+      <div className="cda-coursehead">
+        {edit ? (
+          <div className="cda-rename">
+            <input className="admin-pw" value={name} onChange={(e) => setName(e.target.value)} placeholder="Course name" aria-label="Course name" />
+            <input className="admin-pw" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="City, State" aria-label="City and state" />
+            <div><button className="primary" onClick={() => void rename()}>Save</button><button className="ghostbtn" onClick={() => setEdit(false)}>Cancel</button></div>
+          </div>
+        ) : (
+          <>
+            <div className="cda-coursename"><h1>{row ? row.name : "Course"}</h1><p>{row ? [row.where, row.layout, row.tees ? `${row.tees} tee${row.tees > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") : ""}</p>{row && <Chips c={row} />}</div>
+            <div className="cda-courseacts">
+              <button className="ghostbtn" onClick={() => { setName(row?.name || ""); setWhere(row?.where || ""); setEdit(true); }}><Pencil size={15} /> Rename</button>
+              <button className="ghostbtn" onClick={() => void archive()}>{row?.archived ? <><ArchiveRestore size={15} /> Restore</> : <><Archive size={15} /> Archive</>}</button>
+            </div>
+          </>
+        )}
+      </div>
+      {msg && <p className="hint left" role="status">{msg}</p>}
+      {row?.map.assoc === "mismatch" && tab !== "map" && <div className="mw-suggest"><span>This course's saved map does not match its scorecard{row.map.assocNote ? ` (${row.map.assocNote})` : ""}. Golfers are not shown its distances until it is corrected.</span><button className="ghostbtn" onClick={() => go(`course/${id}/map`)}>Open the map</button></div>}
+      <div className="cda-tabs" role="tablist">{tabs.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => go(`course/${id}${t === "scorecard" ? "" : "/" + t}`)}>{l}</button>)}</div>
+      {tab === "scorecard" && <div className="cda-panel"><CourseQAPanel id={id} adminKey={adminKey} /></div>}
+      {tab === "map" && <MapWorkspace adminKey={adminKey} courseId={id} onChanged={onChanged} />}
+      {tab === "history" && <div className="cda-panel">{!hist ? <p className="hint left"><span className="spin xs" /> Loading…</p> : <ActivityList rows={hist} showCourse={false} />}</div>}
+    </div>
+  );
+}
+
+function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: string; onChanged: () => void }) {
+  const [run, setRun] = useState<{ done: number; total: number } | null>(null);
+  const [note, setNote] = useState("");
+  const maps = (list || []).filter((c) => !c.archived && (c.map.assoc === "mismatch" || c.map.assoc === "review"));
+  const noloc = (list || []).filter((c) => !c.archived && !c.located);
+  const check = async () => {
+    setNote(""); let after = "", done = 0, total = 0;
+    try {
+      do { const d: any = await (await fetch("/api/admin/courses/geoqa", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ after, limit: 10 }) })).json(); if (!d.ok) break; done += d.checked.length; total = d.total; after = d.next || ""; setRun({ done, total }); } while (after);
+      setNote(`Checked ${done} saved map${done === 1 ? "" : "s"} against their scorecards. Nothing was changed.`);
+    } catch { setNote("The check stopped — check the connection and run it again."); }
+    setRun(null); onChanged();
+  };
+  return (
+    <div data-testid="cda-review">
+      <div className="cda-h"><h1>Review</h1></div>
+      <div className="cda-panel">
+        <div className="cda-h"><h2>Maps to check{list ? ` · ${maps.length}` : ""}</h2><button className="ghostbtn" disabled={!!run} onClick={() => void check()}>{run ? `Checking… ${run.done}/${run.total}` : "Run geometry check"}</button></div>
+        <p className="hint left">Every saved map is measured against its course's scorecard. The check only records what it finds; it never changes a map.</p>
+        {note && <p className="hint left" role="status">{note}</p>}
+        <div className="cda-list">{maps.map((c) => (
+          <button key={c.id} className="cda-row" onClick={() => go(`course/${c.id}/map`)}>
+            <span className="cda-row-main"><b>{c.name}</b><span className="cda-row-sub">{c.map.assocNote || (c.map.assoc === "mismatch" ? "The mapped holes cannot be this scorecard" : "Some holes do not fit the scorecard")}</span></span>
+            <span className="cda-chips"><span className={`cda-chip ${c.map.assoc === "mismatch" ? "bad" : "warn"}`}>{c.map.assoc === "mismatch" ? "Does not match" : "Check"}</span></span>
+            <ChevronRight size={18} className="cda-row-go" aria-hidden />
+          </button>
+        ))}</div>
+        {list && !maps.length && <p className="hint left">No saved map is flagged.</p>}
+      </div>
+      {noloc.length > 0 && (
+        <div className="cda-panel">
+          <h2>No location · {noloc.length}</h2>
+          <p className="hint left">These courses cannot be mapped or found by GPS until a location is set on their Scorecard tab.</p>
+          <div className="cda-list">{noloc.slice(0, 40).map((c) => <button key={c.id} className="cda-row" onClick={() => go(`course/${c.id}`)}><span className="cda-row-main"><b>{c.name}</b><span className="cda-row-sub">{[c.where, c.layout].filter(Boolean).join(" · ")}</span></span><ChevronRight size={18} className="cda-row-go" aria-hidden /></button>)}</div>
+        </div>
+      )}
+      <div className="cda-panel"><CourseReviewQueue adminKey={adminKey} onReview={(id) => go(`course/${id}`)} /></div>
+    </div>
+  );
+}
+
+function Imports({ adminKey }: { adminKey: string }) {
+  const [job, setJob] = useState<any>(null);
+  const [dry, setDry] = useState(true);
+  const [running, setRunning] = useState(false);
+  const hdr = { "x-admin-key": adminKey };
+  const load = async () => { try { setJob(await (await fetch("/api/admin/osm-import", { headers: hdr })).json()); } catch { /* */ } };
+  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const start = async () => {
+    if (!dry && !(await askConfirm("Run a real import? Maps found in OpenStreetMap are saved for courses that have none. Existing maps are never replaced.", { confirmLabel: "Run import" }))) return;
+    setRunning(true); let live = true; (start as any).stop = () => { live = false; };
+    try {
+      let j: any = await (await fetch("/api/admin/osm-import?action=start", { method: "POST", headers: { ...hdr, "content-type": "application/json" }, body: JSON.stringify({ region: "wi-pilot", dryRun: dry }) })).json(); setJob(j);
+      while (live && j && j.status === "running") { await new Promise((r) => setTimeout(r, 2500)); if (!live) break; try { j = await (await fetch("/api/admin/osm-import?action=step", { method: "POST", headers: hdr })).json(); setJob(j); } catch { break; } }
+    } catch { /* */ }
+    setRunning(false);
+  };
+  const stop = async () => { (start as any).stop?.(); try { setJob(await (await fetch("/api/admin/osm-import?action=cancel", { headers: hdr })).json()); } catch { /* */ } setRunning(false); };
+  const c = job?.counts;
+  return (
+    <div data-testid="cda-imports">
+      <div className="cda-h"><h1>Imports</h1><button className="cda-icon" onClick={() => void load()} aria-label="Refresh"><RefreshCw size={18} /></button></div>
+      <div className="cda-panel">
+        <h2>OpenStreetMap course maps · Wisconsin pilot region</h2>
+        <p className="hint left">Finds course maps in OpenStreetMap and saves them for courses that have none. A dry run shows what would be imported and saves nothing. Existing, hand-drawn and verified maps are never replaced.</p>
+        <label className="cda-check"><input type="checkbox" checked={dry} onChange={(e) => setDry(e.target.checked)} disabled={running || job?.status === "running"} /> Dry run (save nothing)</label>
+        {c && <div className="cda-tiles"><Tile n={c.discovered || 0} label="Found" /><Tile n={c.complete || 0} label="Complete" /><Tile n={c.partial || 0} label="Partial" /><Tile n={c.boundary || 0} label="Boundary only" /><Tile n={c.saved || 0} label="Saved" /><Tile n={(c.failed || 0) + (c.skipped || 0)} label="Failed or skipped" tone={(c.failed || 0) ? "warn" : ""} /></div>}
+        {job?.cells && <p className="hint left">{job.status}{job.dryRun ? " · dry run" : ""} · area {Math.min(job.cursor || 0, job.cells.length)} of {job.cells.length}{job.lastMessage ? ` · ${job.lastMessage}` : ""}</p>}
+        {job?.build && <p className="hint left">Import engine build {job.build}</p>}
+        {running || job?.status === "running" ? <button className="ghostbtn" onClick={() => void stop()}>Stop</button> : <button className="primary" onClick={() => void start()}>{dry ? "Start dry run" : "Run import"}</button>}
+      </div>
+    </div>
+  );
+}
+
+function ActivityList({ rows, showCourse }: { rows: any[]; showCourse: boolean }) {
+  if (!rows.length) return <p className="hint left">No changes recorded yet.</p>;
+  return (
+    <ul className="cda-activity">
+      {rows.map((a, i) => (
+        <li key={i}>
+          <div><b>{OP_LABEL[a.op] || a.op}</b>{showCourse && a.course ? <button className="cda-link" onClick={() => a.courseId && go(`course/${a.courseId}/history`)}>{a.course}</button> : null}</div>
+          <p>{a.reason}{a.evidence ? ` · Evidence: ${a.evidence}` : ""}{a.changes ? ` · ${a.changes} change${a.changes > 1 ? "s" : ""}` : ""}</p>
+          <span>{when(a.at)} · {a.by}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+function Activity({ adminKey }: { adminKey: string }) {
+  const [rows, setRows] = useState<any[] | null>(null);
+  useEffect(() => { fetch("/api/admin/courses/activity", { headers: { "x-admin-key": adminKey } }).then((r) => r.json()).then((d: any) => setRows(d.activity || [])).catch(() => setRows([])); }, [adminKey]);
+  return <div data-testid="cda-activity"><div className="cda-h"><h1>Activity</h1></div><div className="cda-panel">{!rows ? <p className="hint left"><span className="spin xs" /> Loading…</p> : <ActivityList rows={rows} showCourse />}</div></div>;
+}

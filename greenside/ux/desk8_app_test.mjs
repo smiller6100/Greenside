@@ -176,8 +176,8 @@ try {
     // Course data admin lives in the rail for club members and still opens Home's sheet
     if (w === 1280) {
       await C.pg.goto(`${base}/#/stats`); await C.pg.waitForSelector(".dk-rail [data-nav=course-admin]");
-      await C.pg.locator(".dk-rail [data-nav=course-admin]").click(); await C.pg.waitForSelector(".modal .admin-pw", { timeout: 6000 }).catch(() => {});
-      ok(await C.pg.locator(".modal .admin-pw").count() === 1, "rail: Course data admin opens the same admin sheet (no functionality lost with the hamburger hidden)");
+      await C.pg.locator(".dk-rail [data-nav=course-admin]").click(); await C.pg.waitForSelector(".cda-authcard .admin-pw", { timeout: 6000 }).catch(() => {});
+      ok(await C.pg.locator(".cda-authcard .admin-pw").count() === 1 && /#\/admin/.test(C.pg.url()), "rail: Course Data Admin opens the full-screen platform workspace sign-in (P12 §3; no functionality lost with the hamburger hidden)");
       // the round / hole view is never wrapped
       await C.pg.goto(`${base}/#/r/${out.code}`); await sleep(1500);
       ok(await C.pg.locator(".dk-rail").count() === 0, "the round view keeps its approved layout (no rail)");

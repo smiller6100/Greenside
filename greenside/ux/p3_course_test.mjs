@@ -227,8 +227,7 @@ let cupCode = "";
   if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click(); // P7: INTEL-NAV label await pg.waitForTimeout(300);
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
-  const rowEl = pg.locator(".adminrow", { hasText: "Fixture Hills" }).first();
-  await rowEl.getByRole("button", { name: "QA" }).click();
+  await pg.locator(".cda-nav button", { hasText: "Courses" }).click(); await pg.locator(".cda-search input").fill("Fixture Hills"); await pg.locator(".cda-row", { hasText: "Fixture Hills" }).first().click(); // P12 §3: the full-screen workspace (database -> course -> Scorecard tab)
   await pg.locator('[data-testid="course-qa"]').waitFor({ timeout: 6000 }).catch(() => {});
   await pg.locator(".cqa-tees button", { hasText: "White" }).click(); await pg.waitForTimeout(800);
   const flagRow = await pg.locator(".cqa-tbl tr.flag").first().textContent().catch(() => "");

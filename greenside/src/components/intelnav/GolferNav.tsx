@@ -53,7 +53,10 @@ export function GolferNavItems({ signedIn, onClose, onAdmin, current = "everyday
       {member && <>
         <div className="drawer-sep">Club</div>
         <button data-nav="course-mgmt" onClick={() => go("#/org")}><Shield size={18} /> Course management</button>
-        <button data-nav="course-admin" onClick={() => { onClose(); onAdmin(); }}><Wrench size={18} /> Course data admin</button>
+        {/* P12 §3 — platform administration is not part of a club's Course Management: its own heading, its own
+            full-screen workspace, and the platform admin password (checked by the server on every request). */}
+        <div className="drawer-sep">Platform</div>
+        <button data-nav="course-admin" onClick={() => { onClose(); onAdmin(); }}><Wrench size={18} /> Course Data Admin</button>
       </>}
     </nav>
   );

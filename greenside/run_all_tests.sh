@@ -299,6 +299,7 @@ run "P11 nine-hole and 27-hole stroke allocation" "node" worker/p11_nine_hole_st
 run "P11 universal course mapper (admin, real OSM data)" "node" worker/p11_mapper_test.mjs
 run "P11 capacity: 20 courses / 400 golfers / outage recovery" "node" worker/capacity20_bench.mjs
 run "P12 course measurement + hole association (real Marquette GC OSM)" "node" worker/p12_assoc_test.mjs
+run "P12 Course Data Admin workspace (server)" "node" worker/p12_admin_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

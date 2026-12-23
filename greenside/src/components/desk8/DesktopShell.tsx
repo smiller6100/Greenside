@@ -14,13 +14,8 @@ import { navIdOf } from "../../lib/deskNav";
 export { DESK_QUERY } from "../../lib/deskNav";
 import { DESK_QUERY } from "../../lib/deskNav";
 
-/** Open Home's course-data admin sheet from the rail (Home owns that sheet; it listens for this). */
-export const COURSE_ADMIN_EVENT = "gs:course-admin";
-function openCourseAdmin() {
-  try { sessionStorage.setItem("gs:open-course-admin", "1"); } catch { /* */ }
-  if (location.hash && location.hash !== "#") location.hash = "";
-  setTimeout(() => window.dispatchEvent(new Event(COURSE_ADMIN_EVENT)), 0);
-}
+/** P12 §3 — the rail opens the full-screen Course Data Admin workspace (its own route; no Home sheet). */
+function openCourseAdmin() { location.hash = "#/admin"; }
 
 export default function DesktopShell({ hash, enabled, children }: { hash: string; enabled: boolean; children: ReactNode }) {
   const wide = useMediaQuery(DESK_QUERY);
