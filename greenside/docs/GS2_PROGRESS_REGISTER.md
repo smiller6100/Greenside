@@ -414,6 +414,8 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 
 ## Package 12 — Course Intelligence, Administration, Product Experience, Business Readiness (IN PROGRESS — notes `docs/review/p12/P12_NOTES.md`; prod `20f054f` = Package 11; NOT deployed)
 
+Checkpoint 2026-12-23: dev tip `637b5fd` pushed; CI run 51240264179 success (full suite, a11y, premium gate). Local: full suite saturated 8,750 / 1 at `8945485` (the 1 = a LOAD9 source contract tightened by §2, updated in `637b5fd`); app gates 31 scripts 4,549 / 0; a11y 145 / 0; premium audit 3,905 / 0. Report: `docs/review/p12/PACKAGE12_REPORT.md`. Awaiting independent review and the owner's deploy decision. Rollback caveat: Package 11 code ignores the `sandbox` / `archived` columns (remove the test course before any rollback).
+
 Six states per item: design / implementation / functional verification (automated + running app) / independent verification (ChatGPT) / deployment / physical acceptance (owner's phone). "—" = not started.
 
 | Item | Design | Implementation | Functional verification | Independent | Deployed | Physical |
