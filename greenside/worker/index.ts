@@ -24,9 +24,10 @@ import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, type PaceSource 
 import { buildPaceReport, buildScoringStats } from "../src/lib/paceReport";
 import { validateCard, geometryVsCard } from "../src/lib/courseQA";
 import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
-import { sanitizePrinted, rankCandidates, decide, candidateTokens } from "../src/lib/courseIdentify";
+import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
+import { assocReport, assocSummary, guidanceWithheld, cardFromRecord, type CardHole } from "../src/lib/holeAssoc"; // P12 §2
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
@@ -92,9 +93,12 @@ async function accountAuth(env: Env, request: Request): Promise<{ id: string; se
 // Produce (and cache) a hole map for a coordinate. Shared by the public route and the admin probe.
 // WS-G: `courseName` (optional) scopes the edge cache and lets parseHoleMap prefer the boundary whose OSM name
 // matches the course — two courses geocoded to one clubhouse point no longer resolve to the same boundary.
-async function holeMapFor(lat: number, lng: number, wantHoles: number, courseName?: string | null): Promise<Response> {
-  const sc = mapScope(courseName);
-  return cachedJson(sc ? `https://cache/holemap/v16s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v16/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`, 7 * 86400, async () => {
+// P12 §2: `card` (the played layout's scorecard rows, when the course is a catalog course) lets the parser choose, at a
+// multi-course facility, the course whose holes can actually be that card. It is part of the cache identity.
+const cardSig = (card?: CardHole[] | null) => { if (!card || card.length < 3) return ""; let h = 2166136261; for (const c of card) for (const v of [c.num, c.par || 0, c.yardsMin || c.yards || 0, c.yardsMax || c.yards || 0]) { h ^= Number(v) | 0; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+async function holeMapFor(lat: number, lng: number, wantHoles: number, courseName?: string | null, card?: CardHole[] | null): Promise<Response> {
+  const sc = mapScope(courseName); const cs = cardSig(card);
+  return cachedJson((sc ? `https://cache/holemap/v17s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v17/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`) + (cs ? `,c${cs}` : ""), 7 * 86400, async () => {
     // A course fits inside ~2.5km of its center, so we ask only for that plus nearby water.
     const qFull = `[out:json][timeout:20];(way["golf"](around:2500,${lat},${lng});relation["golf"](around:2500,${lat},${lng});way["leisure"="golf_course"](around:2500,${lat},${lng});relation["leisure"="golf_course"](around:2500,${lat},${lng});way["natural"="water"](around:2000,${lat},${lng});relation["natural"="water"](around:2000,${lat},${lng}););out geom;`;
     const servers = [
@@ -124,7 +128,7 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
     try {
       const data: any = await Promise.any(servers.map((ep) => fetchOne(ep, qFull)));
       answered = true;
-      const result: any = parseHoleMap(data, lat, lng, wantHoles, sc ? courseName : null);
+      const result: any = parseHoleMap(data, lat, lng, wantHoles, sc ? courseName : null, card);
       if (result && result.available) return Response.json(result);
       errs.push("overpass-empty");
     } catch { errs.push("overpass-failed"); }
@@ -137,7 +141,7 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
       const els = await osmMapElements(lat, lng, half).catch(() => null);
       if (els) answered = true;
       if (els && els.length) {
-        const result: any = parseHoleMap({ elements: els }, lat, lng, wantHoles, sc ? courseName : null);
+        const result: any = parseHoleMap({ elements: els }, lat, lng, wantHoles, sc ? courseName : null, card);
         if (result && result.available) return Response.json(result);
       }
     }
@@ -199,13 +203,14 @@ async function overpassJson(q: string): Promise<any | null> {
 // Fetch a hole map and, on a fresh success, bank it permanently in the global catalog so the
 // course is instant and reliable from then on and never re-fetched. Never overwrites a hand-drawn
 // map (those are saved under the course name; auto-built maps are saved under "osm").
-async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: number, courseName?: string | null, ident: MapIdent | null = null): Promise<Response> {
+async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: number, courseName?: string | null, ident: MapIdent | null = null, card?: CardHole[] | null): Promise<Response> {
   const mk = mapKeysFor(lat, lng, courseName, wantHoles, true, ident);
-  const resp = await holeMapFor(lat, lng, wantHoles, courseName);
+  const resp = await holeMapFor(lat, lng, wantHoles, courseName, card);
   try {
     if (resp.ok) {
       const map: any = await resp.clone().json();
-      if (map && map.available) {
+      // P12 §2: geometry that cannot be this course's scorecard is never banked (it would be reused for every golfer).
+      if (map && map.available && !(card && card.length >= 3 && assocReport(map.holes, card).status === "mismatch")) {
         const existing: any = await catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json()).catch(() => null);
         const handMapped = existing && existing.found && existing.name && existing.name !== "osm";
         if (!handMapped) {
@@ -251,6 +256,27 @@ async function mapIdentFor(env: any, lat: number, lng: number, courseId: unknown
     const d: any = await catalog(env).fetch(`https://do/courseident?cid=${encodeURIComponent(courseId)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`).then((r) => r.json());
     return d && d.ok ? { cid: courseId, layout: lay } : null;
   } catch { return null; }
+}
+
+// P12 §2 — the scorecard a map must be validated against: the catalog course's own card (par + the yardage range over
+// every tee). null when the course is unknown, or the layout is a selection of nines (validated once layouts carry their
+// own hole identities) — "no card" means "not validated", never "valid".
+async function cardForIdent(env: any, ident: MapIdent | null): Promise<CardHole[] | null> {
+  if (!ident || ident.layout) return null;
+  try {
+    const rec: any = await Promise.race([catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(ident.cid)}`).then((r: Response) => r.json()), new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), 3000))]);
+    if (!rec || !rec.found || !Array.isArray(rec.holes) || rec.holes.some((h: any) => h && h.nine != null)) return null;
+    const card = cardFromRecord(rec.holes, rec.tees); return card.length >= 3 ? card : null;
+  } catch { return null; }
+}
+// Stamp the association verdict on a hole-map response. A clear mismatch on an unverified map withholds GPS guidance
+// (the client keeps scoring and shows no hole distances) — a golfer is never shown another hole's map as theirs.
+function stampAssoc(map: any, card: CardHole[] | null, verified: boolean) {
+  if (!map || !map.available || !Array.isArray(map.holes)) return;
+  delete map.assoc; delete map.guidance;
+  if (!card) return;
+  const rep = assocReport(map.holes, card); map.assoc = assocSummary(rep);
+  if (guidanceWithheld(rep, verified)) map.guidance = "withheld";
 }
 
 // ---- Bulk OSM import (admin) ----
@@ -638,7 +664,7 @@ function hmAlong(c: number[], tee: number[], gEnd: number[]): number {
   return (C[0] * G[0] + C[1] * G[1]) / L;
 }
 
-function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null) {
+function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null) {
   const els = (data && data.elements) || [];
   const ways = els.filter((e: any) => e.type === "way" && Array.isArray(e.geometry) && e.geometry.length);
   const g = (v: string) => ways.filter((w: any) => w.tags && w.tags.golf === v);
@@ -705,13 +731,25 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   let chosenGroups: { ring: number[][]; holes: any[] }[] = [];
   if (courses.length) {
     const distToCourse = (c: any) => Math.min(...c.holes.map((w: any) => hmHav(q, teeOf(w))));
-    let relevant = courses.filter((c) => hmInside(q, c.ring) || distToCourse(c) < 400);
-    if (!relevant.length) relevant = courses;
-    // Order: the course under the query point first, then nearest, then larger.
     // WS-G: a boundary whose OSM name matches the course name ranks first (shared clubhouse coordinates).
-    const named = (c: any) => (nameHint && bName.get(c.ring) && sameCourseName(nameHint, bName.get(c.ring)) ? 1 : 0);
-    const scored = relevant.map((c) => ({ c, named: named(c), contains: hmInside(q, c.ring) ? 1 : 0, dist: distToCourse(c), n: c.holes.length }));
-    scored.sort((a, b) => b.named - a.named || b.contains - a.contains || a.dist - b.dist || b.n - a.n);
+    // P12 §2 (Greywalls): the match is GRADED. "Marquette Golf Club" is a subset of "Marquette Gc — Greywalls", so both
+    // boundaries at that facility "matched" and the clubhouse point then picked the wrong 18. An exact token match (2)
+    // now beats a subset match (1); and when the scorecard is known, the boundary whose holes can actually BE that
+    // scorecard (measured hole by hole) beats one that cannot, whatever its name or position.
+    const named = (c: any) => { const n = bName.get(c.ring); if (!nameHint || !n || !sameCourseName(nameHint, n)) return 0;
+      const A = new Set(nameTokens(nameHint)), B = new Set(nameTokens(n)); return A.size === B.size && [...A].every((t) => B.has(t)) ? 2 : 1; };
+    const FIT: Record<string, number> = { ok: 3, review: 2, unknown: 1, mismatch: 0 };
+    const fit = (c: any) => (card && card.length >= 3 ? FIT[assocReport(c.holes.map((w: any) => ({ ref: parseInt(w.tags.ref), par: parseInt(w.tags.par) || null, line: hmRing(w.geometry) })), card).status] : 1);
+    const pre = courses.map((c) => ({ c, named: named(c), fit: fit(c), contains: hmInside(q, c.ring) ? 1 : 0, dist: distToCourse(c), n: c.holes.length }));
+    // A course is a candidate when it is at the query point, OR it is this course by name, OR its holes fit the card
+    // (the catalog coordinate is often the shared clubhouse, a kilometre from the other 18's first tee).
+    let scored = pre.filter((x) => x.contains || x.dist < 400 || x.named > 0 || (card && card.length >= 3 && x.fit >= 2));
+    if (!scored.length) scored = pre;
+    // With a card, never start from geometry that cannot be this card while another candidate can.
+    if (card && card.length >= 3 && scored.some((x) => x.fit >= 2)) scored = scored.filter((x) => x.fit >= 1);
+    // Order: geometry that can be this card before geometry that cannot; then the name; then how WELL it fits (two
+    // plausible, equally-named candidates); then the course under the query point, nearest, larger.
+    scored.sort((a, b) => (b.fit > 0 ? 1 : 0) - (a.fit > 0 ? 1 : 0) || b.named - a.named || b.fit - a.fit || b.contains - a.contains || a.dist - b.dist || b.n - a.n);
     // Accumulate boundaries that move the running hole count TOWARD wantHoles. A 27/36-hole
     // facility is often drawn as separate pieces (an 18 plus a 9, or three 9s); this gathers all
     // of them while still stopping before it pulls in a genuinely different course nearby.
@@ -942,7 +980,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   if (lat != null && lng != null && Array.isArray(cfg.course) && cfg.course.length) {
     // WS-CID — bank under the course's immutable identity when the round carries a catalog id (else the WS-G key).
     const ci = courseMapIdent({ courseId: cfg.courseId, layout: cfg.courseLayout, nines: cfg.nines });
-    ctx.waitUntil((async () => holeMapPersist(env, lat, lng, cfg.course.length, cfg.courseName || null, ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null))))().catch(() => {}));
+    ctx.waitUntil((async () => holeMapPersist(env, lat, lng, cfg.course.length, cfg.courseName || null, ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null)), (ci && ci.layout) || cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) || cfg.course.some((h: any) => h && h.nine != null) ? null : cardFromRecord(cfg.course, cfg.tees)))().catch(() => {}));
   }
   return { code, adminToken, lat, lng }; // LGDASH9 — lat/lng let a league start remember where its course is
 }
@@ -3485,14 +3523,19 @@ export default {
       // stuck on "Loading…" — it just falls through to the live OSM fetch.
       const withTimeout = (p: Promise<any>, ms: number): Promise<any> =>
         Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
-      let map: any = null, prov = "osm";
+      let map: any = null, prov = "osm", verified = false;
+      const gCard = await cardForIdent(env, gIdent); // P12 §2
       try {
         const sm: any = await withTimeout(catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json()), 3000);
-        if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; prov = sm.provenance || (sm.name && sm.name !== "osm" ? "crowd" : "osm"); }
+        if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; verified = !!sm.verified; prov = sm.provenance || (sm.name && sm.name !== "osm" ? "crowd" : "osm");
+          // P12 §2 — saved-map validation before reuse: an automatic (never verified, never hand-drawn) map that cannot
+          // be this course's scorecard is not reused; the live path below re-derives it with the card in hand.
+          if (gCard && !verified && (sm.name || "osm") === "osm" && assocReport(map.holes, gCard).status === "mismatch") map = null; }
       } catch { /* fall through to OSM */ }
       // Live fetch, banked permanently on success so the next visit is instant and offline-proof.
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, gCourse, gIdent); try { map = await resp.json(); } catch { /* */ } prov = "osm"; }
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, gCourse, gIdent, gCard); try { map = await resp.json(); } catch { /* */ } prov = "osm"; verified = false; }
       if (!map) return Response.json({ available: false });
+      stampAssoc(map, gCard, verified);
       if (mk.scope) map.scope = mk.scope;
       if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
       normalizeHoleMap(map, prov);
@@ -3513,21 +3556,25 @@ export default {
       const mk = mapKeysFor(lat, lng, pCourse, wantHoles, true, pIdent);
       const getmap = () => catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json());
       const withTimeout = (p: Promise<any>, ms: number): Promise<any> => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
-      let map: any = null;
-      try { const sm: any = await withTimeout(getmap(), 3000); if (sm && sm.found && sm.map && sm.map.available) map = sm.map; } catch { /* */ }
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent); try { map = await resp.json(); } catch { /* */ } }
+      let map: any = null, pVerified = false;
+      // P12 §2: the catalog card when the course is a catalog course, else the card the client sent (par required).
+      const sent: CardHole[] = card.filter((c: any) => Number.isInteger(Number(c?.num)) && Number.isInteger(Number(c?.par))).map((c: any) => ({ num: Number(c.num), par: Number(c.par), yards: Number(c.yards) > 0 ? Number(c.yards) : null }));
+      const pCard = (await cardForIdent(env, pIdent)) || (!pIdent?.layout && sent.length >= 3 ? sent : null);
+      try { const sm: any = await withTimeout(getmap(), 3000); if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; pVerified = !!sm.verified;
+        if (pCard && !pVerified && (sm.name || "osm") === "osm" && assocReport(map.holes, pCard).status === "mismatch") map = null; } } catch { /* */ }
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent, pCard); try { map = await resp.json(); } catch { /* */ } pVerified = false; }
       if (map && map.available && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) {
         const added = numberHolesFromCard(map, card);
         if (added > 0) {
           // Re-bank the now-numbered map, but never over a hand-mapped one.
           let handMapped = false;
           try { const ex: any = await getmap(); handMapped = ex && ex.found && ex.name && ex.name !== "osm"; } catch { /* */ }
-          if (!handMapped) await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map, ...mk.body }) }).catch(() => {});
+          if (!handMapped && !(pCard && assocReport(map.holes, pCard).status === "mismatch")) await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map, ...mk.body }) }).catch(() => {});
         }
       }
       if (map && mk.scope) map.scope = mk.scope;
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
-      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); }
+      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified); }
       return Response.json(map || { available: false });
     }
 

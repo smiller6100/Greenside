@@ -15,6 +15,7 @@ ux/rshared3_coursepicker_test.mjs
 ux/p3_course_test.mjs
 ux/p11_tee_flow_test.mjs
 ux/p11_osm_journey_app_test.mjs
+ux/p12_greywalls_app_test.mjs
 ux/coursecomp_app_test.mjs
 ux/stats_fairway_test.mjs
 ux/stats9_app_test.mjs

@@ -1341,7 +1341,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {(!satView || holeFallback /* LOAD9 */) && (<>
             <div className="holehead">
               <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
-              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {dispDist(hole.yards)} {dispUnit()} · SI {hole.si}</div></div>
+              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par}{hole.yards ? <> · {dispDist(hole.yards)} {dispUnit()}</> : null} · SI {hole.si}</div></div>
               <button className="nav" aria-label="Next hole" disabled={!hnav.canNext} onClick={hnav.next}><ChevronRight size={20} /></button>
             </div>
             <div className="prog"><span style={{ width: `${(hnav.pos / course.length) * 100}%` }} /></div>

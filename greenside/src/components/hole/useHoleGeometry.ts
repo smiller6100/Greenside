@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
+import { assocReport } from "../../lib/holeAssoc"; // P12 §2
 import { courseMapIdent, idCacheKey, mapFitsIdent, type MapIdent } from "../../lib/courseMapIdentity";
 
 const HOLEMAP_CACHE_MAX = 8;
@@ -92,7 +93,13 @@ export function useHoleGeometry(opts: {
     // changed map re-frames when it arrives; an identical one changes nothing (HoleMapGL keys on a content hash).
     // Only course geometry is cached (GS2's own catalog + OpenStreetMap data, ODbL: storing it is permitted with the
     // attribution the map shows); satellite imagery is never stored (see HoleMapGL ESRI_TILES).
-    const early: any = nonce === 0 ? readCachedHoleMap(lat, lng, n, scope, ident) : null;
+    // P12 §2 — a map on this device is re-validated against THIS round's scorecard before it is shown: a copy saved
+    // before the server learned it was another course's holes (Greywalls showing Heritage) is dropped, not flashed.
+    const trusted = (m: any) => m && (m.provenance === "verified" || m.provenance === "admin");
+    const layouted = !!(opts.courseLayout || (opts.nines || []).length); // a selection of nines is not validated yet
+    const fitsCard = (m: any) => !m || !m.available || trusted(m) || layouted || assocReport(m.holes, card).status !== "mismatch";
+    const readOk = () => { const m: any = readCachedHoleMap(lat, lng, n, scope, ident); return m && m.guidance !== "withheld" && fitsCard(m) ? m : null; };
+    const early: any = nonce === 0 ? readOk() : null;
     setHoleMap(early && early.available ? { ...early, offline: false, cached: true } : null);
     // The server echoes the identity it accepted (map.cid); a map it served under the name scope is cached there.
     const cacheKeyFor = (d: any) => ident && d && d.cid === ident.cid && (d.layout || null) === ident.layout ? idCacheKey(ident, n) : holeMapCacheKey(lat, lng, n, scope);
@@ -103,8 +110,15 @@ export function useHoleGeometry(opts: {
         // P11 §7 — "OSM couldn't be reached" is a retryable outage, not "this course has no map": keep a saved copy if
         // there is one, otherwise offer Try again. "No geometry" (OSM answered, nothing mapped) falls through as before.
         if (d && !d.available && d.reason === "provider-unavailable") {
-          const cached: any = early || readCachedHoleMap(lat, lng, n, scope, ident);
+          const cached: any = early || readOk();
           setHoleMap(cached && cached.available ? { ...cached, offline: true } : { available: false, error: "provider-unavailable", retry: true });
+          return;
+        }
+        // P12 §2 — the server found no geometry it can stand behind for this scorecard: scoring continues, hole
+        // distances are withheld (never another hole's map), and the unreliable copy leaves this device.
+        if (d && d.available && d.guidance === "withheld") {
+          for (const k of [cacheKeyFor(d), holeMapCacheKey(lat, lng, n, scope), holeMapCacheKey(lat, lng, n)]) { try { localStorage.removeItem(k); } catch { /* */ } }
+          setHoleMap({ available: false, withheld: true });
           return;
         }
         setHoleMap(d); if (d && d.available) cacheHoleMap(cacheKeyFor(d), d);
@@ -112,7 +126,7 @@ export function useHoleGeometry(opts: {
       .catch(() => {
         if (!alive) return;
         done = true;
-        const cached: any = early || readCachedHoleMap(lat, lng, n, scope, ident);
+        const cached: any = early || readOk();
         if (cached && cached.available) setHoleMap({ ...cached, offline: true });
         else setHoleMap({ available: false, error: "timeout", retry: true });
       })
