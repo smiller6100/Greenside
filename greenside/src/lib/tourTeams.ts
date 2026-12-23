@@ -12,7 +12,7 @@
 //   two-person scramble 35% (lower) + 15% (higher) · four-person scramble 25/20/15/10% (lowest to highest).
 // Golfers score in the everyday Round screen on their own cards (the shared hole experience); teams are formed
 // from the pairings: the first `size` golfers in a group (seat order) are one team, the next `size` the next.
-import { strokesOn } from "./golf";
+import { strokesOn, sisOf } from "./golf";
 import type { BoardHole } from "./tournament";
 import { roundWHS, teamHandicapU, isTeamExact } from "./whs"; // WHS8 — versioned team rounding
 
@@ -101,9 +101,9 @@ export function computeTeamBoard(o: {
         if (!vs.length) continue;
         if (new Set(vs).size > 1) conflicts.push(h.num);
         const g = Math.min(...vs);
-        thru++; par += h.par; gross += g; net += g - strokesOn(hs.team || 0, h.si);
+        thru++; par += h.par; gross += g; net += g - strokesOn(hs.team || 0, h.si, sisOf(o.holes));
       } else if (o.rule.kind === "fourball") {
-        const vs = live.map((p) => { const g = val(p, h.num); return g == null ? null : { g, n: g - strokesOn(hs.per[p] || 0, h.si) }; }).filter(Boolean) as { g: number; n: number }[];
+        const vs = live.map((p) => { const g = val(p, h.num); return g == null ? null : { g, n: g - strokesOn(hs.per[p] || 0, h.si, sisOf(o.holes)) }; }).filter(Boolean) as { g: number; n: number }[];
         if (!vs.length) continue;
         thru++; par += h.par; gross += Math.min(...vs.map((x) => x.g)); net += Math.min(...vs.map((x) => x.n));
       } else {
@@ -111,7 +111,7 @@ export function computeTeamBoard(o: {
         const vs = live.map((p) => val(p, h.num));
         if (vs.some((v) => v == null)) continue;
         thru++; par += h.par * live.length;
-        for (let i = 0; i < live.length; i++) { gross += vs[i]!; net += vs[i]! - strokesOn(hs.per[live[i]] || 0, h.si); }
+        for (let i = 0; i < live.length; i++) { gross += vs[i]!; net += vs[i]! - strokesOn(hs.per[live[i]] || 0, h.si, sisOf(o.holes)); }
       }
     }
     const out = !live.length || (o.rule.kind === "aggregate" && live.length < t.pids.length);

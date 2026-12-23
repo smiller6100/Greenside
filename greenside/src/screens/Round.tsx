@@ -46,7 +46,7 @@ import TourEventLink from "../components/tournament/TourEventLink"; // ROUND8 â€
 import GameBoard from "../components/games/GameBoard"; // GAMES9
 import GamesField from "../components/games/GamesField"; // GAMES9
 import { roundBoards, gamesFromRound, payloadFromGames, type RoundGames } from "../lib/games/round"; // GAMES9
-import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
+import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, sisOf, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
 
@@ -933,7 +933,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             key: p.id, name: p.name, isMe: p.id === me,
             sub: useHcp && p.hcp != null ? `Handicap ${p.hcp}` : undefined,
             scores: course.map((h) => sp(p.id, h.num) ?? null),
-            pops: course.map((h) => (useHcp ? strokesOn(p.hcp, h.si) : 0)),
+            pops: course.map((h) => (useHcp ? strokesOn(p.hcp, h.si, sisOf(course)) : 0)),
             // 2C â€” editing ONLY for an authorized scoring subject (casual: anyone; managed: own card or a
             // coordinator). Other golfers' scores stay readable, never editable.
             canEdit: !state.outing || p.id === me || isAdmin,
@@ -1075,7 +1075,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             <ScoreEditor
               hole={{ num: eh.num, par: eh.par, yards: eh.yards, si: eh.si }}
               entity={{ name: ep?.name || "Player", kind: "golfer", isMe: editCell.pid === me, sub: state.outing && ep?.group ? `Group ${ep.group}` : undefined }}
-              pops={useHcp && ep ? strokesOn(ep.hcp, eh.si) : 0}
+              pops={useHcp && ep ? strokesOn(ep.hcp, eh.si, sisOf(course)) : 0}
               cellId={`${code}:${editCell.pid}:${editCell.hole}:score`}
               value={ev ?? null}
               status={scSt}
@@ -1421,7 +1421,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             </div>
             <div className="cards">
               {state.players.filter((p) => !state.outing || (p.group || "1") === effGrp).map((p) => {
-                const rec = useHcp ? strokesOn(p.hcp, hole.si) : 0;
+                const rec = useHcp ? strokesOn(p.hcp, hole.si, sisOf(course)) : 0;
                 const val = (state.scores[p.id] || {})[hole.num];
                 const rel = val != null ? val - hole.par : null;
                 const sc = state.scores[p.id] || {};
@@ -1524,7 +1524,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 .sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
               const myHcp = state.players.find((p: any) => p.id === me)?.hcp ?? 0;
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
-              const myPops = me && useHcp ? strokesOn(myHcp, hole.si) : 0;
+              const myPops = me && useHcp ? strokesOn(myHcp, hole.si, sisOf(course)) : 0;
               // Tournament / outing: another group's hole is view-only (the server refuses those writes).
               const scoreHere = !viewOnlyGroup;
               const adapter: HoleFormatAdapter = {

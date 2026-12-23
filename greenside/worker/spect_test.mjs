@@ -17,7 +17,7 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k-spect", TEST_MODE: "1", DO_METER: "1", SPECT_GAP_MS: "300", SPECT_MAX: "40" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -33,7 +33,7 @@ const meter = async () => (await (await mf.dispatchFetch(`${base}/__dometer`)).j
 const rnd = () => Math.random().toString(36).slice(2, 12);
 
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
-const COURSE = { id: "sp1", name: "Spect Links", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 72, slope: 128 };
+const COURSE = { customCard: { reason: "test scorecard" }, id: "sp1", name: "Spect Links", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 72, slope: 128 };
 const OWN = await acct("Owner Spect");
 const org = (await J(await post("/api/org/create", OWN, { name: "Spect Club" }))).orgId;
 const CODE = (await J(await post(`/api/org/${org}/tournament`, OWN, { cfg: { name: "Spect Open", startsAt: Date.now() + 3600000, course: COURSE, format: "both", start: { type: "shotgun" }, groupSize: 4, checkin: "off" } }))).code;

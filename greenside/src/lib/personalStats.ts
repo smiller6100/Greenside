@@ -54,6 +54,7 @@ export function fairwayTally(course: any[], scores: Record<string, any>, stats: 
 
 export type RM = {
   id: string; date: number; name: string; code: string; courseName: string; source: Source;
+  courseKey: string; // P11 — canonical course identity: "c:<catalog id>" (merges resolved) or "n:<name|town>" when the round has no catalog id
   hp: number; gross: number; par: number; toPar: number; toPar18: number;
   fw: FairwayTally; girC: number; girElig: number; putts: number; puttsN: number;
   byPar: Record<number, { d: number; n: number }>; ended: boolean;
@@ -113,7 +114,7 @@ export function roundMetrics(r: RoundRecord): RM | null {
     if (fairwayOf(cell) === null) excl.push({ ...base, reason: "fairway-unreadable" });
     else if (strokes == null) excl.push({ ...base, reason: "fairway-unscored" });
   }
-  return { id: `${r.code}:${r.me}`, date: playedAtOf(r) || 0, name: (r as any).name || r.code, code: r.code, courseName: (r as any).courseName || "", source: sourceOf(r),
+  return { id: `${r.code}:${r.me}`, date: playedAtOf(r) || 0, name: (r as any).name || r.code, code: r.code, courseName: (r as any).courseName || "", source: sourceOf(r), courseKey: courseKeyOf(r),
     hp, gross, par, toPar: gross - par, toPar18: (gross - par) * norm, fw: fairwayTally(course, sc, st), girC, girElig, putts, puttsN, byPar, ended: !!r.endedAt,
     dist, putt1, putt3, scrTries, scrMade, statExcluded, holes: course.length, kind: roundKindOf(hp), excl };
 }
@@ -155,17 +156,43 @@ export const RANGE_LABEL: Record<RangeKey, string> = { all: "All time", "30": "L
 export const KIND_LABEL: Record<KindKey, string> = { all: "All formats", casual: "Casual", import: "Imported", league: "League", outing: "Outing", tournament: "Tournament", cup: "Ryder Cup" };
 export const isFiltered = (f: StatsFilter) => f.range !== "all" || f.kind !== "all" || !!f.course;
 
+// P11 — course identity for statistics. A catalog id is the identity (two spellings of one course are one course);
+// a round without one is keyed by its name + town. Never by name alone across ids: two different courses that share
+// a name (a multi-course facility, two towns) stay apart.
+const normTxt = (v: any) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export function courseKeyOf(r: any): string {
+  const id = r?.courseId ?? r?.state?.courseId; if (id != null && String(id).trim()) return "c:" + String(id).trim();
+  const n = normTxt(r?.courseName); return n ? `n:${n}|${normTxt(r?.courseWhere)}` : "";
+}
+export const catalogIdsOf = (rms: RM[]) => [...new Set(rms.filter((r) => r.courseKey.startsWith("c:")).map((r) => r.courseKey.slice(2)))];
+/** Apply the catalog's merge resolution ({id: survivorId}); a name-only round joins the ONE catalog course that carries
+ *  exactly its name (and town, when known); with two candidates it stays on its own. */
+export function canonicalizeCourses(rms: RM[], resolved: Record<string, string>): RM[] {
+  const out = rms.map((r) => (r.courseKey.startsWith("c:") && resolved[r.courseKey.slice(2)] ? { ...r, courseKey: "c:" + resolved[r.courseKey.slice(2)] } : r));
+  const byName = new Map<string, Set<string>>();
+  for (const r of out) if (r.courseKey.startsWith("c:")) { const n = normTxt(r.courseName); if (n) (byName.get(n) || byName.set(n, new Set()).get(n)!).add(r.courseKey); }
+  return out.map((r) => { if (!r.courseKey.startsWith("n:")) return r; const ks = byName.get(normTxt(r.courseName)); return ks && ks.size === 1 ? { ...r, courseKey: [...ks][0] } : r; });
+}
+
 export function filterRounds(rms: RM[], f: StatsFilter, now: number): RM[] {
   const from = f.range === "all" ? 0 : now - Number(f.range) * 86400000;
   return rms.filter((r) => (f.range === "all" || (r.date && r.date >= from))
     && (f.kind === "all" || r.source === f.kind)
-    && (!f.course || r.courseName === f.course));
+    && (!f.course || r.courseKey === f.course || (!/^[cn]:/.test(f.course) && r.courseName === f.course))); // a plain name = that name (older saved filters)
 }
 // Options that actually have data (so a filter never offers an always-empty choice).
-export function filterOptions(rms: RM[]): { kinds: KindKey[]; courses: string[] } {
-  const kinds = new Set<KindKey>(); const courses = new Set<string>();
-  for (const r of rms) { if (r.source in KIND_LABEL) kinds.add(r.source as KindKey); if (r.courseName) courses.add(r.courseName); }
-  return { kinds: (["casual", "import", "league", "outing", "tournament", "cup"] as KindKey[]).filter((k) => kinds.has(k)), courses: [...courses].sort((a, b) => a.localeCompare(b)) };
+export function filterOptions(rms: RM[]): { kinds: KindKey[]; courses: { key: string; label: string; rounds: number }[] } {
+  const kinds = new Set<KindKey>(); const courses = new Map<string, { label: string; date: number; rounds: number }>();
+  for (const r of rms) {
+    if (r.source in KIND_LABEL) kinds.add(r.source as KindKey);
+    if (!r.courseKey) continue;
+    const c = courses.get(r.courseKey); // the most recent name the golfer saw for that course labels it
+    if (!c) courses.set(r.courseKey, { label: r.courseName || "Course", date: r.date, rounds: 1 }); else { c.rounds++; if (r.date >= c.date && r.courseName) { c.label = r.courseName; c.date = r.date; } }
+  }
+  const list = [...courses.entries()].map(([key, v]) => ({ key, label: v.label, rounds: v.rounds }));
+  const dup = new Set(list.map((c) => c.label).filter((l, i, a) => a.indexOf(l) !== i));
+  for (const c of list) if (dup.has(c.label)) c.label = `${c.label} (${c.key.startsWith("c:") ? "course " + c.key.slice(-4) : "unlisted"})`;
+  return { kinds: (["casual", "import", "league", "outing", "tournament", "cup"] as KindKey[]).filter((k) => kinds.has(k)), courses: list.sort((a, b) => a.label.localeCompare(b.label)) };
 }
 
 export const pct = (n: number, d: number): number | null => (d > 0 ? Math.round((n / d) * 100) : null);

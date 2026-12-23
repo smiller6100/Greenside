@@ -13,16 +13,19 @@ import { readFileSync } from "node:fs";
 import * as P from "../cupstats_bundle.mjs";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
-const mk = (bindings) => new Miniflare({ modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
+const mk = (bindings) => new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", ...bindings },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 const mf = mk({ CUP_HISTORY: "on" }); await mf.ready;
 const B = "http://127.0.0.1:8787";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(15); } return true; };
 let ipn = 10;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ipn++ % 250}` });
 const get = (p, m = mf) => m.dispatchFetch(B + p, { headers: H() });
 const post = (p, b, h = {}, m = mf) => m.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) });
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [];
@@ -37,14 +40,15 @@ const exportAcct = async (code, a) => { const r = await post(`/api/cup/${code}/h
 
 // ---------------- setup: a Cup with three sessions, played through the real socket protocol ----------------
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
-const cup = await (await post("/api/cup/create", { name: "Stats Cup", course: { name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } })).json();
+const cup = await (await post("/api/cup/create", { name: "Stats Cup", course: { customCard: { reason: "test scorecard" }, name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, await creatorH())).json();
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C);
 const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", statsOn: true, method: "gross" }); A({ type: "inviteGet" }); await sleep(200); // gross: results follow the strokes entered
 const INV = admin.last("invite")?.token;
-// Ann: guest seat via invite (holds a ptoken). Bob: account golfer via the authenticated account route.
-const annS = await sock(C); annS.send({ type: "join", id: "g_ann_cupstats1", name: "Ann Archer", hcp: 8, invite: INV, nonce: "nonce_ann_cupstats_abcdefgh" }); await sleep(200);
+// Ann: guest seat (holds a ptoken) — P10-A2: seated by the commissioner on her device (a guest can't self-join).
+// Bob: account golfer via the authenticated account route.
+const annS = await sock(C); annS.send({ type: "join", token: ADM, id: "g_ann_cupstats1", name: "Ann Archer", hcp: 8, nonce: "nonce_ann_cupstats_abcdefgh" }); await until(() => annS.last("youare"));
 const ANN = "g_ann_cupstats1", annTok = annS.last("youare")?.token;
 ok(!!annTok, "setup: Ann joins (guest seat credential)");
 const bobA = await signup("bob_cupstats", "Bob Baker"); const carlA = await signup("carl_cupstats", "Carl Spectator");
@@ -200,7 +204,7 @@ const badSecret = await post(`/api/cup/${C}/history`, {}, { "x-account-id": bobA
 ok(badSecret.status === 401, "a wrong account secret is refused (401)");
 const carl = await exportAcct(C, carlA);
 ok(carl.status === 404 && !carl.d.records, "a signed-in golfer who is not on the roster gets nothing (spectators can't export)");
-const other = await (await post("/api/cup/create", { name: "Other Cup" })).json();
+const other = await (await post("/api/cup/create", { name: "Other Cup" }, await creatorH())).json();
 ok((await exportSeat(other.code, annTok)).status === 403, "a credential from one Cup is worthless in another");
 
 // ---------------- audited correction after finalize ----------------

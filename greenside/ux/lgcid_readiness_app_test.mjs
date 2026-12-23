@@ -22,7 +22,7 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.LGCID_PORT) || 18951, DO = (c) => ({ className: c, useSQLite: true });
 const EVID = join(ROOT, "docs", "review", "lgcid"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -58,11 +58,18 @@ async function round(players, upto) {
 const today = new Date().toISOString().slice(0, 10);
 const addDays = (d, k) => new Date(Date.parse(d + "T12:00:00Z") + k * 86400000).toISOString().slice(0, 10);
 
-const L = await api("/api/league/create", { name: "Tuesday Night League", tz: "UTC" });
-const A = { "x-league-admin": L.adminSecret, "x-league-client": "2" };
+// P10-A: a league is created by a signed-in GS2 account, which is its commissioner; that account is signed in on the admin page.
+const cmA = await api("/api/account/create", { name: "League Commissioner" });
+const COMM = { id: cmA.accountId, secret: cmA.secret, name: "League Commissioner" }, CMH = { "x-account-id": cmA.accountId, "x-account-secret": cmA.secret };
+const L = await api("/api/league/create", { name: "Tuesday Night League", tz: "UTC" }, CMH);
+const A = { "x-league-admin": L.adminSecret, "x-league-client": "2", ...CMH };
 const sid = (await api(`/api/league/${L.code}/admin`, { op: "season.save", season: { name: "Summer", start: addDays(today, -30), end: addDays(today, 30), format: "net", points: [10, 8, 6], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } }, A)).seasons[0].id;
 await api(`/api/league/${L.code}/admin`, { op: "event.save", event: { seasonId: sid, date: today, holes: 18, name: "Week 1" } }, A);
-const amy = await api(`/api/league/${L.code}/join`, { name: "Amy Day" }); await api(`/api/league/${L.code}/join`, { name: "Ben Ross" });
+// P10-A2: joining a league needs a GS2 account — Amy and Ben join signed in (Amy's phone is signed in to her account).
+const mkAcct = async (name) => { const d = await api("/api/account/create", { name }); return { acc: { id: d.accountId, secret: d.secret, name }, H: { "x-account-id": d.accountId, "x-account-secret": d.secret } }; };
+const AMYA = await mkAcct("Amy Day"), BENA = await mkAcct("Ben Ross");
+const amy = await api(`/api/league/${L.code}/join`, { name: "Amy Day" }, AMYA.H); const benJ = await api(`/api/league/${L.code}/join`, { name: "Ben Ross" }, BENA.H);
+ok(!!amy.memberToken && !!benJ.memberToken, "setup: Amy and Ben join the league signed in");
 const R = await round([{ id: "a1", name: "Amy Day", hcp: 10 }, { id: "b1", name: "Ben Ross", hcp: 8 }], {});
 const RP = await round([{ id: "a2", name: "Amy Day", hcp: 10 }, { id: "b2", name: "Ben Ross", hcp: 8 }], {});
 const RI = await round([{ id: "a3", name: "Amy Day", hcp: 10 }, { id: "b3", name: "Ben Ross", hcp: 8 }], { b3: 16 });
@@ -112,7 +119,7 @@ try {
     await p.screenshot({ path: join(EVID, `${name}_390_signature.png`) });
     if (both) { await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await p.screenshot({ path: join(EVID, `${name}_390_daylight.png`) }); await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal")); }
   };
-  const admCtx = await mkCtx(390, 844, { fn: ([ls]) => { if (!sessionStorage.getItem("__i")) { sessionStorage.setItem("__i", "1"); localStorage.setItem("gs:leagues", ls); } }, arg: [adminLs] });
+  const admCtx = await mkCtx(390, 844, { fn: ([ls, a]) => { if (!sessionStorage.getItem("__i")) { sessionStorage.setItem("__i", "1"); localStorage.setItem("gs:leagues", ls); localStorage.setItem("gs:account", JSON.stringify(a)); } }, arg: [adminLs, COMM] });
   const adm = await admCtx.newPage(); adm.on("pageerror", (e) => errs.push(String(e)));
   adm.on("dialog", (d) => (d.type() === "prompt" ? d.accept("Ben's phone was off; card checked with him") : d.accept()));
   await autoAnswerAsk(adm, "Ben's phone was off; card checked with him"); // MODAL9: league reason / confirm prompts are in-app dialogs now
@@ -180,7 +187,7 @@ try {
   const old = await sock(R5.code); old.send({ type: "op", op: { opId: "o5", kind: "score", playerId: "b5", hole: 18, value: 5, scorer: "test-dev-old-5", seq: 0, basis: 1 } });
   await until(async () => old.msgs, (m) => m.some((x) => x.opId === "o5")); old.ws.close();
   const amyLs = JSON.stringify([{ code: L.code, name: "Tuesday Night League", memberId: amy.memberId, memberToken: amy.memberToken }]);
-  const amyCtx = await mkCtx(390, 844, { fn: ([c, ls]) => { localStorage.setItem(`gs:me:${c}`, "a5"); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem("gs:leagues", ls); }, arg: [R5.code, amyLs] });
+  const amyCtx = await mkCtx(390, 844, { fn: ([c, ls, a]) => { localStorage.setItem(`gs:me:${c}`, "a5"); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem("gs:leagues", ls); localStorage.setItem("gs:account", JSON.stringify(a)); }, arg: [R5.code, amyLs, AMYA.acc] });
   const ap = await amyCtx.newPage(); ap.on("pageerror", (e) => errs.push(String(e)));
   await ap.goto(`${base}/#/r/${R5.code}`, { waitUntil: "load" }); await ap.waitForTimeout(1200);
   await ap.locator(".leaguesubmit").click();

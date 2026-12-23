@@ -13,7 +13,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8913, DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "coursepicker"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -178,15 +178,13 @@ console.log("R-SHARED-3 shared CoursePicker — Home + import on the running app
   const { ctx, pg } = await newPage({ geo: true, seed: { [`gs:courses:${ACCOUNT.id}`]: JSON.stringify(recent), "gs:courses": JSON.stringify(guest) } });
   await pg.locator(".cpi .searchbox input").click(); await pg.waitForTimeout(900);
   ok(await pg.locator(".cpi .migbanner").isVisible().catch(() => false), "D guest→account course migration is offered (explicit consent)");
-  ok(await pg.locator(".cpi .nearby-h", { hasText: "Recent" }).count() === 1, "D Recent section lists the last course");
+  ok(await pg.locator(".cpi .nearby-h", { hasText: "Recently searched" }).count() === 1, "D Recently searched lists the last course (P11)");
   ok(await pg.locator(".cpi .nearby-h", { hasText: "Near you" }).count() === 1 && /1\.5 mi/.test(await pg.locator(".cpi .nearby").innerText()), "D GPS 'Near you' list with distance");
   await pg.screenshot({ path: join(SHOTS, "home-search-lists-mobile-signature.png") });
   await pg.locator(".cpi .migno").click(); await pg.waitForTimeout(150);
   ok(await pg.locator(".cpi .migbanner").count() === 0, "D declining the migration removes the banner");
-  await pg.locator(".cpi .srowx", { hasText: "Wanaki" }).locator(".srow-star").first().click(); await pg.waitForTimeout(200);
-  ok(await pg.locator(".cpi .nearby-h", { hasText: "Favorites" }).count() === 1, "D starring a recent course moves it to Favorites");
-  const favStored = await pg.evaluate((id) => JSON.parse(localStorage.getItem(`gs:courses:${id}`) || "[]").find((c) => c.id === "wanaki1")?.fav, ACCOUNT.id);
-  ok(favStored === true, "D favorite persisted to the golfer's course memory");
+  // P11 — Favorites removed from the picker (owner preference): no Favorites section and no star toggles anywhere.
+  ok(await pg.locator(".cpi .nearby-h", { hasText: "Favorites" }).count() === 0 && await pg.locator(".cpi .srow-star").count() === 0, "D no Favorites section or star buttons (P11)");
   // Nearby pick (native 9-hole course)
   await pg.locator(".cpi .srowx", { hasText: "Pine Nine" }).locator(".srow-main").click(); await pg.waitForTimeout(700);
   ok(/9 holes/.test(await pg.locator(".coursecard .cc-meta").first().innerText()), "D nearby pick loads a 9-hole course");

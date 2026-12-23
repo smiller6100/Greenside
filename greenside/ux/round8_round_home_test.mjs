@@ -24,7 +24,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.R8_PORT) || 8977, DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs/review/round8"); mkdirSync(SHOTS, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -56,7 +56,7 @@ const R = {
   gap: await mkRound("Gap Round", { courseName: "Lakeside Links" }), full: await mkRound("Full Card", { courseName: "Pinecrest GC" }),
   ended: await mkRound("Ended", { courseName: "Old Mill" }), synced: await mkRound("Synced", { courseName: "Cedar Hollow" }),
   taps: await mkRound("Taps", { courseName: "Compass GC" }),
-  outing: await post("/api/round", null, { name: "Member Outing", courseName: "Compass GC", outing: true, groupCount: 4, players: [], course: card, formats: { net: true } }),
+  outing: await post("/api/round", null, { name: "Member Outing", courseName: "Compass GC", customCard: { reason: "test scorecard" }, outing: true, groupCount: 4, players: [], course: card, formats: { net: true } }),
 };
 await scoreRound(R.thru6.code, [1, 2, 3, 4, 5, 6]);
 await scoreRound(R.gap.code, [1, 2, 3]);
@@ -69,7 +69,7 @@ const signup = async (username, name) => post("/api/account/signup", null, { use
 const SAM = await signup("r8sam", "Sam Rivera"), ALEX = await signup("r8alex", "Alex Reed");
 const SAMACC = { id: SAM.accountId, secret: SAM.secret, name: "Sam Rivera", username: "r8sam" };
 const ORG = (await post("/api/org/create", SAM, { name: "Compass Golf Club" })).orgId;
-const TCOURSE = { id: "cmp1", name: "Compass GC", where: "Test", teeName: "White", layout: "18", holeNums: card.map((h) => h.num), pars: PARS, si: SIS, yards: card.map((h) => h.yards), rating: 72.0, slope: 125, lat: LAT0, lng: LNG0 };
+const TCOURSE = { customCard: { reason: "test scorecard" }, id: "cmp1", name: "Compass GC", where: "Test", teeName: "White", layout: "18", holeNums: card.map((h) => h.num), pars: PARS, si: SIS, yards: card.map((h) => h.yards), rating: 72.0, slope: 125, lat: LAT0, lng: LNG0 };
 const TCODE = (await post(`/api/org/${ORG}/tournament`, SAM, { cfg: { name: "Compass Open", startsAt: Date.now() + 2 * 3600000, tz: "America/Chicago" } })).code;
 const tadmin = (b) => post(`/api/org/${ORG}/tournament/${TCODE}/admin`, SAM, b);
 await tadmin({ action: "config", patch: { course: TCOURSE, capacity: 8, groupSize: 2 } });

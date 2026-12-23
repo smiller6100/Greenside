@@ -18,7 +18,7 @@ import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketSe
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8931, DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "addgolfers"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -71,7 +71,7 @@ const newCtx = async (w, h, mode) => {
 let ctx_extra = [];
 
 // =============================== RYDER CUP ===============================
-const cup = await J(await api("/api/cup/create", null, { name: "Fall Classic", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } }));
+const cup = await J(await api("/api/cup/create", { id: dana.accountId, secret: dana.secret }, /* P10-A: Dana, the commissioner signed in on these screens, creates it */ { name: "Fall Classic", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } }));
 ok(!!cup.code && !!cup.adminToken, "cup: created via the real worker");
 ctx_extra = [["gs:cup:" + cup.code + ":token", cup.adminToken]];
 const openCupPicker = async (pg) => {

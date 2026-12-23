@@ -14,7 +14,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // stored fix arrived after the fixed sleep (GitHub runs 50163438580 and 50363491381 failed these 4 checks; local runs pass).
 const until = async (fn, ms = 3000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t > ms) return v; await sleep(25); } };
 
-const mf = new Miniflare({
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }),
   modules: true,
   scriptPath: process.cwd() + "/rt_bundle.mjs",
   compatibilityDate: "2026-05-21",
@@ -37,9 +37,10 @@ const send = (c, o) => c.ws.send(JSON.stringify(o));
 // identifies with it. Mirrors the production QR/self-join path.
 async function join(code, id, group) {
   const c = await connect(code);
-  send(c, { type: "addPlayer", id, name: id, hcp: 0, group }); await sleep(70);
-  const sk = c.buf.find((m) => m.type === "session" && m.pid === id)?.sk;
-  if (sk) { send(c, { type: "identify", pid: id, sk }); await sleep(40); }
+  // Wait for the server's actual reply (a fixed 70 ms sleep flaked on slow CI runners: CI run 51030961407).
+  send(c, { type: "addPlayer", id, name: id, hcp: 0, group });
+  const sk = (await until(() => c.buf.find((m) => m.type === "session" && m.pid === id)))?.sk;
+  if (sk) { const n0 = c.buf.length; send(c, { type: "identify", pid: id, sk }); await until(() => c.buf.length > n0, 1500); }
   c.buf.length = 0;
   return { ...c, sk };
 }

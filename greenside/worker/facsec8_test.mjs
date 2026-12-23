@@ -27,7 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
 const PERSIST = mkdtempSync(join(tmpdir(), "facsec8-"));
-const mk = () => new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1" }, durableObjectsPersist: PERSIST,
+const mk = () => new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1" }, durableObjectsPersist: PERSIST,
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 let mf = mk(); await mf.ready;
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
@@ -62,6 +62,11 @@ async function sock(code) {
   await sleep(30);
   return { msgs, send: (o) => { try { ws.send(JSON.stringify(o)); } catch { /* closed */ } }, close: () => { try { ws.close(); } catch { /* */ } }, closed: () => closed, last: (t) => msgs.filter((m) => m.type === t).pop() };
 }
+// P10-G: a staff grant is honoured only when presented by its own PROVEN account, so every staff socket first proves the
+// staff member's account with "staffHello" {token, acctId, acctSecret} (as the SPA does on connect). The hello is
+// answered by the staff-shaped state (or a denial frame) — wait for that reply, never a fixed sleep.
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(15); } return true; };
+const hello = async (s, token, a) => { const n0 = s.msgs.length; s.send({ type: "staffHello", token, acctId: a.id, acctSecret: a.secret }); return until(() => s.msgs.slice(n0).some((m) => m.type === "state" || m.type === "denied")); };
 const rename = async (s, code, token, name) => { s.send({ type: "meta", token, name }); await sleep(150); return (await cupState(code)).name === name; };
 const SEASON = { name: "2026", start: "2026-04-01", end: "2026-09-30", format: "net" };
 const holes = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 380 }));
@@ -139,6 +144,7 @@ await orgFail(LAKE, 1);
 ok((await console_(LAKE, "league", L1.code, ADM)).error === "auth-unavailable", "C: console refuses when the role can't be established");
 const gC1 = await console_(LAKE, "cup", C1.code, ADM);
 const sc = await sock(C1.code);
+await hello(sc, gC1.adminToken, ADM); // proven while the Org DO still answers
 await orgFail(LAKE, 1);
 sc.send({ type: "meta", token: gC1.adminToken, name: "Unverified", reqId: "fc" }); await sleep(150);
 ok((await cupState(C1.code)).name === "Club Cup" && sc.msgs.some((m) => m.type === "denied" && m.reason === "auth-unavailable"), "C: Cup socket admin refused while the role can't be verified");
@@ -148,6 +154,7 @@ sc.close();
 // ---------------------------------------------------------------- D. revocation: unavailable child, partial, lost ack, retry
 const gMC1 = await console_(LAKE, "cup", C1.code, MGR), gML2 = await console_(LAKE, "league", L2.code, MGR);
 const sm = await sock(C1.code);
+await hello(sm, gMC1.adminToken, MGR);
 ok(await rename(sm, C1.code, gMC1.adminToken, "Club Cup by MGR"), "D: manager acting on the Cup over an open socket");
 ok((await peek("cup", C1.code)).sockets.some((a) => a && a.staff === MGR.id), "D: the socket is bound to the manager's verified staff account");
 await evFail("league", L2.code, "down", 1000);           // child unavailable (every delivery throws a 500)
@@ -224,8 +231,9 @@ void sid2;
 const MGR6 = await member(LAKE, OWN, "manager");
 const g6 = await console_(LAKE, "cup", C2.code, MGR6);
 const s6 = await sock(C2.code);
+await hello(s6, g6.adminToken, MGR6);
 ok(await rename(s6, C2.code, g6.adminToken, "Junior Cup A"), "G: manager's socket organizes the Cup");
-const s6h = await sock(C2.code); s6h.send({ type: "staffHello", token: g6.adminToken }); await sleep(120); // a screen that only opened the Cup
+const s6h = await sock(C2.code); await hello(s6h, g6.adminToken, MGR6); // a screen that only opened the Cup (said hello WITH its account)
 ok((await peek("cup", C2.code)).sockets.filter((a) => a && a.staff === MGR6.id).length === 2, "G: a socket that only said hello is bound to the staff account too");
 const queued = { type: "meta", token: g6.adminToken, name: "Queued while offline", reqId: "q1" };
 const rv6 = await J(await post(`/api/org/${LAKE}/revoke`, OWN, { accountId: MGR6.id }));
@@ -233,8 +241,8 @@ ok(rv6.revocation?.cleanup === "complete" && rv6.revocation.pending.length === 0
 await sleep(150);
 ok(s6.closed() === 4403 && s6.msgs.some((m) => m.type === "denied" && m.reason === "revoked"), "G: the revoked staff socket was told and closed (4403)");
 ok(s6h.closed() === 4403, "G: ...and so was the idle (hello-only) organizer screen");
-const s6b = await sock(C2.code); s6b.send(queued); await sleep(150);
-ok((await cupState(C2.code)).name === "Junior Cup A" && s6b.msgs.some((m) => m.type === "denied" && m.reason === "staff-reauth"), "G: a queued admin op replayed on reconnect is refused, nothing written");
+const s6b = await sock(C2.code); await hello(s6b, g6.adminToken, MGR6); s6b.send(queued); await sleep(150); // reconnect proves the (revoked) account, then replays
+ok((await cupState(C2.code)).name === "Junior Cup A" && s6b.msgs.some((m) => m.type === "denied" && m.reason === "staff-reauth" && m.reqId === "q1"), "G: a queued admin op replayed on reconnect (account proven) is refused, nothing written");
 s6b.close();
 
 // ---------------------------------------------------------------- H. cross-club
@@ -242,7 +250,7 @@ ok((await console_(LAKE, "league", L1.code, MGR2)).error === "not-a-member" && (
 ok((await lState(L1.code, null, MGR2)).s === 403, "H: Hilltop's manager account is not an organizer of a Lakeside league");
 r = await lAdmin(L1.code, H1.adminSecret, { op: "season.save", season: SEASON });
 ok(r.s === 403 && r.error === "staff-reauth", "H: a Hilltop grant presented to a Lakeside league is refused");
-const s7 = await sock(C1.code); s7.send({ type: "meta", token: H1.adminSecret, name: "Cross club" }); await sleep(150);
+const s7 = await sock(C1.code); await hello(s7, H1.adminSecret, MGR2); s7.send({ type: "meta", token: H1.adminSecret, name: "Cross club" }); await sleep(150);
 ok((await cupState(C1.code)).name !== "Cross club", "H: ...and to a Lakeside Cup"); s7.close();
 ok((await J(await post(`/api/org/${HILL}/league/${L1.code}/console`, OWN2, {}))).error === "other-facility", "H: Hilltop's owner refused too");
 
@@ -270,6 +278,7 @@ sp.close();
 // O5-04 on a club Cup run by staff: staff can organize, but cannot record a golfer's statistic during play
 const gO = await console_(LAKE, "cup", C1.code, ADM);
 const so = await sock(C1.code);
+await hello(so, gO.adminToken, ADM);
 const A = (o) => so.send({ ...o, token: gO.adminToken });
 A({ type: "inviteGet" }); await sleep(150);
 const INV = so.last("invite")?.token;

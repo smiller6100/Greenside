@@ -97,7 +97,7 @@ const D = await load("/src/lib/leagueDash.ts");
 
 // ---- 2..6 real backend ----
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -105,6 +105,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `203.0.113.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 const until = async (fn, pred, n = 400) => { for (let i = 0; i < n; i++) { const v = await fn(); if (pred(v)) return v; await sleep(15); } return null; };
 const cnt = (s) => Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0);
@@ -119,14 +121,16 @@ async function sock(code, pid, sk) {
 }
 
 console.log("LGDASH9 — league dashboard + Start My Round");
-const c = await post("/api/league/create", { name: "Wanaki League", tz: TZ });
-const L = { code: c.code, A: { "x-league-admin": c.adminSecret, ...V2 } };
+const CH = await creatorH(); // P10-A: the signed-in creator is the commissioner account
+const c = await post("/api/league/create", { name: "Wanaki League", tz: TZ }, CH);
+const L = { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH, ...V2 } };
 const adm = (op, body = {}) => post(`/api/league/${L.code}/admin`, { op, ...body }, L.A);
 const sid = (await adm("season.save", { season: { name: "2026", start: addDays(today, -60), end: addDays(today, 60), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } })).seasons[0].id;
 const mkEv = async (name, ev = {}) => (await adm("event.save", { event: { seasonId: sid, date: today, holes: 18, name, course: WANAKI, ...ev } })).events.find((e) => e.name === name);
 const E1 = await mkEv("Week 5");
 const amyAcct = await acct("Amy Day");
-const join = async (name, h = {}) => { const j = await post(`/api/league/${L.code}/join`, { name, hcp: 10 }, h); return { id: j.memberId, H: { "x-league-token": j.memberToken, ...V2, ...h } }; };
+const join = async (name, h) => { h = h || await acct(name); // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
+  const j = await post(`/api/league/${L.code}/join`, { name, hcp: 10 }, h); return { id: j.memberId, H: { "x-league-token": j.memberToken, ...V2, ...h } }; };
 const AMY = await join("Amy Day", amyAcct), BEN = await join("Ben Ross"), CY = await join("Cy Young"), DEE = await join("Dee Park");
 const start = (M, body) => post(`/api/league/${L.code}/start`, body, M.H);
 const state = (M) => get(`/api/league/${L.code}/state`, M.H);
@@ -232,8 +236,9 @@ ok(lgHist.some((a) => a.op === "start.round") && lgHist.some((a) => a.op === "st
 
 // ---- 7. LGSCHED9 on the real backend: windows, makeup / advance, the event's own game, cancellation ----
 {
-  const c9 = await post("/api/league/create", { name: "Window League", tz: TZ });
-  const A9 = { "x-league-admin": c9.adminSecret, ...V2 };
+  const CH9 = await creatorH();
+  const c9 = await post("/api/league/create", { name: "Window League", tz: TZ }, CH9);
+  const A9 = { "x-league-admin": c9.adminSecret, ...CH9, ...V2 };
   const adm9 = (op, body = {}) => post(`/api/league/${c9.code}/admin`, { op, ...body }, A9);
   const sv = await adm9("season.save", { season: { name: "2026", start: addDays(today, -60), end: addDays(today, 60), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true,
     play: { makeup: true, advance: true, approval: true, maxAdvanceDays: 7, makeupDays: 14, withholdAdvance: true } } });
@@ -246,7 +251,7 @@ ok(lgHist.some((a) => a.op === "start.round") && lgHist.some((a) => a.op === "st
   const revOf = async (id) => (await st9()).events.find((e) => e.id === id).rev;
   const gr = await adm9("event.rules", { eventId: GM.id, gameId: "stableford", ifRev: await revOf(GM.id) });
   const cx = await adm9("event.cancel", { eventId: CX.id, cancel: true, reason: "Course closed", ifRev: await revOf(CX.id) });
-  const j9 = async (name) => { const j = await post(`/api/league/${c9.code}/join`, { name, hcp: 8 }, {}); return { id: j.memberId, H: { "x-league-token": j.memberToken, ...V2 } }; };
+  const j9 = async (name) => { const a = await acct(name); const j = await post(`/api/league/${c9.code}/join`, { name, hcp: 8 }, a); return { id: j.memberId, H: { "x-league-token": j.memberToken, ...V2, ...a } }; };
   const P = await j9("Pat Lane"), Q = await j9("Quinn Hale");
   const st9m = (M, body) => post(`/api/league/${c9.code}/start`, body, M.H);
   const fmtOf = async (code) => { const r = await get(`/api/round/${code}`); return (r.state || r).formats || {}; };

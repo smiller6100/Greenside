@@ -12,7 +12,7 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -20,6 +20,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
@@ -50,11 +52,15 @@ async function sock(code) {
   await sleep(30); return { ws, msgs, send: (o) => ws.send(JSON.stringify(o)) };
 }
 const V2 = { "x-league-client": "2" };
-async function league(name) { const c = await post("/api/league/create", { name, tz: "UTC" }); return { code: c.code, A: { "x-league-admin": c.adminSecret } }; }
+async function league(name) { const CH = await creatorH(); const c = await post("/api/league/create", { name, tz: "UTC" }, CH); return { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH } }; } // P10-A: the signed-in creator is the commissioner account (the shared secret alone no longer administers it)
 const adm = (L, op, body = {}, h = {}) => post(`/api/league/${L.code}/admin`, { op, ...body }, { ...L.A, ...h });
 const st = (L, h = L.A) => get(`/api/league/${L.code}/state`, h);
 const season = () => ({ name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true });
 const evOf = async (L, id) => (await st(L)).events.find((e) => e.id === id);
+// P10-A2: self-service league joining needs a GS2 account, so the guest (no-account) members here are PRE-P10 legacy
+// guest members (joined before the rule; they keep their spots and tokens), seeded through the League DO exactly as
+// they were stored — the same pattern as integrity3_league_test.
+const legacyGuest = async (Lx, name) => { const LDO = await mf.getDurableObjectNamespace("LEAGUE"); return J(await LDO.get(LDO.idFromName(Lx.code)).fetch("https://do/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, accountId: null }) })); };
 
 async function run() {
   console.log("Integrity 2 — leagues (adversarial)");
@@ -64,8 +70,12 @@ async function run() {
   const L = await league("Integrity Two");
   const sid = (await adm(L, "season.save", { season: season() })).seasons[0].id;
   const ev = (await adm(L, "event.save", { event: { seasonId: sid, date: today, holes: 18 } })).events[0];
-  const join = async (name, h = {}) => { const j = await post(`/api/league/${L.code}/join`, { name }, h); return { ...j, H: { "x-league-token": j.memberToken } }; };
-  const cy = await join("Cy Park", AUTH(acctCy)), bo = await join("Bo Lee"), mal = await join("Mallory", AUTH(acctMal)), dee = await join("Dee Moss");
+  const join = async (name, h = {}) => { const j = await post(`/api/league/${L.code}/join`, { name }, h); return { ...j, H: { "x-league-token": j.memberToken, ...h } }; }; // P10-D: a signed-in member acts signed in (as the app does)
+  const guest = async (name) => { const j = await legacyGuest(L, name); return { ...j, H: { "x-league-token": j.memberToken } }; };
+  const walk = await join("Walk Up");
+  ok(walk.status === 401 && walk.error === "account-required" && !walk.memberToken, "P10-A2: a signed-out golfer can no longer self-join a league (401 account-required)");
+  const cy = await join("Cy Park", AUTH(acctCy)), bo = await guest("Bo Lee"), mal = await join("Mallory", AUTH(acctMal)), dee = await guest("Dee Moss");
+  ok(!!(cy.memberToken && bo.memberToken && mal.memberToken && dee.memberToken), "setup: two signed-in members joined + two legacy guest members");
 
   // ================= 1. identity =================
   // Same-name UNRELATED round: someone else's device created a round with a "Cy Park" in it.
@@ -87,12 +97,12 @@ async function run() {
   // Internal contract (the Worker -> League DO hop): an account proof counts only for the member whose verified account it names.
   const LDO = (await mf.getDurableObjectNamespace("LEAGUE")); const lstub = LDO.get(LDO.idFromName(L.code));
   const rstate = await (await mf.dispatchFetch(`${base}/api/round/${U.code}`)).json();
-  const internal = (hdr, proof) => lstub.fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", ...hdr }, body: JSON.stringify({ roundCode: U.code, roundState: { ...rstate, code: U.code, conflicts: [] }, eventId: ev.id, asPlayerId: "u2", proof }) }).then(J);
-  ok((await internal(mal.H, { playerId: "u2", method: "account", accountId: acctCy.accountId })).matched === 0, "account proof naming ANOTHER member's account -> not official");
+  const internal = (hdr, proof, vAcct = "") => lstub.fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", ...hdr, "x-league-acct": vAcct }, body: JSON.stringify({ roundCode: U.code, roundState: { ...rstate, code: U.code, conflicts: [] }, eventId: ev.id, asPlayerId: "u2", proof }) }).then(J);
+  ok((await internal(mal.H, { playerId: "u2", method: "account", accountId: acctCy.accountId }, acctMal.accountId)).matched === 0, "account proof naming ANOTHER member's account -> not official");
   await adm(L, "result.reject", { eventId: ev.id, memberId: mal.memberId });
   const bi = await internal(bo.H, { playerId: "u2", method: "account", accountId: acctCy.accountId }); ok(bi.matched === 0, "account proof for a member with no linked account -> not official");
   for (const m of [cy, bo]) await adm(L, "result.reject", { eventId: ev.id, memberId: m.memberId });
-  const acctOk = await internal(cy.H, { playerId: "u2", method: "account", accountId: acctCy.accountId });
+  const acctOk = await internal(cy.H, { playerId: "u2", method: "account", accountId: acctCy.accountId }, acctCy.accountId);
   ok(acctOk.recorded?.includes("Stranger") && (await evOf(L, ev.id)).results[cy.memberId].assoc.method === "account", "account proof naming the member's OWN verified account -> official (method account)");
   await adm(L, "result.remove", { reason: "Committee ruling (test)", eventId: ev.id, memberId: cy.memberId });
   for (const m of [cy, mal, bo]) await adm(L, "result.reject", { eventId: ev.id, memberId: m.memberId });
@@ -132,7 +142,7 @@ async function run() {
   const L2 = await league("Conflicts");
   const sid2 = (await adm(L2, "season.save", { season: season() })).seasons[0].id;
   const ev2 = (await adm(L2, "event.save", { event: { seasonId: sid2, date: today, holes: 18 } })).events[0];
-  const amy = await post(`/api/league/${L2.code}/join`, { name: "Amy" }); const AMY = { "x-league-token": amy.memberToken };
+  const amy = await legacyGuest(L2, "Amy"); const AMY = { "x-league-token": amy.memberToken };
   const CR = await makeRound([{ id: "a1", name: "Amy" }], [["a1", flat(4)]]);
   const dev2 = await sock(CR.code);
   // Integrity 3: wait for the round's reply to each op instead of a fixed sleep (load-dependent flake).
@@ -205,7 +215,7 @@ async function run() {
   // Finalize vs a member confirmation racing.
   const L3 = await league("Race"); const sid3 = (await adm(L3, "season.save", { season: season() })).seasons[0].id;
   const ev3 = (await adm(L3, "event.save", { event: { seasonId: sid3, date: today, holes: 18 } })).events[0];
-  const p1 = await post(`/api/league/${L3.code}/join`, { name: "Pat One" }), p2 = await post(`/api/league/${L3.code}/join`, { name: "Pam Two" });
+  const p1 = await legacyGuest(L3, "Pat One"), p2 = await legacyGuest(L3, "Pam Two");
   const R3 = await makeRound([{ id: "x1", name: "Pat One" }, { id: "x2", name: "Pam Two" }], [["x1", flat(4)], ["x2", flat(5)]]);
   await post(`/api/league/${L3.code}/submit`, { roundCode: R3.code, eventId: ev3.id, asPlayerId: "x1", playerKey: R3.sk.x1 }, { "x-league-token": p1.memberToken });
   const rr = (await get(`/api/league/${L3.code}/state`, L3.A)).events[0].rev;
@@ -228,7 +238,7 @@ async function run() {
   await adm(L4, "event.save", { event: { seasonId: sid4, date: today, holes: 18, name: "Today" } });
   const evs4 = (await adm(L4, "event.save", { event: { seasonId: sid4, date: addDays(today, -7), holes: 18, name: "Last week" } })).events;
   const evLast = evs4.find((e) => e.name === "Last week"), evToday = evs4.find((e) => e.name === "Today");
-  const q = await post(`/api/league/${L4.code}/join`, { name: "Quinn" });
+  const q = await legacyGuest(L4, "Quinn");
   const R4 = await makeRound([{ id: "q1", name: "Quinn" }, { id: "q2", name: "Visitor" }], [["q1", flat(4)], ["q2", flat(4)]]);
   const f1 = await post(`/api/league/${L4.code}/submit`, { roundCode: R4.code.toLowerCase(), eventId: evLast.id, ifRev: evLast.rev }, { ...L4.A, ...V2 });
   ok(f1.status === 400 || f1.error === "date_mismatch", "file-by-code into a week on another date: eligibility applies (date)");

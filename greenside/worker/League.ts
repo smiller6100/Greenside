@@ -66,7 +66,7 @@ export class League implements DurableObject {
   async seasons(): Promise<Season[]> { return (await this.ctx.storage.get<Season[]>("seasons")) || []; }
   async events(): Promise<LeagueEvent[]> { const m = await this.ctx.storage.list<LeagueEvent>({ prefix: "ev:" }); return [...m.values()]; }
 
-  async role(request: Request, meta: any): Promise<{ admin: boolean; member: any | null; strict: boolean; staffErr?: string; staff?: StaffActor }> {
+  async role(request: Request, meta: any): Promise<{ admin: boolean; member: any | null; strict: boolean; staffErr?: string; staff?: StaffActor; acctMismatch?: boolean }> {
     const a = request.headers.get("x-league-admin") || "", t = request.headers.get("x-league-token") || "";
     // [COMMISH] once commissioner ACCOUNTS govern this league, admin = the verified account (x-league-acct, set by the
     // Worker only after the account secret verified) is a commissioner NOW; the shared secret then grants nothing.
@@ -100,11 +100,15 @@ export class League implements DurableObject {
     }
     const commish = accountsGovern(cm) ? (!!vAcct && isCommishAcct(cm, vAcct)) : (!facility && secretOk);
     const admin = organizerAuthorized(commish, facility ? { ok: !!staff } : null);
-    let member = null;
+    let member = null, acctMismatch = false;
     if (t) member = (await this.members()).find((m) => m.token && !m.removedAt && eq(t, m.token)) || null;
+    // P10-D — a spot bound to a GS2 account acts ONLY for that account (Worker-verified x-league-acct). A signed-out
+    // device, a different account, a copied member token or an old app version that sends no account gets no member
+    // authority on ANY operation (state, start, resume, release, submit, confirm, link). One check, every path.
+    if (member && member.accountId && member.accountId !== vAcct) { member = null; acctMismatch = true; }
     // G: the current Leagues client declares itself; for it every week change MUST carry the revision it showed.
     const strict = request.headers.get("x-league-client") === "2";
-    return { admin, member, strict, staffErr, staff };
+    return { admin, member, strict, staffErr, staff, acctMismatch };
   }
 
   publicMember(m: any, admin = false) {
@@ -335,7 +339,9 @@ export class League implements DurableObject {
     if (path.endsWith("/commish-recover") && request.method === "POST") return leagueCommishRecover(this, await request.json<any>().catch(() => ({})), meta);
     if (path.endsWith("/commish") && request.method === "POST") return leagueCommishAction(this, request, meta);
 
-    const { admin, member, strict, staffErr, staff } = await this.role(request, meta);
+    const { admin, member, strict, staffErr, staff, acctMismatch } = await this.role(request, meta);
+    // P10-D — say why (the app offers "switch account"), never silently act or fall back to a weaker identity.
+    if (acctMismatch && !admin && !/\/(info|claim-info)$/.test(path)) return J({ ok: false, error: "account_mismatch", recover: "sign_in", message: "This league spot belongs to a different GS2 account. Sign in to that account to use it." }, 403);
     // FACSEC8 — a refused staff credential gets a clear answer (never silent success, never a member fallback).
     if (staffErr && !admin && !member && /\/(state|admin|readiness|submit-round|submit)$/.test(path)) return J({ ok: false, error: staffErr === "staff-account" ? "staff-reauth" : staffErr, ...(staffErr === "staff-account" ? { why: "staff-account" } : {}), message: staffMsg(staffErr) }, staffStatus(staffErr)); // CTX9: wire code stays one an older SPA knows
     const ADM = staff ? `staff:${staff.ref}` : "admin"; // FACSEC8 actor-specific audit (which staff account did it)

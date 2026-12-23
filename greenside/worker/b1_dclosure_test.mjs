@@ -10,7 +10,7 @@ const mkOpts = () => ({ modules: true, scriptPath: process.cwd() + "/worker_bund
   // TEST_MODE enables the dedup-cap seam (inert in production, which never sets it).
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", PLATFORM_OWNERS: "P", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
-const mf = new Miniflare(mkOpts()); await mf.ready;
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), ...(mkOpts()) }); await mf.ready;
 
 const base = "http://localhost";
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { _t: t.slice(0, 160) }; } };

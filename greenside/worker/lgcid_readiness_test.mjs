@@ -57,7 +57,7 @@ const S = await load("/worker/roundSync.ts");
 }
 
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -65,6 +65,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const course18 = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: i + 1 }));
@@ -98,7 +100,7 @@ const verify = async (code, dev = "") => (await (await rstub(code)).fetch("https
 const devState = async (code, label, exclude = "") => ((await verify(code, exclude)).devices || []).find((d) => d.label === label);
 const age = async (p, dev, ms) => { const n = p.msgs.length; p.send({ type: "__test_age_dev", dev, ms }); await until(async () => p.msgs.slice(n), (m) => m.some((x) => x.type === "__test_aged")); };
 const V2 = { "x-league-client": "2" };
-async function league(name) { const c = await post("/api/league/create", { name, tz: "America/Toronto" }); return { code: c.code, A: { "x-league-admin": c.adminSecret } }; }
+async function league(name) { const CH = await creatorH(); const c = await post("/api/league/create", { name, tz: "America/Toronto" }, CH); return { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH } }; } // P10-A: the signed-in creator is the commissioner account (the shared secret alone no longer administers it)
 const adm = (L, op, body = {}, h = {}) => post(`/api/league/${L.code}/admin`, { op, ...body }, { ...L.A, ...h });
 const season = () => ({ name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true });
 const evOf = async (L, id) => (await get(`/api/league/${L.code}/state`, L.A)).events.find((e) => e.id === id);
@@ -110,8 +112,9 @@ async function run() {
   const L = await league("Sync League");
   const sid = (await adm(L, "season.save", { season: season() })).seasons[0].id;
   const mkEv = async (name) => (await adm(L, "event.save", { event: { seasonId: sid, date: today, holes: 18, name } })).events.find((e) => e.name === name);
-  const amy = await post(`/api/league/${L.code}/join`, { name: "Amy Day" }), ben = await post(`/api/league/${L.code}/join`, { name: "Ben Ross" });
-  const AMY = { "x-league-token": amy.memberToken }, BEN = { "x-league-token": ben.memberToken };
+  const amyA = await creatorH("Amy Day"), benA = await creatorH("Ben Ross"); // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
+  const amy = await post(`/api/league/${L.code}/join`, { name: "Amy Day" }, amyA), ben = await post(`/api/league/${L.code}/join`, { name: "Ben Ross" }, benA);
+  const AMY = { "x-league-token": amy.memberToken, ...amyA }, BEN = { "x-league-token": ben.memberToken, ...benA };
 
   // ---- 2. confirmed ----
   const ev2 = await mkEv("Confirmed");

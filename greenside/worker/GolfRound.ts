@@ -3,6 +3,7 @@
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
+import { shotgunSlots } from "../src/lib/shotgun.ts"; // P11
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catalog format + side games
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
@@ -125,8 +126,9 @@ export class GolfRound implements DurableObject {
       const cfg = await request.json<any>();
       const existing = await this.ctx.storage.get("state");
       if (!existing) {
-        const { adminToken, seatKeys, ...rest } = cfg;
+        const { adminToken, seatKeys, lgTag, ...rest } = cfg;
         if (adminToken) await this.ctx.storage.put("adminToken", adminToken);
+        if (typeof lgTag === "string" && lgTag) await this.ctx.storage.put("lgTag", lgTag.slice(0, 64)); // P10-C (private)
         // LGDASH9 — a league start pre-mints each golfer's per-player key (the League DO hands each one only to that
         // golfer). Only the Worker's league start sends these (the public /api/round strips them); never in `state`.
         if (seatKeys && typeof seatKeys === "object") for (const [pid, sk] of Object.entries(seatKeys)) if (/^p\d{1,2}$/.test(pid) && typeof sk === "string" && sk.length >= 16 && Array.isArray(rest.players) && rest.players.some((p: any) => p?.id === pid)) await this.ctx.storage.put("sk:" + pid, sk);
@@ -146,7 +148,7 @@ export class GolfRound implements DurableObject {
         const g9 = g9c && (g9c.gameId || g9c.sideGames.length) ? g9c : {};
         await this.ctx.storage.put("state", { ...rest, ...g9, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, stats: {}, statBy: {}, wolf: {}, createdAt: Date.now() });
       }
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, existed: !!existing, lgTag: existing ? ((await this.ctx.storage.get<string>("lgTag")) || null) : null }); // P10-C
     }
 
     // Package A (B-02/B-03/C-1/C-2) — worker-internal account/round resolver. Top-level (NOT under /reg/) so
@@ -1058,9 +1060,8 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, group: g, start }, { headers: nos });
       }
 
-      // A.3 — shotgun auto-assign: give every OCCUPIED playing group a starting hole. Groups sorted by number
-      // take holes 1..H (H = this outing's hole count, default 18); past H, groups wrap with a B/C/D wave so
-      // two groups can share a tee. Overwrites existing starts (this is the explicit "assign shotgun"
+      // A.3 — shotgun auto-assign: give every OCCUPIED playing group a starting hole, by the owner rule (P11,
+      // shotgunSlots). Overwrites existing starts (this is the explicit "assign shotgun"
       // action); each group stays editable afterward. manageEvents-gated.
       if (seg === "shotgun-assign" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
@@ -1070,11 +1071,13 @@ export class GolfRound implements DurableObject {
           const holes = Math.max(1, Math.min(18, (Array.isArray(state.course) ? state.course.length : 0) || parseInt(state.holeCount) || 18));
           const groups = Array.from(new Set((state.players || []).map((p: any) => parseInt(p.group) || 0).filter((n: number) => n > 0))).sort((a: number, bb: number) => a - bb);
           const starts: Record<string, string> = {};
+          // P11 — the shared owner rule (lib/tourFormats shotgunSlots): compress from the back, double from hole 1,
+          // A/B only on doubled holes. Past two groups a hole (beyond capacity) the old C/D wrap still applies.
+          const slots = shotgunSlots(Math.min(groups.length, holes * 2), Array.from({ length: holes }, (_, i) => i + 1));
           groups.forEach((gnum: number, i: number) => {
-            const hole = (i % holes) + 1;
-            const waveIdx = Math.floor(i / holes); // 0 -> "", 1 -> "B", 2 -> "C", ...
-            const wave = waveIdx === 0 ? "" : String.fromCharCode(65 + waveIdx); // 65='A'; wave 1 shows as "B"
-            starts[String(gnum)] = `${hole}${wave}`;
+            if (i < slots.length) { starts[String(gnum)] = `${slots[i].pos}${slots[i].suffix}`; return; }
+            const hole = (i % holes) + 1, waveIdx = Math.floor(i / holes);
+            starts[String(gnum)] = `${hole}${String.fromCharCode(65 + waveIdx)}`;
           });
           state.groupStarts = starts;
           assigned = groups.length;

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette, Users } from "lucide-react";
-import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds } from "../lib/account";
+import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, peekReturnTo, takeReturnTo } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
 import { useHandicap } from "../lib/handicap";
 import { APP_VERSION, buildId } from "../lib/appVersion"; // [CLEAN8]
@@ -99,18 +99,21 @@ export default function Profile() {
 
   const goHome = () => { location.hash = ""; };
 
+  // P10-A: after signing in, return to the screen that asked for an account (a league or Ryder Cup), unless there is
+  // local data to move into the account first: then stay here and offer "Continue" once the golfer has decided.
+  const afterAuth = () => { if (peekReturnTo() && !migrationCandidates().length) { const t = takeReturnTo(); if (t) location.hash = t; } };
   const doSignup = async () => {
     setBusy(true); setAuthErr("");
     const r = await signup(u.trim(), pw, dispName.trim());
     setBusy(false);
-    if (r.ok) { const a = getAccount(); setAcc(a); setName(a?.name || ""); await syncDown(); }
+    if (r.ok) { const a = getAccount(); setAcc(a); setName(a?.name || ""); await syncDown(); afterAuth(); }
     else setAuthErr(r.error || "Couldn't create that account.");
   };
   const doLogin = async () => {
     setBusy(true); setAuthErr("");
     const r = await login(u.trim(), pw);
     setBusy(false);
-    if (r.ok) { setAcc(getAccount()); setName(getAccount()?.name || ""); await syncDown(); }
+    if (r.ok) { setAcc(getAccount()); setName(getAccount()?.name || ""); await syncDown(); afterAuth(); }
     else setAuthErr(r.error || "Wrong username or password.");
   };
   const doSecure = async () => {
@@ -120,7 +123,7 @@ export default function Profile() {
     if (r.ok) { setAcc(getAccount()); setMsg("Account secured"); setTimeout(() => setMsg(""), 1400); }
     else setSecErr(r.error || "Couldn't set that username.");
   };
-  const doClaim = async () => { setBusy(true); setAuthErr(""); const ok = await claimAccount(enterCode.trim()); setBusy(false); if (ok) { setAcc(getAccount()); const d = await syncDown(); if (d) setName(d.name || ""); } else setAuthErr("That code didn't work — it may have expired."); };
+  const doClaim = async () => { setBusy(true); setAuthErr(""); const ok = await claimAccount(enterCode.trim()); setBusy(false); if (ok) { setAcc(getAccount()); const d = await syncDown(); if (d) setName(d.name || ""); afterAuth(); } else setAuthErr("That code didn't work — it may have expired."); };
   const doLink = async () => { setLinkCode(""); const c = await mintLinkCode(); if (c) setLinkCode(c); };
   const saveName = async () => { await setAccountName(name.trim()); setAcc(getAccount()); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); };
   const signOut = () => { clearAccount(); setAcc(null); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); setSection(""); };
@@ -231,6 +234,9 @@ export default function Profile() {
           </>
         ) : (
           <>
+            {!section && peekReturnTo() && (
+              <button className="acctreq-btn pf-continue" data-testid="signin-continue" onClick={() => { const t = takeReturnTo(); if (t) location.hash = t; }}>Continue where you left off</button>
+            )}
             {section === "personal" && (<>
               <div className="field"><span>Golf display name</span>
                 <div className="pf-coderow"><input className="dash-pw" style={{ margin: 0 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" /><button className="primary pf-codebtn" onClick={saveName}>Save</button></div>

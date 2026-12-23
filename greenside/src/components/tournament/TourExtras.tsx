@@ -104,7 +104,7 @@ export function GroupCard({ v, group, myPid }: { v: TourView; group: { group: st
         caption={<><ClipboardList size={13} /> Group {group.group} · read only{isLive(v.status) ? " · live" : ""}</>}
         players={group.players.map((p) => ({ key: p.pid, name: p.name, isMe: p.pid === myPid, sub: net ? `Plays ${fmtHcp(p.playingHcp)}` : undefined,
           scores: holeNums.map((n) => st?.scores?.[p.pid]?.[n] ?? null),
-          pops: net ? holeNums.map((_, i) => strokesOn(p.playingHcp, Number(sis?.[i]) || 18)) : undefined }))} />
+          pops: net ? holeNums.map((_, i) => strokesOn(p.playingHcp, Number(sis?.[i]) || 18, sis || undefined)) : undefined }))} />
     </div>
   );
 }

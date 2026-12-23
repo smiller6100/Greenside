@@ -11,6 +11,7 @@
 //   POST /api/tournament/:code/play                 one-tap start/resume: scoring credential for MY entry only
 //   POST /api/tournament/:code/self                 self check-in / withdraw
 
+import { validLatLng } from "./geoValid"; // P10-F
 import type { Env } from "./GolfRound";
 import { can } from "./org";
 import { rateLimited } from "./ratelimit";
@@ -24,6 +25,7 @@ import { publicEvent, publicSeries } from "./publicSchemas.ts"; // PRIV8 — exp
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
   createRound: (env: Env, ctx: ExecutionContext, cfg: any) => Promise<{ code: string; adminToken: string }>;
+  courseGate?: (env: Env, cfg: any) => Promise<{ error: string; message: string; issues?: any[] } | null>; // P11-4
 };
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -80,10 +82,12 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
     if (from) { const d = await duplicateSource(env, from, orgId, meta.env, cfg); if (!d.ok) return J({ ok: false, error: d.error }, d.status); cfg = d.cfg; }
     const name = String(cfg.name || "Tournament").slice(0, 80);
     const c = cfg.course && Array.isArray(cfg.course.holeNums) ? cfg.course : null;
-    const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 4, si: Number(c.si?.[i]) || 18, yards: Number(c.yards?.[i]) || 0 })) : undefined;
+    // P11 — never invent card data: an unknown par / stroke index stays unknown (0) and is refused by the course gate.
+    const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 0, si: Number(c.si?.[i]) || 0, yards: Number(c.yards?.[i]) || 0 })) : undefined;
+    if (course && deps.courseGate) { const g = await deps.courseGate(env, { outing: true, course, tees: c?.tees, teeName: c?.teeName, courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: c?.customCard || cfg?.customCard, formats: { net: true, gross: true }, env: meta.env }); if (g) return J({ ok: false, ...g }, g.status || 422); } // P11-4
     const { code } = await deps.createRound(env, ctx, {
       name, outing: true, tournament: true, regManaged: true, teamMode: null, orgId, env: meta.env,
-      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: Number.isFinite(Number(b.lat)) ? Number(b.lat) : undefined, lng: Number.isFinite(Number(b.lng)) ? Number(b.lng) : undefined,
+      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F
       formats: { net: true, gross: true }, players: [],
     });
     const ea: any = await (await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: "tournament", code, name }) })).json().catch(() => ({}));

@@ -14,7 +14,7 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -22,6 +22,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`; // spread across the per-IP join limiter
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
@@ -53,12 +55,19 @@ async function makeRound(players, rows, cfg = {}) {
 }
 
 async function league(name, tz) {
-  const c = await post("/api/league/create", { name, tz });
-  return { code: c.code, A: { "x-league-admin": c.adminSecret } };
+  const CH = await creatorH(); // P10-A: the signed-in creator is the commissioner account
+  const c = await post("/api/league/create", { name, tz }, CH);
+  return { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH } };
 }
 const adm = (L, op, body = {}) => post(`/api/league/${L.code}/admin`, { op, ...body }, L.A);
 const st = (L, h = L.A) => get(`/api/league/${L.code}/state`, h);
 const season = (o = {}) => ({ name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true, ...o });
+// P10-A2: self-service joining needs a verified GS2 account. ajoin signs a golfer up (or uses `a`) and joins; the
+// spot is then account-bound, so the member acts with token + account (P10-D). legacyJoin seeds a PRE-P10 guest
+// member through the League DO exactly as such spots were stored (existing guests keep their spots and tokens).
+const ajoin = async (L, body, a) => { a = a || await creatorH(body.name || "Golfer"); const j = await post(`/api/league/${L.code}/join`, body, a); return { ...j, a, H: { "x-league-token": j.memberToken, ...a } }; };
+let LDO = null;
+const legacyJoin = async (L, body) => { LDO = LDO || await mf.getDurableObjectNamespace("LEAGUE"); return J(await LDO.get(LDO.idFromName(L.code)).fetch("https://do/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, accountId: null }) })); };
 const memberId = async (L, name) => (await st(L)).members.find((m) => m.name === name)?.id;
 
 async function run() {
@@ -71,45 +80,53 @@ async function run() {
   const L = await league("Integrity League", "America/Chicago");
   await adm(L, "season.save", { season: season() });
   for (const [n, h] of [["Bo Lee", 4], ["Cy Park", 12], ["Dee Moss", 20]]) await adm(L, "member.save", { member: { name: n, hcp: h } });
-  const sam = await post(`/api/league/${L.code}/join`, { name: "Sam Host", hcp: 10 });
+  ok((await post(`/api/league/${L.code}/join`, { name: "Sam Host", hcp: 10 })).status === 401, "A (P10-A2): a signed-out golfer can't self-join (401 account-required)");
+  const sam = await legacyJoin(L, { name: "Sam Host", hcp: 10 }); // a pre-P10 guest member (links an account below)
   const SAM = { "x-league-token": sam.memberToken };
   const info = await get(`/api/league/${L.code}/info`);
   ok(info.ok && info.memberCount === 4 && !JSON.stringify(info).includes("Bo Lee"), "A: public /info never lists roster names");
-  ok((await post(`/api/league/${L.code}/join`, { name: " bo  LEE " })).error === "claim_required", "A: code + matching name can't claim an admin-added position");
-  ok((await post(`/api/league/${L.code}/join`, { name: "Sam Host" })).error === "name_taken", "A: code + a linked member's name is refused");
+  ok((await post(`/api/league/${L.code}/join`, { name: " bo  LEE " }, await creatorH())).error === "claim_required", "A: code + matching name can't claim an admin-added position");
+  ok((await post(`/api/league/${L.code}/join`, { name: "Sam Host" }, await creatorH())).error === "name_taken", "A: code + a linked member's name is refused");
   ok((await post(`/api/league/${L.code}/admin`, { op: "member.invite", memberId: await memberId(L, "Bo Lee") }, SAM)).status === 403, "A: a member can't issue claim credentials");
   const inv1 = await adm(L, "member.invite", { memberId: await memberId(L, "Bo Lee") });
   const inv2 = await adm(L, "member.invite", { memberId: await memberId(L, "Bo Lee") });
-  ok(inv1.claim.code !== inv2.claim.code && (await post(`/api/league/${L.code}/join`, { claim: inv1.claim.code })).error === "claim_invalid", "A: re-issuing a claim invalidates the previous code");
-  ok((await post(`/api/league/${L.code}/join`, { claim: "AAAAAAAAAAAA" })).status === 403, "A: a guessed claim code is refused");
+  ok(inv1.claim.code !== inv2.claim.code && (await post(`/api/league/${L.code}/join`, { claim: inv1.claim.code }, await creatorH())).error === "claim_invalid", "A: re-issuing a claim invalidates the previous code");
+  ok((await post(`/api/league/${L.code}/join`, { claim: "AAAAAAAAAAAA" }, await creatorH())).status === 403, "A: a guessed claim code is refused");
   const peek = await post(`/api/league/${L.code}/claim-info`, { claim: inv2.claim.code.toLowerCase().replace(/(.{4})/g, "$1-") });
   ok(peek.ok && peek.name === "Bo Lee" && peek.league === "Integrity League" && Object.keys(peek).length <= 5, "A: claim-info (case/dash tolerant) shows only the league + the position it opens");
   ok(!JSON.stringify(await st(L, SAM)).includes("claimOpen") && JSON.stringify(await st(L)).includes("claimOpen"), "A: open-claim status is admin-only");
-  const bo = await post(`/api/league/${L.code}/join`, { claim: inv2.claim.code });
-  const BO = { "x-league-token": bo.memberToken };
-  ok(bo.ok && bo.name === "Bo Lee", "A: guest claims Bo's position with the admin-issued code (no account needed)");
+  // P10-A2 (assertion changed): an invite claim used to work signed out ("no account needed"); it now needs an account.
+  const boAnon = await post(`/api/league/${L.code}/join`, { claim: inv2.claim.code });
+  ok(boAnon.status === 401 && boAnon.error === "account-required" && !boAnon.memberToken, "A (P10-A2): a signed-out invite claim → 401 account-required");
+  const BA = await creatorH("Bo Lee");
+  const bo = await post(`/api/league/${L.code}/join`, { claim: inv2.claim.code }, BA);
+  const BO = { "x-league-token": bo.memberToken, ...BA };
+  ok(bo.ok && bo.name === "Bo Lee" && (await st(L, BO)).meAccount === true, "A: Bo claims his position with the admin-issued code once signed in (the refused attempt didn't burn it); the spot binds to his account");
   await adm(L, "member.save", { member: { name: "Race Guy", hcp: 9 } });
   const invR = await adm(L, "member.invite", { memberId: await memberId(L, "Race Guy") });
-  const dbl = await Promise.all([1, 2, 3].map(() => post(`/api/league/${L.code}/join`, { claim: invR.claim.code })));
+  const dbl = await Promise.all((await Promise.all([1, 2, 3].map((i) => creatorH("Race " + i)))).map((a) => post(`/api/league/${L.code}/join`, { claim: invR.claim.code }, a)));
   ok(dbl.filter((x) => x.ok).length === 1, `A: three devices redeeming one claim at once → exactly one succeeds (${dbl.map((x) => x.ok)})`);
   await adm(L, "member.remove", { memberId: await memberId(L, "Race Guy") });
   // Re-issue for a lost phone: the new claim signs the old device out.
   const inv3 = await adm(L, "member.invite", { memberId: bo.memberId });
-  const bo2 = await post(`/api/league/${L.code}/join`, { claim: inv3.claim.code });
-  ok(bo2.ok && (await st(L, BO)).status === 403 && (await st(L, { "x-league-token": bo2.memberToken })).ok, "A: redeeming a new claim revokes the old device credential");
-  const BO2 = { "x-league-token": bo2.memberToken };
+  const bo2 = await post(`/api/league/${L.code}/join`, { claim: inv3.claim.code }, BA);
+  ok(bo2.ok && (await st(L, BO)).status === 403 && (await st(L, { "x-league-token": bo2.memberToken, ...BA })).ok, "A: redeeming a new claim revokes the old device credential");
+  const BO2 = { "x-league-token": bo2.memberToken, ...BA };
   // Cy claims WITH his account; a second device then re-attaches by account alone.
   const invC = await adm(L, "member.invite", { memberId: await memberId(L, "Cy Park") });
   const cy = await post(`/api/league/${L.code}/join`, { claim: invC.claim.code }, AUTH(acct));
-  const CY = { "x-league-token": cy.memberToken };
+  const CY = { "x-league-token": cy.memberToken, ...AUTH(acct) }; // P10-D: an account-bound spot acts signed in
   ok(cy.ok && (await st(L, CY)).meAccount === true, "A: claiming while signed in associates the verified account");
+  const cyTokOnly = await st(L, { "x-league-token": cy.memberToken });
+  ok(cyTokOnly.status === 403 && cyTokOnly.error === "account_mismatch", "P10-D: the member token alone (signed out / copied / old app) opens nothing on an account-bound spot");
   const cyDev2 = await post(`/api/league/${L.code}/join`, { name: "Anything" }, AUTH(acct));
   ok(cyDev2.ok && cyDev2.memberId === cy.memberId, "A: the verified account re-attaches on a new device");
-  ok((await post(`/api/league/${L.code}/join`, { name: "Cy Park", accountId: acct.accountId })).error === "name_taken", "A: an accountId in the body (unverified) is ignored");
+  ok((await post(`/api/league/${L.code}/join`, { name: "Cy Park", accountId: acct.accountId }, await creatorH("Not Cy"))).error === "name_taken", "A: an accountId in the body (unverified) is ignored");
   ok((await post(`/api/league/${L.code}/link`, {}, { ...SAM, ...AUTH(acct) })).error === "account_in_use", "A: an account already associated with another position can't be linked again");
   ok((await post(`/api/league/${L.code}/link`, {}, SAM)).status === 401, "A: linking requires a signed-in account");
   const lk = await post(`/api/league/${L.code}/link`, {}, { ...SAM, ...AUTH(acct2) });
-  ok(lk.ok && (await st(L, SAM)).meAccount === true, "A: a member links their own position to their verified account");
+  ok(lk.ok && (await st(L, { ...SAM, ...AUTH(acct2) })).meAccount === true, "A: a member links their own position to their verified account");
+  Object.assign(SAM, AUTH(acct2)); // P10-D: Sam's spot is now account-bound, so his device acts signed in from here on
   ok(!(await post(`/api/league/${L.code}/link`, {}, { ...SAM, ...AUTH(acct) })).ok, "A: a linked position can't be re-pointed to a different account");
 
   // ======================= B + C. participation + attribution =======================
@@ -124,7 +141,7 @@ async function run() {
   ok(E.results[cy.memberId].assoc.method === "player-key" && E.results[cy.memberId].playerId === "p3", "B: association recorded with the verified method (player-key) + round player id");
   ok(!S.computed[S.seasons[0].id].boards[ev.id].some((b) => b.rows.some((r) => r.name === "Bo Lee")), "C: pending cards never appear on the board");
   // Mallory joins as a new member and tries to claim Cy's verified player.
-  const mal = await post(`/api/league/${L.code}/join`, { name: "Mallory" }); const MAL = { "x-league-token": mal.memberToken };
+  const mal = await ajoin(L, { name: "Mallory" }); const MAL = mal.H;
   const steal = await post(`/api/league/${L.code}/submit`, { roundCode: R.code, eventId: ev.id, asPlayerId: "p3" }, MAL);
   ok(steal.status === 409 && steal.error === "player_taken", "B: a member can't declare a player already verified as someone else");
   const steal2 = await post(`/api/league/${L.code}/submit`, { roundCode: R.code, eventId: ev.id, asPlayerId: "p4", playerKey: "0".repeat(32) }, MAL);
@@ -152,7 +169,7 @@ async function run() {
   ok(sHost.recorded.includes("Bo Lee") && E.results[bo2.memberId].assoc.method === "round-host", "B: the round's host token also proves the declared player (round-host)");
   // Ambiguous self: two "Dee Moss" players
   const invD = await adm(L, "member.invite", { memberId: await memberId(L, "Dee Moss") });
-  const dee = await post(`/api/league/${L.code}/join`, { claim: invD.claim.code }); const DEE = { "x-league-token": dee.memberToken };
+  const dee = await ajoin(L, { claim: invD.claim.code }, await creatorH("Dee Moss")); const DEE = dee.H;
   const R2 = await makeRound([{ id: "d1", name: "Dee Moss" }, { id: "d2", name: "Dee  moss" }], [["d1", flat(5)], ["d2", flat(4)]]);
   ok((await post(`/api/league/${L.code}/submit`, { roundCode: R2.code, eventId: ev.id }, DEE)).error === "ambiguous_self", "B: two players with my name → refused until I declare which one is me");
   // Substitute identity: admin sets a sub for Dee; the sub's card is pending until the admin confirms it.
@@ -194,7 +211,7 @@ async function run() {
   const L2 = await league("Race League", "UTC");
   const s2 = (await adm(L2, "season.save", { season: season() })).seasons[0].id;
   const ev2 = (await adm(L2, "event.save", { event: { seasonId: s2, date: dateIn("UTC"), holes: 18 } })).events[0].id;
-  const ann = await post(`/api/league/${L2.code}/join`, { name: "Ann Fox", hcp: 8 }); const ANN = { "x-league-token": ann.memberToken };
+  const ann = await ajoin(L2, { name: "Ann Fox", hcp: 8 }); const ANN = ann.H;
   const rounds = []; for (let i = 0; i < 5; i++) rounds.push(await makeRound([{ id: "a", name: "Ann Fox" }], [["a", flat(4 + (i % 2))]]));
   const race = await Promise.all(rounds.map((r) => post(`/api/league/${L2.code}/submit`, { roundCode: r.code, eventId: ev2, asPlayerId: "a", playerKey: r.sk.a }, ANN)));
   ok(race.filter((x) => x.recorded?.length === 1).length === 1 && race.filter((x) => x.kept?.includes("Ann Fox")).length === 4, `G: 5 parallel submissions → exactly one official card, 4 kept (${race.map((x) => x.recorded?.length + "/" + x.kept?.length)})`);
@@ -278,7 +295,7 @@ async function run() {
   const evK = (await adm(L3, "event.save", { event: { seasonId: s3, date: kd, holes: 18, course: picked } })).events[0].id;
   const evP = (await adm(L3, "event.save", { event: { seasonId: s3, date: pd, holes: 18 } })).events.find((e) => e.date === pd).id;
   const ev9 = (await adm(L3, "event.save", { event: { seasonId: s3, date: kd, holes: 9, course: { name: "Wanaki front", holeNums: [1, 2, 3, 4, 5, 6, 7, 8, 9], pars: PARS.slice(0, 9) } } })).events.find((e) => e.holes === 9).id;
-  const eva = await post(`/api/league/${L3.code}/join`, { name: "Eva Lund", hcp: 10 }); const EVA = { "x-league-token": eva.memberToken };
+  const eva = await ajoin(L3, { name: "Eva Lund", hcp: 10 }); const EVA = eva.H;
   const sub3 = (r, extra = {}, h = EVA) => post(`/api/league/${L3.code}/submit`, { roundCode: r.code, asPlayerId: "e", playerKey: r.sk.e, ...extra }, h);
   const good = await makeRound([{ id: "e", name: "Eva Lund" }], [["e", flat(4)]], { teeName: "Blue", courseId: "wanaki" });
   ok((await sub3(good, { localDate: kd })).error === "choose_event", "E: two weeks on one date → the event must be chosen explicitly");
@@ -298,7 +315,7 @@ async function run() {
   ok(ovr.recorded?.includes("Eva Lund") && (await st(L3)).events.find((e) => e.id === evK).audit.some((a) => a.op === "eligibility.override" && a.detail === "tee"), "E: the admin may knowingly override the tee (audited)");
   const scr = await makeRound([{ id: "e", name: "Eva Lund" }], [["e", flat(4)]], { teamMode: "scramble" });
   ok((await sub3(scr, { eventId: evK })).error === "shared_ball", "E: a scramble (shared ball) round is not an individual result");
-  const iso = await J(await (await mf.getDurableObjectNamespace("LEAGUE")).get((await mf.getDurableObjectNamespace("LEAGUE")).idFromName(L3.code)).fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", ...L3.A }, body: JSON.stringify({ roundCode: "T1", eventId: evK, roundState: { env: "test", players: [{ id: "e", name: "Eva Lund" }], course: course18, scores: {}, createdAt: Date.now() } }) }));
+  const iso = await J(await (await mf.getDurableObjectNamespace("LEAGUE")).get((await mf.getDurableObjectNamespace("LEAGUE")).idFromName(L3.code)).fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", ...L3.A, "x-league-acct": L3.A["x-account-id"] }, body: JSON.stringify({ roundCode: "T1", eventId: evK, roundState: { env: "test", players: [{ id: "e", name: "Eva Lund" }], course: course18, scores: {}, createdAt: Date.now() } }) }));
   ok(iso.error === "env_mismatch", "E: a test-environment round can't feed a production league");
 
   // ======================= H. handicaps =======================
@@ -318,7 +335,7 @@ async function run() {
   const sm = (await adm(LM, "season.save", { season: season({ format: "match", matchPoints: { hole: 1, match: 2 } }) })).seasons[0];
   ok(sm.format === "match" && sm.matchPoints.hole === 1 && sm.matchPoints.match === 2, "I: a match-play season stores its hole/match points");
   const ids = {};
-  for (const [n, h] of [["Al", 0], ["Bea", 4], ["Cal", 10], ["Dot", 10]]) { const r = await post(`/api/league/${LM.code}/join`, { name: n }); ids[n] = r; await adm(LM, "member.save", { member: { id: r.memberId, name: n, hcp: h } }); }
+  for (const [n, h] of [["Al", 0], ["Bea", 4], ["Cal", 10], ["Dot", 10]]) { const r = await ajoin(LM, { name: n }); ids[n] = r; await adm(LM, "member.save", { member: { id: r.memberId, name: n, hcp: h } }); }
   const evm = (await adm(LM, "event.save", { event: { seasonId: sm.id, date: dateIn("UTC"), holes: 18 } })).events[0].id;
   ok((await adm(LM, "pairings.set", { eventId: evm, pairings: [{ a: ids.Al.memberId, b: ids.Al.memberId }] })).error, "I: a golfer can't play themselves");
   ok((await adm(LM, "pairings.set", { eventId: evm, pairings: [{ a: ids.Al.memberId, b: ids.Bea.memberId }, { a: ids.Al.memberId, b: ids.Cal.memberId }] })).error, "I: a golfer plays one match a week");

@@ -22,7 +22,7 @@ const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.SV_PORT) || 19000 + Math.floor(Math.random() * 900), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs/review/scorevalid"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -61,6 +61,9 @@ server.on("upgrade", (req, socket, head) => {
 const killSockets = () => { for (const c of [...clients]) { try { c.terminate(); } catch {} } };
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
+const creatorH = async (name) => { const a = await creatorAcct(name); return { "x-account-id": a.id, "x-account-secret": a.secret }; };
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status }; } };
 let ipn = 40; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
 const post = async (p, b, h = {}) => J(await mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": fip(), ...h }, body: JSON.stringify(b || {}) }));
@@ -117,7 +120,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
 
 // ===================================== E. everyday round =====================================
 {
-  const made = await post("/api/round", { name: "Everyday SV", courseName: "SV GC", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
+  const made = await post("/api/round", { name: "Everyday SV", courseName: "SV GC", customCard: { reason: "test scorecard" }, players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
   const code = made.code;
   const { ctx, pg, errs } = await page({ init: { [`gs:me:${code}`]: "p1", [`gs:claimed:${code}`]: "1", [`gs:creator:${code}`]: "1", [`gs:admin:${code}`]: made.adminToken } });
   await openCard(pg, code);
@@ -207,11 +210,17 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
 // ===================================== L. league filing =====================================
 {
   const today = new Date().toISOString().slice(0, 10); const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
-  const lc = await post("/api/league/create", { name: "Tuesday League", tz: "UTC" }); const LA = { "x-league-admin": lc.adminSecret };
+  const LCH = await creatorH("League Commissioner"); // P10-A: the league is created by (and commissioned to) a signed-in account
+  const lc = await post("/api/league/create", { name: "Tuesday League", tz: "UTC" }, LCH); const LA = { "x-league-admin": lc.adminSecret, ...LCH };
   const sid = (await post(`/api/league/${lc.code}/admin`, { op: "season.save", season: { name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } }, LA)).seasons[0].id;
   await post(`/api/league/${lc.code}/admin`, { op: "event.save", event: { seasonId: sid, date: today, holes: 18 } }, LA);
-  const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" });
-  const made = await post("/api/round", { name: "League night", courseName: "SV GC", players: [], course: card, formats: { net: true }, handicapMode: "perHole" });
+  // P10-A2: leagues use GS2 accounts — a guest join is refused; Ann joins signed in.
+  { const g = await mf.dispatchFetch(`${base}/api/league/${lc.code}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Gus Guest" }) });
+    ok(g.status === 401, "L: a guest (no account) cannot join the league"); }
+  const ANNA = await creatorAcct("Ann Fox");
+  const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" }, { "x-account-id": ANNA.id, "x-account-secret": ANNA.secret });
+  ok(!!ann.memberId, "L: Ann joins the league with her account");
+  const made = await post("/api/round", { name: "League night", courseName: "SV GC", customCard: { reason: "test scorecard" }, players: [], course: card, formats: { net: true }, handicapMode: "perHole" });
   const code = made.code;
   const c = await sock(code); let from = c.inbox.length;
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });
@@ -221,7 +230,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   // LGCID integration — this scripted "phone" scored the round, so it is an expected device; like the real app it checks
   // in with its (empty) outbox before leaving, otherwise filing is rightly held as "a phone hasn't checked in".
   c.send({ type: "syncReport", dev: "dev-x", pend: {} }); await sleep(300); c.close();
-  const { ctx, pg, errs } = await page({ init: { [`gs:me:${code}`]: "a1", [`gs:claimed:${code}`]: "1", [`gs:sk:${code}:a1`]: ses?.sk || "", "gs:leagues": JSON.stringify([{ code: lc.code, name: "Tuesday League", memberId: ann.memberId, memberToken: ann.memberToken }]) } });
+  const { ctx, pg, errs } = await page({ init: { [`gs:me:${code}`]: "a1", [`gs:claimed:${code}`]: "1", [`gs:sk:${code}:a1`]: ses?.sk || "", "gs:account": JSON.stringify(ANNA), "gs:leagues": JSON.stringify([{ code: lc.code, name: "Tuesday League", memberId: ann.memberId, memberToken: ann.memberToken }]) } });
   await openCard(pg, code);
   ok(/sv-fix/.test(await cellTd(pg, 6).getAttribute("class") || ""), "L: the league card shows the hole to fix");
   await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click(); await pg.waitForTimeout(500);
@@ -255,7 +264,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   const org = (await post("/api/org/create", { name: "SV Club" }, auth(OWN))).orgId;
   const cr = await post(`/api/org/${org}/tournament`, { cfg: { name: "SV Championship", startsAt: Date.now() + 3600000, tz: "UTC" } }, auth(OWN));
   const CODE = cr.code; const adm = (b) => post(`/api/org/${org}/tournament/${CODE}/admin`, b, auth(OWN));
-  const COURSE = { id: "svc", name: "SV GC", where: "", teeName: "White", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 70, slope: 120 };
+  const COURSE = { customCard: { reason: "test scorecard" }, id: "svc", name: "SV GC", where: "", teeName: "White", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 70, slope: 120 };
   await adm({ action: "config", patch: { course: COURSE, capacity: 8 } }); await adm({ action: "publish" });
   const reg = await post(`/api/tournament/${CODE}/register`, { name: "Ava Reed", hcpIndex: 10 }, auth(P1));
   const pid = reg.pid; const sk = (await post(`/api/tournament/${CODE}/play`, {}, auth(P1))).sk;

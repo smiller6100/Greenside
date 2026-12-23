@@ -31,7 +31,7 @@ const SHOTS = join(ROOT, "docs/review/owner5hole"); mkdirSync(SHOTS, { recursive
 const SHOT = process.env.SHOTS !== "0";
 const SHOT_TAG = process.env.O5_TAG || "after";   // "before" when run against the pre-fix build for evidence
 const QUICK = process.env.O5_QUICK === "1";
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -41,6 +41,8 @@ const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => { wss.handleUpgrade(req, socket, head, async (client) => { const early = []; let mws = null; const onC = (d) => { const s = typeof d === "string" ? d : d.toString(); if (mws) { try { mws.send(s); } catch {} } else early.push(s); }; client.on("message", onC); try { const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: { Upgrade: "websocket", Connection: "Upgrade", "cf-connecting-ip": "203.0.113.9" } }); mws = r.webSocket; if (!mws) { client.close(); return; } mws.accept(); mws.addEventListener("message", (e) => { try { client.send(e.data); } catch {} }); mws.addEventListener("close", () => { try { client.close(); } catch {} }); for (const s of early.splice(0)) { try { mws.send(s); } catch {} } client.on("close", () => { try { mws.close(); } catch {} }); } catch { try { client.close(); } catch {} } }); });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status }; } };
 let ipn = 60; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
 const auth = (a) => (a ? { "x-account-id": a.accountId, "x-account-secret": a.secret } : {});
@@ -90,14 +92,14 @@ const accOf = (a, name, username) => ({ id: a.accountId, secret: a.secret, name,
 
 // ---- everyday + outing rounds (real GolfRound DO) ----
 const mkRound = async (body) => post("/api/round", null, body);
-const made = await mkRound({ name: "Orientation Round", courseName: "Compass GC", lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: LONG, hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
-const outing = await mkRound({ name: "Member Outing", courseName: "Compass GC", lat: LAT0, lng: LNG0, teeName: "White", outing: true, teamMode: "individual", players: [{ id: "p1", name: LONG, hcp: 10, group: "1" }, { id: "p2", name: "Alex Reed", hcp: 14, group: "1" }, { id: "p3", name: "Bo Larsen", hcp: 4, group: "2" }], course: card, formats: { net: true } });
-const lround = await mkRound({ name: "Compass GC · League", roundType: "league", courseName: "Compass GC", lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: LONG, hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
+const made = await mkRound({ name: "Orientation Round", courseName: "Compass GC", customCard: { reason: "test scorecard" }, lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: LONG, hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
+const outing = await mkRound({ name: "Member Outing", courseName: "Compass GC", customCard: { reason: "test scorecard" }, lat: LAT0, lng: LNG0, teeName: "White", outing: true, teamMode: "individual", players: [{ id: "p1", name: LONG, hcp: 10, group: "1" }, { id: "p2", name: "Alex Reed", hcp: 14, group: "1" }, { id: "p3", name: "Bo Larsen", hcp: 4, group: "2" }], course: card, formats: { net: true } });
+const lround = await mkRound({ name: "Compass GC · League", roundType: "league", courseName: "Compass GC", customCard: { reason: "test scorecard" }, lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: LONG, hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
 ok(!!made.code && !!outing.code && !!lround.code, "setup: everyday, outing and league rounds");
 
 // ---- tournament (Organization -> tournament -> GolfRound, real scoring credential) ----
 const ORG = (await post("/api/org/create", SAM, { name: "Compass Golf Club" })).orgId;
-const TCOURSE = { id: "cmp1", name: "Compass GC", where: "Test", teeName: "White", layout: "18", holeNums: card.map((h) => h.num), pars: PARS, si: SIS, yards: card.map((h) => h.yards), rating: 72.0, slope: 125, lat: LAT0, lng: LNG0 };
+const TCOURSE = { customCard: { reason: "test scorecard" }, id: "cmp1", name: "Compass GC", where: "Test", teeName: "White", layout: "18", holeNums: card.map((h) => h.num), pars: PARS, si: SIS, yards: card.map((h) => h.yards), rating: 72.0, slope: 125, lat: LAT0, lng: LNG0 };
 const TCODE = (await post(`/api/org/${ORG}/tournament`, SAM, { cfg: { name: "Compass Open", startsAt: Date.now() + 2 * 3600000, tz: "America/Chicago" } })).code;
 const tadmin = (b) => post(`/api/org/${ORG}/tournament/${TCODE}/admin`, SAM, b);
 await tadmin({ action: "config", patch: { course: TCOURSE, capacity: 8, groupSize: 2 } });
@@ -119,8 +121,8 @@ const cupState = async (c) => get(`/api/cup/${c}`);
 const CUPS = {};
 const FORMATS = ["singles", "fourball", "foursomes", "scramble"];
 for (const format of FORMATS) {
-  const cup = await post("/api/cup/create", null, { name: "Compass Cup", method: "low", teams: { A: { name: "Team Stars and Stripes", color: "#15392a" }, B: { name: "Continental Europe", color: "#1e5fa8" } },
-    course: { name: "Compass GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
+  const cup = await post("/api/cup/create", await creatorAcct(), { name: "Compass Cup", method: "low", teams: { A: { name: "Team Stars and Stripes", color: "#15392a" }, B: { name: "Continental Europe", color: "#1e5fa8" } },
+    course: { customCard: { reason: "test scorecard" }, name: "Compass GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
   const C = cup.code, ADM = cup.adminToken; const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
   A({ type: "meta", statsOn: true, statEntryMode: "personal", ...(format === "fourball" ? { scoring: "nassau" } : {}) });
   A({ type: "rosterAdd", reqId: "seed", players: [

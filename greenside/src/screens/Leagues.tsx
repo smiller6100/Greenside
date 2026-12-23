@@ -3,7 +3,8 @@ import { Sheet as M9Sheet } from "../components/ui/Sheet"; // MODAL9
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords, ShieldCheck } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { getAccount, syncDown } from "../lib/account";
+import { getAccount, syncDown, signInThenReturn } from "../lib/account";
+import { AccountRequired } from "../components/AccountRequired";
 import { useHandicap } from "../lib/handicap";
 import { fmtIndex } from "../lib/golf";
 import { useMediaQuery } from "../lib/useScrollLock";
@@ -92,7 +93,7 @@ function CommishAcceptView({ code, invite, onDone, onCancel }: { code: string; i
         <h3 className="lgx-h"><ShieldCheck size={18} /> Help run this league</h3>
         <p className="lgx-help">{signedIn ? "You've been invited to be a commissioner. Commissioners set up seasons and weeks, manage the roster and file results." : "You've been invited to be a commissioner. Sign in to your GS2 account to accept."}</p>
         {msg && <div className="cmx-err" role="alert">{msg}</div>}
-        {signedIn ? <button className="lgx-btn primary-ish lgx-full" disabled={busy} onClick={accept}>{busy ? "Accepting…" : "Accept"}</button> : <a className="lgx-btn primary-ish lgx-full" href="#/signup">Sign in</a>}
+        {signedIn ? <button className="lgx-btn primary-ish lgx-full" disabled={busy} onClick={accept}>{busy ? "Accepting…" : "Accept"}</button> : <button className="lgx-btn primary-ish lgx-full" onClick={() => signInThenReturn()}>Sign in</button>}
         <button className="lgx-link" onClick={onCancel}>Not now</button>
       </div></div>
     </div></div>
@@ -164,6 +165,9 @@ export default function Leagues() {
             </div>
           </section>
         )}
+        {!getAccount() ? (
+          <AccountRequired title="Sign in to start or join a league" returnTo="#/leagues" testId="league-account-required" />
+        ) : (<>
         <section className="lgx-sec">
           <label className="lgx-lbl" htmlFor="lgx-new">Start a league</label>
           <div className="lgx-inrow">
@@ -180,6 +184,7 @@ export default function Leagues() {
           </div>
           <p className="lgx-help">You join as <b>{myName()}</b>{myIndex != null ? <> with your GS2 index <b>{fmtIndex(myIndex)}</b></> : null}. Have an invite link from the league admin? Open it to take your roster spot.</p>
         </section>
+        </>)}
         {msg && <p className="err" role="alert">{msg}</p>}
       </div>
     </div></div>
@@ -200,7 +205,8 @@ function ClaimView({ code, claim, hcp, onDone, onCancel }: { code: string; claim
           {info === undefined && <p className="lgx-empty">Checking your invite…</p>}
           {info === null && <p className="lgx-empty">Couldn't reach the league. Check your connection.</p>}
           {info && !info.ok && <p className="lgx-empty">{joinError(info.error || "claim_invalid", "")}</p>}
-          {info?.ok && (
+          {info?.ok && !getAccount() && <AccountRequired title={`Sign in to join ${info.league}`} body={`You're invited to take the roster spot for ${info.name}. Leagues use your GS2 account, so your scores and standings follow you to any device.`} testId="league-claim-account-required" />}
+          {info?.ok && getAccount() && (
             <>
               <Trophy size={22} aria-hidden="true" />
               <h3 className="lgx-claim-h">{info.league}</h3>
@@ -234,6 +240,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     const d = await leagueState(cred);
     if (d === null) { setLoadErr("offline"); return; }
     if (!d.ok && FACSEC8_ERRS.has(d.error)) { setLoadErr("staff:" + d.error); setStaffMsg(d.message || ""); return; } // FACSEC8
+    if (!d.ok && d.error === "account_mismatch") { setLoadErr("account"); return; } // P10-D
     if (!d.ok) { setLoadErr("denied"); return; }
     setLoadErr(""); setData(d);
     // A: associate this device's signed-in account with the spot it holds (once; server-verified).
@@ -310,6 +317,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               <button className="lgx-link" onClick={onLeave}>{l._mgmt ? "Close" : "Remove this league from my list"}</button>
             </div>
           )}
+          {loadErr === "account" && <AccountRequired title="This spot belongs to another GS2 account" body={`Your spot in ${l.name} is linked to a different GS2 account than the one on this device. Sign in to that account to open it.`} testId="league-account-mismatch" action="Switch account" />}
           {loadErr === "denied" && (
             <div className="lgx-card">
               <p className="lgx-empty">This device isn't linked to your membership in <b>{l.name}</b> yet.</p>

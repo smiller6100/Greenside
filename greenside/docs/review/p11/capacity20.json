@@ -1,0 +1,56 @@
+{
+  "environment": "miniflare (workerd) on one container CPU set; local measurement, not Cloudflare production",
+  "courses": 20,
+  "clubs": 20,
+  "golfers": 400,
+  "groupSockets": 100,
+  "holes": 18,
+  "setupMs": 1336,
+  "courseRetrievalMs": {
+    "n": 400,
+    "p50": 22.2,
+    "p95": 40.5,
+    "p99": 79.4,
+    "max": 82.4
+  },
+  "registrationMs": {
+    "n": 400,
+    "p50": 17.4,
+    "p95": 30.6,
+    "p99": 38,
+    "max": 40.2
+  },
+  "scoreAckMs": {
+    "n": 7200,
+    "p50": 318.6,
+    "p95": 611.6,
+    "p99": 675.2,
+    "max": 779.7
+  },
+  "liveBoardMs": {
+    "n": 223,
+    "p50": 295.8,
+    "p95": 596.9,
+    "p99": 599.3,
+    "max": 599.8
+  },
+  "scores": {
+    "applied": 7200,
+    "refused": 0,
+    "lost": 0,
+    "total": 7200,
+    "scoringWallMs": 14432,
+    "opsPerSec": 498.9
+  },
+  "recovery": {
+    "outageMs": 843,
+    "reconnectAllSocketsMs": 236,
+    "scoresKept": true
+  },
+  "traffic": {
+    "httpRequests": 747,
+    "socketMessagesToServer": 7800,
+    "socketMessagesFromServer": 45200
+  },
+  "persistedStorageBytes": 93807424
+}

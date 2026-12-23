@@ -66,10 +66,10 @@ const complete = (c: MatchCard | null) => !!c && c.scores.length > 0 && c.scores
 // Net counting score per hole for a side (one card, or the better of two partners), plus strokes received.
 function sideNets(cards: MatchCard[], strokes: number[], sis: number[]): { net: (number | null)[]; pops: number[] } {
   const n = sis.length;
-  const nets = cards.map((c, k) => { const sc = inOrder(c.scores); return Array.from({ length: n }, (_, i) => (sc[i] == null ? null : (sc[i] as number) - strokesOn(strokes[k], sis[i]))); });
+  const nets = cards.map((c, k) => { const sc = inOrder(c.scores); return Array.from({ length: n }, (_, i) => (sc[i] == null ? null : (sc[i] as number) - strokesOn(strokes[k], sis[i], sis))); });
   const net = Array.from({ length: n }, (_, i) => { const v = nets.map((x) => x[i]).filter((x) => x != null) as number[]; return v.length === cards.length ? Math.min(...v) : null; });
   // Better ball: a hole counts once every partner on the side has a score there (league cards are full cards).
-  const pops = Array.from({ length: n }, (_, i) => Math.max(...cards.map((_, k) => strokesOn(strokes[k], sis[i]))));
+  const pops = Array.from({ length: n }, (_, i) => Math.max(...cards.map((_, k) => strokesOn(strokes[k], sis[i], sis))));
   return { net, pops };
 }
 

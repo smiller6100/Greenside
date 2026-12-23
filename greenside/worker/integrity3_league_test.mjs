@@ -12,7 +12,7 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -20,6 +20,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
@@ -44,7 +46,7 @@ async function makeRound(players, rows) {
   return { code: r.code, host: r.adminToken, sk };
 }
 const V2 = { "x-league-client": "2" };
-async function league(name) { const c = await post("/api/league/create", { name, tz: "UTC" }); return { code: c.code, A: { "x-league-admin": c.adminSecret } }; }
+async function league(name) { const CH = await creatorH(); const c = await post("/api/league/create", { name, tz: "UTC" }, CH); return { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH } }; } // P10-A: the signed-in creator is the commissioner account (the shared secret alone no longer administers it)
 const adm = (L, op, body = {}, h = {}) => post(`/api/league/${L.code}/admin`, { op, ...body }, { ...L.A, ...h });
 const st = (L, h = L.A) => get(`/api/league/${L.code}/state`, h);
 const season = (over = {}) => ({ name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true, ...over });
@@ -58,8 +60,13 @@ async function run() {
   const L = await league("Integrity Three");
   const sid = (await adm(L, "season.save", { season: season() })).seasons[0].id;
   const ev = (await adm(L, "event.save", { event: { seasonId: sid, date: today, holes: 18 } })).events[0];
-  const join = async (name, h = {}) => { const j = await post(`/api/league/${L.code}/join`, { name }, h); return { ...j, H: { "x-league-token": j.memberToken } }; };
-  const ann = await join("Ann Fox"), bo = await join("Bo Lee", AUTH(acctBo)), cy = await join("Cy Park"), dee = await join("Dee Moss");
+  const join = async (name, h = {}) => { const j = await post(`/api/league/${L.code}/join`, { name }, h); return { ...j, H: { "x-league-token": j.memberToken, ...h } }; }; // P10-D: a signed-in member acts signed in (as the app does)
+  // P10-A2: self-service joining now needs a GS2 account, so the guest golfers here are PRE-P10 legacy guest members
+  // (joined before the rule; they keep their spots and tokens), seeded through the League DO exactly as they were stored.
+  const LDO = await mf.getDurableObjectNamespace("LEAGUE");
+  const legacyGuest = async (name) => { const j = await J(await LDO.get(LDO.idFromName(L.code)).fetch("https://do/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, accountId: null }) })); return { ...j, H: { "x-league-token": j.memberToken } }; };
+  ok((await join("Walk Up")).status === 401, "P10-A2: a signed-out golfer can no longer self-join (401 account-required)");
+  const ann = await legacyGuest("Ann Fox"), bo = await join("Bo Lee", AUTH(acctBo)), cy = await legacyGuest("Cy Park"), dee = await legacyGuest("Dee Moss");
   const S0 = await st(L);
   ok(!S0.members.find((m) => m.id === ann.memberId).accountId && S0.members.find((m) => m.id === bo.memberId).linked !== undefined, "guest member (no GS2 account) and account member on one roster");
 

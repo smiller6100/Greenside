@@ -10,6 +10,7 @@
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(15); } return true; };
 
 // ---------------- pure module ----------------
 const M = await import(new URL("../commish_bundle.mjs", import.meta.url).pathname);
@@ -50,7 +51,7 @@ const M = await import(new URL("../commish_bundle.mjs", import.meta.url).pathnam
 
 // ---------------- worker ----------------
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -75,17 +76,36 @@ const holes = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i 
 const U1 = await signup("cm_sam", "Sam Lead"), U2 = await signup("cm_alex", "Alex Co"), U3 = await signup("cm_bo", "Bo Three"), U4 = await signup("cm_di", "Di Four"), U5 = await signup("cm_eve", "Eve Outsider");
 ok([U1, U2, U3, U4, U5].every((u) => u.accountId && u.secret), "setup: five accounts");
 
+// ===== 0. P10-A: leagues and Ryder Cups require a registered GS2 account — enforced by the server =====
+for (const [kind, body] of [["league", { name: "Anon League" }], ["cup", { name: "Anon Cup", course: { name: "C", holes } }]]) {
+  const anon = await pj(`/api/${kind}/create`, body);
+  ok(anon.status === 401 && anon.ok === false && anon.error === "account-required" && !anon.code && !anon.adminSecret && !anon.adminToken, `P10-A: a signed-out ${kind} create is refused (401 account-required), nothing issued`);
+  const forged = await pj(`/api/${kind}/create`, body, { "x-account-id": U1.accountId, "x-account-secret": U2.secret });
+  ok(forged.status === 401 && forged.error === "account-required" && !forged.code, `P10-A: a ${kind} create with an account id + another account's secret is refused`);
+  const bare = await pj(`/api/${kind}/create`, body, { "x-account-id": U1.accountId });
+  ok(bare.status === 401 && bare.error === "account-required" && !bare.code, `P10-A: a ${kind} create with an account id but no secret is refused`);
+}
+
 // ===== 1. Legacy Cup (created before account roles): migration without data loss =====
-const legacy = await (await post("/api/cup/create", { name: "Legacy Cup", course: { name: "C", holes } })).json();
+// The public create route can no longer make a signed-out Cup (P10-A, above). A PRE-P10 legacy Cup is seeded exactly as
+// the old signed-out route did: straight into its Durable Object with a shared admin token and no commissioner account.
+const rnd = (n) => Array.from({ length: n }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+const seedLegacyCup = async (cfg) => { const code = "LG" + rnd(6), adminToken = rnd(20); const ns = await mf.getDurableObjectNamespace("CUP_EVENT"); await ns.get(ns.idFromName(code)).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, commish: null, owner: null, env: "prod" }) }); return { code, adminToken }; };
+const seedLegacyLeague = async (name) => { const code = rnd(5), adminSecret = rnd(16); const ns = await mf.getDurableObjectNamespace("LEAGUE"); await ns.get(ns.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, code, adminSecret, env: "prod", tz: "", commish: null }) }); return { code, adminSecret }; };
+const legacy = await seedLegacyCup({ name: "Legacy Cup", course: { name: "C", holes } });
 const C = legacy.code, LEG = legacy.adminToken;
-ok(legacy.commissioner === false && !!LEG, "legacy: a signed-out create returns the legacy admin token");
+ok(!!LEG && !(await cupState(C)).commissioners && (await cupState(C)).name === "Legacy Cup", "legacy: a pre-P10 Cup exists with only its shared admin token (no commissioner account)");
 const adm = await sock(C);
 const A = (o, tok = LEG) => adm.send({ ...o, token: tok });
 A({ type: "inviteGet" }); await sleep(150);
 const INV = adm.last("invite")?.token;
 // guest participation
-const g = await sock(C); g.send({ type: "join", id: "g_gil_7f3k2p9q", name: "Gil Guest", hcp: 9, invite: INV, nonce: "nonce_gil_abcdefghijklmnop" }); await sleep(200);
-const GT = g.last("youare")?.token; ok(!!GT, "guest: joins with the Cup invite (no account)");
+// P10-A2: a guest can no longer add themselves with the Cup invite (account required); the commissioner seats them.
+const g = await sock(C); g.send({ type: "join", id: "g_gil_7f3k2p9q", name: "Gil Guest", hcp: 9, invite: INV, nonce: "nonce_gil_abcdefghijklmnop" });
+await until(() => g.last("joindenied"));
+ok(g.last("joindenied")?.status === 401 && g.last("joindenied")?.reason === "account-required" && !g.last("youare") && !(await cupState(C)).roster.some((p) => p.id === "g_gil_7f3k2p9q"), "guest: a self-join with the Cup invite (no account) is refused 401 account-required");
+g.send({ type: "join", token: LEG, id: "g_gil_7f3k2p9q", name: "Gil Guest", hcp: 9, nonce: "nonce_gil_abcdefghijklmnop" }); await until(() => g.last("youare"));
+const GT = g.last("youare")?.token; ok(!!GT, "guest: the commissioner seats a guest (no account) on the guest's device");
 // account golfers U2, U3, U4 join through the authenticated route
 const seats = {};
 for (const [u, nm] of [[U2, "Alex Co"], [U3, "Bo Three"], [U4, "Di Four"]]) { const r = await pj(`/api/cup/${C}/account`, { action: "join", name: nm, hcp: 10, invite: INV }, auth(u)); seats[u.accountId] = r.token; }
@@ -251,7 +271,7 @@ ok((await cupState(ac.code)).name === "Acct Cup 2" && (await cm(ac.code, U3, { a
 ok((await cm(ac.code, U3, { action: "claim", token: ac.adminToken })).ok && (await cm(ac.code, U1, { action: "claim", token: ac.adminToken })).status === 403, "create: another account can't claim with the creator's token");
 
 // ===== 10. Leagues =====
-const lc = await pj("/api/league/create", { name: "Tuesday League" });
+const lc = await seedLegacyLeague("Tuesday League"); // a PRE-P10 legacy league (shared secret, no commissioner account)
 const L = lc.code, SECRET = lc.adminSecret;
 const lstate = (h) => mf.dispatchFetch(`${B}/api/league/${L}/state`, { headers: { ...H(), ...h } }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }));
 const ladmin = (h, body) => pj(`/api/league/${L}/admin`, body, h);
@@ -259,8 +279,14 @@ const lcm = (u, body, extra = {}) => pj(`/api/league/${L}/commish`, body, { ...(
 ok((await ladmin({ "x-league-admin": SECRET }, { op: "league.rename", name: "Tuesday League A" })).ok, "league legacy: the admin secret edits before migration");
 const j2 = await pj(`/api/league/${L}/join`, { name: "Alex Co", hcp: 10 }, auth(U2));
 const j4 = await pj(`/api/league/${L}/join`, { name: "Di Four", hcp: 10 }, auth(U4));
-const j6 = await pj(`/api/league/${L}/join`, { name: "Guest Golfer", hcp: 18 });
-ok(j2.ok && j4.ok && j6.ok, "league: two account members + one guest member join");
+// P10-A2: joining a league needs a GS2 account — a guest self-join is refused; the commissioner adds the guest member.
+const j6self = await pj(`/api/league/${L}/join`, { name: "Guest Golfer", hcp: 18 });
+ok(j6self.status === 401 && j6self.error === "account-required" && !j6self.memberToken, "league: a guest (no account) self-join is refused 401 account-required");
+const UM = await signup("commish_lgmember", "Mo Member");
+const jm = await pj(`/api/league/${L}/join`, { name: "Mo Member", hcp: 12 }, auth(UM));
+const g6 = await ladmin({ "x-league-admin": SECRET }, { op: "member.save", member: { name: "Guest Golfer", hcp: 18 } });
+const j6 = { memberId: (await lstate({ "x-league-admin": SECRET })).members?.find((m) => m.name === "Guest Golfer")?.id };
+ok(j2.ok && j4.ok && jm.ok && g6.ok && !!j6.memberId, "league: three account members join + the commissioner adds one guest member");
 ok((await lcm(U1, { action: "claim" })).status === 403, "league bypass: claim without the secret → 403");
 ok((await lcm(null, { action: "claim" }, { "x-league-admin": SECRET })).status === 401, "league bypass: claim without an account → 401");
 let lst0 = await lstate({ "x-league-admin": SECRET });
@@ -279,7 +305,7 @@ const [la, lb] = await Promise.all([lcm(U1, { action: "appoint", memberId: j2.me
 const lst2 = await lstate(auth(U2));
 ok(la.ok && lb.ok && lst2.role === "admin" && lst2.commissioners.length === 3, "league concurrent: two simultaneous appointments both land; the appointee is admin at once");
 ok(lst2.commissioners.every((c) => !("acct" in c)) && !JSON.stringify(lst2.commissioners).includes(U4.accountId) && lst2.commissioners.filter((c) => c.memberId).length === 2, "league view: commissioners carry member links, never account ids");
-const lst2m = await lstate({ "x-league-token": j6.memberToken });
+const lst2m = await lstate({ "x-league-token": jm.memberToken, ...auth(UM) });
 ok(lst2m.role === "member" && lst2m.commissioners.length === 3 && !lst2m.roleAudit, "league view: members see who the commissioners are (not the audit)");
 ok((await ladmin(auth(U2), { op: "league.rename", name: "Tuesday League C" })).ok, "league: a co-commissioner edits settings");
 const cidL = (name) => lst2.commissioners.find((c) => c.name === name).cid;
@@ -326,7 +352,11 @@ ok(l2u5.status === 403, "league create: another account is not admin");
   const CC = cc.code; let cs = await cupState(CC);
   ok(cc.ok && cs.clubRun === true && !(cs.commissioners || []).length, "club Cup: marked club-run, no commissioner account (a forged commish in the cfg is ignored)");
   const K1 = (await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(MG1))).adminToken;
+  // P10-G: a staff grant is honoured only on a socket that proved the grant's own account (staffHello). The hello is
+  // acknowledged by the staff-shaped state (or a denial) — wait for that reply rather than a fixed sleep.
+  const staffHello = async (s, token, u) => { const n0 = s.msgs.length; s.send({ type: "staffHello", token, acctId: u.accountId, acctSecret: u.secret }); await until(() => s.msgs.slice(n0).some((m) => m.type === "state" || m.type === "denied")); };
   const s1 = await sock(CC);
+  await staffHello(s1, K1, MG1);
   s1.send({ type: "meta", name: "Club Cup A", token: K1 }); await sleep(150);
   ok((await cupState(CC)).name === "Club Cup A", "club Cup: the console credential organizes it (facility lane)");
   const clm = await cm(CC, MG1, { action: "claim", token: K1, name: "Max" });
@@ -345,6 +375,7 @@ ok(l2u5.status === 403, "league create: another account is not admin");
   ok(s1.msgs.some((m) => m.type === "denied" && m.reason === "revoked") || s1.ws.readyState >= 2, "club Cup: the revoked manager's open socket was told + closed");
   const s2 = await sock(CC);
   const K2 = (await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(MG2))).adminToken;
+  await staffHello(s2, K2, MG2);
   s2.send({ type: "meta", name: "Club Cup C", token: K2 }); await sleep(150); s2.close();
   ok(K2 && K2 !== K1 && (await cupState(CC)).name === "Club Cup C", "club Cup: remaining staff reopen it with their own grant");
   const pc = await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(PRO));

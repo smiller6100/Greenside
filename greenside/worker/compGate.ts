@@ -1,0 +1,92 @@
+/// <reference types="@cloudflare/workers-types" />
+// P11 (review 3) — ONE authoritative course check for every competition path (public outings, org outings, club and
+// private tournaments at creation AND at start, league starts, Ryder Cup courses). Fails CLOSED.
+//
+// 1. Structure: par on every hole; a stroke-index permutation whenever handicap strokes can apply.
+// 2. The catalog record (by catalog id, else name + town) is the AUTHORITY, never the client's copy:
+//    - a record flagged for course-data review refuses ANY card for it (an edited row no longer escapes the flag);
+//    - the named tee must exist on the record, and every submitted hole must be one of that tee's holes with the same
+//      par (and SI when net is possible). A missing tee or hole is refused, not skipped.
+// 3. A card with no catalog record (no name, or a name the catalog doesn't know) is a CUSTOM scorecard: allowed only
+//    through the explicit custom path (customCard: { reason }). A catalog id that doesn't resolve, or a name that
+//    matches more than one record, is an INVALID identity and is refused — it never silently becomes custom.
+//    Custom cards never write to the shared catalog (createRound) and GS2 computes no handicap differentials from
+//    any round (the handicap index is golfer-entered), so a custom card can't alter authoritative or official data.
+// Physical holes: every hole must be a distinct (nine, number) and the hole set must be a whole layout: 9, 18 or 27
+//    holes (or 1..N within each named nine). The scoring category (men / ladies / ...) picks that tee's category
+//    par/SI row when the record carries one.
+// 4. If the catalog cannot be reached or answers nonsense, the event is refused ("course-check-unavailable").
+// A casual round is never gated (honest raw scoring stays available). Sandbox ("test" env) events are judged on
+// structure only: they never read or write the shared catalog.
+import { competitionIssues } from "./cardValidate.ts";
+
+export type GateFail = { error: string; message: string; issues?: any[]; status?: number };
+
+export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boolean } = {}): Promise<GateFail | null> {
+  const comp = !!cfg.outing || cfg.roundType === "league" || cfg.roundType === "tournament" || !!opts.requireCourse;
+  if (!comp) return null;
+  const holes: any[] = Array.isArray(cfg.course) ? cfg.course : [];
+  if (!holes.length) {
+    if (opts.requireCourse) return { error: "course-required", message: "Pick the course and tee before this event starts." };
+    return null; // a DRAFT may have no course yet; activation calls this again with requireCourse
+  }
+  const f = cfg.formats && typeof cfg.formats === "object" && Object.values(cfg.formats).some(Boolean) ? cfg.formats : { net: true, gross: true };
+  const netPossible = cfg.handicapMode !== "gross" && !!(f.net || f.stableford || f.chicago || f.skins || f.match || f.nassau);
+  const dupes = new Set<string>(); const seen = new Set<string>();
+  for (const h of holes) { const k = `${h.nine || ""}#${Number(h.num)}`; if (seen.has(k)) dupes.add(k); seen.add(k); }
+  if (dupes.size || holes.some((h: any) => !Number.isInteger(Number(h.num)) || Number(h.num) < 1)) return { error: "course-holes-invalid", message: "The scorecard lists the same hole twice or a hole without a number, so it can't be used for an event." };
+  const nines = new Map<string, number[]>(); for (const h of holes) { const k = String(h.nine || ""); nines.set(k, [...(nines.get(k) || []), Number(h.num)]); }
+  const layoutOk = [...nines.entries()].every(([n, nums]) => { const s2 = [...nums].sort((a, b) => a - b); return n ? s2.every((x, i) => x === i + 1) || s2.every((x, i) => x === s2[0] + i) : s2.every((x, i) => x === s2[0] + i); });
+  if (!layoutOk) return { error: "course-holes-invalid", message: "The scorecard skips holes, so it isn't a whole layout. Pick the course's 9 or 18 holes." };
+  const issues = competitionIssues({ holes: holes.map((h: any) => ({ num: Number(h.num), nine: h.nine, par: Number(h.par) || null, si: Number(h.si) || null })) }).filter((i) => netPossible || !i.code.startsWith("si-"));
+  if (issues.length) return { error: "course-incomplete", issues, message: issues.some((i) => i.code === "par-missing") ? "The scorecard is missing a par, so this event can't be scored fairly. Add it in the course setup." : "The scorecard's stroke index is missing or repeats a hole, so handicap strokes can't be given. Fix it in the course setup, or make the event gross only." };
+  // The snapshot must be the named tee's own card in the event's own tee list too (unknown tee / missing hole refused).
+  if (cfg.teeName && Array.isArray(cfg.tees) && cfg.tees.length) {
+    const tee = cfg.tees.find((t: any) => t && t.name === cfg.teeName);
+    const th: any[] = tee && Array.isArray(tee.holes) ? tee.holes : [];
+    if (!th.length) return { error: "tee-unknown", message: `The ${cfg.teeName} tee isn't on this scorecard. Pick one of its tees.` };
+    const mism = holes.some((h: any) => { const t = th.find((x: any) => Number(x.num) === Number(h.num) && String(x.nine || "") === String(h.nine || "")); return !t || (Number(t.par) || 0) !== (Number(h.par) || 0) || (netPossible && (Number(t.si) || 0) !== (Number(h.si) || 0)); });
+    if (mism) return { error: "tee-card-mismatch", message: `The scorecard doesn't match the ${cfg.teeName} tee's par and stroke index. Pick the tee again so its own card is used.` };
+  }
+  const isTest = String(cfg.env || "").toLowerCase() === "test";
+  const custom = cfg.customCard && typeof cfg.customCard === "object" && String(cfg.customCard.reason || "").trim().length >= 3;
+  if (isTest) return null; // sandbox: structure only, never the shared catalog
+  if (!cfg.courseName && !cfg.courseId) {
+    if (custom) { cfg.courseSource = "custom"; return null; }
+    return { error: "course-identity-required", message: "Pick the course from the course search, or confirm this is your own scorecard." };
+  }
+  const cat = env?.COURSE_CATALOG;
+  let r: any = null;
+  try {
+    r = cat ? await cat.get(cat.idFromName("global")).fetch("https://do/compcheck", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ courseId: cfg.courseId || null, name: cfg.courseName || "", where: cfg.courseWhere || "", teeName: cfg.teeName || null, category: cfg.teeCategory || null }) })
+      .then(async (res: Response) => (res.ok ? res.json() : null)) : null;
+  } catch { r = null; }
+  if (!compcheckShapeOk(r)) return { error: "course-check-unavailable", status: 503, message: "The course database couldn't be checked just now, so the event wasn't created. Try again in a moment." };
+  if (r.ambiguous) return { error: "course-ambiguous", message: "More than one course in the database has this name. Pick the course from the course search so the right one is used." };
+  if (!r.found) {
+    if (r.idUnknown) return { error: "course-id-unknown", message: "This event points at a course that isn't in the course database. Pick the course again from the course search." };
+    if (custom) { cfg.courseSource = "custom"; return null; }
+    return { error: "course-not-in-catalog", message: "This course isn't in the GS2 course database. Pick it from the course search, or confirm you are using your own scorecard." };
+  }
+  if (r.needsReview && !custom) return { error: "course-needs-review", issues: r.issues, message: "This course's scorecard is waiting for a course-data review, so it can't be used for an event yet. Everyday rounds can still use it." };
+  if (custom) { cfg.courseSource = "custom"; return null; } // explicit, recorded custom card (structure validated above)
+  // Compare with the SERVER's tee card.
+  const ref: any[] | null = r.teeHoles;
+  if (cfg.teeName && !ref) return { error: "tee-unknown", message: `The ${cfg.teeName} tee isn't on this course's scorecard. Pick one of its tees.` };
+  const card: any[] = ref || r.cardHoles || [];
+  const key = (h: any) => `${h.nine || ""}#${Number(h.num)}`;
+  const byKey = new Map(card.map((h: any) => [key(h), h]));
+  const bad = holes.filter((h: any) => { const t: any = byKey.get(key(h)); return !t || (Number(t.par) || 0) !== (Number(h.par) || 0) || (netPossible && (Number(t.si) || 0) !== (Number(h.si) || 0)); });
+  if (bad.length) return { error: "tee-card-mismatch", issues: bad.map((h: any) => ({ code: "hole", hole: h.num })), message: `The scorecard doesn't match the ${cfg.teeName || "course"} card on hole${bad.length > 1 ? "s" : ""} ${bad.map((h: any) => h.num).join(", ")}. Pick the tee again so its own card is used.` };
+  cfg.courseId = r.id; cfg.courseRev = r.version; cfg.courseSource = "catalog";
+  return null;
+}
+
+/** Strict shape of the catalog's /compcheck answer; anything else is treated as an outage (fail closed). */
+export function compcheckShapeOk(r: any): boolean {
+  if (!r || typeof r !== "object" || typeof r.found !== "boolean") return false;
+  if (!r.found) return (r.ambiguous === undefined || typeof r.ambiguous === "boolean") && (r.idUnknown === undefined || typeof r.idUnknown === "boolean");
+  const holesOk = (a: any) => Array.isArray(a) && a.every((h: any) => h && typeof h === "object" && Number.isFinite(Number(h.num)));
+  return typeof r.id === "string" && r.id.length > 0 && typeof r.needsReview === "boolean" && holesOk(r.cardHoles) && (r.teeHoles === null || r.teeHoles === undefined || holesOk(r.teeHoles));
+}

@@ -25,7 +25,7 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.D8_PORT) || 35000 + Math.floor(Math.random() * 4000), DO = (c) => ({ className: c, useSQLite: true });
 const EVID = join(ROOT, "docs", "review", "desk8"); const SHOT = process.env.SHOTS !== "0"; mkdirSync(EVID, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -35,7 +35,7 @@ const NUMS = PARS.map((_, i) => i + 1);
 const LAKE = { id: "lake1", name: "Lakeside Golf Club", where: "Lakeside, WI", lat: 43.1, lng: -88.1,
   holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: 380 })),
   tees: [{ name: "Blue", rating: 72.3, slope: 131, total: 6840, holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: 380 })) }], defaultTee: "Blue" };
-const TCOURSE = { id: "lake1", name: LAKE.name, where: LAKE.where, teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
+const TCOURSE = { customCard: { reason: "test scorecard" }, id: "lake1", name: LAKE.name, where: LAKE.where, teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 let ipn = 0;
 const server = createServer(async (req, res) => {
@@ -123,15 +123,15 @@ ok(!!keyP && !!keyL, "setup: spectator links for both tournaments");
 const lg = await post(`/api/org/${ORG}/league`, OWN, { name: "Tuesday League" });
 const cup = await post(`/api/org/${ORG}/cup`, OWN, { cfg: { name: "Lakeside Member Cup" } });
 ok(lg.ok && cup.ok && cup.code, "setup: club league and club Ryder Cup " + JSON.stringify({ lg: lg.error, cup: cup.error }));
-const outPayload = { name: "Charity Scramble", date: new Date().toISOString().slice(0, 10), formats: { net: true }, games: {}, outing: true, roundType: "outing", groupCount: 4, handicapMode: "perhole", course: LAKE.holes, lat: LAKE.lat, lng: LAKE.lng, courseName: LAKE.name, teeName: "Blue", tees: LAKE.tees, defaultTee: "Blue", players: [] };
+const outPayload = { name: "Charity Scramble", date: new Date().toISOString().slice(0, 10), formats: { net: true }, games: {}, outing: true, roundType: "outing", groupCount: 4, handicapMode: "perhole", course: LAKE.holes, lat: LAKE.lat, lng: LAKE.lng, courseName: LAKE.name, customCard: { reason: "test scorecard" }, teeName: "Blue", tees: LAKE.tees, defaultTee: "Blue", players: [] };
 const out = await post(`/api/org/${ORG}/outing`, OWN, outPayload);
 ok(!!out.code, "setup: club outing");
 // History: a few rounds stored on the device (the History list + review split).
 const d0 = Date.now() - 86400000 * 3;
 const ROUNDS = [
-  { code: "RHIST1", me: "p1", courseName: "Lakeside Golf Club", name: "Lakeside Golf Club", course: LAKE.holes.slice(0, 9).map((h) => ({ num: h.num, par: h.par })), scores: { p1: Object.fromEntries(NUMS.slice(0, 9).map((n) => [n, PARS[n - 1] + (n % 3 === 0 ? 1 : 0)])) }, endedAt: d0, savedAt: d0 },
-  { code: "RHIST2", me: "p1", courseName: "Riverside Links", name: "Riverside Links", course: LAKE.holes.slice(0, 9).map((h) => ({ num: h.num, par: h.par })), scores: { p1: Object.fromEntries(NUMS.slice(0, 9).map((n) => [n, PARS[n - 1]])) }, endedAt: d0 - 86400000, savedAt: d0 - 86400000 },
-  { code: "RHIST3", me: "p1", courseName: "Maple Hills", name: "Maple Hills", course: LAKE.holes.slice(0, 9).map((h) => ({ num: h.num, par: h.par })), scores: { p1: { 1: 5, 2: 5 } }, savedAt: d0 - 2 * 86400000 },
+  { code: "RHIST1", me: "p1", courseName: "Lakeside Golf Club", customCard: { reason: "test scorecard" }, name: "Lakeside Golf Club", course: LAKE.holes.slice(0, 9).map((h) => ({ num: h.num, par: h.par })), scores: { p1: Object.fromEntries(NUMS.slice(0, 9).map((n) => [n, PARS[n - 1] + (n % 3 === 0 ? 1 : 0)])) }, endedAt: d0, savedAt: d0 },
+  { code: "RHIST2", me: "p1", courseName: "Riverside Links", customCard: { reason: "test scorecard" }, name: "Riverside Links", course: LAKE.holes.slice(0, 9).map((h) => ({ num: h.num, par: h.par })), scores: { p1: Object.fromEntries(NUMS.slice(0, 9).map((n) => [n, PARS[n - 1]])) }, endedAt: d0 - 86400000, savedAt: d0 - 86400000 },
+  { code: "RHIST3", me: "p1", courseName: "Maple Hills", customCard: { reason: "test scorecard" }, name: "Maple Hills", course: LAKE.holes.slice(0, 9).map((h) => ({ num: h.num, par: h.par })), scores: { p1: { 1: 5, 2: 5 } }, savedAt: d0 - 2 * 86400000 },
 ];
 const INIT = { "gs:rounds": JSON.stringify(ROUNDS), "gs:club-member": "1" };
 

@@ -17,7 +17,7 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -25,6 +25,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const put = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "PUT", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
@@ -124,7 +126,7 @@ const host = await connect(R.code); await host.identify("p1", { token: R.adminTo
 
 // ===== C. managed outing: verified credentials, group scoring =====
 {
-  const O = await post("/api/round", { name: "Member outing", outing: true, teamMode: "individual", players: [], course: course18 });
+  const O = await post("/api/round", { name: "Member outing", outing: true, teamMode: "individual", players: [], customCard: { reason: "test scorecard" }, course: course18 });
   const joinAs = async (id, group) => { const c = await connect(O.code); const from = c.inbox.length; c.send({ type: "addPlayer", id, name: id, hcp: 0, group }); const ses = await c.waitFor((m) => m.type === "session" && m.pid === id, 1500, from); await c.identify(id, { sk: ses?.sk }); return { c, sk: ses?.sk }; };
   const u1 = await joinAs("u1", "1"), u2 = await joinAs("u2", "1"), u3 = await joinAs("u3", "2");
   ok(u1.sk && u2.sk && u3.sk, "C: three verified golfers (groups 1, 1, 2)");
@@ -151,23 +153,24 @@ const host = await connect(R.code); await host.identify("p1", { token: R.adminTo
 
 // ===== D. league filing refuses unresolved statistics =====
 {
-  const lc = await post("/api/league/create", { name: "SV League", tz: "UTC" }); const LA = { "x-league-admin": lc.adminSecret };
+  const CH_LA = await creatorH(); const lc = await post("/api/league/create", { name: "SV League", tz: "UTC" }, CH_LA); const LA = { "x-league-admin": lc.adminSecret, ...CH_LA }; // P10-A: creator = commissioner account
   const sid = (await post(`/api/league/${lc.code}/admin`, { op: "season.save", season: { name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } }, LA)).seasons[0].id;
   const ev = (await post(`/api/league/${lc.code}/admin`, { op: "event.save", event: { seasonId: sid, date: today, holes: 18 } }, LA)).events[0];
-  const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" });
-  const LR = await post("/api/round", { name: "League night", courseName: "Wanaki GC", players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
+  const annA = await creatorH("Ann Fox"); // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
+  const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" }, annA);
+  const LR = await post("/api/round", { name: "League night", courseName: "Wanaki GC", customCard: { reason: "test scorecard" }, players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
   const c = await connect(LR.code); let from = c.inbox.length;
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });
   const ses = await c.waitFor((m) => m.type === "session" && m.pid === "a1", 1500, from); await c.identify("a1", { sk: ses?.sk, token: LR.adminToken });
   for (let h = 1; h <= 18; h++) await c.op({ kind: "score", player: "a1", hole: h, value: 4 });
   from = c.inbox.length; c.send({ type: "__test_legacy_cell", pid: "a1", hole: 5, strokes: 3, putts: 4 });   // pre-fix data: 3 strokes, 4 putts
   await c.waitFor((m) => m.type === "__test_legacy_ok", 1500, from);
-  let r = await post(`/api/league/${lc.code}/submit`, { roundCode: LR.code, eventId: ev.id, asPlayerId: "a1", playerKey: ses?.sk, roundToken: LR.adminToken }, { "x-league-token": ann.memberToken });
+  let r = await post(`/api/league/${lc.code}/submit`, { roundCode: LR.code, eventId: ev.id, asPlayerId: "a1", playerKey: ses?.sk, roundToken: LR.adminToken }, { "x-league-token": ann.memberToken, ...annA });
   ok(r.status === 409 && r.error === "stats_unresolved" && r.cells?.[0]?.hole === 5 && r.cells[0].strokes === 3 && r.cells[0].putts === 4 && /hole 5/.test(r.message || ""), `D: filing refused with the hole to fix (${JSON.stringify(r).slice(0, 220)})`);
   const s = await state(LR.code);
   const a = await c.op({ kind: "stat", key: "putts", player: "a1", hole: 5, value: 3, basis: revOf(s, "stat:putts:a1:5") });
   ok(a?.applied === true, "D: the golfer fixes the putts (3 putts on 3 strokes)");
-  r = await post(`/api/league/${lc.code}/submit`, { roundCode: LR.code, eventId: ev.id, asPlayerId: "a1", playerKey: ses?.sk, roundToken: LR.adminToken }, { "x-league-token": ann.memberToken });
+  r = await post(`/api/league/${lc.code}/submit`, { roundCode: LR.code, eventId: ev.id, asPlayerId: "a1", playerKey: ses?.sk, roundToken: LR.adminToken }, { "x-league-token": ann.memberToken, ...annA });
   ok(r.ok && (r.recorded || []).includes("Ann Fox"), `D: once fixed the card is filed (${JSON.stringify(r).slice(0, 160)})`);
   c.close();
 }

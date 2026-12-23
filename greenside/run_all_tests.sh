@@ -109,6 +109,9 @@ bundle worker/index.ts              worker_bundle.mjs
 bundle src/lib/golf.ts              golf_bundle.mjs
 bundle worker/_rt_entry.ts          rt_bundle.mjs
 bundle src/lib/tz.ts                tz_bundle.mjs
+bundle worker/cardSanitize.ts      card_sanitize_bundle.mjs
+bundle src/lib/courseAlias.ts      course_alias_bundle.mjs
+bundle worker/providerCards.ts     provider_cards_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
 bundle src/lib/account.ts           acct_bundle.mjs
 bundle src/lib/outbox.ts            outbox_bundle.mjs
@@ -284,6 +287,16 @@ run "LGCID league readiness states" "node" worker/lgcid_readiness_test.mjs
 run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
 run "LGDASH9 league start + dashboard" "node" worker/lgdash9_start_test.mjs
+run "P10 league start (B provenance, C recovery, D account binding, F coords)" "node" worker/p10_league_start_test.mjs
+run "P11 course data (provider ids, scanned rows, aliases)" "node" worker/p11_course_data_test.mjs
+run "P11 real-course corpus (official cards)" "node" worker/p11_corpus_test.mjs
+run "P11 identity, coordinate provenance, provider validation" "node" worker/p11_identity_test.mjs
+run "P11 competition course gate (server side)" "node" worker/p11_gate_test.mjs
+run "P11 course reconciliation tool" "node" worker/p11_reconcile_test.mjs
+run "P11 OSM hole generation (real Brandybrook OSM data)" "node" worker/p11_osm_brandybrook_test.mjs
+run "P11 nine-hole and 27-hole stroke allocation" "node" worker/p11_nine_hole_strokes_test.mjs
+run "P11 universal course mapper (admin, real OSM data)" "node" worker/p11_mapper_test.mjs
+run "P11 capacity: 20 courses / 400 golfers / outage recovery" "node" worker/capacity20_bench.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

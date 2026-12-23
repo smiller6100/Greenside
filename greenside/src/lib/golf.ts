@@ -73,11 +73,23 @@ export const DEFAULT_COURSE: Hole[] = [
 // e.g. -2 for "+2") GIVES strokes back per WHS: starting at the hole ranked stroke index 18 (the least difficult),
 // then 17, and so on, so the result is negative (net = gross + 1 on those holes). Casual rounds clamp handicaps
 // at 0, so their behaviour is unchanged; tournaments carry plus handicaps through.
-export const strokesOn = (hcp: number, si: number) => {
+//
+// P11 — 9-hole play. GS2 handicaps are 18-hole values, so on a nine printed with the 18-hole card's own indexes
+// (front 1,3,5... / back 2,4,6...) this rule already gives half the strokes on the right holes. A NINE PRINTED WITH
+// ITS OWN 1..9 INDEXES is the case that was wrong (a 16 handicap got a stroke on all nine holes instead of eight):
+// pass the played holes' indexes as `sis` and such a nine is read as the odd 18-hole indexes (s -> 2s - 1), the
+// standard equivalence. Any other card is unchanged.
+export const strokesOn = (hcp: number, si: number, sis?: (number | null | undefined)[]) => {
+  if (Array.isArray(sis) && sis.length === 9) {
+    const v = sis.map(Number);
+    if (v.every((x) => Number.isInteger(x) && x >= 1 && x <= 9) && new Set(v).size === 9 && Number(si) >= 1 && Number(si) <= 9) si = 2 * Number(si) - 1;
+  }
   if (hcp >= 0) return Math.floor(hcp / 18) + (si <= hcp % 18 ? 1 : 0);
   const give = -hcp;
   return -(Math.floor(give / 18) + (si > 18 - (give % 18) ? 1 : 0));
 };
+/** The stroke indexes of the holes being played (for strokesOn's 9-hole ranking). */
+export const sisOf = (holes: { si?: any }[] | null | undefined) => (Array.isArray(holes) ? holes.map((h) => Number(h?.si) || 0) : undefined);
 
 export const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 export const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
@@ -109,7 +121,7 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
     let gross = 0, net = 0, par = 0, points = 0, chi = 0;
     played.forEach((h) => {
       const g = sc[h.num];
-      const rec = useHcp ? strokesOn(p.hcp, h.si) : 0;
+      const rec = useHcp ? strokesOn(p.hcp, h.si, sisOf(course)) : 0;
       gross += g; par += h.par; net += g - rec;
       points += Math.max(0, 2 - (g - rec - h.par));
       chi += chicagoPts(g - h.par);
@@ -128,7 +140,7 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
       .filter((p) => (scores[p.id] || {})[h.num] != null)
       .map((p) => ({
         id: p.id,
-        net: (scores[p.id] || {})[h.num] - (useHcp ? strokesOn(p.hcp, h.si) : 0),
+        net: (scores[p.id] || {})[h.num] - (useHcp ? strokesOn(p.hcp, h.si, sisOf(course)) : 0),
       }));
     if (entries.length !== players.length || entries.length === 0) return;
     const min = Math.min(...entries.map((e) => e.net));
@@ -153,7 +165,7 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
 function rawNet(state: RoundState, player: Player, h: Hole): number | null {
   const g = (state.scores[player.id] || {})[h.num];
   if (g == null) return null;
-  const rec = state.handicapMode !== "gross" ? strokesOn(player.hcp, h.si) : 0;
+  const rec = state.handicapMode !== "gross" ? strokesOn(player.hcp, h.si, sisOf(state.course)) : 0;
   return g - rec;
 }
 function teamBest(state: RoundState, team: Player[], h: Hole): number | null {
@@ -333,7 +345,7 @@ export function computeTeams(state: RoundState): any[] {
       } else {
         const nets = members.map((p) => {
           const v = (state.scores[p.id] || {})[h.num];
-          return v == null ? null : v - (useHcp ? strokesOn(p.hcp, h.si) : 0);
+          return v == null ? null : v - (useHcp ? strokesOn(p.hcp, h.si, sisOf(state.course)) : 0);
         }).filter((v): v is number => v != null).sort((a, b) => a - b);
         const need = mode === "bestball" ? 1 : 2;
         if (nets.length < need) return;
@@ -598,7 +610,7 @@ export function computeFieldSkins(state: RoundState, useNet: boolean): { skins: 
     const entries = players.map((p) => {
       const s = (scores[p.id] || {})[h.num];
       if (s == null) return null;
-      const val = useNet ? s - strokesOn(p.hcp, h.si) : s;
+      const val = useNet ? s - strokesOn(p.hcp, h.si, sisOf(course)) : s;
       return { id: p.id, val };
     }).filter(Boolean) as { id: string; val: number }[];
     if (entries.length < players.length || players.length < 2) break; // field hasn't finished this hole

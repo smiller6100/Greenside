@@ -140,13 +140,27 @@ function TrustSection({ d, id, adminKey, onDone }: { d: any; id: string; adminKe
   const [hole, setHole] = useState<number>(doubt[0]?.num ?? 0);
   const [par, setPar] = useState<string>("");
   const [reason, setReason] = useState("");
+  const [evidence, setEvidence] = useState("");
+  const allTees: string[] = Array.isArray(d.course?.tees) ? d.course.tees : [];
+  const [onTees, setOnTees] = useState<string[]>([]); // review 3: a par edit names the tees it applies to
   const [msg, setMsg] = useState("");
   const save = async (verify: boolean) => {
     setMsg("");
-    const body: any = { id, reason: reason.trim(), verify, holes: par ? [{ num: hole, par: Number(par) }] : [] };
+    const edit: any = par ? { num: hole, par: Number(par), ...(allTees.length ? { tees: onTees } : {}) } : null;
+    const body: any = { id, reason: reason.trim(), evidence: evidence.trim(), verify, baseVersion: d.version, opId: `qa-${id}-${d.version}-${hole}-${par}-${onTees.join(".")}-${verify ? 1 : 0}`, holes: edit ? [edit] : [] };
     const r = await fetch("/api/admin/courses/correct", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json() as Promise<any>).catch(() => null as any);
-    if (!r || !r.ok) { setMsg(r?.error === "reason-required" ? "Add a reason (what you checked)." : r?.error === "no-change" ? "Nothing to change." : "Couldn't save the correction."); return; }
-    setPar(""); setReason(""); onDone();
+    if (!r || !r.ok) {
+      setMsg(r?.error === "reason-required" ? "Add a reason (what you checked)."
+        : r?.error === "no-change" ? "Nothing to change."
+        : r?.error === "version-conflict" ? "This card changed since you opened it. Reload it and check again."
+        : r?.error === "not-verifiable" ? `The card can't be verified yet: ${(r.issues || []).slice(0, 3).map((i: any) => `${i.code}${i.tee ? ` (${i.tee}${i.hole ? ` hole ${i.hole}` : ""})` : i.hole ? ` (hole ${i.hole})` : ""}`).join(", ")}.`
+        : r?.error === "si-not-permutation" ? "That stroke index is already used on another hole. Change both holes together."
+        : r?.error === "target-required" ? "Pick the tee or tees this par applies to."
+        : r?.error === "evidence-required" ? "Verifying needs evidence: say where the official card is (a link, file or photo)."
+        : "Couldn't save the correction.");
+      return;
+    }
+    setPar(""); setReason(""); setEvidence(""); setOnTees([]); onDone();
   };
   const sev = (s: string) => (s === "error" ? "cqa-err" : s === "warn" ? "cqa-warn" : "cqa-info");
   return (
@@ -155,14 +169,18 @@ function TrustSection({ d, id, adminKey, onDone }: { d: any; id: string; adminKe
       <div className="cqa-row">{t.summary}</div>
       {(t.issues || []).filter((i: any) => !["yards-par", "tee-order"].includes(i.code)).slice(0, 8).map((i: any, k: number) => <div key={k} className={`cqa-row ${sev(i.severity)}`}>{i.msg}{i.suggestion ? ` (${i.suggestion})` : ""}</div>)}
       {(d.yardageAlerts || []).filter((a: any) => a.level === "alert").slice(0, 6).map((a: any) => <div key={a.num} className="cqa-row cqa-warn">Hole {a.num}: card {a.cardYds} yds vs map ≈{a.mapYds} — check the tee or the map line (par is not changed by distance).</div>)}
-      {(d.corrections || []).slice(-3).map((c: any, k: number) => <div key={k} className="cqa-row cqa-info">Corrected {new Date(c.at).toLocaleDateString()}: {c.changes.map((x: any) => `hole ${x.hole} ${x.field}${x.tee ? ` (${x.tee})` : ""} ${x.from ?? "–"}→${x.to}`).join(", ")} — {c.reason}</div>)}
+      {(d.corrections || []).slice(-3).map((c: any, k: number) => <div key={k} className="cqa-row cqa-info">Corrected {new Date(c.at).toLocaleDateString()}: {c.mode === "replace" ? "whole card replaced from an official source" : c.mode === "revert" ? `restored the card from before v${c.fromVersion}` : (c.changes || []).map((x: any) => x.hole == null ? `${x.field} ${x.from ?? "–"}→${x.to}` : `hole ${x.hole} ${x.field}${x.tee ? ` (${x.tee})` : ""} ${x.from ?? "–"}→${x.to}`).join(", ")} — {c.reason}</div>)}
       <div className="cqa-fix">
         {doubt.length > 0 && <>
           <label>Hole <select value={hole} onChange={(e) => setHole(Number(e.target.value))}>{doubt.map((h: any) => <option key={h.num} value={h.num}>{h.num} (par {h.par ?? "?"})</option>)}</select></label>
           <label>Par <select value={par} onChange={(e) => setPar(e.target.value)}><option value="">keep</option>{[3, 4, 5, 6].map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
+          {par && allTees.length > 0 && <div className="cqa-fixtees" role="group" aria-label="Tees this par applies to">
+            {allTees.map((tn) => <label key={tn}><input type="checkbox" checked={onTees.includes(tn)} onChange={(e) => setOnTees(e.target.checked ? [...onTees, tn] : onTees.filter((x) => x !== tn))} /> {tn}</label>)}
+          </div>}
         </>}
-        <input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 200))} placeholder="Reason / where you checked the card" aria-label="Correction reason" />
-        {doubt.length > 0 && <button className="editbtn" onClick={() => save(false)} disabled={!par}>Save</button>}
+        <input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 200))} placeholder="Reason (what you changed and why)" aria-label="Correction reason" />
+        <input value={evidence} onChange={(e) => setEvidence(e.target.value.slice(0, 300))} placeholder="Evidence (official card link, file or photo)" aria-label="Correction evidence" />
+        {doubt.length > 0 && <button className="editbtn" onClick={() => save(false)} disabled={!par || (allTees.length > 0 && !onTees.length)}>Save</button>}
         {!d.course.verified && <button className="editbtn" onClick={() => save(true)}>{par ? "Save & verify" : "Verify card"}</button>}
       </div>
       {msg && <div className="cqa-row cqa-err">{msg}</div>}

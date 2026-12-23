@@ -266,8 +266,11 @@ function Groups({ v, myPid }: { v: TourView; myPid: string | null }) {
   );
   const canView = !isPreStart(v.status) && v.status !== "cancelled";
   return (
+    <>
+    {/* P11 — the start note is a full-width line ABOVE the group grid (it used to sit in a grid cell and push the
+        cards out of order). The A/B sentence appears only when some hole actually has two groups. */}
+    {v.start && v.start.type !== "tee" && <p className="tn-muted small tn-start-note">{v.start.summary}.{v.start.type === "shotgun" && v.groups.some((g) => /[AB]$/.test(String(g.start || ""))) ? " Where two groups share a hole, A tees off first and B follows once A has cleared it." : ""}</p>}
     <div className="tn-groups">
-      {v.start && v.start.type !== "tee" && <p className="tn-muted small tn-start-note">{v.start.summary}.{v.start.type === "shotgun" ? " A and B groups share a hole; B tees off once A has cleared it." : ""}</p>}
       {v.groups.map((g) => (
         <section key={g.group} className={"tn-grp" + (g.players.some((p) => p.pid === myPid) ? " mine" : "")} aria-label={`Group ${g.group}`}>
           <header><b>{g.match ? (g.match.bye ? "Bye" : `Match ${g.group}`) : `Group ${g.group}`}</b><span><Clock size={13} /> {g.teeTime ? fmtWhen(g.teeTime, { date: false }) : "Time to be set"}{g.start ? ` · ${startText(g.start, v)}` : ""}</span></header>
@@ -277,8 +280,9 @@ function Groups({ v, myPid }: { v: TourView; myPid: string | null }) {
           {canView && openG === g.group && <GroupCard v={v} group={g} myPid={myPid} />}
         </section>
       ))}
-      {ungrouped.length > 0 && <p className="tn-wait">Not yet placed: {ungrouped.map((u) => u.name).join(", ")}</p>}
     </div>
+    {ungrouped.length > 0 && <p className="tn-wait">Not yet placed: {ungrouped.map((u) => u.name).join(", ")}</p>}
+    </>
   );
 }
 // "Hole 10", "Hole 4 (A)" for a shotgun start; nothing for an ordinary first-tee start.

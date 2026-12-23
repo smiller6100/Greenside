@@ -7,7 +7,7 @@
 //
 // See docs/GSS_TOURNAMENT_DESIGN.md (architecture) and docs/review/tournament/NOTES.md (what is built).
 
-import { strokesOn, fmtToPar } from "./golf";
+import { strokesOn, sisOf, fmtToPar } from "./golf";
 import { cleanT3, DEFAULT_START, DEFAULT_ELIGIBILITY, type StartPlan, type Eligibility, type SkinsRule } from "./tourFormats";
 import { cleanMatch, type MatchRule } from "./tourMatch"; // WS-T5 — match play knockout format
 import { cleanTeam, type TeamRule } from "./tourTeams";   // WS-T5 — team stroke-play formats
@@ -56,7 +56,7 @@ export interface FlightBand { name: string; max: number | null } // upper playin
 export interface TourCourse {
   id: string | null; name: string; where?: string; teeName: string | null; layout?: string;
   holeNums: number[]; pars: (number | null)[] | null; si: (number | null)[] | null; yards: (number | null)[] | null;
-  rating: number | null; slope: number | null;
+  rating: number | null; slope: number | null; customCard?: { reason: string };
 }
 // T2 — later rounds of a multi-round event. Round 1 uses `startsAt` + `course`; each later round has its own day
 // (first tee) and may be played on a different course/tee (null = the round 1 course). Snapshotted per round.
@@ -118,6 +118,8 @@ export function cleanTourCourse(c: any): TourCourse | null {
     yards: al(c.yards, (n) => n > 0 && n < 1000),
     rating: c.rating != null && Number.isFinite(Number(c.rating)) && Number(c.rating) > 20 && Number(c.rating) < 90 ? Number(c.rating) : null,
     slope: c.slope != null && Number.isFinite(Number(c.slope)) && Number(c.slope) >= 55 && Number(c.slope) <= 155 ? Number(c.slope) : null,
+    // P11 — the organizer's explicit "this is our own scorecard" declaration (a course not in the GS2 database).
+    ...(c.customCard && typeof c.customCard === "object" && String(c.customCard.reason || "").trim().length >= 3 ? { customCard: { reason: String(c.customCard.reason).trim().slice(0, 200) } } : {}),
   };
 }
 export function cleanFlights(raw: any): FlightBand[] {
@@ -317,7 +319,7 @@ export function computeBoard(o: {
       const v = Number(sc[h.num]);
       if (!Number.isFinite(v) || v < 1) continue;
       thru++; gross += v; par += h.par;
-      net += v - strokesOn(e.playingHcp, h.si);
+      net += v - strokesOn(e.playingHcp, h.si, sisOf(eh));
     }
     gross += e.penalty; net += e.penalty;
     const toPar = (o.competition === "gross" ? gross : net) - par;

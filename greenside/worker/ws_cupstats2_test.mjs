@@ -21,16 +21,19 @@ globalThis.localStorage = new LS();
 const P = await import("../cupstats_bundle.mjs");
 
 const DO = (c) => ({ className: c, useSQLite: true });
-const mk = (bindings) => new Miniflare({ modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
+const mk = (bindings) => new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", ...bindings },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 const mf = mk({ CUP_HISTORY: "on" }); await mf.ready;
 const B = "http://127.0.0.1:8787";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(15); } return true; };
 let ipn = 10;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ipn++ % 250}` });
 const get = (p) => mf.dispatchFetch(B + p, { headers: H() });
 const post = (p, b, h = {}) => mf.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) });
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [];
@@ -56,13 +59,14 @@ const signOutOn = (dev) => dev.ls.removeItem("gs:account");
 
 // ---------------- setup ----------------
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
-const cup = await (await post("/api/cup/create", { name: "Integrity Cup", course: { name: "Oak Hollow", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } })).json();
+const cup = await (await post("/api/cup/create", { name: "Integrity Cup", course: { name: "Oak Hollow", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, await creatorH())).json();
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C);
 const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", statsOn: true, method: "gross" }); A({ type: "inviteGet" }); await sleep(200);
 const INV = admin.last("invite")?.token;
-const annS = await sock(C); annS.send({ type: "join", id: "g_ann_cs2", name: "Ann Archer", hcp: 8, invite: INV, nonce: "nonce_ann_cs2_abcdefghijk" }); await sleep(200);
+// P10-A2: a guest can't self-join with the invite; the commissioner seats Ann (guest) on her device.
+const annS = await sock(C); annS.send({ type: "join", token: ADM, id: "g_ann_cs2", name: "Ann Archer", hcp: 8, nonce: "nonce_ann_cs2_abcdefghijk" }); await until(() => annS.last("youare"));
 const ANN = "g_ann_cs2"; let annTok = annS.last("youare")?.token;
 ok(!!annTok, "setup: Ann joins as a guest seat");
 const bobA = await signup("bob_cs2", "Bob Baker"); const carlA = await signup("carl_cs2", "Carl Other");

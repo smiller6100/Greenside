@@ -45,7 +45,7 @@ console.log("W pure: Appendix C, one rounding");
 
 // ---------------- real worker ----------------
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -55,6 +55,8 @@ let ipn = 10;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ipn++ % 250}` });
 const get = (p) => mf.dispatchFetch(B + p, { headers: H() });
 const post = (p, b, h = {}) => mf.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) });
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [], raw = [];
@@ -64,7 +66,7 @@ async function sock(code) {
 }
 const state = async (code) => (await get(`/api/cup/${code}`)).json();
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
-const cup = await (await post("/api/cup/create", { name: "Coastal Cup", course: { name: "Oak Hollow", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } })).json();
+const cup = await (await post("/api/cup/create", { name: "Coastal Cup", course: { customCard: { reason: "test scorecard" }, name: "Oak Hollow", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, await creatorH())).json();
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C);
 let rq = 0;
@@ -72,7 +74,8 @@ const A = (o) => admin.send({ ...o, token: ADM });
 const ackA = async (o) => { const reqId = "r" + rq++; A({ ...o, reqId }); return admin.waitFor((m) => m.type === "ack" && m.reqId === reqId); };
 A({ type: "meta", method: "low" }); A({ type: "inviteGet" }); await sleep(200);
 const INV = admin.last("invite")?.token;
-const seat = async (id, name, hcp) => { const s = await sock(C); s.send({ type: "join", id, name, hcp, invite: INV, nonce: "nonce_" + id + "_abcdefghijklmn" }); await s.waitFor((m) => m.type === "youare"); return { s, tok: s.last("youare")?.token, id }; };
+// P10-A2: a guest can no longer seat themselves with the invite (account required); the commissioner seats each guest on the guest's own device.
+const seat = async (id, name, hcp) => { const s = await sock(C); s.send({ type: "join", id, name, hcp, token: ADM, nonce: "nonce_" + id + "_abcdefghijklmn" }); await s.waitFor((m) => m.type === "youare"); return { s, tok: s.last("youare")?.token, id }; };
 const ann = await seat("g_ann_c9", "Ann Archer", 10.4), bob = await seat("g_bob_c9", "Bob Baker", 3.6);
 ok(!!ann.tok && !!bob.tok, "setup: two guest seats");
 A({ type: "rosterAdd", players: [{ name: "Ida Iver", hcp: 5, team: "A" }, { name: "Gil Grant", hcp: 10, team: "B" }, { name: "Dee Dunn", hcp: 9, team: "A" }, { name: "Hal Hood", hcp: 6, team: "B" }] }); await sleep(250);

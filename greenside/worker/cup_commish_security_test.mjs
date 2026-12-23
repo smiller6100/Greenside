@@ -10,7 +10,7 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { readFileSync, readdirSync } from "node:fs";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -21,6 +21,8 @@ let ipn = 40;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ipn++ % 250}` });
 const get = (p) => mf.dispatchFetch(B + p, { headers: H() });
 const post = (p, b, h = {}) => mf.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) });
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [];
@@ -31,15 +33,20 @@ const state = async (code) => (await get(`/api/cup/${code}`)).json();
 const signup = async (u, n) => (await post("/api/account/signup", { username: u, password: "secret123", name: n })).json();
 const auth = (a) => ({ "x-account-id": a.accountId, "x-account-secret": a.secret });
 
-const cup = await (await post("/api/cup/create", { name: "Commish Cup", course: { name: "C", holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 })) } })).json();
+const cup = await (await post("/api/cup/create", { name: "Commish Cup", course: { name: "C", holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 })) } }, await creatorH())).json();
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C);
 const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "inviteGet" }); await sleep(150);
 const INV = admin.last("invite")?.token;
-const join = async (id, name, nonce) => { const s = await sock(C); s.send({ type: "join", id, name, hcp: 10, invite: INV, nonce }); await sleep(180); return { s, tok: s.last("youare")?.token }; };
+// P10-A2: a guest can't seat themselves with the invite (401 account-required); the commissioner seats Ann on her device.
+const annSelf = await sock(C); annSelf.send({ type: "join", id: "g_ann_7f3k2p9q", name: "Ann", hcp: 10, invite: INV });
+await until(() => annSelf.last("joindenied"));
+ok(annSelf.last("joindenied")?.reason === "account-required" && !annSelf.last("youare"), "P10-A2: a guest self-join with the invite is refused (account-required)");
+annSelf.close();
+const join = async (id, name, nonce) => { const s = await sock(C); s.send({ type: "join", token: ADM, id, name, hcp: 10, nonce }); await until(() => s.last("youare")); return { s, tok: s.last("youare")?.token }; };
 const ann = await join("g_ann_7f3k2p9q", "Ann", "nonce_ann_abcdefghijklmnop");
-ok(!!ann.tok, "setup: Ann joins with the invite (guest seat bound)");
+ok(!!ann.tok, "setup: the commissioner seats Ann (guest seat bound on her device)");
 A({ type: "rosterAdd", reqId: "seed", players: [{ name: "Gil Guest", hcp: 8, team: "B" }, { name: "Hal Guest", hcp: 12, team: "B" }, { name: "Ida Guest", hcp: 5, team: "A" }] }); await sleep(250);
 let st = await state(C);
 const GIL = st.roster.find((p) => p.name === "Gil Guest").id, HAL = st.roster.find((p) => p.name === "Hal Guest").id, IDA = st.roster.find((p) => p.name === "Ida Guest").id;
@@ -178,8 +185,10 @@ const strip = (s) => JSON.stringify({ ...s, audit: null, chat: null });
 ok(strip(after) === strip(before), "finalized: the Cup state is byte-identical after every refused change");
 const fdev = await sock(C); fdev.send({ type: "claim", id: GIL, seatCode: "0".repeat(32) }); await sleep(120);
 ok(fdev.last("claimdenied")?.reason === "finalized", "finalized: no seat claims");
-fdev.send({ type: "join", id: "g_new_after_fin", name: "After", invite: INV }); await sleep(120);
-ok(fdev.last("joindenied")?.reason === "finalized", "finalized: no joins");
+fdev.send({ type: "join", id: "g_new_after_fin", name: "After", invite: INV }); await until(() => fdev.last("joindenied"));
+ok(!!fdev.last("joindenied") && !(await state(C)).roster.some((p) => p.id === "g_new_after_fin"), "finalized: no guest joins");
+{ const fa = await signup("commish_after_fin", "After"); const fr = await post(`/api/cup/${C}/account`, { action: "join", name: "After", invite: INV }, auth(fa));
+  ok(fr.status === 409 && (await fr.json()).reason === "finalized", "finalized: no account joins (409 finalized)"); }
 r = await post(`/api/cup/${C}/account`, { action: "claim" }, auth(vic));
 ok(r.status === 409 && (await r.json()).reason === "finalized", "finalized: no account seat claims either");
 ok((await score(gilDev, gilTok, GIL, 3, 4, "gf"))?.reason === "finalized", "finalized: players can't score");

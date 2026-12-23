@@ -115,10 +115,11 @@ export async function useGrant(storage: DurableObjectStorage, env: any, owner: C
 }
 
 // CTX9 — does the presenter own this grant? (see GrantPresenter)
+// P10-G: a grant is honoured only for the account it was issued to. An unbound (legacy) grant presented without an
+// account used to pass, so a staff token copied from an old app version worked on a signed-out device. Every grant
+// is now issued bound, and an unbound grant is refused (staff simply reopen the console: grants last 24 h).
 export function presenterMatches(gr: Pick<StaffGrant, "acct" | "bind">, presenter?: GrantPresenter): boolean {
-  if (!presenter) return !gr.bind;                        // no presenter information at all: legacy grants only
-  if (presenter.acct === null) return !gr.bind;           // a socket that never proved an account: legacy grants only
-  return !!presenter.acct && presenter.acct === gr.acct;  // a known presenter must be the grant's own account
+  return !!presenter && !!presenter.acct && presenter.acct === gr.acct;
 }
 
 // Org DO clean-up delivery: drop every grant of `acct` issued before generation `gen`. Idempotent.

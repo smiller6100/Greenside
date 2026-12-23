@@ -1,5 +1,9 @@
 /// <reference types="@cloudflare/workers-types" />
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
+import { courseAliasKey } from "../src/lib/courseAlias"; // P11
+import { validLatLng } from "./geoValid"; // P10-F
+import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCards"; // P11-A/B
+import { courseGate } from "./compGate"; // P11-4 (review 3): one fail-closed gate
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
 import { UserProfile } from "./UserProfile";
@@ -112,10 +116,14 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
       }).finally(() => clearTimeout(timer));
     };
     const errs: string[] = [];
+    // P11 §7 — did ANY OSM source actually answer? "No holes mapped here" (OSM answered, nothing to draw) and "OSM
+    // couldn't be reached" (retry later) are different outcomes for the golfer and the admin.
+    let answered = false;
 
     // 1) Overpass (fast when the volunteer mirrors are healthy).
     try {
       const data: any = await Promise.any(servers.map((ep) => fetchOne(ep, qFull)));
+      answered = true;
       const result: any = parseHoleMap(data, lat, lng, wantHoles, sc ? courseName : null);
       if (result && result.available) return Response.json(result);
       errs.push("overpass-empty");
@@ -127,13 +135,15 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
     // same shape the parser expects. We try a generous box, then a tighter one if that's rejected.
     for (const half of [1700, 1100]) {
       const els = await osmMapElements(lat, lng, half).catch(() => null);
+      if (els) answered = true;
       if (els && els.length) {
         const result: any = parseHoleMap({ elements: els }, lat, lng, wantHoles, sc ? courseName : null);
         if (result && result.available) return Response.json(result);
       }
     }
-    errs.push("osm-api-empty");
-    return new Response(JSON.stringify({ available: false, error: errs.join("; ") }), { status: 503, headers: { "content-type": "application/json" } });
+    errs.push(answered ? "osm-api-empty" : "osm-api-failed");
+    // Neither answer is cached (non-2xx): a course mapped tomorrow, or a mirror back up, is picked up on the next visit.
+    return new Response(JSON.stringify({ available: false, reason: answered ? "no-geometry" : "provider-unavailable", error: errs.join("; ") }), { status: answered ? 404 : 503, headers: { "content-type": "application/json" } });
   });
 }
 
@@ -327,8 +337,10 @@ async function geocodeWithDebug(env: any, name: string, where: string): Promise<
   const add = (s: string) => { const t = (s || "").trim(); if (t && !cands.includes(t)) cands.push(t); };
   add(cleaned + (w ? " " + w : ""));
   if (sub) add(sub + (w ? " " + w : ""));
+  // P11 — the alias form ("legend brandybrook") finds a provider listing spelled differently ("The Legend At ...").
+  { const ak = courseAliasKey(cleaned); if (ak && ak !== cleaned.toLowerCase()) add(ak + (w ? " " + w : "")); }
   add(cleaned);
-  const candidates = cands.slice(0, 3);
+  const candidates = cands.slice(0, 4);
 
   const debug: any = { tried: [] };
   for (const q of candidates) {
@@ -451,78 +463,10 @@ function buildCrowdHole(ref: number, par: number | null, greenC: number[] | null
   return deriveGeom({ ref, par, tee: tee || null, greenC: greenC || null, fairways: [], rough: [], tees: [], hazards: [] });
 }
 
-// Club + course into one label. Collapses the common case where a course's club
-// and course names are identical ("Westmoor Country Club — Westmoor Country Club"),
-// or one already contains the other, while keeping genuinely distinct pairs
-// ("Marquette Gc — Greywalls").
-function courseName(club: any, course: any): string {
-  const a = String(club || "").trim();
-  const b = String(course || "").trim();
-  if (!a) return b || "Course";
-  if (!b) return a;
-  const na = a.toLowerCase().replace(/\s+/g, " ");
-  const nb = b.toLowerCase().replace(/\s+/g, " ");
-  if (na === nb) return a;
-  if (nb.includes(na)) return b; // course label already carries the club name
-  if (na.includes(nb)) return a; // club label already carries the course name
-  return `${a} — ${b}`;
-}
-
 function simplifyCourse(c: any) {
   const loc = c.location || {};
   const name = courseName(c.club_name, c.course_name);
   return { id: c.id, name, where: [loc.city, loc.state].filter(Boolean).join(", "), lat: loc.latitude ?? null, lng: loc.longitude ?? null, saved: false };
-}
-
-function courseToHoles(course: any) {
-  const loc = course.location || {};
-  const tees = course.tees || {};
-  const teeArr = (tees.male && tees.male.length ? tees.male : tees.female && tees.female.length ? tees.female : []) as any[];
-
-  const mkHoles = (t: any) => (Array.isArray(t.holes) ? t.holes : []).map((h: any, i: number) => ({ num: i + 1, par: Number(h.par) || 4, yards: Number(h.yardage) || 0, si: Number(h.handicap) || 0 }));
-  const teeData = teeArr.map((t) => ({ name: String(t.tee_name || "Tee"), total: Number(t.total_yards) || 0, holes: mkHoles(t) })).filter((t) => t.holes.length);
-
-  // Shared stroke index across all tees: use a tee with real handicaps, else estimate from the longest tee.
-  const siByNum: Record<number, number> = {};
-  const withHcp = teeData.find((t) => { const u = new Set(t.holes.map((h) => h.si)); return t.holes.some((h) => h.si > 0) && u.size === t.holes.length; });
-  let siEstimated = false;
-  if (withHcp) { withHcp.holes.forEach((h) => { siByNum[h.num] = h.si; }); }
-  else if (teeData.length) {
-    siEstimated = true;
-    const longest = [...teeData].sort((a, b) => b.total - a.total)[0];
-    [...longest.holes].sort((a, b) => b.yards - a.yards).forEach((h, idx) => { siByNum[h.num] = idx + 1; });
-  }
-  teeData.forEach((t) => t.holes.forEach((h) => { h.si = siByNum[h.num] || h.si; }));
-
-  const sorted = [...teeData].sort((a, b) => b.total - a.total);
-  const def = sorted[Math.floor(sorted.length / 2)] || teeData[0] || null; // middle tee by distance
-  const holes = def ? def.holes : [];
-
-  return {
-    name: courseName(course.club_name, course.course_name),
-    where: [loc.city, loc.state].filter(Boolean).join(", "),
-    lat: loc.latitude ?? null, lng: loc.longitude ?? null,
-    holes, tees: teeData, defaultTee: def ? def.name : "", siEstimated,
-  };
-}
-
-// Map a GolfCore course detail into the GSS course shape (same as courseToHoles). GolfCore gives the
-// stroke index from its own database, so SI is authoritative here — no OCR, no estimate. No geometry.
-function gcToHoles(gc: any) {
-  const where = [gc.city, gc.region].filter(Boolean).join(", ");
-  const base = { name: gc.name || "Course", where, lat: gc.lat ?? null, lng: gc.lng ?? null, holes: [] as any[], tees: [] as any[], defaultTee: "", siEstimated: false, rating: null as number | null, slope: null as number | null, source: "golfcore", sourceUrl: gc.url || gc.app_url || null };
-  const layout = Array.isArray(gc.layouts) && gc.layouts.length ? gc.layouts[0] : null;
-  if (!layout) return base;
-  // Reference par + stroke index per hole position (tee-agnostic, from GolfCore's DB).
-  const ref: Record<number, { par: number; si: number }> = {};
-  (layout.holes || []).forEach((h: any) => { const pos = Number(h.position); if (Number.isFinite(pos)) ref[pos] = { par: Number(h.par) || 0, si: Number(h.stroke_index) || 0 }; });
-  const mkHoles = (t: any) => (Array.isArray(t.holes) ? t.holes : []).map((h: any) => { const pos = Number(h.position) || 0; const r = ref[pos] || ({} as any); return { num: pos, par: Number(h.par) || r.par || 0, yards: Number(h.yards) || 0, si: Number(h.stroke_index) || r.si || 0 }; });
-  const teeData = (Array.isArray(layout.tees) ? layout.tees : []).map((t: any) => ({ name: String(t.name || "Tee"), total: Number(t.yards) || 0, rating: Number(t.rating) || null, slope: Number(t.slope) || null, gender: t.gender || null, holes: mkHoles(t) })).filter((t: any) => t.holes.length);
-  const sorted = [...teeData].sort((a, b) => b.total - a.total);
-  const def = sorted[Math.floor(sorted.length / 2)] || teeData[0] || null;
-  let holes = def ? def.holes.map((h: any) => ({ num: h.num, par: h.par || (ref[h.num]?.par) || 0, yards: h.yards, si: h.si || (ref[h.num]?.si) || 0 })) : [];
-  if (!holes.length && Object.keys(ref).length) holes = Object.keys(ref).map(Number).sort((a, b) => a - b).map((pos) => ({ num: pos, par: ref[pos].par, yards: 0, si: ref[pos].si }));
-  return { ...base, holes, tees: teeData, defaultTee: def ? def.name : "", rating: def?.rating ?? null, slope: def?.slope ?? null };
 }
 
 async function cachedJson(cacheUrl: string, ttl: number, produce: () => Promise<Response>): Promise<Response> {
@@ -935,16 +879,37 @@ function coverageReport(map: any): any {
 // /api/round route and the org-scoped outing route. An outing stamped env="test" is kept OUT of the
 // public near-course field index and the usage analytics, so sandbox activity never contaminates
 // real data — isolation enforced here in the actual creation path, not only via helpers.
-async function createRound(env: Env, ctx: ExecutionContext, cfg: any): Promise<{ code: string; adminToken: string }> {
-  const code = genCode();
-  const adminToken = genCode(20);
+// P10-C: `fixed` (internal callers only — never from a client body) pre-assigns the code + host token so an
+// interrupted league start re-creates the SAME round (GolfRound /init is a no-op once initialized). `tag` proves the
+// existing round is this start's own and not an unrelated round that happens to share the code.
+// P11-4 — server-side course gate for COMPETITION snapshots (outings, tournaments, league rounds; Cups use the
+// catalog part through cupCourseFlagged). A UI block alone can be bypassed by an older client or a direct API call,
+// so this runs where the snapshot is created. It checks: par on every hole; a stroke index permutation whenever net
+// strokes can apply (anything but a gross-only event); that the snapshot is the SELECTED tee's card when the tee is
+// named; and that the card is not a catalog card flagged for course-data review. A casual round is never gated here
+// (it keeps an honest raw-score experience; Home already refuses a card with no par).
+// The gate records the authority it accepted on cfg (courseId, courseRev, courseSource) so the round snapshot carries it.
+async function competitionCourseGate(env: Env, cfg: any, opts?: { requireCourse?: boolean }) {
+  const c = { ...cfg, env: normEnv(cfg.env) }; const g = await courseGate(env, c, opts);
+  if (!g) for (const k of ["courseId", "courseRev", "courseSource"]) if (c[k] != null) cfg[k] = c[k];
+  return g;
+}
+
+async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { code: string; adminToken: string; tag: string }): Promise<{ code: string; adminToken: string; lat?: number; lng?: number; existed?: boolean }> {
+  const code = fixed?.code || genCode();
+  const adminToken = fixed?.adminToken || genCode(20);
   const isTest = normEnv(cfg.env) === "test";
-  let lat = cfg.lat, lng = cfg.lng;
-  if ((lat == null || lng == null) && cfg.courseName) {
-    try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); if (gg) { lat = gg.lat; lng = gg.lng; } } catch { /* non-fatal */ }
+  const v0 = validLatLng(cfg.lat, cfg.lng); // P10-F: a missing/zero/invalid coordinate is "unknown", never (0,0)
+  let lat: any = v0 ? v0.lat : undefined, lng: any = v0 ? v0.lng : undefined;
+  let geocoded = false; // P11-C: coordinates looked up FROM the name are never identity evidence
+  if (!v0 && cfg.courseName) {
+    try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); const vg = gg ? validLatLng(gg.lat, gg.lng) : null; if (vg) { lat = vg.lat; lng = vg.lng; geocoded = true; } } catch { /* non-fatal */ }
   }
   const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
-  await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null }) });
+  const { lgTag: _dropTag, ...clean } = cfg || {}; // a client can never plant a tag
+  const ir: any = await (await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...clean, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null, ...(fixed ? { lgTag: fixed.tag } : {}) }) })).json().catch(() => ({}));
+  if (fixed && ir?.existed && ir?.lgTag !== fixed.tag) throw new Error("code-collision");
+  if (fixed && ir?.existed) return { code, adminToken, lat, lng, existed: true }; // a retry: counters + catalog already done
   // Usage counters (fire-and-forget) — skipped for test/sandbox activity so analytics stay clean.
   if (!isTest) {
     const players = Array.isArray(cfg.players) ? cfg.players.length : 0;
@@ -953,12 +918,18 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any): Promise<{
   }
   // A test/sandbox round never writes to the SHARED course catalog — it selects existing layouts only,
   // so sandbox play can't create or overwrite real course geometry (or feed AutoMapper datasets).
-  if (!isTest && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
+  // P11 — an explicit custom competition card is the event's own card: it never writes to the shared catalog.
+  if (!isTest && cfg.courseSource !== "custom" && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
     try {
-      const catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
-      const catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
+      let catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
+      let catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
+      // P11-A — an estimated stroke index never becomes shared card data: bank it as unknown (0).
+      if (cfg.siEstimated) {
+        const z = (hs: any) => (Array.isArray(hs) ? hs.map((h: any) => (h && typeof h === "object" ? { ...h, si: 0 } : h)) : hs);
+        catHoles = z(catHoles); if (Array.isArray(catTees)) catTees = catTees.map((t: any) => (t && typeof t === "object" ? { ...t, holes: z(t.holes) } : t));
+      }
       await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, source: "round" }) });
+        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, courseId: cfg.courseId || null, source: "round", coordsFromName: geocoded }) });
     } catch { /* non-fatal */ }
   }
   // Register a PROD round at its course for the near-course clubhouse board. Test rounds are never
@@ -1026,6 +997,7 @@ export default {
     }
 
     // ---- Search: our catalog first, then the public API ----
+    if (path === "/api/courses/canonical" && request.method === "GET") return new Response(await (await catalog(env).fetch(`https://do/canon?ids=${encodeURIComponent(url.searchParams.get("ids") || "")}`)).text(), { headers: { "content-type": "application/json" } }); // P11
     if (path === "/api/courses/search" && request.method === "GET") {
       const q = (url.searchParams.get("q") || "").trim();
       if (q.length < 2) return Response.json({ courses: [] });
@@ -1060,18 +1032,9 @@ export default {
         } catch { /* */ }
       }
 
-      // Pool all sources, dedup by normalized name (saved first, then GolfCore, then GolfCourseAPI —
-      // so a banked or higher-quality card wins a tie).
+      const pool = poolListings(saved, gc, online); // P11-B (worker/providerCards.ts)
       const norm = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
       const nq = norm(q);
-      const seen = new Set<string>();
-      const pool: any[] = [];
-      for (const c of [...saved, ...gc, ...online]) {
-        const k = norm(c.name);
-        if (!k || seen.has(k)) continue;
-        seen.add(k);
-        pool.push(c);
-      }
       // Rank by how well the name matches what was typed, so the course the user searched for always
       // surfaces regardless of source and is never cut off by the result limit. Stable within a score,
       // so source order (saved > GolfCore > GolfCourseAPI) breaks ties.
@@ -1187,22 +1150,28 @@ export default {
         // GolfCore scorecard course. Slug is everything after the gc_ prefix.
         const slug = id.slice(3);
         if (!env.GOLFCORE_KEY) return new Response("Not configured", { status: 503 });
-        return cachedJson(`https://cache/gc/v2/${slug}`, 31536000, async () => {
+        return cachedJson(`https://cache/gc/v3/${slug}`  /* P11-A: all layouts */, 31536000, async () => {
           let status = 0;
           for (let attempt = 0; attempt < 3; attempt++) {
             const r = await fetch(`${GOLFCORE}/courses/${encodeURIComponent(slug)}`, { headers: { Authorization: `Bearer ${env.GOLFCORE_KEY}` } });
             if (r.ok) {
-              const d: any = await r.json();
-              const course = gcToHoles(d.course || d);
+              // P11-6 — same validation as GolfCourseAPI: an invalid body, a changed schema, no layouts or no usable holes is
+              // an upstream error (502), never a year-cached empty course.
+              const d: any = await r.json().catch(() => null);
+              const gcb = d && typeof d === "object" ? (d.course && typeof d.course === "object" ? d.course : d) : null;
+              if (!gcb || !Array.isArray(gcb.layouts)) return Response.json({ error: "upstream-schema" }, { status: 502 });
+              const course: any = gcToHoles(gcb);
+              if (!course.holes.length || !course.tees.length) return Response.json({ error: "upstream-no-holes", name: course.name || null }, { status: 502 });
+              let coordSrc = course.lat != null && course.lng != null ? "provider" : null; // P11-5
               // Self-heal coords: GolfCore often lacks them, so geocode by name once (same as a round
               // does on create) so Cups and rounds alike can show the satellite hole view.
               if ((course.lat == null || course.lng == null) && course.name) {
-                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; } } catch { /* */ }
+                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; coordSrc = "geocode"; } } catch { /* */ }
               }
               // Bank it into the catalog so it's served from there forever after — no more API calls.
               if (Array.isArray(course.holes) && course.holes.length) {
                 ctx.waitUntil(catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, source: "provider" }) }).catch(() => {}));
+                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, coordSrc, ext: { golfcore: String(slug) }, source: "provider" }) }).catch(() => {}));
               }
               return Response.json(course);
             }
@@ -1219,31 +1188,40 @@ export default {
         const c: any = await r.json();
         // Self-heal: a scanned course with no coords gets geocoded once so its rounds can show a map.
         if ((c.lat == null || c.lng == null) && c.name) {
-          const g = await geocodeCourse(env, c.name, c.where || "");
+          // P11-D: coordinates are never borrowed from a name match; only a geocoder result is stored.
+          let g: { lat: number; lng: number } | null = null;
+          if (!g) g = await geocodeCourse(env, c.name, c.where || "");
           if (g) {
             c.lat = g.lat; c.lng = g.lng;
-            await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, lat: g.lat, lng: g.lng }) });
+            await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, lat: g.lat, lng: g.lng, src: "geocode" }) });
           }
         }
         return Response.json(c);
       }
-      if (/^\d+$/.test(id)) {
+      // P11: GolfCourseAPI ids were numeric and are now short alphanumeric codes (e.g. "t5qtw9te").
+      // Accepting digits only made every provider search result 404 ("no scorecard") on the detail call.
+      if (/^[A-Za-z0-9]{1,32}$/.test(id)) {
         if (!env.GOLF_API_KEY) return new Response("Not configured", { status: 503 });
-        return cachedJson(`https://cache/course/v4/${id}`, 31536000, async () => {
+        return cachedJson(`https://cache/course/v5/${id}`  /* P11-A: v4 held defaulted pars / estimated SI */, 31536000, async () => {
           let status = 0;
           for (let attempt = 0; attempt < 3; attempt++) {
             const r = await fetch(`${GOLF_API}/courses/${id}`, { headers: { Authorization: `Key ${env.GOLF_API_KEY}` } });
             if (r.ok) {
-              const d: any = await r.json();
-              const course = courseToHoles(d.course);
+              // P11-A — an invalid body or a changed schema (no course / no tee holes) is an upstream error, never a
+              // year-cached empty course.
+              const d: any = await r.json().catch(() => null);
+              if (!d || typeof d.course !== "object" || !d.course) return Response.json({ error: "upstream-schema" }, { status: 502 });
+              const course: any = courseToHoles(d.course);
+              if (!course.holes.length) return Response.json({ error: "upstream-no-holes", name: course.name || null }, { status: 502 });
+              let coordSrc = course.lat != null && course.lng != null ? "provider" : null; // P11-5
               if ((course.lat == null || course.lng == null) && course.name) {
-                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; } } catch { /* */ }
+                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; coordSrc = "geocode"; } } catch { /* */ }
               }
               // Bank it into the catalog so it's served from there forever after — no more API calls
               // for this course, for anyone. This is what keeps the daily API quota from blocking people.
               if (Array.isArray(course.holes) && course.holes.length) {
                 ctx.waitUntil(catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, source: "provider" }) }).catch(() => {}));
+                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, coordSrc, ext: { gca: String(id) }, source: "provider" }) }).catch(() => {}));
               }
               return Response.json(course);
             }
@@ -1301,7 +1279,7 @@ export default {
           return [...numArr(f), ...numArr(b)];
         };
         const strip = (arr: number[], isTotal: (v: number) => boolean): number[] => arr.filter((v) => !isTotal(v)).slice(0, HOLES);
-        const clampPar = (p: number) => (p >= 3 && p <= 6 ? p : 4);
+        const clampPar = (p: number) => (Number.isInteger(p) && p >= 3 && p <= 6 ? p : 0); // P11-A: unreadable par = unknown (0), never 4
 
         // Build per-nine data from a {nines:[...]} reply for a 27-hole card.
         const buildNines = (parsed: any) => {
@@ -1601,7 +1579,7 @@ export default {
         const trust = assessCard(card, { provenance: rec.provenance, verified: rec.verified, candidates: rec.candidates || null, mapHoles: map && Array.isArray(map.holes) ? map.holes : null });
         const tRow = (rec.tees || []).find((t: any) => t.name === tee);
         const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(tRow.holes || [], map.holes) : [];
-        return Response.json({ ok: true, trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, corrections: rec.corrections || [], teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+        return Response.json({ ok: true, version: rec.version, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, corrections: rec.corrections || [], teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
           candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
           card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
       }
@@ -1675,6 +1653,31 @@ export default {
         const r: any = await (await catalog(env).fetch("https://do/mapcandidates", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, lat: Number(rec.lat), lng: Number(rec.lng), wantHoles: layout ? 18 : (rec.holes || []).length }) })).json();
         return Response.json({ ...r, course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, holes: (rec.holes || []).length }, layouts, layout, layoutLabel: lay.label, confirmText: claimConfirmText(String(rec.name || ""), lay.label) });
       }
+      // P11 §4 — universal course mapper (admin): any catalog course, any physical layout. mapview reads the course, its
+      // layouts and the saved map for the chosen layout (never generates; the mapper calls POST /api/holemap, the same
+      // path rounds use, to discover OSM geometry and save it). mapedit applies audited tee / green placements and
+      // verification to the SAVED map of that course + layout.
+      if ((path === "/api/admin/courses/mapview" && request.method === "GET") || (path === "/api/admin/courses/mapedit" && request.method === "POST")) {
+        const b: any = request.method === "POST" ? await request.json<any>().catch(() => ({})) : {};
+        const id = String(request.method === "POST" ? b.id || "" : url.searchParams.get("id") || "");
+        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(id)}`)).json().catch(() => ({ found: false }));
+        if (!rec || !rec.found || !validCourseId(rec.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        const layouts = courseLayouts(rec.holes);
+        const layoutIn = (request.method === "POST" ? b.layout : url.searchParams.get("layout")) || null;
+        const lay = layouts.find((x) => x.layout === layoutIn); if (!lay) return Response.json({ ok: false, error: "bad-layout" }, { status: 400 });
+        const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1 };
+        if (rec.lat == null || rec.lng == null) return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: false, map: null });
+        const ident: MapIdent = { cid: rec.id, layout: lay.layout };
+        const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, ident);
+        const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json().catch(() => null);
+        const saved = sm && sm.found ? { key: sm.key, version: sm.version, verified: sm.verified, provenance: sm.provenance, confidence: sm.confidence, map: sm.map } : null;
+        if (request.method === "GET") return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved });
+        if (!saved) return Response.json({ ok: false, error: "no-map", message: "Find this course's map first (Discover from OpenStreetMap), then edit it." }, { status: 404 });
+        const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
+        const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
+        const r = await catalog(env).fetch("https://do/mapedit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: saved.key, baseVersion: b.baseVersion, edits: b.edits, verify: !!b.verify, reason: b.reason, evidence: b.evidence, preview: !!b.preview, by }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
       // PAR9 — whole-catalog scorecard audit (the admin review queue): every stored card through the trust validator.
       if (path === "/api/admin/courses/audit" && request.method === "GET") {
         const r = await catalog(env).fetch("https://do/auditall");
@@ -1684,7 +1687,26 @@ export default {
       if (path === "/api/admin/courses/correct" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const r = await catalog(env).fetch("https://do/correctcard", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) });
-        return new Response(await r.text(), { headers: { "content-type": "application/json" } });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
+      // P11-1 — reconciliation tool: duplicate candidates with evidence; preview / admin-approved merge; undo; history.
+      if (path === "/api/admin/courses/duplicates" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/dupes")).text(), { headers: { "content-type": "application/json" } });
+      if (path === "/api/admin/courses/conflicts" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/conflicts")).text(), { headers: { "content-type": "application/json" } });
+      if (path === "/api/admin/courses/conflicts/resolve" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return new Response(await (await catalog(env).fetch("https://do/conflictresolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) })).text(), { headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/merges" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/merges")).text(), { headers: { "content-type": "application/json" } });
+      if ((path === "/api/admin/courses/merge" || path === "/api/admin/courses/unmerge") && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        // Audit identity comes from the authorization actually presented (a fingerprint of the admin key), never the body.
+        const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
+        const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
+        const r = await catalog(env).fetch(`https://do/${path.endsWith("unmerge") ? "unmerge" : "merge"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
+      // P11-5 — audited admin location correction (see CourseCatalog /admincoords).
+      if (path === "/api/admin/courses/location" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const r = await catalog(env).fetch("https://do/admincoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       if (path === "/api/admin/courses/verify" && request.method === "POST") {
         const body = await request.text();
@@ -1777,7 +1799,7 @@ export default {
             const gr = await geocodeWithDebug(env, c.name, c.where || "");
             if (gr.coords) {
               lat = gr.coords.lat; lng = gr.coords.lng; source = "geocoded";
-              await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: c.id, lat, lng }) });
+              await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: c.id, lat, lng, src: "geocode" }) });
             } else { source = "no-coords"; geo = gr.debug; }
           }
           let holesMapped = 0, mapErr: string | null = null, foundRaw: number | null = null, greens: number | null = null, tees: number | null = null;
@@ -1812,6 +1834,9 @@ export default {
     if (path === "/api/round" && request.method === "POST") {
       const { lgStart: _lg, seatKeys: _sk, ...cfg } = await request.json<any>(); // LGDASH9: league association + seat keys come only from /api/league/:code/start
       // Public/independent path: never org-owned and never test — those only come via org routes.
+      cfg.env = "prod";
+      const gate = await competitionCourseGate(env, cfg); // P11-4: an API-declared outing/league round is gated too
+      if (gate) return Response.json({ ok: false, ...gate }, { status: gate.status || 422 });
       const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: "prod", owner: null }); // COURSE-COMP: never a client-declared owner
       return Response.json({ code, adminToken });
     }
@@ -2335,7 +2360,7 @@ export default {
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
 
     // ---- Tournaments (T0/T1) — additive, self-contained routes (worker/tournamentRoutes.ts) ----
-    { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound }); // COURSE-COMP — club leagues/Cups, private tournaments
+    { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); // COURSE-COMP — club leagues/Cups, private tournaments
       // [INTEL-NAV] the staff alias scrub covers the facility routes too: any golfer-shared code that ever reached a
       // facility response leaves as the club's alias (the club's own indexed codes are kept: the console needs them).
       const fOrg = fr && fr.ok && path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(league|cup|competitions)(\/|$)/);
@@ -2346,7 +2371,7 @@ export default {
         } catch { return new Response(txt, { status: fr.status, headers: { "content-type": "application/json", "cache-control": "no-store" } }); }
       }
       if (fr) return fr; }
-    { const tr = await handleTournamentApi(request, env, ctx, path, { accountAuth, createRound }); if (tr) return tr; }
+    { const tr = await handleTournamentApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); if (tr) return tr; }
 
     // ================= A.2b — public (no-login) registration + self-management =================
     // No account login. Protected by fail-closed per-IP AND per-code rate limiting, strict input
@@ -2932,6 +2957,7 @@ export default {
       // The coordinator token is minted + stored but deliberately NOT returned for an org-owned outing:
       // staff never hold a static coordinator credential that could survive org revocation. Management
       // stays on the authoritative org-permission layer; GolfRound coordinator actions fail closed.
+      { cfg.outing = true; cfg.env = meta.env; const gate = await competitionCourseGate(env, cfg); if (gate) return Response.json({ ok: false, ...gate }, { status: gate.status || 422 }); } // P11-4
       const { code } = await createRound(env, ctx, { ...cfg, outing: true, orgId, env: meta.env });
       // Idempotent index — re-adding the same code is a no-op, so a retry can't duplicate or orphan it.
       await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: "outing", code, name: cfg.name || cfg.courseName || "Outing" }) }).catch(() => {});
@@ -3041,7 +3067,7 @@ export default {
       if (on && !info.open) return Response.json({ ok: false, error: "not-accepting", message: "This club is not accepting shared rounds." }, { status: 403 });
       if (kind === "cup" && on && String(info.env || "prod") !== "prod") return Response.json({ ok: false, error: "env" }, { status: 403 });
       const att = kind === "cup"
-        ? await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)).fetch("https://do/pace-attach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, orgId, on }) })
+        ? await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)).fetch("https://do/pace-attach", { method: "POST", headers: { "content-type": "application/json", ...(await (async () => { const pa = await accountAuth(env, request); return pa ? { "x-cup-acct": pa.id } : {}; })()) }, body: JSON.stringify({ token, orgId, on }) }) // P10-G: verified presenter for a staff grant
         : await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/pace-attach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, orgId, on, env: String(info.env || "prod"), ...(await (async () => { // [INTEL-NAV] the sharer's VERIFIED account + their player key: lets the club count the group once
           if (!request.headers.get("x-account-id")) return {};
           const sa = await accountAuth(env, request); if (!sa) return {};
@@ -3300,11 +3326,13 @@ export default {
     if (path === "/api/league/create" && request.method === "POST") {
       const rl = await rateLimited(env, [{ key: "league-create:ip:" + clientIp(request), windowMs: 3600000, max: 30 }]);
       if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
+      // P10-A: leagues require a registered GS2 account (owner decision). Enforced here, not only in the UI.
+      const ca = await accountAuth(env, request);
+      if (!ca) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to create a league." }, { status: 401, headers: { "cache-control": "no-store" } });
       const b = await request.json<any>().catch(() => ({}));
       const code = genCode(5), adminSecret = genCode(16);
-      // [COMMISH] a signed-in creator is the league's lead commissioner account from the start.
-      const ca = request.headers.get("x-account-id") ? await accountAuth(env, request) : null;
-      const commish = ca ? { acct: ca.id, name: String(b.creatorName || "").slice(0, 40) } : null;
+      // [COMMISH] the signed-in creator is the league's lead commissioner account from the start.
+      const commish = { acct: ca.id, name: String(b.creatorName || "").slice(0, 40) };
       await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64), commish }) }); // public path: never a test league
       return Response.json({ ok: true, code, adminSecret, commissioner: !!commish });
     }
@@ -3340,7 +3368,7 @@ export default {
       };
       const pass = pass0;
       // LGDASH9 — Start My Round: League DO checks + reserves, the shared createRound makes the ordinary round, DO commits.
-      if (action === "start" && request.method === "POST") return handleLeagueStart(request, env, ctx, stub, fwdHeaders, { createRound,
+      if (action === "start" && request.method === "POST") return handleLeagueStart(request, env, ctx, stub, fwdHeaders, { createRound, courseGate: competitionCourseGate,
         catalogGet: async (id) => { if (!/^c_[A-Za-z0-9_-]+$/.test(id)) return null; const r = await catalog(env).fetch(`https://do/get?id=${encodeURIComponent(id)}`); return r.ok ? r.json() : null; } });
       if ((action === "standings" || action === "info" || action === "state") && request.method === "GET") {
         return pass(await stub.fetch(`https://do/${action}`, { headers: fwdHeaders }));
@@ -3350,6 +3378,9 @@ export default {
         if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
         const b = await request.json<any>().catch(() => ({}));
         const acct = await accountAuth(env, request); // an account id is trusted ONLY when its secret verifies
+        // P10-A2: joining a league (by code or invite link) needs a GS2 account. Existing members keep their spots;
+        // commissioners can still add golfers to the roster (no self-service).
+        if (!acct) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to join this league." }, { status: 401, headers: { "cache-control": "no-store" } });
         return pass(await stub.fetch("https://do/join", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ name: b.name, hcp: b.hcp, claim: b.claim ? String(b.claim).slice(0, 40) : null, accountId: acct?.id || null }) }));
       }
       // Admin-issued claim credential lookup (league name + the position it opens). Shares the join rate limit so
@@ -3574,14 +3605,16 @@ export default {
 
     // ---- Ryder Cup event ----
     if (path === "/api/cup/create" && request.method === "POST") {
+      // P10-A: Ryder Cups require a registered GS2 account (owner decision). Enforced here, not only in the UI.
+      const ca = await accountAuth(env, request);
+      if (!ca) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to create a Ryder Cup." }, { status: 401, headers: { "cache-control": "no-store" } });
       const cfg = await request.json<any>().catch(() => ({}));
       const code = genCode();
       const adminToken = genCode(20);
       const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code));
-      // [COMMISH] a signed-in creator becomes the lead commissioner ACCOUNT; `adminToken` is then that account's own
-      // commissioner credential. Signed out, it stays the legacy shared token until the creator signs in and claims it.
-      const ca = request.headers.get("x-account-id") ? await accountAuth(env, request) : null;
-      const commish = ca ? { acct: ca.id, name: String(cfg?.creatorName || "").slice(0, 40) } : null;
+      // [COMMISH] the signed-in creator becomes the lead commissioner ACCOUNT; `adminToken` is that account's own
+      // commissioner credential. (Legacy signed-out Cups created before P10 keep their shared token.)
+      const commish = { acct: ca.id, name: String(cfg?.creatorName || "").slice(0, 40) };
       await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, commish, owner: null, env: "prod" }) }); // trusted fields last; COURSE-COMP: a public Cup is always golfer-organized
       return Response.json({ code, adminToken, commissioner: !!commish });
     }

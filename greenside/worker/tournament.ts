@@ -115,6 +115,12 @@ export const childCode = (code: string, n: number) => `${code}R${n}`;
 // The scoring gate lives in ./tourGate.ts (dependency-free, statically imported by GolfRound).
 export { tourScoreGate } from "./tourGate.ts";
 import { tourLeaseMs } from "./tourGate.ts";
+import { courseGate } from "./compGate.ts"; // P11 (review 3): activation re-checks the course against the catalog
+// A draft may be saved without a finished course; a round may not START until its course passes the shared gate
+// (catalog authority, server tee card, needsReview, fail-closed on catalog outage).
+const tourCourseGate = (env: any, t: any, c: any) => courseGate(env, { roundType: "tournament", course: toStateCourse(c) || [], tees: c?.tees, teeName: c?.teeName,
+  courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: c?.customCard || t.cfg?.customCard,
+  formats: t.cfg?.format === "gross" ? { gross: true } : { net: true, gross: true }, env: t.env }, { requireCourse: true });
 import { svCorrection, svApplyCorrection } from "./scoreRules.ts"; // WS-SV
 
 // ---------------------------------------------------------------- Integrity 3: gate revocation protocol
@@ -189,7 +195,7 @@ function auditList(sql: SqlStorage, limit = 200): any[] {
     .map((r) => ({ id: Number(r.id), at: Number(r.at), actor: r.actor ?? null, action: String(r.action), detail: (() => { try { return JSON.parse(String(r.detail)); } catch { return null; } })() }));
 }
 
-const toStateCourse = (c: TourConfig["course"]) => (c ? c.holeNums.map((num, i) => ({ num, par: Number(c.pars?.[i]) || 4, si: Number(c.si?.[i]) || 18, yards: Number(c.yards?.[i]) || 0 })) : null);
+const toStateCourse = (c: TourConfig["course"]) => (c ? c.holeNums.map((num, i) => ({ num, par: Number(c.pars?.[i]) || 0, si: Number(c.si?.[i]) || 0, yards: Number(c.yards?.[i]) || 0 })) : null);
 const legacyRoundStatus = (s: TourStatus): RoundStatus => (s === "in_progress" || s === "resumed" ? "live" : s === "suspended" ? "suspended" : s === "finalized" || s === "corrected" ? "complete" : s === "cancelled" ? "cancelled" : "scheduled");
 
 // Bring any stored record (T0/T1 v1, or v2) to the current shape. Pure + idempotent: a single-round event becomes
@@ -1414,6 +1420,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
       const probs = publishProblems(t.cfg); if (probs.length) return J({ ok: false, error: "incomplete", problems: probs }, 400);
       const active = Object.values(t.entries).filter((e) => !e.wait && e.status === "active");
       if (!active.length) return J({ ok: false, error: "empty-field" }, 409);
+      { const g = await tourCourseGate(gr.env, t, t.cfg.course); if (g) return J({ ok: false, ...g }, g.status || 422); }
       eng.freeze(t, actor);
       roundsFromCfg(t);
       t.status = "in_progress"; t.startedAt = Date.now(); t.cur = 1;
@@ -1504,6 +1511,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     if (!(t.status === "in_progress" || t.status === "resumed")) return J({ ok: false, error: `tournament-${t.status}` }, 409);
     const nx = t.rounds[t.cur];
     const course = t.frozen?.laterCourses?.[nx.n - 2] || t.frozen?.course || null;
+    { const g = await tourCourseGate(gr.env, t, course); if (g) return J({ ok: false, ...g }, g.status || 422); } // P11: each round's course, at activation
     const eligible = Object.values(t.entries).filter(isEligible);
     if (!eligible.length) return J({ ok: false, error: "empty-field" }, 409);
     // Pairings for the round: by standings, leaders out LAST (the usual championship order).

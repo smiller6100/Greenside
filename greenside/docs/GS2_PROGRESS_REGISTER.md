@@ -307,7 +307,7 @@ Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-18h.md`. Final tip: fu
 | §11 Fairway stats / Cup History policy retained | ✓ | ✓ | ✓ | ◐ | — | ✓ (`921e9b8`, unchanged) | — | clean8_test 18/0; CUP_HISTORY off |
 | Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | `63db22b`, `59129f2`, `1d98148`, `9c5c931` |
 
-## Package 9 / OWNER-6 workstreams (memo9; code 98809f1, CI run 50370029413 success; NOT deployed — production stays 2ae0589)
+## Package 9 / OWNER-6 workstreams (memo9; code 98809f1, CI run 50370029413 success; DEPLOYED as `2442a6d` = dev `17d3467`, owner: "Deploy", Deploy run 50389240742 success (CI suite 7,990/0); attempts 1d3551d and ef0f1b1 were blocked by CI test-timing flakes before deploy, fixed in tests only, see docs/review/p9_integ/DEPLOY9_CI_FLAKES.md; STORE_JOURNAL and CUP_HISTORY unset)
 Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-19i.md`. Final tip: suite 7,992/0 (164 suites); 75 running-app gates 0 failed; premium gate 2,130/0 (P0 0 · P1 1); a11y 118/0.
 
 | Item | Des | Imp | FV | IV | IR | Dep | PA | Evidence / note |
@@ -350,8 +350,70 @@ Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-19i.md`. Final tip: su
 | §14 Premium gate P1 19 → 1 | ✓ | ✓ | ✓ | ◐ | — | — | — | premium 2,130/0 |
 | Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | PAR9 × CUP9 allowlist in `43a56db`; merges listed in §1 |
 
+## Package 10 (IN PROGRESS — scope: docs/review/p10/MEMO10.md; baseline prod `2442a6d`, dev `2253c4f`)
+Owner approved the 10 Package 9 decisions (MEMO10 §4) and authorized P10 development (not deployment).
+Order: §3 audit findings A–G first (security/integrity), then §4 decisions, §5 leagues, §6 Cup, §7 catalog,
+§8 scale, §9 flow, §10 perf, §11 course data, then consolidated review. Checkpoints (SHA per item) below.
+
+| Item | Status | SHA | Evidence |
+|---|---|---|---|
+| §3A-1 Accounts required to CREATE leagues + Ryder Cups (server 401 `account-required`; shared AccountRequired prompt; sign-in returns to the screen; commish-invite "Sign in" fixed — it pointed at outing registration). Legacy pre-P10 events keep working (tests seed them via the DO) | automated ✓ | (this commit) | suite 8,001/0; ux/p10a_account_gate 23/0 (mobile Coastal + desktop Apex); 24 affected ux gates 0 failed; a11y 118/0; screenshots docs/review/p10/p10a_* |
+| §3A-2 Accounts required to JOIN: Cup self-join only via the signed-in account route (guest self-join 401 `account-required`; commissioner can still seat guests; existing seats untouched); league join 401 without an account; app shows the sign-in prompt and returns. A guest on a FINALIZED Cup sees "account-required" (account check runs first) | automated ✓ | `60c332f` | 16 worker suites + 7 running-app tests migrated (tests only) |
+| §3B League rounds inherit the league's env + owner/org (was hard-coded prod: a test-club league's rounds bumped prod usage counters and wrote the shared catalog) | automated ✓ | (this commit) | worker/p10_league_start_test B |
+| §3C Durable idempotent league start: code + host token + tag reserved at plan time; retries resume the SAME round; commit accepts only that code; lost-response replay idempotent; failed init resumable at once; code collision detected (never associates someone else's round); partner holds still lapse | automated ✓ | (this commit) | p10_league_start C1–C6 (interruption, lost response, forged code, failed init, collision, 4 simultaneous taps) |
+| §3D League spots bound to their account on EVERY path (League.role): signed-out / other account / copied token / old app get 403 account_mismatch (+ sign_in); app shows "belongs to another GS2 account" + Switch account | automated ✓ | (this commit) | p10_league_start D (state/start/release/submit/confirm × 2 identities); ux/p10a gate 29/0 incl. mismatch screen; lgdash9_app 49/0; p4_leagues 188/0 |
+| §3F Shared coordinate validator (worker/geoValid.ts): null/""/0,0/out-of-range/NaN never a location; league start, createRound, golfer + club tournament creation; league geo cache keyed by course id + 50 km plausibility | automated ✓ | (this commit) | p10_league_start F |
+| §3E Cup public privacy — DESIGN (not yet built): keep internal ids; non-staff projections + broadcasts carry competition-scoped opaque aliases for acct_ seats (roster, sides, dict keys, captains, chat.by, concede.by); server tells each player its own alias and maps aliases back on input; commissioner status from the verified socket (drop public commissioners[].acct). Client couplings: cupOpsCore seat derivation, commish.ts, CupHub isCm, SeatManager, cupSeatBinding, outbox identity | pending | | |
+| §3G Staff grants always bound to their account; an unproven presenter is refused (was allowed for legacy grants: a copied token worked on a signed-out device); Cup pace-share forwards the verified account | automated ✓ | `60c332f` | facsec8 76/0, ctx9 74/0 (F flipped), coursecomp 107/0, commish 139/0, intelnav_routes 89/0 |
+
+## Package 11 — Consolidated Owner Directive (IN PROGRESS — scope docs/review/p11/MEMO11.md; root causes docs/review/p11/P11_NOTES.md; prod `2442a6d`)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Course detail 404 for EVERY provider course (GolfCourseAPI ids became alphanumeric; route accepted digits only) -> "no scorecard" | automated ✓ | p11_course_data; prod probe 404 on t5qtw9te/3j4b4ar8/h09qjfv6 |
+| Scanned Par/Handicap rows stored as tees, "Handicap" default -> zero-yard holes (Brandybrook). Sanitizer on catalog save + read (repairs without rewriting; never fabricates; 0 = unknown) | automated ✓ | p11_course_data (real prod record) |
+| Duplicate listings (Legends of / Legend At): alias key; search keeps best-quality listing; save resolves a single alias match to the existing record; ambiguous stays separate | automated ✓ | p11_course_data |
+| Saved record without coordinates: borrow from catalog alias first; alias name tried with provider | implemented | verify live after deploy |
+| OSM generator, Legend at Brandybrook | verified on prod | prod holemap at provider coords: 18 holes, tees/greens/pars; failure was identity/coords |
+| Picker: Favorites removed, "Recently searched" (unique, alias-deduped; stars kept in data); no stale error under empty search | automated ✓ | b3_entry 9/0, rshared3 85/0 |
+| Minus on unrecorded hole records par-1 (Ryder Cup scorer ignored it) | automated ✓ | hole_parity 2,100/0 (new running-app check) |
+| Fairway L/R shown as unknown | already fixed in Package 9 (live 2026-12-18); older rounds genuinely lack a side | stats9 |
+| Shotgun compress-from-back, A/B only on doubled holes, unavailable holes, shared by tournaments + outings; start note moved out of the group grid | automated ✓ | t3_tourformats_core 62/0, t3_admin 68/0, a3_groups 28/0, tournament_t5 120/0 |
+| ChatGPT review of `3f1084a`: accepted as incremental (CI 8115/0, a11y 118/0); course data NOT accepted; no deploy | recorded | MEMO11.md |
+| A. Provider conversion: unknown par/SI/yards stay unknown (no par 4, no SI estimate, no cross-tee SI copy); men's + women's tees with per-tee par/SI/rating/slope; every GolfCore layout kept; invalid/changed provider body = 502, never cached; scanned unreadable par = unknown; estimated SI is round-only (banked unknown); round setup asks for any missing par | automated ✓ | p11_course_data (fixtures + stubbed provider route) |
+| B. Search: no name-only hiding (town/state/country/layout/provider-id distinct; alias collapse needs evidence) | automated ✓ | p11_course_data (9 cases) |
+| C. Alias = candidate only; persistent association needs coordinates within 3 km and a single candidate | automated ✓ | p11_course_data |
+| D. No name-based coordinate borrowing; null never erases a location; setcoords rejects invalid; rename keeps a verified location | automated ✓ | p11_course_data |
+| E. Sanitizer: per-hole refill by hole number/nine; implausible values blanked + reported; bad par/SI reported, never changed; save-time defects kept (`scan_issues`); defective card = needsReview, never verified | automated ✓ | p11_course_data 94/0 |
+| Fairway L/R exact owner workflow (fresh rounds, reload, 2nd device, History, Stats) | automated ✓ (running app) | stats9_app 64/0 |
+| Follow-up review of `cab3fde` accepted as incremental (CI 8173/0) | recorded | MEMO11.md |
+| Official Brandybrook 2026 card in the real-course corpus (3 par rows, 2 SI rows, 7 tees, printed totals reconciled; ambiguities recorded) | automated ✓ | p11_corpus 46/0 |
+| Prod record vs official: pars differ on holes 2,3,6,7,8,13,14,15,16; SI = men's row; scan tees not on the 2026 card | evidence ✓ | p11_corpus |
+| Admin full-card replacement (evidence required, validated, previous card logged, round snapshots untouched); payload ready | automated ✓ | p11_corpus; docs/review/p11/brandybrook_correction.json |
+| Apply Brandybrook correction on production | OUTSTANDING (owner: authorized deploy + admin key) | |
+| Selected tee/layout drives par/SI/yards/rating/slope in picker + Home editor | automated ✓ (running app) | p11_tee_flow 22/0 (fails on previous code) |
+| Identity: provider mapping authoritative; key match only a candidate; alias needs town + independent coords | automated ✓ | p11_identity 29/0, p11_course_data 97/0 |
+| Coordinate provenance persisted and ranked across all paths | automated ✓ | p11_identity |
+| GolfCore validation parity; printed totals reconciled | automated ✓ | p11_identity |
+| needsReview blocks competition use in the picker | implemented (UI) | server-side gating OUTSTANDING |
+| Review of `43c3761` accepted as incremental (CI 8254/0) | recorded | P11_NOTES.md |
+| Key match needs positive evidence; unique provider mapping table; historical aliases; names kept | automated ✓ | p11_identity 51/0 |
+| Reconciliation API: duplicates + evidence, preview, approved merge, undo, history (UI panel OUTSTANDING) | automated ✓ | p11_reconcile 25/0 |
+| Correction route: per-tee targeting, full validation, baseVersion/opId/preview/revert, verify gating | automated ✓ | p11_corpus 68/0, par9_routes 27/0 |
+| Audited admin location correction; rename keeps independent locations | automated ✓ | p11_identity |
+| Server-side competition course gate (outings, tournaments, leagues, Cups, direct API) | automated ✓ | p11_gate 21/0 |
+| Tournament routes no longer fabricate par 4 / SI 18 | fixed | p11_gate (shared gate), t-suites green |
+| Brandybrook production correction procedure prepared | ready (not applied) | PROD_CORRECTION_BRANDYBROOK.md |
+| Official Legend Clubs corpus: Brandybrook, Merrill Hills, Bristlecone (2026), Bergamont (2025) from the PDFs; photo and PDF agree | automated ✓ | p11_corpus 166/0; p11_tee_flow 62/0 (running app, every tee) |
+| Bergamont 2025 Green tee: printed OUT/TOT disagree with its hole yardages (official card error) | detected, reported (course to confirm) | P11_NOTES.md |
+| Wanaki, Timber Ridge, 9-hole and 27-hole official cards | OUTSTANDING (no official source reached) | |
+| Facility/layout/tee tables with revisions; Stats by canonical id | OUTSTANDING | |
+| Live provider smoke test | OUTSTANDING (release acceptance) | needs deployed build or provider access |
+| Brandybrook vs authoritative scorecard | OUTSTANDING (owner: official card photo/link) | record flagged needs-review |
+| Remaining: canonical id model + reconciliation tool, real-course corpus, universal /mapper, Cup privacy (E), P1 leagues/Cup usability/resume, P2, P3 | pending | |
+
 ## Top outstanding items (priority order) — updated 2026-12-19 (review package 9)
-1. Independent review (ChatGPT) of package 9 at 98809f1. Deploy only on the owner's explicit words; prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).
+1. Independent review (ChatGPT) of package 9 at 98809f1; deployed on the owner's "Deploy" as `2442a6d` (live: SW `gss-gs2-v3`, manifest `#142640`). Prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).
 2. On-device acceptance: `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md` Journey P (P1–P25).
 3. Owner decisions: report §18.1 (Cup full credit, concession undo, stopped-match choices, par-in-doubt block vs flag, thresholds, Appendix C figures, Quota/Chicago, Net+Gross, stakes screens, Esri caching).
 4. Commissioner applies the hole 9 par correction in the owner's Ryder Cup; review the 7 catalog courses queued by PAR9.
@@ -381,3 +443,16 @@ Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-19i.md`. Final tip: su
 4. Owner decision on enabling Ryder Cup personal stats (`CUP_HISTORY`).
 5. Real scorecard photos; admin confirmation of Legends hole 8 tee boxes (the claim UI now exists).
 6. Live round socket roster privacy (needs a socket credential); Cup concession marker; `cmv:` revision-shard re-sharding.
+
+| P11 review 3: identity evidence, durable conflicts, fail-closed competition gate (all paths incl. tournament start, Ryder Cup) | automated ✓ | p11_identity 57/0, p11_gate 37/0 |
+| P11 review 3: correction targeting, evidence for verification, findings kept, printed totals | automated ✓ | p11_corpus 171/0 |
+| P11 review 3: reconciliation hardening + admin Course identity panel | automated + running app ✓ | p11_reconcile 36/0; ux p11_reconcile_app 16/0 |
+| P11 review 3: Stats by canonical course identity | automated ✓ | ws_h_stats 36/0 |
+| Brandybrook hole view: root cause (prod record has no location) + fix, real OSM data | automated + running app ✓ | p11_osm_brandybrook 16/0; ux p11_osm_journey_app 6/0 |
+| Universal any-course mapper entry point | OUTSTANDING | legacy public/mapper.html only |
+| P11 review 4: identity never implied (no name / unknown name / unknown id / ambiguous), schema-checked catalog answers, whole-layout holes, category rows, custom cards never touch the catalog | automated ✓ | p11_gate 55/0 |
+| P11 review 4: 9-hole own-index stroke allocation | automated ✓ | p11_nine_hole_strokes 15/0 |
+| Universal course mapper (any course and layout, discover, whole-course + hole views, audited edits, verification) | automated + running app ✓ | p11_mapper 42/0; ux p11_mapper_app 23/0 |
+| Capacity 20 courses / 400 golfers / isolation / outage recovery (local measurement) | measured ✓ | capacity20_bench 12/0; docs/review/p11/CAPACITY20.md |
+| Regression coverage restored: cupstats, cupstats2, rshared2_invite, score_validity, par9 (guest refused, signed-in journeys complete) | running app ✓ | ux/run_app_gates.sh 27 gates, 4,399 checks |
+| P11 playable release candidate (owner: "deploy the last updates to live site so I can play") | release prepared | docs/review/p11/RELEASE_P11.md; saturated suite 8,603/0; rollback 2442a6d |

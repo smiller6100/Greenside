@@ -118,7 +118,7 @@ ok(S.historyForDisplay(stored, "prod").filter((r) => r.code === "EV1").length ==
 
 // ---------------- D. Cup on the real worker (CUP_HISTORY path) ----------------
 const DO = (c) => ({ className: c, useSQLite: true });
-const mk = (bindings) => new Miniflare({ modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
+const mk = (bindings) => new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", ...bindings },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 const mf = mk({ CUP_HISTORY: "on" }); await mf.ready;
@@ -127,6 +127,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ipn = 20;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ipn++ % 250}` });
 const post = (p, b, h = {}, m = mf) => m.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) });
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const getState = async (code) => (await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: H() })).json();
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
@@ -137,7 +139,7 @@ async function sock(code) {
 const signup = async (u, n) => (await post("/api/account/signup", { username: u, password: "secret123", name: n })).json();
 const auth = (a) => ({ "x-account-id": a.accountId, "x-account-secret": a.secret });
 const CP = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
-const cup = await (await post("/api/cup/create", { name: "Fairway Cup", course: { name: "Cedar Ridge", holes: CP.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } })).json();
+const cup = await (await post("/api/cup/create", { name: "Fairway Cup", course: { name: "Cedar Ridge", holes: CP.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, await creatorH())).json();
 const C = cup.code;
 const admin = await sock(C); const A = (o) => admin.send({ ...o, token: cup.adminToken });
 A({ type: "meta", statsOn: true, method: "gross" }); A({ type: "inviteGet" }); await sleep(250);

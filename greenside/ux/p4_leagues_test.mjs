@@ -31,7 +31,7 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P4_PORT) || 8899, DO = (c) => ({ className: c, useSQLite: true });
 const EVID = join(ROOT, "docs", "review", "leagues"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -87,6 +87,8 @@ const TODAY = iso(new Date()), WEEK1 = iso(new Date(Date.now() - 7 * 86400000)),
 
 const sam = await api("/api/account/signup", { username: "p4sam", password: "secret123", name: "Sam Host" });
 const bo = await api("/api/account/signup", { username: "p4bo", password: "secret123", name: "Bo Lee" });
+// P10-D: an account-bound league spot acts only together with its account (as the app sends); token-only = refused.
+const AH = (x) => ({ "x-account-id": x.id ?? x.accountId, "x-account-secret": x.secret });
 const browser = await chromium.launch();
 async function ctxFor(acct, { w = 390, h = 900, ap = "coastal", leagues = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 800 });
@@ -368,7 +370,7 @@ try {
   await B.pg.getByRole("tab", { name: "Standings" }).click(); // LGDASH9 — the league now opens on Overview; standings are one tap away
   ok(await B.pg.locator(".lgx-tr.st.me").count() === 1 && (await B.pg.locator(".lgx-tr.st.me").innerText()).includes("Bo Lee"), "Bo takes his roster spot with the invite and sees himself highlighted");
   await B.pg.waitForTimeout(400);
-  ok((await api(`/api/league/${CODE}/state`, null, { "x-league-token": JSON.parse(await B.pg.evaluate(() => localStorage.getItem("gs:leagues")))[0].memberToken })).meAccount === true, "Bo's signed-in account is associated with his spot");
+  ok((await api(`/api/league/${CODE}/state`, null, { "x-league-token": JSON.parse(await B.pg.evaluate(() => localStorage.getItem("gs:leagues")))[0].memberToken, ...AH(bo) })).meAccount === true, "Bo's signed-in account is associated with his spot");
   ok(await B.pg.getByRole("button", { name: "Edit season" }).count() === 0, "member: no season editing");
   await B.pg.getByRole("tab", { name: "Schedule" }).click();
   ok(await B.pg.getByRole("button", { name: "Add event" }).count() === 0, "member: no event scheduling");
@@ -391,7 +393,7 @@ try {
   const w3 = await api(`/api/league/${CODE}/admin`, { op: "event.save", event: { seasonId: (await api(`/api/league/${CODE}/state`, null, admin)).seasons[0].id, date: TODAY, holes: 18, name: "Week 3" } }, admin);
   const ev3 = w3.events.find((e) => e.name === "Week 3").id;
   const r6 = await makeRound([{ id: "s", name: "Sam Host", hcp: 10 }, { id: "b", name: "Bo Lee", hcp: 4 }], [80, 77]);
-  const s6 = await api(`/api/league/${CODE}/submit`, { roundCode: r6, eventId: ev3, asPlayerId: "s", roundToken: HOSTTOK[r6] }, { "x-league-token": samTok });
+  const s6 = await api(`/api/league/${CODE}/submit`, { roundCode: r6, eventId: ev3, asPlayerId: "s", roundToken: HOSTTOK[r6] }, { "x-league-token": samTok, ...AH(sam) });
   // Bo played the round on his own phone: that device holds his per-player key, which "It's mine" presents.
   const boKey = await playerKey(r6, "b");
   await B.pg.evaluate(([c, k]) => localStorage.setItem(`gs:sk:${c}:b`, k), [r6, boKey]);
@@ -451,8 +453,9 @@ try {
   }
   // ---- 11. match play league: pairings, match status + points, season settings ----
   {
-    const ml = await api("/api/league/create", { name: "Tuesday Match Play", tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
-    const MA = { "x-league-admin": ml.adminSecret };
+    const SAMH = { "x-account-id": sam.accountId, "x-account-secret": sam.secret }; // P10-A: Sam (signed in on these pages) creates and commissions it
+    const ml = await api("/api/league/create", { name: "Tuesday Match Play", tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, SAMH);
+    const MA = { "x-league-admin": ml.adminSecret, ...SAMH };
     const ms = (await api(`/api/league/${ml.code}/admin`, { op: "season.save", season: { name: "Match 2026", start: START, end: END, format: "match", matchPoints: { hole: 1, match: 2 }, flightMode: "none", points: [10], participation: 0, dropWorst: 0 } }, MA)).seasons[0];
     const mids = {};
     for (const [n, h] of [["Al Hart", 2], ["Bea Cole", 6], ["Cal Diaz", 12], ["Dot Ward", 14]]) { const r = await api(`/api/league/${ml.code}/admin`, { op: "member.save", member: { name: n, hcp: h } }, MA); mids[n] = r.members.find((m) => m.name === n).id; }

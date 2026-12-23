@@ -16,7 +16,7 @@ const jsQR = qreq("jsqr"); const { PNG } = qreq("pngjs");
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8937, DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "cupinvite"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -59,7 +59,7 @@ const SAMPLE = (sels) => {
 const dana = await signup("danacomm", "Dana");
 const jane = await signup("janejoins", "Jane Whitfield");
 ok(dana.ok && jane.ok, "setup: two real accounts");
-const cup = await J(await api("/api/cup/create", null, { name: "Fall Classic", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } }));
+const cup = await J(await api("/api/cup/create", { id: dana.accountId, secret: dana.secret }, /* P10-A: Dana, the commissioner signed in on these screens, creates it */ { name: "Fall Classic", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } }));
 ok(!!cup.code && !!cup.adminToken, "cup created via the real worker");
 const browser = await chromium.launch();
 const newCtx = async (w, h, { acc = null, admin = false, mode = "coastal" } = {}) => {
@@ -148,22 +148,19 @@ let link1 = "";
   await ctx.close();
 }
 
-// =============== 2. Guest golfer opens the invite link and joins ===============
+// =============== 2. Guest (not signed in) opens the invite link: asked to sign in, cannot take a seat ===============
+// P10-A2: Ryder Cups use GS2 accounts. The invite still opens the Cup, but a guest gets a sign-in card, never a seat.
 {
   const ctx = await newCtx(390, 844, {});
   const pg = await ctx.newPage();
+  const before = (await roster()).length;
   await pg.goto(link1.replace(/^https?:\/\/[^/]+/, base), { waitUntil: "load" }); await settle(pg);
-  ok(await pg.locator(".cup-join").isVisible(), "guest with invite link: lands on the Cup join card");
-  ok((await pg.locator(".cup-join p").textContent()).includes("invited"), "join card says they're invited");
+  ok(await pg.locator('[data-testid="cup-join-account-required"]').isVisible(), "guest with invite link: asked to sign in to join the Cup");
+  ok((await pg.locator('[data-testid="cup-join-account-required"]').textContent()).includes("invited"), "sign-in card says they're invited");
+  ok(!(await pg.locator(".cup-join").count()), "guest: no self-join form without an account");
   ok(!(await pg.evaluate(() => location.hash)).includes("invite="), "invite token is cleaned out of the address bar");
   await pg.screenshot({ path: join(SHOTS, "guest_join_390.png") });
-  await pg.locator('.cup-join input[placeholder="Your name"]').fill("Gus Guest");
-  await pg.locator('.cup-join input[placeholder="hcp"]').fill("14");
-  await pg.locator('.cup-join button[aria-label="Join"]').click(); await pg.waitForTimeout(900);
-  const g = (await roster()).find((p) => p.name === "Gus Guest");
-  ok(g && g.hcp === 14 && g.team === null, "guest joined via invite: on the roster, unassigned, own handicap");
-  ok(await pg.locator(".cup-waiting").isVisible(), "guest sees 'You're in — waiting to be assigned a team'");
-  ok(!(await pg.locator(".cup-invite, .cup-addgolfers, button[aria-label='Invite golfers'], .ci-sheet").count()), "non-commissioner (joined golfer) sees no add/invite controls");
+  ok((await roster()).length === before, "guest: no roster seat is created");
   await ctx.close();
 }
 // =============== 3. Signed-in golfer opens the link: joins under their account ===============
@@ -171,9 +168,18 @@ let link1 = "";
   const ctx = await newCtx(390, 844, { acc: JANE });
   const pg = await ctx.newPage();
   await pg.goto(link1.replace(/^https?:\/\/[^/]+/, base), { waitUntil: "load" }); await settle(pg);
+  ok(await pg.locator(".cup-join").isVisible(), "signed-in golfer with invite link: lands on the Cup join card");
+  ok((await pg.locator(".cup-join p").textContent()).includes("invited"), "join card says they're invited");
+  ok(!(await pg.evaluate(() => location.hash)).includes("invite="), "invite token is cleaned out of the address bar (signed in)");
   ok((await pg.locator('.cup-join input[placeholder="Your name"]').inputValue()) === "Jane Whitfield", "signed-in golfer: name prefilled from the account");
-  await pg.locator('.cup-join button[aria-label="Join"]').click(); await pg.waitForTimeout(900);
-  ok((await roster()).some((p) => p.id === "acct_" + jane.accountId), "signed-in golfer joins under their account id (acct_<id>)");
+  await pg.locator('.cup-join input[placeholder="hcp"]').fill("14");
+  await pg.locator('.cup-join button[aria-label="Join"]').click();
+  let j = null; for (let t = 0; t < 100 && !j; t++) { j = (await roster()).find((p) => p.id === "acct_" + jane.accountId); if (!j) await pg.waitForTimeout(50); }
+  ok(!!j, "signed-in golfer joins under their account id (acct_<id>)");
+  ok(j && j.hcp === 14 && j.team === null, "joined via invite: on the roster, unassigned, own handicap");
+  await pg.locator(".cup-waiting").waitFor({ timeout: 5000 }).catch(() => {});
+  ok(await pg.locator(".cup-waiting").isVisible(), "golfer sees 'You're in — waiting to be assigned a team'");
+  ok(!(await pg.locator(".cup-invite, .cup-addgolfers, button[aria-label='Invite golfers'], .ci-sheet").count()), "non-commissioner (joined golfer) sees no add/invite controls");
   await ctx.close();
 }
 // =============== 4. No invite: view-only, no join, no invite controls ===============
@@ -186,7 +192,11 @@ let link1 = "";
   ok(!(await pg.locator(".cup-invite, .cup-addgolfers, button[aria-label='Invite golfers']").count()), "code only: no add/invite controls");
   // even a hand-crafted socket join is refused by the server
   const res = await pg.evaluate((code) => new Promise((resolve) => { const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/cup/" + code); ws.onopen = () => ws.send(JSON.stringify({ type: "join", id: "sneak1", name: "Sneaky Join" })); ws.onmessage = (e) => { const d = JSON.parse(e.data); if (d.type === "joindenied") { ws.close(); resolve(d); } }; setTimeout(() => resolve(null), 2500); }), cup.code);
-  ok(res && res.status === 403, "server: a raw join without an invite gets 403");
+  ok(res && res.status === 401 && res.reason === "account-required", "server: a raw guest join is refused (sign-in required)");
+  ok(!(await roster()).some((p) => p.name === "Sneaky Join"), "server: the refused join creates no seat");
+  { const sam = await signup("samnoinvite", "Sam Noinvite");
+    const r = await api(`/api/cup/${cup.code}/account`, { id: sam.accountId, secret: sam.secret }, { action: "join", name: "Sam Noinvite", hcp: 9 });
+    ok(r.status === 403 && !(await roster()).some((p) => p.id === "acct_" + sam.accountId), "server: a signed-in golfer without the invite is refused (403) and gets no seat"); }
   ok(!(await roster()).some((p) => p.name === "Sneaky Join"), "server: not added");
   await pg.screenshot({ path: join(SHOTS, "no_invite_390.png") });
   await ctx.close();

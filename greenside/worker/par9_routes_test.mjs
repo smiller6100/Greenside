@@ -25,7 +25,7 @@ await build({ entryPoints: [join(ROOT, "worker/index.ts")], bundle: true, format
   plugins: [{ name: "prodgate", setup(b) { b.onLoad({ filter: /worker[\\/]competition\.ts$/ }, (a) => ({ contents: readFileSync(a.path, "utf8").replace(/\/\/ PAR9-GATE-START[\s\S]*?\/\/ PAR9-GATE-END/, ""), loader: "ts" })); } }] });
 const PERSIST = mkdtempSync(join(tmpdir(), "par9-"));
 let mf = null;
-const boot = async (script) => { if (mf) await mf.dispose(); mf = new Miniflare({ modules: true, scriptPath: script, compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
+const boot = async (script) => { if (mf) await mf.dispose(); mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: script, compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DOC("GolfRound"), COURSE_CATALOG: DOC("CourseCatalog"), USER_PROFILE: DOC("UserProfile"), LEAGUE: DOC("League"), CUP_EVENT: DOC("CupEvent"), ACCOUNT_CRED: DOC("AccountCred"), RATE_LIMIT: DOC("RateLimit"), ORG: DOC("Organization") } }); await mf.ready; };
 console.log("PAR9 scorecard-first routes (real worker + DOs, pre-PAR9 -> PAR9 on persisted storage)");
@@ -33,6 +33,8 @@ const base = "http://127.0.0.1:8787";
 let ip = 10;
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { _raw: t, _status: r.status }; } };
 const api = async (p, b, h = {}) => { const r = await mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${(ip++ % 200) + 1}`, ...h }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, body: await J(r) }; };
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ADM = { "x-admin-key": "K" };
 const fx = (f) => JSON.parse(readFileSync(join(ROOT, "worker/fixtures/par9", f), "utf8"));
@@ -40,7 +42,7 @@ const merrill = fx("catalog/c_d33c5b93.json");
 const white = merrill.tees.find((t) => t.name === "White");
 const badHoles = white.holes.map((h) => ({ num: h.num, par: h.num === 9 ? 5 : h.par, si: h.si, yards: h.yards }));
 const goodHoles = white.holes.map((h) => ({ num: h.num, par: h.par, si: h.si, yards: h.yards }));
-const cupCourse = (holes) => ({ catalogCourseId: null, name: "The Legends At  Merrill Hills", where: "Waukesha WI", lat: merrill.lat, lng: merrill.lng, holes, teeName: "White", layout: "18", qa: { ok: true, errors: [], warnings: 1 } });
+const cupCourse = (holes) => ({ catalogCourseId: null, customCard: { reason: "organizer card" }, name: "The Legends At  Merrill Hills", where: "Waukesha WI", lat: merrill.lat, lng: merrill.lng, holes, teeName: "White", layout: "18", qa: { ok: true, errors: [], warnings: 1 } });
 const sock = async (code, token) => {
   const r = await mf.dispatchFetch(`${base}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const inbox = []; ws.addEventListener("message", (e) => { try { inbox.push(JSON.parse(e.data)); } catch { /* */ } });
@@ -50,7 +52,7 @@ const cupState = async (code) => (await api(`/api/cup/${code}`)).body;
 
 // ================= Phase A: production gate (pre-PAR9) =================
 await boot(OLD);
-const cup = (await api("/api/cup/create", { name: "Owner Cup", method: "gross", teams: { A: { name: "USA", color: "#15392a" }, B: { name: "Europe", color: "#9a2b2b" } } })).body;
+const cup = (await api("/api/cup/create", { name: "Owner Cup", method: "gross", teams: { A: { name: "USA", color: "#15392a" }, B: { name: "Europe", color: "#9a2b2b" } } }, await creatorH())).body;
 let A = await sock(cup.code, cup.adminToken);
 A.send({ type: "addCourse", setDefault: true, course: cupCourse(badHoles) }); await sleep(250);
 let st = await cupState(cup.code);
@@ -80,10 +82,10 @@ A.send({ type: "addCourse", setDefault: false, course: cupCourse(badHoles) }); a
 A.send({ type: "course", course: cupCourse(badHoles) }); await sleep(200);
 st = await cupState(cup.code);
 ok(Object.keys(st.courses).length === nCourses && st.defaultCourseId === snapId, "PAR9 gate refuses the par-5/170 card on addCourse AND the legacy 'course' message");
-const c2 = (await api("/api/cup/create", { name: "Bad seed", course: cupCourse(badHoles), teams: { A: { name: "A" }, B: { name: "B" } } })).body;
+const c2 = (await api("/api/cup/create", { name: "Bad seed", course: cupCourse(badHoles), teams: { A: { name: "A" }, B: { name: "B" } } }, await creatorH())).body;
 const s2 = await cupState(c2.code);
 ok(c2.code && !Object.keys(s2.courses || {}).length && !s2.course, "create with the bad card: no snapshot seeded (and no legacy course to migrate)");
-const c3 = (await api("/api/cup/create", { name: "Good seed", course: cupCourse(goodHoles), teams: { A: { name: "A" }, B: { name: "B" } } })).body;
+const c3 = (await api("/api/cup/create", { name: "Good seed", course: cupCourse(goodHoles), teams: { A: { name: "A" }, B: { name: "B" } } }, await creatorH())).body;
 ok(Object.keys((await cupState(c3.code)).courses).length === 1, "create with the correct card seeds the snapshot");
 // Non-commissioner refused.
 const P = await sock(cup.code, null);
@@ -145,7 +147,7 @@ ok(cr.body.ok === false && cr.body.error === "reason-required", "admin correctio
 ok((await api("/api/admin/courses/correct", { id: wid, reason: "x x x", holes: [] })).status === 401, "admin correction is admin-only");
 const fix = wan.tees.filter((t) => t.name !== "Red").map((t) => { const y = (n) => t.holes.find((h) => h.num === n).yards; return { tee: t.name, sw: [[2, y(3)], [3, y(2)], [5, y(6)], [6, y(5)]] }; });
 const holesFix = [2, 3, 5, 6].map((n) => ({ num: n, yards: fix.map((f) => ({ tee: f.tee, yards: f.sw.find((x) => x[0] === n)[1] })) }));
-cr = await api("/api/admin/courses/correct", { id: wid, holes: holesFix, reason: "Gold/White/Blue yardage columns 2/3 and 5/6 transposed; par row and OSM agree", evidence: "OSM par tags 2=4,3=3,5=4,6=3; Red row consistent", verify: true }, ADM);
+cr = await api("/api/admin/courses/correct", { id: wid, baseVersion: 1, holes: holesFix, reason: "Gold/White/Blue yardage columns 2/3 and 5/6 transposed; par row and OSM agree", evidence: "OSM par tags 2=4,3=3,5=4,6=3; Red row consistent", verify: true }, ADM);
 g = await api(`/api/courses/${wid}`);
 ok(cr.body.ok && cr.body.changes.length === 12 && cr.body.status === "verified" && g.body.verified && g.body.provenance === "admin" && g.body.version === 2, `admin correction applied, logged, verified (changes ${cr.body.changes?.length}, ${cr.body.status}, v${g.body.version})`);
 raw = await api(`/api/admin/courses/qa?id=${wid}`, null, ADM);

@@ -9,7 +9,7 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); 
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
-const mk = (mode) => new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: mode, ADMIN_KEY: "k" },
+const mk = (mode) => new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: mode, ADMIN_KEY: "k" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 const mf = mk("ga");
 await mf.ready;
@@ -25,7 +25,7 @@ const A = await acct("Owner");
 const org = (await J(await post("/api/org/create", A, { name: "Riverside" }))).orgId;
 const M = await member(org, A, "manager"), P = await member(org, A, "proshop"), V = await member(org, A, "viewer");
 const X = await acct("Outsider");
-const code = (await J(await post(`/api/org/${org}/outing`, A, { name: "Member-Guest", lat: 43, lng: -88, course: [{ num: 1, par: 4, si: 1 }] }))).code;
+const code = (await J(await post(`/api/org/${org}/outing`, A, { name: "Member-Guest", lat: 43, lng: -88, customCard: { reason: "test scorecard" }, course: [{ num: 1, par: 4, si: 1 }] }))).code;
 const startsAt = Date.now() - 60 * 60000;
 ok((await J(await post(`/api/org/${org}/outing/${code}/schedule`, A, { startsAt, tz: "America/Chicago" }))).ok, "schedule set");
 

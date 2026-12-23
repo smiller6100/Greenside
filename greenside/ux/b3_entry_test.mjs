@@ -10,7 +10,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8886, DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -37,22 +37,17 @@ await ctx.addInitScript(() => {
 const pg = await ctx.newPage();
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1200);
 
-// --- Course picker: favorites + recent surfaced at selection ---
+// --- Course picker: P11 owner preference — one "Recently searched" list; Favorites removed (stored stars kept) ---
 await pg.locator(".searchbox input").first().click().catch(() => {});
 await pg.waitForTimeout(600);
-const favHdr = await pg.getByText("Favorites", { exact: true }).first().isVisible().catch(() => false);
-const recHdr = await pg.getByText("Recent", { exact: true }).first().isVisible().catch(() => false);
-ok(favHdr, "B3: the course picker shows a Favorites section");
-ok(recHdr, "B3: the course picker shows a Recent section");
-ok(await pg.getByText("Pine Valley GC", { exact: false }).first().isVisible().catch(() => false), "B3: the favorited course appears for one-tap re-selection");
+const favHdr = await pg.getByText("Favorites", { exact: true }).count();
+const recHdr = await pg.getByText("Recently searched", { exact: true }).first().isVisible().catch(() => false);
+ok(favHdr === 0 && (await pg.locator(".srow-star").count()) === 0, "P11: the course picker shows no Favorites section and no star buttons");
+ok(recHdr, "P11: the course picker shows a Recently searched section");
+ok(await pg.getByText("Pine Valley GC", { exact: false }).first().isVisible().catch(() => false), "P11: a previously starred course still appears (under Recently searched) for one-tap re-selection");
 ok(await pg.getByText("Harbor Links", { exact: false }).first().isVisible().catch(() => false), "B3: a recently-played course appears for one-tap re-selection");
-
-// Star the recent course -> it becomes a favorite (persisted).
-const recRow = pg.locator(".srowx", { hasText: "Harbor Links" }).first();
-await recRow.locator(".srow-star").click().catch(() => {});
-await pg.waitForTimeout(400);
-const favNow = await pg.evaluate(() => { try { return JSON.parse(localStorage.getItem("gs:courses") || "[]").find((c) => c.name === "Harbor Links")?.fav === true; } catch { return false; } });
-ok(favNow, "B3: tapping the star favorites a course (persisted to the golfer's courses)");
+const favKept = await pg.evaluate(() => { try { return JSON.parse(localStorage.getItem("gs:courses") || "[]").find((c) => c.name === "Pine Valley GC")?.fav === true; } catch { return false; } });
+ok(favKept, "P11: the stored favorite flag is preserved (data kept, UI hidden)");
 
 // --- Unambiguous default scoring: Net on, Gross off ---
 const netOn = await pg.locator(".chip", { hasText: "Net" }).first().evaluate((el) => el.classList.contains("on")).catch(() => false);

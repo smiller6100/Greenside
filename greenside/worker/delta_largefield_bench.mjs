@@ -38,7 +38,7 @@ const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
 const BUNDLE = process.env.BENCH_BUNDLE || "worker_bundle.mjs";
 const STORE_BYTES = process.env.BENCH_STORE_BYTES === "1";
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/" + BUNDLE, compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", ...(STORE_BYTES ? { STORE_STATS: "1" } : {}), ...(process.env.BENCH_STORE_JOURNAL ? { STORE_JOURNAL: process.env.BENCH_STORE_JOURNAL } : {}) },
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/" + BUNDLE, compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", ...(STORE_BYTES ? { STORE_STATS: "1" } : {}), ...(process.env.BENCH_STORE_JOURNAL ? { STORE_JOURNAL: process.env.BENCH_STORE_JOURNAL } : {}) },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const NS = await mf.getDurableObjectNamespace("GOLF_ROUND");
@@ -58,7 +58,7 @@ const rnd = (n = 10) => Math.random().toString(36).slice(2, 2 + n);
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
 const NUMS = PARS.map((_, i) => i + 1);
-const COURSE = { id: "wan1", name: "Wanaki Golf Course", teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
+const COURSE = { customCard: { reason: "test scorecard" }, id: "wan1", name: "Wanaki Golf Course", teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const pct = (arr, p) => { if (!arr.length) return null; const a = [...arr].sort((x, y) => x - y); return Math.round(a[Math.min(a.length - 1, Math.floor((p / 100) * a.length))]); };
 const stats = (arr) => ({ n: arr.length, p50: pct(arr, 50), p95: pct(arr, 95), p99: pct(arr, 99), max: arr.length ? Math.round(Math.max(...arr)) : null });
 const timed = async (fn) => { const t0 = performance.now(); const r = await fn(); return { ms: performance.now() - t0, r }; };

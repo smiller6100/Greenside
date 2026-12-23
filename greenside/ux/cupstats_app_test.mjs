@@ -17,7 +17,7 @@ import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketSe
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = process.env.SHOTS ? join(ROOT, "docs", "review", "cupstats") : null; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", CUP_HISTORY: "on" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -43,10 +43,12 @@ server.on("upgrade", (req, socket, head) => {
 await new Promise((r) => server.listen(Number(process.env.CS_PORT || 0), "127.0.0.1", r));
 PORT = server.address().port;
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return {}; } };
 let ip = 30;
-const api = (p, b) => mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ip++ % 250}` }, body: b ? JSON.stringify(b) : undefined });
+const api = (p, b, h = {}) => mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ip++ % 250}`, ...h }, body: b ? JSON.stringify(b) : undefined });
 async function sock(code) {
   const r = await mf.dispatchFetch(`${base}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [];
@@ -57,13 +59,20 @@ const cupState = async (code) => J(await api(`/api/cup/${code}`));
 
 // ---------------- play a Cup through the real protocol ----------------
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
-const cup = await J(await api("/api/cup/create", { name: "Lakeside Cup", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }));
+const CUPC = await creatorAcct("Cup Commissioner"); // P10-A: the Cup is created by (and commissioned to) this account, signed in on the commissioner's screens
+const cup = await J(await api("/api/cup/create", { name: "Lakeside Cup", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { customCard: { reason: "test scorecard" }, name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, { "x-account-id": CUPC.id, "x-account-secret": CUPC.secret }));
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C); const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", statsOn: true, method: "gross" }); A({ type: "inviteGet" }); await sleep(200);
 const INV = admin.last("invite")?.token;
-const annS = await sock(C); annS.send({ type: "join", id: "g_ann_cupapp01", name: "Ann Archer", hcp: 8, invite: INV, nonce: "nonce_ann_cupapp_abcdefgh" }); await sleep(250);
-const ANN = "g_ann_cupapp01", annTok = annS.last("youare")?.token;
+// P10-A2: a golfer seats THEMSELVES only with a GS2 account. The shared invite alone no longer mints a guest seat.
+const gS = await sock(C); gS.send({ type: "join", id: "g_guest_cupapp01", name: "Gus Guest", hcp: 8, invite: INV, nonce: "nonce_gus_cupapp_abcdefgh" });
+for (let t = 0; t < 200 && !gS.last("joindenied") && !gS.last("youare"); t++) await sleep(10);
+ok(gS.last("joindenied")?.reason === "account-required" && !gS.last("youare"), "a guest holding the invite is refused a seat (sign-in required)"); gS.close();
+// Ann signs in and joins with the invite through the authenticated route, as the app does.
+const ANNA = await creatorAcct("Ann Archer");
+const annJ = await J(await api(`/api/cup/${C}/account`, { action: "join", name: "Ann Archer", hcp: 8, invite: INV }, { "x-account-id": ANNA.id, "x-account-secret": ANNA.secret }));
+const ANN = annJ.id, annTok = annJ.token;
 ok(!!annTok, "setup: Ann's seat credential");
 A({ type: "rosterAdd", players: [{ name: "Bob Baker", hcp: 12, team: "B" }, { name: "Ida Iver", hcp: 5, team: "A" }, { name: "Gil Grant", hcp: 10, team: "B" }] }); await sleep(250);
 let st = await cupState(C);
@@ -91,12 +100,12 @@ const newCtx = async (w, h, { mode = "coastal", seat = false, adminTok = false }
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler|virtualearth|google/, (r) => r.abort());
   await ctx.addInitScript((a) => { try {
-    localStorage.removeItem("gs:account");
+    if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); else localStorage.removeItem("gs:account");
     if (a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance");
     if (a.seat) { localStorage.setItem("gs:cup:" + a.C + ":ptoken", a.tok); localStorage.setItem("gs:cup:" + a.C + ":me", a.me); }
     if (a.adminTok) localStorage.setItem("gs:cup:" + a.C + ":token", a.adminTok);
     if (!localStorage.getItem("gs:cups")) localStorage.setItem("gs:cups", JSON.stringify([{ code: a.C, name: "Lakeside Cup", ts: Date.now() }]));
-  } catch {} }, { mode, seat, adminTok: adminTok ? ADM : null, C, tok: annTok, me: ANN });
+  } catch {} }, { mode, seat, adminTok: adminTok ? ADM : null, acc: adminTok ? CUPC : (seat ? ANNA : null), C, tok: annTok, me: ANN });
   return ctx;
 };
 const settle = async (pg) => { await pg.waitForSelector(".cuph, .cup-panel", { timeout: 10000 }).catch(() => {}); await pg.waitForSelector(".cup-conn", { state: "detached", timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(500); };
@@ -283,7 +292,7 @@ for (const [who, w, h, mode] of [["ann", 390, 844, "coastal"], ["ann", 1280, 860
   await ctx.close();
 }
 
-admin.close(); annS.close();
+admin.close();
 await browser.close(); server.close(); await mf.dispose();
 console.log(`WS-CUPSTATS running app: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

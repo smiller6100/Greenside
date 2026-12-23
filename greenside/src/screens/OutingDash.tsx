@@ -6,7 +6,7 @@ import { getAccount, authHeaders } from "../lib/account";
 
 type Hole = { num: number; par: number; yards: number; si: number };
 type Tee = { name: string; total: number; holes: Hole[] };
-type PickedCourse = { name: string; where: string; lat: number | null; lng: number | null; holes: Hole[]; tees: Tee[]; defaultTee: string };
+type PickedCourse = { id?: string | null; name: string; where: string; lat: number | null; lng: number | null; holes: Hole[]; tees: Tee[]; defaultTee: string };
 
 // Password-gated organizer cockpit. The coordinator creates and runs the outing here — they never
 // play. Attendees join their own foursome by QR/code (built below). v1 pace is a thru-vs-elapsed
@@ -86,7 +86,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
       if (!holes.length) { setCMsg("That course has no scorecard data — scan it from the main screen first."); return; }
       const tees: Tee[] = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, holes: (t.holes || []).filter((h: any) => h.num <= 18).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
       const tfinal = tees.length ? tees : [{ name: "Tees", total: holes.reduce((s, h) => s + (h.yards || 0), 0), holes }];
-      setCCourse({ name: data.name || hit.name, where: data.where || hit.where || "", lat: data.lat ?? hit.lat ?? null, lng: data.lng ?? hit.lng ?? null, holes, tees: tfinal, defaultTee: data.defaultTee || tfinal[0]?.name || "" });
+      setCCourse({ id: (data as any).id || hit.id || null, name: data.name || hit.name, where: data.where || hit.where || "", lat: data.lat ?? hit.lat ?? null, lng: data.lng ?? hit.lng ?? null, holes, tees: tfinal, defaultTee: data.defaultTee || tfinal[0]?.name || "" });
       setCQuery(data.name || hit.name);
     } catch { setCMsg("Couldn't load that course."); }
   };
@@ -101,7 +101,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
       games: { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false },
       outing: true, roundType: "outing", groupCount: cGroups, handicapMode: "perhole",
       course: cCourse.holes, lat: cCourse.lat, lng: cCourse.lng,
-      courseName: cCourse.name, courseWhere: cCourse.where, teeName: cCourse.defaultTee,
+      courseName: cCourse.name, courseWhere: cCourse.where, teeName: cCourse.defaultTee, courseId: cCourse.id || null, // P11: the course the organizer picked, by id
       tees: cCourse.tees, defaultTee: cCourse.defaultTee,
       catalogHoles: cCourse.holes, catalogTees: cCourse.tees, players: [],
     };
@@ -114,7 +114,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
       // detail (registration, groups + check-in QRs, leaderboard, Live Course) instead of this older cockpit.
       if (d.code && embedded && orgId) { setCreating(false); location.hash = `#/org/outing/${orgId}/${d.code}`; return; }
       if (d.code) { codeRef.current = d.code; await load(d.code); setMode("watch"); }
-      else setCMsg(d.error === "forbidden" ? "Your role can't create events for this organization." : "Couldn't create the outing.");
+      else setCMsg(d.error === "forbidden" ? "Your role can't create events for this organization." : d.message || "Couldn't create the outing.");
     } catch { setCMsg("Couldn't create the outing."); }
     setCreating(false);
   };

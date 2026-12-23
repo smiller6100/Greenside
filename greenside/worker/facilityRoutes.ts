@@ -19,6 +19,7 @@
 //
 // Private Leagues and Ryder Cups keep their existing public create routes; the Worker forces their owner marker to
 // golfer there (worker/index.ts), so a client can never declare a facility owner.
+import { validLatLng } from "./geoValid"; // P10-F
 import type { Env } from "./GolfRound";
 import { can } from "./org.ts";
 import { rateLimited } from "./ratelimit";
@@ -29,6 +30,7 @@ import { liveMember } from "./facsec8"; // FACSEC8
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
   createRound: (env: Env, ctx: ExecutionContext, cfg: any) => Promise<{ code: string; adminToken: string }>;
+  courseGate?: (env: Env, cfg: any) => Promise<{ error: string; message: string; issues?: any[] } | null>; // P11-4
 };
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
 const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
@@ -121,7 +123,7 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       if (!ea.ok) return J({ ok: false, error: ea.error || "index-failed" }, 409);
       // FACSEC8: the creator gets THEIR OWN staff grant (same field names, so a pre-FACSEC8 SPA keeps working); the
       // event's shared secret above is never disclosed.
-      const g = await staffGrant(env, kind, code, a.id, String(meta.role), live.gen, "event.create", request.headers.get("x-gs-ctx") === "9"); // CTX9: a CTX9 SPA proves its account on every use
+      const g = await staffGrant(env, kind, code, a.id, String(meta.role), live.gen, "event.create", true); // P10-G: every grant is bound to its account (was CTX9-only)
       return J({ ok: true, code, name, env: meta.env, staff: true, ...(g ? (kind === "league" ? { adminSecret: g.token } : { adminToken: g.token }) : {}) });
     }
 
@@ -141,7 +143,7 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       const v: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       if (!((v.events || []) as any[]).some((e) => e.type === kind && String(e.code).toUpperCase() === code)) return J({ ok: false, error: "not-in-index" }, 403);
       // FACSEC8: a per-staff, account-bound grant (re-verified on every use), never the event's shared credential.
-      const g = await staffGrant(env, kind, code, a.id, String(live.role), live.gen, "console.open", request.headers.get("x-gs-ctx") === "9"); // CTX9
+      const g = await staffGrant(env, kind, code, a.id, String(live.role), live.gen, "console.open", true); // P10-G
       if (!g) return J({ ok: false, error: "unavailable" }, 503);
       return J({ ok: true, type: kind, code, name: o.name, env: o.env, staff: true, staffAudit: g.audit, ...(kind === "league" ? { adminSecret: g.token } : { adminToken: g.token }) });
     }
@@ -162,11 +164,13 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
     const cfg = b && typeof b.cfg === "object" ? b.cfg : {};
     const name = String(cfg.name || "Tournament").slice(0, 80);
     const c = cfg.course && Array.isArray(cfg.course.holeNums) ? cfg.course : null;
-    const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 4, si: Number(c.si?.[i]) || 18, yards: Number(c.yards?.[i]) || 0 })) : undefined;
+    // P11 — never invent card data: an unknown par / stroke index stays unknown (0) and is refused by the course gate.
+    const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 0, si: Number(c.si?.[i]) || 0, yards: Number(c.yards?.[i]) || 0 })) : undefined;
     // The course is only WHERE it is played: no orgId, no facility marker — the course's staff gain nothing.
+    if (course && deps.courseGate) { const g = await deps.courseGate(env, { outing: true, course, tees: c?.tees, teeName: c?.teeName, courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: c?.customCard || cfg?.customCard, formats: { net: true, gross: true }, env: "prod" }); if (g) return J({ ok: false, ...g }, g.status || 422); } // P11-4
     const { code } = await deps.createRound(env, ctx, {
       name, outing: true, tournament: true, regManaged: true, teamMode: null, orgId: null, env: "prod", owner: golferOwner(await organizerKey(a.id)),
-      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: Number.isFinite(Number(b.lat)) ? Number(b.lat) : undefined, lng: Number.isFinite(Number(b.lng)) ? Number(b.lng) : undefined,
+      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F
       formats: { net: true, gross: true }, players: [],
     });
     const init: any = await (await tour(code, "create", { orgId: "", actorId: a.id, cfg })).json();

@@ -1,3 +1,4 @@
+import { courseGate } from "./compGate.ts"; // P11 (review 3)
 // A Ryder Cup event: two teams, a roster, sessions, and matches with live hole-by-hole scores.
 // Live-synced to every phone over a hibernatable WebSocket, mirroring GolfRound. The match-play
 // math lives client-side in src/lib/cup.ts; this object just holds and broadcasts the shared state.
@@ -265,7 +266,7 @@ export class CupEvent implements DurableObject {
           ...(normOwner(cfg.owner).kind === "facility" ? { clubRun: true } : {}), // [COMMISH x COURSE-COMP] display only; authority reads the "owner" key
         };
         // Seed the course registry with the starting course as the Cup default.
-        if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length && snapshotInputProblems(cfg.course).length) state.course = null; // PAR9: same card gate as addCourse
+        if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length && (snapshotInputProblems(cfg.course).length || await this.courseFlagged(cfg.course))) state.course = null; // PAR9 + P11-4: same card gate as addCourse
         else if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
           const snap = makeSnapshot(state.courses,cfg.course);
           state.courses![snap.id] = snap;
@@ -350,7 +351,9 @@ export class CupEvent implements DurableObject {
     if (url.hostname === "do" && url.pathname.endsWith("/pace-attach") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       if (!(await this.ctx.storage.get("state"))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
-      if (!(await this.commishAuth(normalize(await this.ctx.storage.get<any>("state")), b?.token))) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
+      // P10-G: a staff grant is honoured only for its own account — the Worker forwards the VERIFIED account (internal hop).
+      const paPre = isGrantToken(b?.token) ? await this.preStaff(b?.token, { acct: request.headers.get("x-cup-acct") || null }) : undefined;
+      if (!(await this.commishAuth(normalize(await this.ctx.storage.get<any>("state")), b?.token, undefined, paPre))) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
       if (b?.on === false) {
         const ep = await this.paceWithdraw(); // [WS-CID consent] durable epoch + idempotent purge
         return Response.json({ ok: true, attached: false, epoch: ep });
@@ -587,6 +590,18 @@ export class CupEvent implements DurableObject {
     return this.progChain(async () => { const wd = await this.ctx.storage.get<any>("paceWd"); if (wd && wd.pending) await this.pacePurge(wd); });
   }
 
+  // P11-4 — a course snapshot may not use a catalog card flagged for course-data review (resolved by catalog id, or by
+  // name + town so omitting the id is not a bypass). A Cup that brings its own complete card is judged on that card.
+  // P11 (review 3) — the shared competition gate: catalog authority (needsReview refuses ANY card for the course, the
+  // named tee's server card must match), explicit custom path, and fail CLOSED when the catalog can't be checked.
+  async courseFlagged(c: any): Promise<boolean> {
+    if (!c || !Array.isArray(c.holes) || !c.holes.length) return false; // structural checks run separately
+    const env = (await this.ctx.storage.get("cupEnv").catch(() => null)) === "test" ? "test" : "prod";
+    const g = await courseGate(this.env, { roundType: "tournament", course: c.holes, teeName: c.teeName || null, courseName: c.name || "", courseWhere: c.where || "",
+      courseId: c.catalogCourseId || null, customCard: c.customCard, formats: { net: true, gross: true }, env });
+    return !!g;
+  }
+
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     if (typeof message !== "string") return;
     let data: any;
@@ -685,6 +700,7 @@ export class CupEvent implements DurableObject {
         if (!isAdmin) return;
         if (!data.course || !Array.isArray(data.course.holes) || !data.course.holes.length) return;
         if (snapshotInputProblems(data.course).length) return; // PAR9 — the legacy path had NO card gate
+        if (await this.courseFlagged(data.course)) return deny("course", "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet.");
         const snap = makeSnapshot(state.courses,data.course);
         state.courses![snap.id] = snap;
         state.defaultCourseId = snap.id;
@@ -698,6 +714,7 @@ export class CupEvent implements DurableObject {
         const c = data.course;
         if (!c || !Array.isArray(c.holes) || !c.holes.length) return;
         if (snapshotInputProblems(c).length) return; // P3 — structural card QA gate (par / SI / hole identity)
+        if (await this.courseFlagged(c)) return deny("addCourse", "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet."); // P11-4
         const snap = makeSnapshot(state.courses,c);
         state.courses![snap.id] = snap;
         if (data.setDefault || !state.defaultCourseId) { state.defaultCourseId = snap.id; state.course = snapshotToLegacy(snap); }
@@ -971,6 +988,9 @@ export class CupEvent implements DurableObject {
         // Integrity 2: an id that still appears in a match or as a captain belonged to a golfer who was removed from
         // the roster. The shared invite must never let someone re-create that seat and inherit its match slot.
         if (!existing && !isAdmin && ((state.matches || []).some((mt) => mt.sideA.includes(id) || mt.sideB.includes(id)) || state.captains.A === id || state.captains.B === id)) return jdeny(409, "That join request wasn't valid.", "seat-retired");
+        // P10-A2: a golfer adds THEMSELVES only with a GS2 account (the authenticated /account route). The shared invite
+        // no longer mints guest seats; the commissioner can still seat a golfer, and existing seats are untouched.
+        if (!existing && !isAdmin && !isAcctId(id)) return jdeny(401, "Sign in to your GS2 account to join this Cup.", "account-required");
         if (!existing && !isAdmin) {
           const inv = await this.ctx.storage.get<CupInvite>("invite");
           if (!data.invite) return jdeny(403, INVITE_ONLY_MSG);

@@ -14,7 +14,7 @@
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: new URL("../worker_bundle.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -22,7 +22,9 @@ const B = "http://127.0.0.1:8787";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ipn = 10;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ipn++ % 250}` });
-const post = async (p, b) => (await mf.dispatchFetch(B + p, { method: "POST", headers: H(), body: JSON.stringify(b) })).json();
+const post = async (p, b, h = {}) => (await mf.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) })).json();
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const cupState = async (c) => (await mf.dispatchFetch(`${B}/api/cup/${c}`, { headers: H() })).json();
 async function sock(url) {
   const r = await mf.dispatchFetch(B + url, { headers: { Upgrade: "websocket" } });
@@ -36,11 +38,12 @@ let n = 0; const oid = (tag) => `cup:test:cup:g:${tag}:${++n}:${Math.random().to
 
 console.log("A1 — score-operation integrity (real CupEvent + GolfRound)");
 const holes = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: i === 2 ? 3 : 4, si: i + 1 }));
-const cup = await post("/api/cup/create", { name: "Ops Cup", course: { name: "C", holes } });
+const cup = await post("/api/cup/create", { name: "Ops Cup", course: { customCard: { reason: "test scorecard" }, name: "C", holes } }, await creatorH());
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(`/api/cup/${C}`);
 admin.send({ type: "inviteGet", token: ADM }); const INV = (await admin.waitFor((m) => m.type === "invite", 1500, 0))?.token;
-const join = async (id, name) => { const s = await sock(`/api/cup/${C}`); s.send({ type: "join", id, name, hcp: 10, invite: INV, nonce: "nonce_" + id + "_0123456789abcdef" }); const y = await s.waitFor((m) => m.type === "youare", 1500, 0); return { s, tok: y?.token }; };
+// P10-A2: a guest can no longer seat themselves with the invite (account required); the commissioner seats each guest on the guest's own device.
+const join = async (id, name) => { const s = await sock(`/api/cup/${C}`); s.send({ type: "join", id, name, hcp: 10, token: ADM, nonce: "nonce_" + id + "_0123456789abcdef" }); const y = await s.waitFor((m) => m.type === "youare", 1500, 0); return { s, tok: y?.token }; };
 const P1 = await join("gst_p1", "Pat"), P2 = await join("gst_p2", "Quinn"), P3 = await join("gst_p3", "Ray"), P4 = await join("gst_p4", "Sky");
 ok(P1.tok && P2.tok && P3.tok && P4.tok, "setup: four guest seats bound");
 const A = (o) => admin.send({ ...o, token: ADM });

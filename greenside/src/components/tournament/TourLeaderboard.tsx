@@ -72,7 +72,7 @@ function SingleLeaderboard({ v, myPid }: { v: TourView; myPid: string | null }) 
                       caption={<>{course.name}{course.teeName ? ` · ${course.teeName} tees` : ""}</>}
                       players={[{ key: r.pid, name: r.name, isMe: r.pid === myPid, sub: comp === "net" ? `Plays ${fmtHcp(r.playingHcp)}` : undefined,
                         scores: course.holeNums.map((n) => (round.scores?.[r.pid]?.[n] ?? null)),
-                        pops: comp === "net" ? course.holeNums.map((_, i) => strokesOn(r.playingHcp, Number(course.si?.[i]) || 18)) : undefined }]}
+                        pops: comp === "net" ? course.holeNums.map((_, i) => strokesOn(r.playingHcp, Number(course.si?.[i]) || 18, course.si || undefined)) : undefined }]}
                       notes={r.penalty ? <>Includes {r.penalty} penalty stroke{r.penalty > 1 ? "s" : ""} added by the committee (not shown on the card).</> : undefined}
                     />
                   ) : <p className="tn-empty">Loading scorecard…</p>}

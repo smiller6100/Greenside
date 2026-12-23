@@ -25,7 +25,7 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.LG9_PORT) || 18971, DO = (c) => ({ className: c, useSQLite: true });
 const EVID = join(ROOT, "docs", "review", "lgdash9"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -65,10 +65,17 @@ ok(!!sid, "setup: season");
 const ev = async (name, date) => (await adm("event.save", { event: { seasonId: sid, date, holes: 18, name, course: WANAKI } })).events.find((e) => e.name === name);
 const W4 = await ev("Week 4", addDays(today, -7)), W5 = await ev("Week 5", today), W6 = await ev("Week 6", addDays(today, 7)); await ev("Week 7", addDays(today, 14));
 const joinL = async (name, h = {}) => { const j = await api(`/api/league/${L.code}/join`, { name, hcp: 12 }, h); return { code: L.code, name: "Wanaki League", memberId: j.memberId, memberToken: j.memberToken }; };
-const amy = await joinL("Amy Day", AH(amyA)), ben = await joinL("Ben Ross"), cy = await joinL("Cy Young"), dee = await joinL("Dee Park"), eve = await joinL("Eve Lane", AH(eveA));
+// P10-A2: self-service joining needs a GS2 account, so the signed-out golfers here (Ben, Cy, Dee) are PRE-P10 legacy
+// guest members (joined before the rule; they keep their spots and device tokens), seeded through the League DO exactly
+// as they were stored — the pattern of worker/integrity3_league_test.mjs.
+const legacyGuest = async (code, name, lname) => { const LDO = await mf.getDurableObjectNamespace("LEAGUE"); const t = await (await LDO.get(LDO.idFromName(code)).fetch("https://do/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, hcp: 12, accountId: null }) })).text(); const j = JSON.parse(t); return { code, name: lname, memberId: j.memberId, memberToken: j.memberToken }; };
+const walkUp = await api(`/api/league/${L.code}/join`, { name: "Walk Up", hcp: 12 });
+ok(walkUp.status === 401 && walkUp.error === "account-required", "P10-A2: a signed-out golfer can no longer self-join (401 account-required)");
+const amy = await joinL("Amy Day", AH(amyA)), ben = await legacyGuest(L.code, "Ben Ross", "Wanaki League"), cy = await legacyGuest(L.code, "Cy Young", "Wanaki League"), dee = await legacyGuest(L.code, "Dee Park", "Wanaki League"), eve = await joinL("Eve Lane", AH(eveA));
+ok([amy, ben, cy, dee, eve].every((m) => m.memberId && m.memberToken), "setup: five members (two signed in, three legacy guests)");
 // last week: Ben and Cy played (the commissioner files it with a date override; the card was played that week)
 {
-  const r = await api("/api/round", { name: "Week 4", courseName: "Wanaki Golf Course", teeName: "White", players: [{ id: "b", name: "Ben Ross", hcp: 12 }, { id: "c", name: "Cy Young", hcp: 12 }], course: WANAKI.holeNums.map((num, i) => ({ num, par: PARS[i], si: WANAKI.si[i], yards: WANAKI.yards[i] })), formats: { net: true } });
+  const r = await api("/api/round", { name: "Week 4", courseName: "Wanaki Golf Course", customCard: { reason: "test scorecard" }, teeName: "White", players: [{ id: "b", name: "Ben Ross", hcp: 12 }, { id: "c", name: "Cy Young", hcp: 12 }], course: WANAKI.holeNums.map((num, i) => ({ num, par: PARS[i], si: WANAKI.si[i], yards: WANAKI.yards[i] })), formats: { net: true } });
   const h = await sock(r.code); for (let i = 1; i <= 18; i++) { h.send({ type: "score", playerId: "b", hole: i, strokes: PARS[i - 1] + 1 }); h.send({ type: "score", playerId: "c", hole: i, strokes: PARS[i - 1] + 2 }); }
   await until(() => api(`/api/round/${r.code}`), (s) => cnt(s.state || s) >= 36); h.ws.close();
   let e4 = (await api(`/api/league/${L.code}/state`, null, A)).events.find((e) => e.id === W4.id);
@@ -195,7 +202,7 @@ try {
   await b2.pg.locator("[data-testid=lg9-offline-resume]").click(); await sleep(400);
   ok(b2.pg.url().includes(`#/r/${c1}`), "offline: resumed the same round");
   await b2.ctx.setOffline(false);
-  const ev1 = await ctxFor(390, 844, [eve]); await openLeague(ev1.pg);
+  const ev1 = await ctxFor(390, 844, [eve], { id: eveA.id, secret: eveA.secret, name: "Eve Lane" }); await openLeague(ev1.pg); // P10-D: signed in as Eve
   await ev1.ctx.setOffline(true);
   await ev1.pg.locator("[data-testid=lg9-start]").click(); await sleep(600);
   ok(/You're offline/.test(await ev1.pg.locator("[role=alert]").first().innerText().catch(() => "")) && !ev1.pg.url().includes("#/r/"), "offline start: explains that starting needs a connection once (nothing half-created)");
@@ -246,14 +253,14 @@ try {
 
   // ---- 9. account switch + closed window ----
   const m1 = await ctxFor(390, 844, [eve], { id: mal.id, secret: mal.secret, name: "Mallory Other" }); // Eve's league spot left on a phone now signed in as Mallory
-  await openLeague(m1.pg);
-  const mb = m1.pg.locator("[data-testid=lg9-block]");
-  ok(await mb.getAttribute("data-code") === "account_mismatch" && await m1.pg.locator("[data-testid=lg9-start]").count() === 0 && await m1.pg.getByRole("link", { name: "Switch account" }).count() === 1, "account switch: told before tapping; no Start; Switch account offered");
+  await m1.pg.goto(`${base}/#/leagues/${L.code}`, { waitUntil: "load" });
+  // P10-D: the spot belongs to Eve's account, so Mallory's session gets NO league data at all (not just a blocked Start)
+  ok(await m1.pg.locator("[data-testid=league-account-mismatch]").waitFor({ timeout: 15000 }).then(() => true, () => false) && await m1.pg.locator("[data-testid=lg9-overview], [data-testid=lg9-start], [data-testid=lg9-week]").count() === 0 && await m1.pg.getByRole("button", { name: "Switch account" }).count() === 1, "account switch: told at once; no league data, no Start; Switch account offered");
   await shot(m1.pg, "block_account", ["coastal"]);
   const r6 = await api(`/api/league/${L.code}/start`, { eventId: W5.id }, { "x-league-token": eve.memberToken, ...AH(mal) });
   ok(!r6.ok && r6.error === "account_mismatch", "account switch: the server refuses it too");
   // closed window: last week, a member who didn't play
-  const e2 = await ctxFor(390, 844, [eve]); await openLeague(e2.pg);
+  const e2 = await ctxFor(390, 844, [eve], { id: eveA.id, secret: eveA.secret, name: "Eve Lane" }); await openLeague(e2.pg); // P10-D: Eve's account-bound spot, signed in as Eve
   await e2.pg.getByRole("tab", { name: "Schedule" }).click(); await e2.pg.locator(".lgx-ev", { hasText: "Week 4" }).click(); await sleep(300);
   const blk = e2.pg.locator("[data-testid=lg9-block]");
   ok(await blk.getAttribute("data-code") === "after" && /has passed/.test(await blk.innerText()) && /Ask your commissioner/.test(await blk.innerText()), "closed window: says the date has passed and who can help");
@@ -277,7 +284,7 @@ try {
     await e9("Missed week", { date: addDays(today, -6) });
     const rev = (await api(`/api/league/${L9.code}/state`, null, A9)).events.find((x) => x.id === WIN.id).rev;
     await adm9("event.rules", { eventId: WIN.id, gameId: "stableford", ifRev: rev });
-    const j = await api(`/api/league/${L9.code}/join`, { name: "Pat Lane", hcp: 9 }, {});
+    const j = await legacyGuest(L9.code, "Pat Lane", "Window League"); // P10-A2: a legacy (pre-rule) guest member
     const pw = await ctxFor(390, 844, [{ code: L9.code, name: "Window League", memberId: j.memberId, memberToken: j.memberToken }]);
     await pw.pg.goto(`${base}/#/leagues/${L9.code}`, { waitUntil: "load" }); await pw.pg.waitForSelector("[data-testid=lg9-week]", { timeout: 15000 }); await sleep(300);
     const hero = await pw.pg.locator("[data-testid=lg9-week]").first().innerText();
@@ -300,7 +307,7 @@ try {
   await cm.pg.waitForSelector("[data-testid=lg9-start]", { timeout: 10000 }).catch(() => {});
   ok(await cm.pg.locator("[data-testid=lg9-start]").count() === 1, "commissioner joins the roster -> Start My Round appears");
   // 320 and 1280
-  const n320 = await ctxFor(320, 700, [eve]); await openLeague(n320.pg); await shot(n320.pg, "overview_start", ["coastal"]);
+  const n320 = await ctxFor(320, 700, [eve], { id: eveA.id, secret: eveA.secret, name: "Eve Lane" }); await openLeague(n320.pg); await shot(n320.pg, "overview_start", ["coastal"]);
   const sw = await n320.pg.evaluate(() => document.documentElement.scrollWidth); ok(sw <= 320, `320: no horizontal overflow (${sw})`);
   const d1280 = await ctxFor(1280, 860, [amy], { id: amyA.id, secret: amyA.secret, name: "Amy Day" }); await openLeague(d1280.pg); await shot(d1280.pg, "overview_submitted", ["coastal", "apex"]);
   ok(await d1280.pg.locator(".lg9-grid").count() === 1, "1280: two-column Overview");

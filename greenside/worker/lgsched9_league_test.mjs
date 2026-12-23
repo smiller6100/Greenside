@@ -11,7 +11,7 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -19,6 +19,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 const course18 = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, yards: 380, si: i + 1 }));
 const flat = (n) => Array(18).fill(n);
@@ -40,8 +42,9 @@ async function makeRound(players, rows) {
   return { code: r.code, host: r.adminToken, sk };
 }
 const V2 = { "x-league-client": "2" };
-const c = await post("/api/league/create", { name: "Wanaki Tuesday", tz: "UTC" });
-const L = { code: c.code, A: { "x-league-admin": c.adminSecret } };
+const CH = await creatorH(); // P10-A: the signed-in creator is the commissioner account
+const c = await post("/api/league/create", { name: "Wanaki Tuesday", tz: "UTC" }, CH);
+const L = { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH } };
 const adm = (op, body = {}, h = V2) => post(`/api/league/${L.code}/admin`, { op, ...body }, { ...L.A, ...h });
 const st = (h = L.A) => get(`/api/league/${L.code}/state`, h);
 const evOf = async (id, h = L.A) => (await st(h)).events.find((e) => e.id === id);
@@ -67,7 +70,7 @@ async function run() {
   const byWeek = (d) => evs0.find((e) => e.windowStart <= d && d <= e.windowEnd);
   const thisWk = byWeek(today), nextWk = byWeek(addDays(today, 7)), lastWk = byWeek(addDays(today, -7)), wk4 = byWeek(addDays(today, 21));
 
-  const join = async (name) => { const j = await post(`/api/league/${L.code}/join`, { name }); return { ...j, H: { "x-league-token": j.memberToken } }; };
+  const join = async (name) => { const a = await creatorH(name); const j = await post(`/api/league/${L.code}/join`, { name }, a); return { ...j, H: { "x-league-token": j.memberToken, ...a } }; }; // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
   const ann = await join("Ann Fox"), bo = await join("Bo Lee"), cy = await join("Cy Park");
   // ---- 2. a round played today goes to THIS week without naming it; rules lock with the first card ----
   const R1 = await makeRound([{ id: "a1", name: "Ann Fox" }, { id: "b1", name: "Bo Lee" }], [["a1", flat(4)], ["b1", flat(5)]]);

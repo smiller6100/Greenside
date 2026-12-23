@@ -12,7 +12,7 @@ const J = async (r) => { const t = await r.text(); try { return { s: r.status, .
 const mkOpts = (owners) => ({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", PLATFORM_OWNERS: owners },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
-const mf = new Miniflare(mkOpts("P")); await mf.ready;
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), ...(mkOpts("P")) }); await mf.ready;
 const auth = (a) => ({ "x-account-id": a.id, "x-account-secret": a.secret });
 let ip = 0; const fip = () => `203.0.113.${(++ip) % 250 + 1}`;
 const post = (p, a, b, h) => mf.dispatchFetch("http://localhost" + p, { method: "POST", headers: { ...(a ? auth(a) : {}), ...(h || {}), "content-type": "application/json", "cf-connecting-ip": fip() }, body: JSON.stringify(b || {}) });
@@ -81,12 +81,12 @@ async function run() {
     const r = await sx(owner, org, code, "shotgun-assign", {});
     ok(r.ok && r.assigned === 3, "3: shotgun-assign reports 3 groups assigned");
     const sc = await scoring(owner, org, code);
-    ok(sc.groupStarts["1"] === "1" && sc.groupStarts["2"] === "2" && sc.groupStarts["3"] === "3", "3: groups 1/2/3 start on holes 1/2/3 (no wave letter under 18 groups)");
+    ok(sc.groupStarts["1"] === "1" && sc.groupStarts["2"] === "17" && sc.groupStarts["3"] === "18", `3: P11 owner rule — 3 groups compress from the back: holes 1/17/18, no wave letter (${JSON.stringify(sc.groupStarts)})`);
     // a manual edit survives until the next shotgun; shotgun overwrites it
     await sx(owner, org, code, "set-group-start", { group: "2", start: "14B" });
     ok((await scoring(owner, org, code)).groupStarts["2"] === "14B", "3: a manual start edit is stored");
     await sx(owner, org, code, "shotgun-assign", {});
-    ok((await scoring(owner, org, code)).groupStarts["2"] === "2", "3: a fresh shotgun overwrites manual edits");
+    ok((await scoring(owner, org, code)).groupStarts["2"] === "17", "3: a fresh shotgun overwrites manual edits");
   }
 
   // ---- 4) the new settings never touch membership or credentials ----
