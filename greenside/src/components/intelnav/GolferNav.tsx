@@ -26,8 +26,27 @@ export function useClubMember(signedIn: boolean): boolean {
   return member;
 }
 
+const PADMIN_KEY = "gs:platform-role"; // cache of the last answer (display only; never authorization)
+/** Whether to show the Course Data Admin entry. With account administration on: only an account holding the role.
+ *  With it off (the shared password only): as before, to club members. The server is the authority either way. */
+export function usePlatformAdmin(signedIn: boolean, member: boolean): boolean {
+  const [st, setSt] = useState<string>(() => { try { return (signedIn && localStorage.getItem(PADMIN_KEY)) || ""; } catch { return ""; } });
+  useEffect(() => {
+    if (!signedIn) { setSt(""); return; }
+    let live = true;
+    fetch("/api/admin/access", { headers: authHeaders() }).then((r) => (r.ok ? r.json() : null)).then((d: any) => {
+      if (!live || !d) return;
+      const v = d.accounts ? (d.role ? "yes" : "no") : "legacy";
+      setSt(v); try { localStorage.setItem(PADMIN_KEY, v); } catch { /* */ }
+    }).catch(() => { /* keep the cached answer */ });
+    return () => { live = false; };
+  }, [signedIn]);
+  return st === "yes" || (st === "legacy" && member);
+}
+
 export function GolferNavItems({ signedIn, onClose, onAdmin, current = "everyday" }: { signedIn: boolean; roundsCount?: number /* [CLEAN8] unused; kept so callers stay valid */; onClose: () => void; onAdmin: () => void; current?: GolferNavId | "course-mgmt" | null }) { // [DESK8] current: the persistent desktop rail marks the screen it is on
   const member = useClubMember(signedIn);
+  const platformAdmin = usePlatformAdmin(signedIn, member);
   const go = (hash: string, needsAccount?: boolean) => {
     onClose();
     if (needsAccount && !signedIn) { location.hash = "#/profile"; return; }
@@ -53,8 +72,11 @@ export function GolferNavItems({ signedIn, onClose, onAdmin, current = "everyday
       {member && <>
         <div className="drawer-sep">Club</div>
         <button data-nav="course-mgmt" onClick={() => go("#/org")}><Shield size={18} /> Course management</button>
-        {/* P12 §3 — platform administration is not part of a club's Course Management: its own heading, its own
-            full-screen workspace, and the platform admin password (checked by the server on every request). */}
+      </>}
+      {/* P12 §3 — platform administration is not part of a club's Course Management: its own heading, its own
+          full-screen workspace (the server checks every request). P12R3 — where account administration is on, the
+          entry is shown only to an account that holds the platform-admin role; otherwise as before. */}
+      {platformAdmin && <>
         <div className="drawer-sep">Platform</div>
         <button data-nav="course-admin" onClick={() => { onClose(); onAdmin(); }}><Wrench size={18} /> Course Data Admin</button>
       </>}

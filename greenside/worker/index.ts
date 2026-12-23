@@ -41,6 +41,7 @@ import { TOUR_CHILD_MAX, childCodes } from "./intelChildren"; // [INTEL8]
 import { tvRevokeAll } from "./cup9Tv"; // CUP9 — clubhouse display socket revocation
 import { meterEnv, meterRoute } from "./doMeter"; // SPECT — bench meter (TEST_MODE + DO_METER only)
 import { handleStoreAdmin } from "./storeRelease.ts"; // STORE2
+import { adminCfg, adminRouteRole, keyFingerprint, ADMIN_TOKEN_PREFIX, type AdminRole } from "./adminAuth"; // P12R3
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
@@ -89,6 +90,89 @@ async function accountAuth(env: Env, request: Request): Promise<{ id: string; se
   const stub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(id));
   try { const r = await stub.fetch("https://do/auth", { headers: { "x-secret": secret } }); if (!r.ok) return null; } catch { return null; }
   return { id, secret, stub };
+}
+
+// P12R3 — THE platform-administration gate. Every /api/admin/* route (and the three other platform-key routes) is
+// authorized here and nowhere else. Two credentials exist (see adminAuth.ts for the switches):
+//   - an admin SESSION: a short-lived signed token an account holding the platform-admin role exchanged its normal
+//     account sign-in for. Sent as x-admin-session (or in x-admin-key, where the token's prefix tells it apart).
+//     Verified by the catalog object on every request, which re-reads the account's CURRENT role.
+//   - the shared ADMIN_KEY: unchanged by default; "recovery" (break-glass, audited as such) or "off" by env.
+// `actor` is what the audit trail records; `legacy` is the unchanged shared-key behaviour (audit text as before).
+type AdminPrincipal = { kind: "key" | "recovery" | "account"; actor: string; account: string | null; role: AdminRole; legacy: boolean; exp?: number };
+const adminAuthCall = async (env: Env, body: any): Promise<any> => { try { return await (await catalog(env).fetch("https://do/adminauth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(); } catch { return { ok: false, error: "unavailable" }; } };
+async function adminPrincipal(env: Env, request: Request): Promise<AdminPrincipal | { deny: 401 | 403 }> {
+  const cfg = adminCfg(env);
+  const sess = request.headers.get("x-admin-session") || "", key = request.headers.get("x-admin-key") || "";
+  const token = sess.startsWith(ADMIN_TOKEN_PREFIX) ? sess : key.startsWith(ADMIN_TOKEN_PREFIX) ? key : "";
+  if (cfg.accounts && token) {
+    const v = await adminAuthCall(env, { op: "verify", token });
+    return v && v.ok ? { kind: "account", actor: `acct:${v.account}`, account: v.account, role: v.role, legacy: false, exp: v.exp } : { deny: 401 };
+  }
+  if (!token && key && env.ADMIN_KEY && key === env.ADMIN_KEY && (cfg.keyMode === "primary" || cfg.keyMode === "recovery")) {
+    const fp = await keyFingerprint(key);
+    return cfg.keyMode === "primary" ? { kind: "key", actor: `admin-key:${fp}`, account: null, role: "owner", legacy: true } : { kind: "recovery", actor: `recovery-key:${fp}`, account: null, role: "owner", legacy: false };
+  }
+  // A signed-in account with no admin credential is told it is not allowed (403); anyone else is unauthenticated (401).
+  if (cfg.accounts && request.headers.get("x-account-id") && (await accountAuth(env, request).catch(() => null))) return { deny: 403 };
+  return { deny: 401 };
+}
+// Routes whose own audit row already carries the actor; every other admin write gets a generic "admin-action" row.
+const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/administrators"]);
+/** Returns the authorized principal, or the Response to send. Also answers the three sign-in routes itself. */
+async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path: string): Promise<AdminPrincipal | Response> {
+  const cfg = adminCfg(env), method = request.method;
+  const noStore = { "cache-control": "no-store" };
+  // What this deployment offers and whether THIS account holds the role (the SPA uses it only to decide what to show).
+  if (path === "/api/admin/access" && method === "GET") {
+    let role: string | null = null;
+    if (cfg.accounts) { const a = await accountAuth(env, request).catch(() => null); if (a) role = (await adminAuthCall(env, { op: "role", account: a.id })).role || null; }
+    return Response.json({ ok: true, accounts: cfg.accounts, key: cfg.keyMode === "primary" || cfg.keyMode === "recovery", role }, { headers: noStore });
+  }
+  // Sign in / renew: a normal account sign-in that holds the role is exchanged for a short-lived admin session.
+  if (path === "/api/admin/session" && method === "POST") {
+    if (!cfg.accounts) return new Response("Not found", { status: 404 });
+    const a = await accountAuth(env, request).catch(() => null); if (!a) return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers: noStore });
+    const r = await adminAuthCall(env, { op: "issue", account: a.id });
+    if (!r || !r.ok) return Response.json({ ok: false, error: r?.error === "unavailable" ? "unavailable" : "forbidden" }, { status: r?.error === "unavailable" ? 503 : 403, headers: noStore });
+    return Response.json({ ok: true, token: r.token, account: r.account, role: r.role, exp: r.exp, ttlMs: r.ttlMs }, { headers: noStore });
+  }
+  const p = await adminPrincipal(env, request);
+  if (path === "/api/admin/check" && method === "POST") return Response.json({ ok: !("deny" in p), configured: !!env.ADMIN_KEY });
+  if ("deny" in p) return Response.json({ ok: false, error: p.deny === 403 ? "forbidden" : "unauthorized" }, { status: p.deny });
+  if (adminRouteRole(path, method) === "owner" && p.role !== "owner") return Response.json({ ok: false, error: "forbidden", message: "This needs a platform owner." }, { status: 403 });
+  if (path === "/api/admin/session" && method === "GET") return Response.json({ ok: true, kind: p.kind, actor: p.actor, account: p.account, role: p.role, exp: p.exp || null }, { headers: noStore });
+  // The generic write record: who asked for which admin write (the shared key in its unchanged mode records as before).
+  const osmAct = path === "/api/admin/osm-import" ? new URL(request.url).searchParams.get("action") || "status" : ""; // its actions are query-driven, whatever the method
+  if (!p.legacy && !ADMIN_SELF_AUDITED.has(path) && (osmAct ? osmAct === "start" || osmAct === "cancel" : method !== "GET")) {
+    const b: any = await request.clone().json().catch(() => ({}));
+    const id = b && validCourseId(b.id) ? String(b.id) : "";
+    ctx.waitUntil(adminAuthCall(env, { op: "audit", auditOp: "admin-action", key: id ? `cid:${id}` : "platform:admin", by: p.actor, detail: { route: path.replace("/api/admin/", "") + (osmAct ? ":" + osmAct : ""), reason: typeof b?.reason === "string" ? b.reason.slice(0, 160) : "" } }));
+  }
+  return p;
+}
+// P12R3 — the administrators list (owner only; the gate has already required an owner for this path). Granting and
+// revoking need a reason and are audited with the acting account. The account is named by its GS2 username (resolved
+// here) or its account id. 404 while account administration is not enabled.
+async function handleAdministrators(path: string, request: Request, env: Env, adm: AdminPrincipal): Promise<Response | null> {
+  if (path !== "/api/admin/administrators") return null;
+  if (!adminCfg(env).accounts) return new Response("Not found", { status: 404 });
+  const hdr = { "content-type": "application/json", "cache-control": "no-store" };
+  if (request.method === "GET") return new Response(JSON.stringify(await adminAuthCall(env, { op: "list" })), { headers: hdr });
+  if (request.method !== "POST") return new Response("Not found", { status: 404 });
+  const b = await request.json<any>().catch(() => ({}));
+  const action = b.action === "revoke" ? "revoke" : b.action === "grant" ? "grant" : "";
+  if (!action) return Response.json({ ok: false, error: "bad-action" }, { status: 400 });
+  let account = String(b.accountId || "").trim(), label = "";
+  if (!account && b.username) {
+    const uname = normUser(b.username);
+    if (!USERNAME_RE.test(uname)) return Response.json({ ok: false, error: "no-such-account", message: "No account with that username." }, { status: 404 });
+    const rec: any = await (await credStub(env, uname).fetch("https://do/record")).json().catch(() => ({}));
+    if (!rec || !rec.exists || !rec.accountId) return Response.json({ ok: false, error: "no-such-account", message: "No account with that username." }, { status: 404 });
+    account = String(rec.accountId); label = uname;
+  }
+  const r = await catalog(env).fetch("https://do/adminauth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: action, account, label, role: b.role, reason: b.reason, by: adm.actor }) });
+  return new Response(await r.text(), { status: r.status, headers: hdr });
 }
 
 // Produce (and cache) a hole map for a coordinate. Shared by the public route and the admin probe.
@@ -1659,12 +1743,11 @@ export default {
 
     // ---- Admin (gated by the ADMIN_KEY secret set in the Cloudflare dashboard) ----
     if (path.startsWith("/api/admin/")) {
-      const key = request.headers.get("x-admin-key") || "";
-      const ok = !!env.ADMIN_KEY && key === env.ADMIN_KEY;
-      if (path === "/api/admin/check" && request.method === "POST") {
-        return Response.json({ ok, configured: !!env.ADMIN_KEY });
-      }
-      if (!ok) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      // P12R3 — the ONE gate: shared key (unchanged by default), or an account's admin session when enabled.
+      const adm = await adminGate(env, request, ctx, path);
+      if (adm instanceof Response) return adm;
+      const admBy = (legacy: string) => (adm.legacy ? legacy : adm.actor); // audit actor; the unchanged key mode keeps its old text
+      { const r = await handleAdministrators(path, request, env, adm); if (r) return r; }
       { const r = await handleStoreAdmin(path, request, env as any); if (r) return r; } // STORE2 — storage release registry / downgrade drain
       // Reset a user's password (the interim recovery path until self-serve email reset is wired up).
       if (path === "/api/admin/account-reset" && request.method === "POST") {
@@ -1778,7 +1861,7 @@ export default {
           if (source.startsWith("cid:") || !Number.isFinite(la) || !Number.isFinite(ln) || haversineMeters(Number(rec.lat), Number(rec.lng), la, ln) > 1500)
             return Response.json({ ok: false, error: "bad-source", message: "Pick one of the earlier maps listed for this course." });
         }
-        const by = String(b.by || "").trim().slice(0, 60);
+        const by = adm.legacy ? String(b.by || "").trim().slice(0, 60) : adm.actor; // P12R3: an account session / recovery key is its own audit identity
         const doClaim = async (extra: any) => (await catalog(env).fetch("https://do/claimmap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: mk.key, source, by: by || "admin", ...extra }) })).json() as Promise<any>;
         // Refuse over an existing id map before asking for confirmation (audited).
         const pre = await doClaim({ check: true });
@@ -1808,14 +1891,13 @@ export default {
       // verification to the SAVED map of that course + layout.
       // ---- P12 §3 — Course Data Admin workspace (platform administration; admin key enforced above for /api/admin/*) ----
       if (path === "/api/admin/courses/suggestions" && request.method === "GET") { const k = url.searchParams.get("key"); return new Response(await (await catalog(env).fetch(`https://do/suggestions${k ? `?key=${encodeURIComponent(k)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
-      if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, by: String(b.by || "admin").slice(0, 80) }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, by: adm.legacy ? String(b.by || "admin").slice(0, 80) : adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/dashboard" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/admindash")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/list" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/adminlist")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
       if ((path === "/api/admin/courses/archive" || path === "/api/admin/courses/geoqa") && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
-        const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
-        const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
+        const by = adm.actor; // audit identity comes from the authorization actually presented (account id, or a fingerprint of the key), never the body
         const r = await catalog(env).fetch(`https://do/${path.endsWith("archive") ? "archive" : "geoqa"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by }) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
@@ -1856,8 +1938,7 @@ export default {
         const mCard = !lay.layout && !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null) : null;
         const assoc = saved && mCard ? assocReport(saved.map?.holes || [], mCard) : null;
         if (request.method === "GET") return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, card: mCard, assoc, key: mk.key });
-        const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
-        const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
+        const by = adm.actor; // audit identity comes from the authorization actually presented (account id, or a fingerprint of the key), never the body
         // "Use this OpenStreetMap course": the Worker re-reads OSM and builds exactly the chosen course's holes.
         let replace: any = undefined;
         if (b.useOsm != null) {
@@ -1885,26 +1966,24 @@ export default {
       // PAR9 — admin card correction with reason + evidence (append-only log, version bump, provenance "admin").
       if (path === "/api/admin/courses/correct" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
-        const r = await catalog(env).fetch("https://do/correctcard", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) });
+        const r = await catalog(env).fetch("https://do/correctcard", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: admBy("admin") }) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       // P11-1 — reconciliation tool: duplicate candidates with evidence; preview / admin-approved merge; undo; history.
       if (path === "/api/admin/courses/duplicates" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/dupes")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/conflicts" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/conflicts")).text(), { headers: { "content-type": "application/json" } });
-      if (path === "/api/admin/courses/conflicts/resolve" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return new Response(await (await catalog(env).fetch("https://do/conflictresolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) })).text(), { headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/conflicts/resolve" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return new Response(await (await catalog(env).fetch("https://do/conflictresolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: admBy("admin") }) })).text(), { headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/merges" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/merges")).text(), { headers: { "content-type": "application/json" } });
       if ((path === "/api/admin/courses/merge" || path === "/api/admin/courses/unmerge") && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
-        // Audit identity comes from the authorization actually presented (a fingerprint of the admin key), never the body.
-        const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
-        const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
+        const by = adm.actor; // audit identity comes from the authorization actually presented (account id, or a fingerprint of the key), never the body
         const r = await catalog(env).fetch(`https://do/${path.endsWith("unmerge") ? "unmerge" : "merge"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by }) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       // P11-5 — audited admin location correction (see CourseCatalog /admincoords).
       if (path === "/api/admin/courses/location" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
-        const r = await catalog(env).fetch("https://do/admincoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) });
+        const r = await catalog(env).fetch("https://do/admincoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: admBy("admin") }) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       if (path === "/api/admin/courses/verify" && request.method === "POST") {
@@ -1920,7 +1999,7 @@ export default {
         const body = await request.text();
         { let pb: any = {}; try { pb = JSON.parse(body); } catch { /* */ } const reason = String(pb?.reason || "").trim();
           if (reason.length < 3) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
-          await catalog(env).fetch("https://do/archive", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: pb.id, reason: `hard delete: ${reason}`, by: "admin" }) }).catch(() => {}); }
+          await catalog(env).fetch("https://do/archive", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: pb.id, reason: `hard delete: ${reason}`, by: admBy("admin") }) }).catch(() => {}); }
         const r = await catalog(env).fetch("https://do/delete", { method: "POST", headers: { "content-type": "application/json" }, body });
         return new Response(await r.text(), { headers: { "content-type": "application/json" } });
       }
@@ -2024,8 +2103,6 @@ export default {
       // [COMMISH] documented recovery: the site operator (ADMIN_KEY) names a new lead commissioner when the lead's account
       // is lost. Reason required; recorded in the event's permission audit. Works for Cups and leagues.
       if (path === "/api/admin/commish-recover" && request.method === "POST") {
-        const key = request.headers.get("x-admin-key") || "";
-        if (!env.ADMIN_KEY || key !== env.ADMIN_KEY) return new Response("Unauthorized", { status: 401 });
         const b = await request.json<any>().catch(() => ({}));
         const code = String(b.code || "").toUpperCase();
         if (!/^[A-Z0-9]{3,12}$/.test(code)) return Response.json({ ok: false, error: "bad-code" }, { status: 400 });
@@ -2060,8 +2137,7 @@ export default {
 
     // ---- Clubhouse live field: every active round at a course (admin only) ----
     if (path === "/api/clubhouse" && request.method === "GET") {
-      const key = request.headers.get("x-admin-key") || "";
-      if (!env.ADMIN_KEY || key !== env.ADMIN_KEY) return new Response("Unauthorized", { status: 401 });
+      { const adm = await adminPrincipal(env, request); if ("deny" in adm) return new Response("Unauthorized", { status: adm.deny }); } // P12R3: same gate as /api/admin/*
       const lat = parseFloat(url.searchParams.get("lat") || "");
       const lng = parseFloat(url.searchParams.get("lng") || "");
       if (!isFinite(lat) || !isFinite(lng)) return Response.json({ rounds: [] });
@@ -3835,7 +3911,7 @@ export default {
       const confOf = (e: any) => e ? (e.src === "gps" ? Math.max(0.6, 0.85 - (Number(e.acc) || 10) * 0.013) : 0.7) : 0.7;
       const hole = buildCrowdHole(holeNum, b.par != null ? Number(b.par) : null, green ? green.coord : null, tee ? tee.coord : null);
       // An administrator's own pin (platform key) is applied to the shared map directly, as before.
-      if (env.ADMIN_KEY && request.headers.get("x-admin-key") === env.ADMIN_KEY) {
+      if ((request.headers.get("x-admin-key") || request.headers.get("x-admin-session")) && !("deny" in (await adminPrincipal(env, request)))) { // P12R3: same gate as /api/admin/*
         const r = await catalog(env).fetch("https://do/savehole", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ coordkey: smk.key, ...smk.body, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd" }),
@@ -3854,8 +3930,7 @@ export default {
 
     // Save a Course Mapper export as a course's permanent hole map (admin only).
     if (path === "/api/coursemap" && request.method === "POST") {
-      const key = request.headers.get("x-admin-key") || "";
-      if (!env.ADMIN_KEY || key !== env.ADMIN_KEY) return new Response("Unauthorized", { status: 401 });
+      { const adm = await adminPrincipal(env, request); if ("deny" in adm) return new Response("Unauthorized", { status: adm.deny }); } // P12R3: same gate as /api/admin/*
       const exp = await request.json<any>().catch(() => null);
       const lat = Number(exp && exp.lat), lng = Number(exp && exp.lng);
       if (!exp || !isFinite(lat) || !isFinite(lng)) return Response.json({ ok: false, error: "bad-input" });

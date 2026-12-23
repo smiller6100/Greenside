@@ -9,6 +9,7 @@ import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/cou
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
 import { assocReport, cardFromRecord, measureHole } from "../src/lib/holeAssoc"; // P12 §2/§3
+import { adminAuthDO } from "./adminAuth"; // P12R3
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -391,6 +392,8 @@ export class CourseCatalog implements DurableObject {
     const url = new URL(request.url);
     const sql = this.ctx.storage.sql;
     { const r = await catalogStoreReg(this.ctx.storage, url, request); if (r) return r; } // STORE2 — release registry
+    // P12R3 — platform administrator records, admin sessions and the generic admin write record (see adminAuth.ts).
+    if (url.pathname === "/adminauth" && request.method === "POST") return adminAuthDO(sql, this.env, await request.json<any>().catch(() => ({})));
 
     // Save a hole map for a course (by rounded coord key). Replaces any existing map there.
     if (url.pathname.endsWith("/savemap") && request.method === "POST") {
@@ -1578,7 +1581,8 @@ export class CourseCatalog implements DurableObject {
       const out = rows.map((r) => { const idn = CourseCatalog.identOf(String(r.key)); let name = "";
         if (idn) { if (!names.has(idn.cid)) { const c: any = sql.exec("SELECT name FROM courses WHERE id = ?", idn.cid).toArray()[0]; names.set(idn.cid, c ? String(c.name) : ""); } name = names.get(idn.cid) || ""; }
         let d: any = null; try { d = JSON.parse(r.detail); } catch { d = { reason: String(r.detail || "") }; }
-        return { at: Number(r.at), op: r.op, courseId: idn?.cid || null, layout: idn?.layout || null, course: name, by: r.by_txt, reason: d?.reason || "", evidence: d?.evidence || "", changes: Array.isArray(d?.changes) ? d.changes.length : 0, fields: Array.isArray(d?.changes) ? [...new Set(d.changes.map((c: any) => c.field))].slice(0, 8) : [] }; });
+        let byName = ""; if (String(r.by_txt || "").startsWith("acct:")) { try { byName = String((sql.exec("SELECT label FROM platform_admins WHERE account = ?", String(r.by_txt).slice(5)).toArray()[0] as any)?.label || ""); } catch { /* no administrators recorded yet */ } } // P12R3
+        return { at: Number(r.at), op: r.op, courseId: idn?.cid || null, layout: idn?.layout || null, course: name, by: r.by_txt, ...(byName ? { byName } : {}), reason: d?.reason || "", evidence: d?.evidence || "", changes: Array.isArray(d?.changes) ? d.changes.length : 0, fields: Array.isArray(d?.changes) ? [...new Set(d.changes.map((c: any) => c.field))].slice(0, 8) : [] }; });
       return Response.json({ ok: true, activity: out });
     }
 
