@@ -4,23 +4,25 @@
 //   #/admin                      dashboard (real stored counts; each tile opens the matching database filter)
 //   #/admin/courses[?f=filter]   the course database: search, filters, one row per course
 //   #/admin/course/<id>[/tab]    one course: scorecard QA, the mapping workspace, history
+//   #/admin/mapping              the Mapping Center: problems the server found with course maps, as review tasks
 //   #/admin/review               what needs a person: map mismatches, scorecards in doubt; the geometry check
 //   #/admin/duplicates           duplicate / identity reconciliation
 //   #/admin/imports              OpenStreetMap import (dry run first)
 //   #/admin/activity             the audit trail
 // Nothing here deletes data: a course is archived (hidden from golfer search, restorable), merged or corrected.
 import { useEffect, useMemo, useState } from "react";
-import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, RefreshCw, Archive, ArchiveRestore, Pencil } from "lucide-react";
+import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, RefreshCw, Archive, ArchiveRestore, Pencil, MapPinned } from "lucide-react";
 import { LogoMark } from "../components/Logo";
 import CourseQAPanel from "../components/CourseQAPanel";
 import CourseReviewQueue from "../components/CourseReviewQueue";
 import CourseReconcilePanel from "../components/CourseReconcilePanel";
 import MapWorkspace, { type MapLink } from "../components/admin12/MapWorkspace";
+import MappingCenter from "../components/admin12/MappingCenter";
 import { askText, askConfirm } from "../components/ui/ask9";
 import { adminKeyGet, adminKeySet, adminKeyClear, adminAccess, adminSignIn, adminWhoGet, adminWhoClear, type AdminAccess, type AdminWho } from "../lib/adminSession";
 
 type Row = any;
-const NAV: [string, string, any][] = [["", "Dashboard", LayoutDashboard], ["courses", "Courses", Database], ["review", "Review", ClipboardCheck], ["duplicates", "Duplicates", GitMerge], ["imports", "Imports", DownloadCloud], ["activity", "Activity", HistoryIcon]];
+const NAV: [string, string, any][] = [["", "Dashboard", LayoutDashboard], ["courses", "Courses", Database], ["mapping", "Mapping Center", MapPinned], ["review", "Review", ClipboardCheck], ["duplicates", "Duplicates", GitMerge], ["imports", "Imports", DownloadCloud], ["activity", "Activity", HistoryIcon]];
 const FILTERS: [string, string, (c: Row) => boolean][] = [
   ["all", "All", (c) => !c.archived],
   ["review", "Needs review", (c) => !c.archived && c.review.length > 0],
@@ -35,7 +37,7 @@ const FILTERS: [string, string, (c: Row) => boolean][] = [
 ];
 const CARD_CHIP: Record<string, [string, string]> = { complete: ["Scorecard complete", "ok"], review: ["Scorecard in doubt", "bad"], incomplete: ["Scorecard incomplete", "warn"] };
 const MAP_CHIP: Record<string, [string, string]> = { verified: ["Map verified", "ok"], complete: ["Map complete", ""], partial: ["Map incomplete", "warn"], none: ["No map", "warn"] };
-const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "admin-publish": "Map published", "admin-publish-override": "Map published with an override", "admin-restore": "Earlier map revision restored", "admin-restore-override": "Earlier map revision restored with an override", "conflict-resolve": "Scorecard conflict resolved", "conflict-reopen": "Scorecard conflict reopened", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused", "admin-action": "Admin change", "admin-grant": "Administrator added", "admin-revoke": "Administrator removed" };
+const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "admin-publish": "Map published", "admin-publish-override": "Map published with an override", "admin-restore": "Earlier map revision restored", "admin-restore-override": "Earlier map revision restored with an override", "conflict-resolve": "Scorecard conflict resolved", "task-assigned": "Mapping task assigned", "task-unassigned": "Mapping task unassigned", "task-started": "Mapping task started", "task-stopped": "Mapping task paused", "task-resolved": "Mapping task resolved", "task-dismissed": "Mapping task dismissed", "task-reopened": "Mapping task reopened", "conflict-reopen": "Scorecard conflict reopened", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused", "admin-action": "Admin change", "admin-grant": "Administrator added", "admin-revoke": "Administrator removed" };
 const when = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
 const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const [p, q] = h.split("?"); const seg = p.split("/").filter(Boolean); const qs = new URLSearchParams(q || "");
   // P12R3 — deep link to a hole: #/admin/course/<id>/map?layout=<layout>&hole=<n>&issue=<code>&msg=<text>
@@ -142,6 +144,7 @@ export default function CourseDataAdmin() {
         {sec === "" && access && access.accounts && (!who || who.role === "owner") && <Administrators adminKey={key} me={who ? who.account : ""} />}
         {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
         {sec === "course" && route.seg[1] && <CoursePage key={route.seg[1]} id={route.seg[1]} tab={route.seg[2] || "scorecard"} row={(list || []).find((c) => c.id === route.seg[1]) || null} adminKey={key} onChanged={reload} link={route.link} />}
+        {sec === "mapping" && <MappingCenter adminKey={key} go={go} />}
         {sec === "review" && <Review list={list} adminKey={key} onChanged={reload} />}
         {sec === "duplicates" && <div className="cda-panel"><CourseReconcilePanel adminKey={key} onOpen={(id) => go(`course/${id}`)} /></div>}
         {sec === "imports" && <Imports adminKey={key} />}

@@ -247,7 +247,11 @@ const signInUi = async (pg, user) => { if (!/#\/profile/.test(pg.url())) await p
     const sheet = pg.locator(".m9-sheet"); // first visit to a round: "Join this round" — take the seat with this golfer's name, or watch
     if (await sheet.isVisible().catch(() => false)) { const seat = sheet.locator("button", { hasText: who || "\u0000" }).first(); if (who && await seat.isVisible().catch(() => false)) await seat.click(); else await sheet.getByRole("button", { name: /Just watching/ }).click(); await sheet.waitFor({ state: "hidden", timeout: 8000 }).catch(() => {}); }
     await play.click();
-    return pg.waitForFunction(() => { if (document.querySelector(".cap-ui")) return "capture"; if (document.querySelector(".glmap-panel") && !document.querySelector(".cap-ui")) return "mapped"; if (document.querySelector(".holemap-empty")) return "empty"; return null; }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => "none"); };
+    const seen = () => pg.waitForFunction(() => { if (document.querySelector(".cap-ui")) return "capture"; if (document.querySelector(".glmap-panel") && !document.querySelector(".cap-ui")) return "mapped"; if (document.querySelector(".hm-pinlink")) return "unmapped"; if (document.querySelector(".holemap-empty .spin")) return null; if (document.querySelector(".holemap-empty")) return "empty"; return null; }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => "none");
+    let mode = await seen();
+    // P12R3: an unmapped hole shows "no distances" and an OPTIONAL "Add my own pin" link; pinning is never the default screen
+    if (mode === "unmapped") { await pg.locator(".hm-pinlink").first().click(); await pg.locator(".cap-ui").waitFor({ timeout: 10000 }).catch(() => {}); mode = (await pg.locator(".cap-ui").count()) ? "capture" : "empty"; }
+    return mode; };
   ACCOUNT = PA; const { ctx, pg } = await newPage();
   const saves = []; pg.on("response", async (r) => { if (r.url().endsWith("/api/savehole")) { try { saves.push(await r.json()); } catch { /* */ } } });
   const m0 = await holeMode(pg, RA, "Ann");

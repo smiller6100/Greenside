@@ -10,6 +10,7 @@ import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
 import { assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, validationCurrent, activeResolutions, ASSOC_ENGINE, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
 import { adminAuthDO } from "./adminAuth"; // P12R3
+import { mcInit, mapCenterDO, mcApply, buildReport, type McHost } from "./mapCenter"; // P12R3 — Mapping Center
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -151,6 +152,7 @@ export class CourseCatalog implements DurableObject {
       this.ctx.storage.sql.exec(
         `CREATE TABLE IF NOT EXISTS linkcodes (code TEXT PRIMARY KEY, account TEXT, secret TEXT, expires INTEGER)`
       );
+      mcInit(this.ctx.storage.sql as any); // P12R3 — Mapping Center task queue (in-DO DDL, no migration)
     });
   }
 
@@ -573,7 +575,66 @@ export class CourseCatalog implements DurableObject {
   }
   static extOf(v: any): Record<string, string> { try { const o = typeof v === "string" ? JSON.parse(v) : v; return o && typeof o === "object" ? Object.fromEntries(Object.entries(o).filter(([k, x]) => /^[a-z]{2,12}$/.test(k) && typeof x === "string" && x.length <= 80)) as any : {}; } catch { return {}; } }
 
+  // ---- P12R3 — Mapping Center (./mapCenter.ts) ---------------------------------------------------------------------
+  // The catalog record a task may be filed against: canonical, in golfer search (not merged, not archived) and never the
+  // sandbox test course.
+  mcHost(): McHost {
+    return { env: this.env, course: (cid: string) => {
+      const id = this.resolveId(String(cid || ""));
+      const r: any = this.ctx.storage.sql.exec("SELECT id,name,where_txt,merged_into,COALESCE(archived,0) AS archived,COALESCE(sandbox,0) AS sandbox FROM courses WHERE id = ?", id).toArray()[0];
+      if (!r) return null;
+      return { id: String(r.id), name: String(r.name || ""), where: String(r.where_txt || ""), ok: id === cid && !Number(r.sandbox) && !Number(r.archived) && !r.merged_into };
+    } };
+  }
+  mcAudit = (op: string, key: string, by: string, detail: any) => { try { this.ctx.storage.sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), op, key, "mapcenter", by, JSON.stringify(detail).slice(0, 2000)); } catch { /* */ } };
+  // Check a course again from what the catalog itself holds (its scorecard and each saved map), after a correction.
+  // No provider request. Layouts with no saved map are judged on scorecard-level tasks only: there is no evidence
+  // about their geometry here, so their geometry tasks stay as they are until a later load.
+  mcRevalidate(cidIn: string, src: "admin" | "system" = "admin"): any {
+    const sql = this.ctx.storage.sql, host = this.mcHost(), c = host.course(cidIn), now = Date.now();
+    if (!c || !c.ok) {
+      // archived, merged away or removed: nothing left for an administrator to correct there
+      const open = sql.exec("SELECT id FROM mc_task WHERE cid = ? AND status IN ('open','in-progress')", cidIn).toArray() as any[];
+      for (const t of open) { sql.exec("UPDATE mc_task SET status = 'dismissed', resolved_at = ?, resolved_by = 'system', resolution = ? WHERE id = ?", now, "The course is no longer in golfer search (archived, merged or removed).", t.id); sql.exec("INSERT INTO mc_log (task,at,by_txt,op,reason) VALUES (?,?,?,?,?)", t.id, now, "system", "dismissed", "course archived, merged or removed"); }
+      return { ok: true, dismissed: open.length };
+    }
+    const cid = c.id, rows = new Map<string, any>();
+    for (const r of sql.exec("SELECT coordkey,map,verified,validation,resolved FROM holemaps WHERE coordkey = ? OR coordkey LIKE ?", `cid:${cid}`, `cid:${cid}/%`).toArray() as any[]) { const idn = CourseCatalog.identOf(String(r.coordkey)); if (idn && idn.cid === cid) rows.set(idn.layout || "", r); }
+    const layouts = new Set<string>([...rows.keys(), ...(sql.exec("SELECT DISTINCT layout FROM mc_task WHERE cid = ? AND status IN ('open','in-progress')", cid).toArray() as any[]).map((r) => String(r.layout || ""))]);
+    const out: any = { ok: true, layouts: [] as any[] };
+    for (const lay of [...layouts].slice(0, 12)) {
+      const row = rows.get(lay) || null, ci = this.cardInfo(cid, lay || null);
+      let map: any = null, it: any = null;
+      if (row) { try { map = JSON.parse(row.map); } catch { map = null; } it = this.integrityOf(String(row.coordkey), row); }
+      const rep = buildReport({ cid, layout: lay || null, src, map: map && map.available !== false && Array.isArray(map.holes) ? { ...map, available: true, struct: undefined } : null, card: ci.card, cardState: ci.state, verified: !!Number(row?.verified), resolved: it?.resolved || [], stamp: it?.stamp });
+      out.layouts.push({ layout: lay || null, ...mcApply(sql as any, host, rep, now) });
+    }
+    return out;
+  }
+  // Routes after which the course is checked again: every admin correction of a map or a scorecard, and the bulk check.
+  static MC_AFTER = /\/(mappublish|maprestore|mapedit|mapresolve|suggestion|correctcard|claimmap|setverified|geoqa|archive|merge|unmerge|delete|admincoords|setcoords)$/;
   async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/mc" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      if (b?.op === "revalidate") return Response.json(this.mcRevalidate(String(b.cid || ""), b.src === "system" ? "system" : "admin"));
+      return mapCenterDO(this.ctx.storage.sql as any, this.mcHost(), b, this.mcAudit);
+    }
+    const watch = request.method === "POST" && CourseCatalog.MC_AFTER.test(url.pathname);
+    let body: any = null; if (watch) { try { body = await request.clone().json(); } catch { body = null; } }
+    const res = await this.route(request);
+    if (watch && res.ok && body && typeof body === "object") {
+      try {
+        const ids = new Set<string>(); const take = (v: any) => { if (typeof v !== "string") return; const m = /^(?:cid:)?(c_[A-Za-z0-9-]{4,40})(?:\/.*)?$/.exec(v); if (m) ids.add(m[1]); };
+        for (const v of Object.values(body)) take(v);
+        if (url.pathname.endsWith("/suggestion") && Number.isInteger(Number(body.id))) take((this.ctx.storage.sql.exec("SELECT key FROM mapsuggest WHERE id = ?", Number(body.id)).toArray()[0] as any)?.key);
+        if (url.pathname.endsWith("/geoqa")) { const j: any = await res.clone().json().catch(() => null); for (const x of j?.checked || []) take(x?.key); }
+        for (const id of [...ids].slice(0, 30)) this.mcRevalidate(id, url.pathname.endsWith("/geoqa") ? "system" : "admin");
+      } catch { /* the queue never affects the correction itself */ }
+    }
+    return res;
+  }
+  async route(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const sql = this.ctx.storage.sql;
     { const r = await catalogStoreReg(this.ctx.storage, url, request); if (r) return r; } // STORE2 — release registry
@@ -866,7 +927,7 @@ export class CourseCatalog implements DurableObject {
         if (!id || b.reset) {
           const card = sandboxCard();
           if (!id) {
-            const up: any = await (await this.fetch(new Request("https://do/upsert", { method: "POST", body: JSON.stringify({ name: SANDBOX_NAME, where: SANDBOX_WHERE, lat: SANDBOX_ORIGIN[0], lng: SANDBOX_ORIGIN[1], ...card, source: "manual", coordSrc: "admin" }) }))).json();
+            const up: any = await (await this.route(new Request("https://do/upsert", { method: "POST", body: JSON.stringify({ name: SANDBOX_NAME, where: SANDBOX_WHERE, lat: SANDBOX_ORIGIN[0], lng: SANDBOX_ORIGIN[1], ...card, source: "manual", coordSrc: "admin" }) }))).json();
             id = up?.id || null; if (!id) return Response.json({ ok: false, error: "sandbox-create-failed" }, { status: 500 });
           }
           sql.exec("UPDATE courses SET sandbox = 1, name = ?, where_txt = ?, lat = ?, lng = ?, holes = ?, tees = ?, default_tee = ?, verified = 1, archived = 0, merged_into = '~sandbox' WHERE id = ?", SANDBOX_NAME, SANDBOX_WHERE, SANDBOX_ORIGIN[0], SANDBOX_ORIGIN[1], JSON.stringify(card.holes), JSON.stringify(card.tees), card.defaultTee, id);
@@ -1145,7 +1206,9 @@ export class CourseCatalog implements DurableObject {
       const res = this.resolveMap(key, legacy, { scope: url.searchParams.get("scope"), nameKey: url.searchParams.get("namekey"), courseName: url.searchParams.get("course"), wantHoles: Number(url.searchParams.get("holes")) || 0, adopt: !isIdKey(key) && url.searchParams.get("adopt") === "1" });
       const idnG = isIdKey(key) ? CourseCatalog.identOf(key) : null;
       const ciG = idnG ? this.cardInfo(idnG.cid, idnG.layout) : null;
-      const cardOut = ciG ? { cardState: ciG.state, card: ciG.card, cardRev: ciG.cardRev } : {};
+      // `mc`: how many Mapping Center tasks are open for this course + layout (so a healthy course costs no extra call)
+      let mcN = 0; if (idnG) { try { mcN = Number((sql.exec("SELECT COUNT(*) AS c FROM mc_task WHERE cid = ? AND layout = ? AND status IN ('open','in-progress')", idnG.cid, idnG.layout || "").toArray()[0] as any)?.c) || 0; } catch { mcN = 0; } }
+      const cardOut = ciG ? { cardState: ciG.state, card: ciG.card, cardRev: ciG.cardRev, mc: mcN } : {};
       if (!res.row) return Response.json({ found: false, reason: res.reason || null, ...cardOut });
       const r = res.row as any;
       try {
@@ -1912,7 +1975,7 @@ export class CourseCatalog implements DurableObject {
         if (!isIdKey(String(row.key))) return Response.json({ ok: false, error: "not-a-catalog-course" }, { status: 422 });
         if (!reason) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
         let body: any = {}; try { body = JSON.parse(row.body); } catch { /* */ }
-        const r: any = await (await this.fetch(new Request("https://do/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: row.key, holeNum: row.hole, hole: body.hole, hasTee: body.hasTee, hasGreen: body.hasGreen, teeConf: body.teeConf, greenConf: body.greenConf, provenance: "crowd", courseName: body.courseName || "crowd" }) }))).json();
+        const r: any = await (await this.route(new Request("https://do/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: row.key, holeNum: row.hole, hole: body.hole, hasTee: body.hasTee, hasGreen: body.hasGreen, teeConf: body.teeConf, greenConf: body.greenConf, provenance: "crowd", courseName: body.courseName || "crowd" }) }))).json();
         if (!r || !r.ok) return Response.json({ ok: false, error: "apply-failed" }, { status: 409 });
       }
       sql.exec("UPDATE mapsuggest SET status=?, decided_by=?, decided_at=? WHERE id=?", b.action === "accept" ? "accepted" : "dismissed", by, Date.now(), row.id);
@@ -1920,7 +1983,7 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ ok: true, status: b.action === "accept" ? "accepted" : "dismissed" });
     }
     if (url.pathname.endsWith("/admindash")) {
-      const list: any = await (await this.fetch(new Request("https://do/adminlist"))).json();
+      const list: any = await (await this.route(new Request("https://do/adminlist"))).json();
       const cs: any[] = (list.courses || []), live = cs.filter((c) => !c.archived);
       const n = (f: (c: any) => boolean) => live.filter(f).length;
       const dayStr = (back: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - back); return d.toISOString().slice(0, 10); };

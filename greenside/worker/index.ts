@@ -30,7 +30,8 @@ import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } 
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
 import { assocReport, assocSummary, cardFromRecord, mapIssues, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
-import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps } from "./sharedMap"; // P12 round 3
+import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
+import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
@@ -121,7 +122,7 @@ async function adminPrincipal(env: Env, request: Request): Promise<AdminPrincipa
 }
 // Routes whose own audit row already carries the actor; every other admin write gets a generic "admin-action" row.
 // (mapdraft stores its author on the private draft and mappreview writes nothing: neither is a published change.)
-const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/administrators"]);
+const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/administrators", "/api/admin/courses/mapcenter/task"]);
 /** Returns the authorized principal, or the Response to send. Also answers the three sign-in routes itself. */
 async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path: string): Promise<AdminPrincipal | Response> {
   const cfg = adminCfg(env), method = request.method;
@@ -317,6 +318,44 @@ const mapDeps = (env: any, ctx: any): MapDeps => ({
   number: (map, card) => numberHolesFromCard(map, card as any[]),
   metric: (map, type) => mapMetric(env, ctx, map, type),
 });
+
+// P12R3 — MAPPING CENTER (./mapCenter.ts). Wherever the server has just computed the facts about a catalog course's map
+// (a golfer's hole-map load, the round-creation warm-up, an automatic re-ask after an outage), it files what is wrong
+// as a review task for the administrators. Rules kept here:
+//  - nothing is filed without a catalog-confirmed, canonical course identity, and never for the sandbox test course:
+//    a typed / uncatalogued course creates no task (it only moves the existing daily "nothing mapped there" counter);
+//  - it makes no provider request and no catalog read of its own: it reuses the load that just happened;
+//  - it never delays the answer: the work starts after the response has been handed back (ctx.waitUntil);
+//  - a healthy course with nothing open costs no call at all (`tasks` came back with the map read).
+function mcObserve(env: any, ctx: any, ident: IdentAt | null, L: MapLoad, src: "golfer" | "warm" | "system", wait = false): Promise<any> | null {
+  if (!ident || ident.sandbox !== false || !validCourseId(ident.cid) || !L.catalogOk || !L.cardState) return null;
+  const p = (async () => {
+    if (!wait) await new Promise((r) => setTimeout(r, 0)); // after the response is on its way
+    const rep = buildReport({ cid: ident.cid, layout: ident.layout || null, src, map: L.map, card: L.card, cardState: L.cardState, verified: L.verified, resolved: Array.isArray(L.integ?.resolved) ? L.integ.resolved : [], stamp: L.integ?.stamp });
+    if (!rep.issues.length && !(L.tasks && L.tasks > 0)) return null;
+    return await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "report", report: rep }) })).json();
+  })().catch(() => null);
+  if (!wait) { try { ctx.waitUntil(p); } catch { /* */ } }
+  return p;
+}
+// Ask the map provider again for courses whose last lookup found no source reachable. Bounded and backed off by the
+// catalog (`due` hands each outage out at most MC_MAX_RETRY times, with a doubling wait); driven by an administrator
+// opening the Mapping Center or pressing "Check again" — never by a golfer's request. A golfer's own later request
+// for the course asks the provider anyway, and its answer clears the outage in the same way.
+async function mcRetry(env: any, ctx: any, limit: number, taskId = 0, by = ""): Promise<any[]> {
+  const d: any = await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "due", limit, id: taskId || undefined, by }) })).json().catch(() => null);
+  const out: any[] = [];
+  for (const t of (d && Array.isArray(d.due) ? d.due : [])) {
+    const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(t.cid)}`)).json().catch(() => null);
+    if (!rec || !rec.found || rec.lat == null || rec.lng == null) { out.push({ id: t.id, result: "no-location" }); continue; }
+    const ident = await mapIdentFor(env, Number(rec.lat), Number(rec.lng), t.cid, t.layout);
+    if (!ident) { out.push({ id: t.id, result: "no-identity" }); continue; }
+    const L = await loadCourseMap(mapDeps(env, ctx), { lat: Number(rec.lat), lng: Number(rec.lng), wantHoles: 0, course: null, ident });
+    const r = await mcObserve(env, ctx, ident, L, "system", true);
+    out.push({ id: t.id, result: L.map && L.map.available ? "map" : L.map && L.map.reason === "provider-unavailable" ? "still-unavailable" : L.map && L.map.reason === "no-geometry" ? "no-geometry" : "unknown", filed: r });
+  }
+  return out;
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // LGCID — great-circle distance (m), for checking an admin-picked earlier map is at this course.
@@ -1244,7 +1283,8 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
       // P12 round 3 — only a course whose shared map could be banked at all is warmed; the name, coordinate, hole count
       // and scorecard all come from the catalog inside loadCourseMap (the round's values are not passed on).
       if (!idn || !idn.auth || !idn.at || idn.sandbox) return;
-      await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles: 0, course: null, ident: idn });
+      const Lw = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles: 0, course: null, ident: idn });
+      await mcObserve(env, ctx, idn, Lw, "warm", true); // P12R3 — Mapping Center: file what this load found (already off the request path)
     })().catch(() => {}));
   }
   return { code, adminToken, lat, lng }; // LGDASH9 — lat/lng let a league start remember where its course is
@@ -1996,6 +2036,28 @@ export default {
       if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
       // P12 round 3 — resolve (or re-open) individual contradicted holes of a VERIFIED map: reason + evidence, bound to
       // the scorecard revision and geometry signature the administrator reviewed (from mapview), audited.
+      // P12R3 — MAPPING CENTER: the server's own queue of course-data problems (./mapCenter.ts; stored in the catalog).
+      if (path.startsWith("/api/admin/courses/mapcenter")) {
+        const mc = async (body: any) => { const r = await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } }); };
+        if (path === "/api/admin/courses/mapcenter" && request.method === "GET") {
+          ctx.waitUntil(mcRetry(env, ctx, 2).catch(() => [])); // bounded, backed-off re-asks of outages (never on a golfer's request)
+          const r = await mc({ op: "list", status: url.searchParams.get("status") || "active", cid: url.searchParams.get("id") || "", limit: Number(url.searchParams.get("limit")) || 200 });
+          const j: any = await r.json().catch(() => ({ ok: false }));
+          // who a task can be assigned to: the signed-in administrator, and the administrators on record
+          let admins: { actor: string; label: string }[] = [];
+          try { const l: any = await adminAuthCall(env, { op: "list" }); admins = (Array.isArray(l?.admins) ? l.admins : []).filter((a: any) => a && a.active).map((a: any) => ({ actor: `acct:${a.account}`, label: String(a.label || "") })).slice(0, 50); } catch { admins = []; }
+          return Response.json({ ...j, me: adm.actor, admins }, { status: r.status, headers: { "cache-control": "no-store" } });
+        }
+        if (path === "/api/admin/courses/mapcenter/task" && request.method === "GET") return mc({ op: "get", id: Number(url.searchParams.get("id")) });
+        if (path === "/api/admin/courses/mapcenter/task" && request.method === "POST") {
+          const b = await request.json<any>().catch(() => ({}));
+          if (b.action === "retry") { const out = await mcRetry(env, ctx, 1, Number(b.id), adm.actor); if (!out.length) return Response.json({ ok: false, error: "not-an-open-outage" }, { status: 409 }); const t: any = await (await mc({ op: "get", id: Number(b.id) })).json(); return Response.json({ ok: true, retried: out[0].result, task: t.task || null }); }
+          return mc({ op: "act", id: Number(b.id), action: b.action, assignee: typeof b.assignee === "string" ? b.assignee : "", reason: b.reason, by: adm.actor });
+        }
+        // Check one course again from what the catalog holds (scorecard + saved maps). No provider request.
+        if (path === "/api/admin/courses/mapcenter/recheck" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); if (!validCourseId(b.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 }); return mc({ op: "revalidate", cid: b.id }); }
+        return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      }
       if (path === "/api/admin/courses/mapresolve" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         if (!validCourseId(b.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
@@ -3974,6 +4036,7 @@ export default {
       // build is banked only after the catalog itself validates it, and nothing from this request reaches a shared map.
       const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: gCourse, ident: gIdent, layoutHint: url.searchParams.get("layout") });
       const map: any = L.map, prov = L.prov;
+      mcObserve(env, ctx, gIdent, L, "golfer"); // P12R3 — Mapping Center (after the response; catalog identities only)
       if (!map) return Response.json({ available: false });
       stampAssoc(map, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
       if (L.scope) map.scope = L.scope; else delete map.scope;
@@ -4001,6 +4064,7 @@ export default {
       // discard a saved map, number holes for everyone or decide what is banked. A card sent by the client judges and
       // numbers a private copy of this one response: it withholds, it never banks and never makes a map "plausible".
       const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: pCourse, ident: pIdent, layoutHint: typeof b.layout === "string" ? b.layout : null });
+      mcObserve(env, ctx, pIdent, L, "golfer"); // P12R3 — Mapping Center: judged on the catalog's map and card only (never the client's card)
       let map: any = L.map; const pVerified = L.verified, mk = { scope: L.scope };
       const pCard = L.card || (!pIdent?.layout && sent.length >= 3 ? sent : null);
       if (map && map.available && !L.card && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) { map = JSON.parse(JSON.stringify(map)); numberHolesFromCard(map, card); }

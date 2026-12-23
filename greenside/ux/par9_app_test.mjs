@@ -126,6 +126,9 @@ const openHole9 = async (mode = "coastal", shotName = null) => {
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg);
   await pg.locator(".cuph-next").click();
+  // P12R3: an unmapped hole no longer opens in pinning mode; the optional "Add my own pin" link opens it
+  await pg.waitForSelector(".hm-pinlink, .glmap-top", { timeout: 10000 }).catch(() => {});
+  if (await pg.locator(".hm-pinlink").count()) await pg.locator(".hm-pinlink").first().click();
   await pg.waitForSelector(".glmap-top", { timeout: 10000 }).catch(() => {});
   await pg.waitForTimeout(900);
   const txt = async (sel, attr) => (await pg.locator(sel).count()) ? ((attr ? await pg.locator(sel).first().getAttribute(attr) : await pg.locator(sel).first().textContent()) || "") : "";
