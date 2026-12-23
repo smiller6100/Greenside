@@ -412,6 +412,33 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 | Brandybrook vs authoritative scorecard | OUTSTANDING (owner: official card photo/link) | record flagged needs-review |
 | Remaining: canonical id model + reconciliation tool, real-course corpus, universal /mapper, Cup privacy (E), P1 leagues/Cup usability/resume, P2, P3 | pending | |
 
+## Package 12 — Course Intelligence, Administration, Product Experience, Business Readiness (IN PROGRESS — notes `docs/review/p12/P12_NOTES.md`; prod `20f054f` = Package 11; NOT deployed)
+
+Six states per item: design / implementation / functional verification (automated + running app) / independent verification (ChatGPT) / deployment / physical acceptance (owner's phone). "—" = not started.
+
+| Item | Design | Implementation | Functional verification | Independent | Deployed | Physical |
+|---|---|---|---|---|---|---|
+| §2 Measurement + whole-course association engine (`src/lib/holeAssoc.ts`); Greywalls served its own holes; unreliable geometry withheld, scoring kept | done | done `1e2a491` | p12_assoc 38/0; p12_greywalls_app 13/0 | pending | no | pending |
+| §2 Only the catalog card steers course choice / banking (client card judges only) | done | done | p12_assoc, p11_mapper 45/0 | pending | no | n/a |
+| §2 QA pipeline: read-only geometry check + review queue | done | done `d0dac90` | p12_admin 62/0 | pending | no | n/a |
+| §2 Real fixtures: Greywalls (OSM real, card partial), Brandybrook (official) | done | done | in suite | pending | no | n/a |
+| §2 Real fixtures: Merrill Hills, Bristlecone, Bergamont, Wanaki, Timber Ridge geometry; 9-hole and 27-hole real courses | — | — | NOT DONE (official cards exist for three; no OSM geometry fixtures fetched) | — | — | — |
+| §2 Composed-nine (27-hole) layouts validated | partial | reports "unknown", never "ok" | not validated | — | — | — |
+| §3 Full-screen Course Data Admin (dashboard, database, course page, review, duplicates, imports, activity) | done | done `077723c` | p12_admin_app 86/0 at 390 / 820 / 1440 | pending | no | pending |
+| §3 Mapping workspace (imagery, pan / zoom / rotate, edit tools, renumber / swap, undo / redo, review / save / verify) | done | done `077723c` | p12_admin_app; p11_mapper_app 20/0 | pending | no | pending (imagery not testable headless) |
+| §3 Archive / restore replaces Delete in the list | done | done | p12_admin | pending | no | pending |
+| §3 Platform admin separate from Course Management, enforced server-side | done | done (key-based) | p12_admin (401 without key) | pending | no | n/a |
+| §3 Platform-admin ACCOUNT role (instead of a shared key) | owner decision | — | — | — | — | — |
+| §4 GS2 Test Golf Club: synthetic 18-hole course, searchable by owner / test staff, server-isolated test rounds, simulated position, audited reset | done | done `8945485` | p12_sandbox 36/0; p12_sandbox_app 11/0 | pending | no | pending |
+| §5 History Edit (pencil) / Delete (trash), confirmation, discard, recoverable 30 days, cross-device, no resurrection | done | done `d61158d` | p12_history_app 43/0 (two devices) | pending | no | pending |
+| §5 Change course / tee of a round played live in GS2 | — | NOT DONE (entered / scanned rounds can) | — | — | — | — |
+| §6 Facility / course / layout / tee revision tables; teeCategory sent by the app in every format; nine-hole selections | — | NOT DONE (server gate accepts teeCategory; no production card has category rows yet) | — | — | — | — |
+| §7 Leagues dashboard / scheduling / points editor; Ryder Cup and tournaments; registration + QR + scanner + branding; Live Course | — | NOT DONE in this package | — | — | — | — |
+| §8 Business readiness (onboarding, account policy, friends, monetization architecture) | — | NOT DONE; owner decisions listed in the Package 12 report | — | — | — | — |
+| §9 Capacity: 400 connections, reconnect storms, percentiles, cost | — | see the Package 12 report for what was run | — | — | — | — |
+| §10 App-wide premium QA | ongoing | app gates + premium audit + a11y run at integration | see report | pending | no | pending |
+| Brandybrook production correction | ready since P11 | not applied (owner authorization required) | — | — | — | — |
+
 ## Top outstanding items (priority order) — updated 2026-12-19 (review package 9)
 1. Independent review (ChatGPT) of package 9 at 98809f1; deployed on the owner's "Deploy" as `2442a6d` (live: SW `gss-gs2-v3`, manifest `#142640`). Prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).
 2. On-device acceptance: `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md` Journey P (P1–P25).

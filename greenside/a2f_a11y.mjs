@@ -183,7 +183,12 @@ KEY.push(
   ["course management (outings) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Outings"), expect: { sel: ".cm-top h1", text: "Outings" } }],
   ["course management (reports) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Reports"), expect: { sel: ".cm-top h1", text: "Reports" } }],
   ["course management (staff) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Staff"), expect: { sel: ".cm-top h1", text: "Staff" } }],
-  ["history (round review)", "#/history", { init: histInit, wait: 1300, before: async (page) => { await page.locator(".hist-open").first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); }, expect: { sel: ".rd-title" } }],
+  ["history (round review)", "#/history", { init: histInit, wait: 1300, before: async (page) => { await page.locator(".hist-open").first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); }, expect: { sel: ".rd-title" } }],  // P12 — the new History actions and the full-screen Course Data Admin workspace
+  ["history (delete confirmation)", "#/history", { init: histInit, wait: 1300, before: async (page) => { await page.locator(".hist-act").last().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(500); }, expect: { sel: '[data-testid="m9-ask-confirm"]' } }],
+  ["Course Data Admin (sign in)", "#/admin", { wait: 1200, expect: { sel: ".cda-authcard" } }],
+  ["Course Data Admin (dashboard)", "#/admin", { wait: 1200, before: async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(1200); }, expect: { sel: '[data-testid="cda-dashboard"]' } }],
+  ["Course Data Admin (course database)", "#/admin", { wait: 1200, before: async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(900); await page.locator(".cda-nav button", { hasText: "Courses" }).click(); await page.waitForTimeout(900); }, expect: { sel: ".cda-search" } }],
+  ["Course Data Admin (review)", "#/admin", { wait: 1200, before: async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(900); await page.locator(".cda-nav button", { hasText: "Review" }).click(); await page.waitForTimeout(900); } }],
 );
 console.log("\n== WS-H key screens × appearances ==");
 for (const appearance of ["coastal", "apex", "lowpower"]) {

@@ -1,0 +1,100 @@
+{
+  "environment": "miniflare (workerd) in one process on one container; local measurement, not Cloudflare production",
+  "rounds": 20,
+  "concurrentSockets": 400,
+  "connectStorm": {
+    "wallMs": 919,
+    "connectMs": {
+      "n": 400,
+      "p50": 187.5,
+      "p95": 248,
+      "p99": 256.3,
+      "max": 256.5
+    },
+    "registerMs": {
+      "n": 400,
+      "p50": 419.6,
+      "p95": 642.5,
+      "p99": 662.5,
+      "max": 666.5
+    },
+    "identifyMs": {
+      "n": 400,
+      "p50": 223.9,
+      "p95": 391,
+      "p99": 421.9,
+      "max": 431
+    }
+  },
+  "reconnectStorms": [
+    {
+      "label": "storm 1",
+      "wallMs": 226,
+      "reIdentified": 400,
+      "timeToIdentifiedMs": {
+        "n": 400,
+        "p50": 213.5,
+        "p95": 222.2,
+        "p99": 225.7,
+        "max": 225.7
+      }
+    },
+    {
+      "label": "storm 2",
+      "wallMs": 195,
+      "reIdentified": 400,
+      "timeToIdentifiedMs": {
+        "n": 400,
+        "p50": 185.5,
+        "p95": 195.1,
+        "p99": 195.1,
+        "max": 195.1
+      }
+    },
+    {
+      "label": "storm 3",
+      "wallMs": 203,
+      "reIdentified": 400,
+      "timeToIdentifiedMs": {
+        "n": 400,
+        "p50": 192.9,
+        "p95": 201.5,
+        "p99": 202.6,
+        "max": 202.6
+      }
+    },
+    {
+      "label": "storm mid-round",
+      "wallMs": 225,
+      "reIdentified": 400,
+      "timeToIdentifiedMs": {
+        "n": 400,
+        "p50": 209.6,
+        "p95": 223.1,
+        "p99": 225.3,
+        "max": 225.3
+      }
+    }
+  ],
+  "scoring": {
+    "ops": 2400,
+    "applied": 2400,
+    "refused": 0,
+    "lost": 0,
+    "wallMs": 5568,
+    "opsPerSec": 431,
+    "ackMs": {
+      "n": 2400,
+      "p50": 526.1,
+      "p95": 785,
+      "p99": 995.3,
+      "max": 1215.9
+    }
+  },
+  "traffic": {
+    "httpRequests": 80,
+    "socketMessagesToServer": 4800,
+    "socketMessagesFromServer": 62800,
+    "serverMessagesPerScore": 26.2
+  }
+}

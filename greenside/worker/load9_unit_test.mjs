@@ -81,7 +81,9 @@ const src = (p) => readFileSync(join(process.cwd(), p), "utf8");
   ok(/url\.origin !== self\.location\.origin\) return;/.test(sw), "the service worker ignores cross-origin requests (satellite tiles are never stored: licensing)");
   ok(!/arcgis/i.test(sw), "…and has no imagery cache");
   const geo = src("src/components/hole/useHoleGeometry.ts");
-  ok(/const early: any = nonce === 0 \? readCachedHoleMap\(lat, lng, n, scope, ident\)/.test(geo), "course geometry: stale-while-revalidate from the identity-checked offline cache");
+  // P12 §2: the offline copy is still read identity-checked, and is additionally re-judged against the round's card
+  // (a cached map of the wrong course is never shown first).
+  ok(/const readOk = \(\) => \{ const m: any = readCachedHoleMap\(lat, lng, n, scope, ident\);[^\n]*fitsCard\(m\)/.test(geo) && /const early: any = nonce === 0 \? readOk\(\)/.test(geo), "course geometry: stale-while-revalidate from the identity-checked, card-checked offline cache");
   const vc = src("vite.config.ts"), rp = src("scripts/routePreload.ts");
   ok(/routePreload\(\)/.test(vc) && /modulepreload/.test(rp) && /fetchpriority","low"/.test(rp), "route preload plugin wired (hole map chunks at low priority)");
   const gsl = src("src/components/GsLoading.tsx");

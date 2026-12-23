@@ -42,3 +42,47 @@ Scope: the owner / ChatGPT memo "GS2 Package 12 — Course Intelligence, Adminis
 
 ## Found on the way
 - The casual hole header showed "0 yds" when the card has no yardage for the hole. Fixed: the yardage is omitted.
+
+## §2 Security hardening (found in self-review)
+- A scorecard sent by the client is used only to judge the map **for that client** (withhold unreliable distances).
+- Only the **catalog's** scorecard may steer which OSM course is chosen, discard a saved map, or decide what is banked for everyone. A crafted card can no longer poison the shared map.
+
+## §3 Course Data Admin — what replaced the popup
+- **Root cause of the owner's screenshots:** the admin lived in a phone-width bottom sheet. Each row was a flex line of name + four buttons, so names wrapped a word per line and the buttons overlapped.
+- **Now:** its own full-screen workspace at `#/admin` (`src/screens/CourseDataAdmin.tsx`), not a sheet.
+  - Dashboard: counts read from the database, each linking to its filtered list. Provider figures are the last 7 days of real lookups; nothing is estimated.
+  - Course database: search plus status filters. Each row is name, town, layout and statuses, with actions beneath the name on a phone.
+  - Course page: Scorecard, Map and History tabs. Rename, and Archive / Restore with a reason.
+  - Review: maps that disagree with their card, courses with no location, the read-only geometry check, duplicates.
+- **Mapping workspace** (`src/components/admin12/MapWorkspace.tsx`): imagery under the vectors, pan / zoom / rotate, whole-course and hole views, OSM courses at the facility judged against the card, tee / green / centerline / outline / fairway / bunker / water editing, measuring tape, undo / redo, renumber and swap with a suggested numbering, card beside map, review then save then verify.
+- **Kept from P11:** version check on every save, reason required, evidence required to verify or to change a verified map, audit trail, verified maps never replaced by automation.
+- **No Delete in the list.** Archive is recoverable: the record, card and maps are kept, and the course leaves golfer search.
+- **Removed from the UI, still on the server:** the "check hole-map coverage" tool and hard delete (`/api/admin/coverage`, `/api/admin/courses/delete`). Owner decision whether to retire the endpoints.
+- **Separation:** platform Course Data Admin is its own screen under a "Platform" menu heading; every `/api/admin/*` route requires the platform admin key on the server. The key is held in memory only, never stored on the device. Course Management (a club's own events) cannot reach these routes.
+- **Imagery:** Esri World Imagery tiles, displayed with attribution and never stored or redistributed. No paid mapping service was added. Unverified by test: tiles are blocked in the headless test browser, so imagery rendering needs a look on a real device.
+- **Schema:** three additive columns via in-DO `ALTER TABLE ... ADD COLUMN` (`holemaps.assoc`, `courses.archived`, `courses.archive_note`), plus `courses.sandbox` for §4. No Wrangler migration, no new Durable Object class. Rollback-safe: the previous release ignores columns it does not know.
+
+## §5 Round history edit and delete
+- **Root causes.**
+  - The eye-slash only set a `hidden` flag on this device. It never reached the account, so the round stayed on other devices and in the cloud.
+  - A round deleted on one device lingered on any other device that already held it: the server refused that device's upload, but nothing told the device to drop its copy.
+  - Ending a round a second time (after reopening it to fix a score) overwrote its finish time, which moved its date.
+- **Now.**
+  - Pencil = Edit, trash = Delete, on each row and in the review. Delete asks first, worded per case: delete an own round, discard an unfinished one, remove a shared or competition round from my history only.
+  - Delete uses the account's server tombstone. Ordinary uploads of a deleted round are refused, other devices drop their copy on the next sync, and Home stops offering a discarded round.
+  - Recoverable for 30 days from "Recently deleted" on any device. Restore is the only way back.
+  - Edit, entered or scanned round: reopens in its own review screen with scores, putts, fairways, date, course and tee prefilled, and saves as the same round.
+  - Edit, round played in GS2: the date is corrected in History; scores, putts and fairways are corrected on the round's own live card, so every player sees it. Stats and the handicap estimate read the same list, so they recalculate at once.
+- **Limit:** changing the course or tee of a round that was played live in GS2 is not offered yet (the live round owns its card). Entered and scanned rounds can change both.
+- **Competition rounds:** no personal edit. Removing one affects my history only; the competition's official results are untouched.
+- Evidence: `ux/p12_history_app_test.mjs` 43/0, two devices on one account.
+
+## §4 GS2 Test Golf Club
+- The existing sandbox organization (`gss-test-club`, internal id unchanged) now displays as **GS2 Test Golf Club**.
+- It has a generated course (`worker/sandboxCourse.ts`): 18 holes, par 72, Blue / White / Red tees with rating and slope, and a full hole map. Par 4s and 5s are doglegs built to the White yardage, so map and card agree by construction. Nothing is copied from a real course, and it is labeled a test course wherever it appears.
+- **Who finds it:** a platform owner or test-club staff, by searching "GS2 Test". The server decides from the signed-in account. It never appears in anyone else's search, in Nearby, or in card identification.
+- **Isolation is server-side.** An everyday round on it is created with `env=test` whatever the client sends. The existing sandbox rules then apply: its record goes to the separate test namespace, and stats, handicap estimate, History, course popularity and Live Course never read it. A production competition on it is refused.
+- **Simulated position:** a labeled strip on the play screen of a test round only (Off / Tee / Mid-hole / Green). It feeds the hole view and is never broadcast.
+- **Reset:** platform owner only, reason required, audited in the map audit trail. It restores the course card and map; it does not touch rounds or events. The existing "Clear event list" reset is unchanged.
+- **Limit:** test rounds are deliberately absent from History, so History edit / delete is exercised with ordinary rounds, not test rounds.
+- Evidence: `worker/p12_sandbox_test.mjs` 36/0, `ux/p12_sandbox_app_test.mjs` 11/0.
