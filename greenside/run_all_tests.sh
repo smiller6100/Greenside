@@ -305,6 +305,7 @@ run "P12 sandbox club + synthetic test course" "node" worker/p12_sandbox_test.mj
 run "P12R map integrity (review findings, real OSM fixtures)" "node" worker/p12r_integrity_test.mjs
 run "P12R real-course corpus (official Legend cards vs OSM)" "node" worker/p12_realcourse_test.mjs
 run "P12R3 shared-map integrity + verified-map conflicts (real OSM fixtures)" "node" worker/p12r3_integrity_test.mjs
+run "P12R3 universal OSM engine + worldwide corpus (geometry only)" "node" worker/p12r3_universal_test.mjs
 run "P12R history: deletion generations" "node" worker/p12r_history_test.mjs
 run "P12R rollback safety (Package 11 build on current data)" "node" worker/p12r_rollback_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs

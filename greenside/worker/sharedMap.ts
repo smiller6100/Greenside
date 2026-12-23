@@ -20,7 +20,7 @@
 //
 // Dependencies are injected (catalog fetch, live geometry source) so the fail-closed behaviour is testable with a
 // catalog that fails in every way a real one can.
-import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, geoSigOf, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
+import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
 import { idMapKey, validCourseId, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { mapScope, legacyMapKey, scopedMapKey } from "../src/lib/teeAssoc";
 
@@ -30,7 +30,7 @@ export type CatalogFetch = (path: string, init?: RequestInit) => Promise<Respons
 export type MapDeps = {
   cat: CatalogFetch;
   /** live geometry for a point (the OSM pipeline); the Response body is the hole-map JSON */
-  live: (lat: number, lng: number, wantHoles: number, courseName: string | null, card: CardHole[] | null) => Promise<Response>;
+  live: (lat: number, lng: number, wantHoles: number, courseName: string | null, card: CardHole[] | null, layout?: string | null) => Promise<Response>;
   /** number unnumbered mapped holes from a card (forced assignments only); returns how many were numbered */
   number?: (map: any, card: { num: number; par: number | null | undefined; yards: number | null | undefined }[]) => number;
   metric?: (map: any, type?: string) => void;
@@ -95,8 +95,11 @@ export type MapLoad = {
 };
 
 /** Load the map for a request. Everything shared is decided from catalog answers only. */
-export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number; wantHoles: number; course: string | null; ident: IdentAt | null }): Promise<MapLoad> {
+export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number; wantHoles: number; course: string | null; ident: IdentAt | null; layoutHint?: string | null }): Promise<MapLoad> {
   const ident = q.ident;
+  // Which nines (OSM loops) a live build selects: the layout of the catalog-confirmed identity. A layout the request
+  // names without such an identity only steers that one private, never-banked answer (no identity = nothing is banked).
+  const loopLayout = ident ? (ident.layout || null) : (typeof q.layoutHint === "string" && validLayout(q.layoutHint) ? q.layoutHint : null);
   const at: [number, number] = ident && ident.at ? ident.at : [q.lat, q.lng];
   const name = ident ? (ident.name ?? null) : q.course;
   const want = ident ? (ident.holes || 0) : q.wantHoles;
@@ -140,7 +143,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
 
   if (!out.map) {
     let lm: any = null;
-    try { lm = await (await deps.live(at[0], at[1], want, name, out.card)).json(); } catch { lm = null; }
+    try { lm = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout)).json(); } catch { lm = null; }
     if (deps.metric) deps.metric(lm);
     if (lm && lm.available && Array.isArray(lm.holes)) {
       out.map = lm; out.source = "live"; out.verified = false; out.prov = "osm"; out.integ = null;
@@ -168,6 +171,8 @@ export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean,
   if (!map || !map.available || !Array.isArray(map.holes)) return;
   for (const k of ["assoc", "guidance", "trusted", "holdHoles", "geoState", "conflict", "resolvedHoles", "validation"]) delete map[k];
   if (verified) map.trusted = true; // a person verified this geometry: devices keep it without re-deriving
+  // Structural evidence (numbering, routing continuity, containment, missing tee/green), card or no card. Report only.
+  try { map.struct = structSummary(structuralEvidence(map)); } catch { delete map.struct; }
   const authCard = !!opt.authCard && !!card;
   const amb = !verified && map.ambiguous ? map.ambiguous : null;
   if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (amb) map.guidance = "withheld"; return; }

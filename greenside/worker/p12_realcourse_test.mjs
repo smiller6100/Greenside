@@ -9,7 +9,8 @@
 //    is the evidence, and the assertions pin what was OBSERVED on 2026-12-23. Nothing in the engine was loosened to
 //    make a course pass; a real course that shows failing holes is asserted as such and listed for human review.
 //  * Negative controls: course A's official card against course B's geometry.
-//  * Courses WITHOUT a reachable official card (Marquette GC, Wanaki, Timber Ridge, the 9-hole, 27-hole and 36-hole
+//  * Courses WITHOUT a reachable official card (Marquette GC, Wanaki, Timber Ridge — East Lansing MI, with the Minocqua WI
+//    course of the same name kept as a disambiguation case —, the 9-hole, 27-hole and 36-hole
 //    facilities): structural facts only — hole count, numbering, measurable centerlines. These are NEVER "verified".
 //
 // Run: npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error
@@ -125,7 +126,9 @@ console.log("\n== negative controls: one course's OFFICIAL card against another 
     else { ok(r.status === "mismatch" && r.fails >= 2, `card ${a.slug} on ${g.slug} geometry is a mismatch (${r.status}, ${r.fails} holes fail)`);
       ok(r2.status === "mismatch", `card ${a.slug} (longest three tees) on ${g.slug} geometry is a mismatch (${r2.status}, ${r2.fails} fail)`); } }
   const weakest = CARDED.flatMap((a) => CARDED.filter((g) => g !== a).map((g) => ({ k: `${a.slug} card / ${g.slug} geometry`, f: M[a.slug][g.slug].fails }))).sort((x, y) => x.f - y.f)[0];
-  console.log(`   weakest separation: ${weakest.k} — only ${weakest.f} of 18 holes fail (the all-tee range reaches down to the family tee, so most par 4s/5s "fit" anything)`);
+  const wk = CARDED.flatMap((a) => CARDED.filter((g) => g !== a).map((g) => M[a.slug][g.slug])).sort((x, y) => x.fails - y.fails)[0];
+  console.log(`   weakest separation: ${weakest.k} — only ${weakest.f} of 18 holes fail the all-tee range (it reaches down to the family tee, so most par 4s/5s "fit" anything); per-tee association (P12R3): ${wk.perTee ? `${wk.perTee.off} of ${wk.perTee.n} holes are off the best-following tee` : "n/a"}`);
+  ok(wk.perTee && wk.perTee.off >= 8, `the weakest wrong-course pair no longer rests on the 2-hole threshold: ${wk.perTee?.off} of 18 holes are off every tee's sequence`);
 }
 
 // ------------------------------------------------------------------ 3. NO official card — geometry only (never "verified")
@@ -165,11 +168,13 @@ const basic = (slug, r, n) => {
 {
   const w = await geo("Wanaki Golf Course (Menomonee Falls, WI)", "wanaki", { lat: 43.1108, lng: -88.1733, holes: 18, name: "Wanaki Golf Course" });
   basic("wanaki", w, 18); ok(w.m.osmName === "Wanaki Golf Course", "wanaki: OSM course name");
-  // "Timber Ridge" is ambiguous: OSM/Nominatim (2026-12-23) know ONE in Wisconsin — Timber Ridge Golf Club, Minocqua
-  // (Oneida County, ~200 miles north of the other corpus courses) — plus Timber Ridge Golf Club in East Lansing MI and
-  // Brockport NY. The Wisconsin one is used; the owner should confirm which course was meant.
-  const t = await geo("Timber Ridge Golf Club (Minocqua, WI — candidate, see note)", "timber_ridge_minocqua", { lat: 45.8225, lng: -89.7449, holes: 18, name: "Timber Ridge Golf Club" });
-  basic("timber ridge (minocqua)", t, 18); ok(t.m.osmName === "Timber Ridge Golf Club", "timber ridge: OSM course name");
+  // "Timber Ridge": the owner's reference is Timber Ridge Golf Club, EAST LANSING, MICHIGAN (OSM way 378698160, fetched
+  // 2026-12-23). Round 2 used the Minocqua, Wisconsin course of the same name; that fixture is kept, relabelled, as a
+  // same-name disambiguation case (a different course). Neither has a reachable official card: geometry only.
+  const t = await geo("Timber Ridge Golf Club (East Lansing, MI — the owner's reference)", "timber_ridge_east_lansing", { lat: 42.7796, lng: -84.4273, holes: 18, name: "Timber Ridge Golf Club" });
+  basic("timber ridge (east lansing)", t, 18); ok(t.m.osmName === "Timber Ridge Golf Club" && t.m.holes.every((h) => Math.abs(h.tee[0] - 42.78) < 0.02 && Math.abs(h.tee[1] + 84.43) < 0.03), "timber ridge (east lansing): OSM course name, at 42.78 N 84.43 W");
+  const t2 = await geo("SAME NAME, DIFFERENT COURSE: Timber Ridge Golf Club (Minocqua, WI)", "same_name_timber_ridge_minocqua_wi", { lat: 45.8225, lng: -89.7449, holes: 18, name: "Timber Ridge Golf Club" });
+  basic("same name: timber ridge (minocqua)", t2, 18); ok(t2.m.osmName === "Timber Ridge Golf Club" && t2.m.holes.every((h) => h.tee[0] > 45), "same name (minocqua): the same OSM name, a different course 500 km away");
 }
 
 // 3c. 9-hole courses
@@ -192,16 +197,26 @@ const basic = (slug, r, n) => {
   ok(i.ways.length === 27 && i.m.counts.found === 27, "ironwood: the fixture carries all 27 hole ways and the parser sees them");
   ok(i.st.n <= 27 && i.m.holes.filter((h) => h.ref != null).every((h) => h.ref >= 1 && h.ref <= 9), `ironwood: no hole number above 9 is invented for a 27-hole facility (${i.st.n} holes returned)`);
   const idx = i.m.holes.map((h) => wayIdx(i, h)); const nines = new Set(idx.filter((x) => x >= 0).map((x) => Math.floor(x / 9)));
-  if (i.st.n !== 27) finding(`Ironwood: 27 holes requested, ${i.st.n} returned (refs ${i.st.refs.map((r) => r ?? "?").join(",")}). The three nines all carry ref 1..9 in one boundary; the parser keeps the FIRST way per number and drops the rest.`);
-  if (nines.size > 1 && i.st.n < 27) finding(`Ironwood: the returned holes are a MIX of ${nines.size} different nines (fixture way index per returned hole: ${idx.join(",")}; 0-8 = first nine, 9-17 = second, 18-26 = third). Two ways are tagged ref "Birr - 1"/"Birr - 2" (not a number), so holes 1-2 come from another nine and the real Birr 1-2 come back unnumbered.`);
+  // P12R3: the three nines are now told apart ("Birr - 1/2" names one; the other two by routing). With no layout the
+  // 27-hole request still cannot be one course, so the answer stays ambiguous and withheld — with the loops listed.
+  ok(i.m.ambiguous && i.m.guidance === "withheld" && Array.isArray(i.m.loops) && i.m.loops.length === 3 && i.m.loops.every((l) => l.holes === 9 && l.nums.join() === "1,2,3,4,5,6,7,8,9") && i.m.loops.some((l) => l.key === "birr" && l.source === "label") && i.m.loops.filter((l) => l.source === "routing").length === 2,
+    `ironwood: three complete nines are identified (${(i.m.loops || []).map((l) => `${l.label} [${l.source}]`).join("; ")}); with no nines named the build is ambiguous and withheld`);
+  if (i.st.n !== 27) finding(`Ironwood: 27 holes requested with no layout: ${i.st.n} returned as an AMBIGUOUS, withheld build (first way per number${nines.size > 1 ? `, a mix of ${nines.size} nines` : ""}). The nines are separable (see loops) but OSM names only one ("Birr"); a layout's nine names must be mapped to the two unnamed loops by an administrator.`);
   const e = await geo("Evergreen Country Club (Walworth County, WI) — 27 holes (North / East / South nines)", "evergreen_27", { lat: 42.7149, lng: -88.5355, holes: 27, name: "Evergreen Country Club" });
   ok(e.m.available && e.m._live && e.st.measurable && neverVerified(e.m), "evergreen: a map is derived, measurable, and never called verified");
   ok(e.ways.length === 26 && !e.ways.some((w) => w.tags.ref === "6S"), "evergreen: OSM (api.openstreetmap.org, 2026-12-23) has 26 hole ways — 6S is missing (way 1016259969 was retagged golf=cartpath in June 2026)");
   ok(e.st.unique && e.st.numbered && e.st.refs.every((r) => r >= 1 && r <= 9), `evergreen: returned hole numbers are unique and within 1..9 (${e.st.refs.join(",")})`);
   const eidx = e.m.holes.map((h) => wayIdx(e, h)); const letters = new Set(eidx.map((x) => (e.ways[x]?.tags.ref || "?").slice(-1)));
   ok(letters.size === 1, `evergreen: the returned holes all belong to ONE nine (${[...letters].join(",")})`);
-  if (e.st.n !== 27) finding(`Evergreen: 27 holes requested, ${e.st.n} returned — only the ${[...letters].join("/")} nine. Refs "1N"/"1E"/"1S" all parse to 1, so the other two nines are dropped as duplicates; there is no way to ask for the East or South nine, and South can never be complete (6S missing in OSM).`);
-  if (e.m.counts.courses > 1) finding(`Evergreen: the boundary is a multipolygon relation whose outer ring is split over ${e.m.counts.courses} member ways; the parser treats each member way as its own closed "course" ring instead of joining them.`);
+  // P12R3: refs "1N" / "1E" / "1S" are number + nine. A layout that names nines selects them, in play order.
+  const evq = async (layout, d) => { CUR = e.osm; return get(`/api/holemap?lat=${42.7149 + d}&lng=-88.5355&holes=18&course=${encodeURIComponent("Evergreen Country Club")}&layout=${encodeURIComponent(layout)}`); };
+  const ne = await evq("n:north+east", 0.0003), sn = await evq("n:south+north", 0.0004);
+  const sfx = (m) => m.holes.map((h) => (e.ways[wayIdx(e, h)]?.tags.ref || "?").slice(-1)).join("");
+  ok(ne.available && !ne.ambiguous && ne.holes.map((h) => h.ref).join() === "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18" && sfx(ne) === "NNNNNNNNNEEEEEEEEE", `evergreen n:north+east: holes 1-9 are the N ways, 10-18 the E ways (${sfx(ne)})`);
+  ok(sn.available && !sn.ambiguous && sn.holes.map((h) => h.ref).join() === "1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17,18" && sfx(sn) === "SSSSSSSSNNNNNNNNN" && sn.struct && sn.struct.missing.join() === "6", `evergreen n:south+north: 17 holes — South's hole 6 is not in OSM and is reported missing, not invented (${sn.holes.map((h) => h.ref).join()})`);
+  ok(e.m.ambiguous && e.m.guidance === "withheld" && e.m.loops && e.m.loops.map((l) => l.key).join() === "n,e,s", "evergreen with no nines named: ambiguous, withheld, loops N / E / S listed");
+  if (e.st.n !== 27) finding(`Evergreen: 27 holes requested with no layout, ${e.st.n} returned as an ambiguous, withheld build. Nines are selectable by layout (n:north+east etc.); South can never be complete (6S missing in OSM).`);
+  if (e.m.counts.courses > 1) finding(`Evergreen: the boundary relation has ${e.m.counts.courses} separate closed outer rings (round 2 wrongly described this as one ring split over member ways); they are now treated as ONE course.`);
 }
 
 // 3e. two 18-hole courses sharing a clubhouse AND one OSM boundary (Grand Geneva: The Brute and The Highlands).
@@ -214,7 +229,11 @@ const basic = (slug, r, n) => {
   const ia = a.m.holes.map((h) => wayIdx(a, h)), ib = b.m.holes.map((h) => wayIdx(b, h));
   const oneCourse = (ix) => ix.every((x) => x >= 0 && x < 18) || ix.every((x) => x >= 18);
   ok(oneCourse(ia) && oneCourse(ib), "grand geneva: each returned 18 is one physical course, not a blend of the two (observed: the first-drawn 18)");
-  if (ia.join() === ib.join()) finding(`Grand Geneva: asking for "The Brute" and for "The Highlands" returns the SAME 18 holes (the 18 that happen to come first in OSM's element order). OSM has one boundary ("${a.m.osmName}") and no per-course name on the hole ways, so the parser cannot pick the named course; without a catalog scorecard nothing detects that one of the two names is being shown the other course's holes.`);
+  // P12R3: the two unlabelled 18s are separated by routing; OSM carries neither course name, so with names alone BOTH
+  // requests are ambiguous and withheld — neither name is shown holes as its own. (A catalog card picks the loop:
+  // worker/p12r3_universal_test.mjs, H2.)
+  ok(a.m.ambiguous && b.m.ambiguous && a.m.guidance === "withheld" && b.m.guidance === "withheld" && (a.m.loops || []).length === 2 && a.m.loops.every((l) => l.holes === 18 && l.source === "routing"), `grand geneva: two complete 18-hole loops are found by routing; with names OSM does not carry, both requests are ambiguous and withheld`);
+  if (ia.join() === ib.join()) finding(`Grand Geneva: "The Brute" and "The Highlands" still receive the same first-per-number build, but it is now flagged AMBIGUOUS and guidance is WITHHELD for both (OSM has one boundary, "${a.m.osmName}", and no course name on the hole ways). The two loops are separable by routing; which is which needs a scorecard in the catalog or an administrator.`);
   // the two courses are distinguishable by measurement: a card would separate them
   const g1 = a.ways.slice(0, 18), g2 = a.ways.slice(18);
   const asMap = (ws) => ws.map((w) => ({ ref: Number(w.tags.ref), line: w.geometry.map((p) => [p.lat, p.lon]) })).sort((x, y) => x.ref - y.ref);

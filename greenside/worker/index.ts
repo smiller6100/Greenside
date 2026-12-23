@@ -28,7 +28,7 @@ import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
-import { assocReport, assocSummary, cardFromRecord, mapIssues, type CardHole } from "../src/lib/holeAssoc"; // P12 §2
+import { assocReport, assocSummary, cardFromRecord, mapIssues, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps } from "./sharedMap"; // P12 round 3
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
@@ -97,12 +97,19 @@ async function accountAuth(env: Env, request: Request): Promise<{ id: string; se
 // matches the course — two courses geocoded to one clubhouse point no longer resolve to the same boundary.
 // P12 §2: `card` (the played layout's scorecard rows, when the course is a catalog course) lets the parser choose, at a
 // multi-course facility, the course whose holes can actually be that card. It is part of the cache identity.
-const cardSig = (card?: CardHole[] | null) => { if (!card || card.length < 3) return ""; let h = 2166136261; for (const c of card) for (const v of [c.num, c.par || 0, c.yardsMin || c.yards || 0, c.yardsMax || c.yards || 0]) { h ^= Number(v) | 0; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
-async function holeMapFor(lat: number, lng: number, wantHoles: number, courseName?: string | null, card?: CardHole[] | null): Promise<Response> {
-  const sc = mapScope(courseName); const cs = cardSig(card);
-  return cachedJson((sc ? `https://cache/holemap/v17s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v17/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`) + (cs ? `,c${cs}` : ""), 7 * 86400, async () => {
+const cardSig = (card?: CardHole[] | null) => { if (!card || card.length < 3) return ""; let h = 2166136261; for (const c of card) for (const v of [c.num, c.par || 0, c.yardsMin || c.yards || 0, c.yardsMax || c.yards || 0, ...(c.tees || []).map((t) => t || 0)]) { h ^= Number(v) | 0; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+async function holeMapFor(lat: number, lng: number, wantHoles: number, courseName?: string | null, card?: CardHole[] | null, layout?: string | null): Promise<Response> {
+  const sc = mapScope(courseName); const cs = cardSig(card); const lay = layout && validLayout(layout) ? layout : null; // P12R3: the nines asked for select OSM loops
+  let sc0 = !!sc;
+  const pOpt = lay ? { layout: lay } : undefined;
+  // P12R3: a name with no Latin letters has no scope ("霞ヶ関カンツリー倶楽部 西コース") but still names the course and its
+  // loop; it reaches the parser, and the cache entry is kept apart by a hash of the name.
+  const rawName = String(courseName || "").trim(); const nl = !sc && /\p{L}{2,}/u.test(rawName) ? rawName : null;
+  let nh = 2166136261; if (nl) for (const ch of nl.normalize("NFKC").toLowerCase()) { nh ^= ch.codePointAt(0) as number; nh = Math.imul(nh, 16777619); }
+  if (nl) { sc0 = true; }
+  return cachedJson((sc ? `https://cache/holemap/v18s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v18/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`) + (nl ? `,h${(nh >>> 0).toString(36)}` : "") + (cs ? `,c${cs}` : "") + (lay ? `,l${lay}` : ""), 7 * 86400, async () => {
     // A course fits inside ~2.5km of its center, so we ask only for that plus nearby water.
-    const qFull = `[out:json][timeout:20];(way["golf"](around:2500,${lat},${lng});relation["golf"](around:2500,${lat},${lng});way["leisure"="golf_course"](around:2500,${lat},${lng});relation["leisure"="golf_course"](around:2500,${lat},${lng});way["natural"="water"](around:2000,${lat},${lng});relation["natural"="water"](around:2000,${lat},${lng}););out geom;`;
+    const qFull = `[out:json][timeout:20];(way["golf"](around:2500,${lat},${lng});relation["golf"](around:2500,${lat},${lng});way["leisure"="golf_course"](around:2500,${lat},${lng});relation["leisure"="golf_course"](around:2500,${lat},${lng});way["natural"="water"](around:2000,${lat},${lng});relation["natural"="water"](around:2000,${lat},${lng});node["golf"~"^(pin|green|tee)$"](around:2500,${lat},${lng}););out geom;`;
     const servers = [
       "https://overpass.private.coffee/api/interpreter",
       "https://overpass.kumi.systems/api/interpreter",
@@ -124,13 +131,14 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
     const errs: string[] = [];
     // P11 §7 — did ANY OSM source actually answer? "No holes mapped here" (OSM answered, nothing to draw) and "OSM
     // couldn't be reached" (retry later) are different outcomes for the golfer and the admin.
-    let answered = false;
+    let answered = false; let detail: any = null; // P12R3: why the parser declined (e.g. the course asked for has no mapped holes)
+    const note = (r: any) => { if (r && !r.available && r.reason) detail = { detail: r.reason, ...(r.osmName ? { osmName: r.osmName } : {}) }; };
 
     // 1) Overpass (fast when the volunteer mirrors are healthy).
     try {
       const data: any = await Promise.any(servers.map((ep) => fetchOne(ep, qFull)));
       answered = true;
-      const result: any = parseHoleMap(data, lat, lng, wantHoles, sc ? courseName : null, card);
+      const result: any = parseHoleMap(data, lat, lng, wantHoles, sc0 ? courseName : null, card, pOpt); note(result);
       if (result && result.available) return Response.json(result);
       errs.push("overpass-empty");
     } catch { errs.push("overpass-failed"); }
@@ -143,13 +151,13 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
       const els = await osmMapElements(lat, lng, half).catch(() => null);
       if (els) answered = true;
       if (els && els.length) {
-        const result: any = parseHoleMap({ elements: els }, lat, lng, wantHoles, sc ? courseName : null, card);
+        const result: any = parseHoleMap({ elements: els }, lat, lng, wantHoles, sc0 ? courseName : null, card, pOpt); note(result);
         if (result && result.available) return Response.json(result);
       }
     }
     errs.push(answered ? "osm-api-empty" : "osm-api-failed");
     // Neither answer is cached (non-2xx): a course mapped tomorrow, or a mirror back up, is picked up on the next visit.
-    return new Response(JSON.stringify({ available: false, reason: answered ? "no-geometry" : "provider-unavailable", error: errs.join("; ") }), { status: answered ? 404 : 503, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ available: false, reason: answered ? "no-geometry" : "provider-unavailable", error: errs.join("; "), ...(detail || {}) }), { status: answered ? 404 : 503, headers: { "content-type": "application/json" } });
   });
 }
 
@@ -158,7 +166,7 @@ const GS_UA = "GreenSideStrokes/1.0 (+https://greensidestrokes.com; golf hole ma
 // the Overpass mirrors first, then OpenStreetMap's own API. `answered` false = no source could be reached.
 async function osmRawFor(lat: number, lng: number): Promise<{ elements: any[] | null; answered: boolean }> {
   const around = (r: number) => `(around:${r},${lat},${lng})`;
-  const q = `[out:json][timeout:20];(way["golf"]${around(2500)};relation["golf"]${around(2500)};way["leisure"="golf_course"]${around(2500)};relation["leisure"="golf_course"]${around(2500)};way["natural"="water"]${around(2000)};);out geom;`;
+  const q = `[out:json][timeout:20];(way["golf"]${around(2500)};relation["golf"]${around(2500)};way["leisure"="golf_course"]${around(2500)};relation["leisure"="golf_course"]${around(2500)};way["natural"="water"]${around(2000)};node["golf"~"^(pin|green|tee)$"]${around(2500)};);out geom;`;
   let answered = false;
   const d: any = await Promise.race([overpassJson(q), new Promise((r) => setTimeout(() => r(null), 20000))]).catch(() => null);
   if (d && Array.isArray(d.elements)) { answered = true; if (d.elements.length) return { elements: d.elements, answered }; }
@@ -195,9 +203,11 @@ async function osmMapElements(lat: number, lng: number, half: number): Promise<a
       out.push({ type: "way", id: e.id, geometry, tags: e.tags || {} });
     }
   }
+  // P12R3: greens / tees / pins mapped as single points
+  for (const e of els) if (e.type === "node" && e.tags && (e.tags.golf === "pin" || e.tags.golf === "green" || e.tags.golf === "tee")) out.push({ type: "node", id: e.id, lat: e.lat, lon: e.lon, tags: e.tags });
   for (const e of els) {
     if (e.type === "relation" && Array.isArray(e.members)) {
-      const members = e.members.map((m: any) => ({ role: m.role, type: m.type, geometry: m.type === "way" ? wayGeom.get(m.ref) || [] : [] }));
+      const members = e.members.map((m: any) => ({ role: m.role, type: m.type, ref: m.ref, geometry: m.type === "way" ? wayGeom.get(m.ref) || [] : [] }));
       out.push({ type: "relation", id: e.id, members, tags: e.tags || {} });
     }
   }
@@ -217,7 +227,7 @@ async function overpassJson(q: string): Promise<any | null> {
 // catalog answers only). These are the Worker's bindings for it.
 const mapDeps = (env: any, ctx: any): MapDeps => ({
   cat: (path, init) => catalog(env).fetch(`https://do/${path}`, init),
-  live: (lat, lng, wantHoles, courseName, card) => holeMapFor(lat, lng, wantHoles, courseName, card),
+  live: (lat, lng, wantHoles, courseName, card, layout) => holeMapFor(lat, lng, wantHoles, courseName, card, layout),
   number: (map, card) => numberHolesFromCard(map, card as any[]),
   metric: (map, type) => mapMetric(env, ctx, map, type),
 });
@@ -631,7 +641,28 @@ function hmAlong(c: number[], tee: number[], gEnd: number[]): number {
   return (C[0] * G[0] + C[1] * G[1]) / L;
 }
 
-function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null, opt?: { pick?: number; pickOsm?: string; list?: boolean }): any {
+// P12R3 — join the member ways of a multipolygon role into rings. A course boundary is often a relation whose outer
+// ring is split over several ways (shared with a road, a fence, a neighbouring landuse); each way alone is not a ring.
+// Ways are chained end to end (either direction). A chain that does not close (a member outside the fetched area) is
+// kept only when it is long enough to be an outline, and is reported as open.
+function hmStitch(parts: number[][][]): { ring: number[][]; closed: boolean; n: number }[] {
+  const same = (a: number[], b: number[]) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
+  const segs = parts.filter((g) => Array.isArray(g) && g.length >= 2).map((g) => g.slice()); const out: { ring: number[][]; closed: boolean; n: number }[] = [];
+  while (segs.length) {
+    let cur = segs.shift() as number[][]; let n = 1, grew = true;
+    while (grew && !(cur.length >= 4 && same(cur[0], cur[cur.length - 1]))) {
+      grew = false;
+      for (let i = 0; i < segs.length; i++) { const g = segs[i]; const end = cur[cur.length - 1], start = cur[0];
+        if (same(end, g[0])) cur = cur.concat(g.slice(1)); else if (same(end, g[g.length - 1])) cur = cur.concat(g.slice(0, -1).reverse());
+        else if (same(start, g[g.length - 1])) cur = g.slice(0, -1).concat(cur); else if (same(start, g[0])) cur = g.slice(1).reverse().concat(cur); else continue;
+        segs.splice(i, 1); n++; grew = true; break; }
+    }
+    const closed = cur.length >= 4 && same(cur[0], cur[cur.length - 1]);
+    if (closed || cur.length >= 8) out.push({ ring: cur, closed, n });
+  }
+  return out;
+}
+function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null, opt?: { pick?: number; pickOsm?: string; list?: boolean; layout?: string | null; group?: string | null }): any {
   const els = (data && data.elements) || [];
   const ways = els.filter((e: any) => e.type === "way" && Array.isArray(e.geometry) && e.geometry.length);
   const g = (v: string) => ways.filter((w: any) => w.tags && w.tags.golf === v);
@@ -652,6 +683,9 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   let fairways = gatherArea("fairway");
   let rough = gatherArea("rough");
   let tees = g("tee").map((w: any) => ({ poly: hmRing(w.geometry), c: hmCentroid(w.geometry) }));
+  // P12R3: greens / pins / tees mapped as single points (no outline) still say where the green or the tee is.
+  const nodePts = (v: string[]) => els.filter((e: any) => e.type === "node" && e.tags && v.includes(e.tags.golf) && Number.isFinite(e.lat) && Number.isFinite(e.lon)).map((e: any) => ({ c: [e.lat, e.lon] as number[] }));
+  const greenPts = nodePts(["pin", "green"]), teePts = nodePts(["tee"]);
   let bunkers = g("bunker").map((w: any) => ({ poly: hmRing(w.geometry), c: hmCentroid(w.geometry), kind: "bunker" }));
   // Water: golf-tagged hazards AND plain lakes/ponds (often mapped only as natural=water, with no
   // golf tag), from both ways and relation outers (large ponds are frequently multipolygons).
@@ -671,19 +705,38 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   let water = gatherWater();
 
   // Course boundaries (to isolate ONE course when several are nearby). Ways + relation outers.
+  // P12R3 — a boundary is a closed way OR a relation (type=multipolygon/boundary/site); a relation's outer members are
+  // stitched into rings (hmStitch), its inner members are holes cut out of the course (a housing estate, a road loop),
+  // and every ring of one relation is the SAME course.
   const boundaries: number[][][] = [];
   const bName = new Map<number[][], string>(); // WS-G: boundary -> OSM name (course identity at a facility)
   const bId = new Map<number[][], string>();   // P12R §5: boundary -> its OpenStreetMap id ("w123" / "r45.678"), stable across responses
+  const bInner = new Map<number[][], number[][][]>(); // ring -> the inner rings cut out of it
+  const bRel = new Map<number[][], string>();  // ring -> relation id (rings of one relation are one course)
+  let openBoundaries = 0, stitched = 0;
+  // A closed way that is tagged a course AND is an outer member of a course relation is that relation's ring, not a
+  // second course on the same ground — unless it carries a name of its own (a named course inside a larger club).
+  const relOuter = new Map<any, string>();
+  els.forEach((e: any) => { if (e.type === "relation" && e.tags && e.tags.leisure === "golf_course" && Array.isArray(e.members)) e.members.forEach((m: any) => { if (m.ref != null && (m.role === "outer" || !m.role)) relOuter.set(m.ref, String(e.tags.name || "")); }); });
   els.forEach((e: any) => {
     if (!e.tags || e.tags.leisure !== "golf_course") return;
     const nm = String(e.tags.name || "");
+    if (e.type === "way" && e.id != null && relOuter.has(e.id) && (!nm || nm === relOuter.get(e.id))) return;
     if (e.type === "way" && Array.isArray(e.geometry) && e.geometry.length >= 4) { const r = hmRing(e.geometry); boundaries.push(r); if (nm) bName.set(r, nm); bId.set(r, `w${e.id}`); }
     else if (e.type === "relation" && Array.isArray(e.members)) {
-      e.members.forEach((m: any) => {
-        if ((m.role === "outer" || !m.role) && Array.isArray(m.geometry) && m.geometry.length >= 4) { const r = hmRing(m.geometry); boundaries.push(r); if (nm) bName.set(r, nm); bId.set(r, `r${e.id}${m.ref != null ? `.${m.ref}` : ""}`); }
-      });
+      const mem = e.members.filter((m: any) => Array.isArray(m.geometry) && m.geometry.length >= 2 && (m.type == null || m.type === "way"));
+      const outerM = mem.filter((m: any) => m.role === "outer" || !m.role), innerM = mem.filter((m: any) => m.role === "inner");
+      const inners = hmStitch(innerM.map((m: any) => hmRing(m.geometry))).filter((x) => x.closed).map((x) => x.ring);
+      // a member that is a ring on its own keeps its historical id ("r<relation>.<way>"); a stitched ring is "r<relation>.s<k>"
+      const whole = outerM.filter((m: any) => m.geometry.length >= 4 && m.geometry[0].lat === m.geometry[m.geometry.length - 1].lat && m.geometry[0].lon === m.geometry[m.geometry.length - 1].lon);
+      const parts = outerM.filter((m: any) => !whole.includes(m));
+      const rings: { ring: number[][]; id: string }[] = whole.map((m: any) => ({ ring: hmRing(m.geometry), id: `r${e.id}${m.ref != null ? `.${m.ref}` : ""}` }));
+      hmStitch(parts.map((m: any) => hmRing(m.geometry))).forEach((x, k) => { if (!x.closed) openBoundaries++; if (x.n > 1) stitched++; if (x.ring.length >= 4) rings.push({ ring: x.ring, id: `r${e.id}.s${k}` }); });
+      for (const x of rings) { boundaries.push(x.ring); if (nm) bName.set(x.ring, nm); bId.set(x.ring, x.id); bRel.set(x.ring, `r${e.id}`);
+        const mine = inners.filter((ir) => hmInside(ir[0], x.ring)); if (mine.length) bInner.set(x.ring, mine); }
     }
   });
+  const inBoundary = (pt: number[], r: number[][]) => hmInside(pt, r) && !(bInner.get(r) || []).some((ir) => hmInside(pt, ir));
 
   // Pick the course for THIS round. Several courses can share one clubhouse, so prefer the one
   // whose hole count matches the round's, then the biggest/nearest.
@@ -692,11 +745,23 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   const endOf = (w: any) => [w.geometry[w.geometry.length - 1].lat, w.geometry[w.geometry.length - 1].lon];
   const ringArea = (ring: number[][]) => { let a = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j][1] * ring[i][0] - ring[i][1] * ring[j][0]; return Math.abs(a / 2); };
   // Each hole belongs to the SMALLEST boundary containing its tee (handles a small course nested in a big one).
-  const ownerOf = (w: any) => { let best: number[][] | null = null, ba = Infinity; for (const r of boundaries) { if (hmInside(teeOf(w), r)) { const a = ringArea(r); if (a < ba) { ba = a; best = r; } } } return best; };
+  // P12R3: one ring can be a member of two relations (a pitch-and-putt that is also an outer of the club's relation);
+  // the tie goes to the relation covering less ground — the more specific course.
+  const relArea = new Map<string, number>(); for (const r of boundaries) { const k = bRel.get(r); if (k) relArea.set(k, (relArea.get(k) || 0) + ringArea(r)); }
+  const totalOf = (r: number[][]) => { const k = bRel.get(r); return k ? (relArea.get(k) as number) : ringArea(r); };
+  const ownerOf = (w: any) => { let best: number[][] | null = null, ba = Infinity; for (const r of boundaries) { if (inBoundary(teeOf(w), r)) { const a = ringArea(r); if (a < ba * 0.999 || (best && Math.abs(a - ba) <= ba * 0.001 && totalOf(r) < totalOf(best))) { ba = a; best = r; } } } return best; };
   const groups = new Map<number[][], any[]>();
   for (const w of holeWays) { const o = ownerOf(w); if (!o) continue; const arr = groups.get(o) || []; arr.push(w); groups.set(o, arr); }
-  const courses = [...groups.entries()].map(([ring, holes]) => ({ ring, holes }));
-  let chosenGroups: { ring: number[][]; holes: any[] }[] = [];
+  // P12R3: rings of one relation are one course (a boundary split by a road is still one course)
+  const courses: { ring: number[][]; rings: number[][][]; holes: any[] }[] = [];
+  for (const [ring, holes] of groups.entries()) { const rel = bRel.get(ring); const ex = rel ? courses.find((c) => bRel.get(c.ring) === rel) : null; if (ex) { ex.rings.push(ring); ex.holes.push(...holes); } else courses.push({ ring, rings: [ring], holes: [...holes] }); }
+  // P12R3: each hole way's number and loop (suffix-aware), with relation membership as a loop label of last resort
+  const relGroup = new Map<any, string>();
+  els.forEach((e: any) => { if (e.type !== "relation" || !Array.isArray(e.members) || !e.tags || e.tags.leisure === "golf_course") return; const nm = String(e.tags.name || e.tags.ref || "").trim(); if (!nm) return;
+    const ids = new Set(e.members.filter((m: any) => m.type === "way" || m.type == null).map((m: any) => m.ref)); const mine = holeWays.filter((w: any) => w.id != null && ids.has(w.id)); if (mine.length >= 2) mine.forEach((w: any) => { if (!relGroup.has(w)) relGroup.set(w, nm); }); });
+  const hrOf = new Map<any, any>();
+  const HR = (w: any) => { let v = hrOf.get(w); if (!v) { v = parseHoleRef(w.tags || {}); if (!v.group && relGroup.has(w)) { const g = parseHoleRef({ "golf:course": relGroup.get(w) }); v = { ...v, group: g.group, label: g.label }; } hrOf.set(w, v); } return v; };
+  let chosenGroups: { ring: number[][]; rings: number[][][]; holes: any[] }[] = [];
   if (courses.length) {
     const distToCourse = (c: any) => Math.min(...c.holes.map((w: any) => hmHav(q, teeOf(w))));
     // WS-G: a boundary whose OSM name matches the course name ranks first (shared clubhouse coordinates).
@@ -707,11 +772,24 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     const named = (c: any) => { const n = bName.get(c.ring); if (!nameHint || !n || !sameCourseName(nameHint, n)) return 0;
       const A = new Set(nameTokens(nameHint)), B = new Set(nameTokens(n)); return A.size === B.size && [...A].every((t) => B.has(t)) ? 2 : 1; };
     const FIT: Record<string, number> = { ok: 3, review: 2, unknown: 1, mismatch: 0 };
-    const fit = (c: any) => (card && card.length >= 3 ? FIT[assocReport(c.holes.map((w: any) => ({ ref: parseInt(w.tags.ref), par: parseInt(w.tags.par) || null, line: hmRing(w.geometry) })), card).status] : 1);
-    const pre = courses.map((c) => ({ c, named: named(c), fit: fit(c), contains: hmInside(q, c.ring) ? 1 : 0, dist: distToCourse(c), n: c.holes.length }));
+    const fit = (c: any) => (card && card.length >= 3 ? FIT[assocReport(c.holes.map((w: any) => ({ ref: HR(w).num, par: parseInt(w.tags.par) || null, line: hmRing(w.geometry) })), card).status] : 1);
+    const pre = courses.map((c) => ({ c, named: named(c), fit: fit(c), contains: c.rings.some((r) => inBoundary(q, r)) ? 1 : 0, dist: distToCourse(c), n: c.holes.length }));
     // A course is a candidate when it is at the query point, OR it is this course by name, OR its holes fit the card
     // (the catalog coordinate is often the shared clubhouse, a kilometre from the other 18's first tee).
     let scored = pre.filter((x) => x.contains || x.dist < 400 || x.named > 0 || (card && card.length >= 3 && x.fit >= 2));
+    // P12R3: the point lies inside a mapped course boundary that has NO mapped holes, and nothing else here is this
+    // course by name, position or card: the course asked for is not mapped. Another course's holes are not offered.
+    // The same when the only claim another course has is that it lies within 400 m of the point: a NAMED boundary with
+    // no holes around the point is a different course from its neighbour.
+    if (!opt?.list && opt?.pick == null && opt?.pickOsm == null) {
+      const home = boundaries.filter((r) => inBoundary(q, r)).sort((a, b) => ringArea(a) - ringArea(b))[0];
+      const holeless = home && !courses.some((c) => c.rings.includes(home) || (bRel.get(home) && bRel.get(c.ring) === bRel.get(home)));
+      if (holeless) {
+        const hn = bName.get(home) || "";
+        if (hn) scored = scored.filter((x) => x.contains || x.named > 0 || (card && card.length >= 3 && x.fit >= 2) || (bName.get(x.c.ring) || "") === hn);
+        if (!scored.length) return { available: false, reason: "no-holes-mapped", counts: { found: g("hole").length, courses: boundaries.length, holes: 0 }, ...(hn ? { osmName: hn } : {}) };
+      }
+    }
     if (!scored.length) scored = pre;
     // With a card, never start from geometry that cannot be this card while another candidate can.
     if (card && card.length >= 3 && scored.some((x) => x.fit >= 2)) scored = scored.filter((x) => x.fit >= 1);
@@ -725,23 +803,26 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     // P12R §5 — a candidate is named by its OpenStreetMap boundary id, never by its position in the provider's answer.
     const oidOf = (c: any) => bId.get(c.ring) || `g${Math.round((c.ring?.[0]?.[0] || 0) * 1e4)}_${Math.round((c.ring?.[0]?.[1] || 0) * 1e4)}_${c.holes.length}`;
     if (opt?.list) return { candidates: pre.map((x) => ({ i: courses.indexOf(x.c), osmId: oidOf(x.c), name: bName.get(x.c.ring) || null, holes: x.n, atPoint: !!x.contains, meters: Math.round(x.dist), nameMatch: x.named, fit: x.fit,
-      refs: x.c.holes.map((w: any) => parseInt(w.tags.ref)).filter((n: number) => Number.isFinite(n)).sort((a: number, b: number) => a - b) })) };
+      refs: x.c.holes.map((w: any) => HR(w).num).filter((n: any) => Number.isFinite(n)).sort((a: number, b: number) => a - b),
+      loops: [...new Set(x.c.holes.map((w: any) => HR(w).label).filter(Boolean))] })) };
     if (opt?.pick != null) scored = pre.filter((x) => courses.indexOf(x.c) === opt.pick);
     if (opt?.pickOsm != null) { scored = pre.filter((x) => oidOf(x.c) === opt.pickOsm); if (!scored.length) return { available: false, reason: "osm-course-gone" }; }
     let cum = 0;
     for (const s of scored) {
       const after = cum + s.n;
       if (chosenGroups.length && wantHoles && Math.abs(after - wantHoles) > Math.abs(cum - wantHoles)) break;
+      // P12R3: pieces of ONE facility are gathered; a boundary carrying a different course name is another course.
+      if (chosenGroups.length && s.named < scored[0].named + (scored[0].named ? 0 : 1)) { const n0 = bName.get(chosenGroups[0].ring) || "", n1 = bName.get(s.c.ring) || ""; if (n0 && n1 && n0 !== n1) continue; }
       chosenGroups.push(s.c); cum = after;
       if (!wantHoles || cum >= wantHoles) break;
     }
   }
 
-  const rawFairways = fairways.length, rawRough = rough.length;
+  const rawFairways = fairways.length, rawRough = rough.length; let chosenRings: number[][][] = [];
   const insideRings = (c: number[], rings: number[][][]) => rings.some((ring) => hmInside(c, ring));
   const overlapsRings = (x: any, rings: number[][][]) => rings.some((ring) => hmInside(x.c, ring) || x.poly.some((p: number[]) => hmInside(p, ring)));
   if (chosenGroups.length) {
-    const rings = chosenGroups.map((c) => c.ring);
+    const rings = chosenGroups.flatMap((c) => c.rings);
     let chosen = chosenGroups.flatMap((c) => c.holes);
     const chosenSet = new Set<any>(chosen);
     let rescued = false;
@@ -750,7 +831,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     // is pulled in if it sits within ~550m of a hole we already have, up to the expected count. A
     // genuinely different course nearby (e.g. Spyglass next to Pebble) is >550m away and never chains.
     if (wantHoles && chosen.length < wantHoles) {
-      const candidates = holeWays.filter((w: any) => !chosenSet.has(w));
+      const candidates = holeWays.filter((w: any) => !chosenSet.has(w) && !ownerOf(w)); // P12R3: orphans only — never a hole inside another course's boundary
       const near = (w: any) => chosen.some((cw: any) =>
         hmHav(teeOf(w), teeOf(cw)) < 550 || hmHav(teeOf(w), endOf(cw)) < 550 ||
         hmHav(endOf(w), teeOf(cw)) < 550 || hmHav(endOf(w), endOf(cw)) < 550);
@@ -766,6 +847,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     }
     const hpts: number[][] = []; chosen.forEach((w: any) => { hpts.push(teeOf(w), endOf(w)); });
     const nearHole = (c: number[]) => hpts.some((p) => hmHav(c, p) < 90);
+    chosenRings = rings;
     const keepC = (c: number[]) => insideRings(c, rings) || (rescued && nearHole(c));
     const keepX = (x: any) => overlapsRings(x, rings) || (rescued && nearHole(x.c));
     holeWays = chosen;
@@ -784,6 +866,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
 
   // WS-G: the OSM name of the (first) chosen course boundary, so a saved map records which course it is.
   const osmName = chosenGroups.length ? (bName.get(chosenGroups[0].ring) || null) : null;
+  const osmNameOf = () => osmName || "";
   const counts = { found: g("hole").length, courses: boundaries.length, holes: holeWays.length, greens: greens.length, fairways: fairways.length, rawFairways, rough: rough.length, rawRough, tees: tees.length, bunkers: bunkers.length, water: water.length };
   if (!holeWays.length) return { available: false, counts };
 
@@ -792,20 +875,69 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   // (e.g. an adjacent hole's tee that happens to be close) being grabbed by its neighbour.
   // OWNER5-HOLE — a golf=hole way is drawn tee -> green, but some are drawn backwards. When the START sits on a green
   // and the end is nowhere near one, reverse it so the tee (and the camera's playing orientation) is the real tee.
-  const orientLine = (ring: number[][]) => {
-    if (ring.length >= 2 && greens.length && nearest(ring[0], greens).bd < 30 && nearest(ring[ring.length - 1], greens).bd > 80) return ring.slice().reverse();
-    return ring;
+  // P12R3: the same test with every kind of evidence OSM offers — green outlines, pins / green points, tee boxes and
+  // tee points. Reversed only when the start is at a green AND the end is not, or the end is at a tee while the start
+  // is at a green-like point and at no tee. Otherwise the way is trusted as drawn.
+  const allGreens = [...greens, ...greenPts], allTees = [...tees, ...teePts];
+  const isReversed = (ring: number[][]) => {
+    if (ring.length < 2) return false; const a = ring[0], z = ring[ring.length - 1];
+    if (greens.length && nearest(a, greens).bd < 30 && nearest(z, greens).bd > 80) return true;
+    if (allGreens.length && allTees.length && nearest(a, allGreens).bd < 30 && nearest(z, allGreens).bd > 80 && nearest(z, allTees).bd < 30 && nearest(a, allTees).bd > 60) return true;
+    return false;
   };
+  const orientLine = (ring: number[][]) => (isReversed(ring) ? ring.slice().reverse() : ring);
+
+  // P12R3 — which loop(s) of this ground are being played. The mapped holes are split into loops (labels, then routing:
+  // see groupHoles). ONE loop needs no choice. Several loops need positive evidence: the nines the layout names, the
+  // distinguishing words of the course name, or the catalog card fitting exactly one loop. With none, the result stays
+  // "ambiguous" (first of each number, withheld by the caller) and the loops are listed so a person can map them.
+  const gItems = holeWays.map((w: any) => { const hr = HR(w), line = orientLine(hmRing(w.geometry)); return { num: hr.num, group: hr.group, label: hr.label, nameNum: hr.nameNum, tee: line[0] as any, green: line[line.length - 1] as any, id: w.id }; });
+  const grouping = groupHoles(gItems);
+  const numOf = new Map<any, number | null>(); holeWays.forEach((w: any, i: number) => numOf.set(w, grouping.nums[i]));
+  const crossDup = (() => { const seenN = new Set<number>(); for (const n of grouping.nums) { if (n == null) continue; if (seenN.has(n)) return true; seenN.add(n); } return false; })();
+  const multi = grouping.groups.length > 1 && crossDup;
+  let selected: string[] | null = null, selHow: string | null = null, unresolved: string | null = null;
+  if (!grouping.determined) unresolved = "loops cannot be told apart";
+  else if (multi) {
+    const byKey = (k: string) => grouping.groups.find((x) => x.key === k)!;
+    const nines = opt?.layout && /^n:/.test(opt.layout) ? opt.layout.slice(2).split("+").filter(Boolean) : opt?.group ? [opt.group] : null;
+    if (nines) {
+      const picked = nines.map((nm) => { const c = grouping.groups.filter((x) => (opt?.group ? x.key === nm : groupMatchesName(x, nm))); return c.length === 1 ? c[0].key : null; });
+      if (picked.every(Boolean) && new Set(picked).size === picked.length) { selected = picked as string[]; selHow = opt?.group ? "picked" : "layout"; } else unresolved = `the nines asked for (${nines.join(" + ")}) do not name loops mapped here`;
+    } else {
+      // the words of the course name that the OSM boundary's own name does not have ("... — West Course", "... 西コース")
+      const tk = (x: string) => String(x || "").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+      const own = new Set(tk(osmNameOf())); const rest = nameHint ? tk(nameHint).filter((t: string) => !own.has(t)) : [];
+      const byName = rest.length ? grouping.groups.filter((x) => groupMatchesName(x, rest.join(" ")) || rest.some((t: string) => groupMatchesName(x, t))) : [];
+      if (byName.length === 1) { selected = [byName[0].key]; selHow = "name"; }
+      else if (card && card.length >= 3) {
+        const st = grouping.groups.map((x) => ({ k: x.key, s: assocReport(x.idx.map((i) => ({ ref: grouping.nums[i], par: parseInt(holeWays[i].tags.par) || null, line: hmRing(holeWays[i].geometry) })), card).status }));
+        const good = st.filter((x) => x.s === "ok"); if (good.length === 1 && !st.some((x) => x.s === "review")) { selected = [good[0].k]; selHow = "card"; }
+      }
+      if (!selected) unresolved = "several loops are mapped here and nothing says which one this course is";
+    }
+    if (selected) {
+      // play order: the first nine as numbered; a later nine numbered 1-9 follows on (10-18); one numbered 10-18 stays.
+      const pos = new Map<any, number>(); let okNum = true;
+      selected.forEach((k, j) => { const gk = byKey(k); for (const i of gk.idx) { const n0 = grouping.nums[i]; if (n0 == null) continue;
+        if (selected!.length === 1) pos.set(holeWays[i], n0); else if (gk.nums.every((v) => v <= 9) || gk.nums.every((v) => v >= 10 && v <= 18)) pos.set(holeWays[i], j * 9 + ((n0 - 1) % 9) + 1); else okNum = false; } });
+      if (!okNum) { selected = null; selHow = null; unresolved = "a loop asked for as a nine is not numbered as one nine"; }
+      else { const keep = new Set(selected.flatMap((k) => byKey(k).idx.map((i) => holeWays[i]))); holeWays = holeWays.filter((w: any) => keep.has(w)); for (const w of holeWays) numOf.set(w, pos.get(w) ?? null); }
+    }
+  }
   const holeStarts = holeWays.map((w: any) => orientLine(hmRing(w.geometry))[0]);
 
   let holes = holeWays.map((w: any) => {
-    const line = orientLine(hmRing(w.geometry));   // OWNER5-HOLE
+    const raw = hmRing(w.geometry); const rev = isReversed(raw);
+    const line = rev ? raw.slice().reverse() : raw;   // OWNER5-HOLE
     const tee = line[0], gEnd = line[line.length - 1];
-    const ref = parseInt(w.tags.ref);
+    const ref = numOf.get(w) as any;
     const par = parseInt(w.tags.par) || null;
     const gn = nearest(gEnd, greens);
     const green = gn.best && gn.bd < 80 ? gn.best : null;
-    const greenC = green ? green.c : gEnd;
+    // P12R3: no green outline — a pin / green point near the end of the line is the green centre.
+    const gp = !green && greenPts.length ? nearest(gEnd, greenPts) : null; const pin = gp && gp.best && gp.bd < 50 ? gp.best : null;
+    const greenC = green ? green.c : pin ? pin.c : gEnd;
     // Fairways: sample points along the actual play line (follows doglegs) and keep every
     // fairway polygon the line runs through. OSM splits a hole's fairway into several pieces.
     const mid = [(tee[0] + gEnd[0]) / 2, (tee[1] + gEnd[1]) / 2];
@@ -834,7 +966,14 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     const hazWater = water.filter((h) => hmPerpToPath(h.c, line) < 55); // forced tee carries are legit
     const hazards = [...hazBunkers, ...hazWater]
       .map((h) => ({ kind: h.kind, poly: h.poly, c: h.c, yards: hmYds(hmHav(tee, h.c)) }));
-    return { ref: isFinite(ref) ? ref : null, par, line, tee, green: green ? green.poly : null, greenC, fairways: holeFairways, rough: holeRough, tees: holeTees, hazards, teeToGreenYds: hmYds(hmHav(tee, greenC)) };
+    // P12R3 — how this hole's geometry was obtained (reported, never hidden): g/t = green / tee from an outline
+    // ("area"), a point ("node") or only the end of the hole line ("end"); two = a straight two-point line;
+    // rev = drawn green-to-tee and turned round; in = tee and green inside the chosen course boundary (1/0).
+    const tp = !holeTees.length && teePts.length ? nearest(tee, teePts) : null;
+    const q: any = { g: green ? "area" : pin ? "node" : "end", t: holeTees.length ? "area" : tp && tp.best && tp.bd < 40 ? "node" : "end" };
+    if (line.length === 2) q.two = 1; if (rev) q.rev = 1;
+    if (chosenRings.length) q.in = chosenRings.some((r) => inBoundary(tee, r)) && chosenRings.some((r) => inBoundary(greenC, r)) ? 1 : 0;
+    return { ref: ref != null && isFinite(ref) ? ref : null, par, line, tee, green: green ? green.poly : null, greenC, fairways: holeFairways, rough: holeRough, tees: holeTees, hazards, teeToGreenYds: hmYds(hmHav(tee, greenC)), q };
   }).sort((a: any, b: any) => (a.ref || 99) - (b.ref || 99));
 
   // Safety net: if duplicate hole numbers remain, keep the first of each.
@@ -844,10 +983,15 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   const seen = new Set<number>(); const dupRefs = new Set<number>();
   holes = holes.filter((h: any) => { if (h.ref == null) return true; if (seen.has(h.ref)) { dupRefs.add(h.ref); return false; } seen.add(h.ref); return true; });
   // A suffix on the number ("1N", "Birr - 1") names a nine the parser cannot select: the same ambiguity.
-  const suffixed = holeWays.filter((w: any) => { const r = String(w.tags?.ref ?? "").trim(); return r !== "" && !/^\d+$/.test(r); }).length;
-  const ambiguous = dupRefs.size || suffixed ? { dup: [...dupRefs].sort((a2, b2) => a2 - b2), suffixed, ways: holeWays.length } : null;
+  // P12R3: a label on the number ("1N", "East 3") is no longer ambiguous in itself — only an UNRESOLVED choice of loop is.
+  const suffixed = unresolved ? holeWays.filter((w: any) => !!HR(w).group).length : 0;
+  const ambiguous = dupRefs.size || unresolved ? { dup: [...dupRefs].sort((a2, b2) => a2 - b2), suffixed, ways: holeWays.length, ...(unresolved ? { why: unresolved } : {}) } : null;
+  // The loops mapped on this ground (so an administrator, or a layout's nine names, can be matched to them).
+  const loops = grouping.groups.length > 1 || grouping.groups.some((x) => x.key) ? grouping.groups.map((x) => ({ key: x.key, label: x.label, source: x.source, holes: x.holes, nums: x.nums, missing: x.missing, dup: x.dup, start: x.start })) : null;
+  if (openBoundaries) (counts as any).openBoundaries = openBoundaries; if (stitched) (counts as any).stitchedBoundaries = stitched;
 
-  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(ambiguous ? { ambiguous } : {}) };
+  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(ambiguous ? { ambiguous } : {}),
+    ...(loops ? { loops, ...(selected ? { loop: selected, loopBy: selHow } : {}), ...(grouping.notes.length ? { loopNotes: grouping.notes.slice(0, 6) } : {}) } : {}) };
 }
 
 // ---- Phase 0: normalized per-feature coverage metadata ----
@@ -1757,15 +1901,23 @@ export default {
         if (rec.lat == null || rec.lng == null) return Response.json({ ok: false, error: "no-location" }, { status: 400 });
         const raw = await osmRawFor(Number(rec.lat), Number(rec.lng));
         if (!raw.elements) return Response.json({ ok: false, error: raw.answered ? "no-geometry" : "provider-unavailable" }, { status: raw.answered ? 404 : 503 });
-        const oCard = !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null) : null;
+        const oCard = !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null, { unit: declaredUnit(rec) }) : null;
         const listed: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, rec.name, oCard, { list: true });
-        const out = ((listed && listed.candidates) || []).slice(0, 8).map((c: any) => {
-          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pickOsm: c.osmId });
-          const holes = built && built.available ? built.holes.filter((h: any) => Number.isFinite(h.ref)) : [];
-          c.sig = osmSig(holes); c.ambiguous = (built && built.ambiguous) || null; // the preview is bound to exactly this geometry
-          const rep = oCard && holes.length ? assocReport(holes, oCard) : null;
-          return { ...c, holes: holes.length, assoc: rep ? assocSummary(rep) : null, outline: holes.map((h: any) => ({ ref: h.ref, par: h.par ?? null, line: h.line, greenC: h.greenC || null, tee: h.tee || null, yds: h.teeToGreenYds ?? null })) };
-        });
+        const out: any[] = [];
+        for (const c0 of ((listed && listed.candidates) || []).slice(0, 8)) {
+          const one = (c: any, group: string | null) => {
+            const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pickOsm: c.osmId, ...(group ? { group } : {}) });
+            const holes = built && built.available ? built.holes.filter((h: any) => Number.isFinite(h.ref)) : [];
+            c.sig = osmSig(holes); c.ambiguous = (built && built.ambiguous) || null; // the preview is bound to exactly this geometry
+            const rep = oCard && holes.length ? assocReport(holes, oCard) : null;
+            out.push({ ...c, holes: holes.length, assoc: rep ? assocSummary(rep) : null, struct: built && built.available ? structSummary(structuralEvidence(built)) : null, outline: holes.map((h: any) => ({ ref: h.ref, par: h.par ?? null, line: h.line, greenC: h.greenC || null, tee: h.tee || null, yds: h.teeToGreenYds ?? null })) });
+            return built;
+          };
+          const built = one(c0, null);
+          // P12R3 — several loops on this ground (nines of a 27, two 18s in one boundary): each loop is offered on its
+          // own, so an administrator can say which loop this course is.
+          if (built && built.ambiguous && Array.isArray(built.loops) && built.loops.length > 1) for (const lp of built.loops.slice(0, 6)) if (lp.key) one({ ...c0, loop: lp.key, loopLabel: lp.label, name: `${c0.name || "Unnamed course"} — ${lp.label}` }, lp.key);
+        }
         return Response.json({ ok: true, courses: out });
       }
       if ((path === "/api/admin/courses/mapview" && request.method === "GET") || (path === "/api/admin/courses/mapedit" && request.method === "POST")) {
@@ -1787,7 +1939,7 @@ export default {
         const integrity = saved && sm.integrity ? { ...sm.integrity, card: undefined } : null;
         // P12 §2/§3 — the scorecard the map is judged against (the whole course; composed nines are not validated yet)
         // and the full association report for the saved map.
-        const mCard = !lay.layout && !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null) : null;
+        const mCard = !lay.layout && !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null, { unit: declaredUnit(rec) }) : null;
         const assoc = saved && mCard ? assocReport(saved.map?.holes || [], mCard) : null;
         // `issues`: the one description of what is wrong with this course's map (src/lib/holeAssoc.ts mapIssues).
         const cState = lay.layout || (rec.holes || []).some((h: any) => h && h.nine) ? "layout" as const : !(rec.holes || []).length ? "absent" as const : rec.authoritative ? "authoritative" as const : "not-authoritative" as const;
@@ -1804,7 +1956,7 @@ export default {
           // changed (or the course is gone) since the administrator looked at it, nothing is applied.
           const want = b.useOsm && typeof b.useOsm === "object" ? b.useOsm : null;
           if (!want || typeof want.osmId !== "string" || typeof want.sig !== "string") return Response.json({ ok: false, error: "osm-choice-required", message: "Choose the OpenStreetMap course again." }, { status: 400 });
-          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pickOsm: want.osmId });
+          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pickOsm: want.osmId, ...(typeof want.loop === "string" && want.loop ? { group: want.loop } : {}) });
           if (!built || !built.available) return Response.json({ ok: false, error: built?.reason === "osm-course-gone" ? "osm-changed" : "no-geometry", message: "OpenStreetMap no longer has that course as previewed. Reload the list." }, { status: built?.reason === "osm-course-gone" ? 409 : 404 });
           const bh = built.holes.filter((h: any) => Number.isFinite(h.ref));
           if (osmSig(bh) !== want.sig) return Response.json({ ok: false, error: "osm-changed", message: "OpenStreetMap's data for that course changed since the preview. Reload the list and check it again." }, { status: 409 });
@@ -3666,7 +3818,7 @@ export default {
       if (gIdent && (gIdent as IdentAt).sandbox && !(await sandboxEligible(env, request))) return Response.json({ available: false }); // P12R §3
       // P12 round 3 — one path (./sharedMap): the saved map and its integrity verdict come from the catalog, a live
       // build is banked only after the catalog itself validates it, and nothing from this request reaches a shared map.
-      const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: gCourse, ident: gIdent });
+      const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: gCourse, ident: gIdent, layoutHint: url.searchParams.get("layout") });
       const map: any = L.map, prov = L.prov;
       if (!map) return Response.json({ available: false });
       stampAssoc(map, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
@@ -3693,7 +3845,7 @@ export default {
       // P12 round 3 — one path (./sharedMap). Only the CATALOG's authoritative card may steer which course is chosen,
       // discard a saved map, number holes for everyone or decide what is banked. A card sent by the client judges and
       // numbers a private copy of this one response: it withholds, it never banks and never makes a map "plausible".
-      const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: pCourse, ident: pIdent });
+      const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: pCourse, ident: pIdent, layoutHint: typeof b.layout === "string" ? b.layout : null });
       let map: any = L.map; const pVerified = L.verified, mk = { scope: L.scope };
       const pCard = L.card || (!pIdent?.layout && sent.length >= 3 ? sent : null);
       if (map && map.available && !L.card && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) { map = JSON.parse(JSON.stringify(map)); numberHolesFromCard(map, card); }
