@@ -18,7 +18,7 @@ import { readFileSync, mkdtempSync, existsSync, symlinkSync, mkdirSync, rmSync }
 import { execSync } from "node:child_process"; import { tmpdir } from "node:os"; import { join } from "node:path";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 console.log("P12R3 upgrade paths (earlier builds write, the current build reads; one storage)");
-const ROOT = process.cwd(); const P11 = process.env.P12R3_UP_P11 || "20f054fc57e8d85390ace44630bca101a77d170b", R2 = process.env.P12R3_UP_R2 || "19e3fc2";
+const ROOT = process.cwd(); const P11 = process.env.P12R3_UP_P11 || "20f054fc57e8d85390ace44630bca101a77d170b", R2 = process.env.P12R3_UP_R2 || "19e3fc2f5543d796dd6215237df166bd59276092";
 const SKIPPED = []; const has = (commit) => { try { execSync(`git cat-file -e ${commit}^{commit}`, { stdio: "ignore" }); return true; } catch { return false; } };
 const skip = (part, what, commit) => { const why = has(commit) ? "is in this checkout, so the build itself failed" : "is not in this checkout"; SKIPPED.push(part); console.log(`  SKIPPED: the ${what} worker could not be built here (commit ${commit.slice(0, 7)} ${why}), so part ${part} was not exercised`); };
 const buildOld = (commit, out) => { const W = mkdtempSync(join(tmpdir(), "p12r3-up-")); rmSync(out, { force: true });
