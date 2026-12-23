@@ -19,6 +19,8 @@ console.log("P12R rollback safety (current -> Package 11 -> current, one storage
 const WORK = mkdtempSync(join(tmpdir(), "p12r-rb-")); const OLD = join(process.cwd(), "p11rb_worker_bundle.mjs"); // beside the current bundle: the runtime cannot load a script from outside its start directory
 rmSync(OLD, { force: true }); // never reuse a stale build
 try {
+  // A shallow checkout (CI) does not hold the Package 11 commit: fetch just that one commit so the path is exercised there too.
+  try { execSync(`git cat-file -e ${P11}^{commit}`, { stdio: "ignore" }); } catch { try { execSync(`git fetch --quiet --depth=1 origin ${P11}`, { stdio: "ignore", timeout: 90000 }); } catch { /* reported below as SKIPPED */ } }
   execSync(`git cat-file -e ${P11}^{commit}`, { stdio: "ignore" });
   mkdirSync(join(WORK, "src")); execSync(`git archive ${P11} worker src | tar -x -C "${join(WORK, "src")}"`, { cwd: process.cwd(), stdio: "ignore", shell: "/bin/bash" });
   symlinkSync(join(process.cwd(), "node_modules"), join(WORK, "src", "node_modules"));

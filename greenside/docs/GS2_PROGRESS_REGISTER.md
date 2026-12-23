@@ -441,6 +441,34 @@ Six states per item: design / implementation / functional verification (automate
 | §10 App-wide premium QA | ongoing | app gates + premium audit + a11y run at integration | see report | pending | no | pending |
 | Brandybrook production correction | ready since P11 | not applied (owner authorization required) | — | — | — | — |
 
+### Package 12 — release hardening (review round 2 of `637b5fd`; report `docs/review/p12/PACKAGE12R_REPORT.md`; NOT deployed)
+
+Checkpoint 2026-12-23 (hardening): local full suite saturated 8,946 / 0 (181 suites); app gates 31 scripts, 30 green + `p3_course_test` fixed and re-run 43/0 (gates not re-run as a whole after that fix); a11y 145 / 0; premium audit 3,905 / 0; capacity400 10 / 0. Production still Package 11 `20f054f`.
+
+| Item | Design | Implementation | Functional verification | Independent | Deployed | Physical |
+|---|---|---|---|---|---|---|
+| §1 Shared map only under an authoritative catalog identity (canonical id, catalog coordinate, layout required at 27 holes, provider/admin/verified card); round creation and POST numbering no longer use client cards | done | done `4529125` | p12r_integrity A-C, F | pending | no | n/a |
+| §1 Golfer pins are private + a suggestion queue; admin accept/dismiss, audited | done | done | p12r_integrity D; admin Review tab | pending | no | pending |
+| §1 Per-hole guidance hold; verified maps carry conflict; states verified/plausible/incomplete/conflicting/unchecked | done | done | p12r_integrity E; app message per hole | pending | no | pending |
+| §1 Ambiguous builds (duplicate numbers: 27 holes, two 18s in one boundary) flagged, withheld, never banked | done | done | p12r_integrity H; p12_realcourse | pending | no | n/a |
+| §1 Routing continuity / per-hole boundary containment as evidence | — | — | NOT DONE | — | — | — |
+| §2 Official cards vs OSM: Merrill Hills, Brandybrook, Bristlecone, Bergamont (all ok; 12 cross pairs mismatch) | done | done | p12_realcourse 109/0 | pending | no | n/a |
+| §2 Greywalls, Heritage, Wanaki, Timber Ridge, 9-hole, 27-hole, 36-hole: OSM geometry only (official cards unreachable; never called verified). Timber Ridge identity = owner question | done | fixtures only | structural checks only | pending | no | n/a |
+| §2 Selecting one nine at a 27-hole facility from OSM; split-boundary stitching | — | — | NOT DONE | — | — | — |
+| §3 Sandbox isolation: card by id, hole map, round creation, round read/socket (expiring pass), revoked staff, look-alikes fail closed | done | done | p12_sandbox 52/0; p12_sandbox_app 14/0 | pending | no | pending |
+| §3 Test activity + test-round totals in the test club's Course Management | done | done | p12_sandbox_app | pending | no | pending |
+| §4 Rollback: hidden-record marker in `merged_into`; tested with the real Package 11 build on current data and back | done | done | p12r_rollback 20/0 (skips, asserting nothing, when the P11 commit is not in the checkout) | pending | no | n/a |
+| §5 OSM candidates by stable OSM id + geometry signature | done | done | p12_admin, p12r_integrity G | pending | no | n/a |
+| §5 On-map measuring tool; separate publish step; satellite tile rendering verified | — | — | NOT DONE / UNVERIFIED | — | — | pending |
+| §6 Deletion generations (stale / delayed / repeated restore, expiry on server clock, no window extension) | done | done | p12r_history 15/0; p12_history_app 43/0 | pending | no | pending |
+| §6 Course / tee correction of a live-played casual round | assessed | — | NOT DONE (needs §7 snapshots) | — | — | — |
+| §7 Course architecture (revisions, tee category in every format, 9/27 selections, canonical ids audited everywhere) | — | — | NOT STARTED | — | — | — |
+| §8 Legacy hard-delete endpoint retired (410); platform-admin account model proposed, not built | proposal | hard-delete done | p12_admin | pending | no | n/a |
+| §8 Onboarding, ownership verification, entitlements, billing architecture | — | — | NOT STARTED | — | — | — |
+| §9 Exactly-once proof under duplicate sends and cut sockets at 400 connections (local) | done | done | capacity400_bench 10/0 | pending | n/a | n/a |
+| §9 Mixed formats, spectators, displays, per-object failure injection, cost model | — | — | NOT DONE | — | — | — |
+| §10 League scheduling/makeups, league dashboard, Ryder Cup simplification, QR + branding, sponsors, live display, friends, subscriptions | — | — | NOT STARTED (Nassau three-point option untouched) | — | — | — |
+
 ## Top outstanding items (priority order) — updated 2026-12-19 (review package 9)
 1. Independent review (ChatGPT) of package 9 at 98809f1; deployed on the owner's "Deploy" as `2442a6d` (live: SW `gss-gs2-v3`, manifest `#142640`). Prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).
 2. On-device acceptance: `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md` Journey P (P1–P25).

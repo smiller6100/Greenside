@@ -4,7 +4,7 @@
 // file's _source). Each is served to the REAL worker (worker_bundle.mjs, in Miniflare) as its OSM provider and read back
 // through GET /api/holemap — the same parser, course choice and association check a golfer's device gets.
 //
-//  * Courses WITH an official card (worker/fixtures/corpus/p12_*_card.json — the four Legend Clubs courses, from the
+//  * Courses WITH an official card (worker/fixtures/corpus_p12/p12_*_card.json — the four Legend Clubs courses, from the
 //    club's own scorecard PDFs): the card rows carry par + the yardage range over every tee; the per-hole table below
 //    is the evidence, and the assertions pin what was OBSERVED on 2026-12-23. Nothing in the engine was loosened to
 //    make a course pass; a real course that shows failing holes is asserted as such and listed for human review.
@@ -36,7 +36,7 @@ const CARDED = [
   { slug: "legend_bergamont", lat: 42.9181, lng: -89.4094 },
 ];
 for (const c of CARDED) {
-  c.card = J(`worker/fixtures/corpus/p12_${c.slug}_card.json`); c.osm = osmOf(c.slug);
+  c.card = J(`worker/fixtures/corpus_p12/p12_${c.slug}_card.json`); c.osm = osmOf(c.slug);
   c.tees = c.card.tees.map((t) => ({ name: t.name, holes: t.yards.map((y, i) => ({ num: i + 1, par: c.card.rows[t.parRow][i], si: c.card.rows[t.siRow][i], yards: y })) }));
   c.rows = cardFromRecord(c.tees.find((t) => t.name === "Blue").holes, c.tees); // par + yardsMin/yardsMax over EVERY tee
 }

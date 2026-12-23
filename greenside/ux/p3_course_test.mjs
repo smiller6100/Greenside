@@ -74,7 +74,7 @@ await api("/api/round", { name: "Seed", courseName: "Fixture Hills", customCard:
 const CID = (await api("/api/courses/search?q=fixture")).courses?.[0]?.id;
 ok(!!CID, "seed: catalog course banked");
 const green = [LAT + 0.004, LNG], teeAt = (yds) => [green[0] - (yds / 1.09361) / 110540, green[1]];
-const sh = await api("/api/savehole", { lat: LAT, lng: LNG, holeNum: 8, par: 4, green: { lat: green[0], lng: green[1], src: "tap" }, tee: { lat: teeAt(409)[0], lng: teeAt(409)[1], src: "tap" } });
+const sh = await api("/api/savehole", { lat: LAT, lng: LNG, holeNum: 8, par: 4, green: { lat: green[0], lng: green[1], src: "tap" }, tee: { lat: teeAt(409)[0], lng: teeAt(409)[1], src: "tap" } }, { "x-admin-key": "K" }); // P12R: an administrator's pin; a golfer's pin no longer writes the shared map
 ok(sh.ok, "seed: saved crowd map (hole 8 tee ≈409 yds from the green)");
 const acc = await api("/api/account/signup", { username: "p3golfer", password: "secret123", name: "Pat" });
 

@@ -56,13 +56,13 @@ const setupMs = performance.now() - tStart;
 // ---- one socket per golfer ----
 const G = []; // golfers
 function golfer(t, g, k) {
-  const s = { t, g, k, pid: `c${t.c}g${g}p${k}`, ws: null, sk: null, ident: false, ack: new Map(), sess: null, closed: true };
+  const s = { t, g, k, pid: `c${t.c}g${g}p${k}`, ws: null, sk: null, ident: false, ack: new Map(), acks: {}, sess: null, closed: true };
   s.open = async () => {
     const r = await mf.dispatchFetch(`${base}/api/round/${t.code}/connect`, { headers: { Upgrade: "websocket" } }); s.ws = r.webSocket; s.ws.accept(); s.ident = false; s.closed = false;
     s.ws.addEventListener("message", (e) => { wsIn++; let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === "session" && m.pid === s.pid) s.sess = m;
       else if (m.type === "identified") s.ident = true;
-      else if (m.opId && (m.type === "opAck" || m.type === "opConflict")) s.ack.set(m.opId, m); });
+      else if (m.opId && (m.type === "opAck" || m.type === "opConflict")) { s.ack.set(m.opId, m); (s.acks[m.opId] ||= []).push(m); } });
   };
   s.close = () => { try { s.ws.close(); } catch { /* */ } s.closed = true; s.ident = false; };
   s.send = (o) => { wsOut++; s.ws.send(JSON.stringify(o)); };
@@ -121,7 +121,40 @@ for (const t of T) { const st = await J(await get(`/api/round/${t.code}`)); for 
 ok(exact && cells === 2400, `all ${cells} scores applied exactly once with the right value, across the mid-round storm`);
 ok(lost === 0 && refused === 0, `no score lost or refused (lost ${lost}, refused ${refused})`);
 
+// 4. P12R §9 — EXACTLY-ONCE LOGICAL APPLICATION (not merely "the final values match").
+//    Hole 7: every golfer sends the SAME operation three times back to back (duplicates in flight).
+//    Hole 8: every golfer sends the operation and the socket is cut at once (the write is in flight, the ack is lost);
+//            after reconnecting they resend the same operation, as the app's outbox does.
+//    The server's per-cell revision is the proof: a cell written once has the first-write revision; a second logical
+//    application would have advanced it. And of all the acknowledgements for one operation, exactly one is a first
+//    application; every other one is marked as a duplicate of it.
+const dupAcks = { first: 0, dup: 0, other: 0 }; let revBad = 0, lostAckResent = 0, appliedBeforeCut = 0;
+const firstRev = new Map();
+await Promise.all(G.map(async (g) => {
+  const op = { opId: `x7_${g.pid}`, kind: "score", player: g.pid, hole: 7, value: val(g.pid, 7), scorer: "dev", seq: 900001, basis: 0 };
+  for (let i = 0; i < 3; i++) g.send({ type: "op", op });
+  await g.until(() => (g.acks[op.opId] || []).length >= 3, 30000);
+  const as = g.acks[op.opId] || []; const firsts = as.filter((a) => a.type === "opAck" && !a.dup), dups = as.filter((a) => a.dup);
+  dupAcks.first += firsts.length; dupAcks.dup += dups.length; dupAcks.other += as.length - firsts.length - dups.length;
+  if (as.length !== 3 || firsts.length !== 1 || new Set(as.map((a) => a.rev)).size !== 1) revBad++; else firstRev.set(g.pid, firsts[0].rev);
+}));
+ok(dupAcks.first === G.length && dupAcks.dup === 2 * G.length && dupAcks.other === 0 && revBad === 0, `duplicates in flight: of ${3 * G.length} sends, ${dupAcks.first} first applications and ${dupAcks.dup} acknowledged as duplicates at the same revision (bad ${revBad})`);
+await Promise.all(G.map(async (g) => {
+  const op = { opId: `x8_${g.pid}`, kind: "score", player: g.pid, hole: 8, value: val(g.pid, 8), scorer: "dev", seq: 900002, basis: 0 };
+  g.send({ type: "op", op }); g.close();                        // cut while the write is in flight: the ack never arrives
+  await sleep(40 + ((g.t.c * 11 + g.k * 7) % 90));
+  await g.open(); await g.identify();
+  g.acks[op.opId] = []; g.send({ type: "op", op }); lostAckResent++;
+  const a = await g.until(() => (g.acks[op.opId] || [])[0], 30000);
+  if (a && a.dup) appliedBeforeCut++;
+  if (!a || a.rev !== firstRev.get(g.pid)) revBad++;            // first-write revision either way: applied once, not twice
+}));
+let once = true, cells2 = 0;
+for (const t of T) { const st = await J(await get(`/api/round/${t.code}`)); for (const g of G.filter((x) => x.t === t)) for (const h of [7, 8]) { cells2++; if (st.scores?.[g.pid]?.[h] !== val(g.pid, h)) once = false; } }
+ok(revBad === 0 && once && cells2 === 2 * G.length, `write in flight + lost acknowledgement: ${lostAckResent} operations resent after a cut socket; ${appliedBeforeCut} had already been applied (answered as duplicates), ${lostAckResent - appliedBeforeCut} had not (applied now); every cell at its first-write revision`);
+
 const R = {
+  exactlyOnce: { duplicateSends: 3 * G.length, firstApplications: dupAcks.first, duplicateAcks: dupAcks.dup, lostAckResends: lostAckResent, alreadyAppliedBeforeCut: appliedBeforeCut, cellsAtFirstRevision: revBad === 0 },
   environment: "miniflare (workerd) in one process on one container; local measurement, not Cloudflare production",
   rounds: N_COURSES, concurrentSockets: G.length,
   connectStorm: { wallMs: Math.round(connectWallMs), connectMs: stats(connectLat), registerMs: stats(regLat), identifyMs: stats(identLat) },

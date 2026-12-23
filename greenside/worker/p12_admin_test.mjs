@@ -76,6 +76,8 @@ ok((await call(`/api/admin/courses/osmcourses?id=${NOLOC.id}`)).j.error === "no-
 // ---- 4. use the right OSM course (preview first, then save; reason required; version-checked)
 const view0 = (await call(`/api/admin/courses/mapview?id=${GW.id}`)).j;
 ok(view0.assoc.status === "mismatch" && view0.card.length === 18 && view0.assoc.holes.find((h) => h.num === 7).verdict === "fails", "the workspace gets the full per-hole report for the saved map");
+{ const hd = await call("/api/admin/courses/delete", { body: { id: GW.id } }); const still = (await call(`/api/admin/courses/mapview?id=${GW.id}`)).j;
+  ok(hd.status === 410 && hd.j.error === "retired" && still.ok && still.course?.id === GW.id, `the legacy hard-delete endpoint is retired (410) and deletes nothing (${hd.status})`); }
 // P12R §5 — the review finding: the chosen course was an array position, so a provider answering in another order could
 // swap which course "Use this course" applied. It is now the OpenStreetMap boundary id plus the previewed geometry.
 ok(/^[wr]\d+/.test(gwC.osmId) && /^[wr]\d+/.test(htC.osmId) && gwC.osmId !== htC.osmId && typeof gwC.sig === "string", `each OSM course carries its stable OpenStreetMap id and a geometry signature (${gwC.osmId}, ${htC.osmId})`);

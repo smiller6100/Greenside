@@ -1913,7 +1913,14 @@ export default {
         return new Response(await r.text(), { headers: { "content-type": "application/json" } });
       }
       if (path === "/api/admin/courses/delete" && request.method === "POST") {
+        // P12R §8 — the legacy HARD delete is retired: it is irreversible, unaudited and has no screen. Archive (which is
+        // recoverable, needs a reason and is audited) replaces it. It answers 410 unless the deployment explicitly
+        // re-enables it (ADMIN_HARD_DELETE=1, not set anywhere), and even then it needs a reason and is audited.
+        if ((env as any).ADMIN_HARD_DELETE !== "1") return Response.json({ ok: false, error: "retired", message: "Deleting a course is no longer available. Archive it instead: it is hidden from golfers and can be restored." }, { status: 410 });
         const body = await request.text();
+        { let pb: any = {}; try { pb = JSON.parse(body); } catch { /* */ } const reason = String(pb?.reason || "").trim();
+          if (reason.length < 3) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
+          await catalog(env).fetch("https://do/archive", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: pb.id, reason: `hard delete: ${reason}`, by: "admin" }) }).catch(() => {}); }
         const r = await catalog(env).fetch("https://do/delete", { method: "POST", headers: { "content-type": "application/json" }, body });
         return new Response(await r.text(), { headers: { "content-type": "application/json" } });
       }
