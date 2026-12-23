@@ -4077,8 +4077,6 @@ export default {
       const exp = await request.json<any>().catch(() => null);
       const lat = Number(exp && exp.lat), lng = Number(exp && exp.lng);
       if (!exp || !isFinite(lat) || !isFinite(lng)) return Response.json({ ok: false, error: "bad-input" });
-      const map = mapperToHoleMap(exp);
-      if (!map.available) return Response.json({ ok: false, error: "no-holes-mapped" });
       // WS-G: saved under the course-scoped key; the legacy key is written only if no map is there yet (never
       // over another course's map at a shared coordinate).
       const cIdent = await mapIdentFor(env, lat, lng, exp.courseId, exp.layout, exp.course || null); // WS-CID — optional catalog id in the export
@@ -4086,6 +4084,8 @@ export default {
       // is an unverified hand-drawn map: every read still judges it against the authoritative scorecard.
       // Sandbox isolation: the test course's map is written only by its own reset route (by id, name or its ground).
       if (cIdent ? cIdent.sandbox : looksSandbox({ courseName: exp.course, lat, lng })) return Response.json({ ok: false, error: "sandbox" });
+      const map = mapperToHoleMap(exp);
+      if (!map.available) return Response.json({ ok: false, error: "no-holes-mapped" });
       const cmk = keysForRequest(cIdent, lat, lng, exp.course || null, map.holes.length);
       const cby = cAdm.actor, creason = typeof exp.reason === "string" && exp.reason.trim() ? exp.reason.trim().slice(0, 200) : "Course Mapper export";
       await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.key, name: (cIdent && cIdent.name) || exp.course || "", map, ...cmk.body, admin: true, by: cby, reason: creason }) });
