@@ -8,14 +8,19 @@
 //   B. The round-2 build (19e3fc2) files a golfer pin suggestion with no record of what it was made against. Under the
 //      current build it is listed as needing a fresh look ("unbound"), a plain accept is refused with a readable
 //      reason, and accepting it after re-review against the CURRENT scorecard and geometry works.
-// When a commit is not in the checkout the part that needs it reports SKIPPED and asserts nothing.
+// When an earlier build cannot be made here (its commit is not in the checkout, or it does not compile) the part that
+// needs it reports SKIPPED with the actual cause and asserts nothing, and the WHOLE test then reports "0 passed" and
+// exits non-zero: a run with a part skipped is never reported as a pass (the runner rejects "0 passed").
+// (P12R3_UP_P11 / P12R3_UP_R2 name another commit for either part: only to prove that rule.)
 // Build + run from greenside/: npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node worker/p12r3_upgrade_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { readFileSync, mkdtempSync, existsSync, symlinkSync, mkdirSync, rmSync } from "node:fs";
 import { execSync } from "node:child_process"; import { tmpdir } from "node:os"; import { join } from "node:path";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 console.log("P12R3 upgrade paths (earlier builds write, the current build reads; one storage)");
-const ROOT = process.cwd(); const P11 = "20f054fc57e8d85390ace44630bca101a77d170b", R2 = "19e3fc2";
+const ROOT = process.cwd(); const P11 = process.env.P12R3_UP_P11 || "20f054fc57e8d85390ace44630bca101a77d170b", R2 = process.env.P12R3_UP_R2 || "19e3fc2";
+const SKIPPED = []; const has = (commit) => { try { execSync(`git cat-file -e ${commit}^{commit}`, { stdio: "ignore" }); return true; } catch { return false; } };
+const skip = (part, what, commit) => { const why = has(commit) ? "is in this checkout, so the build itself failed" : "is not in this checkout"; SKIPPED.push(part); console.log(`  SKIPPED: the ${what} worker could not be built here (commit ${commit.slice(0, 7)} ${why}), so part ${part} was not exercised`); };
 const buildOld = (commit, out) => { const W = mkdtempSync(join(tmpdir(), "p12r3-up-")); rmSync(out, { force: true });
   try { try { execSync(`git cat-file -e ${commit}^{commit}`, { stdio: "ignore" }); } catch { try { execSync(`git fetch --quiet --depth=1 origin ${commit}`, { stdio: "ignore", timeout: 90000 }); } catch { /* skipped below */ } }
     execSync(`git cat-file -e ${commit}^{commit}`, { stdio: "ignore" });
@@ -45,7 +50,7 @@ const golferBody = (id) => ({ ...CLUB, holes: 18, course: NAME, courseId: id, ca
 // ------------------------------------------------------------------ A. Package 11 data
 console.log("A. a Package 11 banked map that fails the scorecard, with a Package 11 golfer pin merged into it");
 { const OLD = join(ROOT, "p12up_p11_bundle.mjs");
-  if (!buildOld(P11, OLD)) console.log(`  SKIPPED: the Package 11 commit ${P11.slice(0, 7)} is not available in this checkout`);
+  if (!buildOld(P11, OLD)) skip("A", "Package 11", P11);
   else { const W = world(); await W.start(OLD);
     const A = (await W.call("/api/account/create", { body: { name: "Golfer" } })).j; const GOLF = { id: A.accountId, secret: A.secret };
     const GW = await W.cat("upsert", { name: NAME, where: "Marquette, MI", holes: GW_CARD, source: "provider", coordSrc: "provider", ...CLUB });
@@ -95,7 +100,7 @@ console.log("A. a Package 11 banked map that fails the scorecard, with a Package
 // ------------------------------------------------------------------ B. round-2 suggestions
 console.log("B. a golfer pin suggestion filed by the round-2 build");
 { const OLD = join(ROOT, "p12up_r2_bundle.mjs");
-  if (!buildOld(R2, OLD)) console.log(`  SKIPPED: the round-2 commit ${R2} is not available in this checkout`);
+  if (!buildOld(R2, OLD)) skip("B", "round-2", R2);
   else { const W = world(); await W.start(OLD);
     const A = (await W.call("/api/account/create", { body: { name: "Golfer" } })).j; const GOLF = { id: A.accountId, secret: A.secret };
     const GW = await W.cat("upsert", { name: NAME, where: "Marquette, MI", holes: GW_CARD, source: "provider", coordSrc: "provider", ...CLUB });
@@ -126,5 +131,6 @@ console.log("B. a golfer pin suggestion filed by the round-2 build");
     ok((mcT.courses || []).some((c) => c.cid === GW.id && JSON.stringify(c).includes("pin-suggestion")), "and it is a Mapping Center task for the course, like a pin filed today");
     await W.st.mf.dispose(); } }
 
+if (SKIPPED.length) { console.log(`  INCOMPLETE: part ${SKIPPED.join(" and ")} did not run (${PASS} checks of the other part passed, ${FAIL} failed). Not a pass.`); console.log(`P12R3 upgrade paths: 0 passed, ${FAIL} failed (incomplete: part ${SKIPPED.join(", ")} skipped)`); process.exit(1); }
 console.log(`P12R3 upgrade paths: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

@@ -172,9 +172,15 @@ function prune(sql: Sql, env: any, now: number, force = false) {
   const last = Number(metaGet(sql, "prune")) || 0; if (!force && now - last < 600000) return;
   metaSet(sql, "prune", now); const L = mcLimits(env);
   const drop = (where: string, ...a: any[]) => { sql.exec(`DELETE FROM mc_log WHERE task IN (SELECT id FROM mc_task WHERE ${where})`, ...a); sql.exec(`DELETE FROM mc_task WHERE ${where}`, ...a); };
-  drop("status IN ('resolved','dismissed') AND COALESCE(resolved_at, last_at, 0) < ?", now - L.resolvedDays * DAY);
+  // P12R3 (review 3) — a closed task is kept for the retention window after it was LAST MET, not after it was closed. A
+  // task an administrator dismissed that golfers still meet is their standing decision: deleting it 90 days after the
+  // dismissal re-filed the same problem as a brand-new open task (history, reason and first-seen gone). It now leaves
+  // only once nothing has met it for the whole window. Over the count limit, tasks nobody decided (resolved, or closed
+  // by the system) go first, oldest first; a person's dismissal goes last.
+  const AGE = "MAX(COALESCE(resolved_at, 0), COALESCE(last_at, 0))";
+  drop(`status IN ('resolved','dismissed') AND ${AGE} < ?`, now - L.resolvedDays * DAY);
   const over = cnt(sql, "SELECT COUNT(*) AS c FROM mc_task WHERE status IN ('resolved','dismissed')") - L.keepResolved;
-  if (over > 0) drop("id IN (SELECT id FROM mc_task WHERE status IN ('resolved','dismissed') ORDER BY COALESCE(resolved_at, last_at, 0) ASC LIMIT ?)", over);
+  if (over > 0) drop(`id IN (SELECT id FROM mc_task WHERE status IN ('resolved','dismissed') ORDER BY (CASE WHEN status = 'dismissed' AND COALESCE(resolved_by,'') != 'system' THEN 1 ELSE 0 END) ASC, ${AGE} ASC LIMIT ?)`, over);
   sql.exec("DELETE FROM mc_demand WHERE day < ?", dayOf(now - DEMAND_DAYS * DAY));
 }
 const backoffMs = (env: any, n: number) => Math.min(6 * 3600000, mcLimits(env).retryBaseS * 1000 * 2 ** Math.max(0, n));
@@ -256,6 +262,7 @@ export function mcDirect(sql: Sql, host: McHost, cidIn: string, code: string, wa
       const reopen = r.status === "resolved" || (r.status === "dismissed" && r.resolved_by === "system");
       if (reopen) { sql.exec("UPDATE mc_task SET status = 'open', last_at = ?, detail = ?, severity = ?, reopened = reopened + 1, resolved_at = NULL, resolved_by = NULL, resolution = NULL WHERE id = ?", now, detail, w.severity, r.id); log(sql, r.id, now, "system", "reopened", `detected again: ${detail}`); res.reopened++; }
       else if (r.detail !== detail || r.severity !== w.severity) { sql.exec("UPDATE mc_task SET last_at = ?, detail = ?, severity = ? WHERE id = ?", now, detail, w.severity, r.id); res.updated++; }
+      else if (r.status === "dismissed" && now - (Number(r.last_at) || 0) > DAY) sql.exec("UPDATE mc_task SET last_at = ? WHERE id = ?", now, r.id); // still there: the dismissal is kept (see prune)
       continue;
     }
     const hour = Number(metaGet(sql, hourKey)) || 0;

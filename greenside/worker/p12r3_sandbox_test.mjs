@@ -362,7 +362,33 @@ mf = mk({ PLATFORM_OWNERS: OWN.id, COURSE_MGMT: "ga" }); await mf.ready;
   const club = await J(await post("/api/org/create", GOLF, { name: "Ordinary Golf Club" })); const ORD = club.id || club.orgId || (club.org && club.org.id);
   const oc = await J(await post("/api/courses/contribute", GOLF, { confirmed: true, course: { name: "Ordinary Park Golf Club", where: "Anytown, WI", lat: 44.2, lng: -88.3, holes: white, tees: [{ name: "White", holes: white }] } }));
   const O = await mkOuting(ORD, GOLF, { name: "Club Day", courseId: oc.id, courseName: "Ordinary Park Golf Club", lat: 44.2, lng: -88.3, players: [{ id: "p1", name: "Pat", hcp: 10 }], course: white, teeName: "White" });
-  for (const [org, a, X] of [[SBO, STAFF, T], [SBO, STAFF, N], [ORD, GOLF, O]]) if (X.code) await post(`/api/org/${org}/outing/${X.code}/registration`, a, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 60, collectEmail: "off" } });
+  for (const [org, a, X] of [[SBO, STAFF, T], [SBO, STAFF, N], [ORD, GOLF, O]]) if (X.code) X.link = (await J(await post(`/api/org/${org}/outing/${X.code}/registration`, a, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 60, collectEmail: "off" } }))).regLinkId;
+  // (review 3) The registration and tournament rows below use the event's REAL registration link, its real public
+  // locator and a REAL tournament the test club runs on the test course. Each is paired with a control (the same
+  // request, correctly formed, for an ordinary club's event, and for an authorised tester on the test event) that is
+  // answered differently, so a row cannot pass merely because the request was malformed or aimed at a non-tournament.
+  const tcourse = { name: NAME, id: cid, where: card.where, teeName: "White", holeNums: white.map((h) => h.num), pars: white.map((h) => h.par), si: white.map((h) => h.si), yards: white.map((h) => h.yards), tees: card.tees };
+  const TT = await J(await post(`/api/org/${SBO}/tournament`, STAFF, { cfg: { name: "Zqxmarker Test Open", course: tcourse }, lat: LAT, lng: LNG }));
+  const OT = await J(await post(`/api/org/${ORD}/tournament`, GOLF, { cfg: { name: "Ordinary Open", course: { ...tcourse, name: "Ordinary Park Golf Club", id: oc.id, where: "Anytown, WI", tees: [{ name: "White", holes: white }] } }, lat: 44.2, lng: -88.3 }));
+  const ttState = await J(await get(`/api/round/${TT.code}`, null));
+  const resolve = (X, a) => post("/api/reg/resolve", a, { regLinkId: X.link }).then(J);
+  const signup = (X, a, k) => post("/api/reg/signup", a, { regLinkId: X.link, idemKey: `idem-${k}-${"k".repeat(20)}`, mgmtSecret: `mgmt-${k}-${"s".repeat(24)}`, golfers: [{ name: "Leak Tester" }], kind: "individual" }).then(J);
+  const tView = await resolve(T, STAFF), oView = await resolve(O, null); T.pub = tView.event && tView.event.pub; O.pub = oView.event && oView.event.pub;
+  ok(typeof T.link === "string" && T.link.length > 20 && typeof O.link === "string" && tView.s === 200 && /^p_/.test(T.pub || "") && tView.event.name === "Zqxmarker Test Day" && oView.s === 200 && /^p_/.test(O.pub || ""),
+    `G: (setup, control) the test event's real registration link resolves for an authorised tester, and an ordinary event's for a signed-out guest (${tView.s}/${oView.s})`);
+  ok(TT.code && TT.env === "test" && OT.code && ttState.s === 403 && ttState.error === "sandbox-auth", `G: (setup) the test club runs a real tournament on the test course, and an ordinary club runs one on its own course (${TT.s} ${TT.error || TT.env}, ${OT.s} ${OT.error || OT.env}; test tournament state for a guest ${ttState.s})`);
+  const live = async (code, a, tk) => { const r = await mf.dispatchFetch(`${base}/api/tournament/${code}/live`, { headers: { ...auth(a), Upgrade: "websocket", "Sec-WebSocket-Protocol": ["gs2-spect.1", ...(tk ? ["t." + tk] : [])].join(", "), "cf-connecting-ip": fip() } }); if (r.webSocket) { try { r.webSocket.accept(); r.webSocket.close(); } catch { /* */ } return { s: r.status, _text: "" }; } return J(r); };
+  const tvS = await J(await get(`/api/tournament/${TT.code}`, STAFF)); const TK = tvS.live && tvS.live.t;
+  { // controls for the tournament and registration rows: the same requests are NOT answered "not found" where they should work
+    const fT = await J(await post("/api/reg/find", STAFF, { orgId: SBO, pub: T.pub, name: MARK })), fO = await J(await post("/api/reg/find", null, { orgId: ORD, pub: O.pub, name: "Pat" }));
+    const wT = await J(await post("/api/reg/walkup", STAFF, { orgId: SBO, pub: T.pub, name: "Walk Upper" })), wO = await J(await post("/api/reg/walkup", null, { orgId: ORD, pub: O.pub, name: "Walk Upper" }));
+    ok(fT.s === 200 && fT.ok === true && fO.s === 200 && fO.ok === true && wT.s !== 404 && wO.s !== 404, `G: (control) find and walk-up with the real locator reach the event for a tester on the test event and for a guest on an ordinary event (find ${fT.s}/${fO.s}, walk-up ${wT.s} ${wT.error || ""}/${wO.s} ${wO.error || ""})`);
+    const sO = await signup(O, null, "ord");
+    ok(sO.s === 200 && sO.ok === true && !!sO.regId, `G: (control) a correctly formed sign-up through an ordinary event's link is accepted (${sO.s} ${sO.error || ""})`);
+    const vO = await J(await get(`/api/tournament/${OT.code}`, null)), selfO = await J(await post(`/api/tournament/${OT.code}/self`, null, {})), regO = await J(await post(`/api/tournament/${OT.code}/register`, null, { name: "Guest", guestToken: "g".repeat(32), opId: "ctl-1" })), playO = await J(await post(`/api/tournament/${OT.code}/play`, null, {})), serO = await J(await get(`/api/tournament/${OT.code}/series`, null));
+    ok(vO.s === 200 && vO.ok === true && selfO.s !== 404 && regO.s !== 404 && playO.s !== 404 && serO.s === 200, `G: (control) an ordinary club's tournament is found by a signed-out guest on every tournament route (view ${vO.s}, self ${selfO.s}, register ${regO.s}, play ${playO.s}, series ${serO.s})`);
+    const selfS = await J(await post(`/api/tournament/${TT.code}/self`, STAFF, {})), serS = await J(await get(`/api/tournament/${TT.code}/series`, STAFF)), liveS = await live(TT.code, STAFF, TK);
+    ok(tvS.s === 200 && tvS.ok === true && leak(tvS) && typeof TK === "string" && selfS.s !== 404 && serS.s === 200 && !/sandbox-auth/.test(liveS._text), `G: (control) an authorised tester reads the test club's tournament through the same routes (view ${tvS.s}, self ${selfS.s}, series ${serS.s}, live board ${liveS.s})`); }
   ok(T.code && N.code && O.code && T.code !== N.code, `G: (setup) a test-club outing on the test course, a test-club outing on ordinary ground and an ordinary club's outing (${T.s}/${N.s}/${O.s} ${T.error || ""}${O.error || ""})`);
   for (const [who, a] of [["an ordinary golfer", GOLF], ["a signed-out visitor", null]]) {
     const rows = []; const add = async (label, p, expect) => { const d = await p; rows.push([label, d.s, leak(d), expect ? expect(d) : true]); };
@@ -371,12 +397,19 @@ mf = mk({ PLATFORM_OWNERS: OWN.id, COURSE_MGMT: "ga" }); await mf.ready;
     await add("event state with a tester's pass", (async () => { const m = await mint(T.code, STAFF); return J(await get(`/api/round/${T.code}?sbx=${m.pass}`, a)); })(), (d) => d.s === 403);
     await add("live socket", open(T.code).then((o) => ({ s: o.status, _text: JSON.stringify(o.inbox) })), (d) => d.s === 403);
     await add("join-info", get(`/api/outing/${T.code}/join-info`, a).then(J), (d) => d.managed !== true && !d.pub);
-    await add("registration resolve", post("/api/reg/resolve", a, { code: T.code }).then(J), (d) => !d.pub && d.ok !== true);
-    await add("registration find", post("/api/reg/find", a, { code: T.code, name: MARK }).then(J), (d) => !(d.matches || []).length);
-    await add("registration find by club", post("/api/reg/find", a, { orgId: SBO, code: T.code, name: MARK }).then(J), (d) => !(d.matches || []).length);
-    await add("tournament view", get(`/api/tournament/${T.code}`, a).then(J));
-    await add("tournament live board", get(`/api/tournament/${T.code}/live`, a).then(J));
-    await add("tournament self", post(`/api/tournament/${T.code}/self`, a, {}).then(J), (d) => d.ok !== true);
+    const nf = (d) => d.s === 404 && d.ok === false; // the event does not exist for this caller
+    await add("registration resolve (real link)", resolve(T, a), (d) => nf(d) && d.error === "not-open" && !d.event);
+    await add("registration sign-up (real link)", signup(T, a, a ? "golf" : "anon"), (d) => nf(d) && !d.regId && !d.locator);
+    await add("registration find (real locator)", post("/api/reg/find", a, { orgId: SBO, pub: T.pub, name: MARK }).then(J), (d) => nf(d) && !d.matches && !d.outingName);
+    await add("registration walk-up (real locator)", post("/api/reg/walkup", a, { orgId: SBO, pub: T.pub, name: "Walk Upper" }).then(J), nf);
+    await add("tournament view", get(`/api/tournament/${TT.code}`, a).then(J), (d) => nf(d) && !d.cfg && !d.live);
+    await add("tournament live board with no ticket", live(TT.code, a, null), (d) => d.s !== 101);
+    await add("tournament live board with a tester's ticket", live(TT.code, a, TK), (d) => d.s === 403 && /sandbox-auth/.test(d._text));
+    await add("tournament self", post(`/api/tournament/${TT.code}/self`, a, {}).then(J), nf);
+    await add("tournament register", post(`/api/tournament/${TT.code}/register`, a, { name: "Leak Tester", guestToken: "g".repeat(32), opId: `leak-${a ? "g" : "a"}` }).then(J), nf);
+    await add("tournament play", post(`/api/tournament/${TT.code}/play`, a, {}).then(J), nf);
+    await add("tournament series", get(`/api/tournament/${TT.code}/series`, a).then(J), nf);
+    await add("tournament state", get(`/api/round/${TT.code}`, a).then(J), (d) => d.s === 403 && d.error === "sandbox-auth");
     await add("sponsors", get(`/api/round/${T.code}/sponsors`, a).then(J), (d) => d.s === 403);
     await add("club board", get(`/api/org/${SBO}/board`, a).then(J), (d) => d.s === 401 || d.s === 403);
     await add("club display", get(`/api/org/${SBO}/tv`, a, { "x-tv-key": "nope" }).then(J), (d) => d.s >= 400 || d.ok === false);
@@ -385,8 +418,10 @@ mf = mk({ PLATFORM_OWNERS: OWN.id, COURSE_MGMT: "ga" }); await mf.ready;
     await add("pin from the event", post("/api/savehole", a, { lat: 44.5, lng: -88.1, holeNum: 1, par: 4, code: T.code, green: { lat: 44.501, lng: -88.1, src: "tap" } }).then(J), (d) => d.ok === false);
     if (a) await add("upload the event into my history", put("/api/account/round", a, { code: T.code, me: "p1", savedAt: Date.now(), endedAt: Date.now(), courseName: NAME, course: white, players: cfg().players, scores: { p1: { 1: 4 } } }).then(J), (d) => d.s === 403);
     const bad = rows.filter((r) => r[2] || !r[3]);
-    ok(rows.length >= 17 && !bad.length, `G: ${rows.length} routes of the test club's event tried as ${who}: none reads or joins it${bad.length ? " — FAILED: " + bad.map((b) => `${b[0]} (${b[1]}${b[2] ? ", leaks" : ""})`).join("; ") : ""}`);
+    ok(rows.length >= 23 && !bad.length, `G: ${rows.length} routes of the test club's event and tournament tried as ${who}: none reads or joins them${bad.length ? " — FAILED: " + bad.map((b) => `${b[0]} (${b[1]}${b[2] ? ", leaks" : ""})`).join("; ") : ""}`);
   }
+  { const n = await J(await get(`/api/org/${SBO}/outing/${T.code}/registration`, STAFF)); const cnt = JSON.stringify(n).match(/"registered":(\d+)/);
+    ok(n.s === 200 && cnt && Number(cnt[1]) === 0 && !/Leak Tester|Walk Upper/.test(n._text), `G: and none of those attempts left a registration on the test event (${cnt && cnt[0]})`); }
   // an authorised tester: the pass opens it, and the club's own management views still read it
   { const m = await mint(T.code, STAFF); const r = await read(T.code, m.pass, STAFF); const sc = await J(await get(`/api/org/${SBO}/outing/${T.code}/scoring`, STAFF)), dt = await J(await get(`/api/org/${SBO}/outing/${T.code}/detail`, STAFF));
     const sock = await open(T.code, `&sbt=${m.ticket}`); const live = await until(() => gotState(sock), 4000); try { sock.ws && sock.ws.close(); } catch { /* */ }

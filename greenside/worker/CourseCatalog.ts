@@ -776,7 +776,10 @@ export class CourseCatalog implements DurableObject {
     } catch { return null; }
   }
   // Routes after which the course is checked again: every admin correction of a map or a scorecard, and the bulk check.
-  static MC_AFTER = /\/(mappublish|maprestore|mapedit|mapresolve|suggestion|correctcard|claimmap|setverified|geoqa|archive|merge|unmerge|delete|admincoords|setcoords|looplink)$/;
+  static MC_AFTER = /\/(mappublish|maprestore|mapedit|mapresolve|suggestion|correctcard|claimmap|setverified|geoqa|archive|merge|unmerge|delete|admincoords|setcoords|looplink|savemap|savehole|setteeassoc)$/;
+  // P12R3 (review 3) — /savemap also banks automatic builds on a golfer's read (that read files its own report), and all
+  // three answer 200 with ok:false when they refuse: only an ADMINISTRATOR's accepted write is a correction to re-check.
+  static MC_AFTER_ADMIN = /\/(savemap|savehole|setteeassoc)$/;
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/mc" && request.method === "POST") {
@@ -795,6 +798,11 @@ export class CourseCatalog implements DurableObject {
       if (id && this.ctx.storage.sql.exec("SELECT 1 FROM mc_task WHERE cid = ? AND code = 'location-missing' AND status IN ('open','in-progress') LIMIT 1", id).toArray().length && this.mcHost().located!(id)) mcDirect(this.ctx.storage.sql as any, this.mcHost(), id, "location-missing", [], "the course now has a saved location"); } catch { /* the queue never affects the write */ } }
     if (watch && res.ok && body && typeof body === "object") {
       try {
+        if (CourseCatalog.MC_AFTER_ADMIN.test(url.pathname)) {
+          const adminWrite = url.pathname.endsWith("/savemap") ? body.admin === true && String(body.by || "").length >= 3 : String(body.by || "").length >= 3;
+          const j: any = adminWrite ? await res.clone().json().catch(() => null) : null;
+          if (!adminWrite || !j || j.ok !== true) return res;
+        }
         const ids = new Set<string>(); const take = (v: any) => { if (typeof v !== "string") return; const m = /^(?:cid:)?(c_[A-Za-z0-9-]{4,40})(?:\/.*)?$/.exec(v); if (m) ids.add(m[1]); };
         for (const v of Object.values(body)) take(v);
         if (url.pathname.endsWith("/suggestion") && Number.isInteger(Number(body.id))) take((this.ctx.storage.sql.exec("SELECT key FROM mapsuggest WHERE id = ?", Number(body.id)).toArray()[0] as any)?.key);
@@ -901,6 +909,12 @@ export class CourseCatalog implements DurableObject {
         "INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated, provenance=excluded.provenance, confidence=excluded.confidence, version=MAX(holemaps.version+1, excluded.version), verified=excluded.verified",
         coordkey, name, JSON.stringify(incoming), Date.now(), carriedRefs.length ? "crowd" : provenance, confidence, v0, verified
       );
+      // P12R3 (review 3) — the list a loop re-assignment left is for the FIRST map stored after the drop. When that map
+      // did not take it (the result no longer fitted the scorecard, or the holes are gone), the list lapses here: it is
+      // never applied to some later rebuild of this key. The ends stay in the revision (restorable).
+      if (!prev && isIdKey(coordkey) && !carriedRefs.length) { try { const last: any = sql.exec("SELECT id,op,override FROM maprev WHERE coordkey = ? ORDER BY id DESC LIMIT 1", coordkey).toArray()[0];
+        if (last && last.op === "loop-reassign") { let ov: any = {}; try { ov = JSON.parse(last.override || "{}") || {}; } catch { ov = {}; }
+          if (Array.isArray(ov.carry) && ov.carry.length) sql.exec("UPDATE maprev SET override = ? WHERE id = ?", JSON.stringify({ ...ov, carry: [], lapsed: ov.carry }), Number(last.id)); } } catch { /* history only */ } }
       if (carriedRefs.length) { try { this.revSnap(coordkey, { by: "system", op: "loop-carry", reason: `Rebuilt after a loop assignment changed; the person-made ends of hole${carriedRefs.length === 1 ? "" : "s"} ${carriedRefs.join(", ")} were kept`, fromRev: carriedFrom }); } catch { /* history only */ } }
       if (replacedFailing) { try { this.revSnap(coordkey, { by: String(b.by || "system").slice(0, 60), op: "replace-unvalidated", reason: "A build that fits the authoritative scorecard replaced a stored map that did not" }); } catch { /* history only */ } }
       if (idn) { try { this.stampMapAssoc(coordkey); } catch { /* diagnostic only */ } }
@@ -1071,7 +1085,23 @@ export class CourseCatalog implements DurableObject {
             const carry = nine ? touched.filter((x: number) => x < lo || x > hi) : [];
             this.revBaseline(ck); this.revSnap(ck, { by, op: "loop-reassign", reason: `Dropped for a new loop assignment (${nine || "whole course"}): ${reason}`.slice(0, 300), evidence: touched.length ? `person-made ends on hole${touched.length === 1 ? "" : "s"} ${touched.join(", ")}` : "", override: JSON.stringify({ carry }) });
           } } catch { /* history only */ }
-        sql.exec("DELETE FROM holemaps WHERE coordkey = ?", ck); n++; } return n; };
+        sql.exec("DELETE FROM holemaps WHERE coordkey = ?", ck); n++; }
+        // P12R3 (review 3) — a list written by an EARLIER drop is still waiting when no build has been banked since. The
+        // nine being re-assigned now may be one that list covers: its holes leave the list (for the whole course, every
+        // hole), so the rule "pins on a re-assigned nine are not carried" holds over any sequence of assignments.
+        try { for (const r of sql.exec("SELECT coordkey, MAX(id) AS id FROM maprev WHERE coordkey = ? OR coordkey LIKE ? GROUP BY coordkey", key, key + "/n:%").toArray() as any[]) {
+          const ck = String(r.coordkey), idn = CourseCatalog.identOf(ck); if (!idn) continue;
+          if (sql.exec("SELECT 1 FROM holemaps WHERE coordkey = ?", ck).toArray().length) continue; // a stored map: nothing is waiting
+          const last: any = sql.exec("SELECT id,op,override FROM maprev WHERE id = ?", Number(r.id)).toArray()[0]; if (!last || last.op !== "loop-reassign") continue;
+          let ov: any = {}; try { ov = JSON.parse(last.override || "{}") || {}; } catch { ov = {}; }
+          const list: number[] = (Array.isArray(ov.carry) ? ov.carry : []).map(Number).filter(Number.isFinite); if (!list.length) continue;
+          const lay = idn.layout ? idn.layout.slice(2).split("+") : []; if (nine ? !lay.includes(nine) : !!idn.layout) continue;
+          let from = 0, lo = 0, hi = 0; for (const nn of lay) { const size = ch.filter((h: any) => CourseCatalog.nineKey(h?.nine) === nn).length || 9; if (nn === nine) { lo = from + 1; hi = from + size; } from += size; }
+          const keep = nine ? list.filter((x) => x < lo || x > hi) : [], gone = list.filter((x) => !keep.includes(x)); if (!gone.length) continue;
+          sql.exec("UPDATE maprev SET override = ? WHERE id = ?", JSON.stringify({ ...ov, carry: keep, uncarried: [...(Array.isArray(ov.uncarried) ? ov.uncarried : []), ...gone] }), Number(last.id));
+          sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "loop-carry-drop", ck, "admin", by, JSON.stringify({ reason, nine, holes: gone, rev: Number(last.id) }));
+        } } catch { /* history only */ }
+        return n; };
       if (b.remove) {
         if (!prev) return Response.json({ ok: false, error: "not-assigned" }, { status: 404 });
         sql.exec("DELETE FROM looplink WHERE cid = ? AND nine = ?", id, nine); const dropped = dropAuto();

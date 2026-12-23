@@ -6301,7 +6301,7 @@ button.cda-tile { cursor: pointer; }
 .mw-status select, .mw-table select { min-height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; }
 .mw-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mw-acts .primary { min-width: 84px; justify-content: center; }
-.mw-msg { margin: 0; padding: 9px 12px; border-radius: 11px; background: var(--sky-soft); color: var(--ink); font-size: 14px; font-weight: 600; }
+.mw-msg, .mw-live { margin: 0; padding: 9px 12px; border-radius: 11px; background: var(--sky-soft); color: var(--ink); font-size: 14px; font-weight: 600; }
 .mw-suggest { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 13%, var(--card)); color: var(--ink); font-size: 14px; font-weight: 600; }
 .mw-suggest span { flex: 1 1 240px; }
 .mw-review, .mw-osmlist { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }

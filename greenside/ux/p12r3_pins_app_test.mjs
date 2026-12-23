@@ -242,12 +242,11 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const v0 = await vShared(); const h7 = v0.map.holes.find((h) => h.ref === 7); const pin = [h7.greenC[0] + 0.0002, h7.greenC[1]];
   const filed = await J(await mf.dispatchFetch(`${base}/api/savehole`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...VAT, holeNum: 7, par: BLUE[6].par, courseId: V.id, mapCourse: VN, courseName: VN, holes: 18, green: { lat: pin[0], lng: pin[1], src: "tap" } }) }));
   const vs = async () => (await adm(`/api/admin/courses/suggestions?cid=${V.id}`)).suggestions || []; const sg = (await vs())[0];
-  ok(v0.verified === true && filed.ok && filed.pending === true && sg && sg.hole === 7 && sg.mapVerified === true, `(setup) a golfer's pin is waiting for a course whose map is verified (${JSON.stringify({ ok: filed.ok, pending: filed.pending, v: sg && sg.mapVerified })})`);
+  ok(v0.verified === true && filed.ok && filed.pending === true && sg && sg.hole === 7 && sg.mapVerified === true && sg.stale === false /* (review 3) asserted: a pin filed now is bound to the current map, so no re-review step is part of this journey */, `(setup) a golfer's pin is waiting for a course whose map is verified (${JSON.stringify({ ok: filed.ok, pending: filed.pending, v: sg && sg.mapVerified })})`);
   const { ctx: c3, pg: p3 } = await newPage(null, 390, 844);
   await p3.goto(`${base}/#/admin/review`, { waitUntil: "load" }); await login(p3);
   const cv = p3.locator(`[data-testid="pinrev-${sg.id}"]`); await cv.waitFor({ timeout: 10000 }); await cv.scrollIntoViewIfNeeded();
   const accept = async () => { await cv.getByRole("button", { name: "Accept" }).click();
-    if (sg.stale) { const conf = p3.locator('[data-testid="m9-ask-confirm"]').last(); await conf.waitFor({ timeout: 6000 }); await conf.getByRole("button", { name: "I have checked it" }).click(); }
     await answer(p3, "green was rebuilt further back"); };
   await accept();
   const ev = p3.locator('[data-testid="m9-ask-text"]', { hasText: /Evidence for a verified map/ }).last(); await ev.locator("textarea").waitFor({ timeout: 6000 });

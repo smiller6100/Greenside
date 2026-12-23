@@ -185,6 +185,55 @@ let code = ""; const { ctx, pg, net } = await newPage();
   await ctx.unroute("**/api/holemap**");
   await ctx.close();
 }
+// (review 3) A KEPT COPY OF AN UNVERIFIED MAP. Most courses have an automatic map nobody verified. The device keeps a
+// copy the server validated against the scorecard of that day. The scorecard is then corrected (hole 3 is really a
+// 140-yard par 3: the mapped hole cannot be it), so the server now holds hole 3. A new round carries the corrected
+// card; until the server answers, the kept copy is checked against that card on the device.
+{ const realTees = CARDJ.tees.map((t) => ({ name: t.name, holes: t.yards.map((y, i) => ({ num: i + 1, par: CARDJ.rows[t.parRow][i], si: CARDJ.rows[t.siRow][i], yards: y })) }));
+  const U = await cat("upsert", { name: "Kept Copy Links", where: "Hartland, WI", holes: realTees.find((t) => t.name === "Blue").holes, tees: realTees, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT });
+  const { ctx: c2, pg: p2 } = await newPage();
+  await homePick(p2, "kept copy", "Kept Copy Links"); await homeTee(p2, "Blue"); maps.length = 0;
+  const r1 = await startRound(p2); await diagram(p2); await waitMap(p2);
+  const first = maps[maps.length - 1];
+  ok(r1.st && r1.st.courseId === U.id && first && first.available && first.trusted !== true && !!first.validation && !first.holdHoles, `(setup) an unverified automatic map, validated against the scorecard, no hole held (trusted ${first?.trusted}, validation ${!!first?.validation}, hold ${JSON.stringify(first?.holdHoles)})`);
+  await goHole(p2, K); const u3 = await state(p2);
+  ok(shows(u3) && /Hole 3/.test(u3.head), `(setup) hole ${K} shows its map and distances (${what(u3)})`);
+  const kept = await p2.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("gs:holemap:")).map((k) => { try { const v = JSON.parse(localStorage.getItem(k)); const m = v.map || v; return { k, trusted: m.trusted === true, validation: !!m.validation, hold: m.holdHoles || null }; } catch { return { k }; } }));
+  ok(kept.some((c) => c.k.includes(U.id) && !c.trusted && c.validation && !c.hold), `(setup) the device keeps that unverified copy with its validation stamp and no hole held (${JSON.stringify(kept)})`);
+  // the scorecard is corrected
+  const rec = await cat(`get?id=${U.id}`).catch(() => null);
+  const ver = Number(rec?.version ?? rec?.course?.version) || 1;
+  const cr = await adm("/api/admin/courses/correct", { id: U.id, baseVersion: ver, reason: "hole 3 is a par 3 on the official card", evidence: "official scorecard 2026 (test)", replace: { holes: alt(realTees.find((t) => t.name === "Blue").holes), tees: realTees.map((t) => ({ ...t, holes: alt(t.holes) })), defaultTee: "Blue" } });
+  const now = await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${U.id}&course=x`)).json();
+  ok(cr.ok && JSON.stringify(now.holdHoles) === `[${K}]`, `(setup) after the scorecard correction the server holds hole ${K} (${JSON.stringify(cr.error || now.holdHoles)})`);
+  // a new round on the same device (it carries the corrected card); the map request fails: the kept copy is all there is
+  await c2.route("**/api/holemap**", (r) => r.abort());
+  await p2.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await p2.reload({ waitUntil: "load", timeout: 20000 }); await p2.locator(".cpi .searchbox input").waitFor({ timeout: 10000 });
+  await homePick(p2, "kept copy", "Kept Copy Links"); await homeTee(p2, "Blue"); maps.length = 0;
+  // the earlier round is still going: the app asks, and the golfer ends it and starts the new one
+  const endNew = p2.getByRole("button", { name: /End it & start new/ });
+  const r2p = startRound(p2); await endNew.waitFor({ timeout: 8000 }); await endNew.click(); const r2 = await r2p;
+  const h3 = (Array.isArray(r2.st?.course) ? r2.st.course : r2.st?.course?.holes || []).find((h) => Number(h.num) === K);
+  if (!h3) console.log("  (round state keys)", Object.keys(r2.st || {}).join(","), "| payload", Object.keys(r2.payload || {}).join(","));
+  ok(r2.st && r2.st.courseId === U.id && h3 && Number(h3.par) === 3 && Number(h3.yards) === 140, `(setup) the new round carries the corrected card for hole ${K} (${JSON.stringify(h3)})`);
+  await diagram(p2); await p2.waitForTimeout(1500); const k1 = await state(p2);
+  await goHole(p2, K); await p2.waitForTimeout(800); const k3 = await state(p2);
+  ok(maps.length === 0 && /Hole 3/.test(k3.head) && k3.held && !k3.legend && k3.yd.length === 0 && new RegExp(`map for hole ${K} is being checked`).test(k3.text), `offline, a kept UNVERIFIED copy: hole ${K}, which this round's own card contradicts, is withheld (${what(k3)})`);
+  ok(shows(k1) && /Hole 1/.test(k1.head), `offline, a hole of the kept unverified copy that the card agrees with still shows its distances (${what(k1)})`);
+  await goHole(p2, 2); const k4 = await state(p2);
+  ok(shows(k4) && /Hole 4/.test(k4.head), `and so does the next hole (${what(k4)})`);
+  await c2.unroute("**/api/holemap**");
+  // online but slow: the same until the server's answer lands, and the server's hold afterwards
+  let release; const gate = new Promise((r) => { release = r; });
+  await c2.route("**/api/holemap**", async (r) => { await gate; await r.continue(); });
+  maps.length = 0; await p2.reload({ waitUntil: "load", timeout: 20000 }); await p2.waitForTimeout(800);
+  await diagram(p2); await p2.waitForTimeout(800); await goHole(p2, K); await p2.waitForTimeout(800); const g3 = await state(p2);
+  ok(maps.length === 0 && /Hole 3/.test(g3.head) && g3.held && g3.yd.length === 0, `while the map request is in flight hole ${K} is withheld from the kept unverified copy (${what(g3)})`);
+  release(); for (let i = 0; i < 80 && !maps.length; i++) await p2.waitForTimeout(100); await p2.waitForTimeout(600); const a3 = await state(p2);
+  const served = maps[maps.length - 1];
+  ok(served && JSON.stringify(served.holdHoles) === `[${K}]` && a3.held && a3.yd.length === 0, `and stays withheld once the server's answer (hold ${JSON.stringify(served?.holdHoles)}) arrives`);
+  await c2.unroute("**/api/holemap**"); await c2.close();
+}
 await browser.close(); server.close(); await mf.dispose();
 console.log(`P12R3 verified-map conflict (running app): ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

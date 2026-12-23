@@ -18,6 +18,11 @@ export const cardUnitOf = (m: any): "yd" | "m" => (m && m.assoc && m.assoc.priva
 const M2Y = 1.0936133;
 /** A card distance in yards, whatever unit the card is recorded in. */
 export const cardYards = (v: number | null | undefined, unit: "yd" | "m"): number | null => (v == null || !(Number(v) > 0) ? (v ?? null) : unit === "m" ? Math.round(Number(v) * M2Y) : Number(v));
+/** P12R3 (review 3) — is the round on a SELECTION of a course (composed nines, or one half of an 18)? Only then is this
+ *  device's whole-card check skipped: the card is not the whole map's. A whole course records its layout too ("18", or
+ *  "9" for a nine-hole course), so "a layout is set" is not the test: with that test the check never ran for a round
+ *  started from the course picker. */
+export const isSelection = (layout: unknown, nines: unknown): boolean => (Array.isArray(nines) && nines.length > 0) || (layout != null && layout !== "" && layout !== "18" && layout !== "9");
 const cardInYards = <T extends { yards?: number | null }>(card: T[], unit: "yd" | "m"): T[] => (unit === "m" ? card.map((h) => ({ ...h, yards: cardYards(h.yards, unit) })) : card);
 
 const HOLEMAP_CACHE_MAX = 8;
@@ -114,7 +119,7 @@ export function useHoleGeometry(opts: {
     // P12 §2 — a map on this device is re-validated against THIS round's scorecard before it is shown: a copy saved
     // before the server learned it was another course's holes (Greywalls showing Heritage) is dropped, not flashed.
     const trusted = (m: any) => m && m.trusted === true; // verified by a person (server-stamped)
-    const layouted = !!(opts.courseLayout || (opts.nines || []).length); // a selection of nines is not validated yet
+    const layouted = isSelection(opts.courseLayout, opts.nines); // a selection of nines is not validated yet
     // P12R3 (review) — the round's card is ONE tee's yardages: a floor for the mapped length, never a ceiling (a forward
     // tee of the right course is far shorter than a line drawn from the tips). A declared metric card is read in yards.
     const fitsCard = (m: any) => !m || !m.available || trusted(m) || layouted || assocReport(m.holes, selectedTeeRows(cardInYards(card, cardUnitOf(m)))).status !== "mismatch";
@@ -223,8 +228,11 @@ export function useHoleGeometry(opts: {
     // P12R3 (review) — when the server judged this map against the catalog's own scorecard (every tee), its list IS the
     // answer: this device's card is one selected tee and must not hold a hole the full card accepts. Without such a
     // verdict the device still checks, but the selected tee's yardage only sets a floor (see selectedTeeRows).
-    const serverJudged = !(holeMap.trusted === true && kept) && (!!holeMap.validation || (!!holeMap.assoc && holeMap.assoc.private !== true));
-    if (!serverJudged && !(opts.courseLayout || (opts.nines || []).length) && (opts.card || []).length >= 3) { try { for (const x of holesToHold(assocReport(holeMap.holes, selectedTeeRows(cardInYards(opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards })), cardUnitOf(holeMap)))))) out.add(x); } catch { /* */ } }
+    // P12R3 (review 3) — a KEPT copy is never "server judged", verified or not: its validation stamp and hold list are
+    // those of the day it was saved. A scorecard corrected since is in this round's card, so the device checks the copy
+    // against it (selected-tee floor: no forward-tee false hold) until the server's answer replaces the copy.
+    const serverJudged = !kept && (!!holeMap.validation || (!!holeMap.assoc && holeMap.assoc.private !== true));
+    if (!serverJudged && !isSelection(opts.courseLayout, opts.nines) && (opts.card || []).length >= 3) { try { for (const x of holesToHold(assocReport(holeMap.holes, selectedTeeRows(cardInYards(opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards })), cardUnitOf(holeMap)))))) out.add(x); } catch { /* */ } }
     if (holeMap.trusted !== true) for (const x of Object.keys(pins)) out.delete(Number(x)); // the golfer's own pin replaces that hole (never on a verified map: own pins are not laid over it)
     return out;
   }, [holeMap, cardSig, opts.courseLayout, (opts.nines || []).join("+"), pins]);

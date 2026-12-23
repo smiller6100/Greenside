@@ -383,6 +383,39 @@ console.log("J. authorization");
     ok(a.status === 401 && b.status === 401 && !a.j.courses && !a.j.task, `${body ? "POST" : "GET"} ${p.split("?")[0]} without the admin credential: 401`); }
   ok((await find(A1, "hole-fails-card", 3)).status === "open", "and nothing was changed by the refused calls");
   ok((await mf.dispatchFetch(`${base}/api/mc`, { method: "POST", body: "{}" })).status !== 200 && (await mf.dispatchFetch(`${base}/api/admin/courses/mapcenter/task`, { method: "POST", headers: { "content-type": "application/json", "x-admin-key": "K" }, body: JSON.stringify({ id: t.id, action: "explode" }) })).status === 400, "there is no public route to the queue; an unknown action is refused"); }
+// ------------------------------------------------------------------------------------------------ N. every administrator repair route re-checks
+console.log("N. (review 3) a Course Mapper upload and an administrator's pin are checked again at once");
+{ V = "none"; const C1 = await up("Hand Mapped Golf Club"); await golfer(C1);
+  ok(!!(await waitTask(C1, "map-missing")), "(setup) nothing in OpenStreetMap: a `map-missing` task is filed");
+  const exp = { lat: AT.lat, lng: AT.lng, course: "Hand Mapped Golf Club", courseId: C1.id, reason: "hand mapped from imagery", holes: REAL.holes.map((h) => ({ hole: h.ref, par: h.par, tee: h.tee || h.line[0], green: { center: h.greenC || h.line[h.line.length - 1] } })) };
+  const cm = await call("/api/coursemap", { body: exp });
+  const mv = (await call(`/api/admin/courses/mapview?id=${C1.id}`)).j;
+  ok(cm.status === 200 && cm.j.ok && cm.j.holes === 18 && mv.saved?.map?.holes?.length === 18, `(setup) the administrator uploads a hand-drawn map of all 18 holes (${cm.status} ${JSON.stringify(cm.j).slice(0, 80)})`);
+  const after = await tasksOf(C1), closed = flat(await list("resolved", C1.id)).find((t) => t.code === "map-missing");
+  ok(!after.some((t) => t.code === "map-missing") && closed && closed.resolvedBy === "system", `the \`map-missing\` task is resolved by the upload itself, with no golfer load in between (active: ${sig(after) || "none"})`);
+  V = "real"; const C2 = await up("Pinned Green Golf Club");
+  const hs = copy(); const h5 = hs.find((h) => h.ref === 5); const gC = h5.greenC, teeP = h5.tee || h5.line[0]; h5.greenC = null; h5.green = null; h5.line = h5.line.slice(0, 1);
+  await seed(C2, hs); await golfer(C2);
+  ok(!!(await waitTask(C2, "green-missing", 5)), "(setup) a saved map whose hole 5 has no green: `green-missing` is filed for hole 5");
+  const sh = await call("/api/savehole", { body: { lat: AT.lat, lng: AT.lng, courseId: C2.id, holeNum: 5, par: 4, holes: 18, green: { lat: gC[0], lng: gC[1], src: "tap" }, tee: { lat: teeP[0], lng: teeP[1], src: "tap" }, reason: "pin from imagery", evidence: "aerial imagery checked against the club's own course guide" } });
+  const s5 = (await call(`/api/admin/courses/mapview?id=${C2.id}`)).j.saved?.map?.holes?.find((h) => h.ref === 5);
+  ok(sh.j.ok && Array.isArray(s5?.greenC), `(setup) the administrator pins hole 5's green onto the saved map (${JSON.stringify(sh.j).slice(0, 80)})`);
+  const a2 = await tasksOf(C2);
+  ok(!a2.some((t) => t.code === "green-missing"), `the \`green-missing\` task is resolved by the pin itself, with no golfer load in between (active: ${sig(a2) || "none"})`); }
+// ------------------------------------------------------------------------------------------------ O. the administrator's view of a never-banked build
+console.log("O. (review 3) a course with no stored map: the administrator's view carries the build golfers are served");
+{ V = "short3"; const C = await up("Unbanked Third Golf Club"); const g = await golfer(C); const t = await waitTask(C, "hole-fails-card", 3);
+  const v = (await call(`/api/admin/courses/mapview?id=${C.id}`)).j;
+  ok(g.available && JSON.stringify(g.holdHoles) === "[3]" && g.validation?.banked === false && !!t && v.saved === null && v.draft === null, "(setup) the live build fails hole 3, is served held and is never banked; the task is filed");
+  ok(v.liveState === "served" && v.live && v.live.holes.length === g.holes.length && JSON.stringify(v.live.hold) === "[3]" && v.live.holes.find((h) => h.ref === 3) && v.assoc && v.assoc.holes.find((h) => h.num === 3).verdict === "fails", `mapview carries that build: ${v.live?.holes?.length} holes, hole 3 held, judged against the scorecard (${v.liveState})`);
+  ok(v.issues.some((x) => x.code === "hole-fails-card" && x.hole === 3) && v.issues.some((x) => x.code === "unbanked") && !v.issues.some((x) => x.code === "map-missing"), `its problems are the build's, not "no map for this course" (${v.issues.map((x) => x.code + (x.hole ? "#" + x.hole : "")).join(" ")})`);
+  const again = (await call(`/api/admin/courses/mapview?id=${C.id}`)).j, tk = await find(C, "hole-fails-card", 3);
+  ok(again.saved === null && again.draft === null && tk && tk.n === t.n && tk.status === "open", "looking stores nothing and counts no golfer demand");
+  V = "none"; const E = await up("Nothing Drawn Golf Club"); await golfer(E); const ve = (await call(`/api/admin/courses/mapview?id=${E.id}`)).j;
+  ok(ve.saved === null && ve.live === null && ve.liveState === "none" && ve.issues.some((x) => x.code === "map-missing"), `where OpenStreetMap has nothing the view says so (${ve.liveState})`);
+  down = true; const D = await up("Unreachable Golf Club"); const vd = (await call(`/api/admin/courses/mapview?id=${D.id}`)).j; down = false;
+  ok(vd.ok && vd.saved === null && vd.live === null && vd.liveState === "unreachable" && vd.issues.some((x) => x.code === "provider-outage") && !vd.issues.some((x) => x.code === "map-missing") && (await tasksOf(D)).length === 0, `with the provider unreachable the view says that, claims nothing about the course and files nothing (${vd.liveState})`);
+  V = "real"; }
 await mf.dispose();
 
 // ------------------------------------------------------------------------------------------------ K. caps

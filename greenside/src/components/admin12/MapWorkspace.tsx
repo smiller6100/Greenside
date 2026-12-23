@@ -98,7 +98,10 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const gest = useRef<any>(null);
 
   const holes = live || hist[hi];
-  const base = useMemo(() => toDraft(view?.saved?.map?.holes || []), [view]);
+  // P12R3 (review 3) — with nothing published, the starting point is the OpenStreetMap build golfers are served now
+  // (view.live). It is shown and can be edited like a published map, but it is NOT a draft until something is changed.
+  const base = useMemo(() => toDraft(view?.saved?.map?.holes || view?.live?.holes || []), [view]);
+  const liveShown = !!view && !view.saved && !!view.live;
   const cur = holes.find((h) => h.uid === selHole) || null;
   const card: CardHole[] | null = view?.card || null;
   const cardHoles: any[] = useMemo(() => {
@@ -117,7 +120,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       const d: any = await (await fetch(`/api/admin/courses/mapview?id=${encodeURIComponent(courseId)}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`, { headers: H8 })).json();
       if (!d.ok) { if (d.error === "bad-layout" && lay) { setLayout(null); return; } setView(null); setMsg("Couldn't open that course."); return; }
       const hasDraft = !!(d.draft && Array.isArray(d.draft.holes));
-      const dr = hasDraft ? toDraft(d.draft.holes, true) : toDraft(d.saved?.map?.holes || []);
+      const dr = hasDraft ? toDraft(d.draft.holes, true) : toDraft(d.saved?.map?.holes || (!d.saved && d.live?.holes) || []);
       savedRef.current = hasDraft ? JSON.stringify(serDraft(dr)) : ""; setStale(hasDraft && d.draft.stale ? { from: Number(d.draft.baseVersion) || 0 } : null); setDraftInfo(hasDraft ? { state: "saved", at: d.draft.updated } : { state: "" });
       setView(d); setHist([dr]); setHi(0); setLive(null); setSel(null); setDraw([]); setTape([]); setTool("move"); setReview(null);
       if (!keepCam) { setSelHole(null); fitTo(dr.flatMap(holePts), 0, d.course); }
@@ -167,10 +170,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const wf = async (p: string, body: any) => (await fetch(`/api/admin/courses/${p}`, { method: "POST", headers: H8, body: JSON.stringify({ id: courseId, layout: view?.layout ?? null, ...body }) })).json();
   // The draft lives on the server (private to administrators). It is saved a moment after every change; a draft that
   // is back to the published map is removed. Returns false when the server could not take it.
-  const saveDraft = async (hs: DHole[]): Promise<boolean> => {
+  const saveDraft = async (hs: DHole[], forPublish = false): Promise<boolean> => {
     if (!view || !view.location) return false;
     try {
-      if (dirtyOf(hs, base) === 0) { if (savedRef.current) { await wf("mapdraft", { op: "discard" }); savedRef.current = ""; } setDraftInfo({ state: "" }); return true; }
+      // (an untouched OpenStreetMap build is stored as a draft only for the moment it is previewed or published)
+      if (dirtyOf(hs, base) === 0 && !(forPublish && liveShown)) { if (savedRef.current) { await wf("mapdraft", { op: "discard" }); savedRef.current = ""; } setDraftInfo({ state: "" }); return true; }
       const body = serDraft(hs), txt = JSON.stringify(body);
       if (txt === savedRef.current) return true;
       setDraftInfo((d) => ({ ...d, state: "saving" }));
@@ -313,14 +317,14 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   // Preview: the server builds what the draft would publish and stamps it exactly as a golfer's request is stamped.
   const doReview = async () => {
     setBusy("review"); setMsg("");
-    try { if (!(await saveDraft(hist[hi]))) { setMsg("Couldn't save the draft — check the connection."); return; } const d: any = await wf("mappreview", {}); if (d.ok) { setReview(d); setRevs(null); } else setMsg(errText(d)); }
+    try { if (!(await saveDraft(hist[hi], true))) { setMsg("Couldn't save the draft — check the connection."); return; } const d: any = await wf("mappreview", {}); if (d.ok) { setReview(d); setRevs(null); } else setMsg(errText(d)); }
     catch { setMsg("Couldn't build the preview — check the connection."); } finally { setBusy(""); }
   };
   const askOverride = (failing: number[]) => askText(`This map does not match the scorecard${failing.length ? ` (hole${failing.length > 1 ? "s" : ""} ${failing.slice(0, 12).join(", ")})` : ""}. To publish it anyway, state the evidence: what shows the map is right and the scorecard is not.`, { required: true, confirmLabel: "Publish with override" });
   // Publish the draft: golfers receive the published revision. Reason always; evidence on a verified map.
   const publish = async (verify = false) => {
     if (!view) return;
-    if (!(await saveDraft(hist[hi]))) { setMsg("Couldn't save the draft — check the connection."); return; }
+    if (!(await saveDraft(hist[hi], true))) { setMsg("Couldn't save the draft — check the connection."); return; }
     const reason = await askText(verify ? "Why is this map correct? (what you checked)" : "Why are you publishing this map? Golfers receive it as soon as it is published.", { required: true, confirmLabel: verify || view.saved?.verified ? "Continue" : "Publish" });
     if (!reason) return;
     let evidence = "";
@@ -449,8 +453,8 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
         <div className="mw-acts">
           <button className="cda-icon" onClick={undo} disabled={hi === 0} aria-label="Undo"><Undo2 size={18} /></button>
           <button className="cda-icon" onClick={redo} disabled={hi >= hist.length - 1} aria-label="Redo"><Redo2 size={18} /></button>
-          <button className="ghostbtn" disabled={!!busy || !view?.location || (!dirty && !view?.saved)} onClick={() => void doReview()}><Eye size={16} /> Preview</button>
-          <button className="primary" disabled={!dirty || !!busy || !!stale} onClick={() => void publish()}>{busy === "save" ? "Publishing…" : "Publish"}</button>
+          <button className="ghostbtn" disabled={!!busy || !view?.location || (!dirty && !view?.saved && !liveShown)} onClick={() => void doReview()}><Eye size={16} /> Preview</button>
+          <button className="primary" disabled={(!dirty && !liveShown) || !!busy || !!stale} onClick={() => void publish()}>{busy === "save" ? "Publishing…" : "Publish"}</button>
           {dirty > 0
             ? <button className="ghostbtn" disabled={!!busy || !!stale} onClick={() => void publish(true)}>Publish verified</button>
             : <button className="ghostbtn" disabled={!!busy || !view?.saved} onClick={() => void save({}, true)}>{view?.saved?.verified ? "Re-verify" : "Verify"}</button>}
@@ -461,10 +465,17 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       {issue && (
         <div className="mw-issue" data-testid="mw-issue" data-code={issue.code || undefined} role="alert">
           <AlertTriangle size={18} aria-hidden />
-          <span><b>{issue.hole ? `Hole ${issue.hole}` : "This map"}</b>{issue.msg ? ` ${issue.msg}` : issue.code && MC_LABEL[issue.code] ? ` ${MC_LABEL[issue.code]}` : ""}{issue.hole && view && !holes.some((h) => h.ref === issue.hole) ? " (This hole is not mapped yet.)" : ""}</span>
+          <span><b>{issue.hole ? `Hole ${issue.hole}` : "This map"}</b>{issue.msg ? ` ${issue.msg}` : issue.code && MC_LABEL[issue.code] ? ` ${MC_LABEL[issue.code]}` : ""}{issue.hole && view && !holes.some((h) => h.ref === issue.hole) ? (view.liveState === "unreachable" ? " (Nothing is published, and OpenStreetMap could not be reached just now, so this hole cannot be shown.)" : liveShown ? " (This hole is not in the OpenStreetMap build golfers are served.)" : " (This hole is not mapped yet.)") : ""}</span>
           <button className="cda-icon sm" onClick={() => setIssue(null)} aria-label="Dismiss the issue"><X size={14} /></button>
         </div>
       )}
+      {view && view.location && !view.saved && view.liveState && (
+        <p className="mw-live" data-testid="mw-live" data-state={view.liveState} role="status">
+          {view.liveState === "served"
+            ? <>Nothing is published for this course. This is the OpenStreetMap build golfers are served now{view.live?.osmName ? ` (${view.live.osmName})` : ""}: {view.live.holes.length} hole{view.live.holes.length === 1 ? "" : "s"}{view.live.guidance === "withheld" ? ", all distances withheld" : view.live.hold?.length ? `, hole${view.live.hold.length > 1 ? "s" : ""} ${view.live.hold.join(", ")} held (no distances shown)` : ""}. It is not saved{view.draft ? "; your draft started from it" : ""}. Correct it here and publish to make it this course's map.</>
+            : view.liveState === "unreachable" ? "Nothing is published for this course, and OpenStreetMap could not be reached just now, so the build golfers are served cannot be shown. Try again shortly."
+            : "Nothing is published for this course and OpenStreetMap has no holes drawn here: golfers get no map. Draw the holes here, or use the Course Mapper."}
+        </p>)}
       <LoopAssign adminKey={adminKey} courseId={courseId} onChanged={() => { void load(layout, true); onChanged?.(); }} />
       {view && <EarlierMap adminKey={adminKey} courseId={courseId} layout={layout} view={view} onChanged={() => { void load(layout, true); onChanged?.(); }} />}
       {view && <ConflictResolve key={`${view.integrity?.cardRev}|${view.integrity?.geoSig}|${(view.integrity?.hold || []).join(",")}`} adminKey={adminKey} courseId={courseId} layout={layout} view={view} onChanged={() => { void load(layout, true); onChanged?.(); }} />}
@@ -644,7 +655,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           )}
           {(() => { const list = (view?.issues || []).filter((x: any) => x.severity !== "info"); if (!list.length) return null; return (
             <div className="mw-issues" data-testid="mw-issues">
-              <b>Open problems with the published map</b>
+              <b>{liveShown ? "Open problems with the map golfers are served (OpenStreetMap build, not saved)" : "Open problems with the published map"}</b>
               <ul>{list.slice(0, 14).map((x: any, i: number) => { const h = x.hole ? holes.find((y) => y.ref === x.hole) : null; return (
                 <li key={i} className={x.severity === "block" ? "bad" : ""}>{x.hole ? <button className="cda-link" onClick={() => { if (h) { setSelHole(h.uid); setSel(null); setTool("move"); holeUp(h); } else addHole(x.hole); }}>Hole {x.hole}</button> : <span>Course</span>} {x.detail}</li>); })}</ul>
               {list.length > 14 && <p className="hint left">and {list.length - 14} more.</p>}

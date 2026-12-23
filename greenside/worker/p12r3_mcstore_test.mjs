@@ -6,6 +6,8 @@
 //   C. the bounded automatic outage re-check also advances on a golfer's later encounter of the same course: only when
 //      the next check is due, only within the budget, never for another course, and never by an administrator's report
 //   D. `location-missing`: filed with golfer demand while the catalog record has no location, closed when it has one
+//   E. retention: a task an administrator dismissed is kept while golfers still meet it (never deleted and re-filed);
+//      over the count limit, undecided closed tasks go before a person's dismissal
 // Build + run from greenside/:
 //   npx esbuild worker/mapCenter.ts --bundle --format=esm --outfile=mapcenter_bundle.mjs --log-level=error && node worker/p12r3_mcstore_test.mjs
 import { join } from "node:path";
@@ -109,6 +111,46 @@ console.log("D. a catalog course with no saved location");
   ok(d.located === true && d.resolved === 1 && flat(await S.DOc({ op: "list" })).length === 0 && flat(await S.DOc({ op: "list", status: "resolved" }))[0].resolvedBy === "system", "once the catalog record has a location the task closes itself");
   const none = await S.DOc({ op: "nolocation", cid: "c_unknown000001" }); S.add("c_sandbox00001", { ok: false }); const sb = await S.DOc({ op: "nolocation", cid: "c_sandbox00001" });
   ok(none.ok === false && sb.ok === false, "an unknown, archived, merged or sandbox course files nothing"); }
+
+// ------------------------------------------------------------------ E. an administrator's dismissal is kept while the problem is still met
+console.log("E. retention: a dismissed task that is still met is not deleted and re-filed");
+{ const S = mk(); const c = S.add("c_dismiss00001"), other = S.add("c_dismiss00002"); const DAYMS = 86400000;
+  const is = [{ code: "routing-break", severity: "review", hole: 4, detail: "green of 4 far from tee of 5" }];
+  mcApply(S.sql, S.host, rep(c, is), T0);
+  const id = S.sql.exec("SELECT id FROM mc_task").toArray()[0].id;
+  const realNow = Date.now; Date.now = () => T0 + 1000;
+  const d = await S.DOc({ op: "act", id, action: "dismiss", reason: "that is the real routing: a long walk", by: "acct:owner" }); Date.now = realNow;
+  ok(d.ok && S.sql.exec("SELECT status FROM mc_task WHERE id = ?", id).toArray()[0].status === "dismissed", "(setup) an administrator dismisses a structural suspicion with a reason");
+  let created = 0, reopened = 0; for (let day = 1; day <= 200; day++) { const r = mcApply(S.sql, S.host, rep(c, is), T0 + day * DAYMS); created += r.created; reopened += r.reopened; }
+  const rows = S.sql.exec("SELECT id,status,n,first_at,reopened FROM mc_task WHERE cid = ?", c).toArray();
+  ok(created === 0 && reopened === 0 && rows.length === 1 && rows[0].id === id && rows[0].status === "dismissed", `met every day for 200 days (past the 90-day window): still the one dismissed task, never re-filed (created ${created}, rows ${JSON.stringify(rows)})`);
+  ok(Number(rows[0].first_at) === T0 && Number(rows[0].n) === 201, `first seen and the count of encounters are intact (n ${rows[0].n})`);
+  const hist = S.sql.exec("SELECT op,by_txt,reason FROM mc_log WHERE task = ? ORDER BY id", id).toArray();
+  ok(hist.some((h) => h.op === "detected") && hist.some((h) => /dismiss/.test(h.op) && /real routing/.test(h.reason) && h.by_txt === "acct:owner"), `the administrator's reason and the history are still there (${hist.map((h) => h.op).join(",")})`);
+  // retention still ends: nothing meets it for the whole window
+  mcApply(S.sql, S.host, rep(other, is), T0 + 200 * DAYMS + 89 * DAYMS);
+  ok(S.sql.exec("SELECT 1 FROM mc_task WHERE id = ?", id).toArray().length === 1, "89 days after it was last met it is still kept");
+  mcApply(S.sql, S.host, rep(other, is), T0 + 200 * DAYMS + 91 * DAYMS);
+  ok(S.sql.exec("SELECT 1 FROM mc_task WHERE id = ?", id).toArray().length === 0 && S.sql.exec("SELECT 1 FROM mc_log WHERE task = ?", id).toArray().length === 0, "91 days after it was last met it is removed with its history (retention is still bounded)"); }
+{ // a catalog-held task (a golfer's pin waiting) that an administrator dismissed, still wanted on every check
+  const S = mk(); const c = S.add("c_dismiss00003"), other = S.add("c_dismiss00004"); const DAYMS = 86400000;
+  const want = [{ layout: null, hole: 6, severity: "review", detail: "a golfer's pin is waiting for review on this hole" }];
+  MC.mcDirect(S.sql, S.host, c, "pin-suggestion", want, "none waiting", T0);
+  const id = S.sql.exec("SELECT id FROM mc_task WHERE cid = ?", c).toArray()[0].id;
+  S.sql.exec("UPDATE mc_task SET status = 'dismissed', resolved_at = ?, resolved_by = 'acct:owner', resolution = 'left for the course to decide' WHERE id = ?", T0 + 1000, id);
+  let made = 0; for (let day = 1; day <= 120; day++) { made += MC.mcDirect(S.sql, S.host, c, "pin-suggestion", want, "none waiting", T0 + day * DAYMS).created; mcApply(S.sql, S.host, rep(other, []), T0 + day * DAYMS + 1); }
+  const rows = S.sql.exec("SELECT id,status FROM mc_task WHERE cid = ?", c).toArray();
+  ok(made === 0 && rows.length === 1 && rows[0].id === id && rows[0].status === "dismissed", `a dismissed catalog-held task still wanted after 120 days is the same dismissed task (${JSON.stringify(rows)})`); }
+{ // the count limit: tasks nobody decided go first
+  const S = mk({ MC_KEEP_RESOLVED: "2" }); const cs = [1, 2, 3, 4].map((i) => S.add(`c_keepcap0000${i}`));
+  const is = [{ code: "routing-break", severity: "review", hole: 4, detail: "x" }];
+  cs.forEach((c, i) => mcApply(S.sql, S.host, rep(c, is), T0 + i));
+  const ids = cs.map((c) => S.sql.exec("SELECT id FROM mc_task WHERE cid = ?", c).toArray()[0].id);
+  const realNow = Date.now; Date.now = () => T0 + 1000; await S.DOc({ op: "act", id: ids[0], action: "dismiss", reason: "the real routing", by: "acct:owner" }); Date.now = realNow; // the OLDEST closed task
+  cs.slice(1).forEach((c, i) => mcApply(S.sql, S.host, rep(c, []), T0 + 3600000 * (i + 1))); // the other three are resolved by the system, later
+  mcApply(S.sql, S.host, rep(cs[3], []), T0 + 3600000 * 5);
+  const left = S.sql.exec("SELECT id,status FROM mc_task ORDER BY id").toArray();
+  ok(left.length === 2 && left.some((r) => r.id === ids[0] && r.status === "dismissed") && left.some((r) => r.id === ids[3]), `over the count limit the administrator's dismissal is kept and the oldest undecided closed tasks go (${JSON.stringify(left)})`); }
 
 console.log(`P12R3 Mapping Center storage rules: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

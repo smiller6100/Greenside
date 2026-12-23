@@ -118,6 +118,33 @@ const rows = (cand, n, nine) => Array.from({ length: n }, (_, i) => { const h = 
     ok(s3.version > s1.version, `I: the version carries on from the history; it never restarts below a version the history holds (${s1.version} -> ${s3.version})`);
     const revs2 = (await call(`/api/admin/courses/maprevs?id=${C.id}${LQ}`, { admin: true })).j.revisions || []; const carry = revs2.find((r) => r.op === "loop-carry");
     ok(carry && carry.version === s3.version && /hole 3 /.test(carry.reason) && new Set(revs2.map((r) => `${r.version}|${r.op}`)).size === revs2.length && revs2.filter((r) => r.version === s3.version).every((r) => r.op === "loop-carry"), `I: and the history says what was kept (${carry && carry.reason})`); }
+  // (review 3) SEVERAL nines re-assigned in a row before any build is banked (the ordinary way to fix a multi-loop
+  // facility). The list of ends to carry is written at the first drop; a nine re-assigned AFTERWARDS leaves it.
+  { const k = K("n:red+white"), LQ = `&layout=${encodeURIComponent("n:red+white")}`; const s0 = await saved(k); const cur = await hm(C, "n:red+white");
+    const h12o = s0.map.holes.find((x) => x.ref === 12); const pin12 = { lat: h12o.tee[0] + 0.00012, lng: h12o.tee[1], src: "tap" };
+    await call("/api/savehole", { body: { lat: C.lat, lng: C.lng, holeNum: 12, par: h12o.par, courseName: "Ironwood Golf Course", mapCourse: "Ironwood Golf Course", holes: 18, courseId: C.id, layout: "n:red+white", tee: pin12, seen: { cardRev: cur.validation.cardRev, geoSig: cur.validation.geoSig } } });
+    const sg = ((await call(`/api/admin/courses/suggestions?cid=${C.id}`, { admin: true })).j.suggestions || []).find((x) => x.hole === 12);
+    const acc = sg ? await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "accept", reason: "tee checked on imagery", ...(sg.stale ? { acceptStale: true, cardRev: sg.now.cardRev, geoSig: sg.now.geoSig } : {}) } }) : null;
+    const s1 = await saved(k); const t3 = s1.map.holes.find((h) => h.ref === 3).tee, t12 = s1.map.holes.find((h) => h.ref === 12).tee;
+    ok(acc && acc.j.ok && s1.map.holes.find((h) => h.ref === 3)._teeProv === "crowd" && s1.map.holes.find((h) => h.ref === 12)._teeProv === "crowd" && near(t12, [pin12.lat, pin12.lng]), "I2: (setup) the banked pair carries a person-made tee on hole 3 (Red) and on hole 12 (White)");
+    const a1 = await link(C.id, "red", "loop2", "step 1 (test): Red re-assigned");
+    const revA = ((await call(`/api/admin/courses/maprevs?id=${C.id}${LQ}`, { admin: true })).j.revisions || []).filter((r) => r.op === "loop-reassign").sort((x, y) => y.id - x.id)[0];
+    ok(a1.j.ok && a1.j.dropped >= 1 && !(await saved(k)).found && revA && /hole.* 3, 12/.test(revA.evidence || ""), `I2: Red is re-assigned: the map is dropped and written to the history with both ends (${revA && revA.evidence})`);
+    const a2 = await link(C.id, "white", "birr", "step 2 (test): White re-assigned too, before any build was banked");
+    const mid = await hm(C, "n:red+white");
+    ok(a2.j.ok && mid.validation?.banked === false && !(await saved(k)).found, "I2: White is re-assigned as well; nothing is banked while the assignment is wrong");
+    const a3 = await link(C.id, "white", "loop1", "step 3 (test): White corrected"), a4 = await link(C.id, "red", "birr", "step 4 (test): Red corrected");
+    const m = await hm(C, "n:red+white"); const s3 = await saved(k);
+    const h3 = s3.found ? s3.map.holes.find((h) => h.ref === 3) : null, h12 = s3.found ? s3.map.holes.find((h) => h.ref === 12) : null;
+    ok(a3.j.ok && a4.j.ok && m.validation?.status === "ok" && s3.found && s3.version > s1.version, `I2: with both nines assigned correctly the pair validates and is banked again (version ${s1.version} -> ${s3.version})`);
+    ok(h12 && JSON.stringify(h12.tee) !== JSON.stringify(t12) && !h12._teeProv, `I2: hole 12's pin is NOT carried: White was re-assigned after the list was made (${JSON.stringify(h12 && h12.tee)}, ${h12 && h12._teeProv})`);
+    ok(h3 && JSON.stringify(h3.tee) !== JSON.stringify(t3) && !h3._teeProv, "I2: nor is hole 3's: Red was the nine re-assigned first");
+    const dm = (await call(`/api/admin/courses/maprevs?id=${C.id}${LQ}&rev=${revA.id}`, { admin: true })).j.map;
+    ok(dm && JSON.stringify(dm.holes.find((h) => h.ref === 12).tee) === JSON.stringify(t12) && JSON.stringify(dm.holes.find((h) => h.ref === 3).tee) === JSON.stringify(t3), "I2: both ends are still in the revision history (restorable)");
+    // a later drop of the same key never applies the old list either
+    const b1 = await link(C.id, "red", "loop2", "step 5 (test): Red re-assigned again"), b2 = await link(C.id, "red", "birr", "step 6 (test): and corrected");
+    await hm(C, "n:red+white"); const s5 = await saved(k); const g12 = s5.found ? s5.map.holes.find((h) => h.ref === 12) : null;
+    ok(b1.j.ok && b2.j.ok && s5.found && g12 && !g12._teeProv && JSON.stringify(g12.tee) !== JSON.stringify(t12), "I2: and a later re-assignment of the same pair does not bring the old list back"); }
   // OpenStreetMap changed since the assignment (the loop no longer starts where it did): refused, never guessed
   const moved = [P.loops.birr.start[0] + 0.004, P.loops.birr.start[1]];
   await cat("looplink", { id: C.id, nine: "red", loop: "birr", label: "birr", start: moved, reason: "test: simulate a loop that moved in OpenStreetMap", by: "test" });

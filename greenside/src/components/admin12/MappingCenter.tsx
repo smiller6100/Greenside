@@ -80,8 +80,11 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
     if (!m.ok) return <p className="hint left">The scorecard and map for this course could not be loaded.</p>;
     const cardState = m.integrity?.cardState || (m.cardAuthoritative ? "authoritative" : (m.course?.holes || []).length ? "not-authoritative" : "absent");
     const cardTxt = cardState === "authoritative" ? "Official scorecard" : cardState === "layout" ? "Scorecard (a selection of nines: not checked hole by hole yet)" : cardState === "absent" ? "No scorecard in the catalog" : "Scorecard from a golfer (not official: it validates nothing)";
-    const holesMapped = Array.isArray(m.saved?.map?.holes) ? m.saved.map.holes : [];
-    const mapTxt = m.saved ? `Published map: ${holesMapped.length} hole${holesMapped.length === 1 ? "" : "s"} · ${m.saved.verified ? "verified" : "not verified"} · version ${m.saved.version}${m.saved.provenance ? ` · source ${m.saved.provenance === "osm" ? "OpenStreetMap" : m.saved.provenance}` : ""}` : m.earlier ? `No map assigned to this course. An earlier map with ${m.earlier.holes} holes is stored for this location.` : m.location === false ? "No saved location: the course cannot be mapped until it has one." : "No published map: golfers are served OpenStreetMap geometry built at the time, if any exists.";
+    // (review 3) with nothing published, the facts are those of the OpenStreetMap build golfers are served now
+    const liveB = !m.saved && m.live && Array.isArray(m.live.holes) ? m.live : null;
+    const holesMapped = Array.isArray(m.saved?.map?.holes) ? m.saved.map.holes : liveB ? liveB.holes : [];
+    const what = m.saved ? "published map" : "OpenStreetMap build golfers are served";
+    const mapTxt = m.saved ? `Published map: ${holesMapped.length} hole${holesMapped.length === 1 ? "" : "s"} · ${m.saved.verified ? "verified" : "not verified"} · version ${m.saved.version}${m.saved.provenance ? ` · source ${m.saved.provenance === "osm" ? "OpenStreetMap" : m.saved.provenance}` : ""}` : m.earlier ? `No map assigned to this course. An earlier map with ${m.earlier.holes} holes is stored for this location.` : m.location === false ? "No saved location: the course cannot be mapped until it has one." : liveB ? `No published map. Golfers are served the OpenStreetMap build made at the time${liveB.osmName ? ` (${liveB.osmName})` : ""}: ${holesMapped.length} hole${holesMapped.length === 1 ? "" : "s"}${liveB.guidance === "withheld" ? ", all distances withheld" : liveB.hold?.length ? `, hole${liveB.hold.length > 1 ? "s" : ""} ${liveB.hold.join(", ")} held` : ""}. It is not saved.` : m.liveState === "unreachable" ? "No published map, and OpenStreetMap could not be reached just now." : m.liveState === "none" ? "No published map, and OpenStreetMap has no holes drawn here: golfers get no map." : "No published map: golfers are served OpenStreetMap geometry built at the time, if any exists.";
     const row = t.hole ? (m.card || []).find((x: any) => x.num === t.hole) : null;
     const rec = t.hole ? (m.course?.holes || []).find((x: any) => x.num === t.hole) : null;
     const mh = t.hole ? holesMapped.find((x: any) => Number(x.ref) === t.hole) : null; const ms = mh ? measureHole(mh) : null;
@@ -90,8 +93,8 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
       <dl className="mc-facts" data-testid="mc-facts">
         <div><dt>Scorecard</dt><dd>{cardTxt}{t.hole ? (row || rec ? ` · hole ${t.hole}: par ${(row || rec).par ?? "not given"}${rec?.si != null ? `, stroke index ${rec.si}` : ""}${lo != null ? `, ${lo === hi ? lo : `${lo}–${hi}`} yds` : ", no yardage"}` : ` · hole ${t.hole} is not on the scorecard`) : ` · ${(m.course?.holes || []).length} holes`}</dd></div>
         <div><dt>Map</dt><dd>{mapTxt}</dd></div>
-        {t.hole ? <div><dt>Measured (estimate)</dt><dd>{!m.saved ? "Nothing published to measure." : !mh ? `Hole ${t.hole} is not in the published map.` : `${ms?.lineYds != null ? `${ms.lineYds} yds along the mapped line` : "no length"}${ms?.straightYds != null && ms.straightYds !== ms.lineYds ? `, ${ms.straightYds} yds straight` : ""} · tee ${ms?.hasTee ? "mapped" : "not mapped"} · green ${ms?.hasGreen ? "mapped" : "not mapped"}`}</dd></div> : null}
-        {m.assoc && <div><dt>Check</dt><dd>{m.assoc.status === "ok" ? "The published map fits the scorecard." : m.assoc.status === "mismatch" ? "The published map does not match the scorecard." : "The published map partly fits the scorecard."}</dd></div>}
+        {t.hole ? <div><dt>Measured (estimate)</dt><dd>{!m.saved && !liveB ? "Nothing published to measure." : !mh ? `Hole ${t.hole} is not in the ${what}.` : `${ms?.lineYds != null ? `${ms.lineYds} yds along the mapped line` : "no length"}${ms?.straightYds != null && ms.straightYds !== ms.lineYds ? `, ${ms.straightYds} yds straight` : ""} · tee ${ms?.hasTee ? "mapped" : "not mapped"} · green ${ms?.hasGreen ? "mapped" : "not mapped"}`}</dd></div> : null}
+        {m.assoc && <div><dt>Check</dt><dd>{m.assoc.status === "ok" ? `The ${what} fits the scorecard.` : m.assoc.status === "mismatch" ? `The ${what} does not match the scorecard.` : `The ${what} partly fits the scorecard.`}</dd></div>}
       </dl>);
   };
 
@@ -178,7 +181,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
           </section>
         ))}
       </div>
-      {caps && <p className="hint left cda-foot">One task per course, layout, hole and problem; repeats are counted, not duplicated. Completed and dismissed tasks are kept {caps.resolvedDays} days (at most {caps.keepResolved}). Limits: {caps.maxActive} open tasks, {caps.perCourse} per course, {caps.newPerHour} new per hour.</p>}
+      {caps && <p className="hint left cda-foot">One task per course, layout, hole and problem; repeats are counted, not duplicated. A completed task is kept {caps.resolvedDays} days; a dismissed task is kept for as long as golfers still meet the problem, and {caps.resolvedDays} days after the last time (at most {caps.keepResolved} closed tasks). Limits: {caps.maxActive} open tasks, {caps.perCourse} per course, {caps.newPerHour} new per hour.</p>}
     </div>
   );
 }

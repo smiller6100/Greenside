@@ -144,7 +144,13 @@ console.log("E. administrator pin on a verified map");
   const h5 = s4.map.holes.find((h) => h.ref === 5); const gp = [h5.greenC[0] + 0.0002, h5.greenC[1]];
   const filed = await call("/api/savehole", { body: { ...P, holeNum: 5, par: h5.par, courseId: C.id, holes: 18, green: { lat: gp[0], lng: gp[1], src: "tap" } } });
   const sg = ((await call(`/api/admin/courses/suggestions?cid=${C.id}`, { admin: true })).j.suggestions || []).find((x) => x.hole === 5);
-  const stArgs = sg && sg.stale ? { acceptStale: true, cardRev: sg.now.cardRev, geoSig: sg.now.geoSig } : {};
+  // (review 3) which case this is, is asserted, not branched on: a pin filed NOW with no record of what the device saw is
+  // bound by the server to the scorecard and geometry of that moment, so it is NOT stale and no re-review is involved.
+  ok(!!sg && sg.stale === false && sg.staleWhy.length === 0 && sg.bound.cardRev === sg.now.cardRev && sg.bound.geoSig === sg.now.geoSig, `the queued pin is current, not stale: bound to the scorecard and geometry it was filed against (${JSON.stringify(sg && { stale: sg.stale, why: sg.staleWhy })})`);
+  const stArgs = {};
+  // ... and a second pin (hole 6) that IS stale: the device made it against an earlier scorecard revision
+  const h6 = s4.map.holes.find((h) => h.ref === 6); const gp6 = [h6.greenC[0] + 0.0002, h6.greenC[1]];
+  const filed6 = await call("/api/savehole", { body: { ...P, holeNum: 6, par: h6.par, courseId: C.id, holes: 18, green: { lat: gp6[0], lng: gp6[1], src: "tap" }, seen: { cardRev: "c18-earlier", geoSig: sg.now.geoSig } } });
   const revsA = (await cat(`maprevs?key=${encodeURIComponent("cid:" + C.id)}`)).revisions;
   const noEv = sg ? await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "accept", reason: "looks right", ...stArgs } }) : { j: {} };
   const shortEv = sg ? await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "accept", reason: "looks right", evidence: "ok", ...stArgs } }) : { j: {} };
@@ -153,7 +159,16 @@ console.log("E. administrator pin on a verified map");
     `accepting a golfer's queued pin into a verified map without evidence is refused: map, version, history and the queue are unchanged (${noEv.status} ${noEv.j.error})`);
   const withEv = await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "accept", reason: "green moved in the 2026 renovation", evidence: "club's renovation plan, sheet 4; checked on site", ...stArgs } });
   const s6 = await saved(`cid:${C.id}`); const rv6 = (await cat(`maprevs?key=${encodeURIComponent("cid:" + C.id)}`)).revisions.find((r) => r.op === "suggestion-accept");
-  ok(withEv.j.ok && s6.version === s5.version + 1 && s6.verified === true && Math.abs(s6.map.holes.find((h) => h.ref === 5).greenC[0] - gp[0]) < 1e-6 && rv6 && /renovation plan, sheet 4/.test(rv6.evidence) && /golfer pin #/.test(rv6.evidence) && rv6.reason === "green moved in the 2026 renovation", `with evidence it is applied as a restorable revision that records the evidence (${rv6 && rv6.evidence})`); }
+  ok(withEv.j.ok && s6.version === s5.version + 1 && s6.verified === true && Math.abs(s6.map.holes.find((h) => h.ref === 5).greenC[0] - gp[0]) < 1e-6 && rv6 && /renovation plan, sheet 4/.test(rv6.evidence) && /golfer pin #/.test(rv6.evidence) && rv6.reason === "green moved in the 2026 renovation", `with evidence it is applied as a restorable revision that records the evidence (${rv6 && rv6.evidence})`);
+  // (review 3) the STALE case on the same verified map, asserted as such: re-review AND evidence are both required
+  { const sg6 = ((await call(`/api/admin/courses/suggestions?cid=${C.id}`, { admin: true })).j.suggestions || []).find((x) => x.hole === 6);
+    ok(filed6.j.ok && !!sg6 && sg6.stale === true && sg6.staleWhy.includes("scorecard") && sg6.mapVerified === true, `a pin made against an earlier scorecard revision is listed as stale (${JSON.stringify(sg6 && sg6.staleWhy)})`);
+    const ev = "club's renovation plan, sheet 5; checked on site", rr = { acceptStale: true, cardRev: sg6.now.cardRev, geoSig: sg6.now.geoSig }; const v0 = (await saved(`cid:${C.id}`)).version;
+    const plain = await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg6.id, action: "accept", reason: "looks right", evidence: ev } });
+    const noEv6 = await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg6.id, action: "accept", reason: "looks right", ...rr } });
+    ok(plain.status === 409 && plain.j.error === "stale-suggestion" && noEv6.status === 400 && noEv6.j.error === "evidence-required" && (await saved(`cid:${C.id}`)).version === v0, `stale: evidence without the re-review is refused (${plain.status} ${plain.j.error}), and the re-review without evidence is refused (${noEv6.status} ${noEv6.j.error}); the map is unchanged`);
+    const both = await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg6.id, action: "accept", reason: "green rebuilt", evidence: ev, ...rr } }); const s7 = await saved(`cid:${C.id}`);
+    ok(both.j.ok && s7.version === v0 + 1 && s7.verified === true && Math.abs(s7.map.holes.find((h) => h.ref === 6).greenC[0] - gp6[0]) < 1e-6, "stale: with the re-review against the current map and the evidence it is applied"); } }
 
 await mf.dispose();
 console.log(`P12R3 review (map authority): ${PASS} passed, ${FAIL} failed`);

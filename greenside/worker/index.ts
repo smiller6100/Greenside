@@ -2241,7 +2241,35 @@ export default {
         if (rec.lat == null || rec.lng == null) return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: false, map: null });
         const ident: MapIdent = { cid: rec.id, layout: lay.layout };
         const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, ident);
-        const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json().catch(() => null);
+        let sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json().catch(() => null);
+        // P12R3 (review 3) — NO map is stored for this course (the usual state of a course whose automatic build fails
+        // its scorecard: such a build is served to golfers, with the failing holes held, and never banked). The
+        // administrator is shown exactly that: the build golfers get now, from the same path a golfer's request takes
+        // (the live-build cache first, so this is rarely a provider request), stamped the same way. Never the test course.
+        // A build that would validate is shown the same way ("not saved"): it is banked by a golfer's request, not by a look.
+        let live: any = null, liveState: "served" | "unreachable" | "none" | null = null, liveMap: any = null;
+        if (request.method === "GET" && !(sm && sm.found)) {
+          try {
+            const lIdent = await mapIdentFor(env, Number(rec.lat), Number(rec.lng), rec.id, lay.layout, rec.name);
+            if (lIdent && (lIdent as IdentAt).sandbox === false) {
+              const nines = lay.layout ? String(lay.layout).slice(2).split("+") : null;
+              const want = nines ? (rec.holes || []).filter((h: any) => nines.includes(String(h?.nine || "").toLowerCase().replace(/[^a-z0-9]/g, ""))).length : (rec.holes || []).length;
+              // Looking is not a write: this load never banks, adopts or re-stamps anything (a golfer's own request does).
+              const d0 = mapDeps(env, ctx), viewOnly: MapDeps = { ...d0, metric: undefined, cat: (path, init) => (init && String(init.method || "GET").toUpperCase() !== "GET" ? Promise.resolve(Response.json({ ok: false, skipped: "view-only" })) : d0.cat(path, init)) };
+              const L = await loadCourseMap(viewOnly, { lat: Number(rec.lat), lng: Number(rec.lng), wantHoles: want, course: rec.name, ident: lIdent, layoutHint: lay.layout });
+              if (L.banked || L.source === "saved") sm = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json().catch(() => sm); // it validated and is now the stored map
+              if (!(sm && sm.found)) {
+                liveMap = L.map;
+                if (L.map && L.map.available && Array.isArray(L.map.holes) && L.map.holes.length) {
+                  const m: any = JSON.parse(JSON.stringify(L.map)); normalizeHoleMap(m, L.prov);
+                  stampAssoc(m, L.card, false, { authCard: !!L.card, integ: null, cardRev: L.cardRev, banked: false });
+                  liveState = "served";
+                  live = { holes: m.holes, osmName: m.osmName || null, hold: Array.isArray(m.holdHoles) ? m.holdHoles : [], guidance: m.guidance || null, geoState: m.geoState || null, ambiguous: !!m.ambiguous, source: L.source };
+                } else liveState = L.map && L.map.reason === "provider-unavailable" ? "unreachable" : "none";
+              }
+            }
+          } catch { live = null; liveState = null; liveMap = null; }
+        }
         // P12 round 3 — an earlier (name- / coordinate-keyed) map is not this course's saved map until it is assigned.
         const saved = sm && sm.found && !sm.unadopted ? { key: sm.key, version: sm.version, verified: sm.verified, provenance: sm.provenance, confidence: sm.confidence, map: sm.map } : null;
         const earlier = sm && sm.found && sm.unadopted ? { key: sm.key, holes: Array.isArray(sm.map?.holes) ? sm.map.holes.length : 0, verified: !!sm.verified, status: sm.integrity?.status || null } : null;
@@ -2252,15 +2280,15 @@ export default {
         // answers with the layout's composed card): the administrator's view and preview use that same card and state.
         const layCard: CardHole[] | null = sm && sm.cardState === "authoritative" && Array.isArray(sm.card) && sm.card.length >= 3 && (lay.layout || (rec.holes || []).some((h: any) => h && h.nine)) ? sm.card : null;
         const mCard = layCard || (!lay.layout && !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null, { unit: declaredUnit(rec) }) : null);
-        const assoc = saved && mCard ? assocReport(saved.map?.holes || [], mCard) : null;
+        const assoc = saved && mCard ? assocReport(saved.map?.holes || [], mCard) : live && mCard ? assocReport(live.holes, mCard) : null;
         // `issues`: the one description of what is wrong with this course's map (src/lib/holeAssoc.ts mapIssues).
         const cState = layCard ? "authoritative" as const : lay.layout || (rec.holes || []).some((h: any) => h && h.nine) ? "layout" as const : !(rec.holes || []).length ? "absent" as const : rec.authoritative ? "authoritative" as const : "not-authoritative" as const;
-        const issues = mapIssues({ map: saved ? saved.map : null, card: cState === "authoritative" ? mCard : null, cardState: cState, verified: !!saved?.verified, resolved: integrity?.resolved || [], stamp: integrity?.stamp, banked: true });
+        const issues = mapIssues({ map: saved ? saved.map : live ? { ...liveMap, available: true } : liveMap, card: cState === "authoritative" ? mCard : null, cardState: cState, verified: !!saved?.verified, resolved: integrity?.resolved || [], stamp: integrity?.stamp, banked: !!saved || !live });
         // P12R3 — the mapping workflow. The draft is private to administrators and lives beside the published map.
         const dkey = saved ? saved.key : mk.key;
         const doPost = async (p: string, body: any) => { const r = await catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, j: await r.json<any>().catch(() => ({ ok: false, error: "catalog-unavailable" })) }; };
         if (wfOp === "revs") { const rv = url.searchParams.get("rev"); return new Response(await (await catalog(env).fetch(`https://do/maprevs?key=${encodeURIComponent(dkey)}${rv ? `&rev=${encodeURIComponent(rv)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
-        if (request.method === "GET") { const dr = await doPost("mapdraft", { coordkey: dkey, op: "get" }); return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, earlier, card: mCard, assoc, key: mk.key, cardRev: rec.cardRev || null, integrity, issues, draft: dr.j && dr.j.ok ? dr.j.draft : null, cardAuthoritative: !!rec.authoritative }); }
+        if (request.method === "GET") { const dr = await doPost("mapdraft", { coordkey: dkey, op: "get" }); return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, earlier, card: mCard, assoc, key: mk.key, cardRev: rec.cardRev || null, integrity, issues, draft: dr.j && dr.j.ok ? dr.j.draft : null, cardAuthoritative: !!rec.authoritative, live, liveState }); }
         const by = adm.actor; // audit identity comes from the authorization actually presented (account id, or a fingerprint of the key), never the body
         if (wfOp === "draft") {
           const op = b.op === "discard" ? "discard" : b.op === "get" ? "get" : "save";
