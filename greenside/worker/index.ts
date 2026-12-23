@@ -3622,17 +3622,20 @@ export default {
       let map: any = null, pVerified = false;
       // P12 §2: the catalog card when the course is a catalog course, else the card the client sent (par required).
       const sent: CardHole[] = card.filter((c: any) => Number.isInteger(Number(c?.num)) && Number.isInteger(Number(c?.par))).map((c: any) => ({ num: Number(c.num), par: Number(c.par), yards: Number(c.yards) > 0 ? Number(c.yards) : null }));
-      const pCard = (await cardForIdent(env, pIdent)) || (!pIdent?.layout && sent.length >= 3 ? sent : null);
+      // Only the CATALOG's card may steer which course is chosen, discard a saved map or decide what is banked for
+      // everyone; a card sent by the client is used solely to judge the map for that client (withhold, never bank).
+      const catCard = await cardForIdent(env, pIdent);
+      const pCard = catCard || (!pIdent?.layout && sent.length >= 3 ? sent : null);
       try { const sm: any = await withTimeout(getmap(), 3000); if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; pVerified = !!sm.verified;
-        if (pCard && !pVerified && (sm.name || "osm") === "osm" && assocReport(map.holes, pCard).status === "mismatch") map = null; } } catch { /* */ }
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent, pCard); try { map = await resp.json(); } catch { /* */ } pVerified = false; mapMetric(env, ctx, map); }
+        if (catCard && !pVerified && (sm.name || "osm") === "osm" && assocReport(map.holes, catCard).status === "mismatch") map = null; } } catch { /* */ }
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent, catCard); try { map = await resp.json(); } catch { /* */ } pVerified = false; mapMetric(env, ctx, map); }
       if (map && map.available && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) {
         const added = numberHolesFromCard(map, card);
         if (added > 0) {
           // Re-bank the now-numbered map, but never over a hand-mapped one.
           let handMapped = false;
           try { const ex: any = await getmap(); handMapped = ex && ex.found && ex.name && ex.name !== "osm"; } catch { /* */ }
-          if (!handMapped && !(pCard && assocReport(map.holes, pCard).status === "mismatch")) await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map, ...mk.body }) }).catch(() => {});
+          if (!handMapped && !(catCard && assocReport(map.holes, catCard).status === "mismatch")) await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map, ...mk.body }) }).catch(() => {});
         }
       }
       if (map && mk.scope) map.scope = mk.scope;
