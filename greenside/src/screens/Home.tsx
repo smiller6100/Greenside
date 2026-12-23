@@ -24,7 +24,7 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
   return out;
 }
 import { getAccount, syncDown, deleteRound, pushPrefs, golfName, authHeaders } from "../lib/account";
-import { sbxSet } from "../lib/sandboxPass";
+import { sbxStore } from "../lib/sandboxPass";
 import AddGolfers, { acctKey, nameKey, type PickedGolfer } from "../components/AddGolfers";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
 import HomeResume from "../components/home/HomeResume"; // ROUND8 (#27)
@@ -495,7 +495,7 @@ export default function Home() {
       // A refused round (a course that cannot host it, or the test course for a non-tester) says why; nothing is opened.
       if (!r.ok || !made || !made.code) { setErr(String(made?.message || "Couldn't create the round. Try again.")); setBusy(false); return; }
       const { code, adminToken, sbx } = made;
-      if (sbx) sbxSet(code, sbx); // P12R §3 — the test-course round's pass
+      if (sbx) sbxStore(code, { pass: sbx, exp: made.sbxExp, ticket: made.sbt }); // P12R §3 / P12R3 — the test-course round's pass, kept under this account
       // B3 — invite-at-setup: if the host chose to invite, the round opens its invite sheet (QR + code + link)
       // first thing, so partners can join (via the tested QR/code journey) as part of starting the round.
       if (inviteOnStartRef.current && !payload.outing) { try { sessionStorage.setItem("gs:inviteOnOpen", code); } catch { /* */ } }

@@ -124,7 +124,9 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   ok(outs.every((x) => x.endsWith(":none")), `C: a failed or malformed identity answer is no identity; the client's id is never echoed (${outs.filter((x) => !x.endsWith(":none")).join(", ") || "all none"})`);
   const idOk = await SM.resolveIdent(mk(() => json(good)).cat, 1, 2, "c_client999", null, "Client Name");
   ok(idOk && idOk.cid === "c_abcd1234" && idOk.name === "Legend at Bristlecone" && idOk.holes === 18 && idOk.at[0] === BRI.lat && idOk.auth === true, "C: a well-formed answer yields the CATALOG's id, name, coordinate and hole count");
-  ok((await SM.resolveIdent(mk(() => json({ ...good, auth: "yes", sandbox: 1, holes: "many", lat: 999 })).cat, 1, 2, "c_client999", null))?.auth === false, "C: half-formed fields are never read as authority (auth must be exactly true)");
+  ok((await SM.resolveIdent(mk(() => json({ ...good, auth: "yes", holes: "many", lat: 999 })).cat, 1, 2, "c_client999", null))?.auth === false, "C: half-formed fields are never read as authority (auth must be exactly true)");
+  // INTEGRATION (sandbox security): an answer that does not say, as a boolean, whether it is the test course is no identity at all.
+  for (const sb of [1, "false", null, undefined]) ok((await SM.resolveIdent(mk(() => json({ ...good, sandbox: sb })).cat, 1, 2, "c_client999", null)) === null, `C: a catalog answer whose sandbox flag is ${JSON.stringify(sb)} (not a boolean) is no identity`);
   const hang = await Promise.race([SM.resolveIdent(mk(() => new Promise(() => {})).cat, 1, 2, "c_client999", null), new Promise((r) => setTimeout(() => r("still waiting"), 5000))]);
   ok(hang === null, "C: a catalog that never answers is no identity (bounded wait)");
 

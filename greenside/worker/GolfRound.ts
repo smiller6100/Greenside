@@ -14,6 +14,9 @@ import { SpectHub, spectCtx } from "./spectHub.ts"; // SPECT — spectator board
 import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
 import { TourLive } from "./tourLive.ts"; // TOUR7 — tournament live-round privacy
 
+import { accountVerified, sandboxEligibleId } from "./sandboxAccess.ts"; // P12R3
+const SBX_TAG = "sbxa:", SBX_PASS_MS = 10 * 60_000, SBX_TICKET_MS = 60_000, SBX_RECHECK_MS = 5_000; // P12R3
+
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
   COURSE_CATALOG: DurableObjectNamespace;
@@ -126,24 +129,56 @@ export class GolfRound implements DurableObject {
     // account it has just confirmed as a platform owner or test-club staff member. Every request that reaches this
     // object from outside (plain read, socket upgrade) is refused without one; the flag is set once, at creation, by
     // the Worker from the catalog (never from the client). Passes expire, so revoked staff lose access.
-    if (url.hostname === "do" && url.pathname === "/sbx-mint" && request.method === "POST") {
-      if (!(await this.ctx.storage.get("sbx"))) return Response.json({ ok: false, error: "not-sandbox" }, { status: 404 });
-      const now = Date.now(); const passes = ((await this.ctx.storage.get<Record<string, number>>("sbxpass")) || {});
-      for (const k of Object.keys(passes)) if (passes[k] < now) delete passes[k];
-      const keys = Object.keys(passes); if (keys.length >= 60) delete passes[keys.sort((x, y) => passes[x] - passes[y])[0]];
-      const pass = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("");
-      passes[pass] = now + 6 * 3600_000; await this.ctx.storage.put("sbxpass", passes);
-      return Response.json({ ok: true, pass, exp: passes[pass] });
-    }
-    if (url.hostname !== "do" && await this.ctx.storage.get("sbx")) {
-      const pass = url.searchParams.get("sbx") || request.headers.get("x-sbx-pass") || "";
-      const passes = ((await this.ctx.storage.get<Record<string, number>>("sbxpass")) || {});
-      if (!pass || !(passes[pass] > Date.now())) return Response.json({ error: "sandbox-auth" }, { status: 403 });
-    }
+    // P12R3 — the pass is bound to the ACCOUNT it was minted for and is never enough by itself:
+    //   * a plain read must also carry that account's own credentials (x-account-id / x-account-secret), which this
+    //     object verifies with the account's object, and the account must STILL be eligible (asked fresh, every request);
+    //   * a socket cannot carry headers from a browser, so it opens with a single-use, 60-second connect ticket that
+    //     only the authenticated mint route hands out; the socket is tagged with the account for its whole life;
+    //   * before any message is processed (and on every request that reaches this object) every open socket's account
+    //     is re-checked; one that is no longer eligible is closed first (4403). The Worker also pushes /sbx-revoke the
+    //     moment a member is removed, so an idle socket closes at once.
+    // Every lookup fails closed. Worker-internal reads are refused too unless the call site is one audited for the
+    // test course (x-sbx-internal) or a route that reveals no round data.
+    if (await this.sbxOn()) {
+      if (url.hostname === "do" && url.pathname === "/sbx-mint" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => null); const acct = b && typeof b.accountId === "string" ? b.accountId : "";
+        if (!acct || !(await sandboxEligibleId(this.env as any, acct))) return Response.json({ ok: false, error: "sandbox-auth" }, { status: 403 });
+        return Response.json({ ok: true, ...(await this.sbxMint(acct)) });
+      }
+      if (url.hostname === "do" && url.pathname === "/sbx-revoke" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => null); const acct = b && typeof b.accountId === "string" ? b.accountId : "";
+        if (!acct) return Response.json({ ok: false, error: "bad-request" }, { status: 400 });
+        return Response.json({ ok: true, closed: await this.sbxDrop(acct) });
+      }
+      // TEST seam (TEST_MODE only): reproduce what an EARLIER build left behind — a bearer pass bound to no account, and
+      // an open socket that carries no account — so the tests can prove neither is honoured any more.
+      if (url.hostname === "do" && url.pathname === "/__test_sbx_legacy" && (this.env as any).TEST_MODE === "1") {
+        if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") { const pr = new WebSocketPair(); this.ctx.acceptWebSocket(pr[1], []); return new Response(null, { status: 101, webSocket: pr[0] }); }
+        const raw = ((await this.ctx.storage.get<Record<string, any>>("sbxpass")) || {}); raw[String(url.searchParams.get("pass") || "")] = Date.now() + 6 * 3600_000;
+        await this.ctx.storage.put("sbxpass", raw); return Response.json({ ok: true });
+      }
+      await this.sbxSweep();
+      if (url.hostname === "do") {
+        const open = url.pathname === "/init" || url.pathname === "/acct-resolve" || url.pathname.endsWith("/__store") || url.pathname.endsWith("/__store-release");
+        if (!open && request.headers.get("x-sbx-internal") !== "1") return Response.json({ ok: false, error: "sandbox-auth", env: "test", sandbox: true }, { status: 403 });
+      } else {
+        const refuse = () => Response.json({ error: "sandbox-auth" }, { status: 403, headers: { "cache-control": "no-store" } });
+        if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+          const acct = await this.sbxTakeTicket(url.searchParams.get("sbt") || "");
+          if (!acct || !(await sandboxEligibleId(this.env as any, acct))) return refuse();
+          this._sbxTag.set(request, [SBX_TAG + acct]); this._sbxSeen.set(acct, Date.now());
+        } else {
+          const id = request.headers.get("x-account-id") || "", pass = request.headers.get("x-sbx-pass") || url.searchParams.get("sbx") || "";
+          const rec = pass ? (await this.sbxPasses())[pass] : null;
+          if (!rec || !(rec.exp > Date.now()) || rec.a !== id) return refuse();
+          if (!(await accountVerified(this.env as any, id, request.headers.get("x-account-secret"))) || !(await sandboxEligibleId(this.env as any, id))) return refuse();
+        }
+      }
+    } else if (url.hostname === "do" && (url.pathname === "/sbx-mint" || url.pathname === "/sbx-revoke")) return Response.json({ ok: false, error: "not-sandbox" }, { status: 404 });
     if (url.pathname.endsWith("/init") && request.method === "POST") {
       const cfg = await request.json<any>();
       const existing = await this.ctx.storage.get("state");
-      if (!existing && cfg && cfg.sbxRound === true) await this.ctx.storage.put("sbx", 1);
+      if (!existing && cfg && cfg.sbxRound === true) { await this.ctx.storage.put("sbx", 1); this._sbx = true; }
       if (cfg) delete cfg.sbxRound;
       if (!existing) {
         const { adminToken, seatKeys, lgTag, ...rest } = cfg;
@@ -195,7 +230,7 @@ export class GolfRound implements DurableObject {
       }
       // WS-SV — `exists`: false = no live round behind this code (a client-authored historical/imported record), so
       // the account store validates its scores/stats itself.
-      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament, exists: !!st }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament, exists: !!st, sbx: await this.sbxOn() }, { headers: { "cache-control": "no-store" } });
     }
 
     // Tournaments (T0/T1) — worker-internal tournament record + operations (worker/tournament.ts). Never reached by
@@ -1364,7 +1399,7 @@ export class GolfRound implements DurableObject {
       const server = pair[1];
       if ((state as any).tournament) await this.tour7.ensure(); // TOUR7 — the viewing context is loaded before any frame
       if (!(state as any).retired) this.delta.resync(state); // WS-DELTA — existing delta clients reach `state` first
-      this.ctx.acceptWebSocket(server, RoundBroadcaster.tagsFor(request)); // hibernatable: no idle compute cost; WS-DELTA capability tag
+      this.ctx.acceptWebSocket(server, [...RoundBroadcaster.tagsFor(request), ...(this._sbxTag.get(request) || [])]); // hibernatable: no idle compute cost; WS-DELTA capability tag
       // A.2f-F1 — a RETIRED (reset) sandbox outing accepts no scoring/GPS. A reconnecting device is told the
       // outing is retired and NO state (scores/roster) is served through the old link. The socket is left
       // accepted but inert — webSocketMessage ignores every message on a retired outing — so the `retired`
@@ -1533,7 +1568,69 @@ export class GolfRound implements DurableObject {
     return new Response("Bad request", { status: 400 });
   }
 
+  // ---- P12R3 — test-course round access (see the gate at the top of fetch) ----
+  private _sbx: boolean | null = null;
+  private _sbxTag = new WeakMap<Request, string[]>();
+  private _sbxSeen = new Map<string, number>();   // account -> last positive eligibility check (open sockets only)
+  async sbxOn(): Promise<boolean> { if (this._sbx == null) this._sbx = !!(await this.ctx.storage.get("sbx")); return this._sbx; }
+  // Records written by an earlier build (a bare expiry number, bound to no account) are not passes any more.
+  async sbxPasses(): Promise<Record<string, { a: string; exp: number }>> {
+    const raw = ((await this.ctx.storage.get<Record<string, any>>("sbxpass")) || {}); const out: Record<string, { a: string; exp: number }> = {};
+    for (const [k, v] of Object.entries(raw)) if (v && typeof v === "object" && typeof v.a === "string" && v.a && typeof v.exp === "number") out[k] = v;
+    return out;
+  }
+  async sbxMint(acct: string): Promise<{ pass: string; exp: number; ticket: string }> {
+    const now = Date.now(), rnd = () => [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    const passes = await this.sbxPasses(); const tix = ((await this.ctx.storage.get<Record<string, { a: string; exp: number }>>("sbxtix")) || {});
+    for (const k of Object.keys(passes)) if (!(passes[k].exp > now)) delete passes[k];
+    for (const k of Object.keys(tix)) if (!(tix[k].exp > now)) delete tix[k];
+    const cap = (m: Record<string, { a: string; exp: number }>, n: number, mine: number) => {
+      const own = Object.keys(m).filter((k) => m[k].a === acct).sort((x, y) => m[x].exp - m[y].exp); while (own.length >= mine) delete m[own.shift()!];
+      const all = Object.keys(m).sort((x, y) => m[x].exp - m[y].exp); while (all.length >= n) delete m[all.shift()!];
+    };
+    cap(passes, 60, 4); cap(tix, 60, 4);
+    const pass = rnd(), ticket = rnd();
+    passes[pass] = { a: acct, exp: now + SBX_PASS_MS }; tix[ticket] = { a: acct, exp: now + SBX_TICKET_MS };
+    await this.ctx.storage.put({ sbxpass: passes, sbxtix: tix } as any);
+    return { pass, exp: passes[pass].exp, ticket };
+  }
+  async sbxTakeTicket(t: string): Promise<string | null> {
+    if (!t) return null;
+    const tix = ((await this.ctx.storage.get<Record<string, { a: string; exp: number }>>("sbxtix")) || {}); const rec = tix[t];
+    if (!rec || typeof rec !== "object") return null;
+    delete tix[t]; await this.ctx.storage.put("sbxtix", tix);   // single use, spent even when it had expired
+    return rec.exp > Date.now() && typeof rec.a === "string" && rec.a ? rec.a : null;
+  }
+  // Forget an account: its passes and tickets, and every socket it holds on this round. Returns the sockets closed.
+  async sbxDrop(acct: string): Promise<number> {
+    this._sbxSeen.delete(acct);
+    const passes = await this.sbxPasses(); const tix = ((await this.ctx.storage.get<Record<string, { a: string; exp: number }>>("sbxtix")) || {});
+    for (const k of Object.keys(passes)) if (passes[k].a === acct) delete passes[k];
+    for (const k of Object.keys(tix)) if (!tix[k] || tix[k].a === acct) delete tix[k];
+    await this.ctx.storage.put({ sbxpass: passes, sbxtix: tix } as any);
+    let n = 0;
+    for (const ws of this.ctx.getWebSockets(SBX_TAG + acct)) { try { ws.send(JSON.stringify({ type: "sandboxRevoked" })); } catch { /* */ } try { ws.close(4403, "sandbox-auth"); n++; } catch { /* */ } }
+    return n;
+  }
+  // Every open player socket must belong to an account that is eligible NOW. A positive answer is remembered for a few
+  // seconds (sockets only; plain reads always ask); a negative answer, a failed lookup or a socket with no account
+  // (opened under an earlier build's bearer pass) closes the socket before anything else happens.
+  async sbxSweep(): Promise<void> {
+    const socks = this.ctx.getWebSockets(); if (!socks.length) return;
+    const now = Date.now(); const by = new Map<string, WebSocket[]>();
+    for (const ws of socks) {
+      let acct = ""; try { acct = (((this.ctx as any).getTags(ws) as string[]) || []).find((t) => t.startsWith(SBX_TAG))?.slice(SBX_TAG.length) || ""; } catch { /* */ }
+      if (!acct) { try { ws.close(4403, "sandbox-auth"); } catch { /* */ } continue; }
+      (by.get(acct) || by.set(acct, []).get(acct)!).push(ws);
+    }
+    for (const acct of by.keys()) {
+      if (now - (this._sbxSeen.get(acct) || 0) < SBX_RECHECK_MS) continue;
+      if (await sandboxEligibleId(this.env as any, acct)) this._sbxSeen.set(acct, now); else await this.sbxDrop(acct);
+    }
+  }
+
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    if (await this.sbxOn()) { await this.sbxSweep(); if (ws.readyState !== 1) return; } // P12R3 — a revoked tester's socket is closed before anything is processed
     if (this.spect.owns(ws)) return this.spect.onMessage(ws, message); // SPECT — spectator sockets never reach the round handlers
     if (typeof message !== "string") return;
     let data: any;

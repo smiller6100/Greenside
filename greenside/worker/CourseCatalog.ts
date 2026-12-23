@@ -24,6 +24,7 @@ export class CourseCatalog implements DurableObject {
   ctx: DurableObjectState;
   env: any;
 
+  _sbxFault = ""; // P12R3 test seam
   constructor(ctx: DurableObjectState, env: any) {
     this.ctx = ctx;
     this.env = env;
@@ -457,6 +458,18 @@ export class CourseCatalog implements DurableObject {
     const url = new URL(request.url);
     const sql = this.ctx.storage.sql;
     { const r = await catalogStoreReg(this.ctx.storage, url, request); if (r) return r; } // STORE2 — release registry
+    // P12R3 test seam (TEST_MODE only; production never binds it): make the three answers every test-course decision
+    // rests on fail in a chosen way, so the tests can prove each decision fails closed.
+    if (this.env?.TEST_MODE === "1") {
+      if (url.pathname.endsWith("/__test_sbxfault") && request.method === "POST") { this._sbxFault = String(((await request.json<any>().catch(() => ({}))) || {}).mode || ""); return Response.json({ ok: true }); }
+      if (this._sbxFault && /\/(issandbox|courseident|get)$/.test(url.pathname)) {
+        if (this._sbxFault === "500") return Response.json({ ok: false, error: "test-unavailable" }, { status: 500 });
+        if (this._sbxFault === "text") return new Response("<html>upstream error</html>", { status: 200, headers: { "content-type": "text/html" } });
+        if (this._sbxFault === "missing") return Response.json({ ok: true, name: "x", holes: [], cid: url.searchParams.get("cid") || undefined });
+        if (this._sbxFault === "type") return Response.json({ ok: true, sandbox: "false", name: "x", holes: [], cid: url.searchParams.get("cid") || undefined });
+        if (this._sbxFault === "hang") await new Promise((r) => setTimeout(r, 8000));
+      }
+    }
 
     // Save a hole map for a course (by rounded coord key). Replaces any existing map there.
     if (url.pathname.endsWith("/savemap") && request.method === "POST") {
@@ -617,12 +630,12 @@ export class CourseCatalog implements DurableObject {
         const lat = Number(url.searchParams.get("lat")), lng = Number(url.searchParams.get("lng"));
         if (!sc || !Number.isFinite(lat) || !Number.isFinite(lng)) return Response.json({ ok: false, reason: "no-name" });
         const d = 0.02;
-        const near = (sql.exec("SELECT id,name,lat,lng,holes,provenance,verified FROM courses WHERE merged_into IS NULL AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", lat - d, lat + d, lng - d * 1.5, lng + d * 1.5).toArray() as any[])
+        const near = (sql.exec("SELECT id,name,lat,lng,holes,provenance,verified,COALESCE(sandbox,0) AS sandbox FROM courses WHERE merged_into IS NULL AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", lat - d, lat + d, lng - d * 1.5, lng + d * 1.5).toArray() as any[])
           .filter((r) => haversineM(lat, lng, Number(r.lat), Number(r.lng)) <= 1500 && mapScope(String(r.name || "")) === sc);
         if (near.length !== 1) return Response.json({ ok: false, reason: near.length ? "ambiguous-name" : "no-match" });
         let holes: any[] = []; try { holes = JSON.parse(near[0].holes || "[]"); } catch { /* */ }
         if (holes.some((h: any) => h && h.nine)) return Response.json({ ok: false, reason: "nines-unknown" });
-        { const ci = this.cardInfo(near[0].id, null); return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state }); }
+        { const ci = this.cardInfo(near[0].id, null); return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]), sandbox: !!Number(near[0].sandbox), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state }); }
       }
       // P12R §1 — the identity returned is the CANONICAL one: a merged record resolves to its survivor, the catalog's own
       // coordinate (never the caller's) is what a shared map is fetched at, and a facility with more than two named
@@ -751,7 +764,7 @@ export class CourseCatalog implements DurableObject {
       const match = !!q && q.length >= 2 && (SANDBOX_NAME.toLowerCase().includes(q) || q.split(/\s+/).every((t: string) => SANDBOX_NAME.toLowerCase().includes(t)));
       return Response.json({ ok: true, id, created: fresh && !!(b.ensure || b.reset), reset: !!b.reset && !fresh, course: { id: row.id, name: row.name, where: row.where_txt, lat: row.lat, lng: row.lng, sandbox: true }, match });
     }
-    if (url.pathname.endsWith("/issandbox")) { const id = url.searchParams.get("id") || ""; return Response.json({ sandbox: !!id && !!sql.exec("SELECT 1 FROM courses WHERE id = ? AND sandbox = 1", id).toArray().length }); }
+    if (url.pathname.endsWith("/issandbox")) { const id = this.resolveId(url.searchParams.get("id") || ""); /* P12R3: an alias / merged id is judged by the record it resolves to */ return Response.json({ sandbox: !!id && !!sql.exec("SELECT 1 FROM courses WHERE id = ? AND sandbox = 1", id).toArray().length }); }
 
     if (url.pathname.endsWith("/mapedit") && request.method === "POST") {
       // P11 §4 + P12 §3 — the admin mapping workspace's ONE write path. Version-checked, reason required, evidence
@@ -1057,7 +1070,7 @@ export class CourseCatalog implements DurableObject {
       const sc = sanitizeCard(JSON.parse(r.holes), tees, r.default_tee || null); // P11 — repair on read, never rewrite
       let saved: string[] = []; try { saved = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { /* */ }
       if (saved.length) { sc.structural = true; for (const code of saved) if (!sc.issues.some((i) => i.code === code)) sc.issues.push({ code, detail: "found when saved" }); }
-      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), holes: sc.holes, tees: sc.tees, defaultTee: sc.defaultTee, yardsMissing: sc.yardsMissing, provenance: r.provenance || null, verified: !!Number(r.verified) && !sc.structural, needsReview: sc.structural, cardIssues: sc.issues.map((i) => i.code), version: Number(r.version) || 1 });
+      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), holes: sc.holes, tees: sc.tees, defaultTee: sc.defaultTee, yardsMissing: sc.yardsMissing, provenance: r.provenance || null, verified: !!Number(r.verified) && !sc.structural, needsReview: sc.structural, cardIssues: sc.issues.map((i) => i.code), version: Number(r.version) || 1, sandbox: !!Number(r.sandbox) });
     }
 
     // P3 — the full stored record for course QA (no play-count bump), incl. provenance + candidates.
@@ -1094,7 +1107,8 @@ export class CourseCatalog implements DurableObject {
       { const sc = sanitizeCard(c.holes, c.tees, c.defaultTee); c.holes = sc.holes; c.tees = sc.tees; c.defaultTee = sc.defaultTee; if (sc.structural) saveIssues = JSON.stringify([...new Set(sc.issues.map((i) => i.code))]); } // P11
       const prov = { source: String(b.provenance?.source || "scan-user").slice(0, 20), acct: b.provenance?.acct ? String(b.provenance.acct).slice(0, 60) : null, at: Date.now() };
       const key = (c.name + "|" + (c.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
-      const ex: any = sql.exec("SELECT id, candidates FROM courses WHERE key = ?", key).toArray()[0];
+      const ex: any = sql.exec("SELECT id, candidates, COALESCE(sandbox,0) AS sandbox FROM courses WHERE key = ?", key).toArray()[0];
+      if (ex && Number(ex.sandbox)) return Response.json({ ok: false, error: "bad-course" }); // P12R3: the test course takes no contributions and its id is not disclosed
       const card = { holes: c.holes, tees: Array.isArray(c.tees) && c.tees.length ? c.tees : null, defaultTee: c.defaultTee || null };
       if (ex) {
         this.addCandidate(ex.id, { ...card, provenance: prov });

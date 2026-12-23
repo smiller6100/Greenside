@@ -67,7 +67,8 @@ export function keysForRequest(ident: IdentAt | null, lat: number, lng: number, 
  *  refuses, or a catalog that did not give a well-formed answer). The identity never echoes a request value. */
 export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null): Promise<IdentAt | null> {
   const shape = (d: any, lay: string | null): IdentAt | null => {
-    if (!d || d.ok !== true || !validCourseId(d.cid) || typeof d.name !== "string") return null;
+    // An answer that does not say (as a boolean) whether this is the test course is no identity: sandbox decisions fail closed.
+    if (!d || d.ok !== true || !validCourseId(d.cid) || typeof d.name !== "string" || typeof d.sandbox !== "boolean") return null;
     const num = (v: any) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
     const la = num(d.lat), ln = num(d.lng);
     const at: [number, number] | null = la != null && ln != null && Math.abs(la) <= 90 && Math.abs(ln) <= 180 ? [la, ln] : null;

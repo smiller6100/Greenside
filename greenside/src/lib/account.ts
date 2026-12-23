@@ -31,13 +31,25 @@ export function getAccount(): Account | null {
 }
 // setAccount marks a session BOUNDARY (login/switch) and bumps the generation. A plain profile-field update
 // that is NOT a session change (e.g. a synced display-name) uses writeAccount, which does not bump.
+// P12R3 — erase every test-course pass on this device (kept here, not imported: sandboxPass imports this module), and
+// stop Home offering to resume a test round to whoever uses the device next.
+function sbxWipe() {
+  try {
+    const codes = new Set<string>();
+    for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key && key.startsWith("gs:sbx:")) { codes.add(key.slice(key.lastIndexOf(":") + 1).toUpperCase()); localStorage.removeItem(key); } }
+    const last = (localStorage.getItem("gs:lastRound") || "").toUpperCase();
+    if (last && codes.has(last)) { localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); }
+    // ...and the cached copy of each test round's state (it is rebuilt from the server when a tester opens the round again)
+    if (codes.size) for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key && key.startsWith("gs:rstate:") && codes.has((key.split(":")[2] || "").toUpperCase())) localStorage.removeItem(key); }
+  } catch { /* */ }
+}
 function writeAccount(a: Account) { try { localStorage.setItem("gs:account", JSON.stringify(a)); } catch { /* */ } }
 // Note: guest courses are NOT auto-migrated on sign-in (that could fold a shared device's guest favorites
 // into whoever signs in). Migration is EXPLICIT — the golfer confirms it (see guestCourseCandidates /
 // confirmGuestCourseMigration, surfaced as a one-tap prompt in the course picker).
 // CUP3 — "gs-account": an open screen (the Ryder Cup screen) rebinds to the new identity at once.
 const notifyAccount = () => { try { window.dispatchEvent(new Event("gs-account")); } catch { /* */ } };
-export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); notifyBagChange(); /* effective bag is account-scoped */ notifyAccount(); }
+export function setAccount(a: Account) { sbxWipe(); /* P12R3: test-course credentials never cross a sign-in / switch */ writeAccount(a); bumpSessionGen(); notifyBagChange(); /* effective bag is account-scoped */ notifyAccount(); }
 // A-02 — logout isolation WITHOUT data loss. The signed-out device must show no previous-account history,
 // but account-owned rounds that may not yet be durably synced must NOT be silently discarded. So on logout
 // we STASH this account's owned rounds into a per-account quarantine (gs:acctstash:<id>) — hidden while
@@ -101,6 +113,7 @@ export function clearAccount() {
   } catch { /* */ }
   try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ } // the seed is account data — don't leak it
   if (a) clearStaffGrants(a.id); // CTX9: club staff grants never outlive the session (Course Management re-issues them)
+  sbxWipe(); // P12R3: test-course passes are erased with the session
   try { localStorage.removeItem("gs:account"); } catch { /* */ }
   bumpSessionGen();
   notifyBagChange(); // sign-out changes the effective bag (account bag -> guest) — refresh mounted hole views
