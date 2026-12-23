@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProduction } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P11M_PORT || 8973), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "p11"); mkdirSync(SHOTS, { recursive: true });
@@ -52,6 +53,7 @@ await mf.dispatchFetch(base + "/api/org/create", { method: "POST", headers: { "x
 const browser = await chromium.launch();
 async function page(w, h) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+  await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|nominatim/, (r) => r.abort());
   await ctx.addInitScript((a) => { try { if (!sessionStorage.getItem("p11init")) { sessionStorage.setItem("p11init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); } } catch { /* */ } },
     { id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username });

@@ -239,6 +239,22 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   { const v = await adm(`/api/admin/courses/mapview?id=${N.c.id}`); const g = await golfer(N.c, N.name, 9, N.at);
     ok(v.saved && v.saved.version === 1 && v.saved.map.holes.length === 1 && v.saved.map.holes[0].marks?.[0]?.geom === "point" && v.saved.map.holes[0].teeSets?.Red?.src === "admin" && v.saved.map.holes[0].teeToGreenYds > 20, `${tag}: the hand-drawn hole is published as version 1 (${v.saved?.map?.holes?.[0]?.teeToGreenYds} yds)`);
     ok(g.available && g.holes.length === 1 && same(g.holes[0].greenC, v.saved.map.holes[0].greenC), `${tag}: golfers now receive it`); }
+  // ---- 11b. the far-from-course rule in the workspace: the course's stored location is corrected to a place ~55 km
+  // away, so the next thing drawn here is far from it. Publishing is refused until the administrator gives a reason.
+  { const loc = await adm("/api/admin/courses/location", { id: N.c.id, lat: N.at.lat + 0.5, lng: N.at.lng, expect: { lat: N.at.lat, lng: N.at.lng }, reason: "moved for the far-from-course check", evidence: "test evidence for the move" });
+    if (!(await pg.getByRole("button", { name: /^Bunker$/ }).isVisible().catch(() => false))) await pg.locator('[data-testid="mw-strip"]').getByRole("button", { name: /^Hole 1(?!\d)/ }).first().click();
+    await pg.getByRole("button", { name: /^Bunker$/ }).waitFor({ timeout: 8000 }); sv = await canvas(pg);
+    await pg.getByRole("button", { name: /^Bunker$/ }).click(); await pg.mouse.click(sv.x + sv.width * 0.42, sv.y + sv.height * 0.4); await pg.getByRole("button", { name: /Finish bunker/ }).click();
+    await draftSaved(pg);
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "a second bunker");
+    const fd = pg.locator('[data-testid="m9-ask-text"]', { hasText: /stored location/ }).last(); const asked = await fd.locator("textarea").waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+    const askedText = asked ? await fd.textContent() : "";
+    const v1 = await adm(`/api/admin/courses/mapview?id=${N.c.id}`);
+    ok(loc.ok && asked && /Hole 1 would be 5\d\.\d km from this course's stored location/.test(askedText) && v1.saved.version === 1, `${tag}: publishing geometry ~55 km from the course's stored location stops and asks for a reason; nothing is published yet (${askedText.slice(0, 90)})`);
+    if (asked) { await answer(pg, "the stored location is the mistake; the hole is where the imagery shows it"); await pg.locator(".mw-msg", { hasText: /Published version 2/ }).waitFor({ timeout: 10000 }).catch(() => {}); }
+    const v2 = await adm(`/api/admin/courses/mapview?id=${N.c.id}`); const rv = await adm(`/api/admin/courses/maprevs?id=${N.c.id}`);
+    ok(v2.saved.version === 2 && /far from the course's location \(5\d\.\d km\): the stored location is the mistake/.test(rv.revisions[0].override || ""), `${tag}: with the reason it is published as version 2 and the override is on the revision (${(rv.revisions[0].override || "").slice(0, 70)})`);
+  }
   { const bad = await targets(pg); ok(!bad.length, `${tag}: touch targets hold on the hand-mapped course too (${bad.slice(0, 5).join("; ")})`); }
   ok(!(await overflowX(pg)), `${tag}: no sideways scroll on the hand-mapped course`);
 

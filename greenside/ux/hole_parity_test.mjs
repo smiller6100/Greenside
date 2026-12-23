@@ -26,6 +26,7 @@ import { extname, join, normalize } from "node:path";
 import { tmpdir } from "node:os";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProduction } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
 const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _t0) / 1000).toFixed(1) + "s]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -194,6 +195,7 @@ async function goHoleFrom(pg, hole) {
 }
 async function open(kind, { width = 390, height = 844, appearance = "coastal", format = "singles", spectator = false, gpsAt = TEE8, noMap = false, hole = 8, tab = "hole", entry = "", dropAcks = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, timezoneId: "UTC", permissions: ["geolocation"], geolocation: { latitude: gpsAt[0], longitude: gpsAt[1], accuracy: 5 } });
+  await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
   await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(noMap ? { available: false } : holemap) }));
   await ctx.route(/\/api\/weather/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false}' }));
@@ -704,6 +706,7 @@ const FINAL = [];
   adm.ws.close();
   const openFinal = async (asAdmin) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true });
+    await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
     await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(holemap) }));
     await ctx.route(/\/api\/weather/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false}' }));
@@ -745,6 +748,7 @@ const HIST = [];
 // ---- historical entry: the SAME editor (strokes, putts, fairway) from the past-round card ----
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true });
+  await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
   const pg = await ctx.newPage(); pg.setDefaultTimeout(6000);
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e).slice(0, 160)));
@@ -816,6 +820,7 @@ async function grab(kind, opts, action) {
 }
 async function sideBySide(file, width, height, appearance, panes) {
   const ctx = await browser.newContext({ viewport: { width: width * panes.length + 24 * (panes.length - 1), height: height + 40 }, deviceScaleFactor: 1 });
+  await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
   const pg = await ctx.newPage();
   const bg = appearance === "coastal" ? "#e9e7dc" : "#0b1510", fg = appearance === "coastal" ? "#102a21" : "#eef3ee";
   await pg.setContent(`<html><body style="margin:0;background:${bg};color:${fg};font:700 13px system-ui;display:flex;gap:24px">${panes.map((p) => `<figure style="margin:0"><figcaption style="height:40px;line-height:40px;padding-left:8px">${p.cap}</figcaption><img src="data:image/png;base64,${p.png.toString("base64")}"></figure>`).join("")}</body></html>`);

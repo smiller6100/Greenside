@@ -24,6 +24,7 @@ import ConflictResolve from "./ConflictResolve"; // P12R3 — verified-map confl
 import EarlierMap from "./EarlierMap"; // P12R3 — assign an earlier, unassigned map
 import LoopAssign from "./LoopAssign"; // P12R3 — which OpenStreetMap loop is which nine
 import { askText, askConfirm } from "../ui/ask9";
+import { openOverlayCount } from "../../lib/overlay9"; // MODAL9: the one registry of open popups
 import { assocReport, measureHole, geoYards, geoMeters, bearingDeg, type CardHole } from "../../lib/holeAssoc";
 
 type Pt = [number, number];
@@ -244,7 +245,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return; // a question is open
+    if (openOverlayCount()) return; // a question (or any popup) is open: the shared overlay contract owns the keyboard
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === "z" || e.key === "Z")) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && (e.key === "y" || e.key === "Y")) { e.preventDefault(); redo(); return; }
@@ -312,7 +313,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const onWheel = (e: React.WheelEvent) => { const p = local(e); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, p.x, p.y); };
 
   // ---- server
-  const errText = (d: any) => d.error === "stale-map" ? "Someone changed this map meanwhile. It has been reloaded; your draft is kept." : d.error === "evidence-required" ? "Evidence is required for a verified map (at least a few words on what you checked)." : d.error === "no-changes" ? "Nothing to publish." : d.error === "no-draft" ? "There is no draft to publish." : d.error === "assoc-override-required" ? "Not published: this map does not match the scorecard and no override reason was given." : d.error === "renumber-collision" ? "Two holes would share a number — give each hole its own number." : d.error === "provider-unavailable" ? "Couldn't reach OpenStreetMap just now — try again in a minute." : d.error === "no-geometry" ? "OpenStreetMap has no golf holes drawn here." : d.error === "bad-shape" || d.error === "bad-point" ? `Hole ${d.ref}: that ${d.field || "point"} isn't a valid shape.` : "Couldn't save the map.";
+  const errText = (d: any) => d.error === "stale-map" ? "Someone changed this map meanwhile. It has been reloaded; your draft is kept." : d.error === "evidence-required" ? "Evidence is required for a verified map (at least a few words on what you checked)." : d.error === "no-changes" ? "Nothing to publish." : d.error === "no-draft" ? "There is no draft to publish." : d.error === "far-override-short" ? "Not saved: the override reason needs at least 12 characters." : d.error === "assoc-override-required" ? "Not published: this map does not match the scorecard and no override reason was given." : d.error === "far-from-course" ? `Not saved: ${d.far?.holes?.length ? `hole${d.far.holes.length > 1 ? "s" : ""} ${d.far.holes.slice(0, 12).join(", ")}` : "part of the map"} would be ${d.far?.maxM ? (d.far.maxM / 1000).toFixed(1) + " km" : "a long way"} from this course's stored location. Correct the location, or save again and give an override reason.` : d.error === "renumber-collision" ? "Two holes would share a number — give each hole its own number." : d.error === "provider-unavailable" ? "Couldn't reach OpenStreetMap just now — try again in a minute." : d.error === "no-geometry" ? "OpenStreetMap has no golf holes drawn here." : d.error === "bad-shape" || d.error === "bad-point" ? `Hole ${d.ref}: that ${d.field || "point"} isn't a valid shape.` : "Couldn't save the map.";
   const post = async (body: any) => (await fetch("/api/admin/courses/mapedit", { method: "POST", headers: H8, body: JSON.stringify(body) })).json();
   // Preview: the server builds what the draft would publish and stamps it exactly as a golfer's request is stamped.
   const doReview = async () => {
@@ -321,6 +322,14 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     catch { setMsg("Couldn't build the preview — check the connection."); } finally { setBusy(""); }
   };
   const askOverride = (failing: number[]) => askText(`This map does not match the scorecard${failing.length ? ` (hole${failing.length > 1 ? "s" : ""} ${failing.slice(0, 12).join(", ")})` : ""}. To publish it anyway, state the evidence: what shows the map is right and the scorecard is not.`, { required: true, confirmLabel: "Publish with override" });
+  // The far-from-course rule (the one a golfer's pin is held to): a save that places geometry over the limit from the
+  // course's stored location is refused until the administrator gives a reason, which is recorded with the revision.
+  const askFar = (far: any) => askText(`${far?.holes?.length ? `Hole${far.holes.length > 1 ? "s" : ""} ${far.holes.slice(0, 12).join(", ")}` : "Part of this map"} would be ${far?.maxM ? (far.maxM / 1000).toFixed(1) + " km" : "a long way"} from this course's stored location (the limit is ${far?.limitM ? far.limitM / 1000 : 5} km). If the position is right, say why (for example: the stored location is wrong and is being corrected). The reason is recorded.`, { required: true, confirmLabel: "Save with override" });
+  const withFar = async (send: (geoOverride: string) => Promise<any>): Promise<any> => {
+    let d: any = await send("");
+    if (!d.ok && d.error === "far-from-course") { setBusy(""); const why = ((await askFar(d.far)) || "").trim(); if (why.length < 12) { if (why) d = { ...d, error: "far-override-short" }; return d; } setBusy("save"); d = await send(why); }
+    return d;
+  };
   // Publish the draft: golfers receive the published revision. Reason always; evidence on a verified map.
   const publish = async (verify = false) => {
     if (!view) return;
@@ -333,8 +342,8 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     if (rep?.status === "mismatch") { override = (await askOverride(rep.holes.filter((h) => h.verdict === "fails").map((h) => h.num))) || ""; if (!override) return; }
     setBusy("save"); setMsg("");
     try {
-      let d: any = await wf("mappublish", { baseVersion, reason, evidence, override, verify });
-      if (!d.ok && d.error === "assoc-override-required" && !override) { setBusy(""); override = (await askOverride(d.assoc?.failing || [])) || ""; if (!override) { setMsg(errText(d)); return; } setBusy("save"); d = await wf("mappublish", { baseVersion, reason, evidence, override, verify }); }
+      let d: any = await withFar((geoOverride) => wf("mappublish", { baseVersion, reason, evidence, override, verify, geoOverride }));
+      if (!d.ok && d.error === "assoc-override-required" && !override) { setBusy(""); override = (await askOverride(d.assoc?.failing || [])) || ""; if (!override) { setMsg(errText(d)); return; } setBusy("save"); d = await withFar((geoOverride) => wf("mappublish", { baseVersion, reason, evidence, override, verify, geoOverride })); }
       if (d.ok) { await load(layout, true); onChanged?.(); setMsg(`Published version ${d.version}${d.verified ? ", verified" : ""}${d.override ? ", with an override (recorded)" : ""}.`); }
       else { setMsg(errText(d)); if (d.error === "stale-map") await load(layout, true); }
     } catch { setMsg("Couldn't publish — check the connection."); } finally { setBusy(""); }
@@ -347,7 +356,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     if (verify || view.saved?.verified) { evidence = (await askText(verify ? "Evidence for verifying (e.g. walked the course, club yardage book, survey)" : "This map is verified. Evidence for the change:", { required: true, confirmLabel: verify ? "Verify map" : "Publish" })) || ""; if (!evidence) return; }
     setBusy("save"); setMsg("");
     try {
-      const d: any = await post(verify ? { id: courseId, layout: view.layout, baseVersion: view.saved.version, reason, evidence, verify: true } : { id: courseId, layout: view.layout, baseVersion, create: !view.saved, edits: [], ...extra, reason, evidence });
+      const d: any = await withFar((geoOverride) => post(verify ? { id: courseId, layout: view.layout, baseVersion: view.saved.version, reason, evidence, verify: true } : { id: courseId, layout: view.layout, baseVersion, create: !view.saved, edits: [], ...extra, reason, evidence, geoOverride }));
       if (d.ok) { await load(layout, true); onChanged?.(); setMsg(verify ? "Map verified." : `Published version ${d.version}.`); }
       else { setMsg(errText(d)); if (d.error === "stale-map") await load(layout, true); }
     } catch { setMsg("Couldn't save — check the connection."); } finally { setBusy(""); }
@@ -366,8 +375,8 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     if (view.saved?.verified || r.verified) { evidence = (await askText("A verified map is involved. Evidence for the restore:", { required: true, confirmLabel: "Restore" })) || ""; if (!evidence) return; }
     setBusy("save"); setMsg("");
     try {
-      let d: any = await wf("maprestore", { rev: r.id, baseVersion, reason, evidence });
-      if (!d.ok && d.error === "assoc-override-required") { setBusy(""); const override = (await askOverride(d.assoc?.failing || [])) || ""; if (!override) { setMsg(errText(d)); return; } setBusy("save"); d = await wf("maprestore", { rev: r.id, baseVersion, reason, evidence, override }); }
+      let d: any = await withFar((geoOverride) => wf("maprestore", { rev: r.id, baseVersion, reason, evidence, geoOverride }));
+      if (!d.ok && d.error === "assoc-override-required") { setBusy(""); const override = (await askOverride(d.assoc?.failing || [])) || ""; if (!override) { setMsg(errText(d)); return; } setBusy("save"); d = await withFar((geoOverride) => wf("maprestore", { rev: r.id, baseVersion, reason, evidence, override, geoOverride })); }
       if (d.ok) { await load(layout, true); onChanged?.(); setRevs(null); setMsg(`Version ${r.version} restored as version ${d.version}.`); }
       else { setMsg(d.error === "no-changes" ? "That revision is already the published map." : errText(d)); if (d.error === "stale-map") await load(layout, true); }
     } catch { setMsg("Couldn't restore — check the connection."); } finally { setBusy(""); }

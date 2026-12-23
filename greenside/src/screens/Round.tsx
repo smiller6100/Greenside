@@ -449,7 +449,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // fallback header + scoring cards appear exactly as before.
   const [hmLong, setHmLong] = useState(false);
   useEffect(() => { if (holeMap != null) { setHmLong(false); return; } const t = setTimeout(() => setHmLong(true), 2500); return () => clearTimeout(t); }, [holeMap == null]);
-  const holeFallback = holeMap == null ? hmLong : !holeMap.available;   // LOAD9 — show the diagram header / below-map scoring
+  // P12R3 — once the map HAS arrived, a hole it holds back (no on-map selector / scoring) or has no distances for shows
+  // the same header + below-map scoring. Both are false while the map is on its way (hgeo.held is empty and
+  // hgeo.unmapped answers false without a map), so the reserved frame above is untouched: nothing appears and vanishes.
+  const holeFallbackFor = (num: number | undefined) => (holeMap == null ? hmLong : !holeMap.available || (num != null && (hgeo.held.has(num) || hgeo.unmapped(num))));   // LOAD9 — show the diagram header / below-map scoring
   const tourMatchHead = useTourMatchHead(code, state, me); // T6
   // WS-T5 — a tournament group that starts on another hole (shotgun / two tees) navigates in its own play order:
   // next after the last card hole wraps to the first, and the round ends on the hole before the start.
@@ -560,6 +563,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
   const course = state.course;
   const hole = course[holeIdx];
+  const holeFallback = holeFallbackFor(hole?.num);
   holeNumRef.current = hole?.num || holeIdx + 1;
   const useHcp = state.handicapMode !== "gross";
   // OWNER-3 — client mirror of the server's canEditWho (GolfRound): casual rounds = anyone; managed/outing/
@@ -1354,7 +1358,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <div className="perf8-holekeep" style={scView === "hole" ? undefined : { display: "none" }}>
             {/* When the satellite map is up it carries the hole selector itself; show this header
                 only for the diagram view or while the map is still loading. */}
-            {(!satView || holeFallback /* LOAD9 */ || hgeo.held.has(hole.num) /* P12R3: a held hole has no on-map selector / scoring */ || hgeo.unmapped(hole.num) /* P12R3: nor has a hole with no distances */) && (<>
+            {(!satView || holeFallback /* LOAD9 */) && (<>
             <div className="holehead">
               <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
               <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par}{hole.yards ? <> · {dispDist(hole.yards)} {dispUnit()}</> : null} · SI {hole.si}</div></div>
@@ -1388,7 +1392,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 diagram/card view or while the map is still loading; in the satellite view the on-map controls
                 (score, fairway, putts, par entry, group chips) are the single scoring interface — no duplicate
                 scoring cards underneath, no long page scroll. */}
-            {(!satView || holeFallback /* LOAD9 */ || hgeo.held.has(hole.num) /* P12R3: a held hole has no on-map selector / scoring */ || hgeo.unmapped(hole.num) /* P12R3: nor has a hole with no distances */) && (<>
+            {(!satView || holeFallback /* LOAD9 */) && (<>
             {state.outing && state.teamMode === "scramble" ? (
               <div className="cards">
                 {(() => {

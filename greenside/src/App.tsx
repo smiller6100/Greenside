@@ -78,10 +78,16 @@ export default function App() {
     const on = () => { fixLegacyHash(); setHash(location.hash); setRoute(resolveRoute()); setStats(location.hash.startsWith("#/stats")); setProfile(location.hash.startsWith("#/profile")); setLeagues(location.hash.startsWith("#/leagues")); setCup(location.hash.startsWith("#/cup")); setOrg(location.hash.startsWith("#/org")); setGci(location.hash.startsWith("#/gci")); setJoin(location.hash.startsWith("#/join")); setHist(location.hash.startsWith("#/history")); setImp(location.hash.startsWith("#/import")); setBag(location.hash.startsWith("#/bag")); setFriends(location.hash.startsWith("#/friends")); setTour(isTour()); setSignup(location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim")); };
     window.addEventListener("hashchange", on);
     window.addEventListener("pageshow", on); // re-check when iOS restores the tab
+    // The address may have changed between the first render and this (deferred) effect, with its hashchange delivered
+    // before the listener above existed: nothing would ever tell the app. Catch up once, against the address as it is.
+    if (location.hash !== hash) on();
     return () => { window.removeEventListener("hashchange", on); window.removeEventListener("pageshow", on); };
   }, []);
   useEffect(() => {
-    if (!route && !stats && !profile && !leagues && location.hash.includes("/r/")) {
+    // Decided against the address as it is NOW. This effect is scheduled by a render and runs later: a link opened in
+    // between (the hash already names a round, its hashchange not yet delivered) used to be erased here because the
+    // render's own `route` was still empty, and the golfer landed on Home instead of the round.
+    if (!route && !stats && !profile && !leagues && location.hash.includes("/r/") && !resolveRoute()) {
       try { history.replaceState(null, "", location.pathname + location.search); } catch { /* */ }
     }
   }, [route, stats, profile, leagues]);

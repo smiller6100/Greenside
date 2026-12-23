@@ -3,7 +3,7 @@
 // Every answer here FAILS CLOSED: a thrown fetch, a non-200 status, a body that is not JSON, a missing field or a field
 // of the wrong type all mean "not eligible" / "not verified". Nothing is cached in this module; callers that cache
 // (the round object, for open sockets only) say so where they do it.
-import { SANDBOX_ORG_ID } from "./sandboxCourse";
+import { SANDBOX_ORG_ID } from "./sandboxCourse.ts";
 
 type Ns = { get(id: any): { fetch(input: string, init?: any): Promise<Response> }; idFromName(name: string): any };
 export type SandboxEnv = { USER_PROFILE: Ns; ORG?: Ns; PLATFORM_OWNERS?: string };

@@ -2116,7 +2116,7 @@ export default {
       // verification to the SAVED map of that course + layout.
       // ---- P12 §3 — Course Data Admin workspace (platform administration; admin key enforced above for /api/admin/*) ----
       if (path === "/api/admin/courses/suggestions" && request.method === "GET") { const k = url.searchParams.get("key"), sc = url.searchParams.get("cid"); return new Response(await (await catalog(env).fetch(`https://do/suggestions${k ? `?key=${encodeURIComponent(k)}` : sc ? `?cid=${encodeURIComponent(sc)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
-      if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, acceptStale: b.acceptStale === true, cardRev: b.cardRev ?? null, geoSig: b.geoSig ?? null, evidence: typeof b.evidence === "string" ? b.evidence : "", by: clientBy(b.by, "admin", 80) }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, acceptStale: b.acceptStale === true, cardRev: b.cardRev ?? null, geoSig: b.geoSig ?? null, evidence: typeof b.evidence === "string" ? b.evidence : "", geoOverride: typeof b.geoOverride === "string" ? b.geoOverride : "", by: clientBy(b.by, "admin", 80) }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/dashboard" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/admindash")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/list" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/adminlist")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
@@ -2312,7 +2312,7 @@ export default {
             measures: (Array.isArray(g.holes) ? g.holes : []).map((h: any) => ({ ref: h.ref, ...measureHole(h) })) });
         }
         if (wfOp === "publish" || wfOp === "restore") {
-          const r = await doPost(wfOp === "publish" ? "mappublish" : "maprestore", { coordkey: dkey, baseVersion: b.baseVersion, reason: b.reason, evidence: b.evidence, override: b.override, verify: !!b.verify, rev: b.rev, preview: !!b.preview, by });
+          const r = await doPost(wfOp === "publish" ? "mappublish" : "maprestore", { coordkey: dkey, baseVersion: b.baseVersion, reason: b.reason, evidence: b.evidence, override: b.override, geoOverride: b.geoOverride, verify: !!b.verify, rev: b.rev, preview: !!b.preview, by });
           return Response.json(r.j, { status: r.status });
         }
         // "Use this OpenStreetMap course": the Worker re-reads OSM and builds exactly the chosen course's holes.
@@ -2334,7 +2334,7 @@ export default {
           replace = { holes: bh, osmName: built.osmName || null };
         }
         if (!saved && !b.create && !replace) return Response.json({ ok: false, error: "no-map", message: "This course has no map yet." }, { status: 404 });
-        const r = await catalog(env).fetch("https://do/mapedit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: saved ? saved.key : mk.key, baseVersion: b.baseVersion, edits: b.edits, renumber: b.renumber, replace, create: !saved, verify: !!b.verify, reason: b.reason, evidence: b.evidence, preview: !!b.preview, by }) });
+        const r = await catalog(env).fetch("https://do/mapedit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: saved ? saved.key : mk.key, baseVersion: b.baseVersion, edits: b.edits, renumber: b.renumber, replace, create: !saved, verify: !!b.verify, reason: b.reason, evidence: b.evidence, geoOverride: b.geoOverride, preview: !!b.preview, by }) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       // PAR9 — whole-catalog scorecard audit (the admin review queue): every stored card through the trust validator.
@@ -4296,7 +4296,7 @@ export default {
       if (sAdm && !("deny" in sAdm)) {
         const r = await catalog(env).fetch("https://do/savehole", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ coordkey: smk.key, ...smk.body, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd", by: sAdm.actor, reason: typeof b.reason === "string" ? b.reason : "administrator pin", evidence: typeof b.evidence === "string" ? b.evidence : "", ...(b.baseVersion != null ? { baseVersion: b.baseVersion } : {}) }),
+          body: JSON.stringify({ coordkey: smk.key, ...smk.body, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd", by: sAdm.actor, reason: typeof b.reason === "string" ? b.reason : "administrator pin", evidence: typeof b.evidence === "string" ? b.evidence : "", geoOverride: typeof b.geoOverride === "string" ? b.geoOverride : "", ...(b.baseVersion != null ? { baseVersion: b.baseVersion } : {}) }),
         });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
@@ -4337,7 +4337,9 @@ export default {
       if (!map.available) return Response.json({ ok: false, error: "no-holes-mapped" });
       const cmk = keysForRequest(cIdent, lat, lng, exp.course || null, map.holes.length);
       const cby = cAdm.actor, creason = typeof exp.reason === "string" && exp.reason.trim() ? exp.reason.trim().slice(0, 200) : "Course Mapper export";
-      await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.key, name: (cIdent && cIdent.name) || exp.course || "", map, ...cmk.body, admin: true, by: cby, reason: creason }) });
+      const cSave = await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.key, name: (cIdent && cIdent.name) || exp.course || "", map, ...cmk.body, admin: true, by: cby, reason: creason, geoOverride: typeof exp.geoOverride === "string" ? exp.geoOverride : "" }) });
+      // P12R3 (acceptance) — a map drawn far from the course's stored location is refused unless overridden with a reason.
+      if (cSave.status === 409) return new Response(await cSave.text(), { status: 409, headers: { "content-type": "application/json" } });
       if (!cIdent && cmk.key !== cmk.legacy) await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.legacy, name: exp.course || "", map, ifAbsent: true, admin: true, by: cby, reason: creason }) }).catch(() => {});
       return Response.json({ ok: true, holes: map.holes.length });
     }

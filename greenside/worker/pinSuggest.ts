@@ -17,6 +17,9 @@
 //                         the mapped other end when only one end was pinned)
 //   moves-far             a pinned end is more than MOVE_FLAG_M from where that end is mapped now
 //   far-from-mapped       the course has some mapped holes (fewer than MAPPED_MIN) and the pin is over OFF_M from them
+// An ADMINISTRATOR's geometry write (own pin, accepted suggestion, workspace save / publish / restore, Course Mapper
+// export) on a catalog course with a known location is held to the same FAR_M rule (farNewGeometry): a new position
+// beyond it is refused unless the administrator overrides with a reason, which is audited.
 import { geoMeters, type LL, type CardHole } from "../src/lib/holeAssoc";
 
 export const PIN_RULES = {
@@ -100,6 +103,39 @@ export function pinPlausibility(q: { tee: any; green: any; courseAt?: any; mapHo
   }
   return { ok: true, flags, m };
 }
+
+/** Every stored position of one hole: its ends, centerline, drawn shapes (green, tee boxes, fairways, hazards), the
+ *  workspace's marks and each tee set's own point. */
+export function holeGeoPoints(h: any): LL[] {
+  const out: LL[] = []; const add = (p: any) => { if (validCoord(p)) out.push([p[0], p[1]]); }; const ring = (r: any) => { if (Array.isArray(r)) for (const p of r) add(p); };
+  if (!h || typeof h !== "object") return out;
+  add(h.tee); add(h.greenC); ring(h.line); ring(h.green);
+  for (const r of Array.isArray(h.tees) ? h.tees : []) ring(r);
+  for (const r of Array.isArray(h.fairways) ? h.fairways : []) ring(r);
+  for (const z of Array.isArray(h.hazards) ? h.hazards : []) ring(z?.poly);
+  for (const m of Array.isArray(h.marks) ? h.marks : []) ring(m?.pts);                 // workspace marks (point / line / area)
+  if (h.teeSets && typeof h.teeSets === "object") for (const t of Object.values(h.teeSets)) add((t as any)?.c); // a tee set's own point
+  return out;
+}
+export type FarGeo = { holes: number[]; points: number; maxM: number; limitM: number };
+/** The geographic rule a golfer's pin is held to (FAR_M from the course's catalog location), for an ADMINISTRATOR's
+ *  geometry write. Only positions the write ADDS are judged (a position already in `before` is not this write's), so
+ *  renumbering or touching up a hole of a map that already stands far from the stored location refuses nothing.
+ *  null = the course has no known location, or nothing new lies beyond the limit. */
+export function farNewGeometry(courseAt: any, before: any[] | null | undefined, after: any[] | null | undefined, limitM: number = PIN_RULES.FAR_M): FarGeo | null {
+  if (!validCoord(courseAt)) return null;
+  const k = (p: LL) => `${p[0].toFixed(7)},${p[1].toFixed(7)}`;
+  const had = new Set<string>(); for (const h of Array.isArray(before) ? before : []) for (const p of holeGeoPoints(h)) had.add(k(p));
+  const holes: number[] = []; let points = 0, maxM = 0;
+  for (const h of Array.isArray(after) ? after : []) {
+    let far = 0;
+    for (const p of holeGeoPoints(h)) { if (had.has(k(p))) continue; const d = geoMeters(courseAt, p); if (d > limitM) { far++; if (d > maxM) maxM = d; } }
+    if (far) { points += far; const ref = Number(h?.ref); if (Number.isFinite(ref) && !holes.includes(ref)) holes.push(ref); }
+  }
+  return points ? { holes: holes.sort((x, y) => x - y).slice(0, 36), points, maxM: Math.round(maxM), limitM } : null;
+}
+/** Characters an administrator's override reason needs before a far-from-course write is taken. */
+export const GEO_OVERRIDE_MIN = 12;
 
 /** Two suggestions for one hole say the same thing: the same ends were pinned and each lies within SAME_M. */
 export function samePin(a: { tee: any; green: any }, b: { tee: any; green: any }, withinM: number = PIN_RULES.SAME_M): boolean {

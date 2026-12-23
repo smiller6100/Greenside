@@ -9,7 +9,7 @@ import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/cou
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
 import { assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
-import { pinPlausibility, samePin, PIN_CAPS } from "./pinSuggest"; // P12R3 — golfer pin suggestions
+import { pinPlausibility, samePin, PIN_CAPS, farNewGeometry, validCoord, GEO_OVERRIDE_MIN, type FarGeo } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
 import { mcInit, mapCenterDO, mcApply, mcDirect, buildReport, type McHost } from "./mapCenter"; // P12R3 — Mapping Center
 
@@ -556,6 +556,22 @@ export class CourseCatalog implements DurableObject {
     } catch { /* stamp only */ }
     return out;
   }
+  // P12R3 (acceptance) — an administrator's geometry is held to the geographic rule a golfer's pin is held to. On a
+  // catalog course with a known location, a write that ADDS a position more than PIN_RULES.FAR_M from that location is
+  // refused (409 far-from-course) unless the administrator overrides with a reason; the caller records `far` (what
+  // lay beyond the limit, how far, and the reason) in the audit entry of the write. A course with no stored location,
+  // and a map key that is not a catalog course, are not judged: there is nothing to measure from.
+  adminGeoGate(key: string, before: any[] | null, after: any[] | null, override: any): { refuse: Response | null; far: (FarGeo & { override: string }) | null; found: FarGeo | null } {
+    const idn = isIdKey(key) ? CourseCatalog.identOf(key) : null; if (!idn) return { refuse: null, far: null, found: null };
+    const c: any = this.ctx.storage.sql.exec("SELECT lat,lng FROM courses WHERE id = ?", idn.cid).toArray()[0];
+    const at = c && c.lat != null && c.lng != null && c.lat !== "" && c.lng !== "" && validCoord([Number(c.lat), Number(c.lng)]) ? [Number(c.lat), Number(c.lng)] : null;
+    const found = at ? farNewGeometry(at, before, after) : null;
+    if (!found) return { refuse: null, far: null, found: null };
+    const why = String(override || "").trim().slice(0, 300);
+    if (why.length < GEO_OVERRIDE_MIN) return { found, far: null, refuse: Response.json({ ok: false, error: "far-from-course", reason: "far-from-course", far: found,
+      message: `Not saved: hole${found.holes.length === 1 ? "" : "s"} ${found.holes.join(", ") || "?"} would be placed ${(found.maxM / 1000).toFixed(1)} km from this course's stored location (the limit is ${found.limitM / 1000} km). Correct the course's location first, or override with a reason that states why this position is right.` }, { status: 409 }) };
+    return { refuse: null, found, far: { ...found, override: why } };
+  }
   // P12R3 — what a golfer pin for a map key is judged against NOW: the course's catalog coordinate (or, for a course the
   // catalog does not know, the coordinate the pin's round was at), the saved geometry, the scorecard and both revisions.
   suggestCtx(key: string, at: any = null): { idn: MapIdent | null; name: string | null; at: [number, number] | null; holes: any[]; version: number | null; verified: boolean; card: CardHole[] | null; cardState: string; cardRev: string | null; geoSig: string | null; unit: string | null } {
@@ -869,6 +885,14 @@ export class CourseCatalog implements DurableObject {
       let replacedFailing = false;
       // Additive-only mode (bulk import): never touch a course that already has a saved map.
       if (prev && b.ifAbsent) return Response.json({ ok: false, skipped: "exists" });
+      // P12R3 (acceptance) — an administrator's whole-map save (the Course Mapper export) is held to the far-from-course rule.
+      let geoFar: any = null;
+      if (b.admin && String(b.by || "").length >= 3 && !b.force) {
+        let oldHoles: any[] = []; try { const om0: any = prev ? JSON.parse(String((sql.exec("SELECT map FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any)?.map || "null")) : null; oldHoles = Array.isArray(om0?.holes) ? om0.holes : []; } catch { oldHoles = []; }
+        const geo = this.adminGeoGate(coordkey, oldHoles, Array.isArray(b.map?.holes) ? b.map.holes : [], b.geoOverride);
+        if (geo.refuse) return geo.refuse;
+        geoFar = geo.far;
+      }
       if (prev && !b.force) {
         const prevConf = Number.isFinite(Number(prev.confidence)) ? Number(prev.confidence) : 0.6;
         const prevVerified = Number(prev.verified) ? 1 : 0;
@@ -918,7 +942,7 @@ export class CourseCatalog implements DurableObject {
       if (carriedRefs.length) { try { this.revSnap(coordkey, { by: "system", op: "loop-carry", reason: `Rebuilt after a loop assignment changed; the person-made ends of hole${carriedRefs.length === 1 ? "" : "s"} ${carriedRefs.join(", ")} were kept`, fromRev: carriedFrom }); } catch { /* history only */ } }
       if (replacedFailing) { try { this.revSnap(coordkey, { by: String(b.by || "system").slice(0, 60), op: "replace-unvalidated", reason: "A build that fits the authoritative scorecard replaced a stored map that did not" }); } catch { /* history only */ } }
       if (idn) { try { this.stampMapAssoc(coordkey); } catch { /* diagnostic only */ } }
-      if (b.admin || b.by) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), b.admin ? "admin-savemap" : "bank-validated", coordkey, provenance, String(b.by || "system").slice(0, 60), JSON.stringify({ reason: String(b.reason || (b.admin ? "administrator saved a course map" : "automatic map fits the authoritative scorecard")).slice(0, 200), holes: Array.isArray(incoming?.holes) ? incoming.holes.length : 0, geoSig: geoSigOf(incoming?.holes) })); } catch { /* */ } }
+      if (b.admin || b.by) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), b.admin ? "admin-savemap" : "bank-validated", coordkey, provenance, String(b.by || "system").slice(0, 60), JSON.stringify({ reason: String(b.reason || (b.admin ? "administrator saved a course map" : "automatic map fits the authoritative scorecard")).slice(0, 200), holes: Array.isArray(incoming?.holes) ? incoming.holes.length : 0, geoSig: geoSigOf(incoming?.holes), ...(geoFar ? { far: geoFar } : {}) })); } catch { /* */ } }
       return Response.json({ ok: true, provenance, confidence, verified: !!verified, ...(replacedFailing ? { replaced: "unvalidated" } : {}), ...(carriedRefs.length ? { carried: carriedRefs } : {}) });
     }
     // Register a round at its course for the live field board.
@@ -965,10 +989,15 @@ export class CourseCatalog implements DurableObject {
       const adminPin = !!b.by; const pinEvidence = String(b.evidence || "").trim().slice(0, 300);
       if (adminPin && row && Number(row.verified) && pinEvidence.length < 8) return Response.json({ ok: false, error: "evidence-required" }, { status: 400 });
       if (adminPin && row && b.baseVersion != null && Number(b.baseVersion) !== (Number((sql.exec("SELECT version FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any)?.version) || 1)) return Response.json({ ok: false, error: "stale-map" }, { status: 409 });
-      if (adminPin && row) { try { this.revBaseline(coordkey); } catch { /* history only */ } }
       { const idn = isIdKey(coordkey) ? CourseCatalog.identOf(coordkey) : null; if (idn) { map.cid = idn.cid; map.layout = idn.layout; } } // WS-CID stamp
       const idx = map.holes.findIndex((h: any) => Number(h.ref) === holeNum);
+      const holesBefore = JSON.parse(JSON.stringify(map.holes));
       const { hole: merged } = mergeHole(idx < 0 ? null : map.holes[idx], incoming, { hasTee, hasGreen, teeConf, greenConf, now: Date.now() });
+      // P12R3 (acceptance) — every writer of this route is an administrator (their own pin, or a golfer's pin they
+      // accept): what the merge would ADD is held to the far-from-course rule before anything is stored.
+      const geo = this.adminGeoGate(coordkey, holesBefore, [merged], b.geoOverride);
+      if (geo.refuse) return geo.refuse;
+      if (adminPin && row) { try { this.revBaseline(coordkey); } catch { /* history only */ } }
       if (idx < 0) map.holes.push(merged); else map.holes[idx] = merged;
       map.available = map.holes.length > 0;
       map.counts = { found: map.holes.length, greens: map.holes.filter((h: any) => Array.isArray(h.greenC)).length, bunkers: (map.counts && map.counts.bunkers) || 0, water: (map.counts && map.counts.water) || 0 };
@@ -980,9 +1009,9 @@ export class CourseCatalog implements DurableObject {
       );
       // P12 round 3 — the geometry changed: the validation stamp is renewed (resolutions bound to the old geometry lapse).
       if (isIdKey(coordkey)) { try { this.stampMapAssoc(coordkey); } catch { /* */ } }
-      if (b.by) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "admin-pin", coordkey, "admin", String(b.by).slice(0, 60), JSON.stringify({ reason: String(b.reason || "administrator pin").slice(0, 200), evidence: pinEvidence || undefined, hole: holeNum, tee: hasTee, green: hasGreen })); } catch { /* */ }
-        try { this.revSnap(coordkey, { by: String(b.by).slice(0, 60), op: "admin-pin", reason: String(b.reason || "administrator pin").slice(0, 200), evidence: pinEvidence }); } catch { /* history only */ } }
-      return Response.json({ ok: true, hole: map.holes.find((h: any) => Number(h.ref) === holeNum), holes: map.holes.length });
+      if (b.by) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "admin-pin", coordkey, "admin", String(b.by).slice(0, 60), JSON.stringify({ reason: String(b.reason || "administrator pin").slice(0, 200), evidence: pinEvidence || undefined, hole: holeNum, tee: hasTee, green: hasGreen, ...(geo.far ? { far: geo.far } : {}) })); } catch { /* */ }
+        try { this.revSnap(coordkey, { by: String(b.by).slice(0, 60), op: "admin-pin", reason: String(b.reason || "administrator pin").slice(0, 200), evidence: pinEvidence, override: geo.far ? `far from the course's location (${(geo.far.maxM / 1000).toFixed(1)} km): ${geo.far.override}` : "" }); } catch { /* history only */ } }
+      return Response.json({ ok: true, hole: map.holes.find((h: any) => Number(h.ref) === holeNum), holes: map.holes.length, ...(geo.far ? { far: geo.far } : {}) });
     }
 
     // WS-G — course QA: confirm / assign / clear the mapped tee box for one card tee on one hole. Stored on
@@ -1297,7 +1326,11 @@ export class CourseCatalog implements DurableObject {
       const assoc = rep ? { status: rep.status, fails: rep.fails, measured: rep.measured, authoritative, failing: rep.holes.filter((h) => h.verdict === "fails").map((h) => h.num).slice(0, 36), summary: String(rep.suggestion?.detail || rep.issues[0] || "").slice(0, 200) } : null;
       const failsAssoc = !!rep && rep.status === "mismatch";
       if (failsAssoc && override.length < 12) return Response.json({ ok: false, error: "assoc-override-required", assoc, message: "This map does not match the course's scorecard. Publishing it needs an override reason that states the evidence." }, { status: 409 });
-      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, assoc, override: failsAssoc });
+      // P12R3 (acceptance) — what this publish / restore ADDS to the published map is held to the far-from-course rule.
+      let pubHoles: any[] = []; try { const pm = row ? JSON.parse(row.map) : null; pubHoles = Array.isArray(pm?.holes) ? pm.holes : []; } catch { pubHoles = []; }
+      const geo = this.adminGeoGate(key, pubHoles, Array.isArray(map?.holes) ? map.holes : [], b.geoOverride);
+      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, assoc, override: failsAssoc, ...(geo.found ? { far: geo.found } : {}) });
+      if (geo.refuse) return geo.refuse;
       this.revBaseline(key);
       const txt = JSON.stringify(map), now = Date.now();
       if (!row) sql.exec("INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?)", key, "admin", txt, now, "admin", verified ? 0.99 : 0.97, verified);
@@ -1305,17 +1338,18 @@ export class CourseCatalog implements DurableObject {
       if (!restoring) sql.exec("DELETE FROM mapdraft WHERE coordkey = ?", key);
       const by = String(b.by || "admin").slice(0, 60);
       const op = restoring ? (failsAssoc ? "admin-restore-override" : "admin-restore") : failsAssoc ? "admin-publish-override" : "admin-publish";
-      let detail = JSON.stringify({ reason, evidence, ...(failsAssoc ? { override, assoc } : {}), ...(fromRev ? { fromRev } : {}), changes });
-      if (detail.length > 4000) detail = JSON.stringify({ reason, evidence, ...(failsAssoc ? { override, assoc: { status: assoc!.status, fails: assoc!.fails } } : {}), ...(fromRev ? { fromRev } : {}), changes: changes.map((c) => ({ ref: c.ref, field: c.field, ...(c.field === "number" ? { from: c.from, to: c.to } : {}) })).slice(0, 120) }).slice(0, 4000);
+      let detail = JSON.stringify({ reason, evidence, ...(failsAssoc ? { override, assoc } : {}), ...(geo.far ? { far: geo.far } : {}), ...(fromRev ? { fromRev } : {}), changes });
+      if (detail.length > 4000) detail = JSON.stringify({ reason, evidence, ...(failsAssoc ? { override, assoc: { status: assoc!.status, fails: assoc!.fails } } : {}), ...(geo.far ? { far: geo.far } : {}), ...(fromRev ? { fromRev } : {}), changes: changes.map((c) => ({ ref: c.ref, field: c.field, ...(c.field === "number" ? { from: c.from, to: c.to } : {}) })).slice(0, 120) }).slice(0, 4000);
       try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", now, op, key, "admin", by, detail); } catch { /* audit table predates */ }
-      this.revSnap(key, { by, op, reason, evidence, override: failsAssoc ? override : "", assoc, fromRev });
+      const farWhy = geo.far ? `far from the course's location (${(geo.far.maxM / 1000).toFixed(1)} km): ${geo.far.override}` : "";
+      this.revSnap(key, { by, op, reason, evidence, override: [failsAssoc ? override : "", farWhy].filter(Boolean).join("; ").slice(0, 600), assoc, fromRev });
       // Shared-map rules: the published geometry gets a fresh validation stamp (scorecard revision + geometry + engine).
       // Publishing changes nothing about what a golfer is shown per hole: every read still judges the map against the
       // authoritative scorecard, so a hole it contradicts stays held (also on a verified map, until an administrator
       // resolves it for exactly this scorecard revision and this geometry; resolutions for other geometry do not apply).
       try { this.stampMapAssoc(key); } catch { /* diagnostic only */ }
       let integrity: any = null; try { const r2: any = sql.exec("SELECT map,verified,validation,resolved FROM holemaps WHERE coordkey = ?", key).toArray()[0]; integrity = this.integrityOf(key, r2); if (integrity) delete integrity.card; } catch { /* */ }
-      return Response.json({ ok: true, version: cur + 1, verified: !!verified, changes, assoc, override: failsAssoc, integrity });
+      return Response.json({ ok: true, version: cur + 1, verified: !!verified, changes, assoc, override: failsAssoc, integrity, ...(geo.far ? { far: geo.far } : {}) });
     }
     // P12R3 — the revision history of one map (newest first); ?rev= adds that revision's map for viewing.
     if (url.pathname.endsWith("/maprevs")) {
@@ -1349,6 +1383,7 @@ export class CourseCatalog implements DurableObject {
       if ((wasVerified || b.verify) && evidence.length < 8) return Response.json({ ok: false, error: "evidence-required" }, { status: 400 });
       let map: any; try { map = JSON.parse(row.map); } catch { return Response.json({ ok: false, error: "map-unreadable" }, { status: 500 }); }
       let holes: any[] = Array.isArray(map?.holes) ? map.holes : [];
+      const holesBefore: any[] = JSON.parse(JSON.stringify(holes)); // for the far-from-course rule: what this save ADDS
       const pt = (v: any) => Array.isArray(v) && v.length === 2 && v.every((x: any) => Number.isFinite(Number(x))) && Math.abs(Number(v[0])) <= 90 && Math.abs(Number(v[1])) <= 180 ? [Number(Number(v[0]).toFixed(7)), Number(Number(v[1]).toFixed(7))] : null;
       const pts = (v: any, min: number, max: number): number[][] | null => { if (!Array.isArray(v) || v.length < min || v.length > max) return null; const o = v.map(pt); return o.every(Boolean) ? (o as number[][]) : null; };
       const rings = (v: any, maxN: number): number[][][] | null => { if (!Array.isArray(v) || v.length > maxN) return null; const o = v.map((r: any) => pts(r, 3, 400)); return o.every(Boolean) ? (o as number[][][]) : null; };
@@ -1409,18 +1444,20 @@ export class CourseCatalog implements DurableObject {
       if (!changes.length && !b.verify) return bad("no-changes");
       holes.sort((a: any, c: any) => Number(a.ref) - Number(c.ref)); map.holes = holes; map.available = holes.some((h: any) => Array.isArray(h.greenC));
       const verified = b.verify ? 1 : wasVerified && evidence.length >= 8 ? 1 : 0;
-      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, holes: holes.map((h: any) => ({ ref: h.ref, ...measureHole(h) })) });
+      const geo = this.adminGeoGate(key, holesBefore, holes, b.geoOverride); // P12R3 (acceptance) — the far-from-course rule
+      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, holes: holes.map((h: any) => ({ ref: h.ref, ...measureHole(h) })), ...(geo.found ? { far: geo.found } : {}) });
+      if (geo.refuse) return geo.refuse;
       this.revBaseline(key); // P12R3 — the state being replaced stays restorable
       if (creating) sql.exec("INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?)", key, "admin", JSON.stringify(map), Date.now(), "admin", verified ? 0.99 : 0.97, verified);
       else sql.exec("UPDATE holemaps SET map = ?, updated = ?, provenance = 'admin', confidence = ?, verified = ?, version = version + 1 WHERE coordkey = ?", JSON.stringify(map), Date.now(), verified ? 0.99 : 0.97, verified, key);
-      const audit = { reason, evidence, changes }; // bounded: every change is kept in summary form, coordinates as long as they fit
+      const audit = { reason, evidence, ...(geo.far ? { far: geo.far } : {}), changes }; // bounded: every change is kept in summary form, coordinates as long as they fit
       let detail = JSON.stringify(audit);
-      if (detail.length > 4000) detail = JSON.stringify({ reason, evidence, changes: changes.map((c) => ({ ref: c.ref, field: c.field, ...(c.field === "number" ? { from: c.from, to: c.to } : {}) })) }).slice(0, 4000);
+      if (detail.length > 4000) detail = JSON.stringify({ reason, evidence, ...(geo.far ? { far: geo.far } : {}), changes: changes.map((c) => ({ ref: c.ref, field: c.field, ...(c.field === "number" ? { from: c.from, to: c.to } : {}) })) }).slice(0, 4000);
       try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), b.verify ? "admin-verify" : creating ? "admin-create" : b.replace ? "admin-replace" : "admin-edit", key, "admin", String(b.by || "admin").slice(0, 60), detail); } catch { /* audit table predates */ }
       // P12R3 — every direct save is a published revision too; a wholesale replace retires the private draft
-      try { this.revSnap(key, { by: String(b.by || "admin"), op: b.verify ? "admin-verify" : creating ? "admin-create" : b.replace ? "admin-replace" : "admin-edit", reason, evidence }); if (b.replace) sql.exec("DELETE FROM mapdraft WHERE coordkey = ?", key); } catch { /* history only */ }
+      try { this.revSnap(key, { by: String(b.by || "admin"), op: b.verify ? "admin-verify" : creating ? "admin-create" : b.replace ? "admin-replace" : "admin-edit", reason, evidence, override: geo.far ? `far from the course's location (${(geo.far.maxM / 1000).toFixed(1)} km): ${geo.far.override}` : "" }); if (b.replace) sql.exec("DELETE FROM mapdraft WHERE coordkey = ?", key); } catch { /* history only */ }
       let assoc: any = null; try { assoc = this.stampMapAssoc(key); } catch { /* diagnostic only */ }
-      return Response.json({ ok: true, version: creating ? 1 : (Number(row.version) || 1) + 1, verified: !!verified, changes, assoc });
+      return Response.json({ ok: true, version: creating ? 1 : (Number(row.version) || 1) + 1, verified: !!verified, changes, assoc, ...(geo.far ? { far: geo.far } : {}) });
     }
     // P12 round 3 — EXPLICIT, validated adoption of an earlier map into a course's id key. Refused unless the earlier
     // map unambiguously belongs to this course (idAdoptable) AND positively fits its authoritative scorecard. Audited.
@@ -2344,8 +2381,12 @@ export class CourseCatalog implements DurableObject {
         if (Number((sql.exec("SELECT verified FROM holemaps WHERE coordkey = ?", key).toArray()[0] as any)?.verified) && accEvidence.length < 8) return Response.json({ ok: false, error: "evidence-required" }, { status: 400 });
         let body: any = {}; try { body = JSON.parse(row.body); } catch { /* */ }
         try { this.revBaseline(key); } catch { /* history only */ }
-        const r: any = await (await this.route(new Request("https://do/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: row.key, holeNum: row.hole, hole: body.hole, hasTee: body.hasTee, hasGreen: body.hasGreen, teeConf: body.teeConf, greenConf: body.greenConf, provenance: "crowd", courseName: body.courseName || "crowd" }) }))).json();
+        const r: any = await (await this.route(new Request("https://do/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: row.key, holeNum: row.hole, hole: body.hole, hasTee: body.hasTee, hasGreen: body.hasGreen, teeConf: body.teeConf, greenConf: body.greenConf, provenance: "crowd", courseName: body.courseName || "crowd", geoOverride: b.geoOverride }) }))).json();
+        // P12R3 (acceptance) — accepting is the administrator's write: a pin far from the course's location needs their override.
+        if (r && r.error === "far-from-course") { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "suggestion-accept.refused", key, "golfer", by, JSON.stringify({ id: row.id, hole: row.hole, error: "far-from-course", far: r.far, reason: "Refused: the pin is far from the course's stored location and no override reason was given" })); } catch { /* */ }
+          return Response.json({ ok: false, error: "far-from-course", far: r.far, message: r.message }, { status: 409 }); }
         if (!r || !r.ok) return Response.json({ ok: false, error: "apply-failed" }, { status: 409 });
+        if (r.far) detail = { ...detail, far: r.far };
         try { this.revSnap(key, { by, op: "suggestion-accept", reason, evidence: `${accEvidence ? accEvidence + "; " : ""}golfer pin #${row.id}, hole ${row.hole}${v.stale ? " (re-reviewed against the current map: " + v.staleWhy.map((w: string) => (w === "unbound" ? "filed by an earlier version" : w + " changed")).join(", ") + ")" : ""}` }); } catch { /* history only */ }
         detail = { ...detail, evidence: `${detail.evidence}; made against scorecard ${v.bound.cardRev || "?"} / geometry ${v.bound.geoSig || "none"}${v.stale ? `, re-reviewed against ${v.now.cardRev || "?"} / ${v.now.geoSig || "none"}` : ""}`, stale: v.stale ? v.staleWhy : undefined, flags: v.flags.length ? v.flags : undefined, madeAgainst: v.bound, appliedTo: v.now };
       } else if (!reason) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
@@ -2406,7 +2447,7 @@ export class CourseCatalog implements DurableObject {
         if (idn) { if (!names.has(idn.cid)) { const c: any = sql.exec("SELECT name FROM courses WHERE id = ?", idn.cid).toArray()[0]; names.set(idn.cid, c ? String(c.name) : ""); } name = names.get(idn.cid) || ""; }
         let d: any = null; try { d = JSON.parse(r.detail); } catch { d = { reason: String(r.detail || "") }; }
         let byName = ""; if (String(r.by_txt || "").startsWith("acct:")) { try { byName = String((sql.exec("SELECT label FROM platform_admins WHERE account = ?", String(r.by_txt).slice(5)).toArray()[0] as any)?.label || ""); } catch { /* no administrators recorded yet */ } } // P12R3
-        return { at: Number(r.at), op: r.op, courseId: idn?.cid || null, layout: idn?.layout || null, course: name, by: r.by_txt, ...(byName ? { byName } : {}), reason: d?.reason || "", evidence: d?.evidence || "", changes: Array.isArray(d?.changes) ? d.changes.length : 0, fields: Array.isArray(d?.changes) ? [...new Set(d.changes.map((c: any) => c.field))].slice(0, 8) : [] }; });
+        return { at: Number(r.at), op: r.op, courseId: idn?.cid || null, layout: idn?.layout || null, course: name, by: r.by_txt, ...(byName ? { byName } : {}), reason: d?.reason || "", evidence: d?.evidence || "", changes: Array.isArray(d?.changes) ? d.changes.length : 0, fields: Array.isArray(d?.changes) ? [...new Set(d.changes.map((c: any) => c.field))].slice(0, 8) : [], ...(d?.far ? { far: d.far } : {}) /* P12R3: a far-from-course override, as recorded */ }; });
       return Response.json({ ok: true, activity: out });
     }
 

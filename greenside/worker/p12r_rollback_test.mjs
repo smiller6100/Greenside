@@ -68,7 +68,7 @@ const wfId = await mkCourse("Rollback Workflow Golf Club", 44.50);
 const r4 = (x) => Number(x.toFixed(4));
 const wfHoles = holes.map((h, i) => ({ ref: h.num, o: null, tee: [r4(44.5 + i * 0.004), -88.5], greenC: [r4(44.5031 + i * 0.004), -88.5], line: [[r4(44.5 + i * 0.004), -88.5], [r4(44.5031 + i * 0.004), -88.5]], ...(i === 6 ? { marks: [{ kind: "bunker", pts: [[44.5270, -88.4998]] }, { kind: "water", pts: [[44.5260, -88.5003], [44.5265, -88.5004]] }], teePts: { White: [44.5241, -88.5] } } : {}) }));
 const wd = await J(await post("/api/admin/courses/mapdraft", null, { id: wfId, op: "save", baseVersion: 0, holes: wfHoles }, AK));
-const wp = await J(await post("/api/admin/courses/mappublish", null, { id: wfId, baseVersion: 0, reason: "hand-mapped for the rollback test" }, AK));
+const wp = await J(await post("/api/admin/courses/mappublish", null, { id: wfId, baseVersion: 0, reason: "hand-mapped for the rollback test", geoOverride: "synthetic fixture: 18 holes in one straight 7.5 km line from the course's location" /* the far-from-course rule: the last holes lie over 5 km out */ }, AK));
 const wfDraft2 = wfHoles.map((h) => ({ ...h, o: h.ref })); wfDraft2[6] = { ...wfDraft2[6], greenC: [44.5275, -88.5] };
 const wd2 = await J(await post("/api/admin/courses/mapdraft", null, { id: wfId, op: "save", baseVersion: 1, holes: wfDraft2 }, AK));
 const wg0 = await cat(`getmap?key=${encodeURIComponent("cid:" + wfId)}`);

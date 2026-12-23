@@ -150,15 +150,19 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     let sbxAcct: string | null = null;
     // Refused for good: stop, show "Round not found", and drop every copy of this test round's state kept on the device.
     const gone = () => { alive = false; clearTimeout(retry); setConnected(false); setMissing(true); try { for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key && key.startsWith(`gs:rstate:${code}:`)) localStorage.removeItem(key); } } catch { /* */ } };
-    const connect = async () => {
-      let sbq = "";
-      if (sbxKnown(code)) {
-        const t = await sbxTicket(code);
+    // LOAD9 — connect() is SYNCHRONOUS for an ordinary round: the socket is created in the same task as the mount, with
+    // no request of any kind in front of it. Only a round this device already knows (for the signed-in account) to be
+    // a test-course round asks for its ticket first, because that socket cannot open without one.
+    const connect = () => {
+      if (!sbxKnown(code)) { sbxAcct = null; openSocket(""); return; }
+      void sbxTicket(code).then((t) => {
         if (!alive) return;
         if (t === "denied") { gone(); return; }                      // this account may not open the round
         if (t === "error") { retry = setTimeout(connect, 1500); return; } // offline: try again
-        sbq = `&sbt=${encodeURIComponent(t.ticket)}`; sbxAcct = t.acct;
-      } else sbxAcct = null;
+        sbxAcct = t.acct; openSocket(`&sbt=${encodeURIComponent(t.ticket)}`);
+      });
+    };
+    const openSocket = (sbq: string) => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       // WS-DELTA — opt in to versioned delta frames; a server that doesn't know the flag ignores it and keeps
       // sending full state, which this client still handles. One tracker per socket: a reconnect starts over
@@ -246,7 +250,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // a phone network) is gone. Safety net for a server that predates 4404 (it refuses the upgrade with HTTP 404,
     // which the browser reports as a plain failed handshake): after the first socket that never opened, the old
     // existence check runs once, so a missing round still ends on "Round not found", never an endless retry.
-    void connect();
+    connect();
     // P12R3 — sign-out or account switch (this tab or another): a test-course socket opened for the previous account is
     // closed now; the reconnect then has to earn access for whoever is signed in (nobody: "Round not found").
     const onAcct = () => { if (sbxAcct && getAccount()?.id !== sbxAcct) { sbxAcct = null; probed = false; opened = false; try { wsRef.current?.close(); } catch { /* */ } } };

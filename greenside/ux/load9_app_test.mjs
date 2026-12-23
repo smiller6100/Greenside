@@ -23,6 +23,7 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { deflateSync } from "node:zlib";
+import { blockProduction } from "./p12_netguard.mjs";
 const pw = (await import("playwright").catch(() => import("/opt/npm-tools/node_modules/playwright/index.js"))).default; const { chromium } = pw;
 const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/ws/index.js")); const WebSocketServer = wsm.WebSocketServer || wsm.default.WebSocketServer;
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.LOAD9_PORT || 8987);
@@ -93,6 +94,7 @@ const pageErrors = [];
 /** tiles: "ok" | "slow" (1.5 s each) | "fail" (503) | "abort" | "stall" */
 async function page({ w = 390, h = 844, acct = null, round = null, openScore = false, tiles = "ok", sw = false, extra = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: sw ? "allow" : "block" });
+  await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
   const T = { mode: tiles, n: 0 };
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|nominatim|\/api\/weather|\/api\/geocode/, (r) => r.abort());
   await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(HOLEMAP) }));
@@ -148,6 +150,7 @@ console.log("2. route splitting + branded route loader");
   slowAsset.re = null;
   // reduced motion: no animation on the mark, no reveal
   const rm = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce", serviceWorkers: "block" });
+  await blockProduction(rm); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
   await rm.addInitScript((a) => { if (!sessionStorage.getItem("x")) { sessionStorage.setItem("x", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); } }, acctOf(SAM, "Sam Rivera"));
   const rp = await rm.newPage(); slowAsset.re = /\/assets\/Profile-[^/]+\.js$/; slowAsset.ms = 1500;
   await rp.goto(base + "/#/profile"); await rp.locator(".perf8-fb .gsl.on").waitFor({ timeout: 4000 }).catch(() => {});

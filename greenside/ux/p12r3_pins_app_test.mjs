@@ -116,6 +116,22 @@ const signOutUi = async (pg) => { await pg.goto(`${base}/#/profile`, { waitUntil
 const signInUi = async (pg, user) => { if (!/#\/profile/.test(pg.url())) await pg.goto(`${base}/#/profile`, { waitUntil: "load" }); await pg.getByPlaceholder("username").fill(user); await pg.getByPlaceholder("password").fill("secret123"); await pg.locator("button.primary", { hasText: /^Sign in$/ }).click(); await pg.getByRole("button", { name: /Sign out of this device/ }).first().waitFor({ timeout: 10000 }); };
 const overflowX = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 
+// ---------------------------------------------------------------- 0. a round link that arrives while the app starts
+// The address changes to the round in the instant between the app's first paint of Home and the housekeeping that
+// follows it (here: on the first change React makes to the page, which is before its deferred effects run). The round
+// must open. (It used to be erased: the housekeeping judged the new address by the route of the render before it, so
+// the golfer was left on Home - the intermittent "no Play button" of this test's own round opens.)
+{ const c0 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+  await c0.route(BLOCK, (r) => r.abort()); await blockProduction(c0);
+  await c0.addInitScript((code) => { let done = false; const arm = () => { const root = document.getElementById("root"); if (!root) return; new MutationObserver((_m, ob) => { if (done) return; done = true; ob.disconnect(); window.__linkAt = performance.now(); location.hash = `#/r/${code}`; }).observe(root, { childList: true }); };
+    if (document.getElementById("root")) arm(); else document.addEventListener("DOMContentLoaded", arm); }, RB);
+  const p0 = await c0.newPage(); p0.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 200)); });
+  await p0.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
+  const fired = await p0.waitForFunction(() => typeof window.__linkAt === "number", null, { timeout: 10000 }).then(() => true).catch(() => false);
+  const opened = await p0.getByRole("button", { name: /^Play$/ }).last().waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
+  ok(fired && opened && new RegExp(`#/r/${RB}$`).test(p0.url()), `a round link arriving during start-up opens the round (link fired ${fired}, round open ${opened}, at ${p0.url().replace(base, "")})`);
+  await c0.close();
+}
 // ---------------------------------------------------------------- 1. overlay on top of the shared map (Ann, 390)
 let annPins = "";
 const { ctx, pg } = await newPage(A);
