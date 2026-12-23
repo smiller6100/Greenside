@@ -17,7 +17,7 @@ import CourseReviewQueue from "../components/CourseReviewQueue";
 import CourseReconcilePanel from "../components/CourseReconcilePanel";
 import MapWorkspace from "../components/admin12/MapWorkspace";
 import { askText, askConfirm } from "../components/ui/ask9";
-import { adminKeyGet, adminKeySet, adminKeyClear } from "../lib/adminSession";
+import { adminKeyGet, adminKeySet, adminKeyClear, adminAccess, adminSignIn, adminWhoGet, adminWhoClear, type AdminAccess, type AdminWho } from "../lib/adminSession";
 
 type Row = any;
 const NAV: [string, string, any][] = [["", "Dashboard", LayoutDashboard], ["courses", "Courses", Database], ["review", "Review", ClipboardCheck], ["duplicates", "Duplicates", GitMerge], ["imports", "Imports", DownloadCloud], ["activity", "Activity", HistoryIcon]];
@@ -35,7 +35,7 @@ const FILTERS: [string, string, (c: Row) => boolean][] = [
 ];
 const CARD_CHIP: Record<string, [string, string]> = { complete: ["Scorecard complete", "ok"], review: ["Scorecard in doubt", "bad"], incomplete: ["Scorecard incomplete", "warn"] };
 const MAP_CHIP: Record<string, [string, string]> = { verified: ["Map verified", "ok"], complete: ["Map complete", ""], partial: ["Map incomplete", "warn"], none: ["No map", "warn"] };
-const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused" };
+const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused", "admin-action": "Admin change", "admin-grant": "Administrator added", "admin-revoke": "Administrator removed" };
 const when = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
 const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const [p, q] = h.split("?"); const seg = p.split("/").filter(Boolean); return { seg, f: new URLSearchParams(q || "").get("f") || "all" }; };
 const go = (p: string) => { location.hash = `#/admin${p ? "/" + p : ""}`; };
@@ -64,14 +64,36 @@ export default function CourseDataAdmin() {
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
   useEffect(() => { const on = () => setRoute(parse()); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  // P12R3 — account sign-in: `access` is what the server offers this account; `who` is the signed-in administrator.
+  const [access, setAccess] = useState<AdminAccess | null>(null);
+  const [who, setWho] = useState<AdminWho | null>(adminWhoGet());
+  const endSession = (msg: string) => { adminKeyClear(); adminWhoClear(); setWho(null); setKey(""); setAuthMsg(msg); };
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const a = await adminAccess(); if (!live) return;
+      if (!adminKeyGet() && a.accounts && a.role) { const w = await adminSignIn(); if (!live) return; if (w) { setWho(w); setKey(adminKeyGet()); } }
+      setAccess(a);
+    })();
+    return () => { live = false; };
+  }, []);
+  // Renew shortly before the session expires, for as long as the account is still authorized.
+  useEffect(() => {
+    if (!who || !key) return;
+    const t = setTimeout(() => { void adminSignIn().then((w) => { if (w) { setWho(w); setKey(adminKeyGet()); } else endSession("Your admin session ended. Your account no longer has access."); }); }, Math.max(5000, who.exp - Date.now() - 60000));
+    return () => clearTimeout(t);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [who, key]);
   const H = { "x-admin-key": key, "content-type": "application/json" };
-  const get = async (p: string) => (await fetch(p, { headers: H })).json();
+  const get = async (p: string) => { const r = await fetch(p, { headers: H }); if ((r.status === 401 || r.status === 403) && adminWhoGet()) endSession("Your admin session ended. Your account no longer has access."); return r.json(); };
   const reload = async () => {
     setErr("");
     try { const [l, d]: any[] = await Promise.all([get("/api/admin/courses/list"), get("/api/admin/courses/dashboard")]); if (l.ok) setList(l.courses); if (d.ok) setDash(d); if (!l.ok) setErr("Couldn't load the course database."); }
     catch { setErr("Couldn't load the course database — check the connection."); }
   };
   useEffect(() => { if (key) void reload(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [key]);
+  // An account session can end at any time (role removed): each screen change asks the server whether it still stands.
+  useEffect(() => { if (key && adminWhoGet()) void get("/api/admin/session").catch(() => {}); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [route]);
   const login = async () => {
     setAuthMsg("");
     try {
@@ -80,19 +102,22 @@ export default function CourseDataAdmin() {
       else setAuthMsg(d.configured === false ? "Admin isn't set up yet — add the ADMIN_KEY secret in Cloudflare." : "Wrong password.");
     } catch { setAuthMsg("Couldn't reach the server."); }
   };
-  const exit = () => { adminKeyClear(); setKey(""); location.hash = "#/"; };
+  const exit = () => { adminKeyClear(); adminWhoClear(); setWho(null); setKey(""); location.hash = "#/"; };
   const sec = route.seg[0] || "";
   const navOn = sec === "course" ? "courses" : sec;
 
+  if (!key && !access) return <div className="cda cda-auth"><div className="cda-authcard"><div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div><h1>Course Data Admin</h1><p className="hint left"><span className="spin xs" /> Checking your access…</p></div></div>;
   if (!key) return (
-    <div className="cda cda-auth">
+    <div className="cda cda-auth" data-testid="cda-auth">
       <div className="cda-authcard">
         <div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div>
         <h1>Course Data Admin</h1>
-        <p>Platform administration for course scorecards and maps. Sign in with the platform admin password.</p>
-        <input className="admin-pw" type="password" placeholder="Password" aria-label="Admin password" value={pw} autoFocus onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void login(); }} />
+        {access && access.key ? <>
+          <p>Platform administration for course scorecards and maps. {access.accounts ? "Your account is not a platform administrator. The platform admin password still opens it." : "Sign in with the platform admin password."}</p>
+          <input className="admin-pw" type="password" placeholder="Password" aria-label="Admin password" value={pw} autoFocus onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void login(); }} />
+        </> : <p data-testid="cda-noaccess">Platform administration for course scorecards and maps. It opens for accounts a platform owner has added as administrators; this account is not one of them.</p>}
         {authMsg && <p className="err" role="alert">{authMsg}</p>}
-        <button className="primary" onClick={() => void login()}>Log in</button>
+        {access && access.key && <button className="primary" onClick={() => void login()}>Log in</button>}
         <button className="ghostbtn" onClick={() => { location.hash = "#/"; }}>Back to GS2</button>
       </div>
     </div>
@@ -102,6 +127,7 @@ export default function CourseDataAdmin() {
     <div className="cda" data-testid="course-data-admin">
       <header className="cda-top">
         <div className="cda-brand"><LogoMark size={22} /><span>GS2</span><em>Course Data Admin</em></div>
+        <span className="cda-who" data-testid="cda-who">{who ? `${who.name || "Signed in"} · ${who.role === "owner" ? "Owner" : "Data admin"}` : "Platform admin password"}</span>
         <button className="cda-icon" onClick={exit} aria-label="Exit Course Data Admin"><X size={20} /></button>
       </header>
       <nav className="cda-nav" aria-label="Course Data Admin sections">
@@ -110,6 +136,7 @@ export default function CourseDataAdmin() {
       <main className={`cda-main ${sec === "course" && (route.seg[2] || "scorecard") === "map" ? "wide" : ""}`}>
         {err && <p className="err" role="alert">{err} <button className="ghostbtn sm" onClick={() => void reload()}>Try again</button></p>}
         {sec === "" && <Dashboard dash={dash} adminKey={key} onRefresh={reload} />}
+        {sec === "" && access && access.accounts && (!who || who.role === "owner") && <Administrators adminKey={key} me={who ? who.account : ""} />}
         {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
         {sec === "course" && route.seg[1] && <CoursePage key={route.seg[1]} id={route.seg[1]} tab={route.seg[2] || "scorecard"} row={(list || []).find((c) => c.id === route.seg[1]) || null} adminKey={key} onChanged={reload} />}
         {sec === "review" && <Review list={list} adminKey={key} onChanged={reload} />}
@@ -384,12 +411,67 @@ function ActivityList({ rows, showCourse }: { rows: any[]; showCourse: boolean }
         <li key={i}>
           <div><b>{OP_LABEL[a.op] || a.op}</b>{showCourse && a.course ? <button className="cda-link" onClick={() => a.courseId && go(`course/${a.courseId}/history`)}>{a.course}</button> : null}</div>
           <p>{a.reason}{a.evidence ? ` · Evidence: ${a.evidence}` : ""}{a.changes ? ` · ${a.changes} change${a.changes > 1 ? "s" : ""}` : ""}</p>
-          <span>{when(a.at)} · {a.by}</span>
+          <span>{when(a.at)} · {String(a.by || "").startsWith("acct:") ? (a.byName || `Account ${String(a.by).slice(5, 13)}`) : String(a.by || "").startsWith("recovery-key") ? "Recovery password" : a.by}</span>
         </li>
       ))}
     </ul>
   );
 }
+// P12R3 — who may administer the platform. Owners only (the server enforces it; this panel is not shown otherwise).
+// Adding and removing need a reason and are recorded with the acting account.
+const whoLabel = (a: any, me: string) => (a.account === me ? "You" : a.label || `Account ${String(a.account).slice(0, 8)}`);
+function Administrators({ adminKey, me }: { adminKey: string; me: string }) {
+  const [d, setD] = useState<any>(null);
+  const [uname, setUname] = useState("");
+  const [role, setRole] = useState("data-admin");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const H = { "x-admin-key": adminKey, "content-type": "application/json" };
+  const load = () => { fetch("/api/admin/administrators", { headers: H }).then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => setD(null)); };
+  useEffect(load, [adminKey]);
+  const send = async (body: any, done: string) => {
+    setBusy(true); setNote("");
+    try { const r: any = await (await fetch("/api/admin/administrators", { method: "POST", headers: H, body: JSON.stringify(body) })).json(); setNote(r.ok ? done : r.message || (r.error === "forbidden" ? "Only a platform owner can do that." : "That did not go through.")); if (r.ok) setUname(""); }
+    catch { setNote("That did not go through. Check the connection."); }
+    setBusy(false); load();
+  };
+  const add = async () => {
+    const u = uname.trim().toLowerCase(); if (!u) return;
+    const reason = await askText(`Add ${u} as ${role === "owner" ? "a platform owner (can add and remove administrators)" : "a data admin (course scorecards and maps)"}? Say why; it is kept in the audit trail.`, { title: "Add administrator", placeholder: "Reason", confirmLabel: "Add" });
+    if (!reason || !reason.trim()) return;
+    await send({ action: "grant", username: u, role, reason: reason.trim() }, `${u} added.`);
+  };
+  const remove = async (a: any) => {
+    if (!(await askConfirm(`Remove ${whoLabel(a, me)} as an administrator? Their access ends immediately, including any session they have open.`, { confirmLabel: "Remove" }))) return;
+    const reason = await askText("Say why; it is kept in the audit trail.", { title: "Remove administrator", placeholder: "Reason", confirmLabel: "Remove" });
+    if (!reason || !reason.trim()) return;
+    await send({ action: "revoke", accountId: a.account, reason: reason.trim() }, "Administrator removed.");
+  };
+  if (!d || !d.ok) return null;
+  const active = (d.admins as any[]).filter((a) => a.active);
+  return (
+    <div className="cda-panel cda-admins" data-testid="cda-administrators">
+      <h2>Administrators</h2>
+      <div className="cda-list">{active.map((a) => (
+        <div key={a.account} className="cda-row cda-row-static" data-admin={a.account}>
+          <span className="cda-row-main"><b>{whoLabel(a, me)}</b><span className="cda-row-sub">{a.role === "owner" ? "Owner" : "Data admin"}{a.bootstrap ? " · set in the deployment configuration" : a.reason ? ` · ${a.reason}` : ""}</span></span>
+          {!a.bootstrap && <span className="cda-chips"><button className="ghostbtn" disabled={busy} onClick={() => void remove(a)}>Remove</button></span>}
+        </div>
+      ))}</div>
+      <div className="cda-adminadd">
+        <input aria-label="Username to add" placeholder="GS2 username" value={uname} autoCapitalize="none" autoCorrect="off" onChange={(e) => setUname(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void add(); }} />
+        <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)}><option value="data-admin">Data admin</option><option value="owner">Owner</option></select>
+        <button className="ghostbtn" disabled={busy || !uname.trim()} onClick={() => void add()}>Add</button>
+      </div>
+      {note && <p className="hint left" role="status">{note}</p>}
+      {d.keyMode === "recovery" && <p className="hint left">The platform admin password is kept for recovery only. Its use is recorded.</p>}
+      {d.audit.length > 0 && <details className="cda-adminlog"><summary>Changes ({d.audit.length})</summary>
+        <ul className="cda-activity">{(d.audit as any[]).map((x, i) => <li key={i}><div><b>{OP_LABEL[x.op] || x.op}</b></div><p>{x.label || `Account ${String(x.account).slice(0, 8)}`}{x.role ? ` · ${x.role === "owner" ? "Owner" : "Data admin"}` : ""} · {x.reason}</p><span>{when(x.at)} · {byLabel(x.by, d.admins, me)}</span></li>)}</ul>
+      </details>}
+    </div>
+  );
+}
+const byLabel = (by: string, admins: any[], me: string) => { const id = String(by || "").startsWith("acct:") ? String(by).slice(5) : ""; if (!id) return String(by || "").startsWith("recovery-key") ? "Recovery password" : by; const a = (admins || []).find((x) => x.account === id); return a ? whoLabel(a, me) : `Account ${id.slice(0, 8)}`; };
 function Activity({ adminKey }: { adminKey: string }) {
   const [rows, setRows] = useState<any[] | null>(null);
   useEffect(() => { fetch("/api/admin/courses/activity", { headers: { "x-admin-key": adminKey } }).then((r) => r.json()).then((d: any) => setRows(d.activity || [])).catch(() => setRows([])); }, [adminKey]);

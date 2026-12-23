@@ -309,6 +309,7 @@ run "P12R3 universal OSM engine + worldwide corpus (geometry only)" "node" worke
 run "P12R history: deletion generations" "node" worker/p12r_history_test.mjs
 run "P12R rollback safety (Package 11 build on current data)" "node" worker/p12r_rollback_test.mjs
 run "P12R3 sandbox and account security" "node" worker/p12r3_sandbox_test.mjs
+run "P12R3 account-based platform administration" "node" worker/p12r3_adminauth_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs
