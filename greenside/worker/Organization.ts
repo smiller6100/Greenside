@@ -128,7 +128,8 @@ export class Organization implements DurableObject {
   env: any;
   constructor(ctx: DurableObjectState, env: any) { this.ctx = ctx; this.env = env; }
 
-  private async meta() { return this.ctx.storage.get<OrgMeta>("meta"); }
+  // P12 §4 — the sandbox club's DISPLAY name follows the GS2 brand (its internal id, env and data are unchanged).
+  private async meta() { const m = await this.ctx.storage.get<OrgMeta>("meta"); if (m && m.orgId === "gss-test-club" && m.name === "GSS Test Golf Club") { m.name = "GS2 Test Golf Club"; await this.ctx.storage.put("meta", m); } return m; }
   private async members(): Promise<Record<string, OrgRole>> { return (await this.ctx.storage.get<Record<string, OrgRole>>("members")) || {}; }
   private asList(m: Record<string, OrgRole>): OrgMembership[] { return Object.entries(m).map(([accountId, role]) => ({ accountId, role })); }
   private actor(request: Request): string { return request.headers.get("x-actor") || ""; }

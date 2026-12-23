@@ -6380,3 +6380,10 @@ button.cda-tile { cursor: pointer; }
 .hist-trash .hint { padding: 0 14px 12px; }
 .hist-edit-f { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-weight: 600; color: var(--ink); }
 .hist-edit-f input { min-height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
+
+/* P12 §4 — test round strip (sandbox rounds only) and the test course's search label */
+.sim-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, var(--warn) 60%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--warn) 9%, var(--card)); color: var(--ink); font-size: 13px; }
+.sim-bar-b { display: inline-flex; gap: 4px; }
+.sim-bar-b button { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.sim-bar-b button.on { background: var(--ink); color: var(--card); border-color: var(--ink); }
+.ag-nm em.ag-test { color: var(--warn); }

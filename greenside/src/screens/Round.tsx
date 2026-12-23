@@ -460,7 +460,22 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     const i = sh ? hcard.findIndex((h: any) => h.num === sh) : -1;
     return i > 0 ? i : 0;
   }, [state, me, hcard]);
-  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geo.gps, reliable: geo.reliable, startIdx: tourStartIdx });
+  // P12 §4 — TEST ROUNDS ONLY (a round on the GS2 Test Golf Club's synthetic course; the server sets env=test).
+  // An optional, clearly labeled simulated position so distances and the hole view can be exercised away from a
+  // course. It feeds the hole view only: it is never broadcast to partners and never exists in a real round.
+  const isSandboxRound = (state as any)?.env === "test";
+  const [simAt, setSimAt] = useState<"" | "tee" | "mid" | "green">("");
+  const simFix = useMemo(() => {
+    if (!isSandboxRound || !simAt) return null;
+    const num = hcard[holeIdx]?.num; const h: any = (holeMap?.holes || []).find((x: any) => Number(x.ref) === Number(num)); if (!h) return null;
+    const line: number[][] = Array.isArray(h.line) && h.line.length >= 2 ? h.line : h.tee && h.greenC ? [h.tee, h.greenC] : [];
+    if (line.length < 2) return null;
+    const a = line[line.length - 2], g = line[line.length - 1];
+    const p = simAt === "tee" ? line[0] : simAt === "mid" ? (line.length > 2 ? line[Math.floor(line.length / 2)] : [(line[0][0] + g[0]) / 2, (line[0][1] + g[1]) / 2]) : [g[0] + (a[0] - g[0]) * 0.12, g[1] + (a[1] - g[1]) * 0.12];
+    return { lat: p[0], lng: p[1], acc: 4, ts: Date.now() };
+  }, [isSandboxRound, simAt, holeIdx, holeMap, hcard]);
+  const geoView: typeof geo = simFix ? { ...geo, gps: simFix, gpsErr: "", gpsOn: true, mode: "current", modeLabel: "Simulated position", reliable: true, accState: "good", ctl: "on" } as typeof geo : geo;
+  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geoView.gps, reliable: geoView.reliable, startIdx: tourStartIdx });
   const hnavRef = useRef(hnav); hnavRef.current = hnav; // WS-T5 — keyboard shortcuts follow the same play order
 
   // Current weather at the course, refreshed every 10 min, for the rangefinder "plays like".
@@ -1557,12 +1572,18 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   {geo.gps && !me && <div className="loc-err" style={{ color: "var(--mut)" }}>Claim your name on the scorecard to share your spot with the group.</div>}
                 </>,
               };
-              return (
-                <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
+              return (<>
+                {isSandboxRound && (
+                  <div className="sim-bar" data-testid="sim-bar" role="group" aria-label="Test round: simulated position">
+                    <span className="sim-bar-l"><b>Test round</b>{simAt ? " · simulated position" : " · not counted in your stats"}</span>
+                    <span className="sim-bar-b">{([["", "Off"], ["tee", "Tee"], ["mid", "Mid-hole"], ["green", "Green"]] as const).map(([k, l]) => <button key={k || "off"} className={simAt === k ? "on" : ""} aria-pressed={simAt === k} onClick={() => setSimAt(k)}>{l}</button>)}</span>
+                  </div>
+                )}
+                <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geoView}
                   shotsKey={`gs:shots:${code}:${shotIdentity}`} satView={satView} gpsToggle={toggleGps}
                   locating={geoLoading} courseName={courseName} teeName={(state as any).teeName || null}
                   others={groupOthers} weather={weather} parked={scView !== "hole" || tab !== "score" /* PERF8, LOAD9 */} />
-              );
+              </>);
             })()}
             </div>
             </div>

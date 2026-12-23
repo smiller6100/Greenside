@@ -1,3 +1,4 @@
+import { authHeaders } from "../lib/account";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Sheet } from "./ui/Sheet"; // MODAL9
 import { Search, X, MapPin, ChevronRight, Check, Bookmark, RotateCcw } from "lucide-react";
@@ -205,7 +206,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     const t = setTimeout(async () => {
       setErr(""); // P11 — a new search clears the previous course's error
       try {
-        const r = await fetch(`/api/courses/search?q=${encodeURIComponent(term)}`);
+        // P12 §4 — the signed-in account rides along so the server can decide who is offered the test course.
+        const r = await fetch(`/api/courses/search?q=${encodeURIComponent(term)}`, { headers: authHeaders() });
         if (seq !== searchSeq.current) return;
         if (!inline && r.status === 429) { setSearchState("error"); setErr("Course search is busy — wait a moment and try again."); return; }
         if (!inline && !r.ok) { setSearchState("error"); setErr("Course search is unavailable right now."); return; }
@@ -547,7 +549,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                   {results.map((h) => (
                     <button key={h.id} className="ag-row" onClick={() => choose(h)}>
                       <span className="ag-av"><MapPin size={15} /></span>
-                      <span className="ag-nm">{h.name}{h.where ? <em>{h.where}</em> : null}</span>
+                      <span className="ag-nm">{h.name}{(h as any).sandbox ? <em className="ag-test">Test course · rounds here never count in your stats</em> : h.where ? <em>{h.where}</em> : null}</span>
                       <ChevronRight size={16} className="ag-pl" />
                     </button>
                   ))}

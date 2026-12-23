@@ -120,7 +120,7 @@ export default function OrgCourse() {
             </div>
 
             <div className="field"><span>Platform owner</span>
-              <p className="hint" style={{ margin: "0 0 8px" }}>Set up or open the permanent GSS Test Golf Club — a sandbox that uses the real system but never touches live data.</p>
+              <p className="hint" style={{ margin: "0 0 8px" }}>Set up or open the permanent GS2 Test Golf Club — a sandbox that uses the real system but never touches live data.</p>
               <button className="ghostbtn" onClick={setupTestClub}><Shield size={15} style={{ marginRight: 6 }} />Set up / open the test club</button>
             </div>
 

@@ -6,11 +6,12 @@ import {
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
   AlertTriangle, Tv, Timer, Medal, Swords, X as M9X,
 } from "lucide-react";
+import { askText } from "../components/ui/ask9"; // P12 §4
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
-  transferInitiate, transferApply, resetTestOrg, ensureTestClub, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
+  transferInitiate, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
   type OrgView, type OrgRole,
 } from "../lib/org";
 import { computeStandings, fmtToPar } from "../lib/golf";
@@ -431,6 +432,12 @@ export default function CourseMgmt() {
   const doBrand = async () => { if (!orgId) return; await setBranding(orgId, { displayName: brandName.trim() }); openOrg(orgId); setMsg("Branding saved."); };
   const doTransferStart = async (id: string) => { if (!orgId) return; await transferInitiate(orgId, id); setMsg("Transfer offered — it applies once they accept and you confirm."); };
   const doTransferApply = async () => { if (!orgId) return; const r = await transferApply(orgId); setMsg(r.ok ? "Ownership transferred." : (r.error || "They haven't accepted yet.")); openOrg(orgId); };
+  // P12 §4 — the sandbox club's own synthetic course: what it is, and an owner-only audited reset.
+  const doResetCourse = async () => {
+    const reason = await askText("Why are you resetting the test course? Its scorecard and hole map return to the original test layout. Rounds and events are not touched.", { title: "Reset the test course", required: true, confirmLabel: "Reset test course", danger: true });
+    if (!reason || !reason.trim()) return;
+    const r = await resetTestCourse(reason.trim()); setMsg(r.ok ? "Test course reset to its original layout." : (r.error === "reason-required" ? "A reason is needed." : r.error || "Only a platform owner can reset the test course."));
+  };
   const doReset = async () => { if (!orgId) return; const r = await resetTestOrg(orgId); setMsg(r.ok ? "Event list cleared (join codes still work)." : "Reset is only available on the test club."); openOrg(orgId); };
   const doRecovery = async () => { const r = await generateRecoveryCodes(); if (r.ok && r.codes) setRecovery(r.codes); else setMsg(r.error || "Set a username + password in your profile first."); };
   const doSignout = async () => { const r = await rotateSecret(); setMsg(r.ok ? "Signed out of all other devices." : (r.error || "Couldn't sign out other devices.")); };
@@ -491,7 +498,7 @@ export default function CourseMgmt() {
             <input className="cm-input" value={joinStr} onChange={(e) => setJoinStr(e.target.value)} placeholder="Paste the invite (organization~code)" onKeyDown={(e) => e.key === "Enter" && doJoin()} />
             <button className="cm-btn ghost sm" style={{ marginTop: 9 }} onClick={doJoin}>Join</button></div>
           <div className="cm-panel"><h3>Platform owner</h3>
-            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GSS Test Golf Club — a sandbox that uses the real system but never live data.</p>
+            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GS2 Test Golf Club — a sandbox that uses the real system but never live data.</p>
             <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>
         </>
       ) : (
@@ -843,6 +850,11 @@ export default function CourseMgmt() {
         <div className="cm-roster"><span className="av"><LogOut size={15} /></span><div style={{ flex: 1 }}><div className="nm">Sign out other devices</div><div className="sub">Keeps this device signed in</div></div><button className="cm-btn ghost sm" onClick={doSignout}>Sign out others</button></div>
       </div>
       {isTest && canEvents && <div className="cm-sec"><div className="sh">Sandbox</div>
+        <div className="cm-panel" data-testid="cm-testcourse" style={{ marginBottom: 12 }}>
+          <h3>Test course</h3>
+          <p className="cm-help" style={{ marginTop: 0 }}><strong>GS2 Test Golf Club</strong> · 18 holes · par 72 · Blue, White and Red tees. A made-up course with a full hole map, so every format, the hole view and distances can be tried without being at a course. Staff of this club find it by searching "GS2 Test" when choosing a course; other golfers never see it. Rounds played on it are test rounds and never count in anyone's stats or handicap estimate.</p>
+          {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 10 }} onClick={doResetCourse}>Reset test course</button>}
+        </div>
         <div style={{ border: "1px solid rgba(216,63,47,.3)", background: "rgba(216,63,47,.04)", borderRadius: 12, padding: 14 }}>
           <div style={{ fontWeight: 700, color: "var(--over)", fontSize: 13, marginBottom: 5 }}>Clear event list</div>
           <p className="cm-help" style={{ marginTop: 0 }}>Removes this club's outings from its <strong>event list</strong>. It does <strong>not</strong> delete the outings or invalidate their join codes — existing outings keep working and keep their codes; they're just no longer listed here. Test club only.</p>

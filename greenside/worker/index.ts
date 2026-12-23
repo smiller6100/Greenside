@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { SANDBOX_ORG_ID, SANDBOX_NAME } from "./sandboxCourse";
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
@@ -949,7 +950,24 @@ function coverageReport(map: any): any {
 // named; and that the card is not a catalog card flagged for course-data review. A casual round is never gated here
 // (it keeps an honest raw-score experience; Home already refuses a card with no par).
 // The gate records the authority it accepted on cfg (courseId, courseRev, courseSource) so the round snapshot carries it.
+// P12 §4 — who may FIND the GS2 Test Golf Club's course in search: a platform owner, or a member of the sandbox
+// organization. Decided on the server from the signed-in account; everyone else's search never returns it.
+async function sandboxEligible(env: Env, request: Request): Promise<{ id: string } | null> {
+  if (!request.headers.get("x-account-id")) return null;
+  const a = await accountAuth(env, request).catch(() => null); if (!a) return null;
+  const owners = String((env as any).PLATFORM_OWNERS || "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (owners.includes(a.id)) return { id: a.id };
+  try { const m: any = await (await env.ORG.get(env.ORG.idFromName(SANDBOX_ORG_ID)).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json(); if (m && m.ok && m.role) return { id: a.id }; } catch { /* */ }
+  return null;
+}
+const isSandboxCourse = async (env: Env, courseId: unknown): Promise<boolean> => {
+  if (!courseId || typeof courseId !== "string") return false;
+  try { return !!((await (await catalog(env).fetch(`https://do/issandbox?id=${encodeURIComponent(courseId)}`)).json()) as any).sandbox; } catch { return false; }
+};
 async function competitionCourseGate(env: Env, cfg: any, opts?: { requireCourse?: boolean }) {
+  // P12 §4 — the synthetic test course can only host sandbox play: a production competition is refused outright.
+  if (normEnv(cfg.env) !== "test" && (cfg.outing || cfg.league || cfg.tournament || opts?.requireCourse) && await isSandboxCourse(env, cfg.courseId))
+    return { error: "sandbox-course", message: `${SANDBOX_NAME} is a test course. It can only be used for test rounds and the test club's own events.`, status: 422 };
   const c = { ...cfg, env: normEnv(cfg.env) }; const g = await courseGate(env, c, opts);
   if (!g) for (const k of ["courseId", "courseRev", "courseSource"]) if (c[k] != null) cfg[k] = c[k];
   return g;
@@ -1064,6 +1082,12 @@ export default {
 
       let saved: any[] = [];
       try { saved = (await (await catalog(env).fetch(`https://do/search?q=${encodeURIComponent(q)}`)).json() as any).courses || []; } catch { /* */ }
+      // P12 §4 — the test course is offered only to a platform owner / sandbox-club member (server-decided), first
+      // in the list and labeled. It is created on that first eligible search if provisioning has not run yet.
+      let sandboxHit: any = null;
+      if (/test|gs2/i.test(q) && await sandboxEligible(env, request)) {
+        try { const sb: any = await (await catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ ensure: true, q }) })).json(); if (sb?.match && sb.course) sandboxHit = { ...sb.course, source: "saved", sandbox: true, verified: true }; } catch { /* */ }
+      }
 
       // GolfCore — primary online source (big coverage + accurate stroke index). Cached 1 day.
       let gc: any[] = [];
@@ -1100,6 +1124,7 @@ export default {
       // so source order (saved > GolfCore > GolfCourseAPI) breaks ties.
       const score = (c: any) => { const n = norm(c.name); return n === nq ? 4 : n.startsWith(nq) ? 3 : n.includes(nq) ? 2 : 1; };
       const ranked = pool.map((c, i) => ({ c, i, s: score(c) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.c);
+      if (sandboxHit) return Response.json({ courses: [{ ...sandboxHit, saved: true }, ...ranked.slice(0, 11)], unconfigured: false }, { headers: { "cache-control": "private, no-store" } });
       return Response.json({ courses: ranked.slice(0, 12), unconfigured: !env.GOLF_API_KEY && !env.GOLFCORE_KEY && saved.length === 0 });
     }
 
@@ -1938,8 +1963,12 @@ export default {
       cfg.env = "prod";
       const gate = await competitionCourseGate(env, cfg); // P11-4: an API-declared outing/league round is gated too
       if (gate) return Response.json({ ok: false, ...gate }, { status: gate.status || 422 });
-      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: "prod", owner: null }); // COURSE-COMP: never a client-declared owner
-      return Response.json({ code, adminToken });
+      // P12 §4 — the ONE exception, decided by the server from the catalog (never from the client): an everyday
+      // round on the synthetic test course is a SANDBOX round. Its scores, stats, history, handicap estimate, course
+      // popularity and Live Course never mix with real golf (the existing env=test isolation does the rest).
+      const sandboxRound = !cfg.outing && !cfg.league && await isSandboxCourse(env, cfg.courseId);
+      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: sandboxRound ? "test" : "prod", owner: null }); // COURSE-COMP: never a client-declared owner
+      return Response.json({ code, adminToken, ...(sandboxRound ? { env: "test" } : {}) });
     }
 
     // ---- Clubhouse live field: every active round at a course (admin only) ----
@@ -3037,9 +3066,23 @@ export default {
       const owners = String(env.PLATFORM_OWNERS || "").split(",").map((s) => s.trim()).filter(Boolean);
       if (!owners.includes(a.id)) return Response.json({ ok: false, error: "Only a platform owner can set up the test club." }, { status: 403 });
       const orgId = "gss-test-club";
-      const r: any = await (await orgStub(orgId).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, name: "GSS Test Golf Club", ownerAccountId: a.id, env: normEnv("test"), plan: "free" }) })).json();
-      if (r.ok && !r.already) await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ add: { orgId, name: "GSS Test Golf Club", role: "owner" } }) });
-      return Response.json({ ok: true, orgId, created: !r.already });
+      const r: any = await (await orgStub(orgId).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, name: SANDBOX_NAME, ownerAccountId: a.id, env: normEnv("test"), plan: "free" }) })).json();
+      if (r.ok && !r.already) await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ add: { orgId, name: SANDBOX_NAME, role: "owner" } }) });
+      // P12 §4 — the club comes with its synthetic 18-hole course (created once; never in public search).
+      let course: any = null;
+      try { course = ((await (await catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ ensure: true, by: a.id }) })).json()) as any).course || null; } catch { /* the club still opens; the course is created on the first eligible search */ }
+      return Response.json({ ok: true, orgId, created: !r.already, name: SANDBOX_NAME, course });
+    }
+    // P12 §4 — RESET the test course to its canonical synthetic card and hole map. Platform owner only, requires a
+    // reason, audited in the map audit trail. It touches the test course ONLY (no rounds, no events, no real course).
+    if (path === "/api/org/test-club/course-reset" && request.method === "POST") {
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const owners = String(env.PLATFORM_OWNERS || "").split(",").map((s) => s.trim()).filter(Boolean);
+      if (!owners.includes(a.id)) return Response.json({ ok: false, error: "Only a platform owner can reset the test course." }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({})); const reason = String(b?.reason || "").trim();
+      if (reason.length < 3) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
+      const r: any = await (await catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ reset: true, by: a.id, reason }) })).json().catch(() => null);
+      return Response.json(r && r.ok ? { ok: true, course: r.course, reset: true } : { ok: false, error: "reset-failed" }, { status: r && r.ok ? 200 : 500 });
     }
 
     // Create an outing OWNED by an organization. The Org DO reports the actor's live role + the org's

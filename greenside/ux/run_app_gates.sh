@@ -18,6 +18,7 @@ ux/p11_osm_journey_app_test.mjs
 ux/p12_greywalls_app_test.mjs
 ux/p12_admin_app_test.mjs
 ux/p12_history_app_test.mjs
+ux/p12_sandbox_app_test.mjs
 ux/coursecomp_app_test.mjs
 ux/stats_fairway_test.mjs
 ux/stats9_app_test.mjs

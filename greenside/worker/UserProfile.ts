@@ -114,7 +114,7 @@ export class UserProfile implements DurableObject {
       const testRounds: any[] = []; for (const [, v] of tmap) testRounds.push(v);
       const cups = (await this.ctx.storage.get<any[]>("cups")) || [];
       const username = (await this.ctx.storage.get<string>("username")) || null;
-      const orgs = (await this.ctx.storage.get<any[]>("orgs")) || [];
+      const orgs = ((await this.ctx.storage.get<any[]>("orgs")) || []).map((o) => (o && o.orgId === "gss-test-club" && o.name === "GSS Test Golf Club" ? { ...o, name: "GS2 Test Golf Club" } : o)); // P12 §4 display name
       // Package A — the golfer's entered handicap SEED (their current GHIN/index as a starting reference),
       // kept distinct from the evolving unofficial GSS estimate derived from eligible rounds.
       const hcpSeed = (await this.ctx.storage.get<any>("hcpSeed")) || null;
