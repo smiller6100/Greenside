@@ -16,6 +16,7 @@ import CourseQAPanel from "../components/CourseQAPanel";
 import CourseReviewQueue from "../components/CourseReviewQueue";
 import CourseReconcilePanel from "../components/CourseReconcilePanel";
 import MapWorkspace, { type MapLink } from "../components/admin12/MapWorkspace";
+import PinReview from "../components/admin12/PinReview"; // P12R3 — golfer pin review
 import { askText, askConfirm } from "../components/ui/ask9";
 import { adminKeyGet, adminKeySet, adminKeyClear, adminAccess, adminSignIn, adminWhoGet, adminWhoClear, type AdminAccess, type AdminWho } from "../lib/adminSession";
 
@@ -35,7 +36,7 @@ const FILTERS: [string, string, (c: Row) => boolean][] = [
 ];
 const CARD_CHIP: Record<string, [string, string]> = { complete: ["Scorecard complete", "ok"], review: ["Scorecard in doubt", "bad"], incomplete: ["Scorecard incomplete", "warn"] };
 const MAP_CHIP: Record<string, [string, string]> = { verified: ["Map verified", "ok"], complete: ["Map complete", ""], partial: ["Map incomplete", "warn"], none: ["No map", "warn"] };
-const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "admin-publish": "Map published", "admin-publish-override": "Map published with an override", "admin-restore": "Earlier map revision restored", "admin-restore-override": "Earlier map revision restored with an override", "conflict-resolve": "Scorecard conflict resolved", "conflict-reopen": "Scorecard conflict reopened", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused", "admin-action": "Admin change", "admin-grant": "Administrator added", "admin-revoke": "Administrator removed" };
+const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "admin-publish": "Map published", "admin-publish-override": "Map published with an override", "admin-restore": "Earlier map revision restored", "admin-restore-override": "Earlier map revision restored with an override", "conflict-resolve": "Scorecard conflict resolved", "conflict-reopen": "Scorecard conflict reopened", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused", "admin-action": "Admin change", "admin-grant": "Administrator added", "admin-revoke": "Administrator removed", "suggestion-accept": "Golfer pin accepted", "suggestion-dismiss": "Golfer pin dismissed", "suggestion-accept.refused": "Out-of-date golfer pin not accepted", "admin-pin": "Administrator pin", "loop-map": "Nine assigned to an OpenStreetMap loop", "loop-unmap": "Nine-to-loop assignment removed", "card-unit": "Scorecard unit recorded" };
 const when = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
 const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const [p, q] = h.split("?"); const seg = p.split("/").filter(Boolean); const qs = new URLSearchParams(q || "");
   // P12R3 — deep link to a hole: #/admin/course/<id>/map?layout=<layout>&hole=<n>&issue=<code>&msg=<text>
@@ -283,49 +284,9 @@ function CoursePage({ id, tab, row, adminKey, onChanged, link }: { id: string; t
       {row?.map.assoc === "mismatch" && tab !== "map" && <div className="mw-suggest"><span>This course's saved map does not match its scorecard{row.map.assocNote ? ` (${row.map.assocNote})` : ""}. Golfers are not shown its distances until it is corrected.</span><button className="ghostbtn" onClick={() => go(`course/${id}/map`)}>Open the map</button></div>}
       <div className="cda-tabs" role="tablist">{tabs.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => go(`course/${id}${t === "scorecard" ? "" : "/" + t}`)}>{l}</button>)}</div>
       {tab === "scorecard" && <div className="cda-panel"><CourseQAPanel id={id} adminKey={adminKey} /></div>}
+      {tab === "map" && <PinReview adminKey={adminKey} onChanged={onChanged} cid={id} go={go} />}
       {tab === "map" && <MapWorkspace key={`${id}|${link ? JSON.stringify(link) : ""}`} adminKey={adminKey} courseId={id} onChanged={onChanged} link={link} />}
       {tab === "history" && <div className="cda-panel">{!hist ? <p className="hint left"><span className="spin xs" /> Loading…</p> : <ActivityList rows={hist} showCourse={false} />}</div>}
-    </div>
-  );
-}
-
-// P12R §1 — golfer map pins. A golfer's pin never changes the map everyone shares: it waits here until an administrator
-// accepts it (with a reason, audited) or dismisses it.
-function Suggestions({ adminKey, onChanged }: { adminKey: string; onChanged: () => void }) {
-  const [rows, setRows] = useState<any[] | null>(null);
-  const [busy, setBusy] = useState<number | null>(null);
-  const [note, setNote] = useState("");
-  const H = { "x-admin-key": adminKey, "content-type": "application/json" };
-  const load = () => { fetch("/api/admin/courses/suggestions", { headers: H }).then((r) => r.json()).then((d: any) => setRows(d.suggestions || [])).catch(() => setRows([])); };
-  useEffect(load, [adminKey]);
-  const decide = async (sg: any, action: "accept" | "dismiss") => {
-    const reason = await askText(action === "accept" ? `Accept this pin for hole ${sg.hole} into the shared map? Say what you checked it against.` : `Dismiss this pin for hole ${sg.hole}? A short reason is kept in the course history.`, { title: action === "accept" ? "Accept pin" : "Dismiss pin", placeholder: "Reason", confirmLabel: action === "accept" ? "Accept" : "Dismiss" });
-    if (!reason || !reason.trim()) return;
-    setBusy(sg.id); setNote("");
-    try { const d: any = await (await fetch("/api/admin/courses/suggestion", { method: "POST", headers: H, body: JSON.stringify({ id: sg.id, action, reason: reason.trim() }) })).json();
-      setNote(d.ok ? (action === "accept" ? "Pin accepted into the shared map." : "Pin dismissed.") : d.error === "not-a-catalog-course" ? "This pin is for a course that is not in the course database, so it cannot be added to a shared map." : "That did not go through. Reload and try again.");
-    } catch { setNote("That did not go through. Check the connection."); }
-    setBusy(null); load(); onChanged();
-  };
-  const fmt = (p: any) => (Array.isArray(p) ? `${Number(p[0]).toFixed(5)}, ${Number(p[1]).toFixed(5)}` : "");
-  return (
-    <div className="cda-panel" data-testid="cda-suggestions">
-      <h2>Golfer pins to review{rows ? ` · ${rows.length}` : ""}</h2>
-      <p className="hint left">When a golfer marks a tee or green, it is kept on their own phone and listed here. The shared map changes only when you accept a pin.</p>
-      {note && <p className="hint left" role="status">{note}</p>}
-      {!rows ? <p className="hint left"><span className="spin xs" /> Loading…</p> : !rows.length ? <p className="hint left">No pins are waiting.</p> : (
-        <div className="cda-list">{rows.map((sg) => (
-          <div key={sg.id} className="cda-row cda-row-static">
-            <span className="cda-row-main"><b>{sg.course || "Unknown course"} · hole {sg.hole}</b>
-              <span className="cda-row-sub">{[sg.green ? `Green ${fmt(sg.green)}` : "", sg.tee ? `Tee ${fmt(sg.tee)}` : "", new Date(sg.at).toLocaleDateString(), sg.by === "guest" ? "guest" : "signed-in golfer"].filter(Boolean).join(" · ")}</span></span>
-            <span className="cda-chips">
-              {sg.cid && <button className="ghostbtn" onClick={() => go(`course/${sg.cid}/map`)}>Open map</button>}
-              <button className="ghostbtn" disabled={busy === sg.id || !sg.cid} onClick={() => void decide(sg, "accept")}>Accept</button>
-              <button className="ghostbtn" disabled={busy === sg.id} onClick={() => void decide(sg, "dismiss")}>Dismiss</button>
-            </span>
-          </div>
-        ))}</div>
-      )}
     </div>
   );
 }
@@ -366,7 +327,7 @@ function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: s
           <div className="cda-list">{noloc.slice(0, 40).map((c) => <button key={c.id} className="cda-row" onClick={() => go(`course/${c.id}`)}><span className="cda-row-main"><b>{c.name}</b><span className="cda-row-sub">{[c.where, c.layout].filter(Boolean).join(" · ")}</span></span><ChevronRight size={18} className="cda-row-go" aria-hidden /></button>)}</div>
         </div>
       )}
-      <Suggestions adminKey={adminKey} onChanged={onChanged} />
+      <PinReview adminKey={adminKey} onChanged={onChanged} go={go} />
       <div className="cda-panel"><CourseReviewQueue adminKey={adminKey} onReview={(id) => go(`course/${id}`)} /></div>
     </div>
   );

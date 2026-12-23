@@ -30,6 +30,7 @@ import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } 
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
 import { assocReport, assocSummary, cardFromRecord, mapIssues, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
+import { guestTag, validCoord, PIN_RATES } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps } from "./sharedMap"; // P12 round 3
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
@@ -1989,8 +1990,8 @@ export default {
       // path rounds use, to discover OSM geometry and save it). mapedit applies audited tee / green placements and
       // verification to the SAVED map of that course + layout.
       // ---- P12 §3 — Course Data Admin workspace (platform administration; admin key enforced above for /api/admin/*) ----
-      if (path === "/api/admin/courses/suggestions" && request.method === "GET") { const k = url.searchParams.get("key"); return new Response(await (await catalog(env).fetch(`https://do/suggestions${k ? `?key=${encodeURIComponent(k)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
-      if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, by: adm.legacy ? String(b.by || "admin").slice(0, 80) : adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/suggestions" && request.method === "GET") { const k = url.searchParams.get("key"), sc = url.searchParams.get("cid"); return new Response(await (await catalog(env).fetch(`https://do/suggestions${k ? `?key=${encodeURIComponent(k)}` : sc ? `?cid=${encodeURIComponent(sc)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, acceptStale: b.acceptStale === true, cardRev: b.cardRev ?? null, geoSig: b.geoSig ?? null, by: adm.legacy ? String(b.by || "admin").slice(0, 80) : adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/dashboard" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/admindash")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/list" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/adminlist")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
@@ -4030,10 +4031,12 @@ export default {
       }
       // Each endpoint is optional and independent; at least one confirmed endpoint is required. Only
       // confirmed endpoints are ever sent here — placeholder pins the golfer never touched are not.
-      const parseEnd = (e: any) => (e && isFinite(+e.lat) && isFinite(+e.lng))
+      const parseEnd = (e: any) => (e && e.lat != null && e.lng != null && e.lat !== "" && e.lng !== "" && isFinite(+e.lat) && isFinite(+e.lng))
         ? { coord: [Number(e.lat), Number(e.lng)], src: String(e.src || "tap"), acc: Number(e.acc) } : null;
       const green = parseEnd(b.green), tee = parseEnd(b.tee);
       if (!green && !tee) return Response.json({ ok: false, reason: "bad-input" });
+      // P12R3 — a position that cannot exist (out of range, or the 0,0 default) is refused before anything else.
+      if (!validCoord([lat, lng]) || [green, tee].some((e) => e && !validCoord(e.coord))) return Response.json({ ok: false, reason: "bad-coordinate" });
       // GPS accuracy gate — a sloppy fix (worse than 15 m) is rejected per endpoint rather than banked.
       for (const e of [green, tee]) if (e && e.src === "gps" && Number(e.acc) > 15)
         return Response.json({ ok: false, reason: "low-accuracy", acc: Number(e.acc) });
@@ -4063,10 +4066,20 @@ export default {
       }
       // P12R §1 — a golfer's pin never changes the shared map. It is kept on that golfer's device (the response carries
       // the built hole) and filed as a suggestion an administrator can accept into the course's map.
+      // P12R3 — abuse controls. Requests are rate-limited per account and per network address (guests: a tighter
+      // per-address budget); the catalog then bounds the queue per reporter, per course and overall, and merges
+      // near-identical pins. A pin that is not filed for either reason is still returned for the golfer's own device.
       const who = await accountAuth(env, request).catch(() => null);
+      const pip = clientIp(request), src = who ? `acct:${who.id}` : await guestTag(pip, String(env.ADMIN_KEY || "gs2"));
+      const rl = await rateLimited(env, [
+        ...(who ? PIN_RATES.account.map((x, i) => ({ key: `pin:acct${i}:${who.id}`, ...x })) : []),
+        ...(who ? PIN_RATES.ip : PIN_RATES.guestIp).map((x, i) => ({ key: `pin:${who ? "ip" : "gip"}${i}:${pip}`, ...x })),
+      ], { required: false });
+      if (rl.limited) return Response.json({ ok: true, pending: false, filed: false, reason: "rate-limited", retryAfterMs: rl.retryAfterMs, hole: { ...hole, ref: holeNum } });
+      const seen = b.seen && typeof b.seen === "object" ? { cardRev: typeof b.seen.cardRev === "string" ? b.seen.cardRev.slice(0, 40) : null, geoSig: typeof b.seen.geoSig === "string" ? b.seen.geoSig.slice(0, 40) : null } : null;
       const r = await catalog(env).fetch("https://do/suggesthole", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ coordkey: smk.key, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), courseName: b.mapCourse || b.courseName || "crowd", by: who ? `acct:${who.id}` : "guest" }),
+        body: JSON.stringify({ coordkey: smk.key, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), courseName: b.mapCourse || b.courseName || "crowd", by: who ? `acct:${who.id}` : "guest", src, at: [lat, lng], seen }),
       });
       return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
     }

@@ -110,6 +110,7 @@ bundle src/lib/golf.ts              golf_bundle.mjs
 bundle worker/_rt_entry.ts          rt_bundle.mjs
 bundle src/lib/tz.ts                tz_bundle.mjs
 bundle worker/cardSanitize.ts      card_sanitize_bundle.mjs
+bundle worker/pinSuggest.ts        pinsuggest_bundle.mjs
 bundle src/lib/courseAlias.ts      course_alias_bundle.mjs
 bundle worker/providerCards.ts     provider_cards_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
@@ -312,6 +313,7 @@ run "P12R3 sandbox and account security" "node" worker/p12r3_sandbox_test.mjs
 run "P12R3 account-based platform administration" "node" worker/p12r3_adminauth_test.mjs
 run "P12R3 integration (admin gate x shared map x workspace x sandbox x engine)" "node" worker/p12r3_integration_test.mjs
 run "P12R3 mapping workspace workflow (draft, preview, publish, revisions)" "node" worker/p12r3_workspace_test.mjs
+run "P12R3 golfer pin suggestions (plausibility, binding, abuse controls, review)" "node" worker/p12r3_pins_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

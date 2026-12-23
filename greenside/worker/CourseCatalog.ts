@@ -8,7 +8,8 @@ import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
-import { assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, validationCurrent, activeResolutions, ASSOC_ENGINE, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
+import { assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
+import { pinPlausibility, samePin, PIN_CAPS } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
 
 // Great-circle distance in meters between two lat/lng points.
@@ -118,6 +119,11 @@ export class CourseCatalog implements DurableObject {
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapaudit (at INTEGER, op TEXT, key TEXT, source TEXT, by_txt TEXT, detail TEXT)`);
       // P12R §1 — golfer map pins are SUGGESTIONS for an administrator, never the shared map.
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapsuggest (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, hole INTEGER, body TEXT, by_txt TEXT, at INTEGER, status TEXT DEFAULT 'open', decided_by TEXT, decided_at INTEGER)`);
+      // P12R3 — review-queue hardening (add-column-if-missing): the reporter (`src`, an account or a hashed guest address),
+      // merged reporters (`srcs`, `n`), the binding (`cid`, `layout`, `card_rev`, `geo_sig`, `hole_sig`), the flags the
+      // plausibility check raised, and the decision reason.
+      for (const c of ["src TEXT", "srcs TEXT", "n INTEGER DEFAULT 1", "last_at INTEGER", "cid TEXT", "layout TEXT", "card_rev TEXT", "geo_sig TEXT", "hole_sig TEXT", "flags TEXT", "reason TEXT"]) { try { this.ctx.storage.sql.exec(`ALTER TABLE mapsuggest ADD COLUMN ${c}`); } catch { /* present */ } }
+      try { this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS mapsuggest_open ON mapsuggest (status, key, hole)"); } catch { /* */ }
       // P12R3 — the mapping workspace's workflow (in-DO DDL, no migration; an older release never reads these tables).
       // mapdraft: ONE private working copy per map, autosaved by the admin workspace. Golfer reads use holemaps only,
       // so a draft cannot be served. maprev: an append-only snapshot of every published revision (who / when / why).
@@ -464,6 +470,44 @@ export class CourseCatalog implements DurableObject {
       sql.exec("UPDATE holemaps SET validation = ? WHERE coordkey = ?", JSON.stringify({ cardRev: ci.cardRev, geoSig: geoSigOf(holes), engine: ASSOC_ENGINE, status: rep ? rep.status : "unknown", hold: rep ? holesToHold(rep) : [], cardState: ci.state, at: Date.now() }), key);
     } catch { /* stamp only */ }
     return out;
+  }
+  // P12R3 — what a golfer pin for a map key is judged against NOW: the course's catalog coordinate (or, for a course the
+  // catalog does not know, the coordinate the pin's round was at), the saved geometry, the scorecard and both revisions.
+  suggestCtx(key: string, at: any = null): { idn: MapIdent | null; name: string | null; at: [number, number] | null; holes: any[]; version: number | null; verified: boolean; card: CardHole[] | null; cardState: string; cardRev: string | null; geoSig: string | null; unit: string | null } {
+    const sql = this.ctx.storage.sql; const idn = isIdKey(key) ? CourseCatalog.identOf(key) : null;
+    const c: any = idn ? sql.exec("SELECT name,lat,lng,holes,tees FROM courses WHERE id = ?", idn.cid).toArray()[0] : null;
+    const row: any = sql.exec("SELECT map,version,verified FROM holemaps WHERE coordkey = ?", key).toArray()[0];
+    let holes: any[] = []; try { const m = row ? JSON.parse(row.map) : null; holes = Array.isArray(m?.holes) ? m.holes : []; } catch { holes = []; }
+    const num = (v: any) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+    const cat: [number, number] | null = c && num(c.lat) != null && num(c.lng) != null ? [Number(c.lat), Number(c.lng)] : null;
+    const own: [number, number] | null = Array.isArray(at) && num(at[0]) != null && num(at[1]) != null ? [Number(at[0]), Number(at[1])] : null;
+    const ci = idn ? this.cardInfo(idn.cid, idn.layout) : null;
+    let unit: string | null = null; try { const ts = c?.tees ? JSON.parse(c.tees) : null; unit = (Array.isArray(ts) ? ts.map((t: any) => declaredUnit(t)).find(Boolean) : null) || null; } catch { /* */ }
+    return { idn, name: c ? String(c.name) : null, at: cat || own, holes, version: row ? Number(row.version) || 1 : null, verified: !!(row && Number(row.verified)), card: idn ? this.mapCardFor(key).card : null, cardState: ci ? ci.state : "absent", cardRev: ci ? ci.cardRev : null, geoSig: row ? geoSigOf(holes) : null, unit };
+  }
+  // One suggestion as the administrator reviews it (see /suggestions).
+  suggestView(r: any, cache: Map<string, any>): any {
+    let body: any = {}; try { body = JSON.parse(r.body); } catch { /* */ }
+    const key = String(r.key); let cx = cache.get(key); if (!cx) { cx = this.suggestCtx(key, body.at || null); cache.set(key, cx); }
+    const hole = Number(r.hole), tee = body.hasTee ? body.hole?.tee || null : null, green = body.hasGreen ? body.hole?.greenC || null : null;
+    const cardRow: any = cx.card ? cx.card.find((c: CardHole) => c.num === hole) || null : null;
+    const chk = pinPlausibility({ tee, green, courseAt: cx.at, mapHoles: cx.holes, holeNum: hole, card: cardRow });
+    const cur = cx.holes.find((h: any) => Number(h?.ref) === hole) || null;
+    const pick = (h: any) => (h ? { ref: Number(h.ref), tee: h.tee || null, greenC: h.greenC || null, line: Array.isArray(h.line) ? h.line.slice(0, 40) : null, par: h.par ?? null } : null);
+    const holeSig = geoSigOf(cx.holes.filter((h: any) => Number(h?.ref) === hole));
+    const bound = { cardRev: r.card_rev || null, geoSig: r.geo_sig || null }, now = { cardRev: cx.cardRev, geoSig: cx.geoSig };
+    const staleWhy: string[] = [];
+    if (cx.idn) { // a pin for a course the catalog does not know has nothing to go stale against (and cannot be accepted)
+      if (r.card_rev == null && r.geo_sig == null && r.hole_sig == null) staleWhy.push("unbound"); // filed by an earlier build
+      else { if (String(r.card_rev ?? "") !== String(cx.cardRev ?? "")) staleWhy.push("scorecard"); if (String(r.geo_sig ?? "") !== String(cx.geoSig ?? "") && String(r.hole_sig ?? "") !== holeSig) staleWhy.push("geometry"); }
+    }
+    const flags = [...new Set([...(chk.ok ? chk.flags : [chk.reason || "implausible", ...chk.flags])])];
+    const q = new URLSearchParams(); if (cx.idn?.layout) q.set("layout", cx.idn.layout); q.set("hole", String(hole)); q.set("issue", "pin-suggestion"); q.set("msg", `Golfer pin for hole ${hole}: ${[tee ? "tee" : "", green ? "green" : ""].filter(Boolean).join(" and ")}${chk.m.sepYds != null ? `, ${chk.m.sepYds} yds tee to green` : ""}${chk.m.cardMin != null ? ` (card ${chk.m.cardMin === chk.m.cardMax ? chk.m.cardMin : chk.m.cardMin + "-" + chk.m.cardMax})` : ""}`.slice(0, 240));
+    return { id: r.id, key, cid: cx.idn ? cx.idn.cid : null, layout: cx.idn ? cx.idn.layout : null, course: cx.name || body.courseName || null, hole, tee, green, by: r.by_txt, at: r.at, lastAt: Number(r.last_at) || r.at, count: Number(r.n) || 1,
+      stale: staleWhy.length > 0, staleWhy, mapChanged: !!cx.idn && String(r.geo_sig ?? "") !== String(cx.geoSig ?? ""), bound, now, flags, measures: chk.m,
+      card: cardRow ? { num: hole, par: cardRow.par ?? null, yardsMin: chk.m.cardMin, yardsMax: chk.m.cardMax, state: cx.cardState, unit: cx.unit || "yd" } : cx.cardState === "absent" ? null : { num: hole, par: null, yardsMin: null, yardsMax: null, state: cx.cardState, unit: cx.unit || "yd" },
+      existing: pick(cur), around: cx.holes.filter((h: any) => Math.abs(Number(h?.ref) - hole) === 1).map(pick), mapVersion: cx.version, mapVerified: cx.verified, courseAt: cx.at,
+      link: cx.idn ? `course/${cx.idn.cid}/map?${q.toString()}` : null };
   }
   stampAudit(id: string) {
     const r: any = this.ctx.storage.sql.exec("SELECT holes,tees,provenance,verified,candidates FROM courses WHERE id = ?", id).toArray()[0];
@@ -1881,42 +1925,96 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ ok: true, at: Date.now(), courses: rows.map((r) => CourseCatalog.adminRow(r, maps.get(r.id) || [], openConf.get(r.id) || 0)) });
     }
     // Dashboard counts, from the same rows (so a number on the dashboard always equals the filtered database list).
-    // P12R §1 — a golfer's tee / green pin for one hole. Stored as an open suggestion (bounded: the newest 12 per hole
-    // of a map key, 400 per key); the shared map is not touched. An administrator accepts or dismisses it.
+    // P12R §1 / P12R3 — a golfer's tee / green pin for one hole. It is judged for plausibility (./pinSuggest), bound to
+    // the course id + layout + scorecard revision + geometry it was made against, merged with a near-identical open
+    // suggestion (one row, a reporter count) and filed within fixed limits. The shared map is not touched: an
+    // administrator accepts or dismisses it. `filed:false` = the pin stays on the golfer's device only.
     if (url.pathname.endsWith("/suggesthole") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       if (!b || !b.coordkey || !b.hole || !Number.isFinite(Number(b.holeNum))) return Response.json({ ok: false });
       const key = String(b.coordkey).slice(0, 160), holeNum = Number(b.holeNum);
-      sql.exec("INSERT INTO mapsuggest (key,hole,body,by_txt,at,status) VALUES (?,?,?,?,?,'open')", key, holeNum,
-        JSON.stringify({ hole: b.hole, hasTee: !!b.hasTee, hasGreen: !!b.hasGreen, teeConf: Number(b.teeConf) || 0.7, greenConf: Number(b.greenConf) || 0.7, courseName: b.courseName ? String(b.courseName).slice(0, 120) : null, extra: b.keys || null }),
-        String(b.by || "golfer").slice(0, 80), Date.now());
-      sql.exec("DELETE FROM mapsuggest WHERE key=? AND hole=? AND status='open' AND id NOT IN (SELECT id FROM mapsuggest WHERE key=? AND hole=? AND status='open' ORDER BY id DESC LIMIT 12)", key, holeNum, key, holeNum);
-      sql.exec("DELETE FROM mapsuggest WHERE key=? AND id NOT IN (SELECT id FROM mapsuggest WHERE key=? ORDER BY id DESC LIMIT 400)", key, key);
-      return Response.json({ ok: true, pending: true, hole: { ...b.hole, ref: holeNum } });
+      const cx = this.suggestCtx(key, Array.isArray(b.at) ? b.at : null);
+      const tee = b.hasTee ? b.hole?.tee ?? null : null, green = b.hasGreen ? b.hole?.greenC ?? null : null;
+      const chk = pinPlausibility({ tee, green, courseAt: cx.at, mapHoles: cx.holes, holeNum, card: cx.card ? cx.card.find((c) => c.num === holeNum) || null : null });
+      if (!chk.ok) return Response.json({ ok: false, reason: chk.reason, measures: chk.m });
+      const hole = { ...b.hole, ref: holeNum };
+      const src = String(b.src || b.by || "guest").slice(0, 80), guest = !/^acct:/.test(src), now = Date.now();
+      const count = (q: string, ...a: any[]) => Number((sql.exec(q, ...a).toArray()[0] as any)?.c) || 0;
+      // The binding. A device that pinned against a map it had kept says which one (`seen`); when that is not the map
+      // as it stands now the suggestion is stale from the start.
+      const sigOk = (v: any) => typeof v === "string" && /^[gc]\d{1,3}-[a-z0-9]{1,12}$/.test(v);
+      const seenGeo = sigOk(b.seen?.geoSig) ? String(b.seen.geoSig) : null, seenCard = sigOk(b.seen?.cardRev) ? String(b.seen.cardRev) : null;
+      const bind = { cardRev: seenCard || cx.cardRev, geoSig: seenGeo || cx.geoSig, holeSig: seenGeo && seenGeo !== cx.geoSig ? "?" : geoSigOf(cx.holes.filter((h: any) => Number(h?.ref) === holeNum)) };
+      const body = JSON.stringify({ hole: b.hole, hasTee: !!b.hasTee, hasGreen: !!b.hasGreen, teeConf: Number(b.teeConf) || 0.7, greenConf: Number(b.greenConf) || 0.7, courseName: b.courseName ? String(b.courseName).slice(0, 120) : null, at: cx.idn ? null : cx.at });
+      const open = sql.exec("SELECT id, body, src, srcs, n FROM mapsuggest WHERE key=? AND hole=? AND status='open' ORDER BY id", key, holeNum).toArray() as any[];
+      const ends = (r: any) => { let o: any = {}; try { o = JSON.parse(r.body); } catch { /* */ } return { tee: o.hasTee ? o.hole?.tee : null, green: o.hasGreen ? o.hole?.greenC : null }; };
+      const srcsOf = (r: any): string[] => { try { const v = JSON.parse(r.srcs || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
+      const own = open.find((r) => String(r.src) === src && (Number(r.n) || 1) <= 1) || null; // this reporter's own earlier pin for the hole
+      const dup = open.find((r) => samePin(ends(r), { tee, green })) || null;
+      if (dup) {
+        const ss = srcsOf(dup); const seen = ss.includes(src) || String(dup.src) === src;
+        if (!seen) sql.exec("UPDATE mapsuggest SET n=?, srcs=?, last_at=? WHERE id=?", (Number(dup.n) || 1) + 1, JSON.stringify([...ss, src].slice(-PIN_CAPS.SRCS_PER_ROW)), now, dup.id);
+        else sql.exec("UPDATE mapsuggest SET last_at=? WHERE id=?", now, dup.id);
+        if (own && own.id !== dup.id) sql.exec("DELETE FROM mapsuggest WHERE id=?", own.id); // they moved their pin onto the shared one
+        return Response.json({ ok: true, pending: true, filed: true, merged: true, id: dup.id, count: (Number(dup.n) || 1) + (seen ? 0 : 1), flags: chk.flags, hole });
+      }
+      if (own) { // one open suggestion per reporter per hole: a moved pin replaces the earlier one
+        sql.exec("UPDATE mapsuggest SET body=?, at=?, last_at=?, card_rev=?, geo_sig=?, hole_sig=?, flags=? WHERE id=?", body, now, now, bind.cardRev, bind.geoSig, bind.holeSig, JSON.stringify(chk.flags), own.id);
+        return Response.json({ ok: true, pending: true, filed: true, replaced: true, id: own.id, count: 1, flags: chk.flags, hole });
+      }
+      const full = open.length >= PIN_CAPS.HOLE_OPEN || count("SELECT COUNT(*) AS c FROM mapsuggest WHERE key=? AND status='open'", key) >= PIN_CAPS.KEY_OPEN ? "course-queue-full"
+        : count("SELECT COUNT(*) AS c FROM mapsuggest WHERE status='open'") >= PIN_CAPS.GLOBAL_OPEN ? "queue-full"
+        : count("SELECT COUNT(*) AS c FROM mapsuggest WHERE src=? AND status='open'", src) >= (guest ? PIN_CAPS.SRC_OPEN_GUEST : PIN_CAPS.SRC_OPEN_ACCOUNT) ? "too-many-open" : null;
+      if (full) return Response.json({ ok: true, pending: false, filed: false, reason: full, hole });
+      sql.exec("INSERT INTO mapsuggest (key,hole,body,by_txt,at,status,src,srcs,n,last_at,cid,layout,card_rev,geo_sig,hole_sig,flags) VALUES (?,?,?,?,?,'open',?,?,1,?,?,?,?,?,?,?)", key, holeNum, body,
+        String(b.by || "guest").slice(0, 80), now, src, JSON.stringify([src]), now, cx.idn ? cx.idn.cid : null, cx.idn ? cx.idn.layout : null, bind.cardRev, bind.geoSig, bind.holeSig, JSON.stringify(chk.flags));
+      const id = Number((sql.exec("SELECT last_insert_rowid() AS id").toArray()[0] as any).id);
+      // Bounded history: decided rows are trimmed (oldest first); open rows are only ever refused above, never pushed out.
+      sql.exec("DELETE FROM mapsuggest WHERE key=? AND status<>'open' AND id NOT IN (SELECT id FROM mapsuggest WHERE key=? AND status<>'open' ORDER BY id DESC LIMIT ?)", key, key, PIN_CAPS.KEY_ROWS - PIN_CAPS.KEY_OPEN);
+      sql.exec("DELETE FROM mapsuggest WHERE status<>'open' AND id NOT IN (SELECT id FROM mapsuggest WHERE status<>'open' ORDER BY id DESC LIMIT ?)", PIN_CAPS.GLOBAL_DECIDED);
+      return Response.json({ ok: true, pending: true, filed: true, id, count: 1, flags: chk.flags, hole });
     }
+    // The review queue. Each row carries what the administrator needs to judge it without opening anything else: the
+    // suggested ends, the hole as mapped now, its neighbours, the scorecard row, distance deltas, whether the
+    // scorecard or the hole's geometry changed since it was made (stale), and the workspace link for that hole.
     if (url.pathname.endsWith("/suggestions") && request.method === "GET") {
-      const key = url.searchParams.get("key");
-      const rows = (key ? sql.exec("SELECT id,key,hole,body,by_txt,at,status FROM mapsuggest WHERE key=? AND status='open' ORDER BY id DESC LIMIT 200", key) : sql.exec("SELECT id,key,hole,body,by_txt,at,status FROM mapsuggest WHERE status='open' ORDER BY id DESC LIMIT 200")).toArray() as any[];
-      const nameOf = (k: string) => { const idn = isIdKey(k) ? CourseCatalog.identOf(k) : null; if (!idn) return null; const r: any = sql.exec("SELECT name FROM courses WHERE id=?", idn.cid).toArray()[0]; return r ? String(r.name) : null; };
-      return Response.json({ ok: true, suggestions: rows.map((r) => { let body: any = {}; try { body = JSON.parse(r.body); } catch { /* */ } return { id: r.id, key: r.key, cid: isIdKey(r.key) ? (CourseCatalog.identOf(r.key)?.cid || null) : null, course: nameOf(r.key) || body.courseName || null, hole: r.hole, tee: body.hasTee ? body.hole?.tee || null : null, green: body.hasGreen ? body.hole?.greenC || null : null, by: r.by_txt, at: r.at }; }) });
+      const key = url.searchParams.get("key"), cid = url.searchParams.get("cid");
+      const cols = "id,key,hole,body,by_txt,at,status,n,last_at,card_rev,geo_sig,hole_sig,flags";
+      const rows = (key ? sql.exec(`SELECT ${cols} FROM mapsuggest WHERE key=? AND status='open' ORDER BY id DESC LIMIT 200`, key) : cid ? sql.exec(`SELECT ${cols} FROM mapsuggest WHERE cid=? AND status='open' ORDER BY id DESC LIMIT 200`, this.resolveId(cid)) : sql.exec(`SELECT ${cols} FROM mapsuggest WHERE status='open' ORDER BY id DESC LIMIT 200`)).toArray() as any[];
+      const ctx = new Map<string, ReturnType<CourseCatalog["suggestCtx"]>>();
+      return Response.json({ ok: true, total: Number((sql.exec("SELECT COUNT(*) AS c FROM mapsuggest WHERE status='open'").toArray()[0] as any).c) || 0, suggestions: rows.map((r) => this.suggestView(r, ctx)) });
     }
     // Accept applies the pin through the same endpoint-aware merge an administrator's own edit uses (a verified
-    // endpoint is never downgraded); only an id-keyed map (a catalog course) can receive it. Both outcomes are audited.
+    // endpoint is never downgraded); only an id-keyed map (a catalog course) can receive it. A suggestion whose
+    // scorecard or hole geometry changed since it was made is refused (409 stale-suggestion) unless the administrator
+    // re-reviewed it against the CURRENT state: `acceptStale` plus the current cardRev and geoSig. Both decisions need
+    // a reason and are audited; an accept also writes a map revision (restorable).
     if (url.pathname.endsWith("/suggestion") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       const row: any = b && Number.isInteger(Number(b.id)) ? sql.exec("SELECT * FROM mapsuggest WHERE id=?", Number(b.id)).toArray()[0] : null;
       if (!row || row.status !== "open") return Response.json({ ok: false, error: "not-open" }, { status: 404 });
       const by = String(b.by || "admin").slice(0, 80), reason = String(b.reason || "").trim().slice(0, 300);
       if (b.action !== "accept" && b.action !== "dismiss") return Response.json({ ok: false, error: "bad-action" }, { status: 400 });
+      const key = String(row.key); const reporters = Number(row.n) || 1;
+      let detail: any = { id: row.id, hole: row.hole, from: row.by_txt, reporters, reason, evidence: `golfer pin #${row.id}, hole ${row.hole}, reported by ${reporters} golfer${reporters === 1 ? "" : "s"}` };
       if (b.action === "accept") {
-        if (!isIdKey(String(row.key))) return Response.json({ ok: false, error: "not-a-catalog-course" }, { status: 422 });
+        if (!isIdKey(key)) return Response.json({ ok: false, error: "not-a-catalog-course" }, { status: 422 });
         if (!reason) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
+        const v = this.suggestView(row, new Map());
+        if (v.stale) {
+          const reviewed = b.acceptStale === true && String(b.cardRev ?? "") === String(v.now.cardRev ?? "") && String(b.geoSig ?? "") === String(v.now.geoSig ?? "");
+          if (!reviewed) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "suggestion-accept.refused", key, "golfer", by, JSON.stringify({ id: row.id, hole: row.hole, error: "stale-suggestion", why: v.staleWhy, reason: `Refused: the ${v.staleWhy.join(" and ")} changed since the pin was made`, evidence: `golfer pin #${row.id}, hole ${row.hole}` })); } catch { /* */ }
+            return Response.json({ ok: false, error: "stale-suggestion", staleWhy: v.staleWhy, bound: v.bound, now: v.now }, { status: 409 }); }
+        }
         let body: any = {}; try { body = JSON.parse(row.body); } catch { /* */ }
+        try { this.revBaseline(key); } catch { /* history only */ }
         const r: any = await (await this.fetch(new Request("https://do/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: row.key, holeNum: row.hole, hole: body.hole, hasTee: body.hasTee, hasGreen: body.hasGreen, teeConf: body.teeConf, greenConf: body.greenConf, provenance: "crowd", courseName: body.courseName || "crowd" }) }))).json();
         if (!r || !r.ok) return Response.json({ ok: false, error: "apply-failed" }, { status: 409 });
-      }
-      sql.exec("UPDATE mapsuggest SET status=?, decided_by=?, decided_at=? WHERE id=?", b.action === "accept" ? "accepted" : "dismissed", by, Date.now(), row.id);
-      sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), b.action === "accept" ? "suggestion-accept" : "suggestion-dismiss", String(row.key), "golfer", by, JSON.stringify({ id: row.id, hole: row.hole, from: row.by_txt, reason }));
+        try { this.revSnap(key, { by, op: "suggestion-accept", reason, evidence: `golfer pin #${row.id}, hole ${row.hole}${v.stale ? " (re-reviewed after " + v.staleWhy.join(" and ") + " changed)" : ""}` }); } catch { /* history only */ }
+        detail = { ...detail, evidence: `${detail.evidence}; made against scorecard ${v.bound.cardRev || "?"} / geometry ${v.bound.geoSig || "none"}${v.stale ? `, re-reviewed against ${v.now.cardRev || "?"} / ${v.now.geoSig || "none"}` : ""}`, stale: v.stale ? v.staleWhy : undefined, flags: v.flags.length ? v.flags : undefined, madeAgainst: v.bound, appliedTo: v.now };
+      } else if (!reason) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
+      sql.exec("UPDATE mapsuggest SET status=?, decided_by=?, decided_at=?, reason=? WHERE id=?", b.action === "accept" ? "accepted" : "dismissed", by, Date.now(), reason, row.id);
+      sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), b.action === "accept" ? "suggestion-accept" : "suggestion-dismiss", key, "golfer", by, JSON.stringify(detail));
       return Response.json({ ok: true, status: b.action === "accept" ? "accepted" : "dismissed" });
     }
     if (url.pathname.endsWith("/admindash")) {
