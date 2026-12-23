@@ -310,6 +310,7 @@ run "P12R3 universal OSM engine + worldwide corpus (geometry only)" "node" worke
 run "P12R history: deletion generations" "node" worker/p12r_history_test.mjs
 run "P12R rollback safety (Package 11 build on current data)" "node" worker/p12r_rollback_test.mjs
 run "P12R3 sandbox and account security" "node" worker/p12r3_sandbox_test.mjs
+run "P12R3 review: map authority (rename, cache, partial card, layout publish, admin pin)" "node" worker/p12r3_review_test.mjs
 run "P12R3 account-based platform administration" "node" worker/p12r3_adminauth_test.mjs
 run "P12R3 integration (admin gate x shared map x workspace x sandbox x engine)" "node" worker/p12r3_integration_test.mjs
 run "P12R3 mapping workspace workflow (draft, preview, publish, revisions)" "node" worker/p12r3_workspace_test.mjs

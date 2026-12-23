@@ -19,6 +19,26 @@
 // A casual round is never gated (honest raw scoring stays available). Sandbox ("test" env) events are judged on
 // structure only: they never read or write the shared catalog.
 import { competitionIssues } from "./cardValidate.ts";
+import { SANDBOX_NAME } from "./sandboxCourse.ts";
+
+// P12R3 (review) — the synthetic test course never hosts a production competition, WHICHEVER way the card names it
+// (catalog id, alias, provider mapping, name + place, or the bare name on a custom card). The refusal is decided
+// before any card comparison, so a right and a wrong card get the same answer (no card oracle).
+export const SANDBOX_REFUSAL: GateFail = { error: "sandbox-course", status: 422, message: `${SANDBOX_NAME} is a test course. It can only be used for test rounds and the test club's own events.` };
+const nameNorm = (n: any) => String(n ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+export const namesSandbox = (n: any) => typeof n === "string" && !!n && nameNorm(n) === nameNorm(SANDBOX_NAME);
+
+/** The sandbox refusal alone (no card rules): for a production competition path that does not run the whole gate.
+ *  The name, or whatever the catalog resolves the id / name + place to. Fails CLOSED when the catalog cannot answer. */
+export async function sandboxGate(env: any, cfg: any): Promise<GateFail | null> {
+  if (String(cfg?.env || "").toLowerCase() === "test") return null;
+  if (namesSandbox(cfg?.courseName)) return { ...SANDBOX_REFUSAL };
+  if (!cfg?.courseName && !cfg?.courseId) return null;
+  const cat = env?.COURSE_CATALOG; let r: any = null;
+  try { r = cat ? await cat.get(cat.idFromName("global")).fetch("https://do/compcheck", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: cfg.courseId || null, name: cfg.courseName || "", where: cfg.courseWhere || "", teeName: null, category: null }) }).then(async (res: Response) => (res.ok ? res.json() : null)) : null; } catch { r = null; }
+  if (!r || typeof r !== "object" || typeof r.found !== "boolean") return { error: "course-check-unavailable", status: 503, message: "The course database couldn't be checked just now, so the round wasn't started. Try again in a moment." };
+  return r.sandbox === true ? { ...SANDBOX_REFUSAL } : null;
+}
 
 export type GateFail = { error: string; message: string; issues?: any[]; status?: number };
 
@@ -51,6 +71,7 @@ export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boo
   const isTest = String(cfg.env || "").toLowerCase() === "test";
   const custom = cfg.customCard && typeof cfg.customCard === "object" && String(cfg.customCard.reason || "").trim().length >= 3;
   if (isTest) return null; // sandbox: structure only, never the shared catalog
+  if (namesSandbox(cfg.courseName)) return { ...SANDBOX_REFUSAL };
   if (!cfg.courseName && !cfg.courseId) {
     if (custom) { cfg.courseSource = "custom"; return null; }
     return { error: "course-identity-required", message: "Pick the course from the course search, or confirm this is your own scorecard." };
@@ -63,6 +84,7 @@ export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boo
       .then(async (res: Response) => (res.ok ? res.json() : null)) : null;
   } catch { r = null; }
   if (!compcheckShapeOk(r)) return { error: "course-check-unavailable", status: 503, message: "The course database couldn't be checked just now, so the event wasn't created. Try again in a moment." };
+  if (r.sandbox === true) return { ...SANDBOX_REFUSAL }; // the catalog resolved the test course: refused for every production caller
   if (r.ambiguous) return { error: "course-ambiguous", message: "More than one course in the database has this name. Pick the course from the course search so the right one is used." };
   if (!r.found) {
     if (r.idUnknown) return { error: "course-id-unknown", message: "This event points at a course that isn't in the course database. Pick the course again from the course search." };

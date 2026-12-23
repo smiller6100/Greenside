@@ -303,7 +303,10 @@ const clean = (id, r, n, name) => {
   ok(geoMeters(el.m.holes[0].tee, mw.holes[0].tee) > 400000 && !mw.holes.some((h) => wayIdx(el.f.ways, h) >= 0), "the two Timber Ridges are 400+ km apart and share no geometry: the name alone never identifies the course");
   // the East Lansing point never yields the Wisconsin holes, even when the provider only has Wisconsin data in range (nothing near)
   const cross = await holemap(other, { lat: 42.7797, lng: -84.4273, holes: 18, name: "Timber Ridge Golf Club" });
-  ok(!cross.available || cross.holes.every((h) => h.tee[0] > 45), "note: the parser trusts the provider's radius; a same-name course elsewhere is only excluded by the query location (the catalog coordinate), which is why the coordinate — not the name — is the identity");
+  // (review) asserted as what it IS, not as an either-way note: this stub hands back the Wisconsin data whatever point is
+  // asked for, and the parser builds exactly those holes, with no identity and nothing saved. The point of the case:
+  // only the query location (the catalog coordinate) keeps a same-name course out, never the name.
+  ok(cross.available === true && cross.holes.length === 18 && cross.holes.every((h) => h.tee[0] > 45) && !cross.cid && cross.trusted !== true && cross.geoState !== "verified" && cross.geoState !== "plausible", `documented limit: the parser trusts the provider's radius (given Wisconsin data it builds Wisconsin holes), unidentified and unverified (${cross.geoState})`);
   row({ course: "Timber Ridge GC (East Lansing)", country: FIX.timber_ridge_east_lansing.country, holes: 18, config: "single 18", outcome: "18/18, numbered, contained, continuous", limits: `${el.st.missingTee.length} hole without a tee box, ${el.st.missingGreen.length} without a green outline, ${el.st.twoNode.length} two-point lines` });
   row({ course: "Timber Ridge GC (Minocqua) — same name, other course", country: "USA (Wisconsin)", holes: 18, config: "single 18", outcome: "18/18; kept as a same-name disambiguation case", limits: "not the owner's reference" });
 }
@@ -461,7 +464,8 @@ console.log("\n== H. through the catalog (identity, layouts, loop chosen by card
   ok(!sv.found && !svWhole.found && a.geoState === "unchecked" && !a.assoc && !a.validation && !a.trusted, "H1: the composed map is served unchecked for this answer and is banked nowhere (not under cid:<id>/n:pennink+colt, not under the bare course id) until nines are validated");
   const a2 = await q("n:pennink+colt"); ok(a2.available && a2.holes.length === 18 && a2.holes[0].line.join() === a.holes[0].line.join() && a2.loopBy === "layout" && a2.geoState === "unchecked" && !(await saved(`cid:${rec.id}/n:pennink+colt`)).found, "H1: asked again, the same loops are selected again and it is still not banked");
   const b = await q("n:vanhengel+pennink"); ok(b._live && b.holes[9].line.join() === a.holes[0].line.join() && b.holes[0].line.join() !== a.holes[0].line.join(), "H1: another pair of nines is a different map under a different key (Pennink is 10-18 here)");
-  const none = await q(null); ok(!none.available || none.ambiguous, "H1: a three-nine catalog course asked for with no layout is never given one nine's map as \"the course\"");
+  const none = await q(null); console.log(`   no layout: available ${none.available}, reason ${none.reason}, holes ${none.holes?.length}, ambiguous ${!!none.ambiguous}, guidance ${none.guidance}`);
+  ok(none.available === true && !!none.ambiguous && none.guidance === "withheld" && none.trusted !== true && !(await saved(`cid:${rec.id}`)).found, "H1: a three-nine catalog course asked for with no layout is never given one nine's map as \"the course\"");
   // catalog nines whose names OSM does not use: nothing is guessed
   const rec2 = await up({ name: "Kennemer Twenty Seven", where: "Zandvoort, NL", lat: 52.3725, lng: 4.5575, holes: [...nine("Red", 0), ...nine("White", 9), ...nine("Blue", 18)], source: "provider", coordSrc: "provider" });
   const c = await holemap(osm, { lat: 52.3725, lng: 4.5575, holes: 18, name: "Kennemer Twenty Seven", cid: rec2.id, layout: "n:red+white" });
@@ -504,7 +508,7 @@ console.log("\n== H. through the catalog (identity, layouts, loop chosen by card
   const wr = await up({ name: "P12R3 Control Course", where: "Hartland, WI", holes: tt[1].holes, tees: tt, defaultTee: tt[1].name, source: "provider", coordSrc: "provider", lat: 43.1144, lng: -88.3225 });
   const wm = await holemap(bc, { lat: 43.1144, lng: -88.3225, holes: 18, name: "P12R3 Control Course", cid: wr.id });
   console.log(`   weakest pair through the worker (Bergamont OFFICIAL card on Bristlecone ground): available ${!!wm.available}, assoc ${wm.assoc?.status} (${wm.assoc?.fails} range fails, ${wm.assoc?.teeOff}/${wm.assoc?.teeN} off the best tee), guidance ${wm.guidance ?? "shown"}`);
-  ok(!wm.available || (wm.guidance === "withheld" && wm.assoc.status === "mismatch" && wm.assoc.teeOff >= 8), "H3: the weakest wrong-course pair is withheld with most holes off every tee (it stood on 2 of 18 before)");
+  ok(wm.available === true && wm.guidance === "withheld" && wm.assoc.status === "mismatch" && wm.assoc.teeOff >= 8 && wm.trusted !== true, "H3: the weakest wrong-course pair is answered WITH the mismatch verdict and its guidance withheld, most holes off every tee (it stood on 2 of 18 before)");
   ok(!(await saved(`cid:${wr.id}`)).found, "H3: the mismatching geometry was not banked for that course");
 }
 { // H4. admin: the loops of an ambiguous ground are offered one by one
@@ -513,6 +517,91 @@ console.log("\n== H. through the catalog (identity, layouts, loop chosen by card
   const d = await get(`/api/admin/courses/osmcourses?id=${rec.id}`, { "x-admin-key": "K" }); const cs = d.courses || [];
   ok(d.ok && cs.some((c) => !c.loop && c.ambiguous) && ["vanhengel", "pennink", "colt"].every((k) => cs.some((c) => c.loop === k && c.holes === 9 && !c.ambiguous && c.sig && c.struct && c.struct.dup.length === 0)), `H4: the admin list offers the whole (ambiguous) ground and each of its three loops separately (${cs.map((c) => c.loop || "all").join(", ")})`);
   const nonAdmin = await get(`/api/admin/courses/osmcourses?id=${rec.id}`); ok(nonAdmin._status === 401 || nonAdmin._status === 403 || nonAdmin.ok !== true, "H4: the list is an admin route");
+}
+
+// =================================================================== I. independent review: engine fixes
+console.log("\n== I. review fixes: hole number from a name, one-letter loops, consecutive nines, unit inference, forward tees, rescued holes");
+{ // I1. the hole number is the number the hole word marks, never a par / handicap / yardage after it
+  const T = [
+    [{ name: "Hole 7 Par 3" }, 7, null], [{ name: "Hole 7 (Par 4)" }, 7, null], [{ name: "Hole 12 HCP 4" }, 12, null], [{ name: "Hole 3 (Men 320m / Ladies 280m)" }, 3, null], [{ name: "Hoyo 3 Par 5" }, 3, null],
+    [{ name: "East 3 Par 4" }, 3, "east"], [{ name: "Hole 18, Hcp 2" }, 18, null], [{ name: "Hole 3 White 150" }, 3, null], [{ ref: "3", name: "1st Hole" }, 3, null], [{ name: "第4洞" }, 4, null], [{ name: "3番ホール" }, 3, null], [{ name: "4번 홀" }, 4, null],
+    // words in a hole's own name are not a loop label
+    [{ ref: "5", name: "Hole 5 - Burn" }, 5, null], [{ ref: "4", name: "Agujero 4" }, 4, null], [{ ref: "4", name: "Dołek 4" }, 4, null], [{ ref: "4", name: "Hola 4" }, 4, null], [{ ref: "4", name: "Fairway 4" }, 4, null],
+    // ... while real loop labels keep working
+    [{ ref: "M1" }, 1, "m"], [{ ref: "1M" }, 1, "m"], [{ ref: "Red 7" }, 7, "red"], [{ ref: "7e" }, 7, "e"],
+  ];
+  for (const [tags, num, group] of T) { const r = parseHoleRef(tags); ok(r.num === num && r.group === group, `I1: parseHoleRef(${JSON.stringify(tags)}) -> ${num}/${group} (got ${r.num}/${r.group})`); }
+  const L = ring(0, 0, 700, 18); const pars = [4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 4, 3, 5, 4, 4, 3, 4, 5];
+  const d1 = { elements: [...L.map((h, k) => holeWay(h, { name: `Hole ${k + 1} Par ${pars[k]}` }))] };
+  const m1 = await holemap(d1, { lat: P(0, 0)[0] + 0.3, lng: P(0, 0)[1], holes: 18, name: "Synthetic Named Par Golf Club" });
+  const m1b = await holemap({ elements: d1.elements.map((e) => ({ ...e })) }, { lat: P(0, 0)[0], lng: P(0, 0)[1] + 0.0004, holes: 18, name: "Synthetic Named Par Golf Club" });
+  void m1;
+  ok(m1b.available && refsOf(m1b).join() === seq(18) && !m1b.ambiguous && m1b.holes.every((h, k) => geoMeters(h.tee, L[k].tee) < 2), `I1: 18 ways named "Hole N Par P" with no ref are holes 1-18 in order, not numbered by their par (${refsOf(m1b).join()})`);
+  // I2. each hole's own name ("4 - Tea Olive") is not a loop: no junk loops, no ambiguity
+  const names = ["Tea Olive", "Pink Dogwood", "Flowering Peach", "Flowering Crab Apple", "Magnolia", "Juniper", "Pampas", "Yellow Jasmine", "Carolina Cherry", "Camellia", "White Dogwood", "Golden Bell", "Azalea", "Chinese Fir", "Firethorn", "Redbud", "Nandina", "Holly"];
+  const d2 = { elements: [...L.map((h, k) => holeWay(h, { ref: String(k + 1), name: `${k + 1} - ${names[k]}` }))] };
+  const m2 = await holemap(d2, { lat: P(0, 0)[0], lng: P(0, 0)[1] + 0.0008, holes: 18, name: "Synthetic Named Holes Golf Club" });
+  ok(m2.available && refsOf(m2).join() === seq(18) && !m2.ambiguous && !(m2.loops && m2.loops.length > 1) && m2.guidance !== "withheld", `I2: holes that each carry their own name are one course of 18, not eighteen "loops" (loops ${JSON.stringify((m2.loops || []).map((l) => l.key || l))})`);
+}
+{ // I3. a one-letter loop is named by a compass word, never by the initial of some other word in the course's name
+  ok(!groupMatchesName({ key: "e", label: "e" }, "Elkhorn") && !groupMatchesName({ key: "e", label: "e" }, "Event") && !groupMatchesName({ key: "w", label: "w" }, "Wisconsin") && !groupMatchesName({ key: "s", label: "s" }, "Sandbelt") && !groupMatchesName({ key: "w", label: "w" }, "Women"), "I3: E / W / S are not Elkhorn, Event, Wisconsin, Sandbelt or Women");
+  ok(groupMatchesName({ key: "e", label: "e" }, "East") && groupMatchesName({ key: "e", label: "e" }, "Est") && groupMatchesName({ key: "w", label: "w" }, "西コース") && groupMatchesName({ key: "n", label: "n" }, "Nord") && groupMatchesName({ key: "r", label: "r" }, "Red", { initial: true }) && !groupMatchesName({ key: "r", label: "r" }, "Red"), "I3: a compass word in any supported language still names its one-letter loop; a nine's own name matches by initial only where a NINE is being named (layout)");
+  const ev = osmOf("evergreen_27"); const w0 = ev.elements.find((e) => e.type === "way" && e.tags && e.tags.golf === "hole"); let k = 0;
+  for (const name of ["Evergreen Golf Club Elkhorn", "Evergreen Golf Club - Elkhorn, Wisconsin", "Evergreen Golf Club Southeast Wisconsin", "Evergreen Golf Club & Event Center"]) {
+    const m = await holemap(ev, { lat: w0.geometry[0].lat + (k += 0.0003), lng: w0.geometry[0].lon, holes: 18, name });
+    ok(m.available && !m.loop && !!m.ambiguous && m.guidance === "withheld", `I3: evergreen (real OSM, loops N / E / S) asked for as "${name}": no loop is picked from the town or marketing words (loop ${JSON.stringify(m.loop || null)}, ${m.ambiguous ? "ambiguous, withheld" : "NOT flagged"})`); }
+  const mN = await holemap(ev, { lat: w0.geometry[0].lat + (k += 0.0003), lng: w0.geometry[0].lon, holes: 18, name: "Evergreen Golf Club North" });
+  ok(mN.available && (mN.loop || []).join() === "n" && mN.loopBy === "name" && !mN.ambiguous, `I3: (control) "Evergreen Golf Club North" still selects the N loop (${JSON.stringify(mN.loop)})`);
+  const rm = osmOf("royal_melbourne_au"); let j = 0;
+  for (const name of ["Royal Melbourne Golf Club Est. 1891", "The Royal Melbourne Golf Club Sandbelt Experience", "Royal Melbourne Golf Club Women's"]) {
+    const m = await holemap(rm, { lat: -37.97, lng: 145.03 + (j += 0.0003), holes: 18, name });
+    ok(m.available && !m.loop && !!m.ambiguous && m.guidance === "withheld", `I3: royal melbourne (real OSM, 1W-18W / 1E-18E) asked for as "${name}": neither course is picked from an unrelated word (loop ${JSON.stringify(m.loop || null)})`); }
+}
+{ // I4. catalog nines by name when OpenStreetMap numbers the three nines 1-27 consecutively
+  const A = ring(0, 0, 450, 9), B = ring(1400, 0, 450, 9), C = ring(700, 1300, 450, 9); const QQ = P(700, 600);
+  const bound = (name, cx, cy, r) => ({ type: "way", id: SID++, tags: { leisure: "golf_course", name }, geometry: sq(cx, cy, r).map(ll) });
+  const nine = (n, off) => Array.from({ length: 9 }, (_, i) => ({ num: off + i + 1, par: 4, si: i + 1, yards: 0, nine: n }));
+  const doc = { elements: [bound("Synthetic Tri Golf Club", 700, 600, 2000), ...[A, B, C].flatMap((Lp, li) => Lp.map((h, i) => holeWay(h, { ref: String(li * 9 + i + 1), name: `${["Red", "White", "Blue"][li]} ${li * 9 + i + 1}` })))] };
+  const at = { lat: QQ[0] + 0.4, lng: QQ[1] };
+  const docAt = doc; void at;
+  const rec = await up({ name: "Synthetic Tri Golf Club", where: "Nowhere", lat: QQ[0], lng: QQ[1], holes: [...nine("Red", 0), ...nine("White", 9), ...nine("Blue", 18)], source: "provider", coordSrc: "provider" });
+  const m = await holemap(docAt, { lat: QQ[0], lng: QQ[1], holes: 18, name: "Synthetic Tri Golf Club", cid: rec.id, layout: "n:blue+red" });
+  const h1 = m.holes && m.holes.find((h) => h.ref === 1), h10 = m.holes && m.holes.find((h) => h.ref === 10);
+  ok(m.available && m.holes.length === 18 && refsOf(m).join() === seq(18) && m.loopBy === "layout" && (m.loop || []).join() === "blue,red" && h1 && geoMeters(h1.tee, C[0].tee) < 2 && h10 && geoMeters(h10.tee, A[0].tee) < 2,
+    `I4: layout n:blue+red on nines numbered 1-9 / 10-18 / 19-27 serves Blue then Red as holes 1-18 (hole 1 is OSM 19, hole 10 is OSM 1), not OSM holes 1-18 (${JSON.stringify(m.loop || null)} by ${m.loopBy})`);
+  const wh = await holemap(docAt, { lat: QQ[0], lng: QQ[1], holes: 18, name: "Synthetic Tri Golf Club", cid: rec.id, layout: "n:white+blue" });
+  const w1 = wh.holes && wh.holes.find((h) => h.ref === 1);
+  ok(wh.available && (wh.loop || []).join() === "white,blue" && w1 && geoMeters(w1.tee, B[0].tee) < 2, "I4: another pair (White + Blue) is its own selection");
+}
+{ // I5. unit inference on OFFICIAL yard cards: a tee that merely sits about 9% forward is not read as metres
+  for (const g of LEG) for (let drop = 1; drop < g.tees.length; drop++) { const tees = g.tees.slice(drop); const rows = cardFromRecord(tees[0].holes, tees); const u = inferCardUnit(g.holes.map((h) => measureHole(h).lineYds), rows);
+    ok(u.unit === "yd" && u.source === "assumed", `I5: ${g.short} official card without its ${drop} back tee(s) (${tees.map((t) => t.name).join("/")}) is still read as yards (${u.unit}/${u.source})`); }
+  for (const g of LEG) for (const t of g.tees) { const u = inferCardUnit(g.holes.map((h) => measureHole(h).lineYds), cardFromRecord(t.holes, null)); ok(u.unit === "yd", `I5: ${g.short} "${t.name}" alone, as a golfer's device sends it, is read as yards (${u.unit}/${u.source})`); }
+  // (control) a card that really is the same lengths in metres is still inferred as metres
+  const g0 = LEG[2]; const metric = g0.holes.map((h, i) => ({ num: i + 1, par: g0.tees[0].holes[i].par, yards: Math.round(measureHole(h).lineYds / 1.0936133) }));
+  const um = inferCardUnit(g0.holes.map((h) => measureHole(h).lineYds), cardFromRecord(metric, null));
+  ok(um.unit === "m" && um.source === "inferred", `I5: (control, SYNTHETIC) the mapped lengths written in metres are still inferred as metres (${um.unit}/${um.source})`);
+}
+{ // I6. a golfer playing a forward tee: the device's one-tee card is a floor for the mapped (back-tee) centerline
+  const { selectedTeeRows, holeFit } = ENG; let ownBad = [], crossOk = [], n = 0, exactBad = 0;
+  for (const a of LEG) for (const g of LEG) a.tees.forEach((t) => { const rows = selectedTeeRows(t.holes.map((h) => ({ num: h.num, par: h.par, yards: h.yards }))); const rep = assocReport(g.holes, rows);
+    const exact = assocReport(g.holes, t.holes.map((h) => ({ num: h.num, par: h.par, yardsMin: h.yards, yardsMax: h.yards })));
+    if (a === g) { n++; if (exact.status !== "ok") exactBad++; if (rep.status === "mismatch") ownBad.push(`${a.short} ${t.name}`); } else if (rep.status !== "mismatch") crossOk.push(`${a.short} ${t.name} on ${g.short}`); });
+  console.log(`   one-tee cards as the device sends them (${n} official tees on their own course): rejected ${ownBad.length} (${ownBad.join(", ") || "none"}); read as an exact length instead, ${exactBad} would not be "ok"; wrong-course pairs accepted: ${crossOk.length}`);
+  ok(typeof selectedTeeRows === "function" && typeof holeFit === "function" && ownBad.length <= 2 && ownBad.every((x) => /Teal|Green/.test(x)) && exactBad > ownBad.length + 4, `I6: forward tees of a course's own official card are no longer rejected by the one-tee check (${ownBad.length} of ${n} still are: ${ownBad.join(", ") || "none"}; ${exactBad} were not ok as exact lengths)`);
+  ok(crossOk.length === 0, `I6: every tee of a WRONG course's card is still a mismatch under the same reading (${crossOk.length} accepted)`);
+}
+{ // I7. a boundary drawn round the first nine only: the second nine is rescued by numbering + routing and then NOT held
+  const F = ring(0, 0, 450, 9), G = ring(1000, 0, 450, 9, Math.PI); const O = P(0, 0);
+  const doc3 = { elements: [{ type: "way", id: SID++, tags: { leisure: "golf_course", name: "Synthetic Half Boundary Golf Club" }, geometry: sq(0, 0, 520).map(ll) }, ...F.map((h, i) => holeWay(h, { ref: String(i + 1) })), ...G.map((h, i) => holeWay(h, { ref: String(i + 10) }))] };
+  const m3 = await holemap(doc3, { lat: O[0], lng: O[1] + 0.0012, holes: 18, name: "Synthetic Half Boundary Golf Club" });
+  const outM = (m3.holes || []).filter((h) => h.q && h.q.out >= 250).length;
+  ok(m3.available && refsOf(m3).join() === seq(18) && outM >= 5 && !m3.holdHoles && !(m3.struct && m3.struct.held) && m3.guidance !== "withheld", `I7: holes 10-18 lie up to 900 m outside the drawn boundary (${outM} of them 250 m or more) and follow on from hole 9: none is held (${JSON.stringify(m3.holdHoles || [])})`);
+  // (control) a hole far away that nothing joins is still held
+  const far = { tee: P(6000, 6000), green: P(6300, 6000) };
+  const doc4 = { elements: [...doc3.elements.filter((e) => e.tags.ref !== "14").map((e) => ({ ...e })), holeWay(far, { ref: "14" })] };
+  const m4 = await holemap(doc4, { lat: O[0], lng: O[1] + 0.0016, holes: 18, name: "Synthetic Half Boundary Golf Club" });
+  ok(m4.available && (!m4.holes.some((h) => h.ref === 14 && geoMeters(h.tee, far.tee) < 2) || (Array.isArray(m4.holdHoles) && m4.holdHoles.includes(14))), `I7: (control) a "hole 14" six kilometres away is either not taken into the course or held (${JSON.stringify(m4.holdHoles || [])})`);
 }
 
 await mf.dispose();

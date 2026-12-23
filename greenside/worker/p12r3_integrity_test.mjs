@@ -267,12 +267,16 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   // (2) an earlier map that DOES fit: still no write on a read; the worker adopts it explicitly, validated and audited
   const at2 = { lat: BRI.lat - 0.0012, lng: BRI.lng - 0.0012 }; const k2 = `${at2.lat.toFixed(4)},${at2.lng.toFixed(4)}`;
   const L2 = await prov("Heritage Fit Club", "Hartland, WI", at2, BRI.holes, BRI.tees);
-  await cat("savemap", { coordkey: `${k2}|heritagefitclub`, name: "Heritage Fit Club", map: { available: true, holes: briGeo.holes, counts: briGeo.counts } });
+  await cat("savemap", { coordkey: `${k2}|heritagefitclub`, name: "Heritage Fit Club", map: { available: true, holes: briGeo.holes, counts: briGeo.counts }, verified: true });
+  const leg2 = await saved(`${k2}|heritagefitclub`);
   const g2 = await cat(`getmap?key=${encodeURIComponent("cid:" + L2.id)}&legacy=${k2}&namekey=${encodeURIComponent(k2 + "|heritagefitclub")}&course=x&holes=18`);
   ok(g2.found && g2.unadopted === true && g2.integrity.validated === true && !(await saved(`cid:${L2.id}`)).found, "H: an earlier map that fits is also only OFFERED by a read (nothing written)");
   const calls0 = osmCalls; const r2 = (await hm(L2)).j; const sv2 = await saved(`cid:${L2.id}`); const au = await audit(L2.id);
   ok(r2.available && r2.geoState === "plausible" && sv2.found && !sv2.unadopted && sigOf(sv2.map) === sigOf(briGeo) && sv2.integrity.stamp === "current" && au.some((a) => a.op === "adopt-validated") && osmCalls === calls0,
     `H: through the validated path it becomes the course's map: adopted, stamped and audited, with no provider call (${au.map((a) => a.op).join(",")})`);
+  // (review) the earlier row was marked verified under its name/coordinate key: the automatic adoption does not carry
+  // that flag to the course. Only an administrator's own assignment keeps an earlier verification.
+  ok(leg2.verified === true && sv2.verified !== true && r2.trusted !== true && r2.geoState !== "verified", `H: a map adopted automatically arrives UNVERIFIED although the earlier row was verified (${sv2.verified}, ${r2.geoState})`);
   // (3) a non-authoritative course: the earlier map is served for the response, unchecked, and never copied
   const at3 = { lat: BRI.lat + 0.0023, lng: BRI.lng - 0.0021 }; const k3 = `${at3.lat.toFixed(4)},${at3.lng.toFixed(4)}`;
   const L3 = { ...(await cat("upsert", { name: "Golfer Made Club", where: "Hartland, WI", lat: at3.lat, lng: at3.lng, holes: BRI.holes, source: "round" })), name: "Golfer Made Club", ...at3 };

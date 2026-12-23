@@ -199,6 +199,7 @@ export interface StartDeps {
   createRound: (env: any, ctx: ExecutionContext, cfg: any, fixed?: { code: string; adminToken: string; tag: string }) => Promise<{ code: string; adminToken: string; lat?: number | null; lng?: number | null }>;
   catalogGet?: (id: string) => Promise<any | null>;
   courseGate?: (env: any, cfg: any) => Promise<{ error: string; message: string; issues?: any[] } | null>; // P11-4
+  sandboxGate?: (env: any, cfg: any) => Promise<{ error: string; message: string; status?: number } | null>; // P12R3 (review)
 }
 export async function handleLeagueStart(request: Request, env: any, ctx: ExecutionContext, stub: DurableObjectStub, fwdHeaders: Record<string, string>, deps: StartDeps): Promise<Response> {
   const b = await request.json<any>().catch(() => ({}));
@@ -226,6 +227,13 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
   const ll = cat || (mem && (!cat || kmBetween(cat, mem) < 50) ? mem : null);
   const prov = d.prov || { env: "prod", owner: null, orgId: null };
   let created: { code: string; adminToken: string; lat?: number | null; lng?: number | null };
+  // P12R3 (review) — the synthetic test course never hosts a production league round. This runs on EVERY start that is
+  // not a recovered one: the fuller gate below is skipped whenever the league has reserved a round code, which the
+  // check phase always does, so it cannot be relied on for this.
+  if (deps.sandboxGate && !d.recovered) {
+    const g = await deps.sandboxGate(env, { roundType: "league", courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, env: prov.env });
+    if (g) { await call({ phase: "abort", nonce: d.nonce }).catch(() => null); return J({ ok: false, ...g }, g.status || 422); }
+  }
   if (deps.courseGate && !(d.roundCode && d.host && d.tag)) { // P11-4 (a resumed start already passed the gate)
     const g = await deps.courseGate(env, { roundType: "league", formats: plan.formats, handicapMode: plan.handicapMode, course: plan.course, tees: plan.tees, teeName: plan.teeName, courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, env: prov.env });
     if (g) { await call({ phase: "abort", nonce: d.nonce }).catch(() => null); return J({ ok: false, ...g }, 422); }

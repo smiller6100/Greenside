@@ -25,11 +25,15 @@ const VIEWS: [string, string][] = [["active", "Outstanding"], ["in-progress", "I
 const when = (t: number | null) => { if (!t) return ""; try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
 const layoutLabel = (l: string | null) => (l ? l.replace(/^n:/, "").split("+").map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(" + ") : "Whole course");
 /** The deep link into the mapping workspace for a task: course, layout, hole, the issue highlighted. */
-export const taskLink = (t: any) => `course/${t.cid}/map?${t.layout ? `layout=${encodeURIComponent(t.layout)}&` : ""}${t.hole ? `hole=${t.hole}&` : ""}issue=${encodeURIComponent(t.code)}&msg=${encodeURIComponent(`${MC_LABEL[t.code] || t.code}${t.detail ? `: ${t.detail}` : ""}`.slice(0, 240))}`;
+export const taskLink = (t: any, from?: string) => `course/${t.cid}/map?${from ? `from=mapping${from !== "active" ? "." + encodeURIComponent(from) : ""}&` : ""}${t.layout ? `layout=${encodeURIComponent(t.layout)}&` : ""}${t.hole ? `hole=${t.hole}&` : ""}issue=${encodeURIComponent(t.code)}&msg=${encodeURIComponent(`${MC_LABEL[t.code] || t.code}${t.detail ? `: ${t.detail}` : ""}`.slice(0, 240))}`;
 
 export default function MappingCenter({ adminKey, go }: { adminKey: string; go: (p: string) => void }) {
   const H = { "x-admin-key": adminKey, "content-type": "application/json" };
-  const [view, setView] = useState("active");
+  // The selected view lives in the address (#/admin/mapping?view=outage), so Back from a course returns to the same list.
+  const viewOf = () => { const v = new URLSearchParams(location.hash.split("?")[1] || "").get("view") || "active"; return VIEWS.some(([id]) => id === v) ? v : "active"; };
+  const [view, setViewSt] = useState(viewOf);
+  const setView = (v: string) => { setViewSt(v); try { history.replaceState(null, "", `#/admin/mapping${v !== "active" ? `?view=${encodeURIComponent(v)}` : ""}`); } catch { /* */ } };
+  useEffect(() => { const on = () => { if (/^#\/admin\/mapping/.test(location.hash)) setViewSt(viewOf()); }; window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const [d, setD] = useState<any>(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<number | null>(null);
@@ -102,7 +106,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
           <div className="cda-tile" data-count="completed"><b>{c.completed}</b><span>Completed{c.completed7 ? ` · ${c.completed7} in the last 7 days` : ""}</span></div>
         </div>
       )}
-      {c && c.outages > 0 && view !== "outage" && <p className="hint left" data-testid="mc-outage-note">{c.outages} course{c.outages > 1 ? "s" : ""} could not be checked because the map provider was unreachable. That is not a missing map: it is asked again automatically. <button className="cda-link" onClick={() => setView("outage")}>Show</button></p>}
+      {c && c.outages > 0 && view !== "outage" && <p className="hint left" data-testid="mc-outage-note">{c.outages} course{c.outages > 1 ? "s" : ""} could not be checked because the map provider was unreachable. That is not a missing map: it is asked again, a limited number of times, whenever the Mapping Center is opened. <button className="cda-link" onClick={() => setView("outage")}>Show</button></p>}
       {caps && (caps.full || caps.hit) && (
         <p className="mc-cap" role="status" data-testid="mc-cap"><AlertTriangle size={16} aria-hidden /> {caps.full ? `The queue is full (${caps.active} of ${caps.maxActive} tasks). New problems are not being filed until tasks are completed. ` : ""}{caps.hit ? `${caps.hit.dropped} problem${caps.hit.dropped === 1 ? " was" : "s were"} not filed because a limit was reached (${caps.hit.kind === "course" ? `${caps.perCourse} open tasks per course` : caps.hit.kind === "rate" ? `${caps.newPerHour} new tasks per hour` : `${caps.maxActive} open tasks in all`}), last ${when(caps.hit.at)}. They are filed again when they are next met.` : ""}</p>
       )}
@@ -129,7 +133,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
                       {hg.tasks.map((t: any) => { const sv = SEV[t.severity] || SEV.review; const isOpen = open === t.id; const outage = t.code === "provider-outage"; const closed = t.status === "resolved" || t.status === "dismissed"; return (
                         <div key={t.id} className={`mc-task ${isOpen ? "open" : ""}`} data-task={t.id} data-code={t.code} data-hole={t.hole || 0} data-status={t.status} data-n={t.n}>
                           <div className="mc-task-row">
-                            <button className="mc-task-main" onClick={() => go(taskLink(t))} aria-label={`${MC_LABEL[t.code] || t.code}${t.hole ? `, hole ${t.hole}` : ""}: open in the mapping editor`}>
+                            <button className="mc-task-main" onClick={() => (outage ? void openTask(t) : go(taskLink(t, view)))} aria-label={outage ? `${MC_LABEL[t.code] || t.code}: show details` : `${MC_LABEL[t.code] || t.code}${t.hole ? `, hole ${t.hole}` : ""}: open in the mapping editor`}>
                               <span className="mc-task-t"><b>{MC_LABEL[t.code] || t.code}</b><span className={`cda-chip ${closed ? (t.status === "resolved" ? "ok" : "") : sv[1]}`}>{t.status === "resolved" ? "Resolved" : t.status === "dismissed" ? "Dismissed" : t.status === "in-progress" ? "In progress" : sv[0]}</span></span>
                               <span className="mc-task-d">{t.detail}</span>
                               <span className="mc-task-m" data-testid="mc-task-meta">{t.n > 0 ? `Met ${t.n} time${t.n === 1 ? "" : "s"}${t.days > 1 ? ` on ${t.days} days` : ""}` : "Found by a check"} · first {when(t.firstAt)} · last {when(t.lastAt)}{t.assignee ? ` · assigned to ${who(t.assignee)}` : ""}{t.reopened ? ` · reopened ${t.reopened}×` : ""}</span>
@@ -140,18 +144,18 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
                             <div className="mc-detail" data-testid="mc-detail">
                               {!outage && factsFor(t)}
                               {closed && t.resolution && <p className="hint left">{t.status === "resolved" ? "Resolved" : "Dismissed"} {when(t.resolvedAt)} by {t.resolvedBy === "system" ? "the automatic check" : who(t.resolvedBy)}: {t.resolution}</p>}
-                              {outage && <p className="hint left">No map source could be reached when this course was last asked for. This says nothing about the course itself.{t.retryN ? ` Asked again ${t.retryN} time${t.retryN === 1 ? "" : "s"}.` : ""}{t.retryAt && !closed ? ` Next automatic check after ${when(t.retryAt)}.` : ""}</p>}
+                              {outage && <p className="hint left">No map source could be reached when this course was last asked for. This says nothing about the course itself.{t.retryN ? ` Asked again automatically ${t.retryN} time${t.retryN === 1 ? "" : "s"}.` : ""}{closed ? "" : t.retryN < (caps?.maxRetry ?? 6) ? (t.retryAt ? ` Next automatic check: when the Mapping Center is opened after ${when(t.retryAt)} (${t.retryN} of ${caps?.maxRetry ?? 6} automatic checks used).` : "") : ` Automatic checks have stopped after ${t.retryN} attempts. Use "Check again now".`}</p>}
                               <div className="mc-acts">
-                                {!outage && <button className="primary" onClick={() => go(taskLink(t))}><MapPinned size={15} /> Open in the mapping editor</button>}
+                                {!outage && <button className="primary" onClick={() => go(taskLink(t, view))}><MapPinned size={15} /> Open in the mapping editor</button>}
                                 {outage && !closed && <button className="primary" disabled={busy} onClick={() => void act(t, "retry")}><RefreshCw size={15} /> Check again now</button>}
-                                {!closed && t.assignee !== d.me && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "assign")}><UserCheck size={15} /> Assign to me</button>}
-                                {!closed && (d.admins || []).filter((a: any) => a.actor !== d.me).length > 0 && (
+                                {!closed && !outage && t.assignee !== d.me && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "assign")}><UserCheck size={15} /> Assign to me</button>}
+                                {!closed && !outage && (d.admins || []).filter((a: any) => a.actor !== d.me).length > 0 && (
                                   <select className="mc-assign" aria-label="Assign to an administrator" value="" disabled={busy} onChange={(e) => { if (e.target.value) void act(t, "assign", { assignee: e.target.value }); }}>
                                     <option value="">Assign to…</option>
                                     {(d.admins || []).filter((a: any) => a.actor !== d.me).map((a: any) => <option key={a.actor} value={a.actor}>{a.label || a.actor}</option>)}
                                   </select>)}
                                 {!closed && t.assignee && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "unassign")}>Unassign</button>}
-                                {t.status === "open" && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "start")}><Play size={15} /> Start work</button>}
+                                {t.status === "open" && !outage && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "start")}><Play size={15} /> Start work</button>}
                                 {t.status === "in-progress" && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "stop")}>Pause work</button>}
                                 {!closed && !outage && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "resolve")}><Check size={15} /> Mark resolved</button>}
                                 {!closed && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "dismiss")}><X size={15} /> Dismiss</button>}

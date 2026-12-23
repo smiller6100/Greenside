@@ -7,10 +7,18 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
-import { assocReport, holesToHold } from "../../lib/holeAssoc"; // P12 §2
+import { assocReport, holesToHold, selectedTeeRows } from "../../lib/holeAssoc"; // P12 §2
 import { pinOwner, readPins, writePins } from "../../lib/pinStore"; // P12R3 — own pins are per account
 import { authHeaders } from "../../lib/account"; // P12R §3 — the test course's map is for eligible accounts only
 import { courseMapIdent, idCacheKey, mapFitsIdent, type MapIdent } from "../../lib/courseMapIdentity";
+
+/** P12R3 (review) — the unit the course's scorecard is RECORDED in, as the server reports it with the hole map (only a
+ *  unit an administrator or the provider declared; an inference is never used to relabel a golfer's card). */
+export const cardUnitOf = (m: any): "yd" | "m" => (m && m.assoc && m.assoc.private !== true && m.assoc.unitSource === "declared" && m.assoc.unit === "m" ? "m" : "yd");
+const M2Y = 1.0936133;
+/** A card distance in yards, whatever unit the card is recorded in. */
+export const cardYards = (v: number | null | undefined, unit: "yd" | "m"): number | null => (v == null || !(Number(v) > 0) ? (v ?? null) : unit === "m" ? Math.round(Number(v) * M2Y) : Number(v));
+const cardInYards = <T extends { yards?: number | null }>(card: T[], unit: "yd" | "m"): T[] => (unit === "m" ? card.map((h) => ({ ...h, yards: cardYards(h.yards, unit) })) : card);
 
 const HOLEMAP_CACHE_MAX = 8;
 // B-4 — bounded offline hole-map cache (moved verbatim from Round.tsx: same keys, same LRU index format).
@@ -59,6 +67,7 @@ export interface HoleGeometry {
   pinning: Set<number>;
   /** true when the course map is here but this hole has nothing to play from (and the golfer is not pinning it) */
   unmapped: (holeNum: number) => boolean;
+  cardUnit: "yd" | "m";                   // P12R3 (review) — the unit the scorecard's distances are recorded in
   held: Set<number>;                      // P12R §1 — holes whose map does not match their scorecard row (no distances)
   skip: (holeNum: number) => void;
   unskip: (holeNum: number) => void;
@@ -106,7 +115,9 @@ export function useHoleGeometry(opts: {
     // before the server learned it was another course's holes (Greywalls showing Heritage) is dropped, not flashed.
     const trusted = (m: any) => m && m.trusted === true; // verified by a person (server-stamped)
     const layouted = !!(opts.courseLayout || (opts.nines || []).length); // a selection of nines is not validated yet
-    const fitsCard = (m: any) => !m || !m.available || trusted(m) || layouted || assocReport(m.holes, card).status !== "mismatch";
+    // P12R3 (review) — the round's card is ONE tee's yardages: a floor for the mapped length, never a ceiling (a forward
+    // tee of the right course is far shorter than a line drawn from the tips). A declared metric card is read in yards.
+    const fitsCard = (m: any) => !m || !m.available || trusted(m) || layouted || assocReport(m.holes, selectedTeeRows(cardInYards(card, cardUnitOf(m)))).status !== "mismatch";
     const readOk = () => { const m: any = readCachedHoleMap(lat, lng, n, scope, ident); return m && m.guidance !== "withheld" && fitsCard(m) ? m : null; };
     const early: any = nonce === 0 ? readOk() : null;
     setHoleMap(early && early.available ? { ...early, offline: false, cached: true } : null);
@@ -199,7 +210,11 @@ export function useHoleGeometry(opts: {
     // P12 round 3 — a map a person verified is held ONLY on the holes the server lists: the ones the official scorecard
     // contradicts and no administrator has resolved. This device's own card never holds a verified hole.
     if (holeMap.trusted === true) return out;
-    if (!(opts.courseLayout || (opts.nines || []).length) && (opts.card || []).length >= 3) { try { for (const x of holesToHold(assocReport(holeMap.holes, opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards }))))) out.add(x); } catch { /* */ } }
+    // P12R3 (review) — when the server judged this map against the catalog's own scorecard (every tee), its list IS the
+    // answer: this device's card is one selected tee and must not hold a hole the full card accepts. Without such a
+    // verdict the device still checks, but the selected tee's yardage only sets a floor (see selectedTeeRows).
+    const serverJudged = !!holeMap.validation || (!!holeMap.assoc && holeMap.assoc.private !== true);
+    if (!serverJudged && !(opts.courseLayout || (opts.nines || []).length) && (opts.card || []).length >= 3) { try { for (const x of holesToHold(assocReport(holeMap.holes, selectedTeeRows(cardInYards(opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards })), cardUnitOf(holeMap)))))) out.add(x); } catch { /* */ } }
     for (const x of Object.keys(pins)) out.delete(Number(x)); // the golfer's own pin replaces that hole
     return out;
   }, [holeMap, cardSig, opts.courseLayout, (opts.nines || []).join("+"), pins]);
@@ -213,6 +228,7 @@ export function useHoleGeometry(opts: {
   }, [holeMap, pins]);
   const find = (num: number) => (!held.has(num) && viewMap?.available && Array.isArray(viewMap.holes) ? viewMap.holes.find((x: any) => x.ref === num) || null : null);
   return {
+    cardUnit: cardUnitOf(holeMap),
     held,
     holeMap: viewMap, lat, lng, reload: () => setNonce((x) => x + 1), saving, saveMsg, saveHole,
     skipped, pinning,

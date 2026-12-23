@@ -47,7 +47,7 @@ const mkMf = (bindings) => new Miniflare({ modules: true, scriptPath: join(ROOT,
     return new Response("no network in test", { status: 599 });
   },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
-const mf = mkMf({ MC_RETRY_BASE_S: "1", MC_MAX_RETRY: "2" });
+const mf = mkMf({ MC_RETRY_BASE_S: "1", MC_MAX_RETRY: "2", MC_MANUAL_COOLDOWN_S: "1" });
 await mf.ready;
 const base = "http://127.0.0.1:8787"; let ip = 20;
 const call = async (p, { body, admin = true, key = "K", method } = {}) => { const r = await mf.dispatchFetch(base + p, { method: method || (body ? "POST" : "GET"), headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ip++ % 250}`, ...(admin ? { "x-admin-key": key } : {}) }, body: body ? JSON.stringify(body) : undefined }); let j = {}; try { j = await r.json(); } catch { /* */ } return { status: r.status, j }; };
@@ -266,14 +266,50 @@ console.log("H. provider outage vs missing geometry; retries");
   ok(due.ok && due.due.length === 0 && fin.retryN === 2 && fin.status === "open", "after the retry limit no further automatic request is made; the outage stays listed");
   ok((await detail(t.id)).history.filter((x) => x.op === "retry").length === 2, "each retry is in the task's history");
   const man = await act(t.id, "retry"); ok(man.j.ok && man.j.retried === "still-unavailable" && man.j.task.status === "open", "an administrator's 'check again' during the outage: still unreachable, still open");
+  // (review) an administrator's check is not one of the bounded automatic re-asks: the automatic budget and the stated
+  // next automatic time are untouched, it is in the history as the administrator's, and it has its own short cooldown
+  const afterMan = await find(O, "provider-outage", null, "outage"); const hMan = (await detail(t.id)).history.filter((x) => x.op === "retry");
+  ok(afterMan.retryN === fin.retryN && afterMan.retryAt === fin.retryAt && hMan.length === 3 && hMan.filter((x) => x.by === ME).length === 1, `a manual check does not use up the automatic budget or move the automatic schedule (retryN ${afterMan.retryN}, history ${hMan.length})`);
+  const callsCd = osmCalls; const cd = await act(t.id, "retry");
+  ok(cd.status === 429 && cd.j.error === "retry-cooldown" && osmCalls === callsCd && (await detail(t.id)).history.filter((x) => x.op === "retry").length === 3, "a second manual check at once is refused (cooldown): no provider request, nothing logged");
+  ok((await list("outage")).caps.maxRetry === 2, "the list says how many automatic checks there are, so the row never promises one past the limit");
   down = false; V = "real";
-  const man2 = await act(t.id, "retry");
+  const man2 = await until(async () => { const x = await act(t.id, "retry"); return x.status === 429 ? null : x; }, 6000);
   ok(man2.j.ok && man2.j.retried === "map" && man2.j.task.status === "resolved" && man2.j.task.resolvedBy === "system" && (await tasksOf(O)).length === 0, "when the provider answers, the outage clears itself and no geometry task is left behind");
   ok((await act(t.id, "retry")).status === 409, "a closed outage is not retried");
   // an outage followed by a golfer's own later request (no administrator involved)
   const O2 = await up("Second Outage Golf Club"); down = true; await golfer(O2); const o2 = await waitTask(O2, "provider-outage", null, "outage"); down = false; V = "none";
   const m2 = await golfer(O2); const gone2 = await waitTask(O2, "provider-outage", null, "resolved"); const miss = await waitTask(O2, "map-missing");
   ok(o2 && m2.reason === "no-geometry" && gone2 && miss, "a golfer's later request that gets an answer clears the outage; if the answer is 'nothing mapped', THEN a missing-map task is filed");
+  V = "real"; }
+
+// ------------------------------------------------------------------------------------------------ H2. archive / merge and back
+console.log("H2. a course that leaves golfer search and comes back keeps its open tasks");
+{ V = "no7"; const R = await up("Restored Links Golf Club"); await golfer(R); const t = await waitTask(R, "hole-missing", 7);
+  // a second task the administrator dismisses on purpose: that decision must survive
+  await cat("mc", { op: "report", report: { cid: R.id, layout: null, src: "system", basis: { map: true, outage: false, none: false, card: true, cardState: "authoritative", verified: false, refs: Array.from({ length: 18 }, (_, i) => i + 1).filter((n) => n !== 7) }, issues: [{ code: "hole-missing", hole: 7, severity: t.severity, detail: t.detail }, { code: "green-missing", hole: 3, severity: "review", detail: "no green drawn" }] } });
+  const t3 = await until(async () => (await tasksOf(R)).find((x) => x.hole === 3) || null);
+  const dm = t3 ? await act(t3.id, "dismiss", { reason: "hole 3 is being rebuilt, known" }) : null;
+  V = "no7"; await golfer(R); const t7 = await waitTask(R, "hole-missing", 7);
+  await call("/api/admin/courses/archive", { body: { id: R.id, reason: "wrong record archived by mistake" } });
+  const arch = await until(async () => (await tasksOf(R, "dismissed")).find((x) => x.id === t.id) || null);
+  ok(t && t7 && t3 && dm && dm.j.ok && arch && arch.resolvedBy === "system" && (await tasksOf(R)).length === 0, "(setup) archiving the course closes its open task as the system; nothing is outstanding");
+  await call("/api/admin/courses/archive", { body: { id: R.id, reason: "restored, archived in error", restore: true } });
+  const back = await until(async () => (await tasksOf(R)).find((x) => x.id === t.id) || null);
+  ok(back && back.status === "open" && back.reopened >= 1 && !back.resolvedBy, "restoring the course re-opens the task the system had closed, without waiting for a golfer");
+  ok((await detail(t.id)).history.some((x) => x.op === "reopened" && x.by === "system" && /back in golfer search/.test(x.reason)), "the history says why it came back");
+  const dis = (await tasksOf(R, "dismissed")).find((x) => x.id === t3.id);
+  ok(dis && dis.status === "dismissed" && dis.resolvedBy === ME, "the task an administrator dismissed stays dismissed through archive and restore");
+  const n0 = back.n; const m = await golfer(R); const again = await waitTask(R, "hole-missing", 7, "active", (x) => x.n === n0 + 1);
+  ok(m.available && again && again.id === t.id, "and a golfer who meets the same broken hole after the restore is counted on the open task");
+  // the general rule in the reporting path itself: a system-dismissed task met again re-opens (e.g. closed by an archive whose restore ran no check)
+  const U = await up("Met Again Golf Club"); await golfer(U); const u = await waitTask(U, "hole-missing", 7);
+  await cat("mc", { op: "revalidate", cid: "c_doesnotexist0" });
+  const rowsBefore = (await tasksOf(U)).length;
+  // close it the way the catalog does for a course out of search, then let a golfer meet it again
+  await call("/api/admin/courses/archive", { body: { id: U.id, reason: "archived for the test" } }); await until(async () => (await tasksOf(U)).length === 0);
+  const raw = await cat("mc", { op: "report", report: { cid: U.id, layout: null, src: "golfer", basis: { map: true, outage: false, none: false, card: true, cardState: "authoritative", verified: false, refs: [1] }, issues: [{ code: "hole-missing", hole: 7, severity: "blocking", detail: "x" }] } });
+  ok(u && rowsBefore === 1 && raw.error === "not-a-catalog-course" && (await tasksOf(U)).length === 0, "while the course is archived nothing is filed or re-opened");
   V = "real"; }
 
 // ------------------------------------------------------------------------------------------------ I. other detection points

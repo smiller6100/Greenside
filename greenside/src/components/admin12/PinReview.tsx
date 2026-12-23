@@ -71,10 +71,17 @@ export default function PinReview({ adminKey, onChanged, cid, go }: { adminKey: 
     }
     const reason = await askText(action === "accept" ? `Accept this pin for hole ${sg.hole} into the shared map? Say what you checked it against.` : `Dismiss this pin for hole ${sg.hole}? A short reason is kept in the course history.`, { title: action === "accept" ? "Accept pin" : "Dismiss pin", placeholder: "Reason", required: true, confirmLabel: action === "accept" ? "Accept" : "Dismiss" });
     if (!reason || !reason.trim()) return;
+    // A verified map changes only with evidence, as every other edit of it does.
+    if (action === "accept" && sg.mapVerified) {
+      const ev = await askText("This course's map is verified. What evidence supports changing it (a survey, the course's own plan, imagery you checked)?", { title: "Evidence for a verified map", placeholder: "Evidence", required: true, confirmLabel: "Accept" });
+      if (!ev || ev.trim().length < 8) { if (ev != null) setNote("Not accepted: a verified map needs evidence of at least 8 characters."); return; }
+      extra = { ...extra, evidence: ev.trim() };
+    }
     setBusy(sg.id); setNote("");
     try { const d: any = await (await fetch("/api/admin/courses/suggestion", { method: "POST", headers: H, body: JSON.stringify({ id: sg.id, action, reason: reason.trim(), ...extra }) })).json();
       setNote(d.ok ? (action === "accept" ? `Hole ${sg.hole} pin accepted into the shared map.` : `Hole ${sg.hole} pin dismissed.`)
         : d.error === "not-a-catalog-course" ? "This pin is for a course that is not in the course database, so it cannot be added to a shared map."
+        : d.error === "evidence-required" ? "Not accepted: this course's map is verified, so changing it needs evidence."
         : d.error === "stale-suggestion" ? `Not accepted: ${staleText(d.staleWhy || [])} since this list was loaded. The list has been refreshed; check the pin again.`
         : "That did not go through. Reload and try again.");
     } catch { setNote("That did not go through. Check the connection."); }

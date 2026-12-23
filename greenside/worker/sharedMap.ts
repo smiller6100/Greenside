@@ -32,7 +32,7 @@ export type CatalogFetch = (path: string, init?: RequestInit) => Promise<Respons
 export type MapDeps = {
   cat: CatalogFetch;
   /** live geometry for a point (the OSM pipeline); the Response body is the hole-map JSON */
-  live: (lat: number, lng: number, wantHoles: number, courseName: string | null, card: CardHole[] | null, layout?: string | null, loops?: LoopLink[] | null) => Promise<Response>;
+  live: (lat: number, lng: number, wantHoles: number, courseName: string | null, card: CardHole[] | null, layout?: string | null, loops?: LoopLink[] | null, identNs?: string | null) => Promise<Response>;
   /** number unnumbered mapped holes from a card (forced assignments only); returns how many were numbered */
   number?: (map: any, card: { num: number; par: number | null | undefined; yards: number | null | undefined }[]) => number;
   metric?: (map: any, type?: string) => void;
@@ -161,7 +161,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
 
   if (!out.map) {
     let lm: any = null;
-    try { lm = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout, ident ? ident.loops || null : null)).json(); } catch { lm = null; }
+    try { lm = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout, ident ? ident.loops || null : null, ident ? idMapKey(ident) : null)).json(); } catch { lm = null; }
     if (deps.metric) deps.metric(lm);
     if (lm && lm.available && Array.isArray(lm.holes)) {
       out.map = lm; out.source = "live"; out.verified = false; out.prov = "osm"; out.integ = null;

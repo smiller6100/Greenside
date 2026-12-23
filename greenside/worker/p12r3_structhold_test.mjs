@@ -90,8 +90,17 @@ const strip = (m) => { for (const k of ["assoc", "guidance", "trusted", "holdHol
   ok(tight.outside.join() === String(north) && tM >= 25 && tM <= 35 && structuralHolds(tight).length === 0, `O: a hole ${tM} m past a tightly drawn boundary is reported outside, NOT held`);
   ok(far.outside.join() === String(north) && fM >= 390 && fM <= 410 && JSON.stringify(structuralHolds(far).map((x) => [x.num, x.why])) === JSON.stringify([[north, "outside"]]), `O: the same hole ${fM} m outside is held (rule: at least ${OUT_HOLD_M} m, measured)`);
   // the parser's stamp on a served map (q.in / q.out), through the serving stamp
-  const stamp = (out) => { const m = strip(clone(BASE)); hole(m, 12).q = { ...(hole(m, 12).q || {}), in: 0, ...(out == null ? {} : { out }) }; if (out == null) delete hole(m, 12).q.out; stampAssoc(m, null, false); return m; };
-  const bare = stamp(null), near = stamp(OUT_HOLD_M - 1), at = stamp(OUT_HOLD_M), ver = (() => { const m = strip(clone(BASE)); hole(m, 12).q = { ...(hole(m, 12).q || {}), in: 0, out: 600 }; stampAssoc(m, null, true); return m; })();
+  // (review fix) a hole is held for being outside only when routing does NOT join it to the course: the stamped hole is
+  // also moved 2 km away, so neither neighbour links to it. The same flag on a hole still in its place is the new
+  // "continues the numbering and routing" case asserted below.
+  const stamp = (out, moved = true) => { const m = strip(clone(BASE)); if (moved) shiftHole(m, 12, 0.02); hole(m, 12).q = { ...(hole(m, 12).q || {}), in: 0, ...(out == null ? {} : { out }) }; if (out == null) delete hole(m, 12).q.out; for (const h of m.holes) if (h.ref !== 12) h.q = { ...(h.q || {}), in: 1 }; stampAssoc(m, null, false); return m; };
+  const bare = stamp(null), near = stamp(OUT_HOLD_M - 1), at = stamp(OUT_HOLD_M), ver = (() => { const m = strip(clone(BASE)); shiftHole(m, 12, 0.02); hole(m, 12).q = { ...(hole(m, 12).q || {}), in: 0, out: 600 }; stampAssoc(m, null, true); return m; })();
+  const joinedOut = stamp(600, false);
+  ok(joinedOut.struct.outside.join() === "12" && !joinedOut.holdHoles && !joinedOut.struct.held, "O: a hole stamped 600 m outside that still continues the numbering and routing of the contained holes is reported, NOT held (one rule with the parser's rescue)");
+  // a boundary drawn round the first nine only: 10-18 lie outside it, joined on by routing -> none is held; a hole that routing does not join still is
+  { const m = strip(clone(BASE)); for (const h of m.holes) h.q = { ...(h.q || {}), in: h.ref <= 9 ? 1 : 0, ...(h.ref <= 9 ? {} : { out: 150 + h.ref * 40 }) }; stampAssoc(m, null, false);
+    const brk = strip(clone(BASE)); shiftHole(brk, 14, 0.03); for (const h of brk.holes) h.q = { ...(h.q || {}), in: h.ref <= 9 ? 1 : 0, ...(h.ref <= 9 ? {} : { out: h.ref === 14 ? 3300 : 150 + h.ref * 40 }) }; stampAssoc(brk, null, false);
+    ok(m.struct.outside.length === 9 && !m.holdHoles && Array.isArray(brk.holdHoles) && brk.holdHoles.includes(14) && !brk.holdHoles.includes(10) && !brk.holdHoles.includes(13), `O: a boundary round holes 1-9 only: the nine holes outside it that follow on by routing are not held (${JSON.stringify(m.holdHoles || [])}); one moved 3 km away, which nothing joins, is (${JSON.stringify(brk.holdHoles)})`); }
   ok(bare.struct.outside.join() === "12" && !bare.holdHoles && !near.holdHoles && near.struct.outside.join() === "12", `O: a bare "outside" flag with no measured distance, and ${OUT_HOLD_M - 1} m, are reported and not held`);
   ok(JSON.stringify(at.holdHoles) === "[12]" && at.struct.held[0].why === "outside" && !ver.holdHoles && ver.struct.outside.join() === "12", `O: ${OUT_HOLD_M} m is held on an unverified map; a verified map is not altered`);
   ok(structSummary(structuralEvidence(BASE)).held === undefined && geoMeters([0, 0], [0, 0]) === 0, "O: the real map's summary carries no held list");

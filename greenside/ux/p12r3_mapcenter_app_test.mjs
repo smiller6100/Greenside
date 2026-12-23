@@ -209,6 +209,9 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     const hc = (await ap.locator('[data-testid="mw-holecard"]').textContent()).replace(/\s+/g, " ");
     ok(new RegExp(`Hole ${K}`).test(hc) && new RegExp(`Par ${CARD_K.par}`).test(hc) && /Stroke index \d+/.test(hc) && new RegExp(`${CARD_K.yards} yds`).test(hc) && new RegExp(`Mapped: ${Math.round(yds(BAD_TEE, GREEN))} yds`).test(hc) && /Does not fit/.test(hc), `${tag}: the scorecard and the measurement sit beside the map (${hc.slice(0, 130)})`);
     const is = (await ap.locator('[data-testid="mw-issues"]').textContent()).replace(/\s+/g, " "); ok(new RegExp(`Hole ${K}`).test(is), `${tag}: the workspace lists the open problems of the published map`); }
+  // (review) opened from the Mapping Center, the editor's back control leads back there, and the nav says so
+  { const back = ap.locator('[data-testid="cda-back-mapping"]');
+    ok(/[?&]from=mapping(&|$)/.test(await ap.evaluate(() => location.hash)) && await back.count() === 1 && /Mapping Center/.test(await back.textContent()) && await ap.locator(".cda-back", { hasText: /^\s*Courses\s*$/ }).count() === 0 && /Mapping Center/.test(await ap.locator(".cda-nav button.on").textContent()), `${tag}: the editor opened from a task offers "Mapping Center" as its way back (not "Courses")`); }
   await ap.locator('[data-testid="mw-issue"]').scrollIntoViewIfNeeded(); await shot(ap, `mapcenter_editor_${tag}`);
 
   // ---- 5. correct the tee, preview, publish
@@ -259,6 +262,24 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   { const h = (await ap.locator('[data-testid="mc-history"]').textContent()).replace(/\s+/g, " ");
     ok(/Resolved automatically/.test(h) && /Work started/.test(h) && /Assigned/.test(h) && /Detected/.test(h), `${tag}: the completed task keeps its whole history (${h.slice(0, 140)})`); }
   await drow.scrollIntoViewIfNeeded(); await shot(ap, `mapcenter_resolved_${tag}`);
+  // (review) back from the editor returns to the SAME Mapping Center view (here: Completed), not to Courses
+  await drow.locator(".mc-task-main").click(); await ap.locator('[data-testid="cda-back-mapping"]').waitFor({ timeout: 10000 });
+  ok(/from=mapping\.resolved/.test(await ap.evaluate(() => location.hash)), `${tag}: the link from the Completed view remembers that view`);
+  await ap.locator('[data-testid="cda-back-mapping"]').click(); await ap.locator('[data-testid="mc-counts"]').waitFor({ timeout: 10000 });
+  await ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-task="${t1.id}"][data-status="resolved"]`).waitFor({ timeout: 8000 });
+  ok(/^#\/admin\/mapping\?view=resolved$/.test(await ap.evaluate(() => location.hash)) && await ap.locator('.cda-filters button[aria-pressed="true"]').textContent().then((t) => /Completed/.test(t)), `${tag}: Back returns to the Mapping Center with the Completed view still selected (${await ap.evaluate(() => location.hash)})`);
+  // (review) a provider outage is not something to map: its row opens its own details, with "check again" and no editor / work actions
+  { const rp = await (await CAT.fetch("https://do/mc", { method: "POST", body: JSON.stringify({ op: "report", report: { cid: C.id, layout: null, src: "system", basis: { map: false, outage: true, none: false, card: true, cardState: "authoritative", verified: false, refs: [] }, issues: [{ code: "provider-outage", hole: 0, severity: "info", detail: "no geometry source could be reached; this says nothing about the course" }] } }) })).json();
+    await ap.locator(".cda-filters button", { hasText: "Provider outages" }).click();
+    const orow = ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-code="provider-outage"]`); await orow.waitFor({ timeout: 8000 });
+    const h0 = await ap.evaluate(() => location.hash); await orow.locator(".mc-task-main").click(); await ap.locator('[data-testid="mc-detail"]').waitFor({ timeout: 8000 });
+    const dt = (await ap.locator('[data-testid="mc-detail"]').textContent()).replace(/\s+/g, " ");
+    ok(rp.ok && rp.created === 1 && await ap.evaluate(() => location.hash) === h0 && /view=outage/.test(h0) && await ap.locator('[data-testid="mw-issue"]').count() === 0, `${tag}: clicking a provider-outage row opens its details in place; it does not open the mapping editor (${h0})`);
+    ok(await orow.getByRole("button", { name: "Check again now" }).count() === 1 && await orow.getByRole("button", { name: "Start work" }).count() === 0 && await orow.getByRole("button", { name: /Assign to me/ }).count() === 0 && await orow.getByRole("button", { name: /Open in the mapping editor/ }).count() === 0 && await orow.locator("select.mc-assign").count() === 0, `${tag}: an outage offers "Check again now" and none of the mapping-work actions`);
+    ok(/Next automatic check: when the Mapping Center is opened after/.test(dt) && /0 of \d+ automatic checks used/.test(dt), `${tag}: it says honestly when the next automatic check can happen (${dt.slice(0, 200)})`);
+    await orow.getByRole("button", { name: "Check again now" }).click();
+    const gone = await until(async () => (await tasks(C.id, "outage")).length === 0, 10000);
+    ok(gone === true, `${tag}: "Check again now" with the provider reachable clears the outage`); }
   { const act = (await adm(`/api/admin/courses/activity?id=${C.id}`)).activity.map((x) => x.op); ok(act.includes("admin-publish") && act.includes("task-assigned") && act.includes("task-started"), `${tag}: the course's audit trail has the publish and the task changes (${act.slice(0, 5).join(", ")})`); }
   await actx.close();
 
@@ -297,6 +318,23 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await g.pg.locator(".hm-pinlink").click(); await g.pg.locator(".cap-ui").waitFor({ timeout: 6000 }).catch(() => {});
   ok(await g.pg.locator(".cap-ui").count() === 1, "unmapped hole: a golfer who wants a personal pin can still add one");
   await g.ctx.close(); }
+// ---- (review) a course whose scorecard is in METRES: the hole view converts the card length, in either unit preference
+{ const NAME = "Metric Pines Golf Club"; const M2Y = 1.0936133;
+  const teesM = tees.map((t) => ({ name: t.name, unit: "m", holes: t.holes.map((h) => ({ ...h, yards: Math.round(h.yards / M2Y) })) })); const BLUE_M = teesM.find((t) => t.name === "Blue").holes;
+  const C = await cat("upsert", { name: NAME, where: "Hartland, WI", holes: BLUE_M, tees: teesM, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT });
+  await cat("savemap", { coordkey: `cid:${C.id}`, name: "admin", provenance: "admin", force: true, map: { available: true, holes: JSON.parse(JSON.stringify(REAL.holes)), osmName: REAL.osmName } });
+  const G = await account("mcg5x", "Kim"); const g = await golferPage(G, 390, 844); let m0 = maps.length;
+  await homePick(g.pg, "metric pines", NAME); await homeTee(g.pg, "Blue"); const code = await startRound(g.pg); await diagram(g.pg); await waitMap(g.pg, m0);
+  const served = maps[maps.length - 1]; const st = await roundState(code);
+  ok(served && served.available && served.assoc && served.assoc.unit === "m" && served.assoc.unitSource === "declared" && !served.holdHoles && st.course?.[0]?.yards === BLUE_M[0].yards, `metric card: the round carries the card's own numbers (hole 1: ${st.course?.[0]?.yards}) and the map answer says they are metres, declared (${served?.assoc?.unit}/${served?.assoc?.unitSource})`);
+  const cardText = async (pg) => { await pg.getByRole("button", { name: "map tools" }).first().click(); await pg.getByRole("button", { name: /About these yardages/ }).first().click(); const el = pg.locator('[data-testid="hx-card-dist"]'); await el.waitFor({ timeout: 8000 }); const t = (await el.textContent()).replace(/\s+/g, " "); await pg.locator(".hx-info").getByRole("button", { name: "Close" }).click(); return t; };
+  const v = await holeView(g.pg); const t1 = await cardText(g.pg); const n1 = Number(/Card (\d+) yds/.exec(t1)?.[1]);
+  ok(!v.held && !v.all && v.drawn && Math.abs(n1 - BLUE_M[0].yards * M2Y) <= 1.5 && n1 !== BLUE_M[0].yards, `metric card, golfer set to yards: hole 1's card length ${BLUE_M[0].yards} m is shown as ${t1} (not as ${BLUE_M[0].yards} yds), and the hole is not held`);
+  await g.pg.evaluate(() => localStorage.setItem("gs:bagunit", "m")); // the golfer's distance-unit preference (src/lib/prefs.ts)
+  m0 = maps.length; await g.pg.reload({ waitUntil: "load", timeout: 20000 }); await diagram(g.pg); await waitMap(g.pg, m0);
+  const t2 = await cardText(g.pg); const n2 = Number(/Card (\d+) m\b/.exec(t2)?.[1]); const v2 = await holeView(g.pg);
+  ok(Math.abs(n2 - BLUE_M[0].yards) <= 1 && !v2.held && v2.drawn, `metric card, golfer set to metres: the card length is shown as the card prints it (${t2}; the card says ${BLUE_M[0].yards} m), not shrunk a second time`);
+    await g.ctx.close(); }
 await browser.close(); server.close(); await mf.dispose();
 console.log(`P12R3 Mapping Center (running app): ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

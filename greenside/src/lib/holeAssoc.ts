@@ -127,6 +127,17 @@ export function cardFromRecord(holes: any[], tees?: any[] | null, opt?: { unit?:
 // purpose: these bounds only catch a hole that cannot be that par at all (a 130-yard "par 4", a 320-yard "par 5").
 const PAR_BAND: Record<number, [number, number]> = { 3: [50, 300], 4: [185, 560], 5: [345, 720], 6: [500, 900] };
 
+/** P12R3 (review) — rows for a card that prints ONE yardage per hole: the tee the golfer selected (all a device or a
+ *  round knows). The mapped line is usually drawn from the back tee, so a forward tee of the RIGHT course is far shorter
+ *  than it: that single number is a FLOOR for the mapped length (the hole cannot be much shorter than the tee played),
+ *  and the ceiling is whatever the hole's par allows. The yardage sequence still feeds the per-tee wrong-course test. */
+export function selectedTeeRows(card: { num: number; par?: number | null; yards?: number | null }[] | null | undefined): CardHole[] {
+  return (Array.isArray(card) ? card : []).filter((h) => Number.isInteger(Number(h?.num))).map((h) => {
+    const y = Number(h.yards) > 0 ? Number(h.yards) : null, par = Number.isInteger(Number(h.par)) ? Number(h.par) : null, top = par != null && PAR_BAND[par] ? PAR_BAND[par][1] : null;
+    return y != null && top != null ? { num: Number(h.num), par, yardsMin: Math.floor((y * 0.7) / 0.82), yardsMax: Math.max(y, Math.floor((top - 25) / 1.12)), tees: [y] } : { num: Number(h.num), par, yards: y, tees: [y] };
+  });
+}
+
 /** Fit of one mapped hole to one scorecard hole. cost 0 (fits) .. 1 (cannot be this hole). */
 export function holeFit(card: CardHole, m: HoleMeasure): { cost: number; verdict: HoleVerdict; notes: string[] } {
   const notes: string[] = [];
@@ -233,7 +244,12 @@ export function inferCardUnit(lengths: (number | null)[], rows: CardHole[]): Car
   for (let i = 0; i < rows.length; i++) { const l = lengths[i], y = longest[i]; if (l != null && l > 0 && y != null && y > 0) ratios.push(l / y); }
   if (ratios.length < 6) return { unit: "yd", source: "assumed" };
   const r = medianOf(ratios), mad = medianOf(ratios.map((x) => Math.abs(x / r - 1)));
-  return r >= 1.07 && r <= 1.12 && mad <= 0.035 ? { unit: "m", source: "inferred" } : { unit: "yd", source: "assumed" };
+  // P12R3 (review) — a unit error is ONE constant factor on every hole; ordinary tee spacing is not (the second tee of
+  // a yards card is ~6-9% shorter than the mapped back-tee lines on average, but by a different fraction on each
+  // hole). So the ratio must also be tight hole by hole: little spread, and at most a fifth of the holes more than
+  // 5% from it. Official yard cards without their back tee fail this; a card that fails it is compared as printed.
+  const wide = ratios.filter((x) => Math.abs(x / r - 1) > 0.05).length;
+  return r >= 1.07 && r <= 1.12 && mad <= 0.02 && wide <= Math.max(1, Math.floor(ratios.length * 0.2)) ? { unit: "m", source: "inferred" } : { unit: "yd", source: "assumed" };
 }
 const rowsToYards = (rows: CardHole[]): CardHole[] => rows.map((r) => { const c = (v: any) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v) * M2Y) : v);
   return { ...r, yards: c(r.yards), yardsMin: c(r.yardsMin), yardsMax: c(r.yardsMax), ...(r.tees ? { tees: r.tees.map((v) => (v == null ? null : c(v))) } : {}) }; });
@@ -324,10 +340,15 @@ export function assocReport(mapHoles: any[], card: CardHole[]): AssocReport {
   // The card is another course's only when NO tee is followed (every tee fails on offsets and on shape).
   const tf = teeFits(lenOf(cardRows), cardRows); const perTee = bestTee(tf); const oneTee = teeVectors(cardRows).length === 1; const teeBad = tf.length > 0 && tf.every((t) => teeMismatch(t, oneTee));
   if (teeBad && perTee) issues.push(`${perTee.off} of ${perTee.n} mapped holes do not follow any tee's yardage sequence (closest: tee ${perTee.tee + 1}, median difference ${perTee.medianPct}%)`);
+  const unjudged = holes.filter((h) => h.verdict === "unknown" && h.ref != null).map((h) => h.num);
   let status: AssocStatus;
   if (nJ < Math.max(3, Math.ceil(cardRows.length / 3))) { status = "unknown"; issues.push("not enough measurable holes to validate the map"); }
   else if (fails >= Math.max(2, Math.ceil(nJ * 0.2)) || (fails >= 1 && suggestion) || teeBad) status = "mismatch";
   else if (fails >= 1 || loose >= Math.max(2, Math.ceil(nJ * 0.25)) || dups.length || missing.length || unnumbered) status = "review";
+  // P12R3 (review) — "ok" is a statement about the WHOLE card: a mapped hole the card says nothing about (no par, no
+  // yardage) or that cannot be measured was not checked. More than one such hole is "review" (never banked, never
+  // called validated), and the unchecked holes are named.
+  else if (unjudged.length > 1) { status = "review"; issues.push(`not checked against the scorecard: hole${unjudged.length > 1 ? "s" : ""} ${unjudged.join(", ")} (the scorecard gives no par or yardage for ${unjudged.length > 1 ? "them" : "it"}, or the mapped hole cannot be measured)`); }
   else status = "ok";
   if (status === "mismatch" && !suggestion && fails) issues.push(`${fails} of ${nJ} mapped holes cannot be the scorecard hole with the same number (likely another course's or layout's holes)`);
   const yardJudged = holes.filter((h) => h.cardMin != null && h.verdict !== "unknown").length;
@@ -355,7 +376,7 @@ export function geoStateOf(r: AssocReport | null | undefined, verified: boolean)
   if (verified) return "verified";
   if (!r) return "unchecked";
   if (r.status === "mismatch") return "conflicting";
-  if (r.status === "unknown" || r.holes.some((h) => h.ref == null)) return "incomplete";
+  if (r.status === "unknown" || r.holes.some((h) => h.ref == null) || r.holes.filter((h) => h.verdict === "unknown").length > 1) return "incomplete";
   return "plausible";
 }
 /** Should GPS guidance from this map be withheld? Only a clear mismatch on an unverified map. */
@@ -368,7 +389,7 @@ export const guidanceWithheld = (r: AssocReport | null | undefined, verified: bo
 //               yardage, hole numbering, nines or tees changes it; nothing else does.
 //   geoSigOf    signature of stored hole geometry: numbers, tee, green centre and every centerline point (to ~1 m).
 //   ASSOC_ENGINE bumped whenever holeFit / assocReport classify differently.
-export const ASSOC_ENGINE = 4; // 4: per-tee wrong-course test + card unit handling (P12R3 universal engine)
+export const ASSOC_ENGINE = 5; // 4: per-tee wrong-course test + card unit handling (P12R3 universal engine) · 5: unchecked holes are not "ok"; metres inferred only from a constant factor
 const fnv = () => { let h = 2166136261 >>> 0; return { str(s: string) { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } }, out: () => h.toString(36) }; };
 export function cardRevOf(holes: any[] | null | undefined, tees?: any[] | null): string {
   const f = fnv(); const row = (h: any) => `${String(h?.nine ?? "")}#${Number(h?.num) || 0}:${Number(h?.par) || 0}:${Number(h?.si) || 0}:${Number(h?.yards) || 0};`;
@@ -489,24 +510,48 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
 
 /** A golf=hole way's identity as mapped: its number and, where the mapper recorded one, the nine / loop / course it
  *  belongs to ("1N", "N1", "East 3", "Red 7", "A1", "10 (Blue)", name "West Hole 10", "L'Aigle - Trou n°4" ...). */
-export type HoleRef = { num: number | null; group: string | null; label: string | null; src: "ref" | "name" | "tag" | "none"; nameNum: number | null; alt: number | null };
+export type HoleRef = { num: number | null; group: string | null; label: string | null; src: "ref" | "name" | "tag" | "none"; nameNum: number | null; alt: number | null;
+  /** where the group came from: a name-derived group is evidence only when it recurs on several holes (see the parser) */
+  gsrc?: "ref" | "name" | "tag" | "none" };
 // The word for "hole" (and "number") in the languages OSM golf mappers commonly write, so it is never taken for a nine.
-const HOLE_WORDS = new Set(["hole", "holes", "loch", "bahn", "spielbahn", "trou", "hoyo", "buca", "buraco", "hal", "hul", "hull", "reika", "vayla", "baan", "jamka", "dolek", "lubang", "ホール", "番", "号", "號", "洞", "홀", "번", "tee", "green"]);
+const HOLE_WORDS = new Set(["hole", "holes", "loch", "bahn", "spielbahn", "trou", "hoyo", "agujero", "buca", "buraco", "hal", "hul", "hull", "hola", "halet", "reika", "vayla", "baan", "jamka", "dolek", "dołek", "otwor", "lubang", "fairway", "ホール", "番", "号", "號", "洞", "홀", "번", "tee", "green"]);
 const NUM_WORDS = new Set(["no", "nr", "num", "numero", "number", "n°", "nº"]);
+// Words that introduce a VALUE of the hole (its par, stroke index, length, tee category), never its number or its nine.
+const ATTR_WORDS = new Set(["par", "pars", "hcp", "hdcp", "hcap", "handicap", "hdc", "si", "index", "stroke", "strokeindex", "yards", "yard", "yds", "yd", "m", "meter", "meters", "metre", "metres", "metros", "mts",
+  "men", "mens", "ladies", "lady", "women", "womens", "gents", "herren", "damen", "hommes", "dames", "caballeros", "damas"]);
+// Ordinal endings written after a number ("1st", "7th"); the one-letter and Romance forms count only beside a hole word ("7e trou", "3º hoyo").
+const ORD_ALWAYS = new Set(["st", "nd", "rd", "th"]), ORD_WITH_HOLE = new Set(["e", "er", "ere", "eme", "me", "o", "a", "ste", "de", "te"]);
 const deaccent = (x: string) => x.normalize("NFD").replace(/\p{M}+/gu, "");
-function refTokens(raw: unknown): { nums: number[]; words: string[] } {
+/** Tokens of a ref / name tag. `nums` are candidate hole numbers in reading order (a value after "par" / "hcp" / a
+ *  length word is not one); `marked` is the number a hole word or number mark points at ("Hole 7", "Trou n°4", "#5",
+ *  "7th Hole", "第4洞"); `words` are possible nine / loop words, `before` those written before the marked number. */
+function refTokens(raw: unknown): { nums: number[]; words: string[]; marked: number | null; before: string[]; holeWord: boolean } {
   // NFKC folds full-width digits and letters ("１２" -> "12"); "n°4" / "No. 4" / "#4" / "№4" are number marks, not a nine "N".
   let t = String(raw ?? "").normalize("NFKC").toLowerCase();
-  t = t.replace(/(^|[^\p{L}])n\s*[°º]\s*(?=\d)/gu, "$1 ").replace(/[#№]/g, " ");
-  const parts = t.match(/\d+|[\p{L}\p{M}]+/gu) || []; const nums: number[] = [], words: string[] = [];
+  t = t.replace(/(^|[^\p{L}])n\s*[°º]\s*(?=\d)/gu, "$1 no ").replace(/[#№](?=\s*\d)/g, " no ").replace(/[#№]/g, " ");
+  // hole / ordinal marks written without a space in CJK ("3番ホール", "第4洞", "7번홀") are the word "hole"
+  t = t.replace(/第(?=\s*\d)|番ホール|ホール|番|号|號|洞|번홀|홀|번/gu, " hole ");
+  const parts = t.match(/\d+|[\p{L}\p{M}]+/gu) || []; const nums: number[] = [], words: string[] = [], before: string[] = []; let marked: number | null = null;
+  const isNum = (x: string | undefined) => !!x && /^\d+$/.test(x); const wd = (x: string | undefined) => (x && !isNum(x) ? deaccent(x) : "");
+  const isHole = (x: string | undefined) => !!x && !isNum(x) && (HOLE_WORDS.has(deaccent(x)) || HOLE_WORDS.has(x));
+  const holeWord = parts.some(isHole);
+  const isOrd = (i: number) => i > 0 && isNum(parts[i - 1]) && (ORD_ALWAYS.has(wd(parts[i])) || (holeWord && ORD_WITH_HOLE.has(wd(parts[i]))));
   for (let i = 0; i < parts.length; i++) { const p = parts[i];
-    if (/^\d+$/.test(p)) { const v = parseInt(p, 10); if (p.length <= 2 && v >= 1) nums.push(v); continue; }
+    if (isNum(p)) { const v = parseInt(p, 10); if (!(p.length <= 2 && v >= 1)) continue;
+      if (wd(parts[i - 1]).length > 1 && ATTR_WORDS.has(wd(parts[i - 1])) && !isOrd(i - 1)) continue; // "Par 3", "HCP 4", "SI 12": a value, not the hole's number
+      nums.push(v);
+      const prevMark = isHole(parts[i - 1]) || (NUM_WORDS.has(wd(parts[i - 1])) && !!parts[i - 1]);
+      const nextMark = isHole(parts[i + 1]) || (isOrd(i + 1) && isHole(parts[i + 2]));
+      if (marked == null && (prevMark || nextMark)) { marked = v; before.push(...words); }
+      continue; }
     const d = deaccent(p);
-    if (HOLE_WORDS.has(d) || HOLE_WORDS.has(p)) continue;
-    if (NUM_WORDS.has(d) && i + 1 < parts.length && /^\d+$/.test(parts[i + 1])) continue;
+    if (isHole(p)) continue;
+    if (NUM_WORDS.has(d) && isNum(parts[i + 1])) continue;
+    if (isOrd(i)) continue;
+    if (ATTR_WORDS.has(d) && (p.length > 1 || (isNum(parts[i - 1]) && parts[i - 1].length >= 3))) continue; // "320 m" is a length; "M1" / "1M" is a loop
     words.push(d);
   }
-  return { nums, words };
+  return { nums, words, marked, before, holeWord };
 }
 const groupKeyOf = (words: string[]) => words.join("").replace(/[^\p{L}\p{N}]/gu, "").slice(0, 32);
 /** Parse a golf=hole way's tags (ref, name, and the course tags some mappers use) into number + group. */
@@ -514,16 +559,20 @@ export function parseHoleRef(tags: any): HoleRef {
   const tg = tags && typeof tags === "object" ? tags : { ref: tags };
   const r = refTokens(tg.ref), n = refTokens(tg.name);
   const hasRef = String(tg.ref ?? "").trim() !== "";
-  let num: number | null = r.nums.length ? r.nums[0] : null; let src: HoleRef["src"] = num != null ? "ref" : "none";
-  const alt = r.nums.length > 1 ? r.nums[1] : null;
-  // The name counts as "<group> <number>" only when it carries a number (a hole's own name — "Road", "Burn" — does not).
-  const nameNum = n.nums.length ? n.nums[n.nums.length - 1] : null;
+  let num: number | null = r.marked ?? (r.nums.length ? r.nums[0] : null); let src: HoleRef["src"] = num != null ? "ref" : "none";
+  const alt = r.nums.length > 1 ? r.nums.find((v) => v !== num) ?? null : null;
+  // The name's number: the one a hole word or number mark points at ("Hole 7 Par 3" is hole 7), else the only number in
+  // the name, else the first one that is not a par / handicap / length value. A hole's own name ("Road", "Burn")
+  // carries none. It is never taken from the value written after "par" or "hcp".
+  const nameNum = n.marked ?? (n.nums.length ? n.nums[0] : null);
   if (num == null && nameNum != null) { num = nameNum; src = "name"; }
   let words: string[] = r.words.length ? r.words : []; let gsrc: HoleRef["src"] = words.length ? "ref" : "none";
-  if (!words.length && nameNum != null && n.words.length) { words = n.words; gsrc = "name"; }
+  // The name counts as "<group> <number>" only when it carries a number; with a hole word, only the words written
+  // BEFORE the hole number name a nine ("West Hole 10") — what follows describes the hole ("Hole 5 - Burn").
+  if (!words.length && nameNum != null) { const nw = n.marked != null && n.holeWord ? n.before : n.words; if (nw.length) { words = nw; gsrc = "name"; } }
   if (!words.length) for (const k of ["golf:course:name", "golf:course", "course:name", "course", "loop"]) { const v = String(tg[k] ?? "").trim(); if (v) { words = refTokens(v).words; if (!words.length) words = [deaccent(v.toLowerCase())]; gsrc = "tag"; break; } }
   const key = groupKeyOf(words);
-  return { num, group: key || null, label: key ? words.join(" ") : null, src: hasRef || src !== "none" ? (src === "none" ? gsrc : src) : gsrc, nameNum: nameNum != null && num != null && nameNum !== num ? nameNum : null, alt };
+  return { num, group: key || null, label: key ? words.join(" ") : null, src: hasRef || src !== "none" ? (src === "none" ? gsrc : src) : gsrc, nameNum: nameNum != null && num != null && nameNum !== num ? nameNum : null, alt, gsrc: key ? gsrc : "none" };
 }
 
 export type GroupItem = { num: number | null; group: string | null; label?: string | null; nameNum?: number | null; tee: LL | null; green: LL | null; id?: number | string };
@@ -605,7 +654,7 @@ export function groupHoles(items: GroupItem[]): Grouping {
 }
 /** Does a nine / course name (a layout's "n:<nine>" part, or the distinguishing words of a course name) name this
  *  loop? Equal after normalising, or — for a one-letter loop ("N", "A") — the name's initial. */
-export function groupMatchesName(g: { key: string; label: string }, name: string): boolean {
+export function groupMatchesName(g: { key: string; label: string }, name: string, opt?: { initial?: boolean }): boolean {
   const norm = (x: string) => deaccent(String(x || "").normalize("NFKC").toLowerCase()).replace(/[^\p{L}\p{N}]/gu, "");
   const GENERIC = /^(the|le|la|l|el|los|las|de|der|die|das|course|nine|nines|loop|parcours|platz|kurs|golf|club|links|holes?)$/;
   // compass words name nines and courses everywhere; they are compared in one spelling (a general lexicon, no course in it)
@@ -616,8 +665,13 @@ export function groupMatchesName(g: { key: string; label: string }, name: string
   if (a === k) return true;
   const gt = toks(g.label), nt = toks(name); const gj = gt.join(""), nj = nt.join("");
   if (gj && nj && gj === nj) return true;
-  if (k.length === 1) return nt.length === 1 && nt[0].length > 1 && nt[0][0] === k;
-  if (a.length === 1) return gt.length === 1 && gt[0][0] === a;
+  // A one-letter loop ("N", "E", "A"): named by a compass word with that initial in the language it is written in
+  // ("North" / "Nord" -> N, "Est" -> E, "Ouest" -> O). Any other word's initial is evidence ONLY for an explicit nine
+  // name (opt.initial: a layout's "n:<nine>", where the caller also requires exactly one loop to match) — never for a
+  // loose word of a course name, where a town or a marketing word would otherwise pick a nine by its first letter.
+  const raw = (deaccent(String(name || "").normalize("NFKC").toLowerCase()).match(/[\p{L}\p{N}]+/gu) || []).map((t) => t.replace(/(コース|코스|球场|球場)$/u, "")).filter((t) => t && !GENERIC.test(t));
+  if (k.length === 1) return nt.length === 1 && raw.length === 1 && nt[0].length > 1 && (COMPASS[raw[0]] ? raw[0][0] === k || nt[0][0] === k : !!opt?.initial && nt[0][0] === k);
+  if (a.length === 1) return !!opt?.initial && gt.length === 1 && gt[0][0] === a;
   return false;
 }
 
@@ -650,8 +704,16 @@ const segMeters = (p: LL, a: LL, b: LL) => { const k = Math.cos((p[0] * Math.PI)
 export const OUT_HOLD_M = 100;
 export function structuralHolds(s: StructEvidence | null | undefined): { num: number; why: "outside" | "reversed"; detail: string }[] {
   if (!s) return []; const out: { num: number; why: "outside" | "reversed"; detail: string }[] = [];
+  // P12R3 (review) — ONE rule for a boundary drawn round only part of a course: a hole outside it that CONTINUES the
+  // numbering and routing of the holes inside (hole n's green to hole n+1's tee within a normal walk, step by step
+  // back to a contained hole) is this course's hole — the same evidence the parser used to recover it — and is not
+  // held for being outside. A hole outside the boundary that routing does not join to the course is still held.
+  const one = new Map<number, StructHole | null>(); for (const h of s.holes) if (h.num != null && Number.isFinite(h.num)) one.set(h.num, one.has(h.num) ? null : h);
+  const joined = new Set<number>(); for (const [v, h] of one) if (h && h.contained !== false) joined.add(v);
+  if (joined.size) for (let grew = true; grew; ) { grew = false; for (const [v, h] of one) { if (!h || joined.has(v)) continue;
+    if ((joined.has(v - 1) && one.get(v - 1)?.link === "ok") || (joined.has(v + 1) && h.link === "ok")) { joined.add(v); grew = true; } } }
   for (const h of s.holes) { if (h.num == null || !Number.isFinite(h.num)) continue;
-    if (h.contained === false && h.outsideM != null && h.outsideM >= OUT_HOLD_M) out.push({ num: h.num, why: "outside", detail: `${h.outsideM} m outside the course boundary` });
+    if (h.contained === false && h.outsideM != null && h.outsideM >= OUT_HOLD_M && !(one.get(h.num) === h && joined.has(h.num))) out.push({ num: h.num, why: "outside", detail: `${h.outsideM} m outside the course boundary` });
     else if (h.reversedSuspect && (h.greenSrc === "end" || h.greenSrc === "none" || h.greenShared)) out.push({ num: h.num, why: "reversed", detail: h.greenShared ? "joins its neighbours only when turned round, and the green it ends at is another hole's green" : "joins its neighbours only when turned round, and no mapped green fixes its direction" }); }
   return out.sort((a, b) => a.num - b.num);
 }

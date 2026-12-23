@@ -114,6 +114,7 @@ export function clearAccount() {
   try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ } // the seed is account data — don't leak it
   if (a) clearStaffGrants(a.id); // CTX9: club staff grants never outlive the session (Course Management re-issues them)
   sbxWipe(); // P12R3: test-course passes are erased with the session
+  try { localStorage.removeItem("gs:platform-role"); } catch { /* */ } // P12R3 (review): the display-only role cache is the account's
   try { localStorage.removeItem("gs:account"); } catch { /* */ }
   bumpSessionGen();
   notifyBagChange(); // sign-out changes the effective bag (account bag -> guest) — refresh mounted hole views

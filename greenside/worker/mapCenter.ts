@@ -140,6 +140,7 @@ export const mcLimits = (env: any) => ({
   resolvedDays: lim(env, "MC_RESOLVED_DAYS", 90, 1, 730),      // ... and for how long
   maxRetry: lim(env, "MC_MAX_RETRY", 6, 0, 20),                // automatic re-asks of an unreachable provider, per outage
   retryBaseS: lim(env, "MC_RETRY_BASE_S", 300, 1, 86400),      // first wait; doubles each time, at most 6 hours
+  manualCooldownS: lim(env, "MC_MANUAL_COOLDOWN_S", 20, 0, 3600), // an administrator's "Check again now", per task
 });
 const HIST_KEEP = 40, DEMAND_DAYS = 35, DEMAND_WINDOW = 14;
 export function mcInit(sql: Sql) {
@@ -188,7 +189,10 @@ export function mcApply(sql: Sql, host: McHost, rep: McReport, now = Date.now())
     if (!MC_CODES.has(is.code) || MC_DIRECT.has(is.code)) continue;
     const r = byKey.get(`${is.code}|${is.hole}`);
     if (r) {
-      const reopen = r.status === "resolved"; // a dismissed task stays dismissed (an administrator decided); it is still counted
+      // A task an ADMINISTRATOR dismissed stays dismissed (a person decided); it is still counted. One the SYSTEM closed
+      // because the course left golfer search (archived / merged / removed) was never a decision about the problem: when
+      // the course is back and the problem is met again, it re-opens (P12R3 review).
+      const reopen = r.status === "resolved" || (r.status === "dismissed" && r.resolved_by === "system");
       sql.exec("UPDATE mc_task SET last_at = ?, detail = ?, severity = ?, n = n + ?, days = days + ?, last_day = ?, status = ?, reopened = reopened + ?, resolved_at = ?, resolved_by = ?, resolution = ?, retry_at = COALESCE(retry_at, ?) WHERE id = ?",
         now, is.detail, is.severity, golfer ? 1 : 0, golfer && r.last_day !== day ? 1 : 0, golfer ? day : r.last_day, reopen ? "open" : r.status, reopen ? 1 : 0, reopen ? null : r.resolved_at, reopen ? null : r.resolved_by, reopen ? null : r.resolution,
         is.code === "provider-outage" ? now + backoffMs(host.env, 0) : null, r.id);
@@ -234,7 +238,7 @@ export function mcDirect(sql: Sql, host: McHost, cidIn: string, code: string, wa
     if (found.has(k)) continue; found.add(k);
     const r = byKey.get(k);
     if (r) {
-      const reopen = r.status === "resolved";
+      const reopen = r.status === "resolved" || (r.status === "dismissed" && r.resolved_by === "system");
       if (reopen) { sql.exec("UPDATE mc_task SET status = 'open', last_at = ?, detail = ?, severity = ?, reopened = reopened + 1, resolved_at = NULL, resolved_by = NULL, resolution = NULL WHERE id = ?", now, detail, w.severity, r.id); log(sql, r.id, now, "system", "reopened", `detected again: ${detail}`); res.reopened++; }
       else if (r.detail !== detail || r.severity !== w.severity) { sql.exec("UPDATE mc_task SET last_at = ?, detail = ?, severity = ? WHERE id = ?", now, detail, w.severity, r.id); res.updated++; }
       continue;
@@ -305,7 +309,7 @@ export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, 
     };
     const active = cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE}`); const cap = metaGet(sql, "cap");
     return Response.json({ ok: true, at: now, status, counts, courses, total: tasks.length, shown: shown.length,
-      caps: { active, maxActive: L.maxActive, perCourse: L.perCourse, newPerHour: L.newPerHour, keepResolved: L.keepResolved, resolvedDays: L.resolvedDays, full: active >= L.maxActive,
+      caps: { active, maxRetry: L.maxRetry, maxActive: L.maxActive, perCourse: L.perCourse, newPerHour: L.newPerHour, keepResolved: L.keepResolved, resolvedDays: L.resolvedDays, full: active >= L.maxActive,
         hit: cap && now - Number(cap.at) < 7 * DAY ? { kind: cap.kind, at: Number(cap.at), dropped: Number(cap.dropped) || 0 } : null }, demandDays: DEMAND_WINDOW });
   }
   if (op === "count") return Response.json({ ok: true, n: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE cid = ? AND layout = ? AND ${ACTIVE}`, String(b.cid || ""), String(b.layout || "")) });
@@ -349,7 +353,17 @@ export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, 
     const n = Math.max(1, Math.min(5, Number(b.limit) || 2));
     const idF = Number(b.id) || 0;
     const rows = (idF ? sql.exec(`SELECT * FROM mc_task WHERE id = ? AND code = 'provider-outage' AND ${ACTIVE}`, idF) : sql.exec(`SELECT * FROM mc_task WHERE code = 'provider-outage' AND ${ACTIVE} AND retry_n < ? AND COALESCE(retry_at, 0) <= ? ORDER BY retry_at ASC LIMIT ?`, L.maxRetry, now, n)).toArray() as any[];
-    for (const r of rows) { const k = (Number(r.retry_n) || 0) + 1; sql.exec("UPDATE mc_task SET retry_n = ?, retry_at = ? WHERE id = ?", k, now + backoffMs(host.env, k), r.id); log(sql, r.id, now, idF ? String(b.by || "admin").slice(0, 60) : "system", "retry", `asked the map provider again (attempt ${k}${idF ? ", by an administrator" : ` of ${L.maxRetry}`})`); }
+    // P12R3 (review) — an administrator's "Check again now" is NOT one of the bounded automatic re-asks: it leaves the
+    // automatic budget (retry_n) and schedule (retry_at) alone, so the row's "next automatic check" stays true. It has
+    // its own short cooldown per task so the button cannot hammer the provider.
+    if (idF) {
+      const last = Number(metaGet(sql, `mr:${idF}`)) || 0;
+      if (rows.length && now - last < L.manualCooldownS * 1000) return Response.json({ ok: true, due: [], cooldown: true, waitMs: L.manualCooldownS * 1000 - (now - last) });
+      for (const r of rows) { metaSet(sql, `mr:${idF}`, now); log(sql, r.id, now, String(b.by || "admin").slice(0, 60), "retry", "asked the map provider again (by an administrator)"); }
+      try { sql.exec("DELETE FROM mc_meta WHERE k LIKE 'mr:%' AND CAST(v AS INTEGER) < ?", now - 3600000); } catch { /* */ }
+      return Response.json({ ok: true, due: rows.map((r) => ({ id: Number(r.id), cid: r.cid, layout: r.layout || null })) });
+    }
+    for (const r of rows) { const k = (Number(r.retry_n) || 0) + 1; sql.exec("UPDATE mc_task SET retry_n = ?, retry_at = ? WHERE id = ?", k, now + backoffMs(host.env, k), r.id); log(sql, r.id, now, "system", "retry", `asked the map provider again (attempt ${k} of ${L.maxRetry})`); }
     return Response.json({ ok: true, due: rows.map((r) => ({ id: Number(r.id), cid: r.cid, layout: r.layout || null })) });
   }
   return Response.json({ ok: false, error: "bad-op" }, { status: 400 });

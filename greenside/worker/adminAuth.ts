@@ -45,7 +45,8 @@ export function adminRouteRole(path: string, method: string): AdminRole {
   if (path.startsWith("/api/admin/courses")) return "data-admin";
   if (path === "/api/admin/osm-import" || path === "/api/admin/coverage") return "data-admin";
   if (path === "/api/admin/stats" && method === "GET") return "data-admin";
-  if (path === "/api/admin/session") return "data-admin";
+  if (path === "/api/admin/session" || path === "/api/admin/session/end") return "data-admin";
+  if (path === "/api/clubhouse") return "owner"; // P12R3 (review): live rounds, players and scores are not course data
   return "owner";
 }
 
@@ -75,6 +76,15 @@ export async function adminAuthDO(sql: any, env: any, b: any): Promise<Response>
     return r && Number(r.active) === 1 && ADMIN_ROLES.includes(r.role) ? (r.role as AdminRole) : null;
   };
   const epochOf = (account: string): number => Number(rowOf(account)?.epoch || 0);
+  // P12R3 (review) — a second, per-account SESSION epoch that exists for every account (bootstrap owners have no row):
+  // bumped when the account ends its admin session (sign-out) and when a bootstrap owner is seen to have left
+  // PLATFORM_OWNERS, so a token issued before either never works again — even if the owner is listed again later.
+  const metaGet = (k: string): string => String((sql.exec("SELECT v FROM platform_admin_meta WHERE k = ?", k).toArray()[0] as any)?.v || "");
+  const metaSet = (k: string, v: string) => { sql.exec("INSERT OR REPLACE INTO platform_admin_meta (k, v) VALUES (?, ?)", k, v); };
+  const sessEpochOf = (account: string): number => Number(metaGet("ep:" + account) || 0) || 0;
+  const bumpSess = (account: string) => metaSet("ep:" + account, String(sessEpochOf(account) + 1));
+  if (cfg.accounts) { try { let seen: string[] = []; try { seen = JSON.parse(metaGet("owners") || "[]"); } catch { seen = []; }
+    const cur = [...cfg.owners].sort(); if (JSON.stringify([...seen].sort()) !== JSON.stringify(cur)) { for (const a of seen) if (!cfg.owners.includes(a)) bumpSess(String(a)); metaSet("owners", JSON.stringify(cur)); } } catch { /* epoch bookkeeping only */ } }
   const audit = (op: string, key: string, by: string, detail: any) => { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", now, op, key, "admin", String(by || "").slice(0, 60), JSON.stringify(detail).slice(0, 600)); } catch { /* the audit table is created with the object */ } };
   const secret = (): string => {
     const r: any = sql.exec("SELECT v FROM platform_admin_meta WHERE k = 'sess'").toArray()[0];
@@ -96,12 +106,12 @@ export async function adminAuthDO(sql: any, env: any, b: any): Promise<Response>
     const account = String(b.account || ""); const role = roleOf(account);
     if (!role) return Response.json({ ok: false, error: "no-role" });
     const exp = now + cfg.ttlMs;
-    const body = b64u(enc.encode(JSON.stringify({ a: account, exp, e: epochOf(account), n: b64u(crypto.getRandomValues(new Uint8Array(6))) })));
+    const body = b64u(enc.encode(JSON.stringify({ a: account, exp, e: epochOf(account), s: sessEpochOf(account), n: b64u(crypto.getRandomValues(new Uint8Array(6))) })));
     const sig = b64u(new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret()), enc.encode(body))));
     return Response.json({ ok: true, token: `${ADMIN_TOKEN_PREFIX}${body}.${sig}`, account, role, exp, ttlMs: cfg.ttlMs });
   }
 
-  if (op === "verify") {
+  if (op === "verify" || op === "end") {
     const t = String(b.token || "");
     const m = t.startsWith(ADMIN_TOKEN_PREFIX) ? t.slice(ADMIN_TOKEN_PREFIX.length).split(".") : [];
     if (m.length !== 2 || !m[0] || !m[1]) return Response.json({ ok: false, error: "bad-token" });
@@ -111,7 +121,9 @@ export async function adminAuthDO(sql: any, env: any, b: any): Promise<Response>
     if (!p || typeof p.a !== "string" || !Number.isFinite(p.exp)) return Response.json({ ok: false, error: "bad-token" });
     if (now >= p.exp) return Response.json({ ok: false, error: "expired" });
     const role = roleOf(p.a);
-    if (!role || Number(p.e) !== epochOf(p.a)) return Response.json({ ok: false, error: "revoked" });
+    if (!role || Number(p.e) !== epochOf(p.a) || Number(p.s || 0) !== sessEpochOf(p.a)) return Response.json({ ok: false, error: "revoked" });
+    // "end": the holder of a valid token ends that account's admin sessions (sign-out). Every token issued so far dies.
+    if (op === "end") { bumpSess(p.a); return Response.json({ ok: true, account: p.a, ended: true }); }
     return Response.json({ ok: true, account: p.a, role, exp: p.exp });
   }
 

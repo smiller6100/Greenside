@@ -4,7 +4,7 @@
 // dashboard data endpoint authorizes the caller server-side.
 import { useEffect, useState } from "react";
 import { Flag, Swords, Medal, Trophy, ListChecks, BarChart3, Briefcase, Settings, Shield, Wrench, Lock } from "lucide-react";
-import { authHeaders } from "../../lib/account";
+import { authHeaders, getAccount } from "../../lib/account";
 import { GOLFER_NAV, type GolferNavId } from "../../lib/navRoutes";
 
 const ICON: Record<GolferNavId, any> = { everyday: Flag, cup: Swords, tournaments: Medal, leagues: Trophy, history: ListChecks, stats: BarChart3, bag: Briefcase, settings: Settings };
@@ -30,17 +30,25 @@ const PADMIN_KEY = "gs:platform-role"; // cache of the last answer (display only
 /** Whether to show the Course Data Admin entry. With account administration on: only an account holding the role.
  *  With it off (the shared password only): as before, to club members. The server is the authority either way. */
 export function usePlatformAdmin(signedIn: boolean, member: boolean): boolean {
-  const [st, setSt] = useState<string>(() => { try { return (signedIn && localStorage.getItem(PADMIN_KEY)) || ""; } catch { return ""; } });
+  // P12R3 (review) — the cached answer is ONE account's: it is stored with the account id and ignored for any other
+  // (an account switch on a shared device never starts with the previous account's "administrator" entry).
+  const acctId = () => { try { return getAccount()?.id || ""; } catch { return ""; } };
+  const cached = () => { try { const c = JSON.parse(localStorage.getItem(PADMIN_KEY) || "null"); return signedIn && c && typeof c === "object" && c.a && c.a === acctId() && typeof c.v === "string" ? c.v : ""; } catch { return ""; } };
+  const [st, setSt] = useState<string>(cached);
+  const [gen, setGen] = useState(0);
+  useEffect(() => { const on = () => setGen((n) => n + 1); window.addEventListener("gs-account", on); return () => window.removeEventListener("gs-account", on); }, []);
   useEffect(() => {
     if (!signedIn) { setSt(""); return; }
-    let live = true;
+    setSt(cached());
+    let live = true; const forAcct = acctId();
     fetch("/api/admin/access", { headers: authHeaders() }).then((r) => (r.ok ? r.json() : null)).then((d: any) => {
       if (!live || !d) return;
       const v = d.accounts ? (d.role ? "yes" : "no") : "legacy";
-      setSt(v); try { localStorage.setItem(PADMIN_KEY, v); } catch { /* */ }
+      if (acctId() !== forAcct) return; // the account changed while the answer was on its way
+      setSt(v); try { localStorage.setItem(PADMIN_KEY, JSON.stringify({ a: forAcct, v })); } catch { /* */ }
     }).catch(() => { /* keep the cached answer */ });
     return () => { live = false; };
-  }, [signedIn]);
+  }, [signedIn, gen]);
   return st === "yes" || (st === "legacy" && member);
 }
 

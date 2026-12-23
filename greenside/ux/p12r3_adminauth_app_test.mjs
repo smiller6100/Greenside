@@ -7,6 +7,7 @@
 //   3. the data admin opens the workspace without a password, sees no Administrators panel, archives a course and
 //      the audit row carries that account
 //   4. the owner removes the data admin; the data admin's open workspace stops working on its next request
+//   5. signing out of the account ends the admin session in the page and on the server (review)
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/p12r3_adminauth_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
@@ -150,6 +151,29 @@ const dat = await newPage(DATA);
   const again = await mf.dispatchFetch(`${base}/api/admin/courses/list`, { headers: { "x-admin-key": last[2] } });
   const stillOwner = await mf.dispatchFetch(`${base}/api/admin/courses/list`, { headers: { "x-admin-session": await ownerSession() } });
   ok(again.status === 401 && stillOwner.status === 200, `the token that page was using is refused by the server; the owner's still works (${again.status}, ${stillOwner.status})`);
+}
+// ---- 5. (review) signing out of the account ends the admin session: in the page AND on the server -------------
+{ const pg = own.pg;
+  const nA = sent.length; await pg.evaluate(() => { location.hash = "#/admin/activity"; }); await pg.locator('[data-testid="cda-activity"]').waitFor({ timeout: 10000 });
+  const tokOf = () => (sent.slice(nA).filter(([, p, k]) => p.startsWith("/api/admin/courses") && k.startsWith("gsa1.")).pop() || [])[2] || "";
+  await until(() => tokOf());
+  const tok = tokOf(); const before = await mf.dispatchFetch(`${base}/api/admin/courses/list`, { headers: { "x-admin-key": tok } });
+  await pg.evaluate(() => { location.hash = "#/profile"; });
+  const out = pg.getByRole("button", { name: /Sign out of this device/ }).first(); await out.waitFor({ timeout: 10000 });
+  const n0 = sent.length; await out.click();
+  const ended = await until(() => sent.slice(n0).find(([m, p2]) => m === "POST" && p2 === "/api/admin/session/end"), 8000);
+  const dead = await until(async () => (await mf.dispatchFetch(`${base}/api/admin/courses/list`, { headers: { "x-admin-key": tok } })).status === 401, 8000);
+  ok(!!tok && before.status === 200 && !!ended && ended[2] === tok && dead === true, `signing out of the account tells the server to end the admin session: the token the workspace was using is refused (${before.status} before)`);
+  const n1 = sent.length;
+  await pg.evaluate(() => { location.hash = "#/admin"; }); await pg.locator('[data-testid="cda-auth"]').waitFor({ timeout: 10000 });
+  const after = sent.slice(n1);
+  ok((await pg.locator('[data-testid="course-data-admin"]').count()) === 0 && (await pg.locator('[data-testid="cda-who"]').count()) === 0 && !after.some(([, , k]) => k.startsWith("gsa1.")) && !after.some(([, p2]) => p2.startsWith("/api/admin/courses")), `the same tab, now signed out, shows no workspace and sends no admin credential (${after.map((x) => x[1]).join(", ") || "no admin request"})`);
+  // another person signs in on this same tab: they do not inherit the previous administrator's workspace
+  await pg.evaluate((a) => { localStorage.setItem("gs:account", JSON.stringify(a)); window.dispatchEvent(new Event("gs-account")); }, GOLFER);
+  const n2 = sent.length;
+  await pg.evaluate(() => { location.hash = "#/"; }); await pg.evaluate(() => { location.hash = "#/admin"; }); await pg.locator('[data-testid="cda-auth"]').waitFor({ timeout: 10000 });
+  await until(() => sent.slice(n2).some(([, p2]) => p2 === "/api/admin/access"), 8000);
+  ok((await pg.locator('[data-testid="course-data-admin"]').count()) === 0 && !sent.slice(n2).some(([, , k]) => k.startsWith("gsa1.")) && /not a platform administrator/.test(await pg.locator('[data-testid="cda-auth"]').innerText()), "a golfer who signs in on that tab afterwards gets no workspace and is told the account is not an administrator");
 }
 await own.ctx.close(); await dat.ctx.close();
 

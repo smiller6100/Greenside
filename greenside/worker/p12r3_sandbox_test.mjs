@@ -272,6 +272,84 @@ mf = mk({ PLATFORM_OWNERS: OWN.id }); await mf.ready;
   ok(r.s === 403 && m.s === 403 && !s.some((c) => c.sandbox), `B: an account dropped from the platform-owner allowlist loses its ISSUED pass, new passes and the search result (${r.s}/${m.s})`);
   const o = await mint(R.code, OWN); ok(o.ok && (await read(R.code, o.pass, OWN)).s === 200, "B: the remaining owner is unaffected"); }
 
+// ---------------------------------------------------------------- F. (review) every production competition path
+// The test course never hosts a production competition, whichever way the card names it, and the refusal is decided
+// before any card comparison (a right and a wrong card get the same answer). Course management fully on here.
+await mf.dispose();
+mf = mk({ PLATFORM_OWNERS: OWN.id, COURSE_MGMT: "ga" }); await mf.ready;
+{ const WHERE = "Test course (not a real place)";
+  const REF = (d) => d.s === 422 && d.error === "sandbox-course";
+  // F1 league start (the league route passes roundType, and always carries a reserved round code)
+  const TZ = "America/Toronto"; const today = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10); const V2 = { "x-league-client": "2" };
+  const league = async (label, course) => {
+    const c = await J(await post("/api/league/create", GOLF, { name: "Prod League " + label, tz: TZ })); const A = { "x-league-admin": c.adminSecret, ...V2 };
+    const admn = (op, body = {}) => post(`/api/league/${c.code}/admin`, GOLF, { op, ...body }, A).then(J);
+    const sid = (await admn("season.save", { season: { name: "2026", start: addDays(today, -60), end: addDays(today, 60), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } })).seasons[0].id;
+    const C = { ...course, teeName: "White", layout: "18", holeNums: white.map((h) => h.num), pars: white.map((h) => h.par), si: white.map((h) => h.si), yards: white.map((h) => h.yards), rating: 70.1, slope: 125 };
+    const ev = ((await admn("event.save", { event: { seasonId: sid, date: today, holes: 18, name: "Week 1", course: C } })).events || []).find((e) => e.name === "Week 1");
+    const j = await J(await post(`/api/league/${c.code}/join`, GOLF, { name: "Golfer", hcp: 10 }, V2));
+    const start = () => post(`/api/league/${c.code}/start`, GOLF, { eventId: ev.id }, { "x-league-token": j.memberToken, ...V2 }).then(J);
+    return { ev, s: await start(), again: await start() }; };
+  for (const [label, course] of [["by catalog id", { id: cid, name: NAME, where: WHERE }], ["by name only", { id: null, name: NAME, where: "" }], ["by a re-spaced name", { id: null, name: "gs2  test golf-club", where: "" }]]) {
+    const L = await league(label, course);
+    ok(!!L.ev && REF(L.s) && !L.s.roundCode && REF(L.again) && !L.again.roundCode, `F: a production league round on the test course (${label}) is refused, and a second tap is refused the same way (${L.s.s} ${L.s.error})`); }
+  { const L = await league("control", { id: null, name: "Some Ordinary Golf Club", where: "Anytown, WI" }); ok(L.s.s === 200 && L.s.started === true && !!L.s.roundCode, `F: (control) the same league start on an ordinary course still works (${L.s.s} ${L.s.error || ""})`); }
+  // F2 private tournament + club outing by name and place: the same refusal for a right card, a wrong card and an unknown tee
+  const mkc = (o = {}) => ({ id: null, name: NAME, where: WHERE, teeName: "White", holeNums: white.map((h) => h.num), pars: white.map((h) => h.par), si: white.map((h) => h.si), yards: white.map((h) => h.yards), ...o });
+  const tour = (course, a = GOLF, at = true) => post("/api/tournaments/private", a, { cfg: { name: "Leak cup", course }, ...(at ? { lat: LAT, lng: LNG } : {}) }).then(J);
+  const tR = await tour(mkc()), tW = await tour(mkc({ pars: white.map(() => 4), si: white.map((_, i) => i + 1) }), GOLF, false), tT = await tour(mkc({ teeName: "Gold" }), GOLF, false), tI = await tour(mkc({ id: cid })), tS = await tour(mkc(), STAFF);
+  const strip = (d) => JSON.stringify({ s: d.s, error: d.error, message: d.message, issues: d.issues || null });
+  ok(REF(tR) && !tR.code, `F: a private tournament naming the test course by name and place with the RIGHT card is refused (${tR.s} ${tR.error})`);
+  ok(strip(tW) === strip(tR) && strip(tT) === strip(tR) && strip(tI) === strip(tR), `F: a wrong card, an unknown tee and the catalog id get exactly the same answer: nothing about the card can be learned (${tW.error}/${tT.error}/${tI.error})`);
+  ok(REF(tS), "F: a tester's own production tournament is refused too (test events belong to the test club)");
+  { const c0 = await tour({ id: null, name: "Some Ordinary Golf Club", where: "Anytown, WI", teeName: "White", holeNums: white.map((h) => h.num), pars: white.map((h) => h.par), si: white.map((h) => h.si), yards: white.map((h) => h.yards), customCard: { reason: "our own card" } }, GOLF, false);
+    ok(c0.s === 200 && !!c0.code, `F: (control) an ordinary golfer's tournament on an ordinary course is created (${c0.s} ${c0.error || ""})`); }
+  const org = await J(await post("/api/org/create", GOLF, { name: "Real Club" }));
+  const outing = (b) => post(`/api/org/${org.orgId}/outing`, GOLF, { name: "Prod outing", courseName: NAME, courseWhere: WHERE, teeName: "White", players: [], ...b }).then(J);
+  const oR = await outing({ course: white, lat: LAT, lng: LNG }), oW = await outing({ course: white.map((h) => ({ ...h, par: 4 })) }), oI = await outing({ course: white, courseId: cid });
+  ok(!!org.orgId && REF(oR) && !oR.code && strip(oW) === strip(oR) && strip(oI) === strip(oR), `F: a real club's outing on the test course is refused by name, by id and with a wrong card alike (${oR.error}/${oW.error}/${oI.error})`);
+  // F3 Ryder Cup: the course is not taken into a production Cup
+  for (const [who, a] of [["an ordinary golfer", GOLF], ["a tester", STAFF]]) {
+    const c = await J(await post("/api/cup/create", a, { name: "Cup", course: { name: NAME, where: WHERE, teeName: "White", catalogCourseId: cid, holes: white }, teams: { A: { name: "A" }, B: { name: "B" } } }));
+    const st = c.code ? await J(await get(`/api/cup/${c.code}`, null)) : { _text: "" };
+    ok((c.s !== 200 || (Object.keys(st.courses || {}).length === 0 && !st.defaultCourseId)) && !st._text.includes(cid) && !st._text.includes(NAME), `F: a production Ryder Cup created by ${who} does not hold the test course (${c.s}, courses ${Object.keys(st.courses || {}).length})`); }
+  // F4 a client-authored history record naming the test course
+  const scores = Object.fromEntries(white.map((h) => [h.num, h.par]));
+  const rec = (code, extra = {}) => ({ code, me: "p1", savedAt: Date.now(), endedAt: Date.now(), name: "Hist", courseName: NAME, courseId: cid, course: white, teeName: "White", players: [{ id: "p1", name: "Me", hcp: 10 }], scores: { p1: scores }, ...extra });
+  const g1 = await J(await put("/api/account/round", GOLF, rec("ZZQ2"))), g2 = await J(await put("/api/account/round", GOLF, rec("ZZQ3", { courseId: undefined }))), g3 = await J(await put("/api/account/round", GOLF, rec("ZZQ4", { courseId: undefined, courseName: "My Local", lat: LAT, lng: LNG })));
+  const gm = await J(await get("/api/account/me", GOLF));
+  ok(g1.s === 403 && g2.s === 403 && g3.s === 403 && !gm._text.includes("ZZQ2") && !gm._text.includes("ZZQ3") && !gm._text.includes("ZZQ4"), `F: an ordinary account cannot store a history record on the test course (by id, by name, by its ground): ${g1.s}/${g2.s}/${g3.s}, nothing stored`);
+  const s1 = await J(await put("/api/account/round", STAFF, rec("ZZQ1"))); const sm = await J(await get("/api/account/me", STAFF));
+  ok(s1.s === 200 && !(sm.rounds || []).some((r) => r.code === "ZZQ1") && (sm.testRounds || []).some((r) => r.code === "ZZQ1"), "F: a tester's own record on the test course is kept with the test records, never in production history");
+  const c1 = await J(await put("/api/account/round", GOLF, rec("ZZQ5", { courseId: undefined, courseName: "Some Ordinary Golf Club" }))); const gm2 = await J(await get("/api/account/me", GOLF));
+  ok(c1.s === 200 && (gm2.rounds || []).some((r) => r.code === "ZZQ5"), `F: (control) the same record on an ordinary course is stored in production history (${c1.s})`);
+  // F5 the internal hop header cannot be supplied from outside, whatever the request's host
+  const SR = await J(await post("/api/round", STAFF, cfg()));
+  const h1 = await J(await mf.dispatchFetch(`http://do/api/round/${SR.code}`, { headers: { "x-sbx-internal": "1" } })), h2 = await J(await mf.dispatchFetch(`${base}/api/round/${SR.code}`, { headers: { "x-sbx-internal": "1" } }));
+  ok(!!SR.code && h1.s === 403 && h2.s === 403 && !h1._text.includes(MARK) && !h2._text.includes(MARK) && (await read(SR.code, SR.sbx, STAFF)).s === 200, `F: a request that claims to be the internal hop (host "do" or not) reads nothing (${h1.s}/${h2.s}); the tester's own pass still works`);
+  // F6 the admin coverage report never lists the test course
+  const cov = await adm("/api/admin/coverage"); const lst = await adm("/api/admin/courses/list");
+  ok(cov.s === 200 && Array.isArray(cov.courses) && !cov._text.includes(cid) && !cov._text.includes("GS2 Test") && !lst._text.includes(cid), "F: the admin coverage report and course list do not include the test course");
+  // F7 revocation reaches a test round that is NOT among the newest ones, and its idle socket
+  const T = await join1("Temp"); const first = await J(await post("/api/round", T, cfg()));
+  for (let i = 0; i < 43; i++) await post("/api/round", STAFF, cfg());
+  const act = await J(await get("/api/org/test-club/activity", STAFF));
+  const m = await mint(first.code, T); const so = await open(first.code, `&sbt=${m.ticket}`); await until(() => gotState(so));
+  const rv = await J(await post("/api/org/gss-test-club/revoke", OWN, { accountId: T.id }));
+  const closed = await until(() => so.closed, 6000);
+  ok(!!first.code && !act._text.includes(first.code) && so.status === 101 && rv.sandboxRevocation && rv.sandboxRevocation.rounds > 40 && closed && closed.code === 4403, `F: revoking a tester closes their open socket on a test round older than the newest 40, by push, with no message needed (${JSON.stringify(rv.sandboxRevocation)}, close ${closed && closed.code})`);
+  // ... and a write in the moment after a revocation the push did not reach is refused (the sender is asked afresh)
+  const T3 = await join1("Temp three"); const T2 = T3; const r2 = await J(await post("/api/round", T2, cfg())); const m2 = await mint(r2.code, T2); const s2 = await open(r2.code, `&sbt=${m2.ticket}`); await until(() => gotState(s2));
+  s2.ws.send(JSON.stringify({ type: "score", playerId: "p1", hole: 1, strokes: 4 })); // warms the positive check
+  const okPass = await mint(r2.code, OWN); await until(async () => ((await read(r2.code, okPass.pass, OWN)).scores?.p1 || {})[1] === 4);
+  const orgNs = await mf.getDurableObjectNamespace("ORG"); // membership removed WITHOUT the Worker's push
+  const rr = await (await orgNs.get(orgNs.idFromName("gss-test-club")).fetch("https://do/revoke", { method: "POST", headers: { "x-actor": OWN.id, "content-type": "application/json" }, body: JSON.stringify({ accountId: T2.id }) })).json();
+  s2.ws.send(JSON.stringify({ type: "score", playerId: "p1", hole: 2, strokes: 9 }));
+  const closed2 = await until(() => s2.closed, 6000); const after = await read(r2.code, (await mint(r2.code, OWN)).pass, OWN);
+  ok(rr.ok && closed2 && closed2.code === 4403 && ((after.scores?.p1 || {})[2] == null) && (after.scores?.p1 || {})[1] === 4, `F: a revoked tester's next write is refused and the socket closed; the earlier score stands (close ${closed2 && closed2.code}, hole 2 = ${JSON.stringify((after.scores?.p1 || {})[2])})`);
+}
+
 await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch { /* */ }
 console.log(`P12R3 sandbox and account security: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

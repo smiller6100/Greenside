@@ -264,6 +264,59 @@ await restart({ PLATFORM_OWNERS: OWN.id, ADMIN_ACCOUNTS: "on", ADMIN_SESSION_TTL
   ok((await call("/api/admin/courses/list", { session: OT })).status === 200, "F: (control) the earlier 30-minute token is still inside its own lifetime");
 }
 
+// ---- G. (independent review) sign-out, attribution, role split, bootstrap owners ------------------------------
+await restart({ PLATFORM_OWNERS: OWN.id, ADMIN_ACCOUNTS: "on" });
+{
+  const tok = async (a) => (await call("/api/admin/session", { method: "POST", acct: a })).j;
+  // a data-admin on record
+  const og = await tok(OWN);
+  const dt = await tok(DATA);
+  ok(!!og.token && og.role === "owner" && !!dt.token && dt.role === "data-admin", `G: (setup) an owner session and a data-admin session (${og.role}, ${dt.role})`);
+  // G1 server-side sign-out: the token presented, and every earlier token of that account, stop working at once
+  const o1 = await tok(OWN), o2 = await tok(OWN);
+  const noCred = await call("/api/admin/session/end", { method: "POST" });
+  const end = await call("/api/admin/session/end", { method: "POST", session: o2.token });
+  const a1 = await call("/api/admin/courses/list", { session: o1.token }), a2 = await call("/api/admin/courses/list", { session: o2.token }), a0 = await call("/api/admin/courses/list", { session: og.token });
+  ok(noCred.status === 401 && end.status === 200 && end.j.ended === true && a1.status === 401 && a2.status === 401 && a0.status === 401, `G: signing out ends that account's admin sessions on the server: the token used and its earlier tokens are refused (${a2.status}/${a1.status}/${a0.status})`);
+  ok((await call("/api/admin/courses/list", { session: dt.token })).status === 200, "G: another administrator's session is unaffected");
+  const o3 = await tok(OWN);
+  ok(o3.token && (await call("/api/admin/courses/list", { session: o3.token })).status === 200 && (await call("/api/admin/session/end", { method: "POST", session: o2.token })).status === 401, "G: the account signs in again for a new session; the ended token cannot end anything");
+  // G2 with accounts on, the shared key's holder cannot write an audit row attributed to a named administrator
+  const cat = await catalogDO(); const post = async (p, b) => (await cat.fetch("https://do" + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) })).json();
+  const O = [43.01, -89.01]; const mk18 = (o) => ({ available: true, holes: Array.from({ length: 18 }, (_, i) => ({ ref: i + 1, par: 4, line: [[o[0] + (600 * i) / 110540, o[1]], [o[0] + (600 * i + 340) / 110540, o[1]]], greenC: [o[0] + (600 * i + 340) / 110540, o[1]], tees: [], fairways: [], rough: [], hazards: [] })), counts: { found: 18, courses: 1 } });
+  const LK = `${O[0].toFixed(4)},${O[1].toFixed(4)}`; await post("/savemap", { coordkey: LK, name: "earlier map", map: mk18(O) });
+  const spoof = `acct:${OWN.id}`;
+  const cl = await call("/api/admin/courses/claimmap", { key: "K", body: { id: C1.id, sourceKey: LK, confirm: "This map is Admin Auth Links (whole course)", by: spoof, note: "review G2" } });
+  const act = await activity({ session: o3.token }); const rows = act.filter((x) => x.op === "claim" && x.courseId === C1.id && /review G2/.test(x.reason || ""));
+  ok(cl.status === 200 && cl.j && cl.j.ok === true && rows.length >= 1, `G: (setup) the key holder assigned an earlier map (${cl.status} ${cl.j && (cl.j.error || "ok")}, ${rows.length} audit rows)`);
+  ok(rows.length >= 1 && rows.every((x) => x.by !== spoof && !String(x.by || "").includes(OWN.id)) && rows.some((x) => x.by === `admin-key:${fpOfK}`), `G: the audit rows are attributed to the shared key (admin-key:${fpOfK}), not to the administrator the request named (${[...new Set(rows.map((x) => x.by))].join(", ")})`);
+  // G3 a data-admin is not handed the list of administrators through the Mapping Center
+  const mcD = await call("/api/admin/courses/mapcenter", { session: dt.token }), mcO = await call("/api/admin/courses/mapcenter", { session: o3.token });
+  ok(mcD.status === 200 && Array.isArray(mcD.j.admins) && mcD.j.admins.every((x) => x.actor === mcD.j.me) && !mcD.t.includes(OWN.id), `G: the Mapping Center gives a data-admin only itself to assign to (${JSON.stringify(mcD.j.admins)})`);
+  ok(mcO.status === 200 && mcO.j.admins.some((x) => x.actor === `acct:${DATA.id}`) && mcO.j.admins.some((x) => x.actor === `acct:${OWN.id}`), "G: an owner still sees every administrator a task can be assigned to");
+  // G3b an assignee is a real administrator: not free text, and a data-admin assigns only to itself
+  { const cat2 = await catalogDO(); const rp = await (await cat2.fetch("https://do/mc", { method: "POST", body: JSON.stringify({ op: "report", report: { cid: C1.id, layout: null, src: "system", basis: { map: true, outage: false, none: false, card: true, cardState: "authoritative", verified: false, refs: [1] }, issues: [{ code: "green-missing", hole: 4, severity: "review", detail: "no green drawn" }] } }) })).json();
+    const tid = (((await call("/api/admin/courses/mapcenter", { session: o3.token })).j.courses || []).flatMap((c) => c.layouts.flatMap((x) => x.holes.flatMap((h) => h.tasks))).find((t) => t.code === "green-missing") || {}).id;
+    const asg = (cred, assignee) => call("/api/admin/courses/mapcenter/task", { ...cred, body: { id: tid, action: "assign", ...(assignee ? { assignee } : {}) } });
+    const free = await asg({ session: o3.token }, "acct:a_nobody_at_all"), text = await asg({ session: o3.token }, "the intern"), dOther = await asg({ session: dt.token }, `acct:${OWN.id}`);
+    const good = await asg({ session: o3.token }, `acct:${DATA.id}`), self = await asg({ session: dt.token });
+    ok(rp.ok && !!tid && free.status === 400 && free.j.error === "unknown-assignee" && text.status === 400 && dOther.status === 400, `G: a task cannot be assigned to an identity that is not an administrator on record, and a data-admin cannot assign to someone else (${free.status}/${text.status}/${dOther.status})`);
+    ok(good.status === 200 && good.j.task.assignee === `acct:${DATA.id}` && self.status === 200 && self.j.task.assignee === `acct:${DATA.id}`, "G: an owner assigns to an administrator on record; a data-admin takes a task itself"); }
+  // G4 the live clubhouse board (rounds, players, scores) is owner-only
+  const chD = await call("/api/clubhouse?lat=43.01&lng=-89.01", { session: dt.token }), chO = await call("/api/clubhouse?lat=43.01&lng=-89.01", { session: o3.token }), chN = await call("/api/clubhouse?lat=43.01&lng=-89.01");
+  ok(chD.status === 403 && chO.status === 200 && chN.status === 401, `G: /api/clubhouse refuses a data-admin, serves an owner, and refuses no credential (${chD.status}/${chO.status}/${chN.status})`);
+  // G5 a bootstrap owner removed from PLATFORM_OWNERS and added back: the old token does not come back to life
+  const second = await signup("r3owner3", "Ona Owner");
+  await restart({ PLATFORM_OWNERS: `${OWN.id},${second.id}`, ADMIN_ACCOUNTS: "on" });
+  const st = await tok(second); const live = await call("/api/admin/courses/list", { session: st.token });
+  await restart({ PLATFORM_OWNERS: OWN.id, ADMIN_ACCOUNTS: "on" });
+  const gone = await call("/api/admin/courses/list", { session: st.token }); const keep = await call("/api/admin/courses/list", { session: o3.token });
+  await restart({ PLATFORM_OWNERS: `${OWN.id},${second.id}`, ADMIN_ACCOUNTS: "on" });
+  const back = await call("/api/admin/courses/list", { session: st.token }); const fresh = await tok(second);
+  ok(live.status === 200 && gone.status === 401 && back.status === 401 && fresh.token && (await call("/api/admin/courses/list", { session: fresh.token })).status === 200, `G: a token issued before a bootstrap owner was removed stays dead after the owner is listed again; a new sign-in works (${live.status}/${gone.status}/${back.status})`);
+  ok(keep.status === 200 && (await call("/api/admin/courses/list", { session: o3.token })).status === 200, "G: an owner who stayed on the list keeps their session through both changes");
+}
+
 await mf.dispose();
 try { rmSync(PERSIST, { recursive: true, force: true }); } catch { /* */ }
 console.log(`p12r3_adminauth: ${pass} passed, ${fail} failed`);

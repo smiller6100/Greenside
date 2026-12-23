@@ -251,7 +251,7 @@ const basic = (slug, r, n) => {
   const rec = await up({ name: "P12 Control Course", where: "Hartland, WI", holes: mh.tees.find((t) => t.name === "Blue").holes, tees: mh.tees, defaultTee: "Blue", source: "provider", coordSrc: "provider", lat: bc.lat + 0.0003, lng: bc.lng });
   const m = await holemap(bc.osm, { lat: bc.lat + 0.0003, lng: bc.lng, holes: 18, name: "P12 Control Course", cid: rec.id });
   console.log(`\n== worker negative control: Merrill Hills' official card on Bristlecone's geometry -> available ${!!m.available}, assoc ${m.assoc?.status ?? "-"} (${m.assoc?.fails ?? "-"} fail), guidance ${m.guidance ?? "shown"}, geoState ${m.geoState ?? "-"}`);
-  ok(!m.available || (m.guidance === "withheld" && m.assoc && m.assoc.status === "mismatch"), "worker: another course's geometry is not offered as guidance for this card (withheld, mismatch)");
+  ok(m.available === true && m.guidance === "withheld" && !!m.assoc && m.assoc.status === "mismatch" && m.assoc.fails >= 1 && m.trusted !== true, "worker: another course's geometry is answered with the mismatch verdict and NOT offered as guidance for this card (withheld, mismatch)");
 }
 
 if (FINDINGS.length) { console.log(`\n== ${FINDINGS.length} findings for human review (reported, not asserted as correct behaviour)`); FINDINGS.forEach((f, i) => console.log(`   ${i + 1}. ${f}`)); }

@@ -20,7 +20,7 @@ import MapWorkspace, { type MapLink } from "../components/admin12/MapWorkspace";
 import MappingCenter from "../components/admin12/MappingCenter";
 import PinReview from "../components/admin12/PinReview"; // P12R3 — golfer pin review
 import { askText, askConfirm } from "../components/ui/ask9";
-import { adminKeyGet, adminKeySet, adminKeyClear, adminAccess, adminSignIn, adminWhoGet, adminWhoClear, type AdminAccess, type AdminWho } from "../lib/adminSession";
+import { adminSessionEnd, adminKeyGet, adminKeySet, adminKeyClear, adminAccess, adminSignIn, adminWhoGet, adminWhoClear, type AdminAccess, type AdminWho } from "../lib/adminSession";
 
 type Row = any;
 const NAV: [string, string, any][] = [["", "Dashboard", LayoutDashboard], ["courses", "Courses", Database], ["mapping", "Mapping Center", MapPinned], ["review", "Review", ClipboardCheck], ["duplicates", "Duplicates", GitMerge], ["imports", "Imports", DownloadCloud], ["activity", "Activity", HistoryIcon]];
@@ -43,7 +43,8 @@ const when = (t: number) => { try { return new Date(t).toLocaleString(undefined,
 const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const [p, q] = h.split("?"); const seg = p.split("/").filter(Boolean); const qs = new URLSearchParams(q || "");
   // P12R3 — deep link to a hole: #/admin/course/<id>/map?layout=<layout>&hole=<n>&issue=<code>&msg=<text>
   const hole = Number(qs.get("hole")); const link = qs.has("hole") || qs.has("issue") || qs.has("layout") || qs.has("msg") ? { layout: qs.get("layout") || null, hole: Number.isInteger(hole) && hole >= 1 && hole <= 36 ? hole : null, issue: qs.get("issue"), msg: qs.get("msg") } : null;
-  return { seg, f: qs.get("f") || "all", link }; };
+  const fm = /^mapping(?:\.([a-z-]{1,20}))?$/.exec(qs.get("from") || ""); // opened from the Mapping Center (and which of its views)
+  return { seg, f: qs.get("f") || "all", link, from: fm ? { view: fm[1] || "active" } : null }; };
 const go = (p: string) => { location.hash = `#/admin${p ? "/" + p : ""}`; };
 
 export function Chips({ c }: { c: Row }) {
@@ -73,7 +74,16 @@ export default function CourseDataAdmin() {
   // P12R3 — account sign-in: `access` is what the server offers this account; `who` is the signed-in administrator.
   const [access, setAccess] = useState<AdminAccess | null>(null);
   const [who, setWho] = useState<AdminWho | null>(adminWhoGet());
-  const endSession = (msg: string) => { adminKeyClear(); adminWhoClear(); setWho(null); setKey(""); setAuthMsg(msg); };
+  const endSession = (msg: string) => { adminSessionEnd(adminKeyGet()); adminKeyClear(); adminWhoClear(); setWho(null); setKey(""); setAuthMsg(msg); };
+  // P12R3 (review) — the account on this tab changed (sign-out, sign-in, switch): the admin credential was dropped by
+  // adminSession; this screen forgets it too, shows nothing of the previous administrator's workspace, and asks the
+  // server afresh what the account now on the tab may do.
+  const [acctGen, setAcctGen] = useState(0);
+  useEffect(() => {
+    const on = () => { if (!adminKeyGet()) { setWho(null); setKey(""); setList(null); setDash(null); } setAccess(null); setAcctGen((n) => n + 1); };
+    window.addEventListener("gs-account", on); window.addEventListener("gs-admin-ended", on);
+    return () => { window.removeEventListener("gs-account", on); window.removeEventListener("gs-admin-ended", on); };
+  }, []);
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -82,7 +92,7 @@ export default function CourseDataAdmin() {
       setAccess(a);
     })();
     return () => { live = false; };
-  }, []);
+  }, [acctGen]);
   // Renew shortly before the session expires, for as long as the account is still authorized.
   useEffect(() => {
     if (!who || !key) return;
@@ -108,9 +118,9 @@ export default function CourseDataAdmin() {
       else setAuthMsg(d.configured === false ? "Admin isn't set up yet — add the ADMIN_KEY secret in Cloudflare." : "Wrong password.");
     } catch { setAuthMsg("Couldn't reach the server."); }
   };
-  const exit = () => { adminKeyClear(); adminWhoClear(); setWho(null); setKey(""); location.hash = "#/"; };
+  const exit = () => { adminSessionEnd(adminKeyGet()); adminKeyClear(); adminWhoClear(); setWho(null); setKey(""); location.hash = "#/"; };
   const sec = route.seg[0] || "";
-  const navOn = sec === "course" ? "courses" : sec;
+  const navOn = sec === "course" ? (route.from ? "mapping" : "courses") : sec;
 
   if (!key && !access) return <div className="cda cda-auth"><div className="cda-authcard"><div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div><h1>Course Data Admin</h1><p className="hint left"><span className="spin xs" /> Checking your access…</p></div></div>;
   if (!key) return (
@@ -144,7 +154,7 @@ export default function CourseDataAdmin() {
         {sec === "" && <Dashboard dash={dash} adminKey={key} onRefresh={reload} />}
         {sec === "" && access && access.accounts && (!who || who.role === "owner") && <Administrators adminKey={key} me={who ? who.account : ""} />}
         {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
-        {sec === "course" && route.seg[1] && <CoursePage key={route.seg[1]} id={route.seg[1]} tab={route.seg[2] || "scorecard"} row={(list || []).find((c) => c.id === route.seg[1]) || null} adminKey={key} onChanged={reload} link={route.link} />}
+        {sec === "course" && route.seg[1] && <CoursePage key={route.seg[1]} id={route.seg[1]} tab={route.seg[2] || "scorecard"} row={(list || []).find((c) => c.id === route.seg[1]) || null} adminKey={key} onChanged={reload} link={route.link} from={route.from} />}
         {sec === "mapping" && <MappingCenter adminKey={key} go={go} />}
         {sec === "review" && <Review list={list} adminKey={key} onChanged={reload} />}
         {sec === "duplicates" && <div className="cda-panel"><CourseReconcilePanel adminKey={key} onOpen={(id) => go(`course/${id}`)} /></div>}
@@ -243,7 +253,7 @@ function CourseDb({ list, f, q, setQ }: { list: Row[] | null; f: string; q: stri
   );
 }
 
-function CoursePage({ id, tab, row, adminKey, onChanged, link }: { id: string; tab: string; row: Row | null; adminKey: string; onChanged: () => void; link?: MapLink | null }) {
+function CoursePage({ id, tab, row, adminKey, onChanged, link, from }: { id: string; tab: string; row: Row | null; adminKey: string; onChanged: () => void; link?: MapLink | null; from?: { view: string } | null }) {
   const H = { "x-admin-key": adminKey, "content-type": "application/json" };
   const [edit, setEdit] = useState(false);
   const [name, setName] = useState(""); const [where, setWhere] = useState("");
@@ -265,7 +275,8 @@ function CoursePage({ id, tab, row, adminKey, onChanged, link }: { id: string; t
   const tabs: [string, string][] = [["scorecard", "Scorecard"], ["map", "Map"], ["history", "History"]];
   return (
     <div data-testid="cda-course">
-      <button className="cda-back" onClick={() => go("courses")}><ChevronLeft size={18} /> Courses</button>
+      {from ? <button className="cda-back" data-testid="cda-back-mapping" onClick={() => go(`mapping${from.view !== "active" ? `?view=${encodeURIComponent(from.view)}` : ""}`)}><ChevronLeft size={18} /> Mapping Center</button>
+        : <button className="cda-back" onClick={() => go("courses")}><ChevronLeft size={18} /> Courses</button>}
       <div className="cda-coursehead">
         {edit ? (
           <div className="cda-rename">

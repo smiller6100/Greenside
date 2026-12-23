@@ -1615,8 +1615,11 @@ export class GolfRound implements DurableObject {
   // Every open player socket must belong to an account that is eligible NOW. A positive answer is remembered for a few
   // seconds (sockets only; plain reads always ask); a negative answer, a failed lookup or a socket with no account
   // (opened under an earlier build's bearer pass) closes the socket before anything else happens.
-  async sbxSweep(): Promise<void> {
+  async sbxSweep(fresh?: WebSocket): Promise<void> {
     const socks = this.ctx.getWebSockets(); if (!socks.length) return;
+    // P12R3 (review) — the account whose socket is SENDING is asked fresh (no positive cache): a revoked tester's next
+    // frame is never processed. The short cache only spares the other, silent sockets a lookup per message.
+    let freshAcct = ""; if (fresh) { try { freshAcct = (((this.ctx as any).getTags(fresh) as string[]) || []).find((t) => t.startsWith(SBX_TAG))?.slice(SBX_TAG.length) || ""; } catch { /* */ } }
     const now = Date.now(); const by = new Map<string, WebSocket[]>();
     for (const ws of socks) {
       let acct = ""; try { acct = (((this.ctx as any).getTags(ws) as string[]) || []).find((t) => t.startsWith(SBX_TAG))?.slice(SBX_TAG.length) || ""; } catch { /* */ }
@@ -1624,13 +1627,13 @@ export class GolfRound implements DurableObject {
       (by.get(acct) || by.set(acct, []).get(acct)!).push(ws);
     }
     for (const acct of by.keys()) {
-      if (now - (this._sbxSeen.get(acct) || 0) < SBX_RECHECK_MS) continue;
+      if (acct !== freshAcct && now - (this._sbxSeen.get(acct) || 0) < SBX_RECHECK_MS) continue;
       if (await sandboxEligibleId(this.env as any, acct)) this._sbxSeen.set(acct, now); else await this.sbxDrop(acct);
     }
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
-    if (await this.sbxOn()) { await this.sbxSweep(); if (ws.readyState !== 1) return; } // P12R3 — a revoked tester's socket is closed before anything is processed
+    if (await this.sbxOn()) { await this.sbxSweep(ws); if (ws.readyState !== 1) return; } // P12R3 — a revoked tester's socket is closed before anything is processed
     if (this.spect.owns(ws)) return this.spect.onMessage(ws, message); // SPECT — spectator sockets never reach the round handlers
     if (typeof message !== "string") return;
     let data: any;
