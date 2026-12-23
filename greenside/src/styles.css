@@ -6480,3 +6480,17 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .pinrev-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .pinrev-acts .ghostbtn { width: auto; min-height: 44px; padding: 0 14px; border-radius: 12px; background: var(--card-2); color: var(--ink); }
 @media (max-width: 640px) { .pinrev-b { grid-template-columns: minmax(0, 1fr); } .pinrev-acts .ghostbtn { flex: 1 1 auto; } }
+
+/* P12R3 — verified-map conflict resolution in the mapping workspace */
+.cfr { padding: 12px; margin-bottom: 10px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: 14px; background: color-mix(in srgb, var(--warn) 7%, var(--card)); color: var(--ink); }
+.cfr h3 { margin: 0 0 4px; font-size: 16px; }
+.cfr-rows { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.cfr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 14px; }
+.cfr-row input[type="checkbox"] { width: 22px; height: 22px; }
+.cfr-cmp em { font-style: normal; color: var(--mut); font-weight: 600; margin-right: 4px; }
+.cfr-row .ghostbtn { width: auto; min-height: 36px; padding: 0 12px; margin-left: auto; border-radius: 10px; }
+.cfr-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px 10px; align-items: end; }
+.cfr-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 650; color: var(--mut); }
+.cfr-form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
+.cfr-form .primary { width: auto; min-height: 44px; padding: 0 14px; border-radius: 12px; white-space: nowrap; }
+@media (max-width: 720px) { .cfr-form { grid-template-columns: minmax(0, 1fr); } .cfr-form .primary { white-space: normal; } }

@@ -23,6 +23,7 @@ ux/p12r3_conflict_app_test.mjs
 ux/p12r3_adminauth_app_test.mjs
 ux/p12r3_workspace_app_test.mjs
 ux/p12r3_pins_app_test.mjs
+ux/p12r3_mapadmin_app_test.mjs
 ux/coursecomp_app_test.mjs
 ux/stats_fairway_test.mjs
 ux/stats9_app_test.mjs
