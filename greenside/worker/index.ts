@@ -28,7 +28,8 @@ import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
-import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, cardFromRecord, type CardHole } from "../src/lib/holeAssoc"; // P12 §2
+import { assocReport, assocSummary, cardFromRecord, mapIssues, type CardHole } from "../src/lib/holeAssoc"; // P12 §2
+import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps } from "./sharedMap"; // P12 round 3
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
@@ -212,90 +213,26 @@ async function overpassJson(q: string): Promise<any | null> {
   return null;
 }
 
-// Fetch a hole map and, on a fresh success, bank it permanently in the global catalog so the
-// course is instant and reliable from then on and never re-fetched. Never overwrites a hand-drawn
-// map (those are saved under the course name; auto-built maps are saved under "osm").
-// P12R §1 — a map is BANKED (shared with every golfer) only under an authoritative catalog identity: the catalog
-// confirmed the course and layout, the geometry was fetched at the catalog's own coordinate, and `card` is the
-// catalog's scorecard (callers pass nothing else). A course the catalog does not know — a typed name, a custom card,
-// a test round — still gets a live map for that request, but nothing it sends is kept for anyone else.
-async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: number, courseName?: string | null, ident: IdentAt | null = null, card?: CardHole[] | null): Promise<Response> {
-  const mk = mapKeysFor(lat, lng, courseName, wantHoles, true, ident);
-  if (ident && ident.at) { lat = ident.at[0]; lng = ident.at[1]; }
-  const resp = await holeMapFor(lat, lng, wantHoles, courseName, card);
-  try {
-    if (resp.ok && ident && ident.auth && !ident.sandbox) {
-      const map: any = await resp.clone().json();
-      // P12 §2: geometry that cannot be this course's scorecard is never banked (it would be reused for every golfer).
-      if (map && map.available && !map.ambiguous && !(card && card.length >= 3 && assocReport(map.holes, card).status === "mismatch")) {
-        const existing: any = await catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json()).catch(() => null);
-        const handMapped = existing && existing.found && existing.name && existing.name !== "osm";
-        if (!handMapped) {
-          await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map, ...mk.body }) }).catch(() => {});
-        }
-      }
-    }
-  } catch { /* serve what we have */ }
-  return resp;
-}
+// P12 round 3 — identifying, loading, validating, banking and stamping a course map all live in ./sharedMap (one path,
+// catalog answers only). These are the Worker's bindings for it.
+const mapDeps = (env: any, ctx: any): MapDeps => ({
+  cat: (path, init) => catalog(env).fetch(`https://do/${path}`, init),
+  live: (lat, lng, wantHoles, courseName, card) => holeMapFor(lat, lng, wantHoles, courseName, card),
+  number: (map, card) => numberHolesFromCard(map, card as any[]),
+  metric: (map, type) => mapMetric(env, ctx, map, type),
+});
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Who an admin-key request is, for audit rows: a short digest of the key (never the key).
+async function adminBy(request: Request): Promise<string> { const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || "")))); return "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
 // LGCID — great-circle distance (m), for checking an admin-picked earlier map is at this course.
 function haversineMeters(la1: number, ln1: number, la2: number, ln2: number): number { const R = 6371000, t = Math.PI / 180, dLa = (la2 - la1) * t, dLn = (ln2 - ln1) * t; const a = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * t) * Math.cos(la2 * t) * Math.sin(dLn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(a)); }
 
-// WS-G — the saved-map key for a course: "lat,lng|scope" when the course name is known, else the legacy
-// "lat,lng". `q` is the catalog /getmap query (scoped key + legacy fallback/migration), `body` the matching
-// /savemap|/savehole fields. With no course name everything is exactly the pre-WS-G legacy behaviour.
-// WS-CID: with a validated course identity (`ident`, see mapIdentFor) the key is the immutable "cid:<catalogId>[/n:..]"
-// and the name-scoped + coordinate keys become read-only migration sources (the catalog copies one only when it is
-// unambiguously this course's). Without an identity: exactly the WS-G behaviour.
-function mapKeysFor(lat: number, lng: number, courseName: string | null | undefined, wantHoles: number, adopt = true, ident: MapIdent | null = null) {
-  const legacy = legacyMapKey(lat, lng), nameKey = scopedMapKey(lat, lng, courseName), scope = mapScope(courseName);
-  const key = ident ? idMapKey(ident) : nameKey;
-  const q = key === legacy ? `key=${encodeURIComponent(key)}` : `key=${encodeURIComponent(key)}&legacy=${encodeURIComponent(legacy)}${scope ? `&scope=${encodeURIComponent(scope)}` : ""}${ident && nameKey !== legacy ? `&namekey=${encodeURIComponent(nameKey)}` : ""}&course=${encodeURIComponent(String(courseName ?? ""))}&holes=${wantHoles || 0}${adopt ? "" : "&adopt=0"}`;
-  const body = key === legacy ? {} : { legacy, scope, ...(ident && nameKey !== legacy ? { nameKey } : {}), courseName, mapCourse: courseName ?? null, wantHoles: wantHoles || 0 };
-  return { key, legacy, scope, q, body, ident };
-}
-// WS-CID — accept a client-claimed course identity only if the catalog confirms it (course exists, near the map
-// coordinate, and the composed nines are this course's). Otherwise null: the caller falls back to the name scope.
-async function mapIdentFor(env: any, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null): Promise<MapIdent | null> {
-  if (!validCourseId(courseId)) {
-    // No id (older round, typed name): the catalog may still resolve it when the name is unambiguous at this facility.
-    if (!courseName || (layout != null && layout !== "")) return null;
-    try {
-      const d: any = await catalog(env).fetch(`https://do/courseident?name=${encodeURIComponent(courseName)}&lat=${lat}&lng=${lng}`).then((r) => r.json());
-      return d && d.ok && validCourseId(d.cid) ? withAt({ cid: d.cid, layout: null }, d) : null;
-    } catch { return null; }
-  }
-  const lay = layout == null || layout === "" ? null : (validLayout(layout) ? layout : undefined);
-  if (lay === undefined) return null;
-  try {
-    const d: any = await catalog(env).fetch(`https://do/courseident?cid=${encodeURIComponent(courseId)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`).then((r) => r.json());
-    return d && d.ok ? withAt({ cid: validCourseId(d.cid) ? d.cid : courseId, layout: lay }, d) : null;
-  } catch { return null; }
-}
-// P12R §1 — a validated identity carries the CATALOG's coordinate (non-enumerable to the key helpers: `at` is not part
-// of the key). A shared map is always fetched at the catalog's point, so a caller's lat/lng cannot steer what is banked
-// under a course id. `sandbox` marks the synthetic test course, whose map is only ever written by its own reset route.
-type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean };
-function withAt(ident: MapIdent, d: any): IdentAt {
-  const at: [number, number] | null = d && Number.isFinite(Number(d.lat)) && Number.isFinite(Number(d.lng)) && d.lat != null && d.lng != null ? [Number(d.lat), Number(d.lng)] : null;
-  return { ...ident, at, sandbox: !!(d && d.sandbox), auth: !!(d && d.auth) };
-}
-
-// P12 §2 — the scorecard a map must be validated against: the catalog course's own card (par + the yardage range over
-// every tee). null when the course is unknown, or the layout is a selection of nines (validated once layouts carry their
-// own hole identities) — "no card" means "not validated", never "valid".
-async function cardForIdent(env: any, ident: MapIdent | null): Promise<CardHole[] | null> {
-  if (!ident || ident.layout) return null;
-  try {
-    const rec: any = await Promise.race([catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(ident.cid)}`).then((r: Response) => r.json()), new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), 3000))]);
-    if (!rec || !rec.found || !rec.authoritative || !Array.isArray(rec.holes) || rec.holes.some((h: any) => h && h.nine != null)) return null;
-    const card = cardFromRecord(rec.holes, rec.tees); return card.length >= 3 ? card : null;
-  } catch { return null; }
-}
-// Stamp the association verdict on a hole-map response. A clear mismatch on an unverified map withholds GPS guidance
-// (the client keeps scoring and shows no hole distances) — a golfer is never shown another hole's map as theirs.
+// WS-CID / P12 round 3 — a course identity is the CATALOG's answer or nothing (see resolveIdent): canonical id through
+// merges, the catalog's own name, coordinate, hole count and scorecard revision. A malformed or failed catalog answer
+// is "no identity".
+const mapIdentFor = (env: any, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null): Promise<IdentAt | null> =>
+  resolveIdent((path, init) => catalog(env).fetch(`https://do/${path}`, init), lat, lng, courseId, layout, courseName);
 // P12 §3 — provider health for the admin dashboard: one daily counter per LIVE OpenStreetMap lookup outcome (a saved
 // map costs nothing and is not counted). Fire-and-forget; a failed counter never affects the golfer.
 function mapMetric(env: any, ctx: any, map: any, type?: string) {
@@ -307,24 +244,6 @@ function osmSig(holes: any[]): string {
   let h = 2166136261 >>> 0; const eat = (n: number) => { h ^= n & 0xffff; h = Math.imul(h, 16777619) >>> 0; h ^= (n >>> 16) & 0xffff; h = Math.imul(h, 16777619) >>> 0; };
   for (const x of holes || []) { eat(Number(x.ref) || 0); for (const p of x.line || []) { eat(Math.round(p[0] * 1e5)); eat(Math.round(p[1] * 1e5)); } }
   return `${(holes || []).length}-${h.toString(16)}`;
-}
-function stampAssoc(map: any, card: CardHole[] | null, verified: boolean) {
-  if (!map || !map.available || !Array.isArray(map.holes)) return;
-  delete map.assoc; delete map.guidance; delete map.trusted;
-  if (verified) map.trusted = true; // a human verified this geometry: devices keep it without re-deriving
-  delete map.holdHoles; delete map.geoState; delete map.conflict;
-  const amb = !verified && map.ambiguous ? map.ambiguous : null;
-  if (!card) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (amb) map.guidance = "withheld"; return; }
-  const rep = assocReport(map.holes, card); map.assoc = assocSummary(rep);
-  if (guidanceWithheld(rep, verified)) map.guidance = "withheld";
-  // P12R §1 — hole by hole: a course that passes overall can still carry one wrong hole. On an unverified map those
-  // holes show no distances; on a verified map the guidance stays (a person checked it) and the conflict is flagged.
-  // An ambiguous build that this card does not positively confirm is withheld; one it confirms keeps its distances
-  // except on the very numbers that were mapped twice.
-  if (amb && rep.status !== "ok") map.guidance = "withheld";
-  const bad = [...new Set([...holesToHold(rep), ...(amb ? amb.dup : [])])].sort((x, y) => x - y);
-  if (bad.length) { if (verified) map.conflict = bad; else map.holdHoles = bad; }
-  map.geoState = amb && rep.status !== "ok" ? "conflicting" : geoStateOf(rep, verified);
 }
 
 // ---- Bulk OSM import (admin) ----
@@ -1077,8 +996,10 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
     // CATALOG's scorecard. The round's own course / tee rows come from the client and never reach the shared map.
     if (!isTest) ctx.waitUntil((async () => {
       const idn = ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null));
-      if (!idn) return;
-      await holeMapPersist(env, lat, lng, cfg.course.length, cfg.courseName || null, idn, await cardForIdent(env, idn));
+      // P12 round 3 — only a course whose shared map could be banked at all is warmed; the name, coordinate, hole count
+      // and scorecard all come from the catalog inside loadCourseMap (the round's values are not passed on).
+      if (!idn || !idn.auth || !idn.at || idn.sandbox) return;
+      await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles: 0, course: null, ident: idn });
     })().catch(() => {}));
   }
   return { code, adminToken, lat, lng }; // LGDASH9 — lat/lng let a league start remember where its course is
@@ -1752,7 +1673,7 @@ export default {
           if (!bx) return Response.json({ ok: false, error: "bad-box" });
           c = bx.c; box = bx.idx;
         }
-        const r: any = await (await catalog(env).fetch("https://do/setteeassoc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, ...mk.body, holeNum, tee, c, box, clear: !!b.clear }) })).json();
+        const r: any = await (await catalog(env).fetch("https://do/setteeassoc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, ...mk.body, holeNum, tee, c, box, clear: !!b.clear, by: await adminBy(request) }) })).json();
         return Response.json(r);
       }
       // WS-CID — course QA: explicitly assign an earlier name-keyed / coordinate-keyed saved map to this catalog course
@@ -1812,6 +1733,16 @@ export default {
       if (path === "/api/admin/courses/dashboard" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/admindash")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/list" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/adminlist")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
+      // P12 round 3 — resolve (or re-open) individual contradicted holes of a VERIFIED map: reason + evidence, bound to
+      // the scorecard revision and geometry signature the administrator reviewed (from mapview), audited.
+      if (path === "/api/admin/courses/mapresolve" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        if (!validCourseId(b.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        const lay = b.layout == null || b.layout === "" ? null : validLayout(b.layout) ? String(b.layout) : undefined;
+        if (lay === undefined) return Response.json({ ok: false, error: "bad-layout" }, { status: 400 });
+        const r = await catalog(env).fetch("https://do/mapresolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: idMapKey({ cid: b.id, layout: lay }), holes: b.holes, reason: b.reason, evidence: b.evidence, cardRev: b.cardRev, geoSig: b.geoSig, revoke: !!b.revoke, by: await adminBy(request) }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
       if ((path === "/api/admin/courses/archive" || path === "/api/admin/courses/geoqa") && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
@@ -1850,12 +1781,18 @@ export default {
         const ident: MapIdent = { cid: rec.id, layout: lay.layout };
         const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, ident);
         const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json().catch(() => null);
-        const saved = sm && sm.found ? { key: sm.key, version: sm.version, verified: sm.verified, provenance: sm.provenance, confidence: sm.confidence, map: sm.map } : null;
+        // P12 round 3 — an earlier (name- / coordinate-keyed) map is not this course's saved map until it is assigned.
+        const saved = sm && sm.found && !sm.unadopted ? { key: sm.key, version: sm.version, verified: sm.verified, provenance: sm.provenance, confidence: sm.confidence, map: sm.map } : null;
+        const earlier = sm && sm.found && sm.unadopted ? { key: sm.key, holes: Array.isArray(sm.map?.holes) ? sm.map.holes.length : 0, verified: !!sm.verified, status: sm.integrity?.status || null } : null;
+        const integrity = saved && sm.integrity ? { ...sm.integrity, card: undefined } : null;
         // P12 §2/§3 — the scorecard the map is judged against (the whole course; composed nines are not validated yet)
         // and the full association report for the saved map.
         const mCard = !lay.layout && !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null) : null;
         const assoc = saved && mCard ? assocReport(saved.map?.holes || [], mCard) : null;
-        if (request.method === "GET") return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, card: mCard, assoc, key: mk.key });
+        // `issues`: the one description of what is wrong with this course's map (src/lib/holeAssoc.ts mapIssues).
+        const cState = lay.layout || (rec.holes || []).some((h: any) => h && h.nine) ? "layout" as const : !(rec.holes || []).length ? "absent" as const : rec.authoritative ? "authoritative" as const : "not-authoritative" as const;
+        const issues = mapIssues({ map: saved ? saved.map : null, card: cState === "authoritative" ? mCard : null, cardState: cState, verified: !!saved?.verified, resolved: integrity?.resolved || [], stamp: integrity?.stamp, banked: true });
+        if (request.method === "GET") return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, earlier, card: mCard, assoc, key: mk.key, cardRev: rec.cardRev || null, integrity, issues });
         const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
         const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
         // "Use this OpenStreetMap course": the Worker re-reads OSM and builds exactly the chosen course's holes.
@@ -3727,25 +3664,13 @@ export default {
       const gCourse = url.searchParams.get("course");
       const gIdent = await mapIdentFor(env, lat, lng, url.searchParams.get("cid"), url.searchParams.get("layout"), gCourse); // WS-CID
       if (gIdent && (gIdent as IdentAt).sandbox && !(await sandboxEligible(env, request))) return Response.json({ available: false }); // P12R §3
-      const mk = mapKeysFor(lat, lng, gCourse, wantHoles, true, gIdent);
-      // The DO read is capped at 3s: a slow or wedged catalog can never leave the client
-      // stuck on "Loading…" — it just falls through to the live OSM fetch.
-      const withTimeout = (p: Promise<any>, ms: number): Promise<any> =>
-        Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
-      let map: any = null, prov = "osm", verified = false;
-      const gCard = await cardForIdent(env, gIdent); // P12 §2
-      try {
-        const sm: any = await withTimeout(catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json()), 3000);
-        if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; verified = !!sm.verified; prov = sm.provenance || (sm.name && sm.name !== "osm" ? "crowd" : "osm");
-          // P12 §2 — saved-map validation before reuse: an automatic (never verified, never hand-drawn) map that cannot
-          // be this course's scorecard is not reused; the live path below re-derives it with the card in hand.
-          if (gCard && !verified && (sm.name || "osm") === "osm" && assocReport(map.holes, gCard).status === "mismatch") map = null; }
-      } catch { /* fall through to OSM */ }
-      // Live fetch, banked permanently on success so the next visit is instant and offline-proof.
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, gCourse, gIdent, gCard); try { map = await resp.json(); } catch { /* */ } prov = "osm"; verified = false; mapMetric(env, ctx, map); }
+      // P12 round 3 — one path (./sharedMap): the saved map and its integrity verdict come from the catalog, a live
+      // build is banked only after the catalog itself validates it, and nothing from this request reaches a shared map.
+      const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: gCourse, ident: gIdent });
+      const map: any = L.map, prov = L.prov;
       if (!map) return Response.json({ available: false });
-      stampAssoc(map, gCard, verified); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
-      if (mk.scope) map.scope = mk.scope;
+      stampAssoc(map, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
+      if (L.scope) map.scope = L.scope; else delete map.scope;
       if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
       normalizeHoleMap(map, prov);
       map.coverage = coverageReport(map);
@@ -3763,35 +3688,18 @@ export default {
       const pCourse = typeof b.course === "string" ? b.course : null;
       const pIdent = await mapIdentFor(env, lat, lng, b.courseId, b.layout, pCourse); // WS-CID — immutable course/layout key
       if (pIdent && (pIdent as IdentAt).sandbox && !(await sandboxEligible(env, request))) return Response.json({ available: false }); // P12R §3
-      const mk = mapKeysFor(lat, lng, pCourse, wantHoles, true, pIdent);
-      const getmap = () => catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json());
-      const withTimeout = (p: Promise<any>, ms: number): Promise<any> => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
-      let map: any = null, pVerified = false;
       // P12 §2: the catalog card when the course is a catalog course, else the card the client sent (par required).
       const sent: CardHole[] = card.filter((c: any) => Number.isInteger(Number(c?.num)) && Number.isInteger(Number(c?.par))).map((c: any) => ({ num: Number(c.num), par: Number(c.par), yards: Number(c.yards) > 0 ? Number(c.yards) : null }));
-      // Only the CATALOG's card may steer which course is chosen, discard a saved map or decide what is banked for
-      // everyone; a card sent by the client is used solely to judge the map for that client (withhold, never bank).
-      const catCard = await cardForIdent(env, pIdent);
-      const pCard = catCard || (!pIdent?.layout && sent.length >= 3 ? sent : null);
-      try { const sm: any = await withTimeout(getmap(), 3000); if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; pVerified = !!sm.verified;
-        if (catCard && !pVerified && (sm.name || "osm") === "osm" && assocReport(map.holes, catCard).status === "mismatch") map = null; } } catch { /* */ }
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent, catCard); try { map = await resp.json(); } catch { /* */ } pVerified = false; mapMetric(env, ctx, map); }
-      // P12R §1 — unnumbered OSM holes may be numbered for EVERYONE only from the catalog's card; a card the client sent
-      // numbers them in this one response and is never saved.
-      const numCard = catCard ? catCard.map((c) => ({ num: c.num, par: c.par, yards: c.yardsMax ?? c.yards ?? c.yardsMin })) : null;
-      if (map && map.available && !numCard && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) { map = JSON.parse(JSON.stringify(map)); numberHolesFromCard(map, card); }
-      else if (map && map.available && numCard && pIdent && (pIdent as IdentAt).auth && !(pIdent as IdentAt).sandbox && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) {
-        const added = numberHolesFromCard(map, numCard);
-        if (added > 0) {
-          // Re-bank the now-numbered map, but never over a hand-mapped one.
-          let handMapped = false;
-          try { const ex: any = await getmap(); handMapped = ex && ex.found && ex.name && ex.name !== "osm"; } catch { /* */ }
-          if (!handMapped && !(catCard && assocReport(map.holes, catCard).status === "mismatch")) await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map, ...mk.body }) }).catch(() => {});
-        }
-      }
+      // P12 round 3 — one path (./sharedMap). Only the CATALOG's authoritative card may steer which course is chosen,
+      // discard a saved map, number holes for everyone or decide what is banked. A card sent by the client judges and
+      // numbers a private copy of this one response: it withholds, it never banks and never makes a map "plausible".
+      const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: pCourse, ident: pIdent });
+      let map: any = L.map; const pVerified = L.verified, mk = { scope: L.scope };
+      const pCard = L.card || (!pIdent?.layout && sent.length >= 3 ? sent : null);
+      if (map && map.available && !L.card && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) { map = JSON.parse(JSON.stringify(map)); numberHolesFromCard(map, card); }
       if (map && mk.scope) map.scope = mk.scope;
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
-      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); }
+      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); }
       return Response.json(map || { available: false });
     }
 
@@ -3830,7 +3738,7 @@ export default {
       }
       // WS-G: current clients send `mapCourse` → the course-scoped key (legacy map adopted first); else legacy.
       const sIdent = await mapIdentFor(env, lat, lng, b.courseId, b.layout, typeof b.mapCourse === "string" ? b.mapCourse : null); // WS-CID
-      const smk = mapKeysFor(lat, lng, typeof b.mapCourse === "string" ? b.mapCourse : null, parseInt(b.holes) || 0, true, sIdent);
+      const smk = keysForRequest(sIdent, lat, lng, typeof b.mapCourse === "string" ? b.mapCourse : null, parseInt(b.holes) || 0); // canonical when the catalog knows the course
       // A tap on imagery ~0.7; a GPS fix scales with accuracy (≤5 m → ~0.79, 15 m → ~0.66).
       const confOf = (e: any) => e ? (e.src === "gps" ? Math.max(0.6, 0.85 - (Number(e.acc) || 10) * 0.013) : 0.7) : 0.7;
       const hole = buildCrowdHole(holeNum, b.par != null ? Number(b.par) : null, green ? green.coord : null, tee ? tee.coord : null);
@@ -3838,7 +3746,7 @@ export default {
       if (env.ADMIN_KEY && request.headers.get("x-admin-key") === env.ADMIN_KEY) {
         const r = await catalog(env).fetch("https://do/savehole", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ coordkey: smk.key, ...smk.body, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd" }),
+          body: JSON.stringify({ coordkey: smk.key, ...smk.body, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd", by: await adminBy(request), reason: typeof b.reason === "string" ? b.reason : "administrator pin" }),
         });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
@@ -3864,9 +3772,12 @@ export default {
       // WS-G: saved under the course-scoped key; the legacy key is written only if no map is there yet (never
       // over another course's map at a shared coordinate).
       const cIdent = await mapIdentFor(env, lat, lng, exp.courseId, exp.layout, exp.course || null); // WS-CID — optional catalog id in the export
-      const cmk = mapKeysFor(lat, lng, exp.course || null, map.holes.length, true, cIdent);
-      await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.key, name: exp.course || "", map, ...cmk.body }) });
-      if (cmk.key !== cmk.legacy) await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.legacy, name: exp.course || "", map, ifAbsent: true }) }).catch(() => {});
+      // P12 round 3 — an administrative save: audited (who, why), and under a catalog identity keyed canonically. It
+      // is an unverified hand-drawn map: every read still judges it against the authoritative scorecard.
+      const cmk = keysForRequest(cIdent, lat, lng, exp.course || null, map.holes.length);
+      const cby = await adminBy(request), creason = typeof exp.reason === "string" && exp.reason.trim() ? exp.reason.trim().slice(0, 200) : "Course Mapper export";
+      await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.key, name: (cIdent && cIdent.name) || exp.course || "", map, ...cmk.body, admin: true, by: cby, reason: creason }) });
+      if (!cIdent && cmk.key !== cmk.legacy) await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.legacy, name: exp.course || "", map, ifAbsent: true, admin: true, by: cby, reason: creason }) }).catch(() => {});
       return Response.json({ ok: true, holes: map.holes.length });
     }
 

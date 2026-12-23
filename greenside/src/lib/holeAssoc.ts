@@ -253,3 +253,126 @@ export function geoStateOf(r: AssocReport | null | undefined, verified: boolean)
 }
 /** Should GPS guidance from this map be withheld? Only a clear mismatch on an unverified map. */
 export const guidanceWithheld = (r: AssocReport | null | undefined, verified: boolean) => !!r && r.status === "mismatch" && !verified;
+
+// ---- P12 round 3 — validation bound to exact revisions ----
+// A validation verdict is a statement about ONE scorecard and ONE geometry, judged by ONE version of this engine. It is
+// only honoured while all three still match; otherwise the map is validated again before it is served as validated.
+//   cardRevOf   content revision of a catalog scorecard (holes + every tee's rows). Any change to par, stroke index,
+//               yardage, hole numbering, nines or tees changes it; nothing else does.
+//   geoSigOf    signature of stored hole geometry: numbers, tee, green centre and every centerline point (to ~1 m).
+//   ASSOC_ENGINE bumped whenever holeFit / assocReport classify differently.
+export const ASSOC_ENGINE = 3;
+const fnv = () => { let h = 2166136261 >>> 0; return { str(s: string) { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } }, out: () => h.toString(36) }; };
+export function cardRevOf(holes: any[] | null | undefined, tees?: any[] | null): string {
+  const f = fnv(); const row = (h: any) => `${String(h?.nine ?? "")}#${Number(h?.num) || 0}:${Number(h?.par) || 0}:${Number(h?.si) || 0}:${Number(h?.yards) || 0};`;
+  const hs = Array.isArray(holes) ? holes : [];
+  f.str(`h${hs.length}|`); for (const h of hs) f.str(row(h));
+  const ts = (Array.isArray(tees) ? tees : []).filter((t) => t && typeof t === "object").map((t) => `${String(t.name ?? "")}=${(Array.isArray(t.holes) ? t.holes : []).map(row).join("")}`).sort();
+  f.str(`t${ts.length}|`); for (const t of ts) f.str(t + "/");
+  return `c${hs.length}-${f.out()}`;
+}
+export function geoSigOf(mapHoles: any[] | null | undefined): string {
+  const f = fnv(); const r5 = (v: any) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 1e5) : "x");
+  const pt = (p: any) => (Array.isArray(p) && p.length >= 2 ? `${r5(p[0])},${r5(p[1])}` : "-");
+  const hs = (Array.isArray(mapHoles) ? mapHoles : []).map((h) => `${h?.ref == null ? "?" : Number(h.ref)}|${pt(h?.tee)}|${pt(h?.greenC)}|${(Array.isArray(h?.line) ? h.line : []).map(pt).join(" ")}`).sort();
+  for (const s of hs) f.str(s + ";");
+  return `g${hs.length}-${f.out()}`;
+}
+/** The stored validation stamp of a shared map: what it was judged against, and the verdict. */
+export type MapValidation = { cardRev: string; geoSig: string; engine: number; status: AssocStatus; hold: number[]; at: number };
+export const validationCurrent = (v: Partial<MapValidation> | null | undefined, cardRev: string | null, geoSig: string | null) =>
+  !!v && !!cardRev && !!geoSig && v.cardRev === cardRev && v.geoSig === geoSig && v.engine === ASSOC_ENGINE;
+/** An administrator's resolution of one contradicted hole on a verified map: honoured only for the exact scorecard
+ *  revision and geometry it was made against. */
+export type HoleResolution = { hole: number; cardRev: string; geoSig: string; by: string; reason: string; evidence: string; at: number };
+export const activeResolutions = (list: HoleResolution[] | null | undefined, cardRev: string | null, geoSig: string | null): number[] =>
+  [...new Set((Array.isArray(list) ? list : []).filter((r) => r && r.cardRev === cardRev && r.geoSig === geoSig && Number.isInteger(Number(r.hole))).map((r) => Number(r.hole)))].sort((a, b) => a - b);
+
+// ---- P12 round 3 — one description of what is wrong with a course's map (for the Mapping Center) ----
+// Pure: derived only from what a hole-map response / saved-map record already carries. It decides nothing and changes
+// nothing; a task queue can be built on the codes. Severity: "block" = guidance from this map (or this hole) must not be
+// shown as it stands · "review" = a person should look · "info" = context.
+export type MapIssueCode =
+  | "map-missing"            // no map: OpenStreetMap answered and has no golf geometry here (genuinely absent)
+  | "provider-outage"        // no map: no geometry source could be reached (retry; says nothing about the course)
+  | "card-absent"            // the catalog has no scorecard for this course
+  | "card-not-authoritative" // a scorecard exists but came from a golfer (round / scan / custom): it validates nothing
+  | "card-incomplete"        // authoritative scorecard with holes that have no par, or too few holes to judge
+  | "layout-unvalidated"     // a selection of nines: not validated hole by hole yet
+  | "hole-missing"           // a scorecard hole with no mapped hole
+  | "hole-unnumbered"        // mapped holes that carry no hole number
+  | "tee-missing" | "green-missing"
+  | "hole-fails-card"        // this mapped hole cannot be the scorecard hole with its number
+  | "duplicate-number"       // a hole number mapped more than once
+  | "ambiguous-build"        // the automatic build blended several courses / nines (duplicate numbers in the chosen ground)
+  | "course-mismatch"        // the geometry as a whole cannot be this scorecard
+  | "numbering-suggestion"   // another numbering would fit (shift / reverse / swap): for an administrator to judge
+  | "verified-conflict"      // a VERIFIED map's hole is contradicted by the scorecard: guidance withheld for that hole
+  | "verified-conflict-resolved" // ... and an administrator resolved it for this exact scorecard + geometry
+  | "validation-stale"       // the stored validation was made against another scorecard revision / geometry / engine
+  | "unbanked";              // served live for this request only: not a shared map
+export type MapIssue = { code: MapIssueCode; severity: "block" | "review" | "info"; hole?: number; detail: string };
+export type MapIssueInput = {
+  /** the hole-map response or saved map ({available, holes, reason?, ambiguous?}); null = nothing at all */
+  map: any | null;
+  /** the scorecard rows it is judged against (null = none usable) */
+  card?: CardHole[] | null;
+  /** where that card stands: "authoritative" | "not-authoritative" | "absent" | "layout" (nines selection) */
+  cardState?: "authoritative" | "not-authoritative" | "absent" | "layout";
+  verified?: boolean;
+  /** holes an administrator resolved for the CURRENT scorecard revision + geometry */
+  resolved?: number[];
+  /** stored stamp state for a saved map */
+  stamp?: "current" | "stale" | "none";
+  /** true when the map is a saved shared map; false when built live for this response */
+  banked?: boolean;
+};
+export function mapIssues(i: MapIssueInput): MapIssue[] {
+  const out: MapIssue[] = []; const add = (code: MapIssueCode, severity: MapIssue["severity"], detail: string, hole?: number) => out.push(hole == null ? { code, severity, detail } : { code, severity, hole, detail });
+  const cs = i.cardState || (i.card && i.card.length ? "authoritative" : "absent");
+  if (cs === "absent") add("card-absent", "review", "no scorecard in the catalog: the map cannot be validated");
+  else if (cs === "not-authoritative") add("card-not-authoritative", "review", "the only scorecard came from a golfer; it validates nothing");
+  else if (cs === "layout") add("layout-unvalidated", "info", "a selection of nines is not validated hole by hole yet");
+  const card = cs === "authoritative" && Array.isArray(i.card) ? i.card : null;
+  if (cs === "authoritative") {
+    const noPar = (card || []).filter((c) => !(Number(c.par) >= 3 && Number(c.par) <= 6)).map((c) => c.num);
+    if (!card || card.length < 3) add("card-incomplete", "review", "the scorecard has too few holes to validate a map");
+    else if (noPar.length) add("card-incomplete", "review", `the scorecard has no par for hole${noPar.length > 1 ? "s" : ""} ${noPar.join(", ")}`);
+  }
+  const m = i.map;
+  if (!m || !m.available || !Array.isArray(m.holes) || !m.holes.length) {
+    if (m && m.reason === "provider-unavailable") add("provider-outage", "info", "no geometry source could be reached; this says nothing about the course");
+    else add("map-missing", "review", m && m.reason === "no-geometry" ? "OpenStreetMap has no golf holes mapped here" : "no map for this course");
+    return out;
+  }
+  if (i.banked === false) add("unbanked", "info", "built live for this request; not a shared map");
+  if (i.stamp === "stale") add("validation-stale", "info", "validated again: the scorecard, the geometry or the rules changed since the stored validation");
+  const amb = m.ambiguous && typeof m.ambiguous === "object" ? m.ambiguous : null;
+  if (amb && !i.verified) add("ambiguous-build", "block", `the automatic build blended several courses or nines${Array.isArray(amb.dup) && amb.dup.length ? ` (hole numbers mapped twice: ${amb.dup.join(", ")})` : ""}`);
+  for (const h of m.holes) {
+    const ms = measureHole(h); if (ms.ref == null) continue;
+    if (!ms.hasGreen) add("green-missing", "review", "no green mapped", ms.ref);
+    if (!ms.hasTee) add("tee-missing", "review", "no tee mapped", ms.ref);
+  }
+  if (!card || card.length < 3) {
+    const un = m.holes.filter((h: any) => !Number.isFinite(Number(h?.ref)) || h?.ref == null).length;
+    if (un) add("hole-unnumbered", "review", `${un} mapped hole${un > 1 ? "s have" : " has"} no hole number`);
+    return out;
+  }
+  const rep = assocReport(m.holes, card); const resolved = new Set((i.resolved || []).map(Number));
+  const dup = new Set<number>(); for (const s of rep.issues) { const x = /^duplicate mapped hole numbers?: (.+)$/.exec(s); if (x) x[1].split(",").forEach((v) => dup.add(Number(v.trim()))); }
+  if (rep.issues.some((s) => /no hole number$/.test(s))) add("hole-unnumbered", "review", rep.issues.find((s) => /no hole number$/.test(s)) as string);
+  for (const h of rep.holes) {
+    if (h.ref == null) { add("hole-missing", "review", "no mapped hole for this scorecard hole", h.num); continue; }
+    const bad = h.verdict === "fails" || dup.has(h.num);
+    if (dup.has(h.num)) add("duplicate-number", i.verified ? "review" : "block", "this hole number is mapped more than once", h.num);
+    if (h.verdict === "fails") add("hole-fails-card", i.verified ? "review" : "block", h.notes.join("; ") || "cannot be this scorecard hole", h.num);
+    if (bad && i.verified) {
+      if (resolved.has(h.num)) add("verified-conflict-resolved", "info", "an administrator resolved this conflict for the current scorecard and geometry", h.num);
+      else add("verified-conflict", "block", "the verified map and the official scorecard disagree on this hole: guidance is withheld until an administrator resolves it", h.num);
+    }
+  }
+  if (rep.status === "mismatch" && !i.verified) add("course-mismatch", "block", rep.issues[rep.issues.length - 1] || "the geometry cannot be this scorecard");
+  if (rep.suggestion) add("numbering-suggestion", "review", rep.suggestion.detail);
+  return out;
+}

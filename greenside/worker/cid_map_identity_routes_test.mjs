@@ -170,9 +170,15 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
   await doPost("/savemap", { coordkey: K + "|verifiedridge", name: "Verified Ridge", map: mkMap(18, V), verified: true });
   const vid = await upsert("Verified Ridge", "Ridge, WI", V);
   let g = await doGet(`key=${encodeURIComponent("cid:" + vid)}&legacy=${K}&namekey=${encodeURIComponent(K + "|verifiedridge")}&course=Verified%20Ridge&holes=18`);
-  ok(g.found && g.verified === true && g.via === "scoped" && g.migrated, "verified name-keyed map copied to the id key with its verified flag");
+  // P12 round 3: a read no longer copies an earlier map into the id key. It is offered (unadopted); an administrator
+  // assigns it explicitly (typed confirmation, audited), and it keeps its verified flag.
+  ok(g.found && g.unadopted === true && g.via === "scoped" && !g.migrated && !(await doGet(`key=${encodeURIComponent("cid:" + vid)}`)).found, "a read offers the verified name-keyed map but does not copy it into the id key");
+  { const pre = await api("/api/admin/courses/claimmap", { id: vid, source: "name" }, { "x-admin-key": "K" });
+    const cl = await api("/api/admin/courses/claimmap", { id: vid, source: "name", confirm: pre.body.expected, by: "tester" }, { "x-admin-key": "K" });
+    g = await doGet(`key=${encodeURIComponent("cid:" + vid)}`);
+    ok(cl.body.ok && g.found && g.verified === true && !g.unadopted, `the administrator's assignment copies it with its verified flag (${JSON.stringify(cl.body).slice(0, 120)})`); }
   const o1 = await doPost("/savemap", { coordkey: "cid:" + vid, name: "osm", map: mkMap(3, V), legacy: K, nameKey: K + "|verifiedridge" });
-  ok(o1.ok === false && o1.skipped === "lower-confidence", "automatic OSM save cannot overwrite the verified id map");
+  ok(o1.ok === false && (o1.skipped === "lower-confidence" || o1.skipped === "not-validated"), `automatic OSM save cannot overwrite the verified id map (${o1.skipped})`); // P12 round 3: the validation gate answers first
   const o2 = await doPost("/savemap", { coordkey: "cid:" + vid, name: "Somebody", map: mkMap(3, V), confidence: 0.99 });
   ok(o2.ok === false, "even a higher-confidence unverified save cannot overwrite it");
   const sh = await api("/api/savehole", { lat: V[0], lng: V[1], holeNum: 1, par: 3, courseName: "Verified Ridge", mapCourse: "Verified Ridge", holes: 18, courseId: vid, green: tap(V, 900), tee: tap(V, 700) }, { "x-admin-key": "K" });

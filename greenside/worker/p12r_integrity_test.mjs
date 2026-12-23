@@ -28,7 +28,7 @@ const DO = (c) => ({ className: c, useSQLite: true });
 const mkMf = (order) => new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   outboundService: async (req) => {
     const u = new URL(req.url);
-    if (/overpass/.test(u.hostname)) { const body = decodeURIComponent(await req.text().catch(() => "")) + u.search; const iron = body.includes(IRONC.lat.toFixed(2)); const els = iron ? IRON.elements : OSM.elements; return new Response(JSON.stringify({ elements: order === "reversed" ? [...els].reverse() : els }), { headers: { "content-type": "application/json" } }); }
+    if (/overpass/.test(u.hostname)) { const body = decodeURIComponent(await req.text().catch(() => "")) + u.search; const iron = body.includes(IRONC.lat.toFixed(2)); const els = iron ? IRON.elements : /46\.5\d/.test(body) ? OSM.elements : []; /* P12 round 3: like the real provider, nothing is mapped away from the fixtures (a saved map that is not positively validated is now re-derived, so the stub must not hand Marquette to another coordinate) */ return new Response(JSON.stringify({ elements: order === "reversed" ? [...els].reverse() : els }), { headers: { "content-type": "application/json" } }); }
     return new Response("no network in test", { status: 599 });
   },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -112,7 +112,9 @@ const players = [{ id: "p1", name: "A", hcp: 10 }];
   ok(a.available && a.guidance !== "withheld" && a.assoc?.status === "review" && JSON.stringify(a.holdHoles) === "[5]" && a.geoState === "plausible", `E: 17 good holes and one 120-yard "par 4": the course is served, hole 5 alone is held (${a.assoc?.status}, hold ${JSON.stringify(a.holdHoles)}, ${a.geoState})`);
   await cat("savemap", { coordkey: `cid:${C.id}`, name: "admin", map: { available: true, holes, counts: { found: 18, greens: 18, bunkers: 0, water: 0 } }, force: true, provenance: "admin", verified: true });
   const v = (await call(q)).j;
-  ok(v.available && v.trusted === true && !v.holdHoles && JSON.stringify(v.conflict) === "[5]" && v.geoState === "verified" && v.guidance !== "withheld", `E: the same map once a person verified it keeps its guidance and carries the conflict for review (conflict ${JSON.stringify(v.conflict)})`);
+  // P12 round 3 (owner directive): a verified map no longer keeps guidance on a hole the authoritative scorecard
+  // contradicts. The geometry stays, the hole is flagged AND held; the other 17 keep their distances.
+  ok(v.available && v.trusted === true && JSON.stringify(v.holdHoles) === "[5]" && JSON.stringify(v.conflict) === "[5]" && v.geoState === "verified" && v.guidance !== "withheld", `E: the same map once a person verified it: hole 5 is flagged and held, the rest keep guidance (conflict ${JSON.stringify(v.conflict)}, hold ${JSON.stringify(v.holdHoles)})`);
   const dup = holes.map((h) => (h.ref === 9 ? { ...h, ref: 8 } : h));
   await cat("savemap", { coordkey: `cid:${C.id}`, name: "osm", map: { available: true, holes: dup, counts: { found: 18, greens: 18, bunkers: 0, water: 0 } }, force: true, provenance: "osm", verified: false });
   const d = (await call(q)).j;

@@ -169,12 +169,15 @@ export function useHoleGeometry(opts: {
 
   // P12R §1 — hole by hole: a hole whose mapped geometry cannot be this card's hole shows no distances, even when the
   // rest of the course is fine. The server's list (judged against the catalog card) plus this round's own card, so a
-  // copy saved on this device before the rule existed is held too. A map a person verified is never held.
+  // copy saved on this device before the rule existed is held too.
   const cardSig = (opts.card || []).map((h) => `${h.num}:${h.par}:${h.yards ?? ""}`).join(",");
   const held = useMemo(() => {
     const out = new Set<number>();
-    if (!holeMap?.available || !Array.isArray(holeMap.holes) || holeMap.trusted === true) return out;
+    if (!holeMap?.available || !Array.isArray(holeMap.holes)) return out;
     for (const x of Array.isArray(holeMap.holdHoles) ? holeMap.holdHoles : []) out.add(Number(x));
+    // P12 round 3 — a map a person verified is held ONLY on the holes the server lists: the ones the official scorecard
+    // contradicts and no administrator has resolved. This device's own card never holds a verified hole.
+    if (holeMap.trusted === true) return out;
     if (!(opts.courseLayout || (opts.nines || []).length) && (opts.card || []).length >= 3) { try { for (const x of holesToHold(assocReport(holeMap.holes, opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards }))))) out.add(x); } catch { /* */ } }
     for (const x of Object.keys(pins)) out.delete(Number(x)); // the golfer's own pin replaces that hole
     return out;

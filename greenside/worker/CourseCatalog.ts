@@ -8,7 +8,7 @@ import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
-import { assocReport, cardFromRecord, measureHole } from "../src/lib/holeAssoc"; // P12 §2/§3
+import { assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, validationCurrent, activeResolutions, ASSOC_ENGINE, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -120,6 +120,12 @@ export class CourseCatalog implements DurableObject {
       // an id-keyed map (JSON {status, fails, measured, n, kind, at}); a DIAGNOSTIC only, it never changes geometry.
       // courses.archived: a recoverable removal from golfer search (the record, its card and its maps are kept).
       try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN assoc TEXT"); } catch {}
+      // P12 round 3 (in-DO DDL, no migration; older releases ignore both columns). holemaps.validation: the stamp of the
+      // last validation {cardRev, geoSig, engine, status, hold, at} — honoured only while the scorecard revision, the
+      // geometry signature and the engine version all still match. holemaps.resolved: an administrator's audited
+      // resolutions of contradicted holes on a VERIFIED map, each bound to the cardRev + geoSig it was made against.
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN validation TEXT"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN resolved TEXT"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN archived INTEGER DEFAULT 0"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN archive_note TEXT"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN sandbox INTEGER"); } catch {} // P12 §4: the synthetic test course (never in golfer search / nearby / identify)
@@ -149,9 +155,9 @@ export class CourseCatalog implements DurableObject {
   // WS-G — read a saved hole map by its course-scoped key, falling back to the legacy coordinate-only key.
   // A legacy map is COPIED into the scoped key (migration: read old, write new; the old row is never changed)
   // only when it is plausibly this course's (see legacyAdoptable). adopt=false reads without migrating.
-  resolveMap(key: string, legacy: string | null, opts: { scope?: string | null; courseName?: string | null; wantHoles?: number; adopt?: boolean; nameKey?: string | null } = {}): { row: any; migrated: boolean; via: "id" | "scoped" | "legacy" | "none"; reason?: string } {
+  resolveMap(key: string, legacy: string | null, opts: { scope?: string | null; courseName?: string | null; wantHoles?: number; adopt?: boolean | "validated" | "admin"; nameKey?: string | null; by?: string; why?: string } = {}): { row: any; migrated: boolean; via: "id" | "scoped" | "legacy" | "none"; reason?: string; unadopted?: boolean } {
     const sql = this.ctx.storage.sql;
-    const sel = "SELECT coordkey,map,name,provenance,confidence,version,verified,legacy_of FROM holemaps WHERE coordkey = ?";
+    const sel = "SELECT coordkey,map,name,provenance,confidence,version,verified,legacy_of,validation,resolved FROM holemaps WHERE coordkey = ?";
     // WS-CID — an id key ("cid:<catalogId>[/n:...]") resolves through resolveIdMap (name-scoped, then coordinate rows).
     if (isIdKey(key)) return this.resolveIdMap(key, opts.nameKey || null, legacy, opts);
     const row = sql.exec(sel, key).toArray()[0] as any;
@@ -182,9 +188,13 @@ export class CourseCatalog implements DurableObject {
   // (read old, write new): the WS-G name-scoped row first, then the coordinate-only row, each only when
   // idAdoptable says it belongs to this course and could not belong to another catalog course at the facility.
   // Source rows are never modified or deleted; a verified map stays verified (and so write-protected) when copied.
-  resolveIdMap(key: string, nameKey: string | null, legacy: string | null, opts: { courseName?: string | null; wantHoles?: number; adopt?: boolean } = {}): { row: any; migrated: boolean; via: "id" | "scoped" | "legacy" | "none"; reason?: string } {
+  // P12 round 3 — adoption is EXPLICIT. `adopt` is "validated" (POST /adoptmap: the earlier geometry must positively
+  // fit this course's authoritative scorecard; audited) or left out, in which case NOTHING is written: the earlier row
+  // is only returned (`unadopted`) for the caller to validate for that one response like a fresh build. An
+  // administrator's explicit assignment is /claimmap (typed confirmation, audited).
+  resolveIdMap(key: string, nameKey: string | null, legacy: string | null, opts: { courseName?: string | null; wantHoles?: number; adopt?: boolean | "validated" | "admin"; by?: string; why?: string } = {}): { row: any; migrated: boolean; via: "id" | "scoped" | "legacy" | "none"; reason?: string; unadopted?: boolean } {
     const sql = this.ctx.storage.sql;
-    const sel = "SELECT coordkey,map,name,provenance,confidence,version,verified,legacy_of FROM holemaps WHERE coordkey = ?";
+    const sel = "SELECT coordkey,map,name,provenance,confidence,version,verified,legacy_of,validation,resolved FROM holemaps WHERE coordkey = ?";
     const row = sql.exec(sel, key).toArray()[0] as any;
     if (row) return { row, migrated: false, via: "id" };
     const ident = CourseCatalog.identOf(key);
@@ -213,11 +223,21 @@ export class CourseCatalog implements DurableObject {
         legacyName: lrow.name, legacyMapScope: lmap?.scope || null, legacyOsmName: lmap?.osmName || null, legacyCid: lmap?.cid || null, legacyLayout: lmap?.layout || null,
         legacyHoles: Array.isArray(lmap?.holes) ? lmap.holes.length : 0, wantHoles: opts.wantHoles });
       if (!dec.ok) { lastReason = dec.reason; continue; }
-      if (opts.adopt === false) return { row: lrow, migrated: false, via: src.kind === "scoped" ? "scoped" : "legacy", reason: dec.reason };
+      const via = src.kind === "scoped" ? "scoped" as const : "legacy" as const;
+      const byAdmin = opts.adopt === "admin" && String(opts.by || "").length >= 3;
+      if (opts.adopt !== "validated" && !byAdmin) return { row: lrow, migrated: false, via, reason: dec.reason, unadopted: true };
+      // Validated adoption: the earlier geometry must positively fit THIS course's authoritative scorecard.
+      // (An administrator's own action on the earlier map — "admin" — adopts it as it is, audited with who and why;
+      // it stays subject to the same validation on every read.)
+      const ci = this.cardInfo(ident.cid, ident.layout);
+      const rep = ci.card ? assocReport(Array.isArray(lmap?.holes) ? lmap.holes : [], ci.card) : null;
+      if (!byAdmin && (!rep || rep.status !== "ok" || (lmap && lmap.ambiguous))) { lastReason = !ci.card ? `not validated: ${ci.state === "authoritative" ? "scorecard incomplete" : "no authoritative scorecard"}` : `not validated: association ${rep ? rep.status : "unknown"}`; return { row: lrow, migrated: false, via, reason: lastReason, unadopted: true }; }
       const m = lmap && typeof lmap === "object" ? { ...lmap, cid: ident.cid, layout: ident.layout } : lmap;
       sql.exec("INSERT OR IGNORE INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified,legacy_of) VALUES (?,?,?,?,?,?,?,?,?)",
         key, lrow.name, JSON.stringify(m), Date.now(), lrow.provenance, lrow.confidence, Number(lrow.version) || 1, Number(lrow.verified) ? 1 : 0, src.k);
-      return { row: sql.exec(sel, key).toArray()[0], migrated: true, via: src.kind === "scoped" ? "scoped" : "legacy", reason: dec.reason };
+      try { this.stampMapAssoc(key); } catch { /* */ }
+      try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), byAdmin ? "adopt-admin" : "adopt-validated", key, src.k, String(opts.by || "system").slice(0, 60), JSON.stringify({ reason: byAdmin ? String(opts.why || "administrator action on the earlier map").slice(0, 200) : "earlier map fits the authoritative scorecard", cardRev: ci.cardRev, geoSig: geoSigOf(lmap?.holes), engine: ASSOC_ENGINE, status: rep ? rep.status : "unknown", holes: Array.isArray(lmap?.holes) ? lmap.holes.length : 0, verified: !!Number(lrow.verified) })); } catch { /* */ }
+      return { row: sql.exec(sel, key).toArray()[0], migrated: true, via, reason: dec.reason };
     }
     return { row: null, migrated: false, via: "none", reason: lastReason };
   }
@@ -259,6 +279,46 @@ export class CourseCatalog implements DurableObject {
     return JSON.stringify({ status: t.status, confidence: t.confidence, parErrors: t.parErrors, holes: t.holes.filter((h) => h.status === "suspect" || h.status === "unknown").map((h) => ({ num: h.num, nine: h.nine, par: h.par, why: h.reasons.slice(0, 2) })).slice(0, 27),
       codes: [...new Set(t.issues.filter((i) => i.severity !== "info").map((i) => i.code))], summary: t.summary.slice(0, 240), at: Date.now() });
   }
+  // P12 round 3 — the scorecard a shared map of this course is judged against, with its content revision. `card` is
+  // non-null only for an AUTHORITATIVE whole-course scorecard with at least three holes; every other state is "not
+  // validated" (never "valid"): absent, golfer-created, a selection of nines, or too little to judge.
+  cardInfo(cid: string, layout: string | null): { state: "authoritative" | "not-authoritative" | "absent" | "layout"; card: CardHole[] | null; cardRev: string | null; n: number; auth: boolean } {
+    const c: any = this.ctx.storage.sql.exec("SELECT holes,tees,provenance,verified FROM courses WHERE id = ?", cid).toArray()[0];
+    if (!c) return { state: "absent", card: null, cardRev: null, n: 0, auth: false };
+    let ch: any[] = [], ct: any = null; try { ch = JSON.parse(c.holes || "[]"); ct = c.tees ? JSON.parse(c.tees) : null; } catch { ch = []; ct = null; }
+    if (!Array.isArray(ch)) ch = [];
+    const auth = CourseCatalog.authoritative(c), cardRev = cardRevOf(ch, ct);
+    if (!ch.length) return { state: "absent", card: null, cardRev, n: 0, auth };
+    let n = ch.length;
+    if (layout) { const want = new Set(layout.slice(2).split("+")); n = ch.filter((h: any) => want.has(String(h?.nine ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16))).length; }
+    if (layout || ch.some((h: any) => h && h.nine != null && h.nine !== "")) return { state: "layout", card: null, cardRev, n, auth };
+    if (!auth) return { state: "not-authoritative", card: null, cardRev, n, auth };
+    const card = cardFromRecord(ch, ct);
+    return { state: "authoritative", card: card.length >= 3 ? card : null, cardRev, n, auth };
+  }
+  // The integrity of one saved id-keyed map NOW: which scorecard revision and geometry it stands on, the verdict, the
+  // holes the scorecard contradicts, the ones an administrator resolved for exactly this revision pair, and the holes
+  // whose guidance must be withheld. A stored stamp is honoured only while cardRev + geoSig + engine all match;
+  // otherwise the map is judged again here (stamp "stale" / "none") before it is reported as validated. Read-only.
+  integrityOf(key: string, row: any): any {
+    const idn = CourseCatalog.identOf(key); if (!idn || !row) return null;
+    const ci = this.cardInfo(idn.cid, idn.layout);
+    let map: any = null; try { map = typeof row.map === "string" ? JSON.parse(row.map) : row.map; } catch { /* */ }
+    const holes = Array.isArray(map?.holes) ? map.holes : [], geoSig = geoSigOf(holes), verified = !!Number(row.verified);
+    let stored: any = null; try { stored = row.validation ? JSON.parse(row.validation) : null; } catch { /* */ }
+    const stamp = !stored ? "none" : validationCurrent(stored, ci.cardRev, geoSig) && stored.cardState === ci.state ? "current" : "stale";
+    let status = "unknown", conflict: number[] = [];
+    if (ci.card) {
+      if (stamp === "current" && typeof stored.status === "string" && Array.isArray(stored.hold)) { status = stored.status; conflict = stored.hold.map(Number); }
+      else { const rep = assocReport(holes, ci.card); status = rep.status; conflict = holesToHold(rep); }
+    }
+    let rl: HoleResolution[] = []; try { rl = row.resolved ? JSON.parse(row.resolved) : []; } catch { rl = []; }
+    const resolved = verified ? activeResolutions(rl, ci.cardRev, geoSig).filter((h) => conflict.includes(h)) : [];
+    const hold = conflict.filter((h) => !resolved.includes(h));
+    return { cardState: ci.state, card: ci.card, cardRev: ci.cardRev, geoSig, engine: ASSOC_ENGINE, status, conflict, resolved, hold, stamp,
+      validatedAgainst: stored ? { cardRev: stored.cardRev || null, geoSig: stored.geoSig || null, engine: stored.engine ?? null, at: stored.at || null } : null,
+      validated: !!ci.card && status === "ok" && !(map && map.ambiguous) };
+  }
   // P12 §2 — the association diagnostic for one id-keyed, whole-course map against the course's own scorecard.
   // Composed-nine layouts are not validated yet (status "unknown"). Writes ONLY the diagnostic column.
   stampMapAssoc(key: string): any {
@@ -277,6 +337,12 @@ export class CourseCatalog implements DurableObject {
       }
     } catch { /* unreadable map: unknown */ }
     sql.exec("UPDATE holemaps SET assoc = ? WHERE coordkey = ?", JSON.stringify(out), key);
+    // P12 round 3 — the validation stamp: exactly which scorecard revision, geometry and engine this verdict is about.
+    try {
+      const ci = this.cardInfo(idn.cid, idn.layout); let holes: any[] = []; try { holes = JSON.parse(row.map)?.holes || []; } catch { /* */ }
+      const rep = ci.card ? assocReport(holes, ci.card) : null;
+      sql.exec("UPDATE holemaps SET validation = ? WHERE coordkey = ?", JSON.stringify({ cardRev: ci.cardRev, geoSig: geoSigOf(holes), engine: ASSOC_ENGINE, status: rep ? rep.status : "unknown", hold: rep ? holesToHold(rep) : [], cardState: ci.state, at: Date.now() }), key);
+    } catch { /* stamp only */ }
     return out;
   }
   stampAudit(id: string) {
@@ -400,7 +466,22 @@ export class CourseCatalog implements DurableObject {
       const name = String(b.name || "");
       // WS-G — make sure a scoped key has adopted its legacy map before deciding precedence (a verified legacy
       // map must keep protecting the course after the key change).
-      if (b.legacy && (b.scope || isIdKey(coordkey))) this.resolveMap(coordkey, String(b.legacy), { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
+      // P12 round 3 — a save never copies an earlier map into its key first: geometry moves between keys only through
+      // /adoptmap (validated against the authoritative scorecard, audited) or /claimmap (administrator, audited).
+      // P12 round 3 — THE GATE for a shared course map. Geometry is stored under a catalog identity only when it
+      // positively fits that course's AUTHORITATIVE scorecard (association "ok", not an ambiguous build). No card, a
+      // golfer-created card, a selection of nines, "review", "unknown" and "mismatch" are all refused: unknown is not
+      // passed. The check is made HERE, beside the scorecard, so no caller can bank around it. The only other writers
+      // are administrative and audited: /mapedit, /claimmap, /suggestion (accept), and `admin` saves (reason + by).
+      // (`force` is the internal seeding switch; no HTTP route forwards it. A forced row is still judged on every read.)
+      if (isIdKey(coordkey) && !b.force && !(b.admin && String(b.by || "").length >= 3)) {
+        const idn0 = CourseCatalog.identOf(coordkey);
+        if (!idn0) return Response.json({ ok: false, skipped: "bad-key" });
+        const ci = this.cardInfo(idn0.cid, idn0.layout);
+        const rep = ci.card ? assocReport(Array.isArray(b.map?.holes) ? b.map.holes : [], ci.card) : null;
+        if (!rep || rep.status !== "ok" || b.map?.ambiguous || !b.map?.available) return Response.json({ ok: false, skipped: "not-validated", cardState: ci.state, status: rep ? rep.status : "unknown" });
+        if (b.cardRev && b.cardRev !== ci.cardRev) return Response.json({ ok: false, skipped: "card-changed", cardRev: ci.cardRev });
+      }
       // Phase 0 metadata. Legacy callers send none → inferred from name, so their behavior is unchanged.
       const provenance = String(b.provenance || (name && name !== "osm" ? "crowd" : "osm"));
       const verified = b.verified ? 1 : 0;
@@ -438,6 +519,7 @@ export class CourseCatalog implements DurableObject {
         coordkey, name, JSON.stringify(incoming), Date.now(), provenance, confidence, verified
       );
       if (idn) { try { this.stampMapAssoc(coordkey); } catch { /* diagnostic only */ } }
+      if (b.admin || b.by) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), b.admin ? "admin-savemap" : "bank-validated", coordkey, provenance, String(b.by || "system").slice(0, 60), JSON.stringify({ reason: String(b.reason || (b.admin ? "administrator saved a course map" : "automatic map fits the authoritative scorecard")).slice(0, 200), holes: Array.isArray(incoming?.holes) ? incoming.holes.length : 0, geoSig: geoSigOf(incoming?.holes) })); } catch { /* */ } }
       return Response.json({ ok: true, provenance, confidence, verified: !!verified });
     }
     // Register a round at its course for the live field board.
@@ -472,7 +554,7 @@ export class CourseCatalog implements DurableObject {
       const teeConf = Number.isFinite(Number(b.teeConf)) ? Number(b.teeConf) : 0.7;
       const greenConf = Number.isFinite(Number(b.greenConf)) ? Number(b.greenConf) : 0.7;
       const incoming = b.hole; incoming.ref = holeNum;
-      if (b.legacy && (b.scope || isIdKey(coordkey))) this.resolveMap(coordkey, String(b.legacy), { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.mapCourse ? String(b.mapCourse) : (b.courseName ? String(b.courseName) : null), wantHoles: Number(b.wantHoles) || 0 });
+      // (P12 round 3: no implicit copy of an earlier map — see /savemap.)
       const row = sql.exec("SELECT map,name,provenance,confidence,verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
       let map: any = null; let mapName = String(b.courseName || "crowd");
       if (row) { try { map = JSON.parse(row.map); } catch { map = null; } mapName = row.name || mapName; }
@@ -490,6 +572,9 @@ export class CourseCatalog implements DurableObject {
         "INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,0) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated, provenance=excluded.provenance, confidence=excluded.confidence, version=holemaps.version+1",
         coordkey, mapName, JSON.stringify(map), Date.now(), mapProv, mapConf
       );
+      // P12 round 3 — the geometry changed: the validation stamp is renewed (resolutions bound to the old geometry lapse).
+      if (isIdKey(coordkey)) { try { this.stampMapAssoc(coordkey); } catch { /* */ } }
+      if (b.by) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "admin-pin", coordkey, "admin", String(b.by).slice(0, 60), JSON.stringify({ reason: String(b.reason || "administrator pin").slice(0, 200), hole: holeNum, tee: hasTee, green: hasGreen })); } catch { /* */ } }
       return Response.json({ ok: true, hole: map.holes.find((h: any) => Number(h.ref) === holeNum), holes: map.holes.length });
     }
 
@@ -499,8 +584,10 @@ export class CourseCatalog implements DurableObject {
     if (url.pathname.endsWith("/setteeassoc") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       if (!b || !b.coordkey || !b.tee || !Number.isFinite(Number(b.holeNum))) return Response.json({ ok: false, error: "bad-input" });
-      const res = this.resolveMap(String(b.coordkey), b.legacy ? String(b.legacy) : null, { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
-      if (!res.row) return Response.json({ ok: false, error: "no-saved-map" });
+      // P12 round 3 — confirming a tee box on a course's earlier map is an administrator's explicit statement that the
+      // map is this course's: under an id key it is adopted as an audited admin action (who + why), never silently.
+      const res = this.resolveMap(String(b.coordkey), b.legacy ? String(b.legacy) : null, { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0, adopt: isIdKey(String(b.coordkey)) ? (b.by ? "admin" : false) : true, by: b.by ? String(b.by) : undefined, why: "tee box confirmed on the earlier map" });
+      if (!res.row || res.unadopted) return Response.json({ ok: false, error: "no-saved-map", ...(res.unadopted ? { earlier: res.row.coordkey, hint: "assign the earlier map to this course first" } : {}) });
       let map: any = null; try { map = JSON.parse(res.row.map); } catch { /* */ }
       const h = map && Array.isArray(map.holes) ? map.holes.find((x: any) => Number(x?.ref) === Number(b.holeNum)) : null;
       if (!h) return Response.json({ ok: false, error: "hole-not-mapped" });
@@ -535,7 +622,7 @@ export class CourseCatalog implements DurableObject {
         if (near.length !== 1) return Response.json({ ok: false, reason: near.length ? "ambiguous-name" : "no-match" });
         let holes: any[] = []; try { holes = JSON.parse(near[0].holes || "[]"); } catch { /* */ }
         if (holes.some((h: any) => h && h.nine)) return Response.json({ ok: false, reason: "nines-unknown" });
-        return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]) });
+        { const ci = this.cardInfo(near[0].id, null); return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state }); }
       }
       // P12R §1 — the identity returned is the CANONICAL one: a merged record resolves to its survivor, the catalog's own
       // coordinate (never the caller's) is what a shared map is fetched at, and a facility with more than two named
@@ -551,7 +638,10 @@ export class CourseCatalog implements DurableObject {
         if (!validLayout(layout)) return Response.json({ ok: false, reason: "bad-layout" });
         if (!layout.slice(2).split("+").every((n) => have.has(n))) return Response.json({ ok: false, reason: "unknown-nines" });
       } else if (have.size > 2) return Response.json({ ok: false, reason: "layout-required" });
-      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r) });
+      // P12 round 3 — everything a shared map is built from comes back from HERE: the canonical name, the coordinate,
+      // the physical hole count of the layout and the scorecard revision. Nothing of the kind is taken from a request.
+      const ci = this.cardInfo(r.id, layout || null);
+      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, layout: layout || null });
     }
     // WS-CID — admin: explicitly assign an earlier (name-scoped or coordinate-only) map to a course id when the
     // automatic copy refused it as ambiguous. Copy only (the source row is untouched); never over an existing id map.
@@ -577,6 +667,7 @@ export class CourseCatalog implements DurableObject {
       const m = lmap && typeof lmap === "object" ? { ...lmap, cid: idn.cid, layout: idn.layout } : lmap;
       sql.exec("INSERT OR IGNORE INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified,legacy_of) VALUES (?,?,?,?,?,?,?,?,?)",
         key, lrow.name, JSON.stringify(m), Date.now(), lrow.provenance, lrow.confidence, Number(lrow.version) || 1, Number(lrow.verified) ? 1 : 0, src);
+      try { this.stampMapAssoc(key); } catch { /* */ }
       audit("claim", `${String(b?.confirm || "").slice(0, 160)} · ${Array.isArray(lmap?.holes) ? lmap.holes.length : 0} holes${Number(lrow.verified) ? " · verified" : ""}${b?.note ? " · " + String(b.note).slice(0, 100) : ""}`);
       return Response.json({ ok: true, key, from: src, verified: !!Number(lrow.verified) });
     }
@@ -752,16 +843,83 @@ export class CourseCatalog implements DurableObject {
       let assoc: any = null; try { assoc = this.stampMapAssoc(key); } catch { /* diagnostic only */ }
       return Response.json({ ok: true, version: creating ? 1 : (Number(row.version) || 1) + 1, verified: !!verified, changes, assoc });
     }
+    // P12 round 3 — EXPLICIT, validated adoption of an earlier map into a course's id key. Refused unless the earlier
+    // map unambiguously belongs to this course (idAdoptable) AND positively fits its authoritative scorecard. Audited.
+    if (url.pathname.endsWith("/adoptmap") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const key = String(b?.key || "");
+      if (!isIdKey(key) || !CourseCatalog.identOf(key)) return Response.json({ ok: false, error: "bad-input" }, { status: 400 });
+      const res = this.resolveIdMap(key, b.nameKey ? String(b.nameKey) : null, b.legacy ? String(b.legacy) : null, { wantHoles: Number(b.wantHoles) || 0, adopt: "validated", by: String(b.by || "system") });
+      return Response.json({ ok: !!res.migrated, adopted: !!res.migrated, via: res.via, reason: res.reason || null, existing: res.via === "id" });
+    }
+    // P12 round 3 — renew the stored validation stamp of one id-keyed map (after the scorecard changed). Writes the
+    // stamp and the diagnostic only; geometry, verification, resolutions and the audit trail are untouched.
+    if (url.pathname.endsWith("/revalidate") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null); const key = String(b?.key || "");
+      if (!isIdKey(key) || !sql.exec("SELECT 1 FROM holemaps WHERE coordkey = ?", key).toArray().length) return Response.json({ ok: false, error: "no-map" }, { status: 404 });
+      this.stampMapAssoc(key);
+      const row: any = sql.exec("SELECT map,verified,validation,resolved FROM holemaps WHERE coordkey = ?", key).toArray()[0];
+      const it = this.integrityOf(key, row); if (it) delete it.card;
+      return Response.json({ ok: true, integrity: it });
+    }
+    // P12 round 3 — VERIFIED-MAP CONFLICT RESOLUTION. When the authoritative scorecard contradicts individual holes of
+    // a verified map, the geometry and its audit history stay exactly as they are and guidance is withheld for those
+    // holes only. An administrator who has reviewed a hole restores its guidance here: reason and evidence required,
+    // bound to the scorecard revision and geometry signature the administrator was looking at (both must still be
+    // current), audited. The resolution lapses by itself as soon as the scorecard or the geometry changes. `revoke`
+    // withdraws it. Neither the scorecard (par, stroke index, yardage) nor the geometry is ever changed here.
+    if (url.pathname.endsWith("/mapresolve") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const key = String(b?.coordkey || b?.key || ""), reason = String(b?.reason || "").trim().slice(0, 300), evidence = String(b?.evidence || "").trim().slice(0, 300), by = String(b?.by || "admin").slice(0, 60);
+      const row: any = isIdKey(key) ? sql.exec("SELECT map,verified,validation,resolved,version FROM holemaps WHERE coordkey = ?", key).toArray()[0] : null;
+      if (!row) return Response.json({ ok: false, error: "no-map" }, { status: 404 });
+      const audit = (op: string, detail: any) => { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), op, key, "admin", by, JSON.stringify(detail).slice(0, 4000)); } catch { /* */ } };
+      const it = this.integrityOf(key, { ...row, validation: null }); // judged now, never from a stored stamp
+      const holes: number[] = [...new Set((Array.isArray(b?.holes) ? b.holes : []).map(Number).filter((n: number) => Number.isInteger(n) && n >= 1 && n <= 36))] as number[];
+      const refuse = (error: string, status: number, extra: Record<string, unknown> = {}) => { audit("conflict-resolve.refused", { error, holes, reason }); return Response.json({ ok: false, error, cardRev: it.cardRev, geoSig: it.geoSig, conflict: it.conflict, ...extra }, { status }); };
+      if (!Number(row.verified)) return refuse("not-verified", 409);
+      if (!it.card) return refuse("no-authoritative-card", 409);
+      if (!holes.length) return refuse("holes-required", 400);
+      if (reason.length < 3) return refuse("reason-required", 400);
+      let list: HoleResolution[] = []; try { list = row.resolved ? JSON.parse(row.resolved) : []; } catch { list = []; }
+      if (b.revoke) {
+        const keep = list.filter((r) => !(holes.includes(Number(r.hole)) && r.cardRev === it.cardRev && r.geoSig === it.geoSig));
+        sql.exec("UPDATE holemaps SET resolved = ? WHERE coordkey = ?", JSON.stringify(keep), key);
+        audit("conflict-reopen", { reason, holes, cardRev: it.cardRev, geoSig: it.geoSig });
+        return Response.json({ ok: true, revoked: list.length - keep.length, integrity: (() => { const x = this.integrityOf(key, { ...row, resolved: JSON.stringify(keep) }); delete x.card; return x; })() });
+      }
+      if (evidence.length < 8) return refuse("evidence-required", 400);
+      if (String(b.cardRev || "") !== it.cardRev || String(b.geoSig || "") !== it.geoSig) return refuse("stale-review", 409, { message: "The scorecard or the map changed since it was reviewed. Review it again." });
+      const notConf = holes.filter((h) => !it.conflict.includes(h));
+      if (notConf.length) return refuse("not-in-conflict", 400, { holes: notConf });
+      const now = Date.now();
+      // bounded: resolutions for other revision pairs are history (kept in the audit trail), only the newest 60 rows stay
+      const next = [...list.filter((r) => !(holes.includes(Number(r.hole)) && r.cardRev === it.cardRev && r.geoSig === it.geoSig)), ...holes.map((hole) => ({ hole, cardRev: it.cardRev, geoSig: it.geoSig, by, reason, evidence, at: now }))].slice(-60);
+      sql.exec("UPDATE holemaps SET resolved = ? WHERE coordkey = ?", JSON.stringify(next), key);
+      audit("conflict-resolve", { reason, evidence, holes, cardRev: it.cardRev, geoSig: it.geoSig, engine: ASSOC_ENGINE, mapVersion: Number(row.version) || 1 });
+      const after = this.integrityOf(key, { ...row, validation: null, resolved: JSON.stringify(next) }); delete after.card;
+      return Response.json({ ok: true, resolved: holes, integrity: after });
+    }
     if (url.pathname.endsWith("/getmap")) {
       const key = url.searchParams.get("key") || "";
       // WS-G — optional legacy fallback (?legacy=&scope=&holes=&adopt=0). Without them: the old exact-key read.
       const legacy = url.searchParams.get("legacy");
-      const res = this.resolveMap(key, legacy, { scope: url.searchParams.get("scope"), nameKey: url.searchParams.get("namekey"), courseName: url.searchParams.get("course"), wantHoles: Number(url.searchParams.get("holes")) || 0, adopt: url.searchParams.get("adopt") !== "0" });
-      if (!res.row) return Response.json({ found: false, reason: res.reason || null });
+      // P12 round 3 — a READ never writes. An earlier (name- or coordinate-keyed) map is returned as found, flagged
+      // `unadopted` under an id key, and is copied nowhere: adoption is POST /adoptmap (validated, audited) or the
+      // administrator's /claimmap. For an id key the answer carries the course's own integrity verdict (`integrity`),
+      // computed beside the scorecard: the caller never has to trust a card or a verdict from anywhere else.
+      const res = this.resolveMap(key, legacy, { scope: url.searchParams.get("scope"), nameKey: url.searchParams.get("namekey"), courseName: url.searchParams.get("course"), wantHoles: Number(url.searchParams.get("holes")) || 0, adopt: !isIdKey(key) && url.searchParams.get("adopt") === "1" });
+      const idnG = isIdKey(key) ? CourseCatalog.identOf(key) : null;
+      const ciG = idnG ? this.cardInfo(idnG.cid, idnG.layout) : null;
+      const cardOut = ciG ? { cardState: ciG.state, card: ciG.card, cardRev: ciG.cardRev } : {};
+      if (!res.row) return Response.json({ found: false, reason: res.reason || null, ...cardOut });
       const r = res.row as any;
       try {
+        // An unadopted earlier map is judged as geometry for THIS course (never by a stamp made for another key), and
+        // no verification or resolution made under the earlier key carries over.
+        const integrity = idnG ? this.integrityOf(key, res.unadopted ? { map: r.map, verified: 0, validation: null, resolved: null } : r) : null;
         return Response.json({
-          found: true, name: r.name || "", map: JSON.parse(r.map), key: r.coordkey, via: res.via, migrated: res.migrated,
+          found: true, name: r.name || "", map: JSON.parse(r.map), key: r.coordkey, via: res.via, migrated: res.migrated, ...(res.unadopted ? { unadopted: true, adoptReason: res.reason || null } : {}), ...cardOut, ...(integrity ? { integrity } : {}),
           provenance: r.provenance || null,
           confidence: Number.isFinite(Number(r.confidence)) ? Number(r.confidence) : null,
           version: Number(r.version) || 1,
@@ -909,7 +1067,7 @@ export class CourseCatalog implements DurableObject {
       if (!r) return Response.json({ found: false }, { status: 404 });
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
       return Response.json({ found: true, id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null,
-        provenance: r.provenance || null, authoritative: CourseCatalog.authoritative(r), verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays,
+        provenance: r.provenance || null, authoritative: CourseCatalog.authoritative(r), cardRev: cardRevOf(pj(r.holes, []), pj(r.tees, null)), verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays,
         audit: pj(r.audit, null), corrections: pj(r.corrlog, []), aliases: pj(r.aliases, []), coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), mergedInto: r.merged_into && !String(r.merged_into).startsWith("~") ? r.merged_into : null }); // PAR9 + P11
     }
 
