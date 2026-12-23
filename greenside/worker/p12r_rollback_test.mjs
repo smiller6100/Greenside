@@ -61,6 +61,19 @@ const dr = await J(await del("/api/account/round", GOLF, { code: "RBACK1" }));
 const gm0 = await cat(`getmap?key=${encodeURIComponent("cid:" + keepId)}`);
 ok((await search("GS2 Test", OWN)).some((c) => c.id === sid) && !(await search("Rollback Archived", GOLF)).length && (await search("Rollback Keep", GOLF)).some((c) => c.id === keepId) && dr.s === 200 && gm0.found, `setup: current release behaves as designed (delete ${dr.s}, verified map found ${gm0.found} verified ${gm0.verified})`);
 
+// P12R3 — data written by the mapping workflow: a map published from a draft that carries the optional fields this
+// build added (point / line marks, a tee-set point), its revision history, and a second, UNPUBLISHED draft.
+const AK = { "x-admin-key": "K" };
+const wfId = await mkCourse("Rollback Workflow Golf Club", 44.50);
+const r4 = (x) => Number(x.toFixed(4));
+const wfHoles = holes.map((h, i) => ({ ref: h.num, o: null, tee: [r4(44.5 + i * 0.004), -88.5], greenC: [r4(44.5031 + i * 0.004), -88.5], line: [[r4(44.5 + i * 0.004), -88.5], [r4(44.5031 + i * 0.004), -88.5]], ...(i === 6 ? { marks: [{ kind: "bunker", pts: [[44.5270, -88.4998]] }, { kind: "water", pts: [[44.5260, -88.5003], [44.5265, -88.5004]] }], teePts: { White: [44.5241, -88.5] } } : {}) }));
+const wd = await J(await post("/api/admin/courses/mapdraft", null, { id: wfId, op: "save", baseVersion: 0, holes: wfHoles }, AK));
+const wp = await J(await post("/api/admin/courses/mappublish", null, { id: wfId, baseVersion: 0, reason: "hand-mapped for the rollback test" }, AK));
+const wfDraft2 = wfHoles.map((h) => ({ ...h, o: h.ref })); wfDraft2[6] = { ...wfDraft2[6], greenC: [44.5275, -88.5] };
+const wd2 = await J(await post("/api/admin/courses/mapdraft", null, { id: wfId, op: "save", baseVersion: 1, holes: wfDraft2 }, AK));
+const wg0 = await cat(`getmap?key=${encodeURIComponent("cid:" + wfId)}`);
+ok(wd.ok && wp.ok && wp.version === 1 && wd2.ok && wg0.found && wg0.map.holes[6].marks.length === 2 && wg0.map.holes[6].teeSets.White && JSON.stringify(wg0.map.holes[6].greenC) === JSON.stringify(wfHoles[6].greenC), "setup: a workflow-published map with marks and a tee-set point, plus an unpublished draft");
+
 // ---- 2. ROLL BACK: the Package 11 worker on the same storage ----
 await mf.dispose(); mf = mk(OLD, { PLATFORM_OWNERS: OWN.id }); await mf.ready;
 for (const [who, a] of [["signed-out", null], ["an ordinary golfer", GOLF], ["the owner", OWN]]) {
@@ -81,6 +94,10 @@ ok((await search("Rollback Keep", GOLF)).some((c) => c.id === keepId), "P11: ord
   const gm = await cat(`getmap?key=${encodeURIComponent("cid:" + keepId)}`);
   ok(hm.available && hm.holes.length === 18 && gm.found && !!gm.verified === !!gm0.verified && JSON.stringify(gm.map.holes[6].tee) === JSON.stringify(vmap.holes[6].tee), "P11: the saved (verified) hole map is still served for its course and is unchanged"); }
 
+{ const hm = await J(await get(`/api/holemap?lat=44.50&lng=-88.5&holes=18&cid=${wfId}&course=${encodeURIComponent("Rollback Workflow Golf Club")}`, GOLF));
+  const h7 = (hm.holes || []).find((h) => h.ref === 7);
+  ok(hm.available && hm.holes.length === 18 && h7 && JSON.stringify(h7.greenC) === JSON.stringify(wfHoles[6].greenC) && JSON.stringify(h7.tee) === JSON.stringify(wfHoles[6].tee), "P11: a map published by the mapping workflow (with fields P11 does not know) is served whole, and the unpublished draft is not"); }
+
 // ---- 3. ROLL FORWARD: the current worker again ----
 await mf.dispose(); mf = mk(NEW, { PLATFORM_OWNERS: OWN.id }); await mf.ready;
 ok((await search("GS2 Test", OWN)).some((c) => c.id === sid) && !(await search("GS2 Test", GOLF)).some((c) => c.id === sid), "forward: the test course is back for its testers only");
@@ -89,6 +106,8 @@ ok((await J(await get(`/api/courses/${sid}`, OWN))).s === 200 && (await J(await 
   ok(a && a.archived && !(await search("Rollback Archived", GOLF)).length, "forward: the archived course is still archived (and listed for the administrator)");
   ok((await J(await post("/api/admin/courses/archive", null, { id: arcId, restore: true, reason: "restored after review" }, { "x-admin-key": "K" }))).ok && (await search("Rollback Archived", GOLF)).some((c) => c.id === arcId), "forward: and can be restored to search"); }
 { const me = await J(await get("/api/account/me", GOLF)); ok((me.tombs || []).includes("RBACK1") && (me.deleted || []).some((r) => r.code === "RBACK1"), "forward: the deleted round is still deleted and still restorable"); }
+{ const v = await J(await get(`/api/admin/courses/mapview?id=${wfId}`, null, undefined, AK)), rv = await J(await get(`/api/admin/courses/maprevs?id=${wfId}`, null, undefined, AK));
+  ok(v.saved && v.saved.version === 1 && v.saved.map.holes[6].marks.length === 2 && v.draft && !v.draft.stale && JSON.stringify(v.draft.holes[6].greenC) === JSON.stringify([44.5275, -88.5]) && rv.revisions.length === 1, "forward: the published map, its optional fields, the draft and the revision history all survived the rollback"); }
 await mf.dispose();
 console.log(`P12R rollback safety: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

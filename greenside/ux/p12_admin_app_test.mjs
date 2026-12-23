@@ -155,7 +155,7 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await shot(pg, "admin_map_osm_courses_390");
     await rows.filter({ hasText: "Greywalls" }).getByRole("button", { name: "Use this course" }).click();
     await answer(pg, "Greywalls is the southern course");
-    await pg.locator(".mw-msg", { hasText: /Saved/ }).waitFor({ timeout: 10000 });
+    await pg.locator(".mw-msg", { hasText: /Published/ }).waitFor({ timeout: 10000 });
     const v1 = await adm(`/api/admin/courses/mapview?id=${GW.id}`);
     ok(v1.assoc.status !== "mismatch" && v1.saved.map.holes.find((h) => h.ref === 7).tee[0] < 46.5312 && v1.saved.provenance === "admin", "the right course's holes are saved, with the reason, as an admin correction");
     ok(/Matches the scorecard|Check against/.test(await pg.locator('[data-testid="mw-assoc"]').textContent()), "the workspace now shows the map matching the scorecard");
@@ -187,11 +187,11 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await pg.mouse.click(sv.x + sv.width * 0.5, sv.y + sv.height * 0.8); await pg.mouse.click(sv.x + sv.width * 0.5, sv.y + sv.height * 0.2);
     ok(/^\d+ yds/.test(await pg.locator('[data-testid="mw-tape"]').textContent()), `the tape measures on the map (${(await pg.locator('[data-testid="mw-tape"]').textContent()).trim()})`);
     await shot(pg, "admin_map_hole_edit_390");
-    await pg.getByRole("button", { name: "Review changes" }).click();
+    await pg.getByRole("button", { name: "Preview" }).click();
     await pg.locator('[data-testid="mw-review"]').waitFor({ timeout: 8000 });
     ok(/Hole 7/.test(await pg.locator('[data-testid="mw-review"]').textContent()) && /hazards/.test(await pg.locator('[data-testid="mw-review"]').textContent()), "Review lists what will change before anything is saved");
-    await pg.getByRole("button", { name: /^Save$/ }).click(); await answer(pg, "traced hole 7 from imagery");
-    await pg.locator(".mw-msg", { hasText: /Saved/ }).waitFor({ timeout: 10000 });
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "traced hole 7 from imagery");
+    await pg.locator(".mw-msg", { hasText: /Published/ }).waitFor({ timeout: 10000 });
     const v2 = await adm(`/api/admin/courses/mapview?id=${GW.id}`); const h7 = v2.saved.map.holes.find((h) => h.ref === 7);
     ok(v2.saved.version === v1.saved.version + 1 && h7.adminEdited && h7.hazards.some((z) => z.kind === "bunker") && JSON.stringify(h7.greenC) !== JSON.stringify(v1.saved.map.holes.find((h) => h.ref === 7).greenC), "the hole edit is saved as one new version");
     // verify

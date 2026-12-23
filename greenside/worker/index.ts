@@ -29,7 +29,7 @@ import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
-import { assocReport, assocSummary, cardFromRecord, mapIssues, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
+import { assocReport, assocSummary, cardFromRecord, mapIssues, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps } from "./sharedMap"; // P12 round 3
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
@@ -120,7 +120,8 @@ async function adminPrincipal(env: Env, request: Request): Promise<AdminPrincipa
   return { deny: 401 };
 }
 // Routes whose own audit row already carries the actor; every other admin write gets a generic "admin-action" row.
-const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/administrators"]);
+// (mapdraft stores its author on the private draft and mappreview writes nothing: neither is a published change.)
+const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/administrators"]);
 /** Returns the authorized principal, or the Response to send. Also answers the three sign-in routes itself. */
 async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path: string): Promise<AdminPrincipal | Response> {
   const cfg = adminCfg(env), method = request.method;
@@ -2035,7 +2036,8 @@ export default {
         }
         return Response.json({ ok: true, courses: out });
       }
-      if ((path === "/api/admin/courses/mapview" && request.method === "GET") || (path === "/api/admin/courses/mapedit" && request.method === "POST")) {
+      const wfOp = request.method === "POST" ? ({ "/api/admin/courses/mapdraft": "draft", "/api/admin/courses/mappreview": "preview", "/api/admin/courses/mappublish": "publish", "/api/admin/courses/maprestore": "restore" } as Record<string, string>)[path] || "" : path === "/api/admin/courses/maprevs" && request.method === "GET" ? "revs" : ""; // P12R3 workflow
+      if (wfOp || (path === "/api/admin/courses/mapview" && request.method === "GET") || (path === "/api/admin/courses/mapedit" && request.method === "POST")) {
         const b: any = request.method === "POST" ? await request.json<any>().catch(() => ({})) : {};
         const id = String(request.method === "POST" ? b.id || "" : url.searchParams.get("id") || "");
         const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(id)}`)).json().catch(() => ({ found: false }));
@@ -2044,6 +2046,7 @@ export default {
         const layoutIn = (request.method === "POST" ? b.layout : url.searchParams.get("layout")) || null;
         const lay = layouts.find((x) => x.layout === layoutIn); if (!lay) return Response.json({ ok: false, error: "bad-layout" }, { status: 400 });
         const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1 };
+        if (wfOp && (rec.lat == null || rec.lng == null)) return Response.json({ ok: false, error: "no-location" }, { status: 400 });
         if (rec.lat == null || rec.lng == null) return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: false, map: null });
         const ident: MapIdent = { cid: rec.id, layout: lay.layout };
         const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, ident);
@@ -2059,8 +2062,37 @@ export default {
         // `issues`: the one description of what is wrong with this course's map (src/lib/holeAssoc.ts mapIssues).
         const cState = lay.layout || (rec.holes || []).some((h: any) => h && h.nine) ? "layout" as const : !(rec.holes || []).length ? "absent" as const : rec.authoritative ? "authoritative" as const : "not-authoritative" as const;
         const issues = mapIssues({ map: saved ? saved.map : null, card: cState === "authoritative" ? mCard : null, cardState: cState, verified: !!saved?.verified, resolved: integrity?.resolved || [], stamp: integrity?.stamp, banked: true });
-        if (request.method === "GET") return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, earlier, card: mCard, assoc, key: mk.key, cardRev: rec.cardRev || null, integrity, issues });
+        // P12R3 — the mapping workflow. The draft is private to administrators and lives beside the published map.
+        const dkey = saved ? saved.key : mk.key;
+        const doPost = async (p: string, body: any) => { const r = await catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, j: await r.json<any>().catch(() => ({ ok: false, error: "catalog-unavailable" })) }; };
+        if (wfOp === "revs") { const rv = url.searchParams.get("rev"); return new Response(await (await catalog(env).fetch(`https://do/maprevs?key=${encodeURIComponent(dkey)}${rv ? `&rev=${encodeURIComponent(rv)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
+        if (request.method === "GET") { const dr = await doPost("mapdraft", { coordkey: dkey, op: "get" }); return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, earlier, card: mCard, assoc, key: mk.key, cardRev: rec.cardRev || null, integrity, issues, draft: dr.j && dr.j.ok ? dr.j.draft : null, cardAuthoritative: !!rec.authoritative }); }
         const by = adm.actor; // audit identity comes from the authorization actually presented (account id, or a fingerprint of the key), never the body
+        if (wfOp === "draft") {
+          const op = b.op === "discard" ? "discard" : b.op === "get" ? "get" : "save";
+          const r = await doPost("mapdraft", { coordkey: dkey, op, holes: b.holes, baseVersion: b.baseVersion, by });
+          return Response.json(r.j, { status: r.status });
+        }
+        if (wfOp === "preview") {
+          // Exactly what a golfer's request would be answered with if the draft were published now: the same shared-map
+          // stamp (./sharedMap stampAssoc: authoritative scorecard only, per-hole holds, verified-map conflicts and the
+          // resolutions that still apply), guidance and coverage the golfer endpoint applies, on the draft's geometry.
+          const r = await doPost("mapdraft", { coordkey: dkey, op: "build" });
+          if (!r.j.ok) return Response.json(r.j, { status: r.status });
+          const g: any = r.j.map ? JSON.parse(JSON.stringify(r.j.map)) : { available: false, holes: [] };
+          const gCard = cState === "authoritative" && mCard && mCard.length >= 3 ? mCard : null;
+          // A resolution is bound to one scorecard revision AND one geometry: it carries over only if the draft leaves the geometry as published.
+          const gInteg = integrity && integrity.geoSig === geoSigOf(g.holes) ? integrity : null;
+          if (g.available) { stampAssoc(g, gCard, !!r.j.verified, { authCard: !!gCard, integ: gInteg, cardRev: rec.cardRev || null, banked: true }); g.cid = ident.cid; g.layout = ident.layout; normalizeHoleMap(g, "admin"); g.coverage = coverageReport(g); }
+          const full = mCard && Array.isArray(g.holes) && g.holes.length ? assocReport(g.holes, mCard) : null;
+          const gIssues = mapIssues({ map: g.available ? g : null, card: gCard, cardState: cState, verified: !!r.j.verified, resolved: gInteg?.resolved || [], stamp: "current", banked: true });
+          return Response.json({ ok: true, draft: !!r.j.draft, stale: !!r.j.stale, version: r.j.version, verified: !!r.j.verified, changes: r.j.changes || [], golfer: g, golferCard: !!gCard, assoc: full, issues: gIssues,
+            measures: (Array.isArray(g.holes) ? g.holes : []).map((h: any) => ({ ref: h.ref, ...measureHole(h) })) });
+        }
+        if (wfOp === "publish" || wfOp === "restore") {
+          const r = await doPost(wfOp === "publish" ? "mappublish" : "maprestore", { coordkey: dkey, baseVersion: b.baseVersion, reason: b.reason, evidence: b.evidence, override: b.override, verify: !!b.verify, rev: b.rev, preview: !!b.preview, by });
+          return Response.json(r.j, { status: r.status });
+        }
         // "Use this OpenStreetMap course": the Worker re-reads OSM and builds exactly the chosen course's holes.
         let replace: any = undefined;
         if (b.useOsm != null) {
