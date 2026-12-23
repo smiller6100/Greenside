@@ -6360,6 +6360,64 @@ button.cda-tile { cursor: pointer; }
   .mw-hint { white-space: normal; flex: 1 1 100%; padding: 2px 2px 0; }
 }
 .mw-osmpar { font-style: normal; font-size: 12px; color: var(--warn); }
+/* P12R3 — mapping workflow: hole strip, preview, revision history, the hole's scorecard, measuring, deep-link issue */
+.mw-acts .cda-icon, .mw-strip .cda-icon { width: 44px; height: 44px; }
+.mw-discard { min-height: 44px; padding: 0 6px; }
+.mw-ctl .cda-icon { width: 44px; height: 44px; }
+.mw-status select, .mw-table select { min-height: 44px; min-width: 56px; }
+.mw-review-h .cda-icon { width: 44px; height: 44px; }
+.mw-issue { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--error); background: color-mix(in srgb, var(--error) 9%, var(--card)); color: var(--ink); font-size: 14px; }
+.mw-issue > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mw-issue > svg { flex: 0 0 auto; color: var(--error); }
+.mw-issue .cda-icon.sm { width: 44px; height: 44px; }
+.mw-strip { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mw-strip-nums { flex: 1 1 auto; min-width: 0; display: flex; gap: 6px; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
+.mw-hbtn { flex: 0 0 auto; min-width: 44px; height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.mw-hbtn.none { border-style: dashed; color: var(--mut); background: transparent; }
+.mw-hbtn.bad { box-shadow: inset 0 -3px 0 var(--error); }
+.mw-hbtn.issue { border: 2px solid var(--error); }
+.mw-hbtn.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.mw-hbtn:focus-visible, .mw-teesel:focus-visible, .mw-discard:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mw-pv-state { margin: 8px 0 0; padding: 9px 12px; border-radius: 11px; font-size: 14px; font-weight: 650; color: var(--ink); background: var(--card-2); }
+.mw-pv-state.ok { background: color-mix(in srgb, var(--success) 10%, var(--card)); }
+.mw-pv-state.warn { background: color-mix(in srgb, var(--warn) 13%, var(--card)); }
+.mw-pv-state.bad { background: color-mix(in srgb, var(--error) 10%, var(--card)); }
+.mw-pv-holes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mw-pv-hole { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 9px; border-radius: 9px; background: var(--card-2); color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; }
+.mw-pv-hole.held { background: color-mix(in srgb, var(--error) 10%, var(--card)); }
+.mw-pv-sub { display: block; margin-top: 10px; font-size: 14px; }
+.mw-rev { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.mw-rev-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mw-rev-main span { font-size: 13px; color: var(--mut); overflow-wrap: anywhere; }
+.mw-rev-main .mw-rev-why { color: var(--ink); }
+.mw-rev-main .mw-rev-why.bad { color: color-mix(in srgb, var(--error) 72%, var(--ink)); }
+.mw-rev .ghostbtn { width: auto; min-height: 44px; padding: 0 14px; border-radius: 12px; background: var(--card-2); color: var(--ink); white-space: nowrap; }
+.mw-revs { max-height: 60vh; overflow-y: auto; }
+.mw-holecard { padding: 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.mw-hc-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mw-hc-h b { font-size: 16px; } .mw-hc-h span { color: var(--mut); }
+.mw-hc-len { font-variant-numeric: tabular-nums; }
+.mw-hc-tees { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.mw-hc-tees th { text-align: left; font-size: 12px; font-weight: 700; color: var(--mut); padding: 4px 6px 4px 0; }
+.mw-hc-tees td { padding: 4px 6px 4px 0; border-top: 1px solid var(--line); }
+.mw-hc-warn { margin: 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 13%, var(--card)); color: var(--ink); font-weight: 600; }
+.mw-table tbody tr.issue td:first-child { box-shadow: inset 3px 0 0 var(--error); font-weight: 800; }
+.mw-teesel { flex: 0 0 auto; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; }
+.mw-tool { min-height: 44px; }
+.mw-tapeout { flex-wrap: wrap; max-width: calc(100% - 70px); }
+.mw-tapeout .cda-icon.sm { width: 44px; height: 44px; }
+.mw-tape-segs { flex: 1 1 100%; margin: 0; padding: 0 6px 4px 22px; font-size: 12.5px; font-weight: 600; max-height: 110px; overflow-y: auto; }
+.mw-scale { position: absolute; left: 10px; bottom: 26px; height: 18px; min-width: 40px; border: 2px solid #fff; border-top: none; color: #fff; font-size: 11px; font-weight: 700; line-height: 14px; text-align: center; white-space: nowrap; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.mw-mk { stroke: #fff; stroke-width: 1.6; } .mw-mkline { fill: none; stroke-width: 3.2; stroke-linecap: round; }
+circle.mw-mk-bunker { fill: #f7e7b4; } circle.mw-mk-water { fill: #56a0ff; } circle.mw-mk-fairway { fill: #9be08f; }
+path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } path.mw-mk-fairway { stroke: #9be08f; }
+.mw-mk.sel, .mw-mkline.sel { stroke: var(--map-select); }
+.mw-handle.teept { fill: #c7b3ff; }
+.mw-teept-lbl { fill: #fff; font-size: 11.5px; font-weight: 750; paint-order: stroke; stroke: #142640; stroke-width: 3px; pointer-events: none; }
+.mw-issue-ring { fill: none; stroke: #ff5a47; stroke-width: 3; stroke-dasharray: 5 4; pointer-events: none; }
+.mw-num.issue { stroke: #ff5a47; stroke-width: 3.2; }
+@media (min-width: 1100px) { .mw-strip-nums { flex-wrap: wrap; overflow: visible; } }
+
 
 /* P12 §5 — History row actions (Edit / Delete), the edit sheet and Recently deleted */
 .hist-acts { position: absolute; top: 8px; right: 8px; display: inline-flex; gap: 6px; }

@@ -28,7 +28,7 @@ import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
-import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, cardFromRecord, type CardHole } from "../src/lib/holeAssoc"; // P12 §2
+import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, cardFromRecord, measureHole, type CardHole } from "../src/lib/holeAssoc"; // P12 §2
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
@@ -1837,7 +1837,8 @@ export default {
         });
         return Response.json({ ok: true, courses: out });
       }
-      if ((path === "/api/admin/courses/mapview" && request.method === "GET") || (path === "/api/admin/courses/mapedit" && request.method === "POST")) {
+      const wfOp = request.method === "POST" ? ({ "/api/admin/courses/mapdraft": "draft", "/api/admin/courses/mappreview": "preview", "/api/admin/courses/mappublish": "publish", "/api/admin/courses/maprestore": "restore" } as Record<string, string>)[path] || "" : path === "/api/admin/courses/maprevs" && request.method === "GET" ? "revs" : ""; // P12R3 workflow
+      if (wfOp || (path === "/api/admin/courses/mapview" && request.method === "GET") || (path === "/api/admin/courses/mapedit" && request.method === "POST")) {
         const b: any = request.method === "POST" ? await request.json<any>().catch(() => ({})) : {};
         const id = String(request.method === "POST" ? b.id || "" : url.searchParams.get("id") || "");
         const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(id)}`)).json().catch(() => ({ found: false }));
@@ -1846,6 +1847,7 @@ export default {
         const layoutIn = (request.method === "POST" ? b.layout : url.searchParams.get("layout")) || null;
         const lay = layouts.find((x) => x.layout === layoutIn); if (!lay) return Response.json({ ok: false, error: "bad-layout" }, { status: 400 });
         const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1 };
+        if (wfOp && (rec.lat == null || rec.lng == null)) return Response.json({ ok: false, error: "no-location" }, { status: 400 });
         if (rec.lat == null || rec.lng == null) return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: false, map: null });
         const ident: MapIdent = { cid: rec.id, layout: lay.layout };
         const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, ident);
@@ -1855,9 +1857,34 @@ export default {
         // and the full association report for the saved map.
         const mCard = !lay.layout && !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null) : null;
         const assoc = saved && mCard ? assocReport(saved.map?.holes || [], mCard) : null;
-        if (request.method === "GET") return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, card: mCard, assoc, key: mk.key });
+        // P12R3 — the mapping workflow. The draft is private to administrators and lives beside the published map.
+        const dkey = saved ? saved.key : mk.key;
+        const doPost = async (p: string, body: any) => { const r = await catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, j: await r.json<any>().catch(() => ({ ok: false, error: "catalog-unavailable" })) }; };
+        if (wfOp === "revs") { const rv = url.searchParams.get("rev"); return new Response(await (await catalog(env).fetch(`https://do/maprevs?key=${encodeURIComponent(dkey)}${rv ? `&rev=${encodeURIComponent(rv)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
+        if (request.method === "GET") { const dr = await doPost("mapdraft", { coordkey: dkey, op: "get" }); return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, card: mCard, assoc, key: mk.key, draft: dr.j && dr.j.ok ? dr.j.draft : null, cardAuthoritative: !!rec.authoritative }); }
         const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
         const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
+        if (wfOp === "draft") {
+          const op = b.op === "discard" ? "discard" : b.op === "get" ? "get" : "save";
+          const r = await doPost("mapdraft", { coordkey: dkey, op, holes: b.holes, baseVersion: b.baseVersion, by });
+          return Response.json(r.j, { status: r.status });
+        }
+        if (wfOp === "preview") {
+          // Exactly what a golfer's request would be answered with if the draft were published now: the same
+          // association stamp, hole holds, guidance and coverage the golfer endpoint applies, on the draft's geometry.
+          const r = await doPost("mapdraft", { coordkey: dkey, op: "build" });
+          if (!r.j.ok) return Response.json(r.j, { status: r.status });
+          const g: any = r.j.map ? JSON.parse(JSON.stringify(r.j.map)) : { available: false, holes: [] };
+          const gCard = await cardForIdent(env, ident);
+          if (g.available) { stampAssoc(g, gCard, !!r.j.verified); g.cid = ident.cid; g.layout = ident.layout; normalizeHoleMap(g, "admin"); g.coverage = coverageReport(g); }
+          const full = mCard && Array.isArray(g.holes) && g.holes.length ? assocReport(g.holes, mCard) : null;
+          return Response.json({ ok: true, draft: !!r.j.draft, stale: !!r.j.stale, version: r.j.version, verified: !!r.j.verified, changes: r.j.changes || [], golfer: g, golferCard: !!gCard, assoc: full,
+            measures: (Array.isArray(g.holes) ? g.holes : []).map((h: any) => ({ ref: h.ref, ...measureHole(h) })) });
+        }
+        if (wfOp === "publish" || wfOp === "restore") {
+          const r = await doPost(wfOp === "publish" ? "mappublish" : "maprestore", { coordkey: dkey, baseVersion: b.baseVersion, reason: b.reason, evidence: b.evidence, override: b.override, verify: !!b.verify, rev: b.rev, preview: !!b.preview, by });
+          return Response.json(r.j, { status: r.status });
+        }
         // "Use this OpenStreetMap course": the Worker re-reads OSM and builds exactly the chosen course's holes.
         let replace: any = undefined;
         if (b.useOsm != null) {

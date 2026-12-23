@@ -79,7 +79,7 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
     await pg.locator('[data-testid="mw-osm"] .mw-osmrow').first().waitFor({ timeout: 20000 });
     await pg.locator('[data-testid="mw-osm"] .mw-osmrow').first().getByRole("button", { name: "Use this course" }).click();
     await answer(pg, "the club's only course");
-    await pg.locator(".mw-msg", { hasText: /Saved/ }).waitFor({ timeout: 15000 }).catch(() => {});
+    await pg.locator(".mw-msg", { hasText: /Published/ }).waitFor({ timeout: 15000 }).catch(() => {});
   }
   const rows = pg.locator('[data-testid="mw-table"] tbody tr');
   ok((await rows.count()) === 18, `${w}: the hole table lists all 18 card holes (${await rows.count()})`);
@@ -96,10 +96,10 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
     const bx = await pg.locator(".mw-svg").boundingBox(); await pg.mouse.click(bx.x + bx.width * 0.5, bx.y + bx.height * 0.45);
     ok(/1 unsaved hole/.test(await pg.locator('[data-testid="mw-dirty"]').textContent()), `${w}: a placed green is a pending change`);
     if (SHOT) await pg.screenshot({ path: join(SHOTS, `mapper_hole5_${w}.png`) });
-    await pg.getByRole("button", { name: /^Save$/ }).click(); await answer(pg, "green centre was on the fringe");
-    await pg.locator(".mw-msg", { hasText: "Saved 1 change" }).waitFor({ timeout: 8000 }).catch(() => {});
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "green centre was on the fringe"); // P12R3: Save became Publish (the draft is autosaved)
+    await pg.locator(".mw-msg", { hasText: "Published version 2" }).waitFor({ timeout: 8000 }).catch(() => {});
     const st2 = await pg.locator('[data-testid="mw-state"]').textContent(), m2 = (await pg.locator(".mw-msg").textContent().catch(() => "")) || "";
-    ok(/Saved 1 change/.test(m2) && /version 2/.test(st2), `${w}: Save writes version 2 with the reason (${m2} | ${st2})`);
+    ok(/Published version 2/.test(m2) && /version 2/.test(st2), `${w}: Publish writes version 2 with the reason (${m2} | ${st2})`);
     await pg.getByRole("button", { name: /^Verify$/ }).click();
     await answer(pg, "checked every hole against the yardage book"); await answer(pg, "club yardage book 2026 and satellite");
     await pg.locator(".mw-msg", { hasText: "Map verified" }).waitFor({ timeout: 8000 }).catch(() => {});

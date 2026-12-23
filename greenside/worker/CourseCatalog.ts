@@ -8,7 +8,7 @@ import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
-import { assocReport, cardFromRecord, measureHole } from "../src/lib/holeAssoc"; // P12 §2/§3
+import { assocReport, cardFromRecord, measureHole, type CardHole } from "../src/lib/holeAssoc"; // P12 §2/§3
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -116,6 +116,12 @@ export class CourseCatalog implements DurableObject {
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapaudit (at INTEGER, op TEXT, key TEXT, source TEXT, by_txt TEXT, detail TEXT)`);
       // P12R §1 — golfer map pins are SUGGESTIONS for an administrator, never the shared map.
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapsuggest (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, hole INTEGER, body TEXT, by_txt TEXT, at INTEGER, status TEXT DEFAULT 'open', decided_by TEXT, decided_at INTEGER)`);
+      // P12R3 — the mapping workspace's workflow (in-DO DDL, no migration; an older release never reads these tables).
+      // mapdraft: ONE private working copy per map, autosaved by the admin workspace. Golfer reads use holemaps only,
+      // so a draft cannot be served. maprev: an append-only snapshot of every published revision (who / when / why).
+      this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapdraft (coordkey TEXT PRIMARY KEY, base_version INTEGER, holes TEXT, by_txt TEXT, created INTEGER, updated INTEGER)`);
+      this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS maprev (id INTEGER PRIMARY KEY AUTOINCREMENT, coordkey TEXT, version INTEGER, at INTEGER, by_txt TEXT, op TEXT, reason TEXT, evidence TEXT, override TEXT, verified INTEGER DEFAULT 0, assoc TEXT, nholes INTEGER, from_rev INTEGER, map TEXT)`);
+      try { this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS maprev_key ON maprev (coordkey, version)"); } catch { /* */ }
       // P12 §2/§3 (in-DO DDL, no migration). holemaps.assoc: the last geometry-vs-scorecard association diagnostic for
       // an id-keyed map (JSON {status, fails, measured, n, kind, at}); a DIAGNOSTIC only, it never changes geometry.
       // courses.archived: a recoverable removal from golfer search (the record, its card and its maps are kept).
@@ -258,6 +264,106 @@ export class CourseCatalog implements DurableObject {
   static auditJson(t: CardTrust): string {
     return JSON.stringify({ status: t.status, confidence: t.confidence, parErrors: t.parErrors, holes: t.holes.filter((h) => h.status === "suspect" || h.status === "unknown").map((h) => ({ num: h.num, nine: h.nine, par: h.par, why: h.reasons.slice(0, 2) })).slice(0, 27),
       codes: [...new Set(t.issues.filter((i) => i.severity !== "info").map((i) => i.code))], summary: t.summary.slice(0, 240), at: Date.now() });
+  }
+  // ---- P12R3 mapping workflow: draft -> preview -> publish -> revisions ------------------------------------------
+  // A draft hole list as the workspace sends it, validated to the stored shapes. `o` is the number the hole has in the
+  // published map the draft started from (null for a hole added in the draft). Optional, backward-compatible extras:
+  // `marks` (bunker / water / fairway as a single point or a polyline) and `teePts` (one point per scorecard tee set,
+  // published into the existing hole.teeSets). Readers that do not know them ignore them.
+  static cleanDraftHoles(input: any): { holes?: any[]; error?: string; ref?: number; field?: string } {
+    if (!Array.isArray(input) || input.length > 36) return { error: "bad-draft" };
+    const pt = (v: any) => Array.isArray(v) && v.length === 2 && v.every((x: any) => Number.isFinite(Number(x))) && Math.abs(Number(v[0])) <= 90 && Math.abs(Number(v[1])) <= 180 ? [Number(Number(v[0]).toFixed(7)), Number(Number(v[1]).toFixed(7))] : null;
+    const pts = (v: any, min: number, max: number): number[][] | null => { if (!Array.isArray(v) || v.length < min || v.length > max) return null; const o = v.map(pt); return o.every(Boolean) ? (o as number[][]) : null; };
+    const rings = (v: any, maxN: number): number[][][] | null => { if (v == null) return []; if (!Array.isArray(v) || v.length > maxN) return null; const o = v.map((r: any) => pts(r, 3, 400)); return o.every(Boolean) ? (o as number[][][]) : null; };
+    const out: any[] = []; const seen = new Set<number>(), seenO = new Set<number>();
+    for (const h of input) {
+      const ref = Number(h?.ref); if (!Number.isInteger(ref) || ref < 1 || ref > 36) return { error: "bad-hole", ref: h?.ref };
+      if (seen.has(ref)) return { error: "renumber-collision", ref }; seen.add(ref);
+      const bad = (field: string) => ({ error: field === "tee" || field === "greenC" ? "bad-point" : "bad-shape", ref, field });
+      const o = h.o == null ? null : Number(h.o); if (o != null && (!Number.isInteger(o) || o < 1 || o > 36 || seenO.has(o))) return { error: "bad-hole", ref }; if (o != null) seenO.add(o);
+      const tee = h.tee == null ? null : pt(h.tee); if (h.tee != null && !tee) return bad("tee");
+      const greenC = h.greenC == null ? null : pt(h.greenC); if (h.greenC != null && !greenC) return bad("greenC");
+      const line = h.line == null || (Array.isArray(h.line) && h.line.length === 0) ? [] : pts(h.line, 2, 60); if (!line) return bad("line");
+      const green = h.green == null ? null : pts(h.green, 3, 400); if (h.green != null && !green) return bad("green");
+      const tees = rings(h.tees, 12); if (!tees) return bad("tees");
+      const fairways = rings(h.fairways, 12); if (!fairways) return bad("fairways");
+      if (h.hazards != null && (!Array.isArray(h.hazards) || h.hazards.length > 60)) return bad("hazards");
+      const hazards: any[] = [];
+      for (const z of h.hazards || []) { const poly = pts(z?.poly, 3, 400); if (!poly || (z.kind !== "bunker" && z.kind !== "water")) return bad("hazards"); hazards.push({ kind: z.kind, poly }); }
+      if (h.marks != null && (!Array.isArray(h.marks) || h.marks.length > 60)) return bad("marks");
+      const marks: any[] = [];
+      for (const m of h.marks || []) { const mp = pts(m?.pts, 1, 60); if (!mp || !["bunker", "water", "fairway"].includes(m.kind)) return bad("marks"); marks.push({ kind: m.kind, geom: mp.length === 1 ? "point" : "line", pts: mp }); }
+      const teePts: Record<string, number[]> = {};
+      if (h.teePts != null) {
+        if (typeof h.teePts !== "object" || Array.isArray(h.teePts) || Object.keys(h.teePts).length > 12) return bad("teePts");
+        for (const [k, v] of Object.entries(h.teePts)) { const name = String(k).trim().slice(0, 40); const c = pt(v); if (!name || !c) return bad("teePts"); teePts[name] = c; }
+      }
+      out.push({ ref, o, par: Number.isFinite(Number(h.par)) && h.par != null ? Number(h.par) : null, tee, greenC, line, green, tees, fairways, hazards, marks, teePts });
+    }
+    return { holes: out };
+  }
+  // The map a draft would publish: each draft hole laid over the published hole it came from (fields the workspace
+  // does not edit are kept), plus a summary of what changes. Pure; writes nothing.
+  static buildFromDraft(published: any, draft: any[], idn: MapIdent | null): { map: any; changes: any[] } {
+    const map: any = published && typeof published === "object" ? JSON.parse(JSON.stringify(published)) : { available: false, holes: [], ...(idn ? { cid: idn.cid, layout: idn.layout } : {}) };
+    const old: any[] = Array.isArray(map.holes) ? map.holes : []; const byRef = new Map<number, any>(old.filter((h: any) => Number.isFinite(Number(h?.ref))).map((h: any) => [Number(h.ref), h]));
+    const changes: any[] = []; const J = (v: any) => JSON.stringify(v ?? null); const kept = new Set<number>();
+    const cen = (r: number[][]) => [Number((r.reduce((a, p) => a + p[0], 0) / r.length).toFixed(7)), Number((r.reduce((a, p) => a + p[1], 0) / r.length).toFixed(7))];
+    const r7 = (v: any): any => Array.isArray(v) ? v.map(r7) : typeof v === "number" ? Number(v.toFixed(7)) : v;
+    const holes: any[] = [];
+    for (const d of draft) {
+      const src = d.o != null ? byRef.get(d.o) : null; if (src) kept.add(d.o);
+      const h: any = src ? src : { ref: d.ref, par: d.par ?? null, line: [], fairways: [], tees: [], hazards: [] };
+      let touched = false; const ref = d.ref;
+      if (!src) { changes.push({ ref, field: "hole", to: "added" }); touched = true; }
+      else if (Number(src.ref) !== ref) { changes.push({ ref, field: "number", from: Number(src.ref), to: ref }); h.ref = ref; touched = true; }
+      const set = (key: string, field: string, val: any, show: (v: any) => any) => { if (J(r7(h[key])) === J(val)) return; changes.push({ ref, field, ...(key === "tee" || key === "greenC" ? { from: h[key] ?? null } : {}), to: show(val) }); if (val == null && key !== "green") delete h[key]; else h[key] = val; touched = true; };
+      set("tee", "tee", d.tee, (v) => v ?? "removed");
+      set("greenC", "green", d.greenC, (v) => v ?? "removed");
+      if (J(r7(Array.isArray(h.line) ? h.line : [])) !== J(d.line)) { changes.push({ ref, field: "centerline", to: `${d.line.length} points` }); h.line = d.line; touched = true; }
+      if (J(r7(Array.isArray(h.green) && h.green.length >= 3 ? h.green : null)) !== J(d.green)) { changes.push({ ref, field: "green-shape", to: d.green ? `${d.green.length} points` : "removed" }); h.green = d.green; touched = true; }
+      if (J(r7(Array.isArray(h.tees) ? h.tees : [])) !== J(d.tees)) { changes.push({ ref, field: "tee-boxes", to: d.tees.length }); h.tees = d.tees; touched = true; }
+      if (J(r7(Array.isArray(h.fairways) ? h.fairways : [])) !== J(d.fairways)) { changes.push({ ref, field: "fairways", to: d.fairways.length }); h.fairways = d.fairways; touched = true; }
+      if (J(r7((Array.isArray(h.hazards) ? h.hazards : []).map((z: any) => ({ kind: z.kind, poly: z.poly })))) !== J(d.hazards)) { changes.push({ ref, field: "hazards", to: d.hazards.length }); h.hazards = d.hazards.map((z: any) => ({ kind: z.kind, poly: z.poly, c: cen(z.poly) })); touched = true; }
+      if (J(r7(Array.isArray(h.marks) ? h.marks : [])) !== J(d.marks)) { changes.push({ ref, field: "marks", to: d.marks.length }); if (d.marks.length) h.marks = d.marks; else delete h.marks; touched = true; }
+      const curT: Record<string, any> = h.teeSets && typeof h.teeSets === "object" ? h.teeSets : {}; const curPts: Record<string, any> = {};
+      for (const [k, v] of Object.entries(curT)) if (v && Array.isArray((v as any).c)) curPts[k] = r7((v as any).c);
+      const ord = (o: Record<string, any>) => J(Object.keys(o).sort().map((k) => [k, o[k]]));
+      if (ord(curPts) !== ord(d.teePts)) {
+        const next: Record<string, any> = {};
+        for (const [k, c] of Object.entries(d.teePts)) next[k] = curT[k] && J(r7(curT[k].c)) === J(c) ? curT[k] : { c, box: null, verified: true, src: "admin", at: Date.now() };
+        changes.push({ ref, field: "tee-sets", to: Object.keys(next).length }); if (Object.keys(next).length) h.teeSets = next; else delete h.teeSets; touched = true;
+      }
+      if (touched) { h.adminEdited = true; delete h.coverage; if (Array.isArray(h.tee) && Array.isArray(h.greenC)) h.teeToGreenYds = Math.round(haversineM(h.tee[0], h.tee[1], h.greenC[0], h.greenC[1]) * 1.09361); else delete h.teeToGreenYds; }
+      holes.push(h);
+    }
+    for (const [ref] of byRef) if (!kept.has(ref)) changes.push({ ref, field: "hole", to: "removed" });
+    holes.sort((a, c) => Number(a.ref) - Number(c.ref)); map.holes = holes; map.available = holes.some((h: any) => Array.isArray(h.greenC));
+    return { map, changes };
+  }
+  // The catalog scorecard a whole-course, id-keyed map is judged against (null for composed nines or an unknown course).
+  private mapCardFor(key: string): { card: CardHole[] | null; authoritative: boolean } {
+    const idn = CourseCatalog.identOf(key); if (!idn || idn.layout) return { card: null, authoritative: false };
+    const c: any = this.ctx.storage.sql.exec("SELECT holes,tees,provenance,verified FROM courses WHERE id = ?", idn.cid).toArray()[0]; if (!c) return { card: null, authoritative: false };
+    let ch: any[] = [], ct: any = null; try { ch = JSON.parse(c.holes || "[]"); ct = c.tees ? JSON.parse(c.tees) : null; } catch { /* */ }
+    if (ch.some((h: any) => h && h.nine)) return { card: null, authoritative: false };
+    const card = cardFromRecord(ch, ct); return { card: card.length >= 3 ? card : null, authoritative: CourseCatalog.authoritative(c) };
+  }
+  // Every published revision is kept. Before the first workflow write on a map that predates revisions, the map as it
+  // stands is snapshotted too, so the earliest state can always be restored.
+  private revBaseline(key: string) {
+    const sql = this.ctx.storage.sql;
+    const row: any = sql.exec("SELECT map, version, verified, provenance, updated FROM holemaps WHERE coordkey = ?", key).toArray()[0]; if (!row) return;
+    const v = Number(row.version) || 1;
+    if (sql.exec("SELECT 1 FROM maprev WHERE coordkey = ? AND version = ?", key, v).toArray().length) return;
+    let n = 0; try { n = (JSON.parse(row.map).holes || []).length; } catch { /* */ }
+    sql.exec("INSERT INTO maprev (coordkey,version,at,by_txt,op,reason,evidence,override,verified,assoc,nholes,from_rev,map) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", key, v, Number(row.updated) || Date.now(), String(row.provenance || "system"), "baseline", "The map as it stood before this revision history began", "", "", Number(row.verified) ? 1 : 0, null, n, null, row.map);
+  }
+  private revSnap(key: string, m: { by: string; op: string; reason: string; evidence?: string; override?: string; assoc?: any; fromRev?: number | null }) {
+    const sql = this.ctx.storage.sql;
+    const row: any = sql.exec("SELECT map, version, verified FROM holemaps WHERE coordkey = ?", key).toArray()[0]; if (!row) return;
+    let n = 0; try { n = (JSON.parse(row.map).holes || []).length; } catch { /* */ }
+    sql.exec("INSERT INTO maprev (coordkey,version,at,by_txt,op,reason,evidence,override,verified,assoc,nholes,from_rev,map) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", key, Number(row.version) || 1, Date.now(), String(m.by || "admin").slice(0, 60), m.op, m.reason, m.evidence || "", m.override || "", Number(row.verified) ? 1 : 0, m.assoc ? JSON.stringify(m.assoc) : null, n, m.fromRev ?? null, row.map);
   }
   // P12 §2 — the association diagnostic for one id-keyed, whole-course map against the course's own scorecard.
   // Composed-nine layouts are not validated yet (status "unknown"). Writes ONLY the diagnostic column.
@@ -662,6 +768,98 @@ export class CourseCatalog implements DurableObject {
     }
     if (url.pathname.endsWith("/issandbox")) { const id = url.searchParams.get("id") || ""; return Response.json({ sandbox: !!id && !!sql.exec("SELECT 1 FROM courses WHERE id = ? AND sandbox = 1", id).toArray().length }); }
 
+    // P12R3 — the workspace's private draft. op: get | save | discard | build (the map the draft would publish, for the
+    // preview). Nothing here touches holemaps, so nothing here can reach a golfer.
+    if (url.pathname.endsWith("/mapdraft") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null); const key = String(b?.coordkey || ""); const idn = CourseCatalog.identOf(key);
+      if (!key || !idn) return Response.json({ ok: false, error: "bad-key" }, { status: 400 });
+      const row: any = sql.exec("SELECT map, version, verified FROM holemaps WHERE coordkey = ?", key).toArray()[0];
+      const cur = row ? Number(row.version) || 1 : 0;
+      const dr: any = sql.exec("SELECT base_version, holes, by_txt, created, updated FROM mapdraft WHERE coordkey = ?", key).toArray()[0];
+      const draftOut = () => { if (!dr) return null; let holes: any[] = []; try { holes = JSON.parse(dr.holes); } catch { /* */ } return { baseVersion: Number(dr.base_version) || 0, holes, by: dr.by_txt || "", created: Number(dr.created) || null, updated: Number(dr.updated) || null, stale: (Number(dr.base_version) || 0) !== cur }; };
+      if (b.op === "get") return Response.json({ ok: true, draft: draftOut(), version: cur });
+      if (b.op === "discard") { sql.exec("DELETE FROM mapdraft WHERE coordkey = ?", key); return Response.json({ ok: true, discarded: !!dr }); }
+      if (b.op === "save") {
+        if (Number(b.baseVersion) !== cur) return Response.json({ ok: false, error: "stale-map", version: cur }, { status: 409 });
+        const c = CourseCatalog.cleanDraftHoles(b.holes); if (!c.holes) return Response.json({ ok: false, ...c }, { status: 400 });
+        const txt = JSON.stringify(c.holes); if (txt.length > 1_400_000) return Response.json({ ok: false, error: "draft-too-large" }, { status: 413 });
+        const now = Date.now();
+        sql.exec("INSERT INTO mapdraft (coordkey,base_version,holes,by_txt,created,updated) VALUES (?,?,?,?,?,?) ON CONFLICT(coordkey) DO UPDATE SET base_version = excluded.base_version, holes = excluded.holes, by_txt = excluded.by_txt, updated = excluded.updated", key, cur, txt, String(b.by || "admin").slice(0, 60), now, now);
+        return Response.json({ ok: true, baseVersion: cur, updated: now, holes: c.holes.length });
+      }
+      if (b.op === "build") {
+        let pub: any = null; try { pub = row ? JSON.parse(row.map) : null; } catch { return Response.json({ ok: false, error: "map-unreadable" }, { status: 500 }); }
+        const d = draftOut();
+        if (!d) return Response.json({ ok: true, draft: false, map: pub, changes: [], verified: row ? !!Number(row.verified) : false, version: cur });
+        const built = CourseCatalog.buildFromDraft(pub, d.holes, idn);
+        // what Publish would do to the verified flag: a plain publish over a verified map needs evidence and keeps it
+        return Response.json({ ok: true, draft: true, stale: d.stale, map: built.map, changes: built.changes, verified: row ? !!Number(row.verified) : false, version: cur, updated: d.updated, by: d.by });
+      }
+      return Response.json({ ok: false, error: "bad-op" }, { status: 400 });
+    }
+    // P12R3 — publish the draft (the published revision is what golfers receive) or restore an earlier revision as a
+    // NEW revision. Version-checked, reason required, evidence on a verified map, audited. A map that fails association
+    // against the course's scorecard is published only with an explicit override reason, and is recorded as such.
+    if ((url.pathname.endsWith("/mappublish") || url.pathname.endsWith("/maprestore")) && request.method === "POST") {
+      const restoring = url.pathname.endsWith("/maprestore");
+      const b = await request.json<any>().catch(() => null); const key = String(b?.coordkey || ""); const idn = CourseCatalog.identOf(key);
+      const reason = String(b?.reason || "").trim().slice(0, 200), evidence = String(b?.evidence || "").trim().slice(0, 300), override = String(b?.override || "").trim().slice(0, 300);
+      if (!key || !idn) return Response.json({ ok: false, error: "bad-key" }, { status: 400 });
+      if (reason.length < 3) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
+      const row: any = sql.exec("SELECT map, version, verified FROM holemaps WHERE coordkey = ?", key).toArray()[0];
+      const cur = row ? Number(row.version) || 1 : 0; const wasVerified = !!(row && Number(row.verified));
+      if (Number(b.baseVersion) !== cur) return Response.json({ ok: false, error: "stale-map", version: cur }, { status: 409 });
+      let map: any, changes: any[] = [], verified = 0, fromRev: number | null = null;
+      if (restoring) {
+        const rv: any = sql.exec("SELECT id, version, verified, map FROM maprev WHERE id = ? AND coordkey = ?", Number(b.rev) || 0, key).toArray()[0];
+        if (!rv || !row) return Response.json({ ok: false, error: "no-revision" }, { status: 404 });
+        if (Number(rv.version) === cur) return Response.json({ ok: false, error: "no-changes", message: "That revision is the published map." }, { status: 400 });
+        if ((wasVerified || Number(rv.verified)) && evidence.length < 8) return Response.json({ ok: false, error: "evidence-required" }, { status: 400 });
+        try { map = JSON.parse(rv.map); } catch { return Response.json({ ok: false, error: "map-unreadable" }, { status: 500 }); }
+        fromRev = Number(rv.id); verified = Number(rv.verified) ? 1 : 0; changes = [{ field: "restore", from: `version ${cur}`, to: `version ${Number(rv.version)}` }];
+      } else {
+        const dr: any = sql.exec("SELECT base_version, holes FROM mapdraft WHERE coordkey = ?", key).toArray()[0];
+        if (!dr) return Response.json({ ok: false, error: "no-draft" }, { status: 404 });
+        if ((Number(dr.base_version) || 0) !== cur) return Response.json({ ok: false, error: "stale-map", version: cur }, { status: 409 });
+        if ((wasVerified || b.verify) && evidence.length < 8) return Response.json({ ok: false, error: "evidence-required" }, { status: 400 });
+        let pub: any = null, dh: any[] = []; try { pub = row ? JSON.parse(row.map) : null; dh = JSON.parse(dr.holes); } catch { return Response.json({ ok: false, error: "map-unreadable" }, { status: 500 }); }
+        const built = CourseCatalog.buildFromDraft(pub, dh, idn); map = built.map; changes = built.changes;
+        if (!changes.length && !b.verify) return Response.json({ ok: false, error: "no-changes" }, { status: 400 });
+        verified = b.verify || wasVerified ? 1 : 0;
+      }
+      // association against the scorecard, recomputed on exactly what would be published
+      const { card, authoritative } = this.mapCardFor(key);
+      const rep = card ? assocReport(Array.isArray(map?.holes) ? map.holes : [], card) : null;
+      const assoc = rep ? { status: rep.status, fails: rep.fails, measured: rep.measured, authoritative, failing: rep.holes.filter((h) => h.verdict === "fails").map((h) => h.num).slice(0, 36), summary: String(rep.suggestion?.detail || rep.issues[0] || "").slice(0, 200) } : null;
+      const failsAssoc = !!rep && rep.status === "mismatch";
+      if (failsAssoc && override.length < 12) return Response.json({ ok: false, error: "assoc-override-required", assoc, message: "This map does not match the course's scorecard. Publishing it needs an override reason that states the evidence." }, { status: 409 });
+      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, assoc, override: failsAssoc });
+      this.revBaseline(key);
+      const txt = JSON.stringify(map), now = Date.now();
+      if (!row) sql.exec("INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?)", key, "admin", txt, now, "admin", verified ? 0.99 : 0.97, verified);
+      else sql.exec("UPDATE holemaps SET map = ?, updated = ?, name = 'admin', provenance = 'admin', confidence = ?, verified = ?, version = version + 1 WHERE coordkey = ?", txt, now, verified ? 0.99 : 0.97, verified, key);
+      if (!restoring) sql.exec("DELETE FROM mapdraft WHERE coordkey = ?", key);
+      const by = String(b.by || "admin").slice(0, 60);
+      const op = restoring ? (failsAssoc ? "admin-restore-override" : "admin-restore") : failsAssoc ? "admin-publish-override" : "admin-publish";
+      let detail = JSON.stringify({ reason, evidence, ...(failsAssoc ? { override, assoc } : {}), ...(fromRev ? { fromRev } : {}), changes });
+      if (detail.length > 4000) detail = JSON.stringify({ reason, evidence, ...(failsAssoc ? { override, assoc: { status: assoc!.status, fails: assoc!.fails } } : {}), ...(fromRev ? { fromRev } : {}), changes: changes.map((c) => ({ ref: c.ref, field: c.field, ...(c.field === "number" ? { from: c.from, to: c.to } : {}) })).slice(0, 120) }).slice(0, 4000);
+      try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", now, op, key, "admin", by, detail); } catch { /* audit table predates */ }
+      this.revSnap(key, { by, op, reason, evidence, override: failsAssoc ? override : "", assoc, fromRev });
+      try { this.stampMapAssoc(key); } catch { /* diagnostic only */ }
+      return Response.json({ ok: true, version: cur + 1, verified: !!verified, changes, assoc, override: failsAssoc });
+    }
+    // P12R3 — the revision history of one map (newest first); ?rev= adds that revision's map for viewing.
+    if (url.pathname.endsWith("/maprevs")) {
+      const key = url.searchParams.get("key") || "";
+      const row: any = sql.exec("SELECT version FROM holemaps WHERE coordkey = ?", key).toArray()[0];
+      const rows = sql.exec("SELECT id,version,at,by_txt,op,reason,evidence,override,verified,assoc,nholes,from_rev FROM maprev WHERE coordkey = ? ORDER BY version DESC, id DESC LIMIT 200", key).toArray() as any[];
+      const pj = (s: any) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+      const out: any = { ok: true, version: row ? Number(row.version) || 1 : 0, revisions: rows.map((r) => ({ id: Number(r.id), version: Number(r.version), at: Number(r.at), by: r.by_txt || "", op: r.op, reason: r.reason || "", evidence: r.evidence || "", override: r.override || "", verified: !!Number(r.verified), assoc: pj(r.assoc), holes: Number(r.nholes) || 0, fromRev: r.from_rev == null ? null : Number(r.from_rev) })) };
+      const one = Number(url.searchParams.get("rev")) || 0;
+      if (one) { const rv: any = sql.exec("SELECT map FROM maprev WHERE id = ? AND coordkey = ?", one, key).toArray()[0]; out.map = rv ? pj(rv.map) : null; }
+      return Response.json(out);
+    }
+
     if (url.pathname.endsWith("/mapedit") && request.method === "POST") {
       // P11 §4 + P12 §3 — the admin mapping workspace's ONE write path. Version-checked, reason required, evidence
       // required to verify or to change a verified map, every save audited. Operations, applied in this order:
@@ -743,12 +941,15 @@ export class CourseCatalog implements DurableObject {
       holes.sort((a: any, c: any) => Number(a.ref) - Number(c.ref)); map.holes = holes; map.available = holes.some((h: any) => Array.isArray(h.greenC));
       const verified = b.verify ? 1 : wasVerified && evidence.length >= 8 ? 1 : 0;
       if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, holes: holes.map((h: any) => ({ ref: h.ref, ...measureHole(h) })) });
+      this.revBaseline(key); // P12R3 — the state being replaced stays restorable
       if (creating) sql.exec("INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?)", key, "admin", JSON.stringify(map), Date.now(), "admin", verified ? 0.99 : 0.97, verified);
       else sql.exec("UPDATE holemaps SET map = ?, updated = ?, provenance = 'admin', confidence = ?, verified = ?, version = version + 1 WHERE coordkey = ?", JSON.stringify(map), Date.now(), verified ? 0.99 : 0.97, verified, key);
       const audit = { reason, evidence, changes }; // bounded: every change is kept in summary form, coordinates as long as they fit
       let detail = JSON.stringify(audit);
       if (detail.length > 4000) detail = JSON.stringify({ reason, evidence, changes: changes.map((c) => ({ ref: c.ref, field: c.field, ...(c.field === "number" ? { from: c.from, to: c.to } : {}) })) }).slice(0, 4000);
       try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), b.verify ? "admin-verify" : creating ? "admin-create" : b.replace ? "admin-replace" : "admin-edit", key, "admin", String(b.by || "admin").slice(0, 60), detail); } catch { /* audit table predates */ }
+      // P12R3 — every direct save is a published revision too; a wholesale replace retires the private draft
+      try { this.revSnap(key, { by: String(b.by || "admin"), op: b.verify ? "admin-verify" : creating ? "admin-create" : b.replace ? "admin-replace" : "admin-edit", reason, evidence }); if (b.replace) sql.exec("DELETE FROM mapdraft WHERE coordkey = ?", key); } catch { /* history only */ }
       let assoc: any = null; try { assoc = this.stampMapAssoc(key); } catch { /* diagnostic only */ }
       return Response.json({ ok: true, version: creating ? 1 : (Number(row.version) || 1) + 1, verified: !!verified, changes, assoc });
     }

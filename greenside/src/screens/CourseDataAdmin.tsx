@@ -15,7 +15,7 @@ import { LogoMark } from "../components/Logo";
 import CourseQAPanel from "../components/CourseQAPanel";
 import CourseReviewQueue from "../components/CourseReviewQueue";
 import CourseReconcilePanel from "../components/CourseReconcilePanel";
-import MapWorkspace from "../components/admin12/MapWorkspace";
+import MapWorkspace, { type MapLink } from "../components/admin12/MapWorkspace";
 import { askText, askConfirm } from "../components/ui/ask9";
 import { adminKeyGet, adminKeySet, adminKeyClear } from "../lib/adminSession";
 
@@ -35,9 +35,12 @@ const FILTERS: [string, string, (c: Row) => boolean][] = [
 ];
 const CARD_CHIP: Record<string, [string, string]> = { complete: ["Scorecard complete", "ok"], review: ["Scorecard in doubt", "bad"], incomplete: ["Scorecard incomplete", "warn"] };
 const MAP_CHIP: Record<string, [string, string]> = { verified: ["Map verified", "ok"], complete: ["Map complete", ""], partial: ["Map incomplete", "warn"], none: ["No map", "warn"] };
-const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused" };
+const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "admin-publish": "Map published", "admin-publish-override": "Map published with an override", "admin-restore": "Earlier map revision restored", "admin-restore-override": "Earlier map revision restored with an override", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused" };
 const when = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
-const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const [p, q] = h.split("?"); const seg = p.split("/").filter(Boolean); return { seg, f: new URLSearchParams(q || "").get("f") || "all" }; };
+const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const [p, q] = h.split("?"); const seg = p.split("/").filter(Boolean); const qs = new URLSearchParams(q || "");
+  // P12R3 — deep link to a hole: #/admin/course/<id>/map?layout=<layout>&hole=<n>&issue=<code>&msg=<text>
+  const hole = Number(qs.get("hole")); const link = qs.has("hole") || qs.has("issue") || qs.has("layout") || qs.has("msg") ? { layout: qs.get("layout") || null, hole: Number.isInteger(hole) && hole >= 1 && hole <= 36 ? hole : null, issue: qs.get("issue"), msg: qs.get("msg") } : null;
+  return { seg, f: qs.get("f") || "all", link }; };
 const go = (p: string) => { location.hash = `#/admin${p ? "/" + p : ""}`; };
 
 export function Chips({ c }: { c: Row }) {
@@ -111,7 +114,7 @@ export default function CourseDataAdmin() {
         {err && <p className="err" role="alert">{err} <button className="ghostbtn sm" onClick={() => void reload()}>Try again</button></p>}
         {sec === "" && <Dashboard dash={dash} adminKey={key} onRefresh={reload} />}
         {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
-        {sec === "course" && route.seg[1] && <CoursePage key={route.seg[1]} id={route.seg[1]} tab={route.seg[2] || "scorecard"} row={(list || []).find((c) => c.id === route.seg[1]) || null} adminKey={key} onChanged={reload} />}
+        {sec === "course" && route.seg[1] && <CoursePage key={route.seg[1]} id={route.seg[1]} tab={route.seg[2] || "scorecard"} row={(list || []).find((c) => c.id === route.seg[1]) || null} adminKey={key} onChanged={reload} link={route.link} />}
         {sec === "review" && <Review list={list} adminKey={key} onChanged={reload} />}
         {sec === "duplicates" && <div className="cda-panel"><CourseReconcilePanel adminKey={key} onOpen={(id) => go(`course/${id}`)} /></div>}
         {sec === "imports" && <Imports adminKey={key} />}
@@ -209,7 +212,7 @@ function CourseDb({ list, f, q, setQ }: { list: Row[] | null; f: string; q: stri
   );
 }
 
-function CoursePage({ id, tab, row, adminKey, onChanged }: { id: string; tab: string; row: Row | null; adminKey: string; onChanged: () => void }) {
+function CoursePage({ id, tab, row, adminKey, onChanged, link }: { id: string; tab: string; row: Row | null; adminKey: string; onChanged: () => void; link?: MapLink | null }) {
   const H = { "x-admin-key": adminKey, "content-type": "application/json" };
   const [edit, setEdit] = useState(false);
   const [name, setName] = useState(""); const [where, setWhere] = useState("");
@@ -253,7 +256,7 @@ function CoursePage({ id, tab, row, adminKey, onChanged }: { id: string; tab: st
       {row?.map.assoc === "mismatch" && tab !== "map" && <div className="mw-suggest"><span>This course's saved map does not match its scorecard{row.map.assocNote ? ` (${row.map.assocNote})` : ""}. Golfers are not shown its distances until it is corrected.</span><button className="ghostbtn" onClick={() => go(`course/${id}/map`)}>Open the map</button></div>}
       <div className="cda-tabs" role="tablist">{tabs.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => go(`course/${id}${t === "scorecard" ? "" : "/" + t}`)}>{l}</button>)}</div>
       {tab === "scorecard" && <div className="cda-panel"><CourseQAPanel id={id} adminKey={adminKey} /></div>}
-      {tab === "map" && <MapWorkspace adminKey={adminKey} courseId={id} onChanged={onChanged} />}
+      {tab === "map" && <MapWorkspace key={`${id}|${link ? JSON.stringify(link) : ""}`} adminKey={adminKey} courseId={id} onChanged={onChanged} link={link} />}
       {tab === "history" && <div className="cda-panel">{!hist ? <p className="hint left"><span className="spin xs" /> Loading…</p> : <ActivityList rows={hist} showCourse={false} />}</div>}
     </div>
   );
