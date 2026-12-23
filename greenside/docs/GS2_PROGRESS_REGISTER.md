@@ -454,3 +454,5 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 | P11 review 4: 9-hole own-index stroke allocation | automated ✓ | p11_nine_hole_strokes 15/0 |
 | Universal course mapper (any course and layout, discover, whole-course + hole views, audited edits, verification) | automated + running app ✓ | p11_mapper 42/0; ux p11_mapper_app 23/0 |
 | Capacity 20 courses / 400 golfers / isolation / outage recovery (local measurement) | measured ✓ | capacity20_bench 12/0; docs/review/p11/CAPACITY20.md |
+| Regression coverage restored: cupstats, cupstats2, rshared2_invite, score_validity, par9 (guest refused, signed-in journeys complete) | running app ✓ | ux/run_app_gates.sh 27 gates, 4,399 checks |
+| P11 playable release candidate (owner: "deploy the last updates to live site so I can play") | release prepared | docs/review/p11/RELEASE_P11.md; saturated suite 8,603/0; rollback 2442a6d |
