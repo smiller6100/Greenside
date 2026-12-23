@@ -53,6 +53,9 @@ export class CourseCatalog implements DurableObject {
       // holds bounded, provenance-tagged contributions that disagreed with the stored card (never applied
       // automatically — reviewed in course QA).
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN provenance TEXT"); } catch {}
+      // P12R3 — the unit a course's scorecard distances are printed in ("yd" / "m"), recorded by an administrator
+      // (card correction, audited). null = not recorded: the engine then infers it and says it is an inference.
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN card_unit TEXT"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN verified INTEGER DEFAULT 0"); } catch {}
       // P11-E — structural defects the sanitizer found when this card was SAVED (rows removed etc.): kept so the cleaned
       // card is still reported as needing review, never as clean or verified. JSON array of issue codes or NULL.
@@ -311,7 +314,7 @@ export class CourseCatalog implements DurableObject {
     if (!c) return { state: "absent", card: null, cardRev: null, n: 0, auth: false };
     let ch: any[] = [], ct: any = null; try { ch = JSON.parse(c.holes || "[]"); ct = c.tees ? JSON.parse(c.tees) : null; } catch { ch = []; ct = null; }
     if (!Array.isArray(ch)) ch = [];
-    const auth = CourseCatalog.authoritative(c), cardRev = cardRevOf(ch, ct);
+    const unit = this.cardUnit(cid); const auth = CourseCatalog.authoritative(c), cardRev = CourseCatalog.cardRev(ch, ct, unit);
     if (!ch.length) return { state: "absent", card: null, cardRev, n: 0, auth };
     let n = ch.length;
     if (layout) { const want = new Set(layout.slice(2).split("+")); n = ch.filter((h: any) => want.has(String(h?.nine ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16))).length; }
@@ -324,9 +327,14 @@ export class CourseCatalog implements DurableObject {
       return { state: "layout", card: null, cardRev, n, auth };
     }
     if (!auth) return { state: "not-authoritative", card: null, cardRev, n, auth };
-    const card = cardFromRecord(ch, ct);
+    const card = cardFromRecord(ch, ct, { unit });
     return { state: "authoritative", card: card.length >= 3 ? card : null, cardRev, n, auth };
   }
+  // P12R3 — the unit recorded for a course's scorecard distances ("yd" / "m"), or null. A recorded unit is also
+  // stamped on every tee of the record; a record with no tee list has only this column.
+  cardUnit(cid: string): "yd" | "m" | null { try { const r: any = this.ctx.storage.sql.exec("SELECT card_unit FROM courses WHERE id = ?", cid).toArray()[0]; return declaredUnit({ unit: r?.card_unit }); } catch { return null; } }
+  // the scorecard revision: a unit recorded on a record with no tee list is part of what the yardages mean
+  static cardRev(holes: any[], tees: any, unit: string | null): string { const base = cardRevOf(holes, tees); return unit && !(Array.isArray(tees) ? tees : []).some((t: any) => declaredUnit(t)) ? `${base}~${unit}` : base; }
   // P12R3 — nine -> OpenStreetMap loop assignments of one course ("" = the whole course).
   loopLinks(cid: string): Map<string, { loop: string; label: string; start: [number, number] | null; by: string; at: number; reason: string }> {
     const out = new Map<string, any>();
@@ -344,7 +352,7 @@ export class CourseCatalog implements DurableObject {
       return out; };
     const holes = compose(ch); if (!holes) return null;
     const tees = (Array.isArray(ct) ? ct : []).map((t: any) => { const hs = compose(t?.holes); return hs ? { ...t, holes: hs } : null; }).filter(Boolean);
-    return cardFromRecord(holes, tees.length ? tees : null);
+    return cardFromRecord(holes, tees.length ? tees : null, { unit: this.cardUnit(cid) });
   }
   // The integrity of one saved id-keyed map NOW: which scorecard revision and geometry it stands on, the verdict, the
   // holes the scorecard contradicts, the ones an administrator resolved for exactly this revision pair, and the holes
@@ -451,7 +459,7 @@ export class CourseCatalog implements DurableObject {
     const c: any = this.ctx.storage.sql.exec("SELECT holes,tees,provenance,verified FROM courses WHERE id = ?", idn.cid).toArray()[0]; if (!c) return { card: null, authoritative: false };
     let ch: any[] = [], ct: any = null; try { ch = JSON.parse(c.holes || "[]"); ct = c.tees ? JSON.parse(c.tees) : null; } catch { /* */ }
     if (ch.some((h: any) => h && h.nine)) return { card: null, authoritative: false };
-    const card = cardFromRecord(ch, ct); return { card: card.length >= 3 ? card : null, authoritative: CourseCatalog.authoritative(c) };
+    const card = cardFromRecord(ch, ct, { unit: this.cardUnit(idn.cid) }); return { card: card.length >= 3 ? card : null, authoritative: CourseCatalog.authoritative(c) };
   }
   // Every published revision is kept. Before the first workflow write on a map that predates revisions, the map as it
   // stands is snapshotted too, so the earliest state can always be restored.
@@ -489,7 +497,7 @@ export class CourseCatalog implements DurableObject {
       let ch: any[] = [], ct: any = null; try { ch = JSON.parse(c?.holes || "[]"); ct = c?.tees ? JSON.parse(c.tees) : null; } catch { /* */ }
       out.n = holes.filter((h: any) => Array.isArray(h?.greenC)).length;
       if (c && !idn.layout && !ch.some((h: any) => h && h.nine)) {
-        const r = assocReport(holes, cardFromRecord(ch, ct));
+        const r = assocReport(holes, cardFromRecord(ch, ct, { unit: this.cardUnit(idn.cid) }));
         out = { ...out, status: r.status, fails: r.fails, measured: r.measured, kind: r.suggestion ? r.suggestion.kind : null, summary: String(r.suggestion?.detail || r.issues[0] || "").slice(0, 200) };
       }
     } catch { /* unreadable map: unknown */ }
@@ -513,7 +521,7 @@ export class CourseCatalog implements DurableObject {
     const cat: [number, number] | null = c && num(c.lat) != null && num(c.lng) != null ? [Number(c.lat), Number(c.lng)] : null;
     const own: [number, number] | null = Array.isArray(at) && num(at[0]) != null && num(at[1]) != null ? [Number(at[0]), Number(at[1])] : null;
     const ci = idn ? this.cardInfo(idn.cid, idn.layout) : null;
-    let unit: string | null = null; try { const ts = c?.tees ? JSON.parse(c.tees) : null; unit = (Array.isArray(ts) ? ts.map((t: any) => declaredUnit(t)).find(Boolean) : null) || null; } catch { /* */ }
+    let unit: string | null = null; try { const ts = c?.tees ? JSON.parse(c.tees) : null; unit = (idn ? this.cardUnit(idn.cid) : null) || (Array.isArray(ts) ? ts.map((t: any) => declaredUnit(t)).find(Boolean) : null) || null; } catch { /* */ }
     return { idn, name: c ? String(c.name) : null, at: cat || own, holes, version: row ? Number(row.version) || 1 : null, verified: !!(row && Number(row.verified)), card: idn ? this.mapCardFor(key).card : null, cardState: ci ? ci.state : "absent", cardRev: ci ? ci.cardRev : null, geoSig: row ? geoSigOf(holes) : null, unit };
   }
   // One suggestion as the administrator reviews it (see /suggestions).
@@ -1416,7 +1424,7 @@ export class CourseCatalog implements DurableObject {
       if (!r) return Response.json({ found: false }, { status: 404 });
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
       return Response.json({ found: true, id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null,
-        provenance: r.provenance || null, authoritative: CourseCatalog.authoritative(r), cardRev: cardRevOf(pj(r.holes, []), pj(r.tees, null)), verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays,
+        provenance: r.provenance || null, authoritative: CourseCatalog.authoritative(r), cardRev: CourseCatalog.cardRev(pj(r.holes, []), pj(r.tees, null), declaredUnit({ unit: r.card_unit })), unit: declaredUnit({ unit: r.card_unit }) || ((Array.isArray(pj(r.tees, null)) ? pj(r.tees, null) : []).map((t: any) => declaredUnit(t)).find(Boolean) || null), unitRecorded: !!declaredUnit({ unit: r.card_unit }), verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays,
         audit: pj(r.audit, null), corrections: pj(r.corrlog, []), aliases: pj(r.aliases, []), coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), mergedInto: r.merged_into && !String(r.merged_into).startsWith("~") ? r.merged_into : null }); // PAR9 + P11
     }
 
@@ -1499,7 +1507,7 @@ export class CourseCatalog implements DurableObject {
       const b = await request.json<any>().catch(() => null);
       const id = String(b?.id || ""), reason = String(b?.reason || "").trim().slice(0, 200), by = String(b?.by || "admin").slice(0, 60);
       if (!id || reason.length < 3) return Response.json({ ok: false, error: "reason-required" });
-      const r: any = sql.exec("SELECT holes,tees,default_tee,provenance,verified,version,corrlog,scan_issues FROM courses WHERE id = ?", id).toArray()[0];
+      const r: any = sql.exec("SELECT holes,tees,default_tee,provenance,verified,version,corrlog,scan_issues,card_unit FROM courses WHERE id = ?", id).toArray()[0];
       if (!r) return Response.json({ ok: false, error: "not-found" });
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
       let log: any[] = pj(r.corrlog, []); if (!Array.isArray(log)) log = [];
@@ -1509,7 +1517,12 @@ export class CourseCatalog implements DurableObject {
       if (!Number.isInteger(Number(b.baseVersion))) return Response.json({ ok: false, error: "base-version-required", version }, { status: 400 });
       if (Number(b.baseVersion) !== version) return Response.json({ ok: false, error: "version-conflict", version }, { status: 409 });
       const evidence = String(b.evidence || "").trim().slice(0, 300);
-      const previous = { holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null, verified: !!Number(r.verified) };
+      const previous = { holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null, verified: !!Number(r.verified), unit: declaredUnit({ unit: r.card_unit }) };
+      // P12R3 — the unit the card's distances are printed in. Recorded here only (reason required, logged with the
+      // correction); stamped on every tee so every reader of the card converts the same way.
+      let unit: "yd" | "m" | null = previous.unit;
+      const wantUnit = b.unit === undefined || b.unit === null ? undefined : String(b.unit) === "unset" ? null : declaredUnit({ unit: b.unit });
+      if (b.unit != null && String(b.unit) !== "unset" && !wantUnit) return Response.json({ ok: false, error: "bad-unit", message: "The unit must be yards or metres." }, { status: 400 });
       let holes: any[] = JSON.parse(JSON.stringify(previous.holes)), tees: any[] = JSON.parse(JSON.stringify(previous.tees || [])), defaultTee = previous.defaultTee;
       const changes: any[] = [], kept: any[] = [];
       let mode = "partial";
@@ -1528,6 +1541,9 @@ export class CourseCatalog implements DurableObject {
         const iss = validateCard({ holes: src.holes, tees: tl, defaultTee: src.defaultTee }, { complete: mode === "replace" });
         if (iss.length) return Response.json({ ok: false, error: "replacement-invalid", issues: iss.slice(0, 40) });
         holes = src.holes; tees = tl; defaultTee = src.defaultTee || null;
+        // a replacement / an earlier card states its own unit when it has one; otherwise the recorded unit stays
+        const su = mode === "revert" ? ("unit" in src ? src.unit ?? null : unit) : wantUnit !== undefined ? wantUnit : declaredUnit(src) || unit;
+        if (su !== unit) { changes.push({ field: "unit", from: unit, to: su }); unit = su; }
         changes.push({ field: "card", from: `${(previous.tees || []).length} tees, v${version}`, to: `${tl.length} tees` });
       } else {
         // EXPLICIT targeting (review 3): a par / SI edit names the tee(s) it applies to (tee or tees) and, for a
@@ -1580,6 +1596,7 @@ export class CourseCatalog implements DurableObject {
           const bad = siRowIssues(row, false);
           if (bad.length) return Response.json({ ok: false, error: "si-not-permutation", tee: tn, issues: bad });
         }
+        if (wantUnit !== undefined && wantUnit !== unit) { changes.push({ field: "unit", from: unit, to: wantUnit }); unit = wantUnit; }
         if (!changes.length && !b.verify) return Response.json({ ok: false, error: "no-change" });
         const dt = tees.find((t) => t.name === defaultTee);
         if (dt) for (const h of holes) { const th = (dt.holes || []).find((x: any) => same(x, h)); if (th && Number(th.yards) > 0) h.yards = th.yards; }
@@ -1596,16 +1613,20 @@ export class CourseCatalog implements DurableObject {
       let findings: string[] = []; try { findings = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { findings = []; }
       const findingsAfter = verified && b.verify ? [] : findings;
       const printedNotes = printedTotalNotes({ holes, tees });
-      if (b.preview) return Response.json({ ok: true, preview: true, id, version, mode, changes, kept, proposed: { holes, tees, defaultTee }, verified: !!verified, findingsAfter, printedNotes });
+      if (changes.some((c) => c.field === "unit")) for (const t of tees) { if (unit) t.unit = unit; else delete t.unit; }
+      if (b.preview) return Response.json({ ok: true, preview: true, id, version, mode, changes, kept, unit, proposed: { holes, tees, defaultTee }, verified: !!verified, findingsAfter, printedNotes });
       const entry: any = { at: Date.now(), by, reason, evidence: evidence || null, fromVersion: version, mode, opId, changes, kept, verified: !!verified, previous: { ...previous, findings }, findingsCleared: findings.length && !findingsAfter.length ? findings : undefined, replaced: mode === "replace" || undefined };
       log.push(entry);
       // Keep the full previous card on the last 12 entries (recovery); older entries keep their change list only.
       log = log.slice(-50).map((e, i, a) => (i < a.length - 12 ? { ...e, previous: undefined } : e));
-      sql.exec("UPDATE courses SET holes=?, tees=?, default_tee=?, version=?, provenance='admin', verified=?, corrlog=?, scan_issues=? WHERE id=?",
-        JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, defaultTee, version + 1, verified, JSON.stringify(log), findingsAfter.length ? JSON.stringify(findingsAfter) : null, id);
+      sql.exec("UPDATE courses SET holes=?, tees=?, default_tee=?, version=?, provenance='admin', verified=?, corrlog=?, scan_issues=?, card_unit=? WHERE id=?",
+        JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, defaultTee, version + 1, verified, JSON.stringify(log), findingsAfter.length ? JSON.stringify(findingsAfter) : null, unit, id);
+      if (changes.some((c) => c.field === "unit")) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "card-unit", `cid:${id}`, "admin", by, JSON.stringify({ reason, evidence: `scorecard distances: ${previous.unit === "m" ? "metres" : previous.unit === "yd" ? "yards" : "not recorded"} -> ${unit === "m" ? "metres" : unit === "yd" ? "yards" : "not recorded"}` })); } catch { /* the correction log already holds it */ }
+        // every saved map of this course is re-judged against the card as it now reads
+        try { for (const mr of sql.exec("SELECT coordkey FROM holemaps WHERE coordkey = ? OR coordkey LIKE ?", `cid:${id}`, `cid:${id}/%`).toArray() as any[]) this.stampMapAssoc(String(mr.coordkey)); } catch { /* diagnostic only */ } }
       this.stampAudit(id);
       const t = CourseCatalog.trustOf(holes, tees, "admin", verified);
-      return Response.json({ ok: true, id, version: version + 1, mode, changes, kept, replaced: mode === "replace", status: t.status, parErrors: t.parErrors, verified: !!verified, findings: findingsAfter, printedNotes, entry: { ...entry, previous: undefined } });
+      return Response.json({ ok: true, id, version: version + 1, mode, changes, kept, unit, replaced: mode === "replace", status: t.status, parErrors: t.parErrors, verified: !!verified, findings: findingsAfter, printedNotes, entry: { ...entry, previous: undefined } });
     }
     // P11-1 — RECONCILIATION (course QA). Duplicate detection with evidence, preview, admin-approved merge, undo.
     // A merge never deletes: the absorbed record stays, pointing at the survivor (merged_into), so every historical

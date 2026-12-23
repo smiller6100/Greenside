@@ -406,14 +406,21 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const course = view?.course;
   const drawing = cur && tool !== "move" && tool !== "tee" && tool !== "greenC" && tool !== "measure";
   const fitOf = (num: number) => rep?.holes.find((h) => h.num === num) || null;
+  // P12R3 — the unit of the scorecard's distances: recorded by an administrator, declared by the card's source,
+  // inferred from the mapped lengths (said so), or not known (read as yards).
+  const cardUnit = (() => { const rec = course?.unit === "m" || course?.unit === "yd" ? course.unit : null; const inf = rep?.unit && rep.unit.source !== "assumed" ? rep.unit : null;
+    const unit: "m" | "yd" = rec || (inf ? inf.unit : "yd"); const how = rec ? (course?.unitRecorded ? "recorded" : "declared") : inf ? inf.source : "unknown";
+    return { unit, how, abbr: unit === "m" ? "m" : "yds", word: unit === "m" ? "metres" : "yards" }; })();
+  const inCard = (yds: number | null | undefined) => (yds == null ? null : cardUnit.unit === "m" ? Math.round(yds / M2Y) : yds);
   // the current hole's scorecard rows (every tee) beside what is mapped
   const curCard = (() => {
     if (!cur) return null; const idx = cardHoles.findIndex((c: any, i: number) => (view?.layout ? i + 1 : c.num) === cur.ref); const c: any = idx >= 0 ? cardHoles[idx] : null;
     const m = measureHole(cur); const f = fitOf(cur.ref); const g = cur.greenC || null;
-    const tees = ((course?.tees || []) as any[]).map((t) => { const th = c ? (t.holes || []).find((x: any) => x.num === c.num && (x.nine || "") === (c.nine || "")) : null; const p = cur.teePts[String(t?.name || "").trim()] || null; return { name: String(t?.name || "Tee"), yards: th && Number(th.yards) > 0 ? Number(th.yards) : null, mapped: p && g ? Math.round(geoYards(p, g)) : null }; });
+    // P12R3 — per-tee numbers are shown and compared in the CARD's unit (a metric card is not read as yards)
+    const tees = ((course?.tees || []) as any[]).map((t) => { const th = c ? (t.holes || []).find((x: any) => x.num === c.num && (x.nine || "") === (c.nine || "")) : null; const p = cur.teePts[String(t?.name || "").trim()] || null; return { name: String(t?.name || "Tee"), yards: th && Number(th.yards) > 0 ? Number(th.yards) : null, mapped: p && g ? Math.round(geoYards(p, g) / (cardUnit.unit === "m" ? M2Y : 1)) : null }; });
     const warn: string[] = [];
     if (f && (f.verdict === "fails" || f.verdict === "loose")) warn.push(...f.notes.slice(0, 3));
-    for (const t of tees) if (t.yards && t.mapped != null && Math.abs(t.mapped - t.yards) > Math.max(25, t.yards * 0.08)) warn.push(`${t.name}: mapped ${t.mapped} yds from its tee point, the card says ${t.yards}. Check the tee point or the green.`);
+    for (const t of tees) if (t.yards && t.mapped != null && Math.abs(t.mapped - t.yards) > Math.max(25, t.yards * 0.08)) warn.push(`${t.name}: mapped ${t.mapped} ${cardUnit.abbr} from its tee point, the card says ${t.yards}. Check the tee point or the green.`);
     if (rep?.suggestion && rep.suggestion.mapping.some((x) => x.ref === cur.ref && x.num !== cur.ref)) warn.push(`Likely the wrong hole number: ${rep.suggestion.detail}.`);
     if (c && c.par && Number(cur.par) && Number(cur.par) !== c.par) warn.push(`OpenStreetMap tags this hole par ${Number(cur.par)}; the scorecard (par ${c.par}) is the authority.`);
     if (!c) warn.push("This hole number is not on the scorecard.");
@@ -629,13 +636,14 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
               <div className="mw-hc-len" data-testid="mw-hc-len">Mapped: {curCard.m.lineYds != null ? <b>{ydm(curCard.m.lineYds)}</b> : <b>—</b>} along the centerline{curCard.m.straightYds != null && curCard.m.straightYds !== curCard.m.lineYds ? `, ${ydm(curCard.m.straightYds)} straight` : ""}</div>
               {curCard.tees.length > 0 ? (
                 <table className="mw-hc-tees"><thead><tr><th>Tee</th><th>Card</th><th>From its point</th></tr></thead>
-                  <tbody>{curCard.tees.map((t) => <tr key={t.name}><td>{t.name}</td><td>{t.yards != null ? `${t.yards} yds` : "—"}</td><td>{t.mapped != null ? `${t.mapped} yds${t.yards ? ` (${t.mapped - t.yards >= 0 ? "+" : ""}${t.mapped - t.yards})` : ""}` : "no point"}</td></tr>)}</tbody></table>
-              ) : curCard.c && Number(curCard.c.yards) > 0 ? <div className="mw-hc-len">Card: {curCard.c.yards} yds</div> : <div className="mw-hc-len">The scorecard has no yardage for this hole.</div>}
+                  <tbody>{curCard.tees.map((t) => <tr key={t.name}><td>{t.name}</td><td>{t.yards != null ? `${t.yards} ${cardUnit.abbr}` : "—"}</td><td>{t.mapped != null ? `${t.mapped} ${cardUnit.abbr}${t.yards ? ` (${t.mapped - t.yards >= 0 ? "+" : ""}${t.mapped - t.yards})` : ""}` : "no point"}</td></tr>)}</tbody></table>
+              ) : curCard.c && Number(curCard.c.yards) > 0 ? <div className="mw-hc-len">Card: {curCard.c.yards} {cardUnit.abbr}</div> : <div className="mw-hc-len">The scorecard has no yardage for this hole.</div>}
               {curCard.warn.length > 0 && <ul className="mw-hc-warn" data-testid="mw-hc-warn">{curCard.warn.map((w, i) => <li key={i}>{w}</li>)}</ul>}
             </div>
           )}
+          {cardHoles.length > 0 && <p className="hint left" data-testid="mw-card-unit" data-unit={cardUnit.unit} data-how={cardUnit.how}>Scorecard distances are in <b>{cardUnit.word}</b>{cardUnit.how === "recorded" ? " (recorded for this course)" : cardUnit.how === "declared" ? " (stated by the card's source)" : cardUnit.how === "inferred" ? " — worked out from the mapped lengths, not recorded. Record the unit on the Scorecard tab." : " — no unit is recorded; they are read as yards. Record the unit on the Scorecard tab if this card is metric."}{cardUnit.unit === "m" ? " The map column is shown in metres to match." : ""}</p>}
           <table className="mw-table" data-testid="mw-table">
-            <thead><tr><th>Hole</th><th>Par</th><th>Card yds</th><th>Map yds</th><th>Check</th><th>Number</th></tr></thead>
+            <thead><tr><th>Hole</th><th>Par</th><th>Card {cardUnit.abbr}</th><th>Map {cardUnit.abbr}</th><th>Check</th><th>Number</th></tr></thead>
             <tbody>
               {cardHoles.map((c: any, i: number) => {
                 const num = view?.layout ? i + 1 : c.num; const h = holes.find((x) => x.ref === num) || null; const m = h ? measureHole(h) : null; const f = fitOf(num);
@@ -644,8 +652,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
                   <tr key={`${c.nine || ""}${c.num}`} className={`${cur && h && cur.uid === h.uid ? "on" : ""} ${f?.verdict === "fails" ? "bad" : ""} ${issue?.hole === num ? "issue" : ""}`} onClick={() => { if (!h) { addHole(num); try { boxRef.current?.scrollIntoView({ block: "start" }); } catch { /* */ } } if (h) { setSelHole(h.uid); setSel(null); setTool("move"); holeUp(h); /* phone: the table sits under the map */ try { const r = boxRef.current?.getBoundingClientRect(); if (r && (r.top < 0 || r.top > window.innerHeight * 0.5)) boxRef.current?.scrollIntoView({ block: "start" }); } catch { /* */ } } }}>
                     <td>{c.nine ? `${c.nine} ` : ""}{c.num}</td>
                     <td>{c.par ?? "—"}{h && Number(h.par) && c.par && Number(h.par) !== c.par ? <em className="mw-osmpar" title="OpenStreetMap's par tag differs; the scorecard is used"> (OSM {Number(h.par)})</em> : null}</td>
-                    <td>{lo == null ? "—" : lo === hi2 ? lo : `${lo}–${hi2}`}</td>
-                    <td>{m ? (m.lineYds ?? m.straightYds ?? "—") : "—"}</td>
+                    <td>{(() => { if (cardUnit.unit !== "m") return lo == null ? "—" : lo === hi2 ? lo : `${lo}–${hi2}`;
+                      // a metric card: the numbers as printed (not converted there and back)
+                      const raw = [...((course?.tees || []) as any[]).map((t) => (t.holes || []).find((x: any) => x.num === c.num && (x.nine || "") === (c.nine || ""))?.yards), c.yards].map(Number).filter((v) => v > 0);
+                      return raw.length ? (Math.min(...raw) === Math.max(...raw) ? raw[0] : `${Math.min(...raw)}–${Math.max(...raw)}`) : "—"; })()}</td>
+                    <td>{m ? (inCard(m.lineYds ?? m.straightYds) ?? "—") : "—"}</td>
                     <td>{!h ? <span className="cda-chip">Not mapped</span> : !f || f.verdict === "unknown" ? <span className="cda-chip">—</span> : <span className={`cda-chip ${f.verdict === "fits" ? "ok" : f.verdict === "fails" ? "bad" : "warn"}`} title={f.notes.join("; ")}>{f.verdict === "fits" ? "Fits" : f.verdict === "fails" ? "Does not fit" : "Loose"}</span>}</td>
                     <td onClick={(e) => e.stopPropagation()}>{h && <select aria-label={`Hole number for the geometry now numbered ${h.ref}`} value={h.ref} onChange={(e) => setNumber(h.uid, Number(e.target.value))}>{numberOpts.map((n) => <option key={n} value={n}>{n}</option>)}</select>}</td>
                   </tr>

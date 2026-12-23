@@ -70,6 +70,13 @@ for (const w of [390, 1280]) { const nh = ["Red", "White", "Blue"].flatMap((nine
   const c = await cat("upsert", { name: `Three Loops Club ${w}`, where: "Testville, MI", holes: nh, source: "provider", coordSrc: "provider", ...IAT }); LOOPC[w] = { id: c.id, ...IAT }; }
 const pair = async (c) => J(await mf.dispatchFetch(`${base}/api/holemap?lat=${c.lat}&lng=${c.lng}&holes=18&cid=${c.id}&layout=${encodeURIComponent("n:red+white")}`));
 
+// D. a METRIC card (the official card with every yardage converted to metres: a synthetic metric card) with no unit recorded
+const METRIC = {};
+for (const [w, d] of [[390, 0.00015], [1280, 0.0003]]) { const tm = rawTees.map((t) => ({ ...t, holes: t.holes.map((h) => ({ ...h, yards: Math.round(h.yards * 0.9144) })) }));
+  const c = await cat("upsert", { name: `Metric Card Club ${w}`, where: "Hartland, WI", holes: tm.find((t) => t.name === "Blue").holes, tees: tm, defaultTee: "Blue", source: "provider", coordSrc: "provider", lat: AT.lat + d, lng: AT.lng });
+  METRIC[w] = { id: c.id, lat: AT.lat + d, lng: AT.lng, blue1: tm.find((t) => t.name === "Blue").holes[0].yards, lo1: Math.min(...tm.map((t) => t.holes[0].yards)), hi1: Math.max(...tm.map((t) => t.holes[0].yards)) };
+  await golfer(METRIC[w]); /* banks the validated live map */ }
+
 const browser = await chromium.launch();
 const login = async (pg) => { await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); };
 const overflowX = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
@@ -150,6 +157,31 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.locator('[data-testid="mw-loop-msg"]', { hasText: /no longer assigned/ }).waitFor({ timeout: 10000 });
   const p2 = await pair(L);
   ok(!!p2.ambiguous && !p2.loop && (await pg.locator('[data-testid="mw-loop-cur-white"]').count()) === 0 && (await cat(`adminactivity?key=${encodeURIComponent("cid:" + L.id)}`)).activity.some((a) => a.op === "loop-unmap"), `${tag}: removing an assignment is audited and golfers are back to no selection`);
+  // ---- D. record the unit of a metric card; the comparison is then shown in metres
+  const Mc = METRIC[W];
+  await pg.evaluate((id) => { location.hash = `#/admin/course/${id}/map`; }, Mc.id);
+  const cu = pg.locator('[data-testid="mw-card-unit"]'); await cu.waitFor({ timeout: 15000 });
+  await pg.waitForFunction(() => document.querySelector('[data-testid="mw-card-unit"]')?.getAttribute("data-how") === "inferred", null, { timeout: 10000 }).catch(() => {});
+  ok((await cu.getAttribute("data-how")) === "inferred" && (await cu.getAttribute("data-unit")) === "m" && /worked out from the mapped lengths, not recorded/.test(await cu.innerText()), `${tag}: with no unit recorded the workspace says metres is only worked out from the mapped lengths ("${(await cu.innerText()).slice(0, 80)}")`);
+  await pg.evaluate((id) => { location.hash = `#/admin/course/${id}/scorecard`; }, Mc.id);
+  const us = pg.locator('[data-testid="cqa-unit"]'); await us.waitFor({ timeout: 15000 });
+  const before = await us.locator("option:checked").innerText();
+  await us.selectOption("m"); await pg.locator('[data-testid="cqa-unit-save"]').click();
+  await pg.locator('[data-testid="course-trust"] .cqa-err', { hasText: /reason/i }).waitFor({ timeout: 8000 });
+  const stillNone = (await cat(`getraw?id=${Mc.id}`)).unit === null;
+  await pg.locator('[aria-label="Correction reason"]').fill("the club's printed card is in metres (test)");
+  if (SHOT) { await pg.locator('[data-testid="cqa-unit-row"]').scrollIntoViewIfNeeded(); await pg.screenshot({ path: join(SHOTS, `card_unit_editor_${tag}.png`) }); }
+  await pg.locator('[data-testid="cqa-unit-save"]').click();
+  await pg.waitForFunction(() => /card distances not recorded→metres/.test(document.querySelector('[data-testid="course-trust"]')?.textContent || ""), null, { timeout: 10000 });
+  const rawM = await cat(`getraw?id=${Mc.id}`);
+  ok(/^Not recorded/.test(before) && stillNone && rawM.unit === "m" && rawM.unitRecorded === true && (await us.inputValue()) === "m" && (await pg.locator('[data-testid="cqa-unit-save"]').count()) === 0, `${tag}: the scorecard editor records metres only with a reason; the correction list shows the change`);
+  await pg.evaluate((id) => { location.hash = `#/admin/course/${id}/map`; }, Mc.id);
+  await pg.waitForFunction(() => document.querySelector('[data-testid="mw-card-unit"]')?.getAttribute("data-how") === "recorded", null, { timeout: 15000 });
+  const head = (await pg.locator('[data-testid="mw-table"] thead').innerText()).replace(/\s+/g, " "), row1 = (await pg.locator('[data-testid="mw-table"] tbody tr').first().innerText()).replace(/\s+/g, " ");
+  const cells = await pg.locator('[data-testid="mw-table"] tbody tr').first().locator("td").allInnerTexts(); const mapM = Number(cells[3]);
+  ok(/Card m/.test(head) && /Map m/.test(head) && !/yds/.test(head) && cells[2].replace(/\s/g, "") === `${Mc.lo1}–${Mc.hi1}` && mapM > Mc.hi1 * 0.85 && mapM < Mc.hi1 * 1.15 && /Fits/.test(row1) && /metres \(recorded for this course\)/.test(await pg.locator('[data-testid="mw-card-unit"]').innerText()), `${tag}: the comparison shows the card as printed in metres (hole 1: ${cells[2]} m) beside the mapped length in metres (${mapM} m), and the hole fits`);
+  ok(!(await overflowX(pg)), `${tag}: the comparison fits the screen width`);
+  if (SHOT) { await pg.locator('[data-testid="mw-card-unit"]').scrollIntoViewIfNeeded(); await pg.screenshot({ path: join(SHOTS, `card_unit_compare_${tag}.png`) }); }
   await ctx.close();
 }
 await browser.close(); server.close(); await mf.dispose();
