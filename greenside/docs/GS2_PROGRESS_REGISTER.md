@@ -514,3 +514,23 @@ Checkpoint 2026-12-23 (hardening): local full suite saturated 8,946 / 0 (181 sui
 | Regression coverage restored: cupstats, cupstats2, rshared2_invite, score_validity, par9 (guest refused, signed-in journeys complete) | running app ✓ | ux/run_app_gates.sh 27 gates, 4,399 checks |
 | P11 playable release candidate (owner: "deploy the last updates to live site so I can play") | release prepared | docs/review/p11/RELEASE_P11.md; saturated suite 8,603/0; rollback 2442a6d |
 | P11 playable candidate DEPLOYED as `20f054f` = dev `9591eba` (owner: "deploy the last updates to live site so I can play") | deployed ✓ | Deploy run 51210466618 success; live: stylesheet hash matches the build, search returns aliases, /api/admin/courses/mapview answers 401 without the key; rollback target 2442a6d; Brandybrook production correction NOT applied |
+
+### Package 12 — hardening round 3 (report `docs/review/p12/PACKAGE12R3_REPORT.md`; NOT deployed; production remains Package 11 `20f054f`)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Authoritative shared-map path (server-resolved identity, single banking gate, no migration on read, revision-bound validation) | automated ✓ | p12r3_integrity 81/0, p12r3_integration 29/0, p12r3_review 27/0 |
+| Verified-map conflicts: per-hole hold, evidence-based resolution, server-side stripping, kept-copy check | automated + running app ✓ | p12r3_integrity; ux p12r3_conflict_app 27/0 |
+| Universal OSM engine (naming conventions, 9/27/36 loops, split boundaries, metres/yards, structural holds, loop assignment) | automated ✓ (geometry-only for unseen courses) | p12r3_universal 325/0, p12r3_loops 46/0, p12r3_structhold 24/0, p12r3_cardunit 18/0, p12_realcourse 119/0 |
+| Mapping workspace (measure, edit, draft/preview/publish, history/restore, no-OSM courses) | automated + running app ✓; satellite imagery UNVERIFIED | p12r3_workspace 71/0; ux p12r3_workspace_app 107/0, p12r3_mapadmin_app 39/0 |
+| Course Data Admin Mapping Center (automatic tasks, dedup, priority, click-through, workflow, auto-resolve, outage retry, caps) | automated + running app ✓ | p12r3_mapcenter 123/0, p12r3_mcstore 32/0; ux p12r3_mapcenter_app 125/0 |
+| Golfer experience without geometry (one quiet line, no prompts, no fabricated distances; published fix reaches next golfer) | running app ✓ | ux p12r3_mapcenter_app |
+| Sandbox: account-bound 10-minute pass, socket tickets, immediate revocation, production routes closed to the test course, per-account pins | automated + running app ✓ | p12r3_sandbox 109/0; ux p12_sandbox_app 33/0 |
+| Platform administrator accounts (roles, short sessions, named audit, revocation) | built, INERT until `ADMIN_ACCOUNTS=on` (owner decision) | p12r3_adminauth 93/0; ux p12r3_adminauth_app 28/0 |
+| Golfer pin suggestions: plausibility, revision binding, abuse controls, visual review; no auto-acceptance | automated + running app ✓ | p12r3_pins 49/0; ux p12r3_pins_app 36/0 |
+| Administrator geometry far from the course refused without audited override | automated ✓ | p12r3_admingeo 42/0 |
+| Upgrade and rollback (Package 11 build on round-3 data; P11 and round-2 data on this build) | automated ✓ (executes, not skipped) | p12r_rollback 37/0, p12r3_upgrade 19/0 |
+| Corpus: Timber Ridge corrected to East Lansing, Michigan; official cards for Greywalls, Heritage, Wanaki, Timber Ridge | UNVERIFIED (no permitted official source obtained) | fixtures/corpus_p12 |
+| Release acceptance on `cb7434f` | ✓ | saturated suite 10,132/0 (197 suites); 37 app gates 4,933 checks; a11y 145/0; premium 3,905/0; capacity400 10/0 |
+| Memo section 8 product work (revision architecture, Course Management statistics, History corrections, league scheduling, Cup/tournament usability, QR/branding/sponsors, live display, friends, ownership/subscriptions, mixed-format capacity) | OUTSTANDING, not started in this round | — |
+| Owner decisions pending | — | see report section 9 |

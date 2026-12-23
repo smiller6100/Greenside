@@ -4,83 +4,83 @@
     "firstApplications": 400,
     "duplicateAcks": 800,
     "lostAckResends": 400,
-    "alreadyAppliedBeforeCut": 391,
+    "alreadyAppliedBeforeCut": 392,
     "cellsAtFirstRevision": true
   },
   "environment": "miniflare (workerd) in one process on one container; local measurement, not Cloudflare production",
   "rounds": 20,
   "concurrentSockets": 400,
   "connectStorm": {
-    "wallMs": 948,
+    "wallMs": 926,
     "connectMs": {
       "n": 400,
-      "p50": 211.8,
-      "p95": 277,
-      "p99": 287.8,
-      "max": 287.9
+      "p50": 199.1,
+      "p95": 256.5,
+      "p99": 274.7,
+      "max": 274.8
     },
     "registerMs": {
       "n": 400,
-      "p50": 418.9,
-      "p95": 645.1,
-      "p99": 667.2,
-      "max": 671.5
+      "p50": 418.4,
+      "p95": 640.6,
+      "p99": 659.2,
+      "max": 663.9
     },
     "identifyMs": {
       "n": 400,
-      "p50": 225,
-      "p95": 393.1,
-      "p99": 422.9,
-      "max": 435.1
+      "p50": 221.9,
+      "p95": 380.8,
+      "p99": 407.8,
+      "max": 416.9
     }
   },
   "reconnectStorms": [
     {
       "label": "storm 1",
-      "wallMs": 224,
+      "wallMs": 217,
       "reIdentified": 400,
       "timeToIdentifiedMs": {
         "n": 400,
-        "p50": 210.8,
-        "p95": 222.3,
-        "p99": 223.4,
-        "max": 223.4
+        "p50": 204.7,
+        "p95": 213.5,
+        "p99": 216.7,
+        "max": 216.7
       }
     },
     {
       "label": "storm 2",
-      "wallMs": 219,
+      "wallMs": 199,
       "reIdentified": 400,
       "timeToIdentifiedMs": {
         "n": 400,
-        "p50": 208.9,
-        "p95": 218.3,
-        "p99": 218.3,
-        "max": 218.3
+        "p50": 189.2,
+        "p95": 198.6,
+        "p99": 198.6,
+        "max": 198.6
       }
     },
     {
       "label": "storm 3",
-      "wallMs": 202,
+      "wallMs": 204,
       "reIdentified": 400,
       "timeToIdentifiedMs": {
         "n": 400,
-        "p50": 192.3,
-        "p95": 200.3,
-        "p99": 201.4,
-        "max": 201.4
+        "p50": 194.7,
+        "p95": 203.7,
+        "p99": 203.7,
+        "max": 203.7
       }
     },
     {
       "label": "storm mid-round",
-      "wallMs": 230,
+      "wallMs": 218,
       "reIdentified": 400,
       "timeToIdentifiedMs": {
         "n": 400,
-        "p50": 216.3,
-        "p95": 226.3,
-        "p99": 229.6,
-        "max": 229.6
+        "p50": 202.5,
+        "p95": 214.5,
+        "p99": 217.8,
+        "max": 217.8
       }
     }
   ],
@@ -89,14 +89,14 @@
     "applied": 2400,
     "refused": 0,
     "lost": 0,
-    "wallMs": 5730,
-    "opsPerSec": 418.9,
+    "wallMs": 5466,
+    "opsPerSec": 439.1,
     "ackMs": {
       "n": 2400,
-      "p50": 561.1,
-      "p95": 801.3,
-      "p99": 1019.5,
-      "max": 1255.2
+      "p50": 511.2,
+      "p95": 773.1,
+      "p99": 1011.3,
+      "max": 1265.1
     }
   },
   "traffic": {
