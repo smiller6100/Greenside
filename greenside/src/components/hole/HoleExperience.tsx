@@ -104,14 +104,15 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const playable = found && Array.isArray(found.greenC) ? found : null;   // playable once it has a green
   const coordsOk = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
   const captureOk = (p.captureAllowed ?? true) && coordsOk;
-  const capture = !playable && captureOk && !geo.skipped.has(hole.num);
+  // P12R3 — golfers are never responsible for repairing course geometry. A hole (or a course) with nothing to play
+  // from shows one discreet line and scoring carries on; the server has already filed the problem for the course-data
+  // administrators. Placing a personal pin is optional and stays one tap away; it is never the default screen.
+  const capture = !playable && captureOk && geo.pinning.has(hole.num);
   if (!playable && !capture) {
-    if (geo.skipped.has(hole.num) && captureOk) return wrap(
-      <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => geo.unskip(hole.num)}><MapPin size={13} /> Map this hole</button>{a.noMapScoring ? "Scoring still works below." : "You can still enter scores on the Scorecard."}</div>, scoringBelow);
     return wrap(
-      <div className="holemap-empty">
-        {a.noMapScoring ? "No satellite view for this hole yet — scoring still works below." : <>{holeMap?.reason === "no-geometry" && p.courseName ? `${p.courseName} isn't drawn in OpenStreetMap yet.` : p.courseName ? `Couldn't find ${p.courseName} on the map automatically.` : "No course location to map from."} You can still enter scores on the Scorecard.</>}
-        {coordsOk || p.courseName ? <button className="hm-maplink" onClick={geo.reload}><RefreshCw size={13} /> Try again</button> : null}
+      <div className="holemap-empty hm-nodist" data-testid="no-distances">
+        {holeMap?.available ? `Distances aren't available for hole ${hole.num} yet.` : "Distances aren't available for this course yet."} Scoring works as normal.
+        {captureOk ? <button className="hm-maplink hm-pinlink" onClick={() => geo.unskip(hole.num)}><MapPin size={13} /> Add my own pin (optional)</button> : null}
       </div>, scoringBelow);
   }
   const seedTee = found && Array.isArray(found.tee) ? found.tee : null;

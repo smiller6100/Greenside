@@ -93,6 +93,9 @@ export type MapLoad = {
   integ: any | null;
   source: "saved" | "earlier" | "live" | "fallback" | "none";
   banked: boolean; adopted: boolean; catalogOk: boolean; scope: string | null; key: string;
+  /** Mapping Center: where the catalog's scorecard stands for this identity, and how many review tasks are open for it
+   *  (null = the catalog did not say). Only ever set with a catalog identity. */
+  cardState: "authoritative" | "not-authoritative" | "absent" | "layout" | null; tasks: number | null;
 };
 
 /** Load the map for a request. Everything shared is decided from catalog answers only. */
@@ -106,11 +109,12 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
   const want = ident ? (ident.holes || 0) : q.wantHoles;
   const mk = keysForRequest(ident, q.lat, q.lng, q.course, q.wantHoles);
   const bankable = !!(ident && ident.auth && ident.at && !ident.sandbox);
-  const out: MapLoad = { map: null, verified: false, prov: "osm", card: null, cardRev: null, integ: null, source: "none", banked: false, adopted: false, catalogOk: true, scope: mk.scope, key: mk.key };
+  const out: MapLoad = { map: null, verified: false, prov: "osm", card: null, cardRev: null, integ: null, source: "none", banked: false, adopted: false, catalogOk: true, scope: mk.scope, key: mk.key, cardState: null, tasks: null };
 
   let sm: any = await catJson(deps.cat, `getmap?${mk.q}`);
   if (!sm || typeof sm.found !== "boolean") { sm = null; out.catalogOk = false; }
-  const readCard = (s: any) => { const c = ident && s ? s.card : null; out.card = validCardRows(c) && s.cardState === "authoritative" ? c : null; out.cardRev = ident && s && typeof s.cardRev === "string" ? s.cardRev : null; };
+  const readCard = (s: any) => { const c = ident && s ? s.card : null; out.card = validCardRows(c) && s.cardState === "authoritative" ? c : null; out.cardRev = ident && s && typeof s.cardRev === "string" ? s.cardRev : null;
+    out.cardState = ident && s && ["authoritative", "not-authoritative", "absent", "layout"].includes(s.cardState) ? s.cardState : null; out.tasks = ident && s && Number.isInteger(s.mc) ? s.mc : null; };
   readCard(sm);
 
   let fallback: any = null, fbInteg: any = null;

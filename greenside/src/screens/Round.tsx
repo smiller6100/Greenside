@@ -1354,7 +1354,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <div className="perf8-holekeep" style={scView === "hole" ? undefined : { display: "none" }}>
             {/* When the satellite map is up it carries the hole selector itself; show this header
                 only for the diagram view or while the map is still loading. */}
-            {(!satView || holeFallback /* LOAD9 */ || hgeo.held.has(hole.num) /* P12R3: a held hole has no on-map selector / scoring */) && (<>
+            {(!satView || holeFallback /* LOAD9 */ || hgeo.held.has(hole.num) /* P12R3: a held hole has no on-map selector / scoring */ || hgeo.unmapped(hole.num) /* P12R3: nor has a hole with no distances */) && (<>
             <div className="holehead">
               <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
               <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par}{hole.yards ? <> · {dispDist(hole.yards)} {dispUnit()}</> : null} · SI {hole.si}</div></div>
@@ -1388,7 +1388,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 diagram/card view or while the map is still loading; in the satellite view the on-map controls
                 (score, fairway, putts, par entry, group chips) are the single scoring interface — no duplicate
                 scoring cards underneath, no long page scroll. */}
-            {(!satView || holeFallback /* LOAD9 */ || hgeo.held.has(hole.num) /* P12R3: a held hole has no on-map selector / scoring */) && (<>
+            {(!satView || holeFallback /* LOAD9 */ || hgeo.held.has(hole.num) /* P12R3: a held hole has no on-map selector / scoring */ || hgeo.unmapped(hole.num) /* P12R3: nor has a hole with no distances */) && (<>
             {state.outing && state.teamMode === "scramble" ? (
               <div className="cards">
                 {(() => {

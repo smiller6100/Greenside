@@ -54,6 +54,11 @@ export interface HoleGeometry {
   saveMsg: string;
   saveHole: (holeNum: number, par: number | null, ends: SaveEnds) => Promise<void>;
   skipped: Set<number>;
+  /** P12R3 — holes this golfer CHOSE to pin for themselves. Pinning is never offered as a step: an unmapped hole shows
+   *  no distance and scoring carries on; the personal pin is an optional link. */
+  pinning: Set<number>;
+  /** true when the course map is here but this hole has nothing to play from (and the golfer is not pinning it) */
+  unmapped: (holeNum: number) => boolean;
   held: Set<number>;                      // P12R §1 — holes whose map does not match their scorecard row (no distances)
   skip: (holeNum: number) => void;
   unskip: (holeNum: number) => void;
@@ -79,6 +84,7 @@ export function useHoleGeometry(opts: {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
   const [skipped, setSkipped] = useState<Set<number>>(() => new Set());
+  const [pinning, setPinning] = useState<Set<number>>(() => new Set());
 
   useEffect(() => {
     if (!enabled) return;
@@ -202,6 +208,9 @@ export function useHoleGeometry(opts: {
   return {
     held,
     holeMap: viewMap, lat, lng, reload: () => setNonce((x) => x + 1), saving, saveMsg, saveHole,
-    skipped, skip: (h) => setSkipped((s) => new Set(s).add(h)), unskip: (h) => setSkipped((s) => { const x = new Set(s); x.delete(h); return x; }), find,
+    skipped, pinning,
+    skip: (h) => { setSkipped((s) => new Set(s).add(h)); setPinning((s) => { const x = new Set(s); x.delete(h); return x; }); },
+    unskip: (h) => { setSkipped((s) => { const x = new Set(s); x.delete(h); return x; }); setPinning((s) => new Set(s).add(h)); },
+    unmapped: (h) => { if (!viewMap || !viewMap.available || held.has(h) || pinning.has(h)) return false; const f = find(h); return !(f && Array.isArray(f.greenC)); }, find,
   };
 }

@@ -674,7 +674,7 @@ for (const format of ["singles", "fourball", "foursomes"]) {
 {
   const { ctx, pg, errs } = await open("cup", { format: "nomap", noMap: true });
   ok(errs.length === 0, "cup no-map: no page errors");
-  ok(/scoring still works/i.test(await pg.locator(".hx .holemap-empty").innerText().catch(() => "")), "cup no-map: honest 'no satellite view' state");
+  ok(/Distances aren.t available[^.]*\. Scoring works as normal/i.test(await pg.locator(".hx .holemap-empty").innerText().catch(() => "")), "cup no-map: one discreet line (no distances; scoring works)");
   ok((await pg.locator(".hx-nomap-score .mv-row").count()) === 4, "cup no-map: four-ball fallback (4 balls)");
   // P11 — minus on an UNRECORDED hole records par-1 straight away (hole 8 is a par 4: minus records 3). It used to do nothing.
   { const rows = pg.locator(".hx-nomap-score .mv-row");

@@ -344,6 +344,41 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       else { setMsg(errText(d)); if (d.error === "stale-map") await load(layout, true); }
     } catch { setMsg("Couldn't save — check the connection."); } finally { setBusy(""); }
   };
+  // P12R3 — a VERIFIED map the official scorecard contradicts on some holes: guidance is withheld for those holes until
+  // an administrator who has reviewed them says so here (reason + evidence, audited). Geometry and scorecard are not
+  // changed; the resolution lapses by itself when either changes. `revoke` withdraws one.
+  const resolveConflict = async (holeNums: number[], revoke = false) => {
+    if (!view?.integrity || !holeNums.length) return;
+    const list = holeNums.join(", ");
+    const reason = await askText(revoke ? `Why is the resolution for hole${holeNums.length > 1 ? "s" : ""} ${list} being withdrawn? Distances are hidden again for ${holeNums.length > 1 ? "them" : "it"}.` : `Hole${holeNums.length > 1 ? "s" : ""} ${list}: the verified map and the official scorecard disagree. Why is the map right as it stands? Neither the map nor the scorecard is changed.`, { required: true, confirmLabel: revoke ? "Withdraw" : "Continue" });
+    if (!reason) return;
+    let evidence = "";
+    if (!revoke) { evidence = (await askText("Evidence (what you checked: walked the hole, yardage book, club confirmation)", { required: true, confirmLabel: "Show distances again" })) || ""; if (!evidence) return; }
+    setBusy("save"); setMsg("");
+    try {
+      const d: any = await wf("mapresolve", { holes: holeNums, reason, evidence, cardRev: view.integrity.cardRev, geoSig: view.integrity.geoSig, revoke });
+      if (d.ok) { await load(layout, true); onChanged?.(); setMsg(revoke ? `Resolution withdrawn for hole${holeNums.length > 1 ? "s" : ""} ${list}.` : `Resolved: golfers see distances for hole${holeNums.length > 1 ? "s" : ""} ${list} again.`); }
+      else { setMsg(d.error === "stale-review" ? "The scorecard or the map changed since it was opened. It has been reloaded: review it again." : d.error === "evidence-required" ? "Evidence is required (at least a few words on what you checked)." : d.error === "reason-required" ? "A reason is required." : d.error === "not-in-conflict" ? "That hole is no longer in conflict." : "Couldn't record the resolution."); if (d.error === "stale-review" || d.error === "not-in-conflict") await load(layout, true); }
+    } catch { setMsg("Couldn't record the resolution — check the connection."); } finally { setBusy(""); }
+  };
+  // P12R3 — an earlier map stored for this location before the course had its own id is never used for the course
+  // until an administrator assigns it (the server asks for the course and layout to be typed, and audits it).
+  const adoptEarlier = async () => {
+    if (!view?.earlier) return;
+    setBusy("save"); setMsg("");
+    try {
+      const call = async (confirm: string) => (await fetch("/api/admin/courses/claimmap", { method: "POST", headers: H8, body: JSON.stringify({ id: courseId, layout: view.layout ?? null, sourceKey: view.earlier.key, confirm, by: "platform admin", note: "assigned in the mapping workspace" }) })).json();
+      let d: any = await call("");
+      if (!d.ok && d.error === "confirm-required" && d.expected) {
+        setBusy("");
+        const typed = await askText(`Assign the earlier map (${view.earlier.holes} holes) to this course? To confirm which course and layout it belongs to, type exactly: ${d.expected}`, { required: true, confirmLabel: "Assign map" });
+        if (!typed) return;
+        setBusy("save"); d = await call(typed.trim());
+      }
+      if (d.ok) { await load(layout, false); onChanged?.(); setMsg("The earlier map is now this course's map. Check it against the scorecard, then verify or correct it."); }
+      else setMsg(d.message || (d.error === "confirm-required" ? "Not assigned: the confirmation text did not match." : "Couldn't assign the earlier map."));
+    } catch { setMsg("Couldn't assign the earlier map — check the connection."); } finally { setBusy(""); }
+  };
   // Revision history: every published revision, who / when / why; restore one as a NEW revision.
   const openHistory = async () => {
     setBusy("revs"); setMsg("");
@@ -452,6 +487,23 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           <AlertTriangle size={18} aria-hidden />
           <span><b>{issue.hole ? `Hole ${issue.hole}` : "This map"}{issue.code ? ` · ${issue.code}` : ""}</b>{issue.msg ? ` ${issue.msg}` : ""}{issue.hole && view && !holes.some((h) => h.ref === issue.hole) ? " (This hole is not mapped yet.)" : ""}</span>
           <button className="cda-icon sm" onClick={() => setIssue(null)} aria-label="Dismiss the issue"><X size={14} /></button>
+        </div>
+      )}
+      {view?.saved?.verified && (view.integrity?.hold?.length > 0 || view.integrity?.resolved?.length > 0) && (
+        <div className="mw-suggest mw-conflict" data-testid="mw-conflict">
+          <span>{view.integrity.hold.length > 0
+            ? <>This map is verified, but the official scorecard disagrees with it on hole{view.integrity.hold.length > 1 ? "s" : ""} <b>{view.integrity.hold.join(", ")}</b>. Golfers are not shown distances for {view.integrity.hold.length > 1 ? "those holes" : "that hole"}. Correct the map (or the scorecard), or confirm the map is right.</>
+            : <>Every conflict with the scorecard on this verified map has been resolved.</>}
+            {view.integrity.resolved.length > 0 ? ` Resolved by an administrator: hole${view.integrity.resolved.length > 1 ? "s" : ""} ${view.integrity.resolved.join(", ")}.` : ""}</span>
+          {view.integrity.hold.map((n: number) => <button key={n} className="ghostbtn" disabled={!!busy} data-hole={n} onClick={() => void resolveConflict([n])}>Hole {n} is right</button>)}
+          {view.integrity.hold.length > 1 && <button className="ghostbtn" disabled={!!busy} onClick={() => void resolveConflict(view.integrity.hold)}>All are right</button>}
+          {view.integrity.resolved.map((n: number) => <button key={`r${n}`} className="ghostbtn" disabled={!!busy} data-reopen={n} onClick={() => void resolveConflict([n], true)}>Withdraw hole {n}</button>)}
+        </div>
+      )}
+      {view?.earlier && !view.saved && (
+        <div className="mw-suggest" data-testid="mw-earlier">
+          <span>An earlier map with {view.earlier.holes} hole{view.earlier.holes === 1 ? "" : "s"} is stored for this location, from before this course had its own record{view.earlier.status === "mismatch" ? "; it does not match this scorecard" : view.earlier.status === "ok" ? "; it matches this scorecard" : ""}. It is not used for this course until it is assigned.</span>
+          <button className="ghostbtn" disabled={!!busy} onClick={() => void adoptEarlier()}>Assign it to this course</button>
         </div>
       )}
       {stale && (
@@ -628,6 +680,13 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
               {curCard.warn.length > 0 && <ul className="mw-hc-warn" data-testid="mw-hc-warn">{curCard.warn.map((w, i) => <li key={i}>{w}</li>)}</ul>}
             </div>
           )}
+          {(() => { const list = (view?.issues || []).filter((x: any) => x.severity !== "info"); if (!list.length) return null; return (
+            <div className="mw-issues" data-testid="mw-issues">
+              <b>Open problems with the published map</b>
+              <ul>{list.slice(0, 14).map((x: any, i: number) => { const h = x.hole ? holes.find((y) => y.ref === x.hole) : null; return (
+                <li key={i} className={x.severity === "block" ? "bad" : ""}>{x.hole ? <button className="cda-link" onClick={() => { if (h) { setSelHole(h.uid); setSel(null); setTool("move"); holeUp(h); } else addHole(x.hole); }}>Hole {x.hole}</button> : <span>Course</span>} {x.detail}</li>); })}</ul>
+              {list.length > 14 && <p className="hint left">and {list.length - 14} more.</p>}
+            </div>); })()}
           <table className="mw-table" data-testid="mw-table">
             <thead><tr><th>Hole</th><th>Par</th><th>Card yds</th><th>Map yds</th><th>Check</th><th>Number</th></tr></thead>
             <tbody>

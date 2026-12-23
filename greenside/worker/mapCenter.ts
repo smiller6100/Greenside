@@ -1,0 +1,306 @@
+// P12 round 3 — the MAPPING CENTER: the server's own queue of course-data problems.
+//
+// Principle: a golfer is never asked to repair course geometry. Wherever the server already computes what is wrong with
+// a course's map (a hole-map load for a golfer, the round-creation warm-up, an administrator's publish / edit / verify /
+// scorecard correction / conflict resolution, the geometry check), it files that as a persistent review task for the
+// administrators. This module is the whole of it:
+//   - buildReport(): PURE. Turns the facts already in hand (the map as served, the catalog's scorecard state, the
+//     structural evidence) into a compact report. No request, no storage.
+//   - mapCenterDO(): the storage side, run INSIDE the existing global CourseCatalog object (tables created with
+//     CREATE TABLE IF NOT EXISTS; no new object class, no migration, no scheduler).
+//
+// Rules (each has a test in worker/p12r3_mapcenter_test.mjs):
+//   1. ONE task per canonical course id + layout + hole + issue code. A repeated detection updates that task: the
+//      frequency counter, the last-seen time and the number of distinct days it was seen. Nothing about a golfer is
+//      stored: demand is "requests that met a problem at this course, per UTC day", kept 35 days.
+//   2. Only catalog courses. A report without a canonical catalog id is never sent here; a report whose id the catalog
+//      does not hold, that is merged away, archived, or is the sandbox test course, is refused. An uncatalogued (typed)
+//      course therefore creates no task at all: it only moves the existing daily "nothing mapped there" counter.
+//   3. A provider outage is not missing geometry. "No source could be reached" files (at most) one `provider-outage`
+//      task for the course, retried with backoff a bounded number of times, and it clears itself as soon as any later
+//      load of that course gets an answer. It never creates, changes or resolves a geometry task.
+//   4. A task resolves by itself only on POSITIVE evidence that the issue is gone (see `gone()`): the facts needed to
+//      detect it were available in the later report and it was not detected. If it is detected again the same task
+//      re-opens and its history is kept.
+//   5. Bounded: a hard cap on active tasks, a cap per course, a cap on tasks created per hour, a retention window and a
+//      count cap for resolved tasks, and a bounded history per task. A cap that is hit is recorded and shown.
+//   6. Every state change is written to the task's history with actor, time and reason; an administrator's change is
+//      also written to the catalog's audit trail (mapaudit).
+import { mapIssues, structuralEvidence, structSummary, type CardHole } from "../src/lib/holeAssoc";
+
+export type McSeverity = "block" | "review" | "info";
+export type McIssue = { code: string; severity: McSeverity; hole: number; detail: string };
+export type McBasis = {
+  /** a map with holes was in hand */ map: boolean;
+  /** no geometry source could be reached (says nothing about the course) */ outage: boolean;
+  /** the provider answered and has no golf holes here */ none: boolean;
+  /** the authoritative scorecard judged the map hole by hole */ card: boolean;
+  cardState: string | null; verified: boolean;
+  /** hole numbers present in the map (repeats kept) */ refs: number[];
+};
+export type McReport = { cid: string; layout: string | null; src: "golfer" | "warm" | "admin" | "system"; basis: McBasis; issues: McIssue[] };
+
+/** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
+ *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make
+ *  in the mapping workspace, and the last one would file a task for every golfer-created course. */
+export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect"]);
+const SEV_W: Record<string, number> = { block: 3, review: 2, info: 1 };
+
+/** PURE: what is wrong with this course's map, from facts already computed. `map` is the hole-map answer (or the saved
+ *  map); `card` the catalog's authoritative scorecard rows or null. */
+export function buildReport(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any }): McReport {
+  const m = i.map, avail = !!(m && m.available && Array.isArray(m.holes) && m.holes.length);
+  const outage = !avail && !!m && m.reason === "provider-unavailable";
+  const none = !avail && !!m && m.reason === "no-geometry";
+  const cs = (["authoritative", "not-authoritative", "absent", "layout"] as const).find((x) => x === i.cardState) || null;
+  const card = cs === "authoritative" && Array.isArray(i.card) && i.card.length >= 3 ? i.card : null;
+  const refs: number[] = avail ? m.holes.map((h: any) => Number(h?.ref)).filter((n: number) => Number.isInteger(n) && n >= 1 && n <= 99).slice(0, 80) : [];
+  const basis: McBasis = { map: avail, outage, none, card: avail && !!card, cardState: cs, verified: !!i.verified, refs };
+  const out: McIssue[] = []; const seen = new Set<string>();
+  const add = (code: string, severity: McSeverity, detail: string, hole?: number | null) => { const h = Number.isInteger(Number(hole)) && Number(hole) >= 1 && Number(hole) <= 99 ? Number(hole) : 0; const k = `${code}|${h}`; if (seen.has(k) || !MC_CODES.has(code) || out.length >= 120) return; seen.add(k); out.push({ code, severity, hole: h, detail: String(detail || "").slice(0, 240) }); };
+  if (outage) { add("provider-outage", "info", "no geometry source could be reached; this says nothing about the course"); return { cid: i.cid, layout: i.layout || null, src: i.src, basis, issues: out }; }
+  // Scorecard-level and map-level issues: the one description shared with the admin workspace (mapIssues).
+  const raw = cs ? mapIssues({ map: avail ? m : null, card, cardState: cs, verified: !!i.verified, resolved: i.resolved || [], stamp: i.stamp, banked: true }) : [];
+  for (const x of raw) {
+    if (x.code === "map-missing") { if (none) add("map-missing", "review", m.detail === "no-holes-mapped" ? `OpenStreetMap has the course${m.osmName ? ` (${String(m.osmName).slice(0, 60)})` : ""} but no holes drawn in it` : "OpenStreetMap has no golf holes mapped here"); continue; } // an unknown "no map" is not evidence of anything
+    // On a VERIFIED map a contradicted hole is one task, `verified-conflict` (it closes when an administrator corrects the
+    // map or the scorecard, or resolves the conflict); the per-hole comparison codes would only repeat it.
+    if (i.verified && (x.code === "hole-fails-card" || x.code === "duplicate-number")) continue;
+    add(x.code, x.severity, x.detail, x.hole);
+  }
+  // Structural evidence (card or no card). A person verified a verified map: its routing is not second-guessed.
+  if (avail && !i.verified) {
+    let s: any = null; try { s = m.struct && typeof m.struct === "object" ? m.struct : structSummary(structuralEvidence(m)); } catch { s = null; }
+    if (s) {
+      const arr = (v: any): number[] => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n >= 1) : []);
+      for (const h of arr(s.breaks)) add("routing-break", "review", `the green of hole ${h} is far from the tee of hole ${h + 1}: these may not be consecutive holes`, h);
+      for (const h of arr(s.outside)) add("hole-outside", "review", "this hole lies outside the course boundary", h);
+      for (const h of arr(s.reversed)) add("reversed-suspect", "review", "this hole fits its neighbours better with tee and green exchanged", h);
+      for (const p of Array.isArray(s.swapped) ? s.swapped : []) if (Array.isArray(p) && p.length === 2) add("swap-suspect", "review", `holes ${p[0]} and ${p[1]} fit the routing better with their numbers exchanged`, Number(p[0]));
+      if (s.shift != null && Number.isFinite(Number(s.shift))) add("shift-suspect", "review", `the numbering looks shifted by ${Number(s.shift)} (hole ${Number(s.shift) + 1} looks like the first hole)`);
+      if (!card) { // with a scorecard these two come from the hole-by-hole comparison above
+        for (const h of arr(s.dup)) add("duplicate-number", "review", "this hole number is mapped more than once", h);
+        for (const h of arr(s.missing)) add("hole-missing", "review", "no mapped hole carries this number", h);
+      }
+    }
+  }
+  return { cid: i.cid, layout: i.layout || null, src: i.src, basis, issues: out };
+}
+
+/** Positive evidence that an open task's issue is gone, given a later report in which it was NOT detected.
+ *  Returns the reason to record, or null (= keep the task open: the report could not have detected it). */
+export function gone(code: string, hole: number, b: McBasis): string | null {
+  const has = hole > 0 ? b.refs.filter((r) => r === hole).length : 0;
+  switch (code) {
+    case "provider-outage": return b.outage ? null : "a geometry source answered";
+    case "map-missing": return b.map ? "the course now has mapped holes" : null;
+    case "card-absent": return b.cardState && b.cardState !== "absent" ? "the course now has a scorecard" : null;
+    case "card-incomplete": return b.cardState === "authoritative" && (!b.map || b.card) ? "the scorecard is now complete" : null;
+    case "hole-missing": return b.map && has >= 1 ? "the hole is now mapped" : null;
+    case "duplicate-number": return b.map && has === 1 ? "the hole number is now mapped once" : null;
+    case "tee-missing": case "green-missing": return b.map && has >= 1 ? "the hole now has it mapped" : null;
+    case "hole-fails-card": case "verified-conflict": return b.map && b.card && has >= 1 ? "the hole now agrees with the scorecard (or the conflict was resolved)" : null;
+    case "course-mismatch": case "numbering-suggestion": return b.map && b.card ? "the map now fits the scorecard" : null;
+    case "ambiguous-build": case "hole-unnumbered": return b.map ? "no longer detected in the map" : null;
+    case "routing-break": case "hole-outside": case "reversed-suspect": case "swap-suspect": case "shift-suspect": return b.map ? (b.verified ? "the map was verified by a person" : "no longer detected in the map") : null;
+    default: return null;
+  }
+}
+
+// ---- storage (inside the CourseCatalog object) ------------------------------------------------------------------
+type Sql = { exec: (q: string, ...a: any[]) => { toArray: () => any[] } };
+export type McCourse = { id: string; name: string; where: string; ok: boolean };
+export type McHost = {
+  /** the catalog record a report may file against: canonical, not merged, not archived, not the sandbox test course */
+  course: (cid: string) => McCourse | null;
+  env: any;
+};
+const DAY = 86400000;
+const lim = (env: any, k: string, d: number, lo: number, hi: number) => { const v = Number(env?.[k]); return Number.isFinite(v) && v >= lo ? Math.min(hi, Math.floor(v)) : d; };
+export const mcLimits = (env: any) => ({
+  maxActive: lim(env, "MC_MAX_ACTIVE", 5000, 1, 50000),        // every course together
+  perCourse: lim(env, "MC_MAX_PER_COURSE", 80, 1, 500),        // one course (all layouts)
+  newPerHour: lim(env, "MC_NEW_PER_HOUR", 400, 1, 20000),      // tasks created per hour, every course together
+  keepResolved: lim(env, "MC_KEEP_RESOLVED", 2000, 1, 20000),  // resolved / dismissed tasks kept
+  resolvedDays: lim(env, "MC_RESOLVED_DAYS", 90, 1, 730),      // ... and for how long
+  maxRetry: lim(env, "MC_MAX_RETRY", 6, 0, 20),                // automatic re-asks of an unreachable provider, per outage
+  retryBaseS: lim(env, "MC_RETRY_BASE_S", 300, 1, 86400),      // first wait; doubles each time, at most 6 hours
+});
+const HIST_KEEP = 40, DEMAND_DAYS = 35, DEMAND_WINDOW = 14;
+export function mcInit(sql: Sql) {
+  sql.exec(`CREATE TABLE IF NOT EXISTS mc_task (id INTEGER PRIMARY KEY AUTOINCREMENT, cid TEXT NOT NULL, layout TEXT NOT NULL DEFAULT '', hole INTEGER NOT NULL DEFAULT 0, code TEXT NOT NULL,
+    severity TEXT, detail TEXT, status TEXT NOT NULL DEFAULT 'open', assignee TEXT, first_at INTEGER, last_at INTEGER, n INTEGER DEFAULT 0, days INTEGER DEFAULT 0, last_day TEXT,
+    resolved_at INTEGER, resolved_by TEXT, resolution TEXT, reopened INTEGER DEFAULT 0, retry_n INTEGER DEFAULT 0, retry_at INTEGER, src TEXT, UNIQUE (cid, layout, hole, code))`);
+  try { sql.exec("CREATE INDEX IF NOT EXISTS mc_task_status ON mc_task (status, cid)"); } catch { /* */ }
+  sql.exec("CREATE TABLE IF NOT EXISTS mc_log (id INTEGER PRIMARY KEY AUTOINCREMENT, task INTEGER NOT NULL, at INTEGER, by_txt TEXT, op TEXT, reason TEXT)");
+  try { sql.exec("CREATE INDEX IF NOT EXISTS mc_log_task ON mc_log (task, id)"); } catch { /* */ }
+  sql.exec("CREATE TABLE IF NOT EXISTS mc_demand (cid TEXT NOT NULL, day TEXT NOT NULL, n INTEGER DEFAULT 0, PRIMARY KEY (cid, day))");
+  sql.exec("CREATE TABLE IF NOT EXISTS mc_meta (k TEXT PRIMARY KEY, v TEXT)");
+}
+const ACTIVE = "status IN ('open','in-progress')";
+const one = (sql: Sql, q: string, ...a: any[]): any => sql.exec(q, ...a).toArray()[0] || null;
+const cnt = (sql: Sql, q: string, ...a: any[]): number => Number(one(sql, q, ...a)?.c) || 0;
+const metaGet = (sql: Sql, k: string): any => { try { const r = one(sql, "SELECT v FROM mc_meta WHERE k = ?", k); return r ? JSON.parse(r.v) : null; } catch { return null; } };
+const metaSet = (sql: Sql, k: string, v: any) => { sql.exec("INSERT INTO mc_meta (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, JSON.stringify(v)); };
+const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
+function log(sql: Sql, task: number, at: number, by: string, op: string, reason: string) {
+  sql.exec("INSERT INTO mc_log (task,at,by_txt,op,reason) VALUES (?,?,?,?,?)", task, at, String(by).slice(0, 60), op, String(reason || "").slice(0, 300));
+  if (cnt(sql, "SELECT COUNT(*) AS c FROM mc_log WHERE task = ?", task) > HIST_KEEP + 10) sql.exec("DELETE FROM mc_log WHERE task = ? AND id NOT IN (SELECT id FROM mc_log WHERE task = ? ORDER BY id DESC LIMIT ?) AND op != 'detected'", task, task, HIST_KEEP);
+}
+function capHit(sql: Sql, kind: string, now: number, cid: string) { const c = metaGet(sql, "cap") || { dropped: 0 }; metaSet(sql, "cap", { kind, at: now, cid, dropped: (Number(c.dropped) || 0) + 1 }); }
+function prune(sql: Sql, env: any, now: number, force = false) {
+  const last = Number(metaGet(sql, "prune")) || 0; if (!force && now - last < 600000) return;
+  metaSet(sql, "prune", now); const L = mcLimits(env);
+  const drop = (where: string, ...a: any[]) => { sql.exec(`DELETE FROM mc_log WHERE task IN (SELECT id FROM mc_task WHERE ${where})`, ...a); sql.exec(`DELETE FROM mc_task WHERE ${where}`, ...a); };
+  drop("status IN ('resolved','dismissed') AND COALESCE(resolved_at, last_at, 0) < ?", now - L.resolvedDays * DAY);
+  const over = cnt(sql, "SELECT COUNT(*) AS c FROM mc_task WHERE status IN ('resolved','dismissed')") - L.keepResolved;
+  if (over > 0) drop("id IN (SELECT id FROM mc_task WHERE status IN ('resolved','dismissed') ORDER BY COALESCE(resolved_at, last_at, 0) ASC LIMIT ?)", over);
+  sql.exec("DELETE FROM mc_demand WHERE day < ?", dayOf(now - DEMAND_DAYS * DAY));
+}
+const backoffMs = (env: any, n: number) => Math.min(6 * 3600000, mcLimits(env).retryBaseS * 1000 * 2 ** Math.max(0, n));
+
+/** File one report. Returns what happened (for tests and for the admin "check again" answer). */
+export function mcApply(sql: Sql, host: McHost, rep: McReport, now = Date.now()): any {
+  const c = rep && typeof rep.cid === "string" ? host.course(rep.cid) : null;
+  if (!c || !c.ok) return { ok: false, error: "not-a-catalog-course" };
+  const cid = c.id, layout = rep.layout || "", b = rep.basis, day = dayOf(now), golfer = rep.src === "golfer";
+  const L = mcLimits(host.env); const res = { ok: true, created: 0, updated: 0, resolved: 0, reopened: 0, capped: 0 };
+  if (golfer && rep.issues.length) sql.exec("INSERT INTO mc_demand (cid,day,n) VALUES (?,?,1) ON CONFLICT(cid,day) DO UPDATE SET n = n + 1", cid, day);
+  const rows = sql.exec("SELECT * FROM mc_task WHERE cid = ? AND layout = ?", cid, layout).toArray() as any[];
+  const byKey = new Map<string, any>(rows.map((r) => [`${r.code}|${r.hole}`, r]));
+  const hourKey = `new:${new Date(now).toISOString().slice(0, 13)}`;
+  for (const is of rep.issues) {
+    if (!MC_CODES.has(is.code)) continue;
+    const r = byKey.get(`${is.code}|${is.hole}`);
+    if (r) {
+      const reopen = r.status === "resolved"; // a dismissed task stays dismissed (an administrator decided); it is still counted
+      sql.exec("UPDATE mc_task SET last_at = ?, detail = ?, severity = ?, n = n + ?, days = days + ?, last_day = ?, status = ?, reopened = reopened + ?, resolved_at = ?, resolved_by = ?, resolution = ?, retry_at = COALESCE(retry_at, ?) WHERE id = ?",
+        now, is.detail, is.severity, golfer ? 1 : 0, golfer && r.last_day !== day ? 1 : 0, golfer ? day : r.last_day, reopen ? "open" : r.status, reopen ? 1 : 0, reopen ? null : r.resolved_at, reopen ? null : r.resolved_by, reopen ? null : r.resolution,
+        is.code === "provider-outage" ? now + backoffMs(host.env, 0) : null, r.id);
+      if (reopen) { if (is.code === "provider-outage") sql.exec("UPDATE mc_task SET retry_n = 0, retry_at = ? WHERE id = ?", now + backoffMs(host.env, 0), r.id); log(sql, r.id, now, "system", "reopened", `detected again: ${is.detail}`); res.reopened++; } else res.updated++;
+      continue;
+    }
+    // a new task: the caps
+    const hour = Number(metaGet(sql, hourKey)) || 0;
+    if (hour >= L.newPerHour) { capHit(sql, "rate", now, cid); res.capped++; continue; }
+    if (cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE cid = ? AND ${ACTIVE}`, cid) >= L.perCourse) { capHit(sql, "course", now, cid); res.capped++; continue; }
+    if (cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE}`) >= L.maxActive) { capHit(sql, "total", now, cid); res.capped++; continue; }
+    sql.exec("INSERT INTO mc_task (cid,layout,hole,code,severity,detail,status,first_at,last_at,n,days,last_day,retry_n,retry_at,src) VALUES (?,?,?,?,?,?,'open',?,?,?,?,?,0,?,?)",
+      cid, layout, is.hole, is.code, is.severity, is.detail, now, now, golfer ? 1 : 0, golfer ? 1 : 0, golfer ? day : null, is.code === "provider-outage" ? now + backoffMs(host.env, 0) : null, rep.src);
+    const id = Number(one(sql, "SELECT id FROM mc_task WHERE cid = ? AND layout = ? AND hole = ? AND code = ?", cid, layout, is.hole, is.code)?.id);
+    metaSet(sql, hourKey, hour + 1); log(sql, id, now, "system", "detected", is.detail); res.created++;
+  }
+  // Tasks not detected this time: resolved only on positive evidence. An outage report is evidence of nothing.
+  if (!b.outage) {
+    const found = new Set(rep.issues.map((x) => `${x.code}|${x.hole}`));
+    for (const r of rows) {
+      if ((r.status !== "open" && r.status !== "in-progress") || found.has(`${r.code}|${r.hole}`)) continue;
+      const why = gone(String(r.code), Number(r.hole), b); if (!why) continue;
+      sql.exec("UPDATE mc_task SET status = 'resolved', resolved_at = ?, resolved_by = 'system', resolution = ? WHERE id = ?", now, `Checked again automatically: ${why}.`, r.id);
+      log(sql, r.id, now, "system", "auto-resolved", why); res.resolved++;
+    }
+  }
+  try { sql.exec("DELETE FROM mc_meta WHERE k LIKE 'new:%' AND k != ?", hourKey); } catch { /* */ }
+  prune(sql, host.env, now);
+  return res;
+}
+
+const taskOut = (r: any) => ({ id: Number(r.id), cid: r.cid, layout: r.layout || null, hole: Number(r.hole) || null, code: r.code, severity: r.severity, detail: r.detail || "", status: r.status, assignee: r.assignee || null,
+  firstAt: Number(r.first_at) || null, lastAt: Number(r.last_at) || null, n: Number(r.n) || 0, days: Number(r.days) || 0, reopened: Number(r.reopened) || 0,
+  resolvedAt: Number(r.resolved_at) || null, resolvedBy: r.resolved_by || null, resolution: r.resolution || null, retryN: Number(r.retry_n) || 0, retryAt: Number(r.retry_at) || null });
+
+/** The storage-side router. `b.op`: report | prune | list | count | get | act | due (and `revalidate`, handled by the catalog object) */
+export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, key: string, by: string, detail: any) => void): Response {
+  const now = Date.now(), L = mcLimits(host.env);
+  const op = String(b?.op || "");
+  if (op === "report") return Response.json(mcApply(sql, host, b.report as McReport, now));
+  if (op === "prune") { prune(sql, host.env, now, true); return Response.json({ ok: true }); }
+  if (op === "list") {
+    prune(sql, host.env, now);
+    const since = dayOf(now - (DEMAND_WINDOW - 1) * DAY);
+    const demand = new Map<string, number>((sql.exec("SELECT cid, SUM(n) AS s FROM mc_demand WHERE day >= ? GROUP BY cid", since).toArray() as any[]).map((r) => [String(r.cid), Number(r.s) || 0]));
+    const status = ["open", "in-progress", "resolved", "dismissed", "active", "outage"].includes(String(b.status)) ? String(b.status) : "active";
+    const where = status === "active" ? `${ACTIVE} AND code != 'provider-outage'` : status === "outage" ? `${ACTIVE} AND code = 'provider-outage'` : `status = '${status}'${status === "open" || status === "in-progress" ? " AND code != 'provider-outage'" : ""}`;
+    const cidF = typeof b.cid === "string" && b.cid ? String(b.cid) : null;
+    const rows = (sql.exec(`SELECT * FROM mc_task WHERE ${where}${cidF ? " AND cid = ?" : ""} ORDER BY last_at DESC LIMIT 1500`, ...(cidF ? [cidF] : [])).toArray() as any[]);
+    const names = new Map<string, McCourse | null>(); const courseOf = (cid: string) => { if (!names.has(cid)) names.set(cid, host.course(cid)); return names.get(cid) || null; };
+    // priority: severity first, then golfer demand at the course (requests that met a problem, last 14 days), then how
+    // often this very issue was met, then recency
+    const tasks = rows.map((r) => ({ ...taskOut(r), demand: demand.get(String(r.cid)) || 0 }))
+      .sort((x, y) => (SEV_W[y.severity] || 0) - (SEV_W[x.severity] || 0) || y.demand - x.demand || y.n - x.n || (y.lastAt || 0) - (x.lastAt || 0) || x.id - y.id);
+    const limit = Math.max(1, Math.min(400, Number(b.limit) || 200));
+    const shown = tasks.slice(0, limit);
+    // grouped: course -> layout -> hole, in priority order of each group's first task
+    const courses: any[] = []; const cIdx = new Map<string, any>();
+    for (const t of shown) {
+      let c = cIdx.get(t.cid); if (!c) { const cc = courseOf(t.cid); c = { cid: t.cid, name: cc?.name || "(course no longer in the catalog)", where: cc?.where || "", demand: t.demand, severity: t.severity, tasks: 0, holes: 0, layouts: [] as any[] }; cIdx.set(t.cid, c); courses.push(c); }
+      let l = c.layouts.find((x: any) => x.layout === t.layout); if (!l) { l = { layout: t.layout, holes: [] as any[] }; c.layouts.push(l); }
+      let h = l.holes.find((x: any) => x.hole === t.hole); if (!h) { h = { hole: t.hole, tasks: [] as any[] }; l.holes.push(h); if (t.hole) c.holes++; }
+      h.tasks.push(t); c.tasks++;
+    }
+    for (const c of courses) for (const l of c.layouts) l.holes.sort((x: any, y: any) => (x.hole || 0) - (y.hole || 0));
+    const act = `${ACTIVE} AND code != 'provider-outage'`;
+    const counts = {
+      affectedCourses: cnt(sql, `SELECT COUNT(DISTINCT cid) AS c FROM mc_task WHERE ${act}`),
+      affectedHoles: cnt(sql, `SELECT COUNT(*) AS c FROM (SELECT DISTINCT cid, layout, hole FROM mc_task WHERE ${act} AND hole > 0)`),
+      outstanding: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${act}`),
+      inProgress: cnt(sql, "SELECT COUNT(*) AS c FROM mc_task WHERE status = 'in-progress' AND code != 'provider-outage'"),
+      unassigned: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${act} AND assignee IS NULL`),
+      blocking: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${act} AND severity = 'block'`),
+      completed: cnt(sql, "SELECT COUNT(*) AS c FROM mc_task WHERE status = 'resolved' AND code != 'provider-outage'"),
+      completed7: cnt(sql, "SELECT COUNT(*) AS c FROM mc_task WHERE status = 'resolved' AND code != 'provider-outage' AND resolved_at >= ?", now - 7 * DAY),
+      autoResolved: cnt(sql, "SELECT COUNT(*) AS c FROM mc_task WHERE status = 'resolved' AND code != 'provider-outage' AND resolved_by = 'system'"),
+      dismissed: cnt(sql, "SELECT COUNT(*) AS c FROM mc_task WHERE status = 'dismissed'"),
+      outages: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE} AND code = 'provider-outage'`),
+    };
+    const active = cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE}`); const cap = metaGet(sql, "cap");
+    return Response.json({ ok: true, at: now, status, counts, courses, total: tasks.length, shown: shown.length,
+      caps: { active, maxActive: L.maxActive, perCourse: L.perCourse, newPerHour: L.newPerHour, keepResolved: L.keepResolved, resolvedDays: L.resolvedDays, full: active >= L.maxActive,
+        hit: cap && now - Number(cap.at) < 7 * DAY ? { kind: cap.kind, at: Number(cap.at), dropped: Number(cap.dropped) || 0 } : null }, demandDays: DEMAND_WINDOW });
+  }
+  if (op === "count") return Response.json({ ok: true, n: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE cid = ? AND layout = ? AND ${ACTIVE}`, String(b.cid || ""), String(b.layout || "")) });
+  if (op === "get") {
+    const r = one(sql, "SELECT * FROM mc_task WHERE id = ?", Number(b.id)); if (!r) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+    const c = host.course(String(r.cid));
+    const history = (sql.exec("SELECT at,by_txt,op,reason FROM mc_log WHERE task = ? ORDER BY id DESC LIMIT 60", r.id).toArray() as any[]).map((h) => ({ at: Number(h.at), by: h.by_txt, op: h.op, reason: h.reason || "" }));
+    return Response.json({ ok: true, task: { ...taskOut(r), course: c?.name || "", where: c?.where || "" }, history });
+  }
+  if (op === "act") {
+    const r = one(sql, "SELECT * FROM mc_task WHERE id = ?", Number(b.id)); if (!r) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+    const by = String(b.by || "admin").slice(0, 60), action = String(b.action || ""), reason = String(b.reason || "").trim().slice(0, 300);
+    const key = `cid:${r.cid}${r.layout ? "/" + r.layout : ""}`;
+    const fin = (opName: string, why: string) => { log(sql, r.id, now, by, opName, why); audit(`task-${opName}`, key, by, { reason: why, task: Number(r.id), code: r.code, hole: Number(r.hole) || null }); return Response.json({ ok: true, task: taskOut(one(sql, "SELECT * FROM mc_task WHERE id = ?", r.id)) }); };
+    const needReason = () => Response.json({ ok: false, error: "reason-required" }, { status: 400 });
+    const closed = r.status === "resolved" || r.status === "dismissed";
+    if (action === "assign") {
+      const to = String(b.assignee || by).trim().slice(0, 60); if (!to) return Response.json({ ok: false, error: "assignee-required" }, { status: 400 });
+      if (closed) return Response.json({ ok: false, error: "closed" }, { status: 409 });
+      sql.exec("UPDATE mc_task SET assignee = ? WHERE id = ?", to, r.id); return fin("assigned", reason || `assigned to ${to}`);
+    }
+    if (action === "unassign") { if (closed) return Response.json({ ok: false, error: "closed" }, { status: 409 }); sql.exec("UPDATE mc_task SET assignee = NULL, status = CASE WHEN status = 'in-progress' THEN 'open' ELSE status END WHERE id = ?", r.id); return fin("unassigned", reason || "assignment removed"); }
+    if (action === "start") { if (closed) return Response.json({ ok: false, error: "closed" }, { status: 409 }); sql.exec("UPDATE mc_task SET status = 'in-progress', assignee = COALESCE(assignee, ?) WHERE id = ?", by, r.id); return fin("started", reason || "work started"); }
+    if (action === "stop") { if (r.status !== "in-progress") return Response.json({ ok: false, error: "not-in-progress" }, { status: 409 }); sql.exec("UPDATE mc_task SET status = 'open' WHERE id = ?", r.id); return fin("stopped", reason || "work paused"); }
+    if (action === "resolve" || action === "dismiss") {
+      if (closed) return Response.json({ ok: false, error: "closed" }, { status: 409 });
+      if (reason.length < 3) return needReason();
+      sql.exec("UPDATE mc_task SET status = ?, resolved_at = ?, resolved_by = ?, resolution = ? WHERE id = ?", action === "resolve" ? "resolved" : "dismissed", now, by, reason, r.id);
+      return fin(action === "resolve" ? "resolved" : "dismissed", reason);
+    }
+    if (action === "reopen") {
+      if (!closed) return Response.json({ ok: false, error: "not-closed" }, { status: 409 });
+      if (reason.length < 3) return needReason();
+      sql.exec("UPDATE mc_task SET status = 'open', resolved_at = NULL, resolved_by = NULL, resolution = NULL, reopened = reopened + 1 WHERE id = ?", r.id); return fin("reopened", reason);
+    }
+    return Response.json({ ok: false, error: "bad-action" }, { status: 400 });
+  }
+  // Provider outages whose next automatic re-ask is due. Each one handed out is pushed back at once (doubling wait),
+  // so two callers never re-ask the same course and the number of re-asks per outage is bounded.
+  if (op === "due") {
+    const n = Math.max(1, Math.min(5, Number(b.limit) || 2));
+    const idF = Number(b.id) || 0;
+    const rows = (idF ? sql.exec(`SELECT * FROM mc_task WHERE id = ? AND code = 'provider-outage' AND ${ACTIVE}`, idF) : sql.exec(`SELECT * FROM mc_task WHERE code = 'provider-outage' AND ${ACTIVE} AND retry_n < ? AND COALESCE(retry_at, 0) <= ? ORDER BY retry_at ASC LIMIT ?`, L.maxRetry, now, n)).toArray() as any[];
+    for (const r of rows) { const k = (Number(r.retry_n) || 0) + 1; sql.exec("UPDATE mc_task SET retry_n = ?, retry_at = ? WHERE id = ?", k, now + backoffMs(host.env, k), r.id); log(sql, r.id, now, idF ? String(b.by || "admin").slice(0, 60) : "system", "retry", `asked the map provider again (attempt ${k}${idF ? ", by an administrator" : ` of ${L.maxRetry}`})`); }
+    return Response.json({ ok: true, due: rows.map((r) => ({ id: Number(r.id), cid: r.cid, layout: r.layout || null })) });
+  }
+  return Response.json({ ok: false, error: "bad-op" }, { status: 400 });
+}
