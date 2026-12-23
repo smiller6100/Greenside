@@ -622,13 +622,39 @@ export function groupMatchesName(g: { key: string; label: string }, name: string
 }
 
 export type StructHole = { num: number | null; measurable: boolean; hasTee: boolean; hasGreen: boolean; greenSrc: string; teeSrc: string; twoNode: boolean; contained: boolean | null;
-  linkToNextM: number | null; link: "ok" | "long" | "break" | null; reversedSuspect: boolean; notes: string[] };
+  linkToNextM: number | null; link: "ok" | "long" | "break" | null; reversedSuspect: boolean; notes: string[];
+  /** P12R3 — metres the farther of tee / green lies beyond the nearest boundary edge (null = not measured) */ outsideM?: number | null;
+  /** P12R3 — this hole's green is also another hole's green (same spot): it does not establish this hole's direction */ greenShared?: boolean };
 export type StructEvidence = {
   holes: StructHole[]; count: number; numbered: number; complete: boolean; expected: number | null; duplicates: number[]; missing: number[]; unnumbered: number;
   measurable: number; contained: number | null; outside: number[]; links: number; longWalks: number[]; continuityBreaks: number[]; medianLinkM: number | null;
   reversed: number[]; shiftSuspect: number | null; swapSuspect: [number, number][]; missingTee: number[]; missingGreen: number[]; twoNode: number[];
   flags: string[]; ok: boolean };
 const LINK_OK = 350, LINK_BREAK = 700; // metres from a green to the next tee: a normal walk / a long walk (crossings, a ride) / not the next hole
+// metres from a point to a segment (local flat approximation; boundary edges are short)
+const segMeters = (p: LL, a: LL, b: LL) => { const k = Math.cos((p[0] * Math.PI) / 180), x = (q: LL) => (q[1] - p[1]) * 111320 * k, y = (q: LL) => (q[0] - p[0]) * 110540;
+  const ax = x(a), ay = y(a), bx = x(b), by = y(b), dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0; return Math.hypot(ax + t * dx, ay + t * dy); };
+/** P12R3 — STRUCTURAL HOLD POLICY (general, any course; no scorecard needed). A structural finding is normally a
+ *  suspicion for a person. Two findings are held on an UNVERIFIED map because the evidence is positive, not a guess:
+ *    outside   the hole's tee or green lies at least OUT_HOLD_M beyond the nearest edge of the course boundary. A
+ *              boundary drawn a little tight puts a tee a few metres out; a hole this far out is not on this course.
+ *              Held only when the distance was MEASURED (boundary rings, or the parser's stamp): a bare "outside" flag
+ *              with no distance is reported, not held.
+ *    reversed  routing says the hole joins both neighbours far better turned round (see structuralEvidence: the two
+ *              links together shrink by more than half and by more than the hole's own length), AND nothing mapped
+ *              fixes its direction: the green is only the end of the drawn line (no green outline or pin), or the
+ *              green it was given is ANOTHER hole's green (the same spot is two holes' green: a line drawn backwards
+ *              ends at its own tee, which sits beside the previous green, and picks that green up). With a mapped
+ *              green of its own the direction is known and the suspicion stays a report.
+ *  Nothing is corrected or renumbered: the hole's guidance is withheld until a person fixes or verifies the map. */
+export const OUT_HOLD_M = 100;
+export function structuralHolds(s: StructEvidence | null | undefined): { num: number; why: "outside" | "reversed"; detail: string }[] {
+  if (!s) return []; const out: { num: number; why: "outside" | "reversed"; detail: string }[] = [];
+  for (const h of s.holes) { if (h.num == null || !Number.isFinite(h.num)) continue;
+    if (h.contained === false && h.outsideM != null && h.outsideM >= OUT_HOLD_M) out.push({ num: h.num, why: "outside", detail: `${h.outsideM} m outside the course boundary` });
+    else if (h.reversedSuspect && (h.greenSrc === "end" || h.greenSrc === "none" || h.greenShared)) out.push({ num: h.num, why: "reversed", detail: h.greenShared ? "joins its neighbours only when turned round, and the green it ends at is another hole's green" : "joins its neighbours only when turned round, and no mapped green fixes its direction" }); }
+  return out.sort((a, b) => a.num - b.num);
+}
 const inRing = (pt: LL, ring: LL[]) => { let inside = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const yi = ring[i][0], xi = ring[i][1], yj = ring[j][0], xj = ring[j][1]; if (((yi > pt[0]) !== (yj > pt[0])) && pt[1] < ((xj - xi) * (pt[0] - yi)) / (yj - yi) + xi) inside = !inside; } return inside; };
 /**
  * Structural evidence of a hole map, independent of any scorecard: numbering (complete 1..N, duplicates, gaps), each
@@ -649,7 +675,10 @@ export function structuralEvidence(map: any, opt?: { rings?: LL[][] | null; inne
     const tee: LL | null = isLL(h?.tee) ? h.tee : line.length ? line[0] : null; const green: LL | null = isLL(h?.greenC) ? h.greenC : line.length > 1 ? line[line.length - 1] : null;
     const q = h?.q || {}; const greenSrc = String(q.g || (Array.isArray(h?.green) && h.green.length ? "area" : green ? "end" : "none")), teeSrc = String(q.t || (Array.isArray(h?.tees) && h.tees.length ? "area" : tee ? "end" : "none"));
     const contained: boolean | null = rings.length ? !!(tee && green && inside(tee) && inside(green)) : q.in === 1 ? true : q.in === 0 ? false : null;
-    return { h, m, tee, green, num: m.ref, greenSrc, teeSrc, twoNode: line.length === 2, contained, measurable: !!(m.lineYds && m.lineYds > 0) }; });
+    // how far outside: measured against the supplied rings, else the parser's own stamp (q.out); null = not measured
+    const edgeM = (p: LL) => Math.min(...rings.map((r) => { let d = Infinity; for (let i = 0; i + 1 < r.length; i++) d = Math.min(d, segMeters(p, r[i], r[i + 1])); return d; }));
+    const outsideM: number | null = contained !== false ? null : rings.length ? Math.round(Math.max(tee && !inside(tee) ? edgeM(tee) : 0, green && !inside(green) ? edgeM(green) : 0)) : Number.isFinite(Number(q.out)) && Number(q.out) >= 0 && q.out !== null && q.out !== undefined ? Number(q.out) : null;
+    return { h, m, tee, green, num: m.ref, greenSrc, teeSrc, twoNode: line.length === 2, contained, outsideM, measurable: !!(m.lineYds && m.lineYds > 0) }; });
   const numbered = hs.filter((x) => x.num != null); const by = new Map<number, typeof hs>(); for (const x of numbered) { const a = by.get(x.num as number) || []; a.push(x); by.set(x.num as number, a); }
   const present = [...by.keys()].sort((a, b) => a - b); const duplicates = present.filter((v) => (by.get(v) as any[]).length > 1);
   const top = present.length ? present[present.length - 1] : 0; const expected = opt?.expected && opt.expected > 0 ? opt.expected : top ? (top <= 9 ? 9 : top <= 18 ? 18 : top) : null;
@@ -681,11 +710,11 @@ export function structuralEvidence(map: any, opt?: { rings?: LL[][] | null; inne
     if (x.greenSrc === "end") notes.push("no mapped green: the end of the hole line stands in for it"); if (x.greenSrc === "node") notes.push("green known as a point only (no outline)");
     if (x.teeSrc === "end") notes.push("no mapped tee box: the start of the hole line stands in for it");
     if (x.twoNode) notes.push("hole drawn as a straight two-point line (a dogleg would not be followed)");
-    if (x.contained === false) notes.push("tee or green lies outside the course boundary");
+    if (x.contained === false) notes.push(x.outsideM != null ? `tee or green lies ${x.outsideM} m outside the course boundary` : "tee or green lies outside the course boundary");
     if (link === "break") notes.push(`the next hole's tee is ${Math.round(d as number)} m from this green: not consecutive holes as numbered`); else if (link === "long") notes.push(`long walk to the next tee (${Math.round(d as number)} m)`);
     const rev = x.num != null && reversed.includes(x.num); if (rev) notes.push("joins its neighbours better with tee and green exchanged (drawn green-to-tee?)");
     if (x.h?.q?.rev) notes.push("the hole line was drawn green-to-tee in OpenStreetMap and has been turned round");
-    return { num: x.num, measurable: x.measurable, hasTee: !!x.tee, hasGreen: !!x.green, greenSrc: x.greenSrc, teeSrc: x.teeSrc, twoNode: x.twoNode, contained: x.contained, linkToNextM: d == null ? null : Math.round(d), link, reversedSuspect: rev, notes }; });
+    return { num: x.num, measurable: x.measurable, hasTee: !!x.tee, hasGreen: !!x.green, greenSrc: x.greenSrc, teeSrc: x.teeSrc, twoNode: x.twoNode, contained: x.contained, outsideM: x.outsideM, greenShared: !!x.green && x.greenSrc !== "end" && x.greenSrc !== "none" && hs.some((o) => o !== x && !!o.green && geoMeters(o.green as LL, x.green as LL) < 15), linkToNextM: d == null ? null : Math.round(d), link, reversedSuspect: rev, notes }; });
   const judgedIn = hs.filter((x) => x.contained != null); const outside = hs.filter((x) => x.contained === false).map((x) => x.num ?? -1);
   const missingTee = hs.filter((x) => x.teeSrc === "end" || x.teeSrc === "none").map((x) => x.num ?? -1), missingGreen = hs.filter((x) => x.greenSrc === "end" || x.greenSrc === "none").map((x) => x.num ?? -1), twoNode = hs.filter((x) => x.twoNode).map((x) => x.num ?? -1);
   const unnumbered = hs.length - numbered.length; const complete = !!expected && !missing.length && !duplicates.length && !unnumbered && numbered.length === expected;
@@ -700,4 +729,4 @@ export function structuralEvidence(map: any, opt?: { rings?: LL[][] | null; inne
     ok: complete && !continuityBreaks.length && !reversed.length && !swapSuspect.length && shiftSuspect == null && !outside.length };
 }
 /** Compact structural summary for a hole-map response. */
-export const structSummary = (s: StructEvidence) => ({ ok: s.ok, complete: s.complete, holes: s.count, dup: s.duplicates, missing: s.missing, breaks: s.continuityBreaks, long: s.longWalks, reversed: s.reversed, swapped: s.swapSuspect, shift: s.shiftSuspect, outside: s.outside, noTee: s.missingTee.length, noGreen: s.missingGreen.length, flags: s.flags.slice(0, 5) });
+export const structSummary = (s: StructEvidence) => ({ ok: s.ok, complete: s.complete, holes: s.count, dup: s.duplicates, missing: s.missing, breaks: s.continuityBreaks, long: s.longWalks, reversed: s.reversed, swapped: s.swapSuspect, shift: s.shiftSuspect, outside: s.outside, noTee: s.missingTee.length, noGreen: s.missingGreen.length, flags: s.flags.slice(0, 5), ...(structuralHolds(s).length ? { held: structuralHolds(s).map((x) => ({ hole: x.num, why: x.why, detail: x.detail })) } : {}) });

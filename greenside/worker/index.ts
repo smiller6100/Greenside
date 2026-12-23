@@ -1071,7 +1071,10 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     const tp = !holeTees.length && teePts.length ? nearest(tee, teePts) : null;
     const q: any = { g: green ? "area" : pin ? "node" : "end", t: holeTees.length ? "area" : tp && tp.best && tp.bd < 40 ? "node" : "end" };
     if (line.length === 2) q.two = 1; if (rev) q.rev = 1;
-    if (chosenRings.length) q.in = chosenRings.some((r) => inBoundary(tee, r)) && chosenRings.some((r) => inBoundary(greenC, r)) ? 1 : 0;
+    if (chosenRings.length) { const inT = chosenRings.some((r) => inBoundary(tee, r)), inG = chosenRings.some((r) => inBoundary(greenC, r)); q.in = inT && inG ? 1 : 0;
+      // P12R3 — HOW FAR outside (metres from the nearest boundary edge, the farther of tee and green; `og` = the green's
+      // own distance). A boundary drawn a little tight is common; a hole far outside it is not this course's hole.
+      if (!q.in) { const far = (pt: number[]) => Math.round(Math.min(...chosenRings.map((r) => hmPerpToPath(pt, r)))); const ot = inT ? 0 : far(tee), og = inG ? 0 : far(greenC); q.out = Math.max(ot, og); q.og = og; } }
     return { ref: ref != null && isFinite(ref) ? ref : null, par, line, tee, green: green ? green.poly : null, greenC, fairways: holeFairways, rough: holeRough, tees: holeTees, hazards, teeToGreenYds: hmYds(hmHav(tee, greenC)), q };
   }).sort((a: any, b: any) => (a.ref || 99) - (b.ref || 99));
 

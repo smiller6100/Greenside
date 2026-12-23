@@ -20,7 +20,7 @@
 //
 // Dependencies are injected (catalog fetch, live geometry source) so the fail-closed behaviour is testable with a
 // catalog that fails in every way a real one can.
-import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
+import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, structuralHolds, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
 import { idMapKey, validCourseId, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { mapScope, legacyMapKey, scopedMapKey } from "../src/lib/teeAssoc";
 
@@ -185,16 +185,20 @@ export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean,
   if (!map || !map.available || !Array.isArray(map.holes)) return;
   for (const k of ["assoc", "guidance", "trusted", "holdHoles", "geoState", "conflict", "resolvedHoles", "validation"]) delete map[k];
   if (verified) map.trusted = true; // a person verified this geometry: devices keep it without re-deriving
-  // Structural evidence (numbering, routing continuity, containment, missing tee/green), card or no card. Report only.
-  try { map.struct = structSummary(structuralEvidence(map)); } catch { delete map.struct; }
+  // Structural evidence (numbering, routing continuity, containment, missing tee/green), card or no card. A report,
+  // except the two findings with positive evidence (structuralHolds: a hole measured well outside the boundary, a hole
+  // routing shows reversed with no mapped green fixing its direction): on an UNVERIFIED map those holes are held, with
+  // or without a scorecard. A verified map is never altered by structure (a person checked it).
+  let sHold: number[] = [];
+  try { const se = structuralEvidence(map); map.struct = structSummary(se); if (!verified) sHold = structuralHolds(se).map((x) => x.num); } catch { delete map.struct; }
   const authCard = !!opt.authCard && !!card;
   const amb = !verified && map.ambiguous ? map.ambiguous : null;
-  if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (amb) map.guidance = "withheld"; return; }
+  if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (amb) map.guidance = "withheld"; if (sHold.length) map.holdHoles = sHold; return; }
   const rep = assocReport(map.holes, card); map.assoc = assocSummary(rep);
   if (!authCard) (map.assoc as any).private = true;
   if (guidanceWithheld(rep, verified)) map.guidance = "withheld";
   if (amb && rep.status !== "ok") map.guidance = "withheld";
-  const bad = [...new Set([...holesToHold(rep), ...(amb ? amb.dup : [])])].map(Number).sort((x, y) => x - y);
+  const bad = [...new Set([...holesToHold(rep), ...(amb ? amb.dup : []), ...sHold])].map(Number).sort((x, y) => x - y);
   if (verified) {
     const res = (Array.isArray(opt.integ?.resolved) ? opt.integ.resolved.map(Number) : []).filter((h: number) => bad.includes(h));
     const hold = bad.filter((h) => !res.includes(h));
