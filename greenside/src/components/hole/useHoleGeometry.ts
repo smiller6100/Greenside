@@ -95,7 +95,7 @@ export function useHoleGeometry(opts: {
     // attribution the map shows); satellite imagery is never stored (see HoleMapGL ESRI_TILES).
     // P12 §2 — a map on this device is re-validated against THIS round's scorecard before it is shown: a copy saved
     // before the server learned it was another course's holes (Greywalls showing Heritage) is dropped, not flashed.
-    const trusted = (m: any) => m && (m.provenance === "verified" || m.provenance === "admin");
+    const trusted = (m: any) => m && m.trusted === true; // verified by a person (server-stamped)
     const layouted = !!(opts.courseLayout || (opts.nines || []).length); // a selection of nines is not validated yet
     const fitsCard = (m: any) => !m || !m.available || trusted(m) || layouted || assocReport(m.holes, card).status !== "mismatch";
     const readOk = () => { const m: any = readCachedHoleMap(lat, lng, n, scope, ident); return m && m.guidance !== "withheld" && fitsCard(m) ? m : null; };

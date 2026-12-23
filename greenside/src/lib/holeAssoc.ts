@@ -178,9 +178,28 @@ export function assocReport(mapHoles: any[], card: CardHole[]): AssocReport {
   if (cols.length >= 3 && cardRows.length >= 3) {
     const n = Math.max(cardRows.length, cols.length);
     const C: number[][] = []; for (let i = 0; i < n; i++) { C.push([]); for (let j = 0; j < n; j++) C[i].push(i < cardRows.length && j < cols.length ? holeFit(cardRows[i], cols[j]).cost : 0.5); }
-    const asg = hungarian(C); let tot = 0, cnt = 0; const mapping: { ref: number; num: number }[] = [];
+    const asg = hungarian(C); let tot = 0, cnt = 0; let mapping: { ref: number; num: number }[] = [];
     for (let i = 0; i < cardRows.length; i++) { const j = asg[i]; if (j >= 0 && j < cols.length) { tot += C[i][j]; cnt++; mapping.push({ ref: cols[j].ref as number, num: Number(cardRows[i].num) }); } }
     bestCost = cnt ? tot / cnt : storedCost;
+    // Many assignments tie when the card has little yardage (every par 3 "fits" every par-3 slot), so the optimum
+    // itself is arbitrary. The SIMPLEST explanation that is as good as the optimum is preferred: one swap, two swaps,
+    // a shift, a reversal; only then a general permutation (which keeps every hole it can in place).
+    const colOf = new Map<number, number>(); cols.forEach((m, j) => { if (!colOf.has(m.ref as number)) colOf.set(m.ref as number, j); });
+    const numsAll = cardRows.map((c) => Number(c.num)), nR = cardRows.length;
+    const costOf = (f: (num: number, i: number) => number): number | null => { let t = 0; for (let i = 0; i < nR; i++) { const j = colOf.get(f(numsAll[i], i)); if (j == null) return null; t += C[i][j]; } return t; };
+    const structured = cols.length === nR && colOf.size === nR && numsAll.every((x) => colOf.has(x));
+    if (structured && cnt === nR) {
+      const tol = tot + 0.05; let pick: ((num: number, i: number) => number) | null = null;
+      const swapF = (pairs: [number, number][]) => (num: number) => { for (const [a, b] of pairs) { if (num === a) return b; if (num === b) return a; } return num; };
+      const gain: { p: [number, number]; t: number }[] = [];
+      for (let a = 0; a < nR && !pick; a++) for (let b = a + 1; b < nR; b++) { const f = swapF([[numsAll[a], numsAll[b]]]); const t = costOf(f); if (t == null) continue; if (t <= tol) { pick = f; break; } gain.push({ p: [numsAll[a], numsAll[b]], t }); }
+      if (!pick) { gain.sort((x, y) => x.t - y.t); const top = gain.slice(0, 12);
+        for (let a = 0; a < top.length && !pick; a++) for (let b = a + 1; b < top.length; b++) { const A = top[a].p, B = top[b].p; if (A[0] === B[0] || A[0] === B[1] || A[1] === B[0] || A[1] === B[1]) continue; const f = swapF([A, B]); const t = costOf(f); if (t != null && t <= tol) { pick = f; break; } } }
+      for (let k = 1; k < nR && !pick; k++) { const f = (_: number, i: number) => numsAll[(i + k) % nR]; const t = costOf(f); if (t != null && t <= tol) pick = f; }
+      if (!pick) { const f = (_: number, i: number) => numsAll[nR - 1 - i]; const t = costOf(f); if (t != null && t <= tol) pick = f; }
+      if (pick) mapping = numsAll.map((num, i) => ({ ref: pick!(num, i), num }));
+      else { const A2 = C.map((r, i) => r.map((v, j) => (cols[j] && cols[j].ref === numsAll[i] ? v - 0.03 : v))); const a2 = hungarian(A2); mapping = numsAll.map((num, i) => ({ ref: cols[a2[i]].ref as number, num })); }
+    }
     // Offer another numbering only when the stored one clearly fails (a wrong number always breaks at least two
     // holes) and the alternative clearly fits.
     const moved = mapping.filter((x) => x.ref !== x.num);

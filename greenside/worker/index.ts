@@ -152,6 +152,17 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
 }
 
 const GS_UA = "GreenSideStrokes/1.0 (+https://greensidestrokes.com; golf hole maps)";
+// P12 §3 — raw OpenStreetMap golf data around a point, for the ADMIN mapping workspace (never cached, never banked):
+// the Overpass mirrors first, then OpenStreetMap's own API. `answered` false = no source could be reached.
+async function osmRawFor(lat: number, lng: number): Promise<{ elements: any[] | null; answered: boolean }> {
+  const around = (r: number) => `(around:${r},${lat},${lng})`;
+  const q = `[out:json][timeout:20];(way["golf"]${around(2500)};relation["golf"]${around(2500)};way["leisure"="golf_course"]${around(2500)};relation["leisure"="golf_course"]${around(2500)};way["natural"="water"]${around(2000)};);out geom;`;
+  let answered = false;
+  const d: any = await Promise.race([overpassJson(q), new Promise((r) => setTimeout(() => r(null), 20000))]).catch(() => null);
+  if (d && Array.isArray(d.elements)) { answered = true; if (d.elements.length) return { elements: d.elements, answered }; }
+  for (const half of [1700, 1100]) { const els = await osmMapElements(lat, lng, half).catch(() => null); if (els) { answered = true; if (els.length) return { elements: els, answered }; } }
+  return { elements: null, answered };
+}
 const OVERPASS_EPS = ["https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass-api.de/api/interpreter"];
 
 // Fetch raw OSM data for a box around (lat,lng) from the canonical OSM API and reshape it into the
@@ -271,9 +282,16 @@ async function cardForIdent(env: any, ident: MapIdent | null): Promise<CardHole[
 }
 // Stamp the association verdict on a hole-map response. A clear mismatch on an unverified map withholds GPS guidance
 // (the client keeps scoring and shows no hole distances) — a golfer is never shown another hole's map as theirs.
+// P12 §3 — provider health for the admin dashboard: one daily counter per LIVE OpenStreetMap lookup outcome (a saved
+// map costs nothing and is not counted). Fire-and-forget; a failed counter never affects the golfer.
+function mapMetric(env: any, ctx: any, map: any, type?: string) {
+  const t = type || (map && map.available ? "map_ok" : map && map.reason === "provider-unavailable" ? "map_unavail" : "map_none");
+  try { ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: t }) }).catch(() => {})); } catch { /* */ }
+}
 function stampAssoc(map: any, card: CardHole[] | null, verified: boolean) {
   if (!map || !map.available || !Array.isArray(map.holes)) return;
-  delete map.assoc; delete map.guidance;
+  delete map.assoc; delete map.guidance; delete map.trusted;
+  if (verified) map.trusted = true; // a human verified this geometry: devices keep it without re-deriving
   if (!card) return;
   const rep = assocReport(map.holes, card); map.assoc = assocSummary(rep);
   if (guidanceWithheld(rep, verified)) map.guidance = "withheld";
@@ -664,7 +682,7 @@ function hmAlong(c: number[], tee: number[], gEnd: number[]): number {
   return (C[0] * G[0] + C[1] * G[1]) / L;
 }
 
-function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null) {
+function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null, opt?: { pick?: number; list?: boolean }): any {
   const els = (data && data.elements) || [];
   const ways = els.filter((e: any) => e.type === "way" && Array.isArray(e.geometry) && e.geometry.length);
   const g = (v: string) => ways.filter((w: any) => w.tags && w.tags.golf === v);
@@ -753,6 +771,10 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     // Accumulate boundaries that move the running hole count TOWARD wantHoles. A 27/36-hole
     // facility is often drawn as separate pieces (an 18 plus a 9, or three 9s); this gathers all
     // of them while still stopping before it pulls in a genuinely different course nearby.
+    // P12 §3 (admin mapping workspace): list every OSM course drawn at this facility, or build exactly the one chosen.
+    if (opt?.list) return { candidates: pre.map((x) => ({ i: courses.indexOf(x.c), name: bName.get(x.c.ring) || null, holes: x.n, atPoint: !!x.contains, meters: Math.round(x.dist), nameMatch: x.named, fit: x.fit,
+      refs: x.c.holes.map((w: any) => parseInt(w.tags.ref)).filter((n: number) => Number.isFinite(n)).sort((a: number, b: number) => a - b) })) };
+    if (opt?.pick != null) scored = pre.filter((x) => courses.indexOf(x.c) === opt.pick);
     let cum = 0;
     for (const s of scored) {
       const after = cum + s.n;
@@ -1695,6 +1717,34 @@ export default {
       // layouts and the saved map for the chosen layout (never generates; the mapper calls POST /api/holemap, the same
       // path rounds use, to discover OSM geometry and save it). mapedit applies audited tee / green placements and
       // verification to the SAVED map of that course + layout.
+      // ---- P12 §3 — Course Data Admin workspace (platform administration; admin key enforced above for /api/admin/*) ----
+      if (path === "/api/admin/courses/dashboard" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/admindash")).text(), { headers: { "content-type": "application/json" } });
+      if (path === "/api/admin/courses/list" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/adminlist")).text(), { headers: { "content-type": "application/json" } });
+      if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
+      if ((path === "/api/admin/courses/archive" || path === "/api/admin/courses/geoqa") && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
+        const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
+        const r = await catalog(env).fetch(`https://do/${path.endsWith("archive") ? "archive" : "geoqa"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
+      // The OpenStreetMap courses drawn at this facility, each judged against the scorecard. Read-only: nothing is saved.
+      if (path === "/api/admin/courses/osmcourses" && request.method === "GET") {
+        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(url.searchParams.get("id") || "")}`)).json().catch(() => ({ found: false }));
+        if (!rec || !rec.found || !validCourseId(rec.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        if (rec.lat == null || rec.lng == null) return Response.json({ ok: false, error: "no-location" }, { status: 400 });
+        const raw = await osmRawFor(Number(rec.lat), Number(rec.lng));
+        if (!raw.elements) return Response.json({ ok: false, error: raw.answered ? "no-geometry" : "provider-unavailable" }, { status: raw.answered ? 404 : 503 });
+        const oCard = !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null) : null;
+        const listed: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, rec.name, oCard, { list: true });
+        const out = ((listed && listed.candidates) || []).slice(0, 8).map((c: any) => {
+          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pick: c.i });
+          const holes = built && built.available ? built.holes.filter((h: any) => Number.isFinite(h.ref)) : [];
+          const rep = oCard && holes.length ? assocReport(holes, oCard) : null;
+          return { ...c, holes: holes.length, assoc: rep ? assocSummary(rep) : null, outline: holes.map((h: any) => ({ ref: h.ref, par: h.par ?? null, line: h.line, greenC: h.greenC || null, tee: h.tee || null, yds: h.teeToGreenYds ?? null })) };
+        });
+        return Response.json({ ok: true, courses: out });
+      }
       if ((path === "/api/admin/courses/mapview" && request.method === "GET") || (path === "/api/admin/courses/mapedit" && request.method === "POST")) {
         const b: any = request.method === "POST" ? await request.json<any>().catch(() => ({})) : {};
         const id = String(request.method === "POST" ? b.id || "" : url.searchParams.get("id") || "");
@@ -1709,11 +1759,24 @@ export default {
         const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, ident);
         const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json().catch(() => null);
         const saved = sm && sm.found ? { key: sm.key, version: sm.version, verified: sm.verified, provenance: sm.provenance, confidence: sm.confidence, map: sm.map } : null;
-        if (request.method === "GET") return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved });
-        if (!saved) return Response.json({ ok: false, error: "no-map", message: "Find this course's map first (Discover from OpenStreetMap), then edit it." }, { status: 404 });
+        // P12 §2/§3 — the scorecard the map is judged against (the whole course; composed nines are not validated yet)
+        // and the full association report for the saved map.
+        const mCard = !lay.layout && !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null) : null;
+        const assoc = saved && mCard ? assocReport(saved.map?.holes || [], mCard) : null;
+        if (request.method === "GET") return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved, card: mCard, assoc, key: mk.key });
         const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
         const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
-        const r = await catalog(env).fetch("https://do/mapedit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: saved.key, baseVersion: b.baseVersion, edits: b.edits, verify: !!b.verify, reason: b.reason, evidence: b.evidence, preview: !!b.preview, by }) });
+        // "Use this OpenStreetMap course": the Worker re-reads OSM and builds exactly the chosen course's holes.
+        let replace: any = undefined;
+        if (b.useOsm != null) {
+          const raw = await osmRawFor(Number(rec.lat), Number(rec.lng));
+          if (!raw.elements) return Response.json({ ok: false, error: raw.answered ? "no-geometry" : "provider-unavailable" }, { status: raw.answered ? 404 : 503 });
+          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pick: Number(b.useOsm) });
+          if (!built || !built.available) return Response.json({ ok: false, error: "no-geometry" }, { status: 404 });
+          replace = { holes: built.holes.filter((h: any) => Number.isFinite(h.ref)), osmName: built.osmName || null };
+        }
+        if (!saved && !b.create && !replace) return Response.json({ ok: false, error: "no-map", message: "This course has no map yet." }, { status: 404 });
+        const r = await catalog(env).fetch("https://do/mapedit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: saved ? saved.key : mk.key, baseVersion: b.baseVersion, edits: b.edits, renumber: b.renumber, replace, create: !saved, verify: !!b.verify, reason: b.reason, evidence: b.evidence, preview: !!b.preview, by }) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       // PAR9 — whole-catalog scorecard audit (the admin review queue): every stored card through the trust validator.
@@ -3533,9 +3596,9 @@ export default {
           if (gCard && !verified && (sm.name || "osm") === "osm" && assocReport(map.holes, gCard).status === "mismatch") map = null; }
       } catch { /* fall through to OSM */ }
       // Live fetch, banked permanently on success so the next visit is instant and offline-proof.
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, gCourse, gIdent, gCard); try { map = await resp.json(); } catch { /* */ } prov = "osm"; verified = false; }
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, gCourse, gIdent, gCard); try { map = await resp.json(); } catch { /* */ } prov = "osm"; verified = false; mapMetric(env, ctx, map); }
       if (!map) return Response.json({ available: false });
-      stampAssoc(map, gCard, verified);
+      stampAssoc(map, gCard, verified); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
       if (mk.scope) map.scope = mk.scope;
       if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
       normalizeHoleMap(map, prov);
@@ -3562,7 +3625,7 @@ export default {
       const pCard = (await cardForIdent(env, pIdent)) || (!pIdent?.layout && sent.length >= 3 ? sent : null);
       try { const sm: any = await withTimeout(getmap(), 3000); if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; pVerified = !!sm.verified;
         if (pCard && !pVerified && (sm.name || "osm") === "osm" && assocReport(map.holes, pCard).status === "mismatch") map = null; } } catch { /* */ }
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent, pCard); try { map = await resp.json(); } catch { /* */ } pVerified = false; }
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent, pCard); try { map = await resp.json(); } catch { /* */ } pVerified = false; mapMetric(env, ctx, map); }
       if (map && map.available && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) {
         const added = numberHolesFromCard(map, card);
         if (added > 0) {
@@ -3574,7 +3637,7 @@ export default {
       }
       if (map && mk.scope) map.scope = mk.scope;
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
-      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified); }
+      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); }
       return Response.json(map || { available: false });
     }
 
