@@ -10,6 +10,7 @@
 //   5. signing out of the account ends the admin session in the page and on the server (review)
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/p12r3_adminauth_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -59,6 +60,7 @@ const browser = await chromium.launch();
 async function newPage(account, hash = "#/") {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
+  await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); localStorage.setItem("gs:account", JSON.stringify(a)); } catch {} }, account);
   const pg = await ctx.newPage(); pg.on("pageerror", (e) => console.log("  PAGEERR", String(e).slice(0, 200)));
   const access = hash === "#/" ? pg.waitForResponse((r) => r.url().includes("/api/admin/access"), { timeout: 15000 }).catch(() => null) : null;
@@ -176,6 +178,40 @@ const dat = await newPage(DATA);
   ok((await pg.locator('[data-testid="course-data-admin"]').count()) === 0 && !sent.slice(n2).some(([, , k]) => k.startsWith("gsa1.")) && /not a platform administrator/.test(await pg.locator('[data-testid="cda-auth"]').innerText()), "a golfer who signs in on that tab afterwards gets no workspace and is told the account is not an administrator");
 }
 await own.ctx.close(); await dat.ctx.close();
+
+// ---- (review) the remembered "is an administrator" answer belongs to ONE account -------------------------------
+// A shared device: the owner used it, then another account is signed in on it. The menu entry is display only (the
+// server refuses everything), but the previous account's remembered answer must not put the entry in the next
+// account's menu, not even for the moment before the server answers.
+{ const { ctx, pg } = await newPage(OWNER); await openMenu(pg);
+  await pg.locator('[data-nav="course-admin"]').first().waitFor({ timeout: 8000 });
+  const c0 = await pg.evaluate(() => localStorage.getItem("gs:platform-role"));
+  ok(JSON.parse(c0).a === OWNER.id && JSON.parse(c0).v === "yes", `the owner's answer is remembered together with the account it is for (${c0})`);
+  // the owner's remembered answer is still on the device when the golfer's session starts, and the server is slow
+  let release; const gate = new Promise((r) => { release = r; });
+  await ctx.route("**/api/admin/access", async (r) => { await gate; await r.continue(); });
+  await pg.evaluate((g) => { localStorage.setItem("gs:account", JSON.stringify(g)); }, GOLFER);
+  await pg.reload({ waitUntil: "load" }); await openMenu(pg); await pg.waitForTimeout(500);
+  const kept = await pg.evaluate(() => localStorage.getItem("gs:platform-role"));
+  ok(kept === c0 && (await pg.locator('[data-nav="course-admin"]').count()) === 0, "another account on the same device, before the server has answered: no Course Data Admin entry, although the owner's answer is still stored");
+  release(); await until(async () => { const c = await pg.evaluate(() => localStorage.getItem("gs:platform-role")); return c && JSON.parse(c).a === GOLFER.id; }, 8000);
+  const c1 = await pg.evaluate(() => localStorage.getItem("gs:platform-role"));
+  ok(JSON.parse(c1).a === GOLFER.id && JSON.parse(c1).v === "no" && (await pg.locator('[data-nav="course-admin"]').count()) === 0, `after the answer: still no entry, and what is remembered is now the golfer's own answer (${c1})`);
+  await ctx.unroute("**/api/admin/access");
+  // an answer stored by an earlier build (a bare value, no account) is not trusted for anyone
+  let release2; const gate2 = new Promise((r) => { release2 = r; });
+  await ctx.route("**/api/admin/access", async (r) => { await gate2; await r.continue(); });
+  await pg.evaluate(() => { localStorage.setItem("gs:platform-role", "yes"); });
+  await pg.reload({ waitUntil: "load" }); await openMenu(pg); await pg.waitForTimeout(500);
+  ok((await pg.locator('[data-nav="course-admin"]').count()) === 0, "an answer remembered without an account (an earlier build's) shows no entry either");
+  release2(); await ctx.unroute("**/api/admin/access").catch(() => {});
+  // and back: the owner signed in again on that device gets the entry from the server's answer
+  await pg.evaluate((o) => { localStorage.setItem("gs:account", JSON.stringify(o)); }, OWNER);
+  const acc = pg.waitForResponse((r) => r.url().includes("/api/admin/access"), { timeout: 15000 }).catch(() => null);
+  await pg.reload({ waitUntil: "load" }); await acc; await openMenu(pg);
+  await pg.locator('[data-nav="course-admin"]').first().waitFor({ timeout: 8000 }).catch(() => {});
+  ok((await pg.locator('[data-nav="course-admin"]').count()) > 0, "the owner, signed in again, has the entry");
+  await ctx.close(); }
 
 await browser.close(); server.close(); await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch { /* */ }
 console.log(`p12r3_adminauth_app: ${PASS} passed, ${FAIL} failed`);

@@ -350,6 +350,64 @@ mf = mk({ PLATFORM_OWNERS: OWN.id, COURSE_MGMT: "ga" }); await mf.ready;
   ok(rr.ok && closed2 && closed2.code === 4403 && ((after.scores?.p1 || {})[2] == null) && (after.scores?.p1 || {})[1] === 4, `F: a revoked tester's next write is refused and the socket closed; the earlier score stands (close ${closed2 && closed2.code}, hole 2 = ${JSON.stringify((after.scores?.p1 || {})[2])})`);
 }
 
+// ---------------------------------------------------------------- G. (review, SB5) the test club's EVENTS on the test course
+// An outing the test club runs on the test course is a managed event with guest-facing routes (join, registration,
+// cards, boards). Those are gated like a private test round: reading or joining it needs an authorised tester
+// account. Controls: the same club's outing on an ordinary course (the pilot's guest flow) and an ordinary club's
+// outing are exactly as open as before.
+{ const SBO = "gss-test-club";
+  const mkOuting = async (org, a, body) => J(await post(`/api/org/${org}/outing`, a, body));
+  const T = await mkOuting(SBO, STAFF, cfg({ name: "Zqxmarker Test Day" }));
+  const N = await mkOuting(SBO, STAFF, { name: "Member-Guest", lat: 43, lng: -88, players: [{ id: "p1", name: "Pat", hcp: 10 }], course: white });
+  const club = await J(await post("/api/org/create", GOLF, { name: "Ordinary Golf Club" })); const ORD = club.id || club.orgId || (club.org && club.org.id);
+  const oc = await J(await post("/api/courses/contribute", GOLF, { confirmed: true, course: { name: "Ordinary Park Golf Club", where: "Anytown, WI", lat: 44.2, lng: -88.3, holes: white, tees: [{ name: "White", holes: white }] } }));
+  const O = await mkOuting(ORD, GOLF, { name: "Club Day", courseId: oc.id, courseName: "Ordinary Park Golf Club", lat: 44.2, lng: -88.3, players: [{ id: "p1", name: "Pat", hcp: 10 }], course: white, teeName: "White" });
+  for (const [org, a, X] of [[SBO, STAFF, T], [SBO, STAFF, N], [ORD, GOLF, O]]) if (X.code) await post(`/api/org/${org}/outing/${X.code}/registration`, a, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 60, collectEmail: "off" } });
+  ok(T.code && N.code && O.code && T.code !== N.code, `G: (setup) a test-club outing on the test course, a test-club outing on ordinary ground and an ordinary club's outing (${T.s}/${N.s}/${O.s} ${T.error || ""}${O.error || ""})`);
+  for (const [who, a] of [["an ordinary golfer", GOLF], ["a signed-out visitor", null]]) {
+    const rows = []; const add = async (label, p, expect) => { const d = await p; rows.push([label, d.s, leak(d), expect ? expect(d) : true]); };
+    await add("event state", get(`/api/round/${T.code}`, a).then(J), (d) => d.s === 403 && d.error === "sandbox-auth");
+    await add("event state with a made-up pass", get(`/api/round/${T.code}?sbx=${"a".repeat(32)}`, a).then(J), (d) => d.s === 403);
+    await add("event state with a tester's pass", (async () => { const m = await mint(T.code, STAFF); return J(await get(`/api/round/${T.code}?sbx=${m.pass}`, a)); })(), (d) => d.s === 403);
+    await add("live socket", open(T.code).then((o) => ({ s: o.status, _text: JSON.stringify(o.inbox) })), (d) => d.s === 403);
+    await add("join-info", get(`/api/outing/${T.code}/join-info`, a).then(J), (d) => d.managed !== true && !d.pub);
+    await add("registration resolve", post("/api/reg/resolve", a, { code: T.code }).then(J), (d) => !d.pub && d.ok !== true);
+    await add("registration find", post("/api/reg/find", a, { code: T.code, name: MARK }).then(J), (d) => !(d.matches || []).length);
+    await add("registration find by club", post("/api/reg/find", a, { orgId: SBO, code: T.code, name: MARK }).then(J), (d) => !(d.matches || []).length);
+    await add("tournament view", get(`/api/tournament/${T.code}`, a).then(J));
+    await add("tournament live board", get(`/api/tournament/${T.code}/live`, a).then(J));
+    await add("tournament self", post(`/api/tournament/${T.code}/self`, a, {}).then(J), (d) => d.ok !== true);
+    await add("sponsors", get(`/api/round/${T.code}/sponsors`, a).then(J), (d) => d.s === 403);
+    await add("club board", get(`/api/org/${SBO}/board`, a).then(J), (d) => d.s === 401 || d.s === 403);
+    await add("club display", get(`/api/org/${SBO}/tv`, a, { "x-tv-key": "nope" }).then(J), (d) => d.s >= 400 || d.ok === false);
+    await add("event detail", get(`/api/org/${SBO}/outing/${T.code}/detail`, a).then(J), (d) => d.s >= 400);
+    await add("event scoring", get(`/api/org/${SBO}/outing/${T.code}/scoring`, a).then(J), (d) => d.s >= 400);
+    await add("pin from the event", post("/api/savehole", a, { lat: 44.5, lng: -88.1, holeNum: 1, par: 4, code: T.code, green: { lat: 44.501, lng: -88.1, src: "tap" } }).then(J), (d) => d.ok === false);
+    if (a) await add("upload the event into my history", put("/api/account/round", a, { code: T.code, me: "p1", savedAt: Date.now(), endedAt: Date.now(), courseName: NAME, course: white, players: cfg().players, scores: { p1: { 1: 4 } } }).then(J), (d) => d.s === 403);
+    const bad = rows.filter((r) => r[2] || !r[3]);
+    ok(rows.length >= 17 && !bad.length, `G: ${rows.length} routes of the test club's event tried as ${who}: none reads or joins it${bad.length ? " — FAILED: " + bad.map((b) => `${b[0]} (${b[1]}${b[2] ? ", leaks" : ""})`).join("; ") : ""}`);
+  }
+  // an authorised tester: the pass opens it, and the club's own management views still read it
+  { const m = await mint(T.code, STAFF); const r = await read(T.code, m.pass, STAFF); const sc = await J(await get(`/api/org/${SBO}/outing/${T.code}/scoring`, STAFF)), dt = await J(await get(`/api/org/${SBO}/outing/${T.code}/detail`, STAFF));
+    const sock = await open(T.code, `&sbt=${m.ticket}`); const live = await until(() => gotState(sock), 4000); try { sock.ws && sock.ws.close(); } catch { /* */ }
+    ok(m.ok && r.s === 200 && r.outing === true && leak(r) && sock.status === 101 && live, `G: an authorised tester reads the event with an account-bound pass and joins it live (${r.s}, socket ${sock.status})`);
+    ok(sc.s === 200 && sc.ok !== false && dt.s === 200, `G: the test club's staff still manage it through the club's own pages (scoring ${sc.s}, detail ${dt.s})`);
+    const noPass = await read(T.code, null, STAFF); ok(noPass.s === 403, "G: even a tester's bare request, without a pass, is refused (the pass is what is checked)"); }
+  // controls: nothing changes for a guest of an ordinary event
+  for (const [label, X, org] of [["the test club's outing on ordinary ground", N, SBO], ["an ordinary club's outing", O, ORD]]) {
+    const st = await J(await get(`/api/round/${X.code}`, null)), ji = await J(await get(`/api/outing/${X.code}/join-info`, null)); const sock = await open(X.code); const live = await until(() => gotState(sock), 4000); try { sock.ws && sock.ws.close(); } catch { /* */ }
+    const m = await mint(X.code, STAFF);
+    ok(st.s === 200 && st.outing === true && Array.isArray(st.players) && ji.ok && ji.managed === true && ji.orgId === org && sock.status === 101 && live && m.s !== 200, `G: (control) ${label} is read and joined by a signed-out guest exactly as before, and has no pass to mint (${st.s}, join-info ${ji.managed}, socket ${sock.status}, mint ${m.s})`); }
+  // The deployment switch SANDBOX_EVENTS_GATE=all extends the gate to EVERY event the test club creates from then on
+  // (wherever it is played); an ordinary club is still untouched by it.
+  await mf.dispose(); mf = mk({ PLATFORM_OWNERS: OWN.id, COURSE_MGMT: "ga", SANDBOX_EVENTS_GATE: "all" }); await mf.ready;
+  const N2 = await mkOuting(SBO, STAFF, { name: "Member-Guest two", lat: 43, lng: -88, players: [{ id: "p1", name: "Pat", hcp: 10 }], course: white });
+  const O2 = await mkOuting(ORD, GOLF, { name: "Club Day two", courseId: oc.id, courseName: "Ordinary Park Golf Club", lat: 44.2, lng: -88.3, players: [{ id: "p1", name: "Pat", hcp: 10 }], course: white, teeName: "White" });
+  const n2 = await J(await get(`/api/round/${N2.code}`, null)), n2g = await J(await get(`/api/round/${N2.code}`, GOLF)), o2 = await J(await get(`/api/round/${O2.code}`, null)), nOld = await J(await get(`/api/round/${N.code}`, null));
+  const m2 = await mint(N2.code, STAFF); const n2t = m2.ok ? await read(N2.code, m2.pass, STAFF) : { s: 0 };
+  ok(N2.code && n2.s === 403 && n2g.s === 403 && n2t.s === 200, `G: with SANDBOX_EVENTS_GATE=all a new test-club event on ordinary ground is closed to guests and open to a tester with a pass (${n2.s}/${n2g.s}/${n2t.s})`);
+  ok(O2.code && o2.s === 200 && o2.outing === true && nOld.s === 200, `G: (control) under that switch an ordinary club's event, and an event created before the switch, are unchanged (${o2.s}/${nOld.s})`);
+}
 await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch { /* */ }
 console.log(`P12R3 sandbox and account security: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -5,6 +5,7 @@
 // an administrator resolves the conflict (reason + evidence), a fresh visit shows hole 3 again.
 // Run: npx vite build && (bundles) && node ux/p12r3_conflict_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -70,12 +71,13 @@ const browser = await chromium.launch();
 async function newPage(plant = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|workers\.dev/, (r) => r.abort());
+  const net = await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); localStorage.setItem("gs:account", JSON.stringify(a.acc)); for (const [k, v] of Object.entries(a.plant || {})) localStorage.setItem(k, v); } catch {} }, { acc: ACCOUNT, plant });
   const pg = await ctx.newPage();
   pg.on("pageerror", (e) => console.log("  PAGEERR", String(e).slice(0, 160)));
   await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
   await pg.locator(".cpi .searchbox input").waitFor({ timeout: 10000 });
-  return { ctx, pg };
+  return { ctx, pg, net };
 }
 const homePick = async (pg, term, name) => {
   await pg.locator(".cpi .searchbox input").fill(term);
@@ -106,17 +108,21 @@ const cat = async (path, b) => (await CAT.fetch(`https://do/${path}`, b ? { meth
 const adm = async (p, b) => (await mf.dispatchFetch(`${base}${p}`, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "x-admin-key": "K" }, body: b ? JSON.stringify(b) : undefined })).json();
 const C = await cat("upsert", { name: "Conflict Pines Golf Club", where: "Hartland, WI", holes: tees.find((t) => t.name === "Blue").holes, tees, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT });
 // The map a person verified: the real geometry (seeded as the verified admin map; `force` is test seeding only).
-const live = await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&cid=${C.id}&course=x`)).json();
+const live = await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${C.id}&course=x`)).json();
 ok(live.available && live.holes.length === 18 && JSON.stringify(live.holdHoles) === `[${K}]` && live.validation?.banked === false, `setup: the live build fails hole ${K} against the card and is not banked (${JSON.stringify(live.holdHoles)})`);
 await cat("savemap", { coordkey: `cid:${C.id}`, name: "admin", provenance: "admin", verified: true, force: true, map: { available: true, holes: live.holes, counts: live.counts, osmName: live.osmName } });
 const goHole = async (pg, n) => { for (let i = 1; i < n; i++) { await pg.getByRole("button", { name: "Next hole" }).click(); await pg.waitForTimeout(120); } await pg.waitForTimeout(500); };
 const prevHole = async (pg) => { await pg.getByRole("button", { name: /Previous hole|Prev/ }).first().click(); await pg.waitForTimeout(600); };
 const diagram = async (pg) => { const play = pg.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.waitForTimeout(600);
   const sw = pg.getByRole("button", { name: /Diagram/i }).first(); if (await sw.isVisible().catch(() => false)) await sw.click(); };
-const state = (pg) => pg.evaluate(() => ({ held: !!document.querySelector('[data-testid="hole-withheld"]'), all: !!document.querySelector('[data-testid="map-withheld"]'), text: document.body.innerText.replace(/\s+/g, " "), drawn: !!document.querySelector(".holemap-legend, .holemap svg, svg.holemap, .hole-diagram svg") }));
+const state = (pg) => pg.evaluate(() => ({ held: !!document.querySelector('[data-testid="hole-withheld"]'), all: !!document.querySelector('[data-testid="map-withheld"]'), nodist: !!document.querySelector('[data-testid="no-distances"]'), empty: !!document.querySelector(".holemap-empty"), legend: !!document.querySelector(".holemap-legend, .glmap-canvas"), head: (document.querySelector(".holehead .hnum, .gm-hn")?.textContent || ""), yd: (document.body.innerText.replace(/\s+/g, " ").match(/[BCF] \d{2,3}\b/g) || []), text: document.body.innerText.replace(/\s+/g, " "), drawn: !!document.querySelector(".holemap-legend, .holemap svg, svg.holemap, .hole-diagram svg") }));
+// "Shows its map" is asserted positively: the hole diagram is drawn with its legend, front / centre / back distances
+// are on screen as numbers, and none of the three "no distances" states is rendered.
+const shows = (st) => !st.held && !st.all && !st.nodist && !st.empty && st.legend && st.yd.length >= 2;
+const what = (st) => `${st.head}: legend ${st.legend}, distances ${JSON.stringify(st.yd)}, withheld ${st.held}/${st.all}, none ${st.nodist}`;
 const waitMap = async (pg) => { await pg.waitForFunction(() => document.querySelector('.holemap-legend, .holemap-empty') || /From mapped tee|From the tee/.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {}); for (let i = 0; i < 80 && !maps.length; i++) await pg.waitForTimeout(100); };
 
-let code = ""; const { ctx, pg } = await newPage();
+let code = ""; const { ctx, pg, net } = await newPage();
 {
   await homePick(pg, "conflict pines", "Conflict Pines Golf Club"); await homeTee(pg, "Blue");
   const { st } = await startRound(pg); code = await pg.evaluate(() => (location.hash.match(/#\/r\/([A-Za-z0-9]+)/) || [])[1] || "");
@@ -125,18 +131,18 @@ let code = ""; const { ctx, pg } = await newPage();
   const served = maps[maps.length - 1];
   ok(served && served.available && served.trusted === true && served.geoState === "verified" && JSON.stringify(served.conflict) === `[${K}]` && JSON.stringify(served.holdHoles) === `[${K}]`, `the app was served the verified map with hole ${K} flagged and held (conflict ${JSON.stringify(served?.conflict)}, hold ${JSON.stringify(served?.holdHoles)})`);
   const s1 = await state(pg);
-  ok(!s1.held && !s1.all, "hole 1 (unaffected) shows its map");
+  ok(shows(s1) && /Hole 1/.test(s1.head), `hole 1 (unaffected) shows its map with distances (${what(s1)})`);
   await goHole(pg, 2); const s2 = await state(pg);
   await goHole(pg, 2); const s3 = await state(pg); // -> hole 3
-  ok(!s2.held && !s2.all, "hole 2 (unaffected) shows its map");
-  ok(s3.held && !s3.all && new RegExp(`map for hole ${K} is being checked`).test(s3.text), `hole ${K}: "The map for hole ${K} is being checked", distances hidden, scoring still offered`);
+  ok(shows(s2) && /Hole 2/.test(s2.head), `hole 2 (unaffected) shows its map with distances (${what(s2)})`);
+  ok(s3.held && !s3.all && !s3.legend && s3.yd.length === 0 && new RegExp(`map for hole ${K} is being checked`).test(s3.text), `hole ${K}: "The map for hole ${K} is being checked", distances hidden, scoring still offered`);
   // Found while writing this test: in the satellite view a held hole had no hole selector and no scoring at all (the
   // on-map controls were its only ones). The header and the scoring cards now render for a held hole.
   const nav3 = await pg.evaluate(() => ({ next: !!document.querySelector('button[aria-label="Next hole"]:not([disabled])'), prev: !!document.querySelector('button[aria-label="Previous hole"]:not([disabled])'), head: (document.querySelector(".holehead .hnum")?.textContent || ""), cards: document.querySelectorAll(".hole-body .cards > *, .hole-body .pcard, .hole-body [class*=card]").length }));
   ok(nav3.next && nav3.prev && /Hole 3/.test(nav3.head) && nav3.cards > 0, `on the held hole the golfer can still change hole and score (next ${nav3.next}, prev ${nav3.prev}, "${nav3.head}", scoring cards ${nav3.cards})`);
   if (SHOT) await pg.screenshot({ path: join(SHOTS, "r3_verified_conflict_hole_held_390.png") });
   await goHole(pg, 2); const s4 = await state(pg); // -> hole 4
-  ok(!s4.held && !s4.all, "hole 4 (unaffected) shows its map again");
+  ok(shows(s4) && /Hole 4/.test(s4.head), `hole 4 (unaffected) shows its map with distances again (${what(s4)})`);
 }
 // The administrator reviews and resolves the conflict; a fresh load of the round shows hole 3.
 { const mv = await adm(`/api/admin/courses/mapview?id=${C.id}`);
@@ -145,8 +151,38 @@ let code = ""; const { ctx, pg } = await newPage();
   maps.length = 0; await pg.reload({ waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(800); // the same golfer, the same device, a fresh load of the round
   await diagram(pg); await waitMap(pg); await goHole(pg, K);
   const served = maps[maps.length - 1]; const s = await state(pg);
-  ok(served && !served.holdHoles && JSON.stringify(served.resolvedHoles) === `[${K}]` && !s.held && !s.all, `after the resolution hole ${K} shows its map again (resolved ${JSON.stringify(served?.resolvedHoles)})`);
+  ok(served && !served.holdHoles && JSON.stringify(served.resolvedHoles) === `[${K}]` && shows(s) && /Hole 3/.test(s.head), `after the resolution hole ${K} shows its map with distances again (resolved ${JSON.stringify(served?.resolvedHoles)}; ${what(s)})`);
   if (SHOT) await pg.screenshot({ path: join(SHOTS, "r3_verified_conflict_resolved_390.png") });
+}
+// (review) CACHED, THEN HELD. The device now keeps a verified copy in which hole 3 is not held. The administrator
+// withdraws the resolution, so the server holds hole 3 again; this device has not been told.
+{ const cached = await pg.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("gs:holemap:")).map((k) => { try { const v = JSON.parse(localStorage.getItem(k)); const m = v.map || v; return { k, trusted: m.trusted === true, hold: m.holdHoles || null }; } catch { return { k }; } }));
+  ok(cached.some((c) => c.trusted && !c.hold), `(setup) the device keeps a verified copy with no hole held (${JSON.stringify(cached)})`);
+  const mv = await adm(`/api/admin/courses/mapview?id=${C.id}`);
+  const rv = await adm("/api/admin/courses/mapresolve", { id: C.id, holes: [K], reason: "resolution withdrawn: the forward tee is closed", evidence: "superintendent note 2026-12-22 (test)", cardRev: mv.integrity.cardRev, geoSig: mv.integrity.geoSig, revoke: true });
+  const now = await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${C.id}&course=x`)).json();
+  ok(rv.ok && JSON.stringify(now.holdHoles) === `[${K}]`, `(setup) the resolution is withdrawn: the server holds hole ${K} again (${JSON.stringify(now.holdHoles)})`);
+  // (a) offline for the map: the request fails, the kept copy is all the device has
+  await ctx.route("**/api/holemap**", (r) => r.abort());
+  maps.length = 0; await pg.reload({ waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(800);
+  await diagram(pg); await pg.waitForTimeout(1500); const o1 = await state(pg);
+  await goHole(pg, K); await pg.waitForTimeout(800); const o3 = await state(pg);
+  ok(maps.length === 0 && /Hole 3/.test(o3.head) && o3.held && !o3.legend && o3.yd.length === 0 && new RegExp(`map for hole ${K} is being checked`).test(o3.text), `offline, with only the kept copy, hole ${K} is withheld: its release was an administrator's decision the device cannot confirm (${what(o3)})`);
+  ok(shows(o1) && /Hole 1/.test(o1.head), `offline, a hole the card agrees with still shows its kept map and distances (${what(o1)})`);
+  if (SHOT) await pg.screenshot({ path: join(SHOTS, "r3_verified_conflict_offline_held_390.png") });
+  await goHole(pg, 2); const o4 = await state(pg);
+  ok(shows(o4) && /Hole 4/.test(o4.head), `and so does the next hole (${what(o4)})`);
+  await ctx.unroute("**/api/holemap**");
+  // (b) online but slow: until the server's answer lands the kept copy is judged the same way; afterwards the server's hold applies
+  let release; const gate = new Promise((r) => { release = r; });
+  await ctx.route("**/api/holemap**", async (r) => { await gate; await r.continue(); });
+  maps.length = 0; await pg.reload({ waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(800);
+  await diagram(pg); await pg.waitForTimeout(800); await goHole(pg, K); await pg.waitForTimeout(800); const f3 = await state(pg);
+  ok(maps.length === 0 && /Hole 3/.test(f3.head) && f3.held && f3.yd.length === 0, `while the map request is still in flight hole ${K} is withheld from the kept copy (${what(f3)})`);
+  release(); for (let i = 0; i < 80 && !maps.length; i++) await pg.waitForTimeout(100); await pg.waitForTimeout(600); const l3 = await state(pg);
+  const served = maps[maps.length - 1];
+  ok(served && JSON.stringify(served.holdHoles) === `[${K}]` && l3.held && l3.yd.length === 0, `and stays withheld once the server's answer (hold ${JSON.stringify(served?.holdHoles)}) arrives`);
+  await ctx.unroute("**/api/holemap**");
   await ctx.close();
 }
 await browser.close(); server.close(); await mf.dispose();

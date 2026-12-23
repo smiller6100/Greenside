@@ -11,6 +11,7 @@
 //      see hole 5.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/p12r3_pins_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -70,7 +71,7 @@ const tees = CARDJ.tees.map((t) => ({ name: t.name, holes: t.yards.map((y, i) =>
 const BLUE = tees.find((t) => t.name === "Blue").holes, AT = { lat: 43.1141, lng: -88.3225 }, NAME = "Pin Overlay Golf Club";
 const C = await cat("upsert", { name: NAME, where: "Hartland, WI", holes: BLUE, tees, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT });
 const KEY = `cid:${C.id}`;
-const live = await J(await mf.dispatchFetch(`${base}/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&cid=${C.id}&course=x`));
+const live = await J(await mf.dispatchFetch(`${base}/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${C.id}&course=x`));
 await cat("savemap", { coordkey: KEY, name: "admin", provenance: "admin", force: true, map: { available: true, holes: live.holes, counts: live.counts, osmName: live.osmName } });
 const shared = () => cat(`getmap?key=${encodeURIComponent(KEY)}`);
 const s0 = await shared();
@@ -85,6 +86,7 @@ const BLOCK = /fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|ar
 async function newPage(account, W = 390, Hh = 844, plant = {}) {
   const ctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1 });
   await ctx.route(BLOCK, (r) => r.abort());
+  await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); for (const [k, v] of Object.entries(a.plant || {})) localStorage.setItem(k, v); } catch {} }, { acc: account, plant });
   const pg = await ctx.newPage(); pg.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 200)); });
   await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
@@ -231,6 +233,36 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   ok(a5.at === MISSING && a5.mode === "mapped" && !(await overflowX(w.pg)), "1280: Ann's hole view with her pin fits the desktop width");
   if (SHOT) await w.pg.screenshot({ path: join(SHOTS, "pins_overlay_account_a_1280.png") });
   await w.ctx.close(); }
+
+// ---------------------------------------------------------------- (review) a pin for a VERIFIED map needs the administrator's evidence
+{ const VN = "Pin Verified Golf Club", VAT = { lat: AT.lat, lng: AT.lng + 0.0001 };
+  const V = await cat("upsert", { name: VN, where: "Hartland, WI", holes: BLUE, tees, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...VAT });
+  const VKEY = `cid:${V.id}`; const vShared = () => cat(`getmap?key=${encodeURIComponent(VKEY)}`);
+  await cat("savemap", { coordkey: VKEY, name: "admin", provenance: "admin", verified: true, force: true, map: { available: true, holes: live.holes, counts: live.counts, osmName: live.osmName } });
+  const v0 = await vShared(); const h7 = v0.map.holes.find((h) => h.ref === 7); const pin = [h7.greenC[0] + 0.0002, h7.greenC[1]];
+  const filed = await J(await mf.dispatchFetch(`${base}/api/savehole`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...VAT, holeNum: 7, par: BLUE[6].par, courseId: V.id, mapCourse: VN, courseName: VN, holes: 18, green: { lat: pin[0], lng: pin[1], src: "tap" } }) }));
+  const vs = async () => (await adm(`/api/admin/courses/suggestions?cid=${V.id}`)).suggestions || []; const sg = (await vs())[0];
+  ok(v0.verified === true && filed.ok && filed.pending === true && sg && sg.hole === 7 && sg.mapVerified === true, `(setup) a golfer's pin is waiting for a course whose map is verified (${JSON.stringify({ ok: filed.ok, pending: filed.pending, v: sg && sg.mapVerified })})`);
+  const { ctx: c3, pg: p3 } = await newPage(null, 390, 844);
+  await p3.goto(`${base}/#/admin/review`, { waitUntil: "load" }); await login(p3);
+  const cv = p3.locator(`[data-testid="pinrev-${sg.id}"]`); await cv.waitFor({ timeout: 10000 }); await cv.scrollIntoViewIfNeeded();
+  const accept = async () => { await cv.getByRole("button", { name: "Accept" }).click();
+    if (sg.stale) { const conf = p3.locator('[data-testid="m9-ask-confirm"]').last(); await conf.waitFor({ timeout: 6000 }); await conf.getByRole("button", { name: "I have checked it" }).click(); }
+    await answer(p3, "green was rebuilt further back"); };
+  await accept();
+  const ev = p3.locator('[data-testid="m9-ask-text"]', { hasText: /Evidence for a verified map/ }).last(); await ev.locator("textarea").waitFor({ timeout: 6000 });
+  ok(/This course's map is verified\. What evidence supports changing it/.test(await ev.innerText()) && (await ev.locator('button[type="submit"]').isDisabled()) && (await vShared()).version === v0.version, "390: after the reason, accepting a pin for a verified map asks for evidence, and nothing is sent without it");
+  if (SHOT) await p3.screenshot({ path: join(SHOTS, "pins_review_verified_evidence_390.png") });
+  await ev.locator("textarea").fill("ok"); await ev.locator('button[type="submit"]').click();
+  await p3.locator('[data-testid="pinrev-note"]', { hasText: /needs evidence of at least 8 characters/ }).waitFor({ timeout: 8000 });
+  ok((await vShared()).version === v0.version && (await vs()).some((x) => x.id === sg.id), "390: evidence too short to mean anything is not accepted: the map is unchanged and the pin still waits");
+  await accept();
+  const ev2 = p3.locator('[data-testid="m9-ask-text"]', { hasText: /Evidence for a verified map/ }).last(); await ev2.locator("textarea").waitFor({ timeout: 6000 });
+  await ev2.locator("textarea").fill("club's 2026 renovation plan, sheet 4"); await ev2.locator('button[type="submit"]').click();
+  await p3.locator('[data-testid="pinrev-note"]', { hasText: /accepted/ }).waitFor({ timeout: 8000 });
+  const v1 = await vShared(); const rev = ((await adm(`/api/admin/courses/maprevs?id=${V.id}`)).revisions || []).find((r) => r.op === "suggestion-accept");
+  ok(v1.version === v0.version + 1 && v1.verified === true && Math.abs(v1.map.holes.find((h) => h.ref === 7).greenC[0] - pin[0]) < 1e-6 && rev && /renovation plan, sheet 4/.test(rev.evidence) && rev.reason === "green was rebuilt further back" && !(await vs()).length, `390: with evidence the pin is applied to the verified map as a revision that records it (${rev && rev.evidence})`);
+  await c3.close(); }
 
 await browser.close(); server.close(); await mf.dispose();
 console.log(`P12R3 pins (running app): ${PASS} passed, ${FAIL} failed`);

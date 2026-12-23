@@ -7,6 +7,7 @@
 //      assigns it through the audited claim route after the typed confirmation.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/p12r3_mapadmin_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -43,7 +44,7 @@ const J = async (r) => r.json().catch(() => ({}));
 const adm = async (p, b) => J(await mf.dispatchFetch(`${base}${p}`, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "x-admin-key": "K" }, body: b ? JSON.stringify(b) : undefined }));
 const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const CAT = ns.get(ns.idFromName("global"));
 const cat = async (path, b) => (await CAT.fetch(`https://do/${path}`, b ? { method: "POST", body: JSON.stringify(b) } : {})).json();
-const golfer = async (c) => J(await mf.dispatchFetch(`${base}/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lat: c.lat, lng: c.lng, holes: 18, courseId: c.id }) }));
+const golfer = async (c) => J(await mf.dispatchFetch(`${base}/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lat: c.lat, lng: c.lng, holes: 18, courseId: c.id, hv: 1 }) }));
 
 const CARDJ = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/corpus_p12/p12_legend_bristlecone_card.json"), "utf8"));
 const K = 3, alt = (hs) => hs.map((h) => (h.num === K ? { ...h, par: 3, yards: 140 } : h));
@@ -51,7 +52,7 @@ const rawTees = CARDJ.tees.map((t) => ({ name: t.name, holes: t.yards.map((y, i)
 const teesAlt = rawTees.map((t) => ({ ...t, holes: alt(t.holes) }));
 // A. the verified map (real geometry) under a card that contradicts hole 3
 const CA = { ...(await cat("upsert", { name: "Resolve Pines Golf Club", where: "Hartland, WI", holes: teesAlt.find((t) => t.name === "Blue").holes, tees: teesAlt, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT })), ...AT };
-const live = await J(await mf.dispatchFetch(`${base}/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&cid=${CA.id}&course=x`));
+const live = await J(await mf.dispatchFetch(`${base}/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${CA.id}&course=x`));
 await cat("savemap", { coordkey: `cid:${CA.id}`, name: "admin", provenance: "admin", verified: true, force: true, map: { available: true, holes: live.holes, counts: live.counts, osmName: live.osmName } });
 const g0 = await golfer(CA);
 ok(live.available && live.holes.length === 18 && g0.trusted === true && JSON.stringify(g0.holdHoles) === `[${K}]`, `setup A: the verified map is served with hole ${K} held (${JSON.stringify(g0.holdHoles)})`);
@@ -68,7 +69,7 @@ for (const [w, d] of [[390, 0.5], [1280, 1.0]]) { const at = { lat: AT.lat + d, 
 const LOOPC = {};
 for (const w of [390, 1280]) { const nh = ["Red", "White", "Blue"].flatMap((nine) => Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, nine })));
   const c = await cat("upsert", { name: `Three Loops Club ${w}`, where: "Testville, MI", holes: nh, source: "provider", coordSrc: "provider", ...IAT }); LOOPC[w] = { id: c.id, ...IAT }; }
-const pair = async (c) => J(await mf.dispatchFetch(`${base}/api/holemap?lat=${c.lat}&lng=${c.lng}&holes=18&cid=${c.id}&layout=${encodeURIComponent("n:red+white")}`));
+const pair = async (c) => J(await mf.dispatchFetch(`${base}/api/holemap?lat=${c.lat}&lng=${c.lng}&holes=18&hv=1&cid=${c.id}&layout=${encodeURIComponent("n:red+white")}`));
 
 // D. a METRIC card (the official card with every yardage converted to metres: a synthetic metric card) with no unit recorded
 const METRIC = {};
@@ -84,6 +85,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const tag = String(W);
   const ctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|workers\.dev/, (r) => r.abort());
+  await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   const pg = await ctx.newPage(); pg.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 200)); });
   // ---- A. resolve the verified-map conflict
   await pg.goto(`${base}/#/admin/course/${CA.id}/map`, { waitUntil: "load" }); await login(pg);

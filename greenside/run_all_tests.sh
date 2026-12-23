@@ -152,6 +152,7 @@ bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
 bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement + hole association
 bundle worker/sharedMap.ts            sharedmap_bundle.mjs  # P12R3 shared-map identity / load / bank path (fail-closed tests)
+bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Center store (module-level test on node:sqlite)
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -320,6 +321,8 @@ run "P12R3 nine-to-loop assignment (27/36-hole fixtures, banking, admin apply wi
 run "P12R3 card unit (recorded per course; metric card end to end)" "node" worker/p12r3_cardunit_test.mjs
 run "P12R3 structural hold policy (outside the boundary / reversed, no false hold on real courses)" "node" worker/p12r3_structhold_test.mjs
 run "P12R3 integration 2 (Mapping Center x pins x structural holds x loop assignment)" "node" worker/p12r3_integration2_test.mjs
+run "P12R3 Mapping Center store (large queue order and totals, met again, golfer-driven outage re-check, no-location task)" "node" worker/p12r3_mcstore_test.mjs
+run "P12R3 upgrade paths (Package 11 banked map that fails the card; round-2 pin suggestions)" "node" worker/p12r3_upgrade_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

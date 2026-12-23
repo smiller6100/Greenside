@@ -14,6 +14,7 @@
 //      next load; nobody reported anything.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/p12r3_mapcenter_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -77,6 +78,7 @@ const BLOCK = /fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|ar
 async function golferPage(acc, W, Hh) {
   const ctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1 });
   await ctx.route(BLOCK, (r) => r.abort());
+  await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); localStorage.setItem("gs:account", JSON.stringify(a)); } catch {} }, acc);
   const pg = await ctx.newPage(); const dialogs = [];
   pg.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 200)); }); pg.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
@@ -124,7 +126,7 @@ const overflowX = (pg) => pg.evaluate(() => document.documentElement.scrollWidth
 // The real geometry, built once through the golfer path of a healthy course; the hole to break is a par 4 whose
 // straight tee-to-green length is close to its scorecard yardage (so the corrected tee point fits the card).
 const REF = await cat("upsert", { name: "Reference Pines Golf Club", where: "Hartland, WI", holes: BLUE, tees, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT });
-const REAL = await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&cid=${REF.id}`)).json();
+const REAL = await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${REF.id}`)).json();
 const K = [2, 3, 4, 5, 6].find((n) => { const h = REAL.holes.find((x) => x.ref === n), c = BLUE.find((x) => x.num === n); return h && c.par === 4 && Math.abs(yds(h.tee, h.greenC) / c.yards - 1) < 0.07; });
 ok(REAL.available && REAL.holes.length === 18 && !!K, `setup: real geometry, 18 holes; the hole to break is hole ${K}`);
 const TRUE_TEE = REAL.holes.find((h) => h.ref === K).tee, GREEN = REAL.holes.find((h) => h.ref === K).greenC, CARD_K = BLUE.find((h) => h.num === K);
@@ -174,6 +176,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   // ---- 4. the administrator: Mapping Center -> the task -> the editor
   const actx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1, hasTouch: W < 800 });
   await actx.route(BLOCK, (r) => r.abort());
+  await blockProduction(actx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   const ap = await actx.newPage(); ap.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 300)); });
   await ap.goto(`${base}/#/admin`, { waitUntil: "load" });
   await ap.locator(".cda-authcard").waitFor({ timeout: 8000 }); await ap.locator(".admin-pw").fill("K"); await ap.getByRole("button", { name: "Log in" }).click();
@@ -205,7 +208,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await ap.waitForFunction((k) => new RegExp(`Hole ${k} map editor`).test(document.querySelector(".mw-svg")?.getAttribute("aria-label") || ""), K, { timeout: 8000 }).catch(() => {});
   { const hash = await ap.evaluate(() => location.hash), it = (await ap.locator('[data-testid="mw-issue"]').textContent()).replace(/\s+/g, " ");
     ok(hash.startsWith(`#/admin/course/${C.id}/map?`) && new RegExp(`hole=${K}&`).test(hash) && /issue=hole-fails-card/.test(hash) && (await ap.locator(".cda-coursename h1").textContent()) === NAME && new RegExp(`Hole ${K} map editor`).test(await ap.locator(".mw-svg").getAttribute("aria-label")), `${tag}: clicking the task opens the mapping editor on that course and hole (${hash.slice(0, 70)})`);
-    ok(new RegExp(`Hole ${K}`).test(it) && /hole-fails-card/.test(it) && /Hole does not fit the scorecard/.test(it) && await ap.locator(".mw-hbtn.issue.on").textContent() === String(K) && await ap.locator('[data-testid="mw-issue-ring"]').count() === 1 && await ap.locator(".mw-table tbody tr.issue").count() === 1, `${tag}: the issue is highlighted: banner, hole strip, map ring, scorecard row (${it.slice(0, 100)})`);
+    ok(new RegExp(`Hole ${K}`).test(it) && !/hole-fails-card/.test(it) && await ap.locator('[data-testid="mw-issue"]').getAttribute("data-code") === "hole-fails-card" && /Hole does not fit the scorecard/.test(it) && await ap.locator(".mw-hbtn.issue.on").textContent() === String(K) && await ap.locator('[data-testid="mw-issue-ring"]').count() === 1 && await ap.locator(".mw-table tbody tr.issue").count() === 1, `${tag}: the issue is highlighted: banner, hole strip, map ring, scorecard row (${it.slice(0, 100)})`);
     const hc = (await ap.locator('[data-testid="mw-holecard"]').textContent()).replace(/\s+/g, " ");
     ok(new RegExp(`Hole ${K}`).test(hc) && new RegExp(`Par ${CARD_K.par}`).test(hc) && /Stroke index \d+/.test(hc) && new RegExp(`${CARD_K.yards} yds`).test(hc) && new RegExp(`Mapped: ${Math.round(yds(BAD_TEE, GREEN))} yds`).test(hc) && /Does not fit/.test(hc), `${tag}: the scorecard and the measurement sit beside the map (${hc.slice(0, 130)})`);
     const is = (await ap.locator('[data-testid="mw-issues"]').textContent()).replace(/\s+/g, " "); ok(new RegExp(`Hole ${K}`).test(is), `${tag}: the workspace lists the open problems of the published map`); }
@@ -237,7 +240,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   ok(draftTee && yds(draftTee, TRUE_TEE) < 12 && dv.saved.version === 1, `${tag}: the tee is placed in the draft, ${draftTee ? Math.round(yds(draftTee, TRUE_TEE)) : "?"} yds from where OpenStreetMap has it; nothing is published yet`);
   { const hc = (await ap.locator('[data-testid="mw-holecard"]').textContent()).replace(/\s+/g, " "); const mapped = Number(/Mapped: (\d+) yds/.exec(hc)?.[1]);
     ok(Math.abs(mapped / CARD_K.yards - 1) < 0.1 && !/Does not fit/.test(hc), `${tag}: the hole now measures ${mapped} yds against the card's ${CARD_K.yards} and no longer fails`); }
-  ok(JSON.stringify((await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&cid=${C.id}`)).json()).holdHoles) === `[${K}]` && (await tasks(C.id)).length === 1, `${tag}: a draft changes nothing for golfers and resolves nothing`);
+  ok(JSON.stringify((await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${C.id}`)).json()).holdHoles) === `[${K}]` && (await tasks(C.id)).length === 1, `${tag}: a draft changes nothing for golfers and resolves nothing`);
   const pre = await until(async () => { const x = (await tasks(C.id)).find((t) => t.id === t1.id); return x && x.n > t2.n ? x : null; }); // (the check just above was itself a request)
   await ap.getByRole("button", { name: "Preview" }).click();
   await ap.locator('[data-testid="mw-review"]').waitFor({ timeout: 8000 });
@@ -270,16 +273,43 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   ok(/^#\/admin\/mapping\?view=resolved$/.test(await ap.evaluate(() => location.hash)) && await ap.locator('.cda-filters button[aria-pressed="true"]').textContent().then((t) => /Completed/.test(t)), `${tag}: Back returns to the Mapping Center with the Completed view still selected (${await ap.evaluate(() => location.hash)})`);
   // (review) a provider outage is not something to map: its row opens its own details, with "check again" and no editor / work actions
   { const rp = await (await CAT.fetch("https://do/mc", { method: "POST", body: JSON.stringify({ op: "report", report: { cid: C.id, layout: null, src: "system", basis: { map: false, outage: true, none: false, card: true, cardState: "authoritative", verified: false, refs: [] }, issues: [{ code: "provider-outage", hole: 0, severity: "info", detail: "no geometry source could be reached; this says nothing about the course" }] } }) })).json();
-    await ap.locator(".cda-filters button", { hasText: "Provider outages" }).click();
+    // (review) the outage note and its "Show" control; every view filter and that control are full-size touch targets
+    await ap.locator(".cda-filters button", { hasText: "Dismissed" }).click(); // any other view: the list is read again
+    const note = ap.locator('[data-testid="mc-outage-note"]'); await note.waitFor({ timeout: 8000 });
+    const sizes = await ap.evaluate(() => ({ filters: [...document.querySelectorAll(".cda-filters button")].map((b) => [b.textContent.trim().replace(/\s*\d+$/, ""), Math.round(b.getBoundingClientRect().height)]), show: (() => { const r = document.querySelector('[data-testid="mc-outage-note"] button').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })(), over: document.documentElement.scrollWidth - window.innerWidth }));
+    ok(sizes.filters.length >= 5 && sizes.filters.every(([, h]) => h >= 44) && sizes.show[0] >= 44 && sizes.show[1] >= 44 && sizes.over <= 0, `${tag}: the view filters and the outage note's "Show" are at least 44px to touch (${sizes.filters.map((f) => f.join(" ")).join(", ")}; Show ${sizes.show.join("x")})`);
+    ok(/when the Mapping Center is opened, or when a golfer next opens that course\. Nothing runs in between/.test(await note.innerText()), `${tag}: the note says exactly what triggers a re-check, and that nothing runs in between`);
+    await note.getByRole("button", { name: "Show" }).click();
     const orow = ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-code="provider-outage"]`); await orow.waitFor({ timeout: 8000 });
     const h0 = await ap.evaluate(() => location.hash); await orow.locator(".mc-task-main").click(); await ap.locator('[data-testid="mc-detail"]').waitFor({ timeout: 8000 });
     const dt = (await ap.locator('[data-testid="mc-detail"]').textContent()).replace(/\s+/g, " ");
     ok(rp.ok && rp.created === 1 && await ap.evaluate(() => location.hash) === h0 && /view=outage/.test(h0) && await ap.locator('[data-testid="mw-issue"]').count() === 0, `${tag}: clicking a provider-outage row opens its details in place; it does not open the mapping editor (${h0})`);
     ok(await orow.getByRole("button", { name: "Check again now" }).count() === 1 && await orow.getByRole("button", { name: "Start work" }).count() === 0 && await orow.getByRole("button", { name: /Assign to me/ }).count() === 0 && await orow.getByRole("button", { name: /Open in the mapping editor/ }).count() === 0 && await orow.locator("select.mc-assign").count() === 0, `${tag}: an outage offers "Check again now" and none of the mapping-work actions`);
-    ok(/Next automatic check: when the Mapping Center is opened after/.test(dt) && /0 of \d+ automatic checks used/.test(dt), `${tag}: it says honestly when the next automatic check can happen (${dt.slice(0, 200)})`);
+    ok(/Next automatic check: the first time the Mapping Center is opened, or a golfer opens this course, after/.test(dt) && /0 of \d+ automatic checks used/.test(dt) && /Nothing checks in between/.test(dt) && !/provider-outage/.test(dt), `${tag}: it says honestly when the next automatic check can happen (${dt.slice(0, 200)})`);
     await orow.getByRole("button", { name: "Check again now" }).click();
     const gone = await until(async () => (await tasks(C.id, "outage")).length === 0, 10000);
     ok(gone === true, `${tag}: "Check again now" with the provider reachable clears the outage`); }
+  // (review) a catalog course with no saved location: a golfer's round files a course-level task; it opens the COURSE
+  // page (where the location is set), not the map editor, and closes when the location is saved
+  { const NLN = `Nowhere Yet ${tag} Golf Club`; const NL = await cat("upsert", { name: NLN, where: "Hartland, WI", holes: BLUE, tees, defaultTee: "Blue", source: "provider" });
+    const rr = await (await api("/api/round", { name: "No location", courseName: NLN, courseId: NL.id, course: BLUE, teeName: "Blue", players: [{ id: "p1", name: "Gail", hcp: 10 }] })).json();
+    const t = await until(async () => (await tasks(NL.id)).find((x) => x.code === "location-missing"), 8000);
+    ok(rr.code && t && t.severity === "block" && !t.hole, `${tag}: a round at a catalog course with no saved location files one course-level task (${t && t.detail})`);
+    await ap.locator(".cda-filters button", { hasText: "Outstanding" }).click();
+    const lrow = ap.locator(`.mc-course[data-course="${NL.id}"] .mc-task[data-code="location-missing"]`); await lrow.waitFor({ timeout: 8000 }); await lrow.scrollIntoViewIfNeeded();
+    const lt = (await lrow.innerText()).replace(/\s+/g, " ");
+    ok(/No saved location/i.test(lt) && !/location-missing/.test(lt), `${tag}: the row names the problem in words, not by its internal code (${lt.slice(0, 110)})`);
+    await shot(ap, `mapcenter_no_location_${tag}`);
+    await lrow.locator(".mc-task-main").click();
+    await ap.waitForFunction((id) => decodeURIComponent(location.hash).includes(`#/admin/course/${id}`), NL.id, { timeout: 8000 });
+    const tabs = ap.locator(".cda-tabs button"); await tabs.first().waitFor({ timeout: 10000 });
+    const page = await ap.evaluate(() => ({ hash: decodeURIComponent(location.hash), editor: !!document.querySelector('[data-testid="mw-issue"], [data-testid="map-workspace"]'), tabs: [...document.querySelectorAll(".cda-tabs button")].map((b) => [b.textContent.trim(), Math.round(b.getBoundingClientRect().height)]), over: document.documentElement.scrollWidth - window.innerWidth }));
+    ok(!/\/map/.test(page.hash) && page.tabs.length >= 3 && page.tabs.every(([, h]) => h >= 44) && page.over <= 0, `${tag}: it opens the course page, not the map editor, and the page's tabs are at least 44px to touch (${page.tabs.map((x) => x.join(" ")).join(", ")})`);
+    const raw = await cat(`getraw?id=${NL.id}`);
+    const fix = await adm("/api/admin/courses/location", { id: NL.id, lat: AT.lat + 0.03, lng: AT.lng, reason: "location from the club's site", evidence: "club website contact page, checked on the map", expect: null, baseVersion: raw.version });
+    const closed = await until(async () => (await tasks(NL.id)).length === 0, 8000);
+    ok(fix.ok && closed === true, `${tag}: saving the course's location closes the task by itself (${fix.error || "closed"})`);
+    await ap.goBack(); await ap.locator(".cda-filters button").first().waitFor({ timeout: 10000 }); }
   { const act = (await adm(`/api/admin/courses/activity?id=${C.id}`)).activity.map((x) => x.op); ok(act.includes("admin-publish") && act.includes("task-assigned") && act.includes("task-started"), `${tag}: the course's audit trail has the publish and the task changes (${act.slice(0, 5).join(", ")})`); }
   await actx.close();
 

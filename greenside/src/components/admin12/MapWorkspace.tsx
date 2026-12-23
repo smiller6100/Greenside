@@ -19,6 +19,7 @@
 // Imagery: Esri World Imagery tiles, displayed with attribution and never stored (same terms as the hole view).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, Plus, Minus, RotateCcw, RotateCw, Compass, Maximize2, Ruler, MousePointer2, Flag, CircleDot, Spline, Pentagon, Trash2, Check, X, RefreshCw, Layers, ArrowUp, ChevronLeft, ChevronRight, History, Eye, AlertTriangle, MapPin } from "lucide-react";
+import { MC_LABEL } from "./MappingCenter"; // the readable name of an issue code (the code itself is not shown)
 import ConflictResolve from "./ConflictResolve"; // P12R3 — verified-map conflict resolution
 import EarlierMap from "./EarlierMap"; // P12R3 — assign an earlier, unassigned map
 import LoopAssign from "./LoopAssign"; // P12R3 — which OpenStreetMap loop is which nine
@@ -458,9 +459,9 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       </div>
       {msg && <p className="mw-msg" role="status">{msg}</p>}
       {issue && (
-        <div className="mw-issue" data-testid="mw-issue" role="alert">
+        <div className="mw-issue" data-testid="mw-issue" data-code={issue.code || undefined} role="alert">
           <AlertTriangle size={18} aria-hidden />
-          <span><b>{issue.hole ? `Hole ${issue.hole}` : "This map"}{issue.code ? ` · ${issue.code}` : ""}</b>{issue.msg ? ` ${issue.msg}` : ""}{issue.hole && view && !holes.some((h) => h.ref === issue.hole) ? " (This hole is not mapped yet.)" : ""}</span>
+          <span><b>{issue.hole ? `Hole ${issue.hole}` : "This map"}</b>{issue.msg ? ` ${issue.msg}` : issue.code && MC_LABEL[issue.code] ? ` ${MC_LABEL[issue.code]}` : ""}{issue.hole && view && !holes.some((h) => h.ref === issue.hole) ? " (This hole is not mapped yet.)" : ""}</span>
           <button className="cda-icon sm" onClick={() => setIssue(null)} aria-label="Dismiss the issue"><X size={14} /></button>
         </div>
       )}

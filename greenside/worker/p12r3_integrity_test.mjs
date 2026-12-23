@@ -75,7 +75,7 @@ const cat = async (path, body) => (await CAT.fetch(`https://do/${path}`, body ? 
 const until = async (f, ms = 6000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 50)); } };
 const saved = (key) => cat(`getmap?key=${encodeURIComponent(key)}`);
 const prov = async (name, where, at, holes, tees) => ({ ...(await cat("upsert", { name, where, lat: at.lat, lng: at.lng, holes, ...(tees ? { tees } : {}), source: "provider", coordSrc: "provider" })), name, lat: at.lat, lng: at.lng });
-const hm = (c, q = {}) => call(`/api/holemap?lat=${q.lat ?? c.lat}&lng=${q.lng ?? c.lng}&holes=${q.holes ?? 18}${q.cid === null ? "" : `&cid=${q.cid ?? c.id}`}${q.layout ? `&layout=${encodeURIComponent(q.layout)}` : ""}&course=${encodeURIComponent(q.course ?? c.name)}`);
+const hm = (c, q = {}) => call(`/api/holemap?lat=${q.lat ?? c.lat}&lng=${q.lng ?? c.lng}&holes=${q.holes ?? 18}${q.cid === null ? "" : `&cid=${q.cid ?? c.id}`}${q.layout ? `&layout=${encodeURIComponent(q.layout)}` : ""}&course=${encodeURIComponent(q.course ?? c.name)}${q.hv === 0 ? "" : "&hv=1"}`); // hv=1: this test reads as the current app does (it enforces holds itself); the older-client answer is asserted in p12r3_integrity_test (section I)
 const audit = async (id) => (await cat(`adminactivity?key=${encodeURIComponent("cid:" + id)}`)).activity || [];
 const clear = (id) => cat("savemap", { coordkey: `cid:${id}`, name: "osm", map: { available: false, holes: [] }, force: true }); // test seeding only (no HTTP route forwards `force`)
 const sigOf = (m) => geoSigOf(m?.holes || []);
@@ -225,6 +225,7 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   const s3 = await saved(`cid:${C.id}`); const r3 = (await hm(C)).j;
   ok(c2.j.ok && s3.integrity.stamp === "stale" && s3.integrity.validated === false && s3.integrity.status === "mismatch" && r3.available && r3.guidance === "withheld" && r3.geoState === "conflicting" && r3.validation?.status === "mismatch",
     `F: a stale map validated against the older revision is NOT served as validated once the scorecard contradicts it (${s3.integrity?.status}, guidance ${r3.guidance})`);
+  { const old = (await hm(C, { hv: 0 })).j; ok(old.available && old.guidance === "withheld" && old.holes.length === r3.holes.length && old.holes.every((h) => h.held === true && h.greenC == null && h.line.length === 0) && r3.holes.some((h) => Array.isArray(h.greenC)), "D: (review) when the whole map's guidance is withheld, an older client is sent no hole geometry at all"); }
   // (c) the geometry signature binds too: an administrator's edit moves it and the stamp follows the new geometry
   const raw3 = await cat(`getraw?id=${C.id}`);
   await call("/api/admin/courses/correct", { admin: true, body: { id: C.id, baseVersion: raw3.version, reason: "official card restored", evidence: "Bristlecone_2026.pdf (test)", replace: { holes: BRI.holes, tees: BRI.tees, defaultTee: "Blue" } } });
@@ -298,6 +299,16 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   const v1 = (await hm(C)).j; const s1 = await saved(`cid:${C.id}`); const raw1 = await cat(`getraw?id=${C.id}`);
   ok(v1.available && v1.trusted === true && v1.geoState === "verified" && v1.guidance !== "withheld" && JSON.stringify(v1.conflict) === `[${K}]` && JSON.stringify(v1.holdHoles) === `[${K}]` && v1.holes.length === 18,
     `I: the contradicted hole is flagged AND its guidance withheld; the other 17 holes are untouched (conflict ${JSON.stringify(v1.conflict)}, hold ${JSON.stringify(v1.holdHoles)}, guidance ${v1.guidance || "shown"})`);
+  // (review) the hold is enforced by the SERVER for a client that does not say it enforces holds itself (an app
+  // build from before the holds existed keeps running on phones): it is sent no geometry for the held hole.
+  { const old = (await hm(C, { hv: 0 })).j; const hk = old.holes.find((h) => h.ref === K), other = old.holes.find((h) => h.ref === K + 1), full = v1.holes.find((h) => h.ref === K);
+    ok(old.available && old.holes.length === 18 && JSON.stringify(old.holdHoles) === `[${K}]` && hk.held === true && hk.greenC == null && hk.tee == null && hk.line.length === 0 && hk.hazards.length === 0 && hk.fairways.length === 0 && JSON.stringify(old.serverHeld) === `[${K}]`,
+      `I: an older client is sent hole ${K} with no tee, green, line or hazards, so it has nothing to measure to (${JSON.stringify(Object.keys(hk))})`);
+    ok(Array.isArray(other.greenC) && other.line.length >= 2 && !other.held && JSON.stringify(other) === JSON.stringify(v1.holes.find((h) => h.ref === K + 1)), "I: the other 17 holes reach it unchanged");
+    ok(Array.isArray(full.greenC) && full.line.length >= 2 && !full.held && !v1.serverHeld, "I: the current app (which declares that it enforces holds) still receives the held hole's geometry, to draw the hole without distances");
+    const oldPost = (await call("/api/holemap", { body: { lat: C.lat, lng: C.lng, holes: 18, courseId: C.id, course: C.name } })).j, newPost = (await call("/api/holemap", { body: { lat: C.lat, lng: C.lng, holes: 18, courseId: C.id, course: C.name, hv: 1 } })).j;
+    ok(oldPost.holes.find((h) => h.ref === K).held === true && oldPost.holes.find((h) => h.ref === K).greenC == null && Array.isArray(newPost.holes.find((h) => h.ref === K).greenC), "I: the same on the POST form of the request");
+    ok(JSON.stringify((await saved(`cid:${C.id}`)).map) === JSON.stringify(s1.map), "I: and the stored map is untouched by what one client is sent"); }
   ok(JSON.stringify(s1.map) === JSON.stringify(s0.map) && s1.version === s0.version && s1.verified === true && (await audit(C.id)).length >= a0.length && (await audit(C.id)).some((a) => a.op === "admin-verify"), "I: the verified geometry, its version, its verified state and its audit history are untouched");
   ok(raw1.holes.find((h) => h.num === K).par === 3 && raw1.holes.find((h) => h.num === K).si === BRI.holes[K - 1].si, "I: the official par and stroke index stay exactly as the administrator set them");
   mv = (await call(`/api/admin/courses/mapview?id=${C.id}`, { admin: true })).j;

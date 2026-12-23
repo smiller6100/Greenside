@@ -178,7 +178,11 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
     g = await doGet(`key=${encodeURIComponent("cid:" + vid)}`);
     ok(cl.body.ok && g.found && g.verified === true && !g.unadopted, `the administrator's assignment copies it with its verified flag (${JSON.stringify(cl.body).slice(0, 120)})`); }
   const o1 = await doPost("/savemap", { coordkey: "cid:" + vid, name: "osm", map: mkMap(3, V), legacy: K, nameKey: K + "|verifiedridge" });
-  ok(o1.ok === false && (o1.skipped === "lower-confidence" || o1.skipped === "not-validated"), `automatic OSM save cannot overwrite the verified id map (${o1.skipped})`); // P12 round 3: the validation gate answers first
+  const g1 = await doGet(`key=${encodeURIComponent("cid:" + vid)}`);
+  // exact: this 3-hole build cannot be judged against the course's 18-hole card, so the validation gate answers
+  // ("not-validated", status "unknown") before confidence is compared; the stored verified map is byte-identical after.
+  // (A build that DOES fit the card and is still refused for a verified map, "lower-confidence", is p12r3_upgrade_test A.)
+  ok(o1.ok === false && o1.skipped === "not-validated" && o1.status === "unknown" && o1.cardState === "authoritative" && g1.verified === true && g1.version === g.version && JSON.stringify(g1.map) === JSON.stringify(g.map), `automatic OSM save cannot overwrite the verified id map (${o1.skipped}, ${o1.status})`);
   const o2 = await doPost("/savemap", { coordkey: "cid:" + vid, name: "Somebody", map: mkMap(3, V), confidence: 0.99 });
   ok(o2.ok === false, "even a higher-confidence unverified save cannot overwrite it");
   const sh = await api("/api/savehole", { lat: V[0], lng: V[1], holeNum: 1, par: 3, courseName: "Verified Ridge", mapCourse: "Verified Ridge", holes: 18, courseId: vid, green: tap(V, 900), tee: tap(V, 700) }, { "x-admin-key": "K" });

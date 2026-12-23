@@ -63,7 +63,7 @@ const S = { session: sess.token }, ACTOR = `acct:${OWN.id}`;
 ok(OWN.id && GOLF.id && sess.ok && typeof sess.token === "string" && sess.role === "owner", `setup: a platform owner signed in with their account (${sess.role})`);
 const C = await cat("upsert", { name: "Integration Links", where: "Hartland, WI", lat: AT.lat, lng: AT.lng, holes: HOLES, tees: TEES, source: "provider", coordSrc: "provider" });
 const KEY = `cid:${C.id}`;
-const golfer = async () => (await call(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&cid=${C.id}&course=${encodeURIComponent("Integration Links")}`)).j;
+const golfer = async () => (await call(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&cid=${C.id}&course=${encodeURIComponent("Integration Links")}&hv=1`)).j; // as the current app asks (it enforces holds itself)
 const view = async () => (await call(`/api/admin/courses/mapview?id=${C.id}`, S)).j;
 const saved = () => cat(`getmap?key=${encodeURIComponent(KEY)}`);
 const audit = async () => (await cat(`adminactivity?key=${encodeURIComponent(KEY)}`)).activity || [];

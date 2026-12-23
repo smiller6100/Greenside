@@ -123,7 +123,7 @@ export function useHoleGeometry(opts: {
     setHoleMap(early && early.available ? { ...early, offline: false, cached: true } : null);
     // The server echoes the identity it accepted (map.cid); a map it served under the name scope is cached there.
     const cacheKeyFor = (d: any) => ident && d && d.cid === ident.cid && (d.layout || null) === ident.layout ? idCacheKey(ident, n) : holeMapCacheKey(lat, lng, n, scope);
-    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card, ...(scope ? { course: opts.courseName } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout } : {}) }) })
+    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card, hv: 1 /* P12R3 (review): this app enforces the server's hold list itself; without it the server strips held holes */, ...(scope ? { course: opts.courseName } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout } : {}) }) })
       .then((r) => r.json())
       .then((d: any) => {
         if (!alive) return; done = true;
@@ -209,13 +209,23 @@ export function useHoleGeometry(opts: {
     for (const x of Array.isArray(holeMap.holdHoles) ? holeMap.holdHoles : []) out.add(Number(x));
     // P12 round 3 — a map a person verified is held ONLY on the holes the server lists: the ones the official scorecard
     // contradicts and no administrator has resolved. This device's own card never holds a verified hole.
-    if (holeMap.trusted === true) return out;
+    // P12R3 (review) — that is true of the server's CURRENT answer. A copy kept on this device (shown at once while the
+    // request is in flight, and for as long as the device is offline) carries the hold list of the day it was saved: a
+    // conflict found since, a corrected scorecard or a withdrawn resolution is not in it. Until the server answers, on
+    // a kept verified copy (a) every hole the scorecard contradicted is withheld, INCLUDING those an administrator had
+    // resolved when the copy was saved (a resolution can be withdrawn, and only the server knows whether it stands),
+    // and (b) the copy is also checked against this round's own card. Fail closed; the server's answer replaces this
+    // the moment it arrives. (What no offline device can know: a conflict created after the copy was saved that this
+    // round's own card does not show.)
+    const kept = holeMap.cached === true || holeMap.offline === true;
+    if (holeMap.trusted === true && !kept) return out;
+    if (holeMap.trusted === true) for (const l of [holeMap.conflict, holeMap.resolvedHoles]) for (const x of Array.isArray(l) ? l : []) out.add(Number(x));
     // P12R3 (review) — when the server judged this map against the catalog's own scorecard (every tee), its list IS the
     // answer: this device's card is one selected tee and must not hold a hole the full card accepts. Without such a
     // verdict the device still checks, but the selected tee's yardage only sets a floor (see selectedTeeRows).
-    const serverJudged = !!holeMap.validation || (!!holeMap.assoc && holeMap.assoc.private !== true);
+    const serverJudged = !(holeMap.trusted === true && kept) && (!!holeMap.validation || (!!holeMap.assoc && holeMap.assoc.private !== true));
     if (!serverJudged && !(opts.courseLayout || (opts.nines || []).length) && (opts.card || []).length >= 3) { try { for (const x of holesToHold(assocReport(holeMap.holes, selectedTeeRows(cardInYards(opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards })), cardUnitOf(holeMap)))))) out.add(x); } catch { /* */ } }
-    for (const x of Object.keys(pins)) out.delete(Number(x)); // the golfer's own pin replaces that hole
+    if (holeMap.trusted !== true) for (const x of Object.keys(pins)) out.delete(Number(x)); // the golfer's own pin replaces that hole (never on a verified map: own pins are not laid over it)
     return out;
   }, [holeMap, cardSig, opts.courseLayout, (opts.nines || []).join("+"), pins]);
   // The map this golfer sees: the shared map with their own pins laid over it (never over a map a person verified).

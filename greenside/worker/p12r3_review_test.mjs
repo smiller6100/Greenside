@@ -139,7 +139,21 @@ console.log("E. administrator pin on a verified map");
   ok(au.some((x) => /measured on site/.test(JSON.stringify(x))), "and the evidence is in the audit trail");
   const rb = await call("/api/admin/courses/maprestore", { admin: true, body: { id: C.id, rev: (revs2.find((r) => r.version === s1.version) || {}).id, baseVersion: s3.version, reason: "review test restore", evidence: "restoring the verified geometry" } });
   const s4 = await saved(`cid:${C.id}`);
-  ok(rb.j.ok && geoSigOf(s4.map.holes) === geoSigOf(s1.map.holes), `so the earlier verified geometry can be restored (${rb.status} ${rb.j.error || "restored"})`); }
+  ok(rb.j.ok && geoSigOf(s4.map.holes) === geoSigOf(s1.map.holes), `so the earlier verified geometry can be restored (${rb.status} ${rb.j.error || "restored"})`);
+  // the review queue is held to the same rule: a golfer's queued pin is accepted into a VERIFIED map only with the administrator's own evidence
+  const h5 = s4.map.holes.find((h) => h.ref === 5); const gp = [h5.greenC[0] + 0.0002, h5.greenC[1]];
+  const filed = await call("/api/savehole", { body: { ...P, holeNum: 5, par: h5.par, courseId: C.id, holes: 18, green: { lat: gp[0], lng: gp[1], src: "tap" } } });
+  const sg = ((await call(`/api/admin/courses/suggestions?cid=${C.id}`, { admin: true })).j.suggestions || []).find((x) => x.hole === 5);
+  const stArgs = sg && sg.stale ? { acceptStale: true, cardRev: sg.now.cardRev, geoSig: sg.now.geoSig } : {};
+  const revsA = (await cat(`maprevs?key=${encodeURIComponent("cid:" + C.id)}`)).revisions;
+  const noEv = sg ? await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "accept", reason: "looks right", ...stArgs } }) : { j: {} };
+  const shortEv = sg ? await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "accept", reason: "looks right", evidence: "ok", ...stArgs } }) : { j: {} };
+  const s5 = await saved(`cid:${C.id}`); const stillOpen = ((await call(`/api/admin/courses/suggestions?cid=${C.id}`, { admin: true })).j.suggestions || []).some((x) => sg && x.id === sg.id);
+  ok(filed.j.ok && filed.j.pending === true && !!sg && s4.verified && noEv.status === 400 && noEv.j.error === "evidence-required" && shortEv.status === 400 && geoSigOf(s5.map.holes) === geoSigOf(s4.map.holes) && s5.version === s4.version && stillOpen && (await cat(`maprevs?key=${encodeURIComponent("cid:" + C.id)}`)).revisions.length === revsA.length,
+    `accepting a golfer's queued pin into a verified map without evidence is refused: map, version, history and the queue are unchanged (${noEv.status} ${noEv.j.error})`);
+  const withEv = await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "accept", reason: "green moved in the 2026 renovation", evidence: "club's renovation plan, sheet 4; checked on site", ...stArgs } });
+  const s6 = await saved(`cid:${C.id}`); const rv6 = (await cat(`maprevs?key=${encodeURIComponent("cid:" + C.id)}`)).revisions.find((r) => r.op === "suggestion-accept");
+  ok(withEv.j.ok && s6.version === s5.version + 1 && s6.verified === true && Math.abs(s6.map.holes.find((h) => h.ref === 5).greenC[0] - gp[0]) < 1e-6 && rv6 && /renovation plan, sheet 4/.test(rv6.evidence) && /golfer pin #/.test(rv6.evidence) && rv6.reason === "green moved in the 2026 renovation", `with evidence it is applied as a restorable revision that records the evidence (${rv6 && rv6.evidence})`); }
 
 await mf.dispose();
 console.log(`P12R3 review (map authority): ${PASS} passed, ${FAIL} failed`);

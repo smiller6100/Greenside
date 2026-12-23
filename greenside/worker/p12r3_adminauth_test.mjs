@@ -290,6 +290,22 @@ await restart({ PLATFORM_OWNERS: OWN.id, ADMIN_ACCOUNTS: "on" });
   const act = await activity({ session: o3.token }); const rows = act.filter((x) => x.op === "claim" && x.courseId === C1.id && /review G2/.test(x.reason || ""));
   ok(cl.status === 200 && cl.j && cl.j.ok === true && rows.length >= 1, `G: (setup) the key holder assigned an earlier map (${cl.status} ${cl.j && (cl.j.error || "ok")}, ${rows.length} audit rows)`);
   ok(rows.length >= 1 && rows.every((x) => x.by !== spoof && !String(x.by || "").includes(OWN.id)) && rows.some((x) => x.by === `admin-key:${fpOfK}`), `G: the audit rows are attributed to the shared key (admin-key:${fpOfK}), not to the administrator the request named (${[...new Set(rows.map((x) => x.by))].join(", ")})`);
+  // G2b the same rule on the golfer-pin review route (accept and dismiss are audited with the decider)
+  { const g1 = mk18(O).holes[0].greenC, g2 = mk18(O).holes[1].greenC;
+    const s1 = await post("/suggesthole", { coordkey: `cid:${C1.id}`, holeNum: 1, hole: { greenC: [g1[0] + 0.0002, g1[1]], par: 4 }, hasGreen: true, by: "guest", src: "ip:g2b-1" });
+    const s2 = await post("/suggesthole", { coordkey: `cid:${C1.id}`, holeNum: 2, hole: { greenC: [g2[0] + 0.0002, g2[1]], par: 4 }, hasGreen: true, by: "guest", src: "ip:g2b-2" });
+    const dz = await call("/api/admin/courses/suggestion", { key: "K", body: { id: s1.id, action: "dismiss", reason: "review G2b dismiss", by: spoof } });
+    const ac = await call("/api/admin/courses/suggestion", { key: "K", body: { id: s2.id, action: "accept", reason: "review G2b accept", by: spoof } });
+    const rows2 = (await activity({ session: o3.token })).filter((x) => /^suggestion-(accept|dismiss)$/.test(x.op) && /review G2b/.test(x.reason || ""));
+    ok(s1.filed && s2.filed && dz.status === 200 && dz.j.ok && ac.status === 200 && ac.j.ok && rows2.length === 2, `G: (setup) the key holder decided two golfer pins (${dz.status}/${ac.status} ${ac.j && (ac.j.error || "ok")}, ${rows2.length} audit rows)`);
+    ok(rows2.length === 2 && rows2.every((x) => x.by === `admin-key:${fpOfK}`) && !JSON.stringify(rows2).includes(OWN.id), `G: both decisions are attributed to the shared key, not to the administrator the request named (${[...new Set(rows2.map((x) => x.by))].join(", ")})`);
+    const rv = (await call(`/api/admin/courses/maprevs?id=${C1.id}`, { session: o3.token })).j.revisions || []; const rr = rv.find((x) => x.op === "suggestion-accept");
+    ok(rr && rr.by === `admin-key:${fpOfK}`, `G: and so is the map revision the accept wrote (${rr && rr.by})`);
+    // an administrator signed in by account is recorded as that account, whatever the request names
+    const s3 = await post("/suggesthole", { coordkey: `cid:${C1.id}`, holeNum: 3, hole: { greenC: [mk18(O).holes[2].greenC[0] + 0.0002, O[1]], par: 4 }, hasGreen: true, by: "guest", src: "ip:g2b-3" });
+    const d3 = await call("/api/admin/courses/suggestion", { session: dt.token, body: { id: s3.id, action: "dismiss", reason: "review G2b by account", by: `acct:${OWN.id}` } });
+    const row3 = (await activity({ session: o3.token })).find((x) => x.op === "suggestion-dismiss" && /by account/.test(x.reason || ""));
+    ok(d3.status === 200 && row3 && row3.by === `acct:${DATA.id}`, `G: a data-admin's decision is recorded as that account (${row3 && row3.by})`); }
   // G3 a data-admin is not handed the list of administrators through the Mapping Center
   const mcD = await call("/api/admin/courses/mapcenter", { session: dt.token }), mcO = await call("/api/admin/courses/mapcenter", { session: o3.token });
   ok(mcD.status === 200 && Array.isArray(mcD.j.admins) && mcD.j.admins.every((x) => x.actor === mcD.j.me) && !mcD.t.includes(OWN.id), `G: the Mapping Center gives a data-admin only itself to assign to (${JSON.stringify(mcD.j.admins)})`);

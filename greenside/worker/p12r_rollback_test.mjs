@@ -26,7 +26,7 @@ try {
   symlinkSync(join(process.cwd(), "node_modules"), join(WORK, "src", "node_modules"));
   execSync(`npx esbuild "${join(WORK, "src", "worker", "index.ts")}" --bundle --format=esm --outfile="${OLD}" --log-level=error`, { cwd: process.cwd(), stdio: "inherit" });
 } catch { /* reported below */ }
-if (!existsSync(OLD)) { console.log(`SKIPPED: the Package 11 commit ${P11.slice(0, 7)} is not available in this checkout, so the rollback path was not exercised here.`); console.log("P12R rollback safety: 0 passed, 0 failed (skipped)"); process.exit(0); }
+if (!existsSync(OLD)) { console.log(`SKIPPED: the Package 11 worker could not be built here (commit ${P11.slice(0, 7)} ${(() => { try { execSync(`git cat-file -e ${P11}^{commit}`, { stdio: "ignore" }); return "is in this checkout, so the build itself failed"; } catch { return "is not in this checkout"; } })()}), so the rollback path was not exercised.`); console.log("P12R rollback safety: 0 passed, 0 failed (skipped)"); process.exit(0); }
 
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost"; const PERSIST = join(WORK, "state");
@@ -74,6 +74,39 @@ const wd2 = await J(await post("/api/admin/courses/mapdraft", null, { id: wfId, 
 const wg0 = await cat(`getmap?key=${encodeURIComponent("cid:" + wfId)}`);
 ok(wd.ok && wp.ok && wp.version === 1 && wd2.ok && wg0.found && wg0.map.holes[6].marks.length === 2 && wg0.map.holes[6].teeSets.White && JSON.stringify(wg0.map.holes[6].greenC) === JSON.stringify(wfHoles[6].greenC), "setup: a workflow-published map with marks and a tee-set point, plus an unpublished draft");
 
+// P12R3 (review) — the other kinds of record round 3 writes, so the rollback is proven over them too: a card/map
+// conflict on a verified map and its recorded resolution (with its validation stamp), a golfer's queued pin bound to
+// what it was made against, a nine-to-loop assignment, Mapping Center tasks (one assigned), and an administrator
+// account granted with account administration on.
+const DATA = await acct("Data admin");
+const cfId = await mkCourse("Rollback Conflict Golf Club", 44.70);
+const cfMap = { available: true, holes: holes.map((h, i) => { const y = i === 4 ? 120 : 380, la = 44.7 + i * 0.006; return { ref: h.num, par: 4, tee: [la, -88.5], greenC: [la + (y * 0.9144) / 111320, -88.5], line: [[la, -88.5], [la + (y * 0.9144) / 111320, -88.5]] }; }), counts: { found: 18, greens: 18, bunkers: 0, water: 0 } };
+await cat("savemap", { coordkey: `cid:${cfId}`, name: "admin", map: cfMap, force: true, provenance: "admin", verified: true });
+const cfQ = `/api/holemap?lat=44.70&lng=-88.5&holes=18&hv=1&cid=${cfId}&course=${encodeURIComponent("Rollback Conflict Golf Club")}`;
+const cf0 = await J(await get(cfQ, GOLF)); const cfView = await J(await get(`/api/admin/courses/mapview?id=${cfId}`, null, undefined, AK));
+const cfRes = await J(await post("/api/admin/courses/mapresolve", null, { id: cfId, holes: [5], reason: "hole 5 is a temporary short hole this season", evidence: "club notice, December 2026 (test)", cardRev: cfView.integrity.cardRev, geoSig: cfView.integrity.geoSig }, AK));
+const cf1 = await J(await get(cfQ, GOLF));
+const pinGreen = [cfMap.holes[1].greenC[0] + 0.0002, -88.5];
+const pinPost = await J(await post("/api/savehole", GOLF, { lat: 44.70, lng: -88.5, holeNum: 2, par: 4, courseName: "Rollback Conflict Golf Club", mapCourse: "Rollback Conflict Golf Club", holes: 18, courseId: cfId, green: { lat: pinGreen[0], lng: pinGreen[1], src: "tap" }, seen: { cardRev: cf1.validation.cardRev, geoSig: cf1.validation.geoSig } }));
+const sug0 = ((await J(await get(`/api/admin/courses/suggestions?cid=${cfId}`, null, undefined, AK))).suggestions || [])[0];
+await cat("looplink", { id: keepId, nine: "", loop: "loop1", label: "loop 1", start: [44.1, -88.5], reason: "rollback test: a stored assignment", by: "test" });
+const links0 = (await cat(`looplinks?id=${keepId}`)).links || [];
+await cat("mc", { op: "report", report: { cid: wfId, layout: null, src: "system", basis: { map: true, outage: false, none: false, card: true, cardState: "authoritative", verified: false, refs: [1] }, issues: [{ code: "green-missing", hole: 4, severity: "review", detail: "no green drawn (rollback test)" }] } });
+const mcTasks = async () => ((await J(await get("/api/admin/courses/mapcenter", null, undefined, AK))).courses || []).flatMap((c) => c.layouts.flatMap((l) => l.holes.flatMap((h) => h.tasks.map((t) => ({ ...t, cid: c.cid })))));
+const t0 = await mcTasks(); const gmT = t0.find((t) => t.code === "green-missing" && t.cid === wfId);
+const started = gmT ? await J(await post("/api/admin/courses/mapcenter/task", null, { id: gmT.id, action: "start" }, AK)) : {};
+await mf.dispose(); mf = mk(NEW, { PLATFORM_OWNERS: OWN.id, ADMIN_ACCOUNTS: "on" }); await mf.ready;
+const admTok = (await J(await post("/api/admin/session", OWN, {}))).token;
+const grant = await J(await post("/api/admin/administrators", null, { action: "grant", accountId: DATA.id, role: "data-admin", reason: "course data contractor (rollback test)" }, { "x-admin-key": admTok }));
+const admins0 = ((await J(await get("/api/admin/administrators", null, undefined, { "x-admin-key": admTok }))).admins || []).filter((a) => a.active).map((a) => `${a.account}:${a.role}`).sort();
+await mf.dispose(); mf = mk(NEW, { PLATFORM_OWNERS: OWN.id }); await mf.ready;
+const t1 = await mcTasks(); const kinds0 = t1.map((t) => `${t.cid}|${t.code}|${t.hole}|${t.status}`).sort();
+const revsCf0 = ((await J(await get(`/api/admin/courses/maprevs?id=${cfId}`, null, undefined, AK))).revisions || []).map((r) => `${r.version}:${r.op}`);
+ok(JSON.stringify(cf0.holdHoles) === "[5]" && cfRes.ok && !cf1.holdHoles && JSON.stringify(cf1.conflict) === "[5]" && cf1.validation.stamp === "current" && pinPost.ok && pinPost.pending === true && sug0 && sug0.hole === 2 && sug0.stale === false && sug0.bound.cardRev && sug0.bound.geoSig,
+  `setup: a verified map whose hole 5 was held, resolved by an administrator (stamp ${cf1.validation?.stamp}), and a golfer's pin queued against that state`);
+ok(links0.length === 1 && gmT && started.ok && t1.some((t) => t.code === "pin-suggestion" && t.cid === cfId) && t1.some((t) => t.code === "green-missing" && t.status === "in-progress") && grant.ok && admins0.some((a) => a === `${DATA.id}:data-admin`),
+  `setup: a loop assignment, Mapping Center tasks (${kinds0.length}: one in progress, one waiting pin) and a granted administrator account (${admins0.length} on record)`);
+
 // ---- 2. ROLL BACK: the Package 11 worker on the same storage ----
 await mf.dispose(); mf = mk(OLD, { PLATFORM_OWNERS: OWN.id }); await mf.ready;
 for (const [who, a] of [["signed-out", null], ["an ordinary golfer", GOLF], ["the owner", OWN]]) {
@@ -98,8 +131,40 @@ ok((await search("Rollback Keep", GOLF)).some((c) => c.id === keepId), "P11: ord
   const h7 = (hm.holes || []).find((h) => h.ref === 7);
   ok(hm.available && hm.holes.length === 18 && h7 && JSON.stringify(h7.greenC) === JSON.stringify(wfHoles[6].greenC) && JSON.stringify(h7.tee) === JSON.stringify(wfHoles[6].tee), "P11: a map published by the mapping workflow (with fields P11 does not know) is served whole, and the unpublished draft is not"); }
 
+// P12R3 (review) — Package 11 over the round-3 records. It knows none of them: it serves the stored geometry as it
+// always did (its own behaviour: no holds), its administrator key still works, and nothing it does not know is touched.
+{ const hm = await J(await get(cfQ.replace("&hv=1", ""), GOLF)); const lst = await J(await get("/api/admin/courses/audit", null, undefined, AK)), noKey = await J(await get("/api/admin/courses/audit", GOLF));
+  ok(hm.available && hm.holes.length === 18 && JSON.stringify(hm.holes.find((h) => h.ref === 5).greenC) === JSON.stringify(cfMap.holes[4].greenC) && JSON.stringify(hm.holes.find((h) => h.ref === 2).greenC) === JSON.stringify(cfMap.holes[1].greenC), "P11: the resolved-conflict map is served whole and the golfer's QUEUED pin is not in it");
+  ok(lst.s === 200 && noKey.s === 401, `P11: the administrator key still opens the administrator routes, and only the key does (${lst.s} / ${noKey.s})`);
+  // a WRITE during the rollback window: Package 11 merges a golfer's pin straight into the verified map (its behaviour)
+  const w = await J(await post("/api/savehole", GOLF, { lat: 44.70, lng: -88.5, holeNum: 2, par: 4, courseName: "Rollback Conflict Golf Club", mapCourse: "Rollback Conflict Golf Club", holes: 18, courseId: cfId, green: { lat: cfMap.holes[1].greenC[0] - 0.0002, lng: -88.5, src: "tap" } }));
+  const g = await cat(`getmap?key=${encodeURIComponent("cid:" + cfId)}`);
+  ok(w.ok && g.found && Math.abs(g.map.holes[1].greenC[0] - (cfMap.holes[1].greenC[0] - 0.0002)) < 1e-6, "P11: (setup for the roll-forward) a golfer's pin written during the rollback window changes the stored verified map"); }
+
 // ---- 3. ROLL FORWARD: the current worker again ----
 await mf.dispose(); mf = mk(NEW, { PLATFORM_OWNERS: OWN.id }); await mf.ready;
+{ // the round-3 records are all still there
+  const t2 = await mcTasks(); const kinds1 = t2.map((t) => `${t.cid}|${t.code}|${t.hole}|${t.status}`).sort();
+  ok(kinds0.every((k) => kinds1.includes(k)) && t2.some((t) => t.code === "green-missing" && t.status === "in-progress" && t.cid === wfId), `forward: every Mapping Center task survived with its state (${kinds0.length} before, ${kinds1.length} after)`);
+  const sg = ((await J(await get(`/api/admin/courses/suggestions?cid=${cfId}`, null, undefined, AK))).suggestions || []).find((x) => x.id === sug0.id);
+  ok(sg && sg.hole === 2 && sg.bound.cardRev === sug0.bound.cardRev && sg.bound.geoSig === sug0.bound.geoSig, "forward: the golfer's queued pin is still waiting, still bound to what it was made against");
+  ok(sg && sg.stale === true && sg.staleWhy.length > 0, `forward: and because the map changed under it during the rollback it now needs a fresh look (${JSON.stringify(sg && sg.staleWhy)})`);
+  ok(JSON.stringify(((await cat(`looplinks?id=${keepId}`)).links || []).map((l) => [l.nine, l.loop, l.start])) === JSON.stringify(links0.map((l) => [l.nine, l.loop, l.start])), "forward: the loop assignment is unchanged");
+  const revs = ((await J(await get(`/api/admin/courses/maprevs?id=${cfId}`, null, undefined, AK))).revisions || []).map((r) => `${r.version}:${r.op}`);
+  ok(revsCf0.every((r) => revs.includes(r)), `forward: the map's revision history is intact (${revs.join(", ")})`);
+  // the write made during the rollback window: the resolution was bound to the geometry it reviewed, so it no longer
+  // applies; the contradicted hole is held again (fail closed) until an administrator reviews the map as it now is
+  const hm = await J(await get(cfQ, GOLF)), plain = await J(await get(cfQ.replace("&hv=1", ""), GOLF)); const v = await J(await get(`/api/admin/courses/mapview?id=${cfId}`, null, undefined, AK));
+  ok(JSON.stringify(hm.holdHoles) === "[5]" && JSON.stringify(hm.conflict) === "[5]" && hm.validation.stamp !== "current" && plain.holes.find((h) => h.ref === 5).held === true && plain.holes.find((h) => h.ref === 5).greenC == null,
+    `forward: the earlier resolution does not cover the map Package 11 changed: hole 5 is held again, for old clients too (stamp ${hm.validation?.stamp})`);
+  ok(v.saved.version > 1 && JSON.stringify(v.integrity.hold) === "[5]" && v.integrity.resolved.length === 0 && v.issues.some((i) => i.code === "verified-conflict" && i.hole === 5 && i.severity === "block"), `forward: the administrator is shown the conflict again, to review against the map as it now is (${v.issues.map((i) => i.code).join(", ")})`);
+  const res2 = await J(await post("/api/admin/courses/mapresolve", null, { id: cfId, holes: [5], reason: "reviewed again after the rollback", evidence: "club notice, December 2026 (test)", cardRev: v.integrity.cardRev, geoSig: v.integrity.geoSig }, AK));
+  const hm2 = await J(await get(cfQ, GOLF)); ok(res2.ok && !hm2.holdHoles, "forward: a fresh review of the current map releases the hole again"); }
+{ await mf.dispose(); mf = mk(NEW, { PLATFORM_OWNERS: OWN.id, ADMIN_ACCOUNTS: "on" }); await mf.ready;
+  const dTok = (await J(await post("/api/admin/session", DATA, {}))).token, oTok = (await J(await post("/api/admin/session", OWN, {}))).token;
+  const admins1 = ((await J(await get("/api/admin/administrators", null, undefined, { "x-admin-key": oTok }))).admins || []).filter((a) => a.active).map((a) => `${a.account}:${a.role}`).sort();
+  ok(JSON.stringify(admins1) === JSON.stringify(admins0) && dTok && (await J(await get("/api/admin/courses/list", null, undefined, { "x-admin-key": dTok }))).s === 200 && (await J(await get("/api/admin/administrators", null, undefined, { "x-admin-key": dTok }))).s === 403, "forward: the granted administrator account is still on record with its role, and signs in with it");
+  await mf.dispose(); mf = mk(NEW, { PLATFORM_OWNERS: OWN.id }); await mf.ready; }
 ok((await search("GS2 Test", OWN)).some((c) => c.id === sid) && !(await search("GS2 Test", GOLF)).some((c) => c.id === sid), "forward: the test course is back for its testers only");
 ok((await J(await get(`/api/courses/${sid}`, OWN))).s === 200 && (await J(await get(`/api/courses/${sid}`, GOLF))).s === 404, "forward: and opens by id for testers only");
 { const list = await J(await get("/api/admin/courses/list", null, undefined, { "x-admin-key": "K" })); const a = (list.courses || []).find((c) => c.id === arcId);

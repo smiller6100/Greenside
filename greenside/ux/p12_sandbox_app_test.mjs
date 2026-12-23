@@ -5,6 +5,7 @@
 // An ordinary golfer's search never offers the course.
 // Run: npx vite build && (bundles) && node ux/p12_sandbox_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -70,7 +71,7 @@ const browser = await chromium.launch();
 async function newPage(plant = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
-  if (ctx.routeWebSocket) await ctx.routeWebSocket(/workers\.dev/, (ws) => ws.close()); // the app's fallback socket host is never contacted from a test
+  await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); for (const [k, v] of Object.entries(a.plant || {})) localStorage.setItem(k, v); } catch {} }, { acc: ACCOUNT, plant });
   const pg = await ctx.newPage();
   pg.on("pageerror", (e) => console.log("  PAGEERR", String(e).slice(0, 160)));

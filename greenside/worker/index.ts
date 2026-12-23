@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
-import { sandboxEligibleId } from "./sandboxAccess"; // P12R3
+import { sandboxEligibleId, sbxScopedNs } from "./sandboxAccess"; // P12R3
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
@@ -350,9 +350,10 @@ function mcObserve(env: any, ctx: any, ident: IdentAt | null, L: MapLoad, src: "
   return p;
 }
 // Ask the map provider again for courses whose last lookup found no source reachable. Bounded and backed off by the
-// catalog (`due` hands each outage out at most MC_MAX_RETRY times, with a doubling wait); driven by an administrator
-// opening the Mapping Center or pressing "Check again" — never by a golfer's request. A golfer's own later request
-// for the course asks the provider anyway, and its answer clears the outage in the same way.
+// catalog (`due` hands each outage out at most MC_MAX_RETRY times, with a doubling wait); THIS function is driven by an
+// administrator opening the Mapping Center or pressing "Check again" — never by a golfer's request. A golfer's own
+// later request for the same course asks the provider anyway: its answer clears the outage, or (still unreachable, and
+// the next automatic check due) counts as that check in the catalog (mcApply) — no request is ever added for it.
 async function mcRetry(env: any, ctx: any, limit: number, taskId = 0, by = ""): Promise<any[]> {
   const d: any = await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "due", limit, id: taskId || undefined, by }) })).json().catch(() => null);
   const out: any[] = []; if (d && d.cooldown) (out as any).cooldown = true;
@@ -1284,7 +1285,15 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   }
   const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
   const { lgTag: _dropTag, ...clean } = cfg || {}; // a client can never plant a tag
-  const ir: any = await (await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...clean, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null, ...(fixed ? { lgTag: fixed.tag } : {}) }) })).json().catch(() => ({}));
+  // P12R3 (review, SB5) — an event of the SANDBOX organisation on the test course is a test-course round like any other:
+  // readable and joinable only by an authorised tester account (the round object's account-bound gate). Decided here
+  // from server facts (the event's organisation, the catalog's answer for the course id, the test course's own name and
+  // ground), never from a client flag. A catalog that cannot answer is treated as "the test course" (fail closed). No
+  // other organisation's event is ever gated: its guest flow is unchanged. SANDBOX_EVENTS_GATE="all" gates every event
+  // of the sandbox organisation, whatever its course.
+  let sbxEvent = false;
+  if (cfg.orgId === SANDBOX_ORG_ID) sbxEvent = (env as any).SANDBOX_EVENTS_GATE === "all" || (await sandboxCourseStrict(env, { courseId: cfg.courseId, courseName: cfg.courseName, lat, lng })) !== false;
+  const ir: any = await (await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...clean, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null, ...(fixed ? { lgTag: fixed.tag } : {}), ...(sbxEvent ? { sbxRound: true } : {}) }) })).json().catch(() => ({}));
   if (fixed && ir?.existed && ir?.lgTag !== fixed.tag) throw new Error("code-collision");
   if (fixed && ir?.existed) return { code, adminToken, lat, lng, existed: true }; // a retry: counters + catalog already done
   // Usage counters (fire-and-forget) — skipped for test/sandbox activity so analytics stay clean.
@@ -1316,6 +1325,10 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
     ctx.waitUntil(catalog(env).fetch("https://do/field/add", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ code, coordkey: ck, name: cfg.name || cfg.courseName || "", outing: !!cfg.outing }) }).catch(() => {}));
   }
+  // P12R3 (review) — a production round at a catalog course with NO location: the golfer gets no map there (nothing can
+  // be asked for without a coordinate). The catalog files that as a Mapping Center task from its own record (never from
+  // this request's coordinates), counted as golfer demand; it closes when the record has a location.
+  if (!isTest && (lat == null || lng == null) && validCourseId(cfg.courseId)) ctx.waitUntil(catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "nolocation", cid: cfg.courseId }) }).catch(() => {}));
   if (lat != null && lng != null && Array.isArray(cfg.course) && cfg.course.length) {
     // WS-CID — bank under the course's immutable identity when the round carries a catalog id (else the WS-G key).
     const ci = courseMapIdent({ courseId: cfg.courseId, layout: cfg.courseLayout, nines: cfg.nines });
@@ -1333,8 +1346,28 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   return { code, adminToken, lat, lng }; // LGDASH9 — lat/lng let a league start remember where its course is
 }
 
+// P12R3 (review) — holds are enforced by the SERVER for a client that does not say it enforces them itself. The current
+// app declares it (hv=1) and receives the full geometry with the hold list, as before. Any other caller (an app shell
+// loaded before the hold rules existed, which reads no hold list on a verified map, or none at all) receives the held
+// holes with no playable geometry, and every hole when guidance is withheld: there is nothing left to measure from.
+// Returns the map to answer with: a COPY when anything is withheld (the loaded map itself is still read after the
+// response, by the Mapping Center report).
+function enforceHolds(map: any, capable: boolean): any {
+  if (capable || !map || !map.available || !Array.isArray(map.holes)) return map;
+  const stub = (h: any) => ({ ref: h?.ref, par: h?.par ?? null, tee: null, greenC: null, line: [], fairways: [], rough: [], tees: [], hazards: [], held: true });
+  if (map.guidance === "withheld") return { ...map, holes: map.holes.map(stub), serverHeld: "all" };
+  const hold = new Set<number>((Array.isArray(map.holdHoles) ? map.holdHoles : []).map(Number)); if (!hold.size) return map;
+  return { ...map, holes: map.holes.map((h: any) => (hold.has(Number(h?.ref)) ? stub(h) : h)), serverHeld: [...hold].sort((a, b) => a - b) };
+}
+
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env0: Env, ctx: ExecutionContext): Promise<Response> {
+    // P12R3 (review, SB5) — a test-course round answers the Worker's own internal reads with 403 sandbox-auth. One
+    // place decides when such a read may go ahead: only on behalf of a caller whose account credentials check out and
+    // who is a tester RIGHT NOW (asked once per request, and only when a round actually refuses). Every route that
+    // relays round data (card, geometry, history, spectator, registration, leaderboards) is covered without knowing them.
+    let sbxCaller: Promise<boolean> | null = null;
+    let env: Env = env0.GOLF_ROUND ? { ...env0, GOLF_ROUND: sbxScopedNs(env0.GOLF_ROUND, () => (sbxCaller ||= sandboxEligible(env0, request).then((x) => !!x, () => false))) as any } : env0;
     // P12R3 (review) — internal marker headers are the Worker's own: one sent from outside is removed before any route
     // can forward the request to a Durable Object (defence in depth; the round object also keys on its internal host).
     if (request.headers.has("x-sbx-internal")) { const h = new Headers(request.headers); h.delete("x-sbx-internal"); request = new Request(request, { headers: h }); }
@@ -4154,8 +4187,8 @@ export default {
       if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
       normalizeHoleMap(map, prov);
       map.coverage = coverageReport(map);
-      if (gIdent && (gIdent as IdentAt).sandbox) { map.private = true; return Response.json(map, { headers: { "cache-control": "private, no-store" } }); } // P12R3: testers only, never kept on a device or a cache
-      return Response.json(map);
+      if (gIdent && (gIdent as IdentAt).sandbox) { map.private = true; return Response.json(enforceHolds(map, url.searchParams.get("hv") === "1"), { headers: { "cache-control": "private, no-store" } }); } // P12R3: testers only, never kept on a device or a cache
+      return Response.json(enforceHolds(map, url.searchParams.get("hv") === "1"));
     }
 
     // Same as GET, but carries the course scorecard so unlabeled OSM holes can be numbered from it.
@@ -4183,7 +4216,7 @@ export default {
       if (map && mk.scope) map.scope = mk.scope;
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
       if (map && pIdent && (pIdent as IdentAt).sandbox) map.private = true; // P12R3: the app does not keep the test course's map on the device
-      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); }
+      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); map = enforceHolds(map, b.hv === 1 || b.hv === "1"); }
       return Response.json(map || { available: false });
     }
 

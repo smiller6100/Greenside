@@ -177,7 +177,8 @@ const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const base = "http://127.0.0.1:8787"; let ip = 20;
-const get = async (p, h = {}) => { const r = await mf.dispatchFetch(base + p, { headers: { "cf-connecting-ip": `198.51.100.${ip++ % 250}`, ...h } }); let j = {}; try { j = await r.json(); } catch { /* */ } j._status = r.status; return j; };
+const HV = (p) => (p.startsWith("/api/holemap?") ? p + "&hv=1" : p); // hv=1: read as the current app does (it enforces holds itself); the older-client answer is asserted in p12r3_integrity_test (section I)
+const get = async (p, h = {}) => { const r = await mf.dispatchFetch(base + HV(p), { headers: { "cf-connecting-ip": `198.51.100.${ip++ % 250}`, ...h } }); let j = {}; try { j = await r.json(); } catch { /* */ } j._status = r.status; return j; };
 const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const CAT = ns.get(ns.idFromName("global"));
 const up = async (b) => (await CAT.fetch("https://do/upsert", { method: "POST", body: JSON.stringify(b) })).json();
 const holemap = async (osm, { lat, lng, holes, name, cid, layout }) => { CUR = osm; const before = osmCalls;

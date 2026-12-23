@@ -8,6 +8,7 @@
 // The card is the owner's two official rows (7, 13) plus par; it is not an official fixture (see p12_assoc_test).
 // Run: npx vite build && (bundles) && node ux/p12_greywalls_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -73,6 +74,7 @@ const browser = await chromium.launch();
 async function newPage(plant = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
+  await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); localStorage.setItem("gs:account", JSON.stringify(a.acc)); for (const [k, v] of Object.entries(a.plant || {})) localStorage.setItem(k, v); } catch {} }, { acc: ACCOUNT, plant });
   const pg = await ctx.newPage();
   pg.on("pageerror", (e) => console.log("  PAGEERR", String(e).slice(0, 160)));
@@ -113,7 +115,7 @@ const GWH = cardOf(GW_PAR, { 7: 347, 13: 514 });
 const GW = await up({ name: "Marquette Gc — Greywalls", where: "Marquette, MI", holes: GWH, tees: [{ name: "White", holes: GWH }], defaultTee: "White", source: "provider", coordSrc: "provider", ...CLUB });
 const HT = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(HT_PAR), source: "provider", coordSrc: "provider", ...CLUB });
 // Heritage's own map (correct for Heritage), then the production fault: the same holes saved as Greywalls' map.
-const htMap = await (await api(`/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Gc — Heritage")}&cid=${HT.id}`)).json();
+const htMap = await (await api(`/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&hv=1&course=${encodeURIComponent("Marquette Gc — Heritage")}&cid=${HT.id}`)).json();
 ok(htMap.available && htMap.holes.length === 18 && htMap.holes.every((h) => h.tee[0] >= 46.5312), "setup: Heritage's 18 holes (the northern course)");
 const WRONG = { available: true, holes: htMap.holes, osmName: "Marquette Golf Club", cid: GW.id, layout: null };
 const plantServer = () => CAT.fetch("https://do/savemap", { method: "POST", body: JSON.stringify({ coordkey: `cid:${GW.id}`, name: "osm", map: WRONG, force: true }) });

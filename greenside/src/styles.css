@@ -6243,7 +6243,7 @@ button.cda-tile { cursor: pointer; }
 .cda-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
 .cda-filters { display: flex; gap: 7px; overflow-x: auto; padding: 10px 0 12px; scrollbar-width: none; }
 .cda-filters::-webkit-scrollbar { display: none; }
-.cda-filters button { flex: 0 0 auto; min-height: 40px; padding: 0 13px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; }
+.cda-filters button { flex: 0 0 auto; min-height: 44px; padding: 0 13px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; }
 .cda-filters button.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .cda-filters i { font-style: normal; font-variant-numeric: tabular-nums; opacity: .72; }
 .cda-list { display: flex; flex-direction: column; gap: 8px; }
@@ -6267,11 +6267,12 @@ button.cda-tile { cursor: pointer; }
 .cda-rename { flex: 1; display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
 .cda-rename > div { display: flex; gap: 8px; }
 .cda-tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 13px; background: var(--seg-track); }
-.cda-tabs button { flex: 1; min-height: 40px; border: none; border-radius: 10px; background: transparent; color: var(--seg-ink); font: inherit; font-size: 14.5px; font-weight: 650; cursor: pointer; }
+.cda-tabs button { flex: 1; min-height: 44px; border: none; border-radius: 10px; background: transparent; color: var(--seg-ink); font: inherit; font-size: 14.5px; font-weight: 650; cursor: pointer; }
 .cda-tabs button.on { background: var(--seg-on); color: var(--seg-on-ink); box-shadow: var(--seg-on-shadow); }
 .cda-panel { padding: 14px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
 .cda-panel > h2:first-child, .cda-panel h3:first-child { margin-top: 0; }
 .cda-link { border: none; background: none; padding: 0 2px; color: var(--accent); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; min-height: 24px; }
+.cda-link.tap { min-height: 44px; min-width: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
 .cda-foot { margin-top: 22px; }
 .cda-check { display: flex; align-items: center; gap: 9px; min-height: 44px; font-size: 15px; }
 .cda-activity { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

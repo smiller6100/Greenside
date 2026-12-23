@@ -312,6 +312,54 @@ console.log("H2. a course that leaves golfer search and comes back keeps its ope
   ok(u && rowsBefore === 1 && raw.error === "not-a-catalog-course" && (await tasksOf(U)).length === 0, "while the course is archived nothing is filed or re-opened");
   V = "real"; }
 
+// ------------------------------------------------------------------------------------------------ H3. merge and unmerge
+console.log("H3. a course merged away and unmerged gets its open task back");
+{ V = "no7"; const B = await up("Old Meadow Name Golf Club", { lat: AT.lat + 0.0004, lng: AT.lng }); const S = await up("Meadow Survivor Golf Club", { lat: AT.lat + 0.0008, lng: AT.lng });
+  await golfer(B, { lat: AT.lat + 0.0004, lng: AT.lng }); const t = await waitTask(B, "hole-missing", 7);
+  const pre = (await call("/api/admin/courses/merge", { body: { survivor: S.id, absorbed: B.id, reason: "same course, renamed", preview: true } })).j;
+  const mg = (await call("/api/admin/courses/merge", { body: { survivor: S.id, absorbed: B.id, reason: "same course, renamed", previewToken: pre.previewToken, evidence: "the club confirmed the rename in 2025", confirm: pre.expected } })).j;
+  const gone = await until(async () => { const d = await detail(t.id); return d.task && d.task.status === "dismissed" ? d.task : null; });
+  ok(t && mg.ok && gone && gone.resolvedBy === "system", `(setup) merging the course away closes its open task as the system (${mg.error || "merged"})`);
+  const un = (await call("/api/admin/courses/unmerge", { body: { mergeId: mg.mergeId, reason: "they are two courses after all" } })).j;
+  const back = await until(async () => { const d = await detail(t.id); return d.task && d.task.status === "open" ? d : null; });
+  ok(un.ok && back && back.task.reopened >= 1 && !back.task.resolvedBy && back.history.some((x) => x.op === "reopened" && x.by === "system" && /back in golfer search/.test(x.reason)), "undoing the merge re-opens that task at once, with the reason in its history");
+  ok((await tasksOf(B)).some((x) => x.id === t.id), "and it is listed as outstanding for the course again");
+  V = "real"; }
+
+// ------------------------------------------------------------------------------------------------ L. no saved location
+console.log("L. a catalog course with no saved location");
+{ const NL = await cat("upsert", { name: "No Location Golf Club", where: "Nowhere, WI", holes: HOLES, tees: TEES, defaultTee: "Blue", source: "provider" });
+  const raw0 = await cat(`getraw?id=${NL.id}`);
+  const round = () => mf.dispatchFetch(`${base}/api/round`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ip++ % 250}` }, body: JSON.stringify({ name: "r", players: [{ id: "p1", name: "A", hcp: 10 }], courseName: "No Location Golf Club", courseWhere: "Nowhere, WI", courseId: NL.id, course: HOLES }) });
+  const r1 = await round(); const t = await waitTask(NL, "location-missing");
+  ok(raw0.lat == null && raw0.lng == null && r1.status === 200 && t && t.severity === "block" && t.n === 1 && !t.hole, `a round at a catalog course with no location files ONE blocking course-level task (${t && t.detail})`);
+  await round(); const t2 = await waitTask(NL, "location-missing", null, "active", (x) => x.n === 2);
+  const co = (await list("active", NL.id)).courses[0];
+  ok(t2 && t2.id === t.id && co && co.demand === 2, `a second round is counted on the same task and as golfer demand (n ${t2 && t2.n}, demand ${co && co.demand})`);
+  // a course WITH a location never gets one
+  const before = (await tasksOf(HEALTHY)).length; await mf.dispatchFetch(`${base}/api/round`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "r", players: [{ id: "p1", name: "A", hcp: 10 }], courseName: "Healthy Pines Golf Club", courseWhere: "Hartland, WI", courseId: HEALTHY.id, ...AT, course: HOLES }) });
+  await new Promise((r) => setTimeout(r, 300)); ok(!(await find(HEALTHY, "location-missing")) && (await tasksOf(HEALTHY)).length === before, "(control) a course that has a location files nothing of the kind");
+  // the administrator's location correction closes it
+  const fix = await call("/api/admin/courses/location", { body: { id: NL.id, lat: AT.lat + 0.02, lng: AT.lng, reason: "location from the club's site", evidence: "club website contact page, checked on the map", expect: null } });
+  const done = await until(async () => (await tasksOf(NL, "resolved")).find((x) => x.id === t.id) || null);
+  ok(fix.j.ok && done && done.resolvedBy === "system" && /saved location/.test(done.resolution) && !(await find(NL, "location-missing")), `setting the location closes the task by itself (${fix.j.error || done?.resolution})`); }
+
+// ------------------------------------------------------------------------------------------------ M. outage: golfer-driven re-check
+console.log("M. an outage re-checked by a golfer's later request for the same course (no administrator)");
+{ const O3 = await up("Third Outage Golf Club", { lat: AT.lat + 0.0012, lng: AT.lng }); const at = { lat: AT.lat + 0.0012, lng: AT.lng };
+  const rowOf = async () => (await cat("mc", { op: "list", status: "outage", cid: O3.id, limit: 5 })).courses.flatMap((c) => c.layouts.flatMap((x) => x.holes.flatMap((h) => h.tasks)))[0] || null; // read straight from the catalog: the admin list would drive retries itself
+  down = true; let c0 = osmCalls; await golfer(O3, at); const perRead = osmCalls - c0;
+  const t = await until(async () => await rowOf());
+  ok(t && t.retryN === 0 && perRead > 0, `(setup) an outage with no check counted yet; one golfer read makes ${perRead} provider request(s)`);
+  c0 = osmCalls; await golfer(O3, at); const inside = await until(async () => { const x = await rowOf(); return x && x.n === 2 ? x : null; });
+  ok(inside && inside.retryN === 0 && inside.retryAt === t.retryAt && osmCalls - c0 <= perRead, "a golfer inside the wait: nothing counted, schedule unchanged, no provider request beyond the read's own");
+  await until(async () => Date.now() > t.retryAt + 30, 5000);
+  c0 = osmCalls; await golfer(O3, at); const adv = await until(async () => { const x = await rowOf(); return x && x.retryN === 1 ? x : null; });
+  const hist = adv ? (await detail(adv.id)).history.filter((x) => x.op === "retry") : [];
+  ok(adv && adv.retryAt > t.retryAt && osmCalls - c0 <= perRead && hist.length === 1 && hist[0].by === "system" && /golfer opened the course/.test(hist[0].reason), `after the wait the golfer's own request counts as automatic check 1 (${hist[0]?.reason}); still no extra provider request (${osmCalls - c0} vs ${perRead})`);
+  down = false; V = "real"; const m = await golfer(O3, at); const closed = await until(async () => (await tasksOf(O3, "resolved")).find((x) => x.id === t.id) || null);
+  ok(m.available && closed && closed.resolvedBy === "system", "and the first golfer request that gets an answer closes the outage"); }
+
 // ------------------------------------------------------------------------------------------------ I. other detection points
 console.log("I. warm-up and the geometry check");
 { V = "no7"; const W = await up("Warm Up Golf Club");

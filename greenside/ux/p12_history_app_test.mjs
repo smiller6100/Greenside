@@ -3,6 +3,7 @@
 // rounds; edit scores / putts / fairways / date; stats recalculate; a deletion follows the account and is never
 // resurrected by a stale device or an offline replay; deletion is recoverable (30 days).
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -51,6 +52,7 @@ const browser = await chromium.launch();
 async function device(w, h, withRounds) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
+  await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   await ctx.addInitScript(([a, rs]) => { try { if (!sessionStorage.getItem("p12init")) { sessionStorage.setItem("p12init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); if (rs) localStorage.setItem("gs:rounds", JSON.stringify(rs)); } } catch { /* */ } },
     [{ id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username }, withRounds ? seed : null]);
   const pg = await ctx.newPage(); const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));

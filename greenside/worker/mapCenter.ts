@@ -43,10 +43,12 @@ export type McReport = { cid: string; layout: string | null; src: "golfer" | "wa
 /** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
  *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make
  *  in the mapping workspace, and the last one would file a task for every golfer-created course. */
-export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion"]);
+export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing"]);
 /** Codes whose tasks are kept from the catalog's own records (mcDirect), not from a map report: a report neither files
- *  nor resolves them. `pin-suggestion`: a golfer's pin waiting for review is an outstanding correction. */
-export const MC_DIRECT = new Set(["pin-suggestion"]);
+ *  nor resolves them. `pin-suggestion`: a golfer's pin waiting for review is an outstanding correction.
+ *  `location-missing`: golfers start rounds at a catalog course that has no saved location, so no map can be asked for
+ *  (filed from round creation, op `nolocation`; closed when the catalog record has a location). */
+export const MC_DIRECT = new Set(["pin-suggestion", "location-missing"]);
 const SEV_W: Record<string, number> = { block: 3, review: 2, info: 1 };
 
 /** PURE: what is wrong with this course's map, from facts already computed. `map` is the hole-map answer (or the saved
@@ -128,6 +130,8 @@ export type McCourse = { id: string; name: string; where: string; ok: boolean };
 export type McHost = {
   /** the catalog record a report may file against: canonical, not merged, not archived, not the sandbox test course */
   course: (cid: string) => McCourse | null;
+  /** whether the catalog record has a saved location (absent = not asked) */
+  located?: (cid: string) => boolean;
   env: any;
 };
 const DAY = 86400000;
@@ -180,7 +184,7 @@ export function mcApply(sql: Sql, host: McHost, rep: McReport, now = Date.now())
   const c = rep && typeof rep.cid === "string" ? host.course(rep.cid) : null;
   if (!c || !c.ok) return { ok: false, error: "not-a-catalog-course" };
   const cid = c.id, layout = rep.layout || "", b = rep.basis, day = dayOf(now), golfer = rep.src === "golfer";
-  const L = mcLimits(host.env); const res = { ok: true, created: 0, updated: 0, resolved: 0, reopened: 0, capped: 0 };
+  const L = mcLimits(host.env); const res: any = { ok: true, created: 0, updated: 0, resolved: 0, reopened: 0, capped: 0 };
   if (golfer && rep.issues.length) sql.exec("INSERT INTO mc_demand (cid,day,n) VALUES (?,?,1) ON CONFLICT(cid,day) DO UPDATE SET n = n + 1", cid, day);
   const rows = sql.exec("SELECT * FROM mc_task WHERE cid = ? AND layout = ?", cid, layout).toArray() as any[];
   const byKey = new Map<string, any>(rows.map((r) => [`${r.code}|${r.hole}`, r]));
@@ -197,6 +201,17 @@ export function mcApply(sql: Sql, host: McHost, rep: McReport, now = Date.now())
         now, is.detail, is.severity, golfer ? 1 : 0, golfer && r.last_day !== day ? 1 : 0, golfer ? day : r.last_day, reopen ? "open" : r.status, reopen ? 1 : 0, reopen ? null : r.resolved_at, reopen ? null : r.resolved_by, reopen ? null : r.resolution,
         is.code === "provider-outage" ? now + backoffMs(host.env, 0) : null, r.id);
       if (reopen) { if (is.code === "provider-outage") sql.exec("UPDATE mc_task SET retry_n = 0, retry_at = ? WHERE id = ?", now + backoffMs(host.env, 0), r.id); log(sql, r.id, now, "system", "reopened", `detected again: ${is.detail}`); res.reopened++; } else res.updated++;
+      // P12R3 (review) — the bounded automatic re-check also advances on a GOLFER's later encounter of the same course.
+      // That request asked the provider anyway (this report is its answer: still unreachable), so no request is added:
+      // when the task's next automatic check was due and its budget is not spent, this encounter IS that check
+      // (attempt counted, wait doubled). Inside the wait, or with the budget spent, nothing is counted or moved.
+      if (!reopen && is.code === "provider-outage" && (r.status === "open" || r.status === "in-progress") && (rep.src === "golfer" || rep.src === "warm")) {
+        const k0 = Number(r.retry_n) || 0;
+        if (k0 < L.maxRetry && Number(r.retry_at) > 0 && Number(r.retry_at) <= now) {
+          sql.exec("UPDATE mc_task SET retry_n = ?, retry_at = ? WHERE id = ?", k0 + 1, now + backoffMs(host.env, k0 + 1), r.id);
+          log(sql, r.id, now, "system", "retry", `checked again when a golfer opened the course (attempt ${k0 + 1} of ${L.maxRetry}): still unreachable`); (res as any).advanced = ((res as any).advanced || 0) + 1;
+        }
+      }
       continue;
     }
     // a new task: the caps
@@ -276,13 +291,18 @@ export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, 
     const status = ["open", "in-progress", "resolved", "dismissed", "active", "outage"].includes(String(b.status)) ? String(b.status) : "active";
     const where = status === "active" ? `${ACTIVE} AND code != 'provider-outage'` : status === "outage" ? `${ACTIVE} AND code = 'provider-outage'` : `status = '${status}'${status === "open" || status === "in-progress" ? " AND code != 'provider-outage'" : ""}`;
     const cidF = typeof b.cid === "string" && b.cid ? String(b.cid) : null;
-    const rows = (sql.exec(`SELECT * FROM mc_task WHERE ${where}${cidF ? " AND cid = ?" : ""} ORDER BY last_at DESC LIMIT 1500`, ...(cidF ? [cidF] : [])).toArray() as any[]);
+    // P12R3 (review) — priority is decided BEFORE the cut: the rows are ordered in SQL by the same key the list shows
+    // (severity, golfer demand at the course, how often met, recency), so an old blocking task can never fall out
+    // behind newer minor ones, and `total` is the real number of tasks in this view (COUNT), not the page read.
+    const limit = Math.max(1, Math.min(400, Number(b.limit) || 200));
+    const total = cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${where}${cidF ? " AND cid = ?" : ""}`, ...(cidF ? [cidF] : []));
+    const rows = (sql.exec(`SELECT t.* FROM mc_task t LEFT JOIN (SELECT cid AS dc, SUM(n) AS ds FROM mc_demand WHERE day >= ? GROUP BY cid) d ON d.dc = t.cid WHERE ${where}${cidF ? " AND t.cid = ?" : ""}
+      ORDER BY CASE t.severity WHEN 'block' THEN 3 WHEN 'review' THEN 2 WHEN 'info' THEN 1 ELSE 0 END DESC, COALESCE(d.ds, 0) DESC, t.n DESC, t.last_at DESC, t.id ASC LIMIT ?`, since, ...(cidF ? [cidF] : []), limit).toArray() as any[]);
     const names = new Map<string, McCourse | null>(); const courseOf = (cid: string) => { if (!names.has(cid)) names.set(cid, host.course(cid)); return names.get(cid) || null; };
     // priority: severity first, then golfer demand at the course (requests that met a problem, last 14 days), then how
     // often this very issue was met, then recency
     const tasks = rows.map((r) => ({ ...taskOut(r), demand: demand.get(String(r.cid)) || 0 }))
       .sort((x, y) => (SEV_W[y.severity] || 0) - (SEV_W[x.severity] || 0) || y.demand - x.demand || y.n - x.n || (y.lastAt || 0) - (x.lastAt || 0) || x.id - y.id);
-    const limit = Math.max(1, Math.min(400, Number(b.limit) || 200));
     const shown = tasks.slice(0, limit);
     // grouped: course -> layout -> hole, in priority order of each group's first task
     const courses: any[] = []; const cIdx = new Map<string, any>();
@@ -308,9 +328,21 @@ export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, 
       outages: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE} AND code = 'provider-outage'`),
     };
     const active = cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE}`); const cap = metaGet(sql, "cap");
-    return Response.json({ ok: true, at: now, status, counts, courses, total: tasks.length, shown: shown.length,
+    return Response.json({ ok: true, at: now, status, counts, courses, total, shown: shown.length,
       caps: { active, maxRetry: L.maxRetry, maxActive: L.maxActive, perCourse: L.perCourse, newPerHour: L.newPerHour, keepResolved: L.keepResolved, resolvedDays: L.resolvedDays, full: active >= L.maxActive,
         hit: cap && now - Number(cap.at) < 7 * DAY ? { kind: cap.kind, at: Number(cap.at), dropped: Number(cap.dropped) || 0 } : null }, demandDays: DEMAND_WINDOW });
+  }
+  // A golfer started a round at a catalog course whose record has no saved location: no map can be asked for there.
+  // Filed (and counted as golfer demand) only while the CATALOG's own record has none; closed here when it has one.
+  if (op === "nolocation") {
+    const c = host.course(String(b.cid || "")); if (!c || !c.ok) return Response.json({ ok: false, error: "not-a-catalog-course" });
+    const located = host.located ? host.located(c.id) : true;
+    if (located) return Response.json({ ...mcDirect(sql, host, c.id, "location-missing", [], "the course now has a saved location", now), located: true });
+    const r = mcDirect(sql, host, c.id, "location-missing", [{ layout: null, hole: 0, severity: "block", detail: "golfers start rounds here, but the course has no saved location, so no map can be shown or built" }], "", now);
+    const day = dayOf(now);
+    sql.exec("INSERT INTO mc_demand (cid,day,n) VALUES (?,?,1) ON CONFLICT(cid,day) DO UPDATE SET n = n + 1", c.id, day);
+    sql.exec("UPDATE mc_task SET n = n + 1, days = days + CASE WHEN COALESCE(last_day,'') = ? THEN 0 ELSE 1 END, last_day = ?, last_at = ? WHERE cid = ? AND code = 'location-missing'", day, day, now, c.id);
+    return Response.json({ ...r, located: false });
   }
   if (op === "count") return Response.json({ ok: true, n: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE cid = ? AND layout = ? AND ${ACTIVE}`, String(b.cid || ""), String(b.layout || "")) });
   if (op === "get") {

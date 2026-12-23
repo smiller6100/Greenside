@@ -35,3 +35,29 @@ export async function sandboxEligibleId(env: SandboxEnv, accountId: unknown): Pr
     return !!m && typeof m === "object" && m.ok === true && m.env === "test" && typeof m.role === "string" && ROLES.includes(m.role);
   } catch { return false; }
 }
+
+/** P12R3 (review, SB5) — a round-object namespace whose INTERNAL calls ("https://do/...") are retried once with the
+ *  internal marker when a test-course round refuses them (403 sandbox-auth, sandbox:true) AND `eligible()` says the
+ *  party this code is acting for may read test-course rounds. The refusal happens before the round processes anything,
+ *  so the retry never repeats an effect. Everything else (external forwards, other answers) passes through untouched. */
+export function sbxScopedNs<T extends object>(ns: T, eligible: () => Promise<boolean>): T {
+  const wrapStub = (stub: any) => new Proxy(stub, { get(t, prop) {
+    if (prop !== "fetch") { const v = t[prop]; return typeof v === "function" ? v.bind(t) : v; }
+    return async (input: any, init?: any) => {
+      const isReq = typeof input === "object" && input !== null && typeof input.url === "string" && typeof input.clone === "function";
+      const url = isReq ? input.url : String(input);
+      if (!url.startsWith("https://do/")) return t.fetch(input, init);
+      const again = isReq ? input.clone() : null;
+      const r: Response = await t.fetch(input, init);
+      if (r.status !== 403) return r;
+      let j: any = null; try { j = await r.clone().json(); } catch { j = null; }
+      if (!j || j.error !== "sandbox-auth" || j.sandbox !== true) return r;
+      let okNow = false; try { okNow = (await eligible()) === true; } catch { okNow = false; }
+      if (!okNow) return r;
+      const h = new Headers(isReq ? again.headers : (init && init.headers) || undefined); if (init && init.headers && isReq) new Headers(init.headers).forEach((v, k) => h.set(k, v));
+      h.set("x-sbx-internal", "1");
+      return isReq ? t.fetch(new Request(again, { ...(init || {}), headers: h })) : t.fetch(input, { ...(init || {}), headers: h });
+    };
+  } });
+  return new Proxy(ns as any, { get(t, prop) { const v = t[prop]; if (prop === "get") return (...a: any[]) => wrapStub(t.get(...a)); return typeof v === "function" ? v.bind(t) : v; } }) as T;
+}

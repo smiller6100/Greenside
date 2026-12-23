@@ -14,7 +14,8 @@ import { SpectHub, spectCtx } from "./spectHub.ts"; // SPECT — spectator board
 import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
 import { TourLive } from "./tourLive.ts"; // TOUR7 — tournament live-round privacy
 
-import { accountVerified, sandboxEligibleId } from "./sandboxAccess.ts"; // P12R3
+import { accountVerified, sandboxEligibleId, sbxScopedNs } from "./sandboxAccess.ts"; // P12R3
+import { SANDBOX_ORG_ID, SANDBOX_ORIGIN } from "./sandboxCourse.ts"; import { namesSandbox } from "./compGate.ts"; // P12R3 (review, SB5)
 const SBX_TAG = "sbxa:", SBX_PASS_MS = 10 * 60_000, SBX_TICKET_MS = 60_000, SBX_RECHECK_MS = 5_000; // P12R3
 
 export interface Env {
@@ -89,7 +90,9 @@ export class GolfRound implements DurableObject {
     // STORE2 — journal layout only when STORE_JOURNAL="on" AND the round is in the release registry; default = legacy layout.
     this.rstore = new RoundStore(ctx.storage, { ledgerCap: () => this._pruneCapTest || 1000, journal: journalEnabled(env as any), register: (code: string) => storeRegister(env as any, code), idleMs: test ? Number((env as any)?.STORE_IDLE_MS) || undefined : undefined, crashAfter: test && (env as any)?.STORE_CRASH_AFTER != null ? Number((env as any).STORE_CRASH_AFTER) : undefined, bytes: test && (env as any)?.STORE_STATS === "1", passthrough: test && (env as any)?.STORE_PASSTHROUGH === "1", test });
     this.ctx = spectCtx(this.rstore.wrapCtx(ctx));   // STORE; SPECT: untagged getWebSockets() excludes spectator sockets
-    this.env = env;
+    // P12R3 (review, SB5) — a test-course round's own calls to its sibling rounds (a tournament's parent and children,
+    // the spectator hub) are internal reads of test-course rounds made on behalf of callers this round already admitted.
+    this.env = env && env.GOLF_ROUND ? { ...env, GOLF_ROUND: sbxScopedNs(env.GOLF_ROUND, () => this.sbxOn()) } : env;
     // Obligation 1 — pre-warm the revision shards BEFORE any request is processed (blockConcurrencyWhile runs
     // with no request concurrency), so the scoring write path reads them SYNCHRONOUSLY and adds no storage
     // await between loading `state` and persisting it — matching the original single-put path's narrow
@@ -1572,7 +1575,21 @@ export class GolfRound implements DurableObject {
   private _sbx: boolean | null = null;
   private _sbxTag = new WeakMap<Request, string[]>();
   private _sbxSeen = new Map<string, number>();   // account -> last positive eligibility check (open sockets only)
-  async sbxOn(): Promise<boolean> { if (this._sbx == null) this._sbx = !!(await this.ctx.storage.get("sbx")); return this._sbx; }
+  private _sbxNever = false;
+  // P12R3 (review, SB5) — also true for an event of the SANDBOX organisation that is (or has since been put) on the test
+  // course: a course chosen after the round was created (a tournament draft) brings the same gate, decided here from
+  // the round's own stored organisation, course name and ground. Only the sandbox organisation's rounds are ever
+  // looked at twice; every other round answers from the cached "no".
+  async sbxOn(): Promise<boolean> {
+    if (this._sbx == null) this._sbx = !!(await this.ctx.storage.get("sbx"));
+    if (this._sbx || this._sbxNever) return this._sbx;
+    const st: any = await this.ctx.storage.get("state");
+    if (!st) return false;                                   // not created yet: decided at /init
+    if (st.orgId !== SANDBOX_ORG_ID) { this._sbxNever = true; return false; }
+    const la = Number(st.lat), ln = Number(st.lng);
+    if (namesSandbox(st.courseName) || (Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la - SANDBOX_ORIGIN[0]) < 0.004 && Math.abs(ln - SANDBOX_ORIGIN[1]) < 0.005)) { await this.ctx.storage.put("sbx", 1); this._sbx = true; }
+    return this._sbx;
+  }
   // Records written by an earlier build (a bare expiry number, bound to no account) are not passes any more.
   async sbxPasses(): Promise<Record<string, { a: string; exp: number }>> {
     const raw = ((await this.ctx.storage.get<Record<string, any>>("sbxpass")) || {}); const out: Record<string, { a: string; exp: number }> = {};

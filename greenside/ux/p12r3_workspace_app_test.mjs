@@ -8,6 +8,7 @@
 // Satellite tiles are blocked in this browser: everything here runs on the non-satellite fallback.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/p12r3_workspace_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -60,7 +61,7 @@ const NONE = { 390: { c: await up({ name: "Hand Drawn Nine", where: "Nowhere, MI
   1280: { c: await up({ name: "Pencil Lake Nine", where: "Elsewhere, MI", holes: nine, tees: [{ name: "Red", holes: nine }], source: "provider", coordSrc: "provider", lat: 47.1, lng: -88.3 }), at: { lat: 47.1, lng: -88.3 }, name: "Pencil Lake Nine" } };
 for (const w of [390, 1280]) { const W = WITH[w]; const o = await adm(`/api/admin/courses/osmcourses?id=${W.c.id}`); const pick = o.courses.find((c) => W.osm.test(c.name || ""));
   const r = await adm("/api/admin/courses/mapedit", { id: W.c.id, baseVersion: 0, useOsm: { osmId: pick.osmId, sig: pick.sig }, reason: "setup: the OSM course" }); if (!r.ok) throw new Error("setup failed " + JSON.stringify(r)); }
-const golfer = async (c, name, n = 18, at = CLUB) => (await (await mf.dispatchFetch(`${base}/api/holemap?lat=${at.lat}&lng=${at.lng}&holes=${n}&course=${encodeURIComponent(name)}&cid=${c.id}`)).json());
+const golfer = async (c, name, n = 18, at = CLUB) => (await (await mf.dispatchFetch(`${base}/api/holemap?lat=${at.lat}&lng=${at.lng}&holes=${n}&hv=1&course=${encodeURIComponent(name)}&cid=${c.id}`)).json());
 const browser = await chromium.launch();
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name + ".png") }); };
 const answer = async (pg, text) => { const d = pg.locator('[data-testid="m9-ask-text"]').last(); await d.locator("textarea").waitFor({ timeout: 6000 }); await d.locator("textarea").fill(text); await d.locator('button[type="submit"]').click(); await pg.waitForTimeout(200); };
@@ -80,6 +81,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const tag = String(W), C = WITH[W], N = NONE[W], desktop = W >= 1280;
   const ctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1, hasTouch: !desktop });
   let tiles = 0; await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => { if (/arcgisonline/.test(r.request().url())) tiles++; return r.abort(); });
+  await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   const pg = await ctx.newPage(); pg.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 300)); });
   const v0 = await adm(`/api/admin/courses/mapview?id=${C.c.id}`); const pub3 = v0.saved.map.holes.find((h) => h.ref === 3).greenC;
 
@@ -90,7 +92,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.locator('[data-testid="mw-issue"]').waitFor({ timeout: 10000 });
   await pg.waitForFunction(() => /Hole 7 map editor/.test(document.querySelector(".mw-svg")?.getAttribute("aria-label") || ""), null, { timeout: 8000 }).catch(() => {});
   const issueTxt = await pg.locator('[data-testid="mw-issue"]').textContent();
-  ok(/Hole 7/.test(issueTxt) && /distance-suspicious/.test(issueTxt) && issueTxt.includes(MSG), `${tag}: the deep link shows the issue code and message (${issueTxt.trim().slice(0, 70)})`);
+  ok(/Hole 7/.test(issueTxt) && !/distance-suspicious/.test(issueTxt) && await pg.locator('[data-testid="mw-issue"]').getAttribute("data-code") === "distance-suspicious" && issueTxt.includes(MSG), `${tag}: the deep link shows the hole and the readable message; the internal issue code is not printed (it stays an attribute) (${issueTxt.trim().slice(0, 70)})`);
   ok(/Hole 7 map editor/.test(await label(pg)) && (await pg.locator(".cda-coursename h1").textContent()) === C.name, `${tag}: it opens that course on hole 7`);
   ok(await pg.locator('.mw-hbtn.issue.on').textContent() === "7" && await pg.locator('[data-testid="mw-issue-ring"]').count() === 1 && await pg.locator(".mw-table tbody tr.issue").count() === 1, `${tag}: hole 7 is marked in the hole strip, on the map and in the scorecard table`);
   { const hc = await pg.locator('[data-testid="mw-holecard"]').textContent(); const want = C.pars[7];

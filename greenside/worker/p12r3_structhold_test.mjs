@@ -32,7 +32,8 @@ const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const base = "http://127.0.0.1:8787";
-const get = async (p) => (await mf.dispatchFetch(base + p)).json().catch(() => ({}));
+const HV = (p) => (p.startsWith("/api/holemap?") ? p + "&hv=1" : p); // hv=1: read as the current app does (it enforces holds itself); the older-client answer is asserted in p12r3_integrity_test (section I)
+const get = async (p) => (await mf.dispatchFetch(base + HV(p))).json().catch(() => ({}));
 const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const CAT = ns.get(ns.idFromName("global"));
 const cat = async (path, body) => (await CAT.fetch(`https://do/${path}`, body ? { method: "POST", body: JSON.stringify(body) } : {})).json();
 const clone = (x) => JSON.parse(JSON.stringify(x));

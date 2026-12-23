@@ -7,6 +7,7 @@
 // -> verify -> history -> archive/restore. Phone (390), tablet (820) and desktop (1440) screenshots.
 // Run: npx vite build && (bundles) && node ux/p12_admin_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -84,7 +85,7 @@ const GW = await up({ name: "Marquette Gc — Greywalls", where: "Marquette, MI"
 const HT = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(HT_PAR), source: "provider", coordSrc: "provider", ...CLUB });
 await up({ name: "The Championship Course at Saint Bartholomew Highlands Golf and Country Club", where: "Lake Geneva, WI", holes: cardOf(GW_PAR), source: "round" });
 for (const n of ["Bristlecone Pines", "Merrill Hills", "Wanaki", "Timber Ridge", "Bergamont"]) await up({ name: `${n} Golf Club`, where: "Wisconsin", holes: cardOf(HT_PAR), source: "round" });
-const htMap = await (await api(`/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Gc — Heritage")}&cid=${HT.id}`)).json();
+const htMap = await (await api(`/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&hv=1&course=${encodeURIComponent("Marquette Gc — Heritage")}&cid=${HT.id}`)).json();
 await CAT.fetch("https://do/savemap", { method: "POST", body: JSON.stringify({ coordkey: `cid:${GW.id}`, name: "osm", map: { available: true, holes: htMap.holes, osmName: "Marquette Golf Club" }, force: true }) });
 const adm = async (p) => (await (await mf.dispatchFetch(base + p, { headers: { "x-admin-key": "K" } })).json());
 const P3 = Number(Object.keys(GW_PAR).find((k) => GW_PAR[k] === 3));
@@ -95,6 +96,7 @@ const answer = async (pg, text) => { const d = pg.locator('[data-testid="m9-ask-
 for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, "820"]]) {
   const ctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
+  await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); localStorage.setItem("gs:account", JSON.stringify(a)); } catch {} }, ACCOUNT);
   const pg = await ctx.newPage(); pg.on("pageerror", (e) => console.log("  PAGEERR", String(e).slice(0, 200)));
   await pg.goto(`${base}/#/`, { waitUntil: "load" });
