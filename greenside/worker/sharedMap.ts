@@ -45,6 +45,10 @@ async function catJson(cat: CatalogFetch, path: string, init?: RequestInit, ms =
     return j && typeof j === "object" && !Array.isArray(j) ? j : null;
   } catch { return null; }
 }
+/** P12R3 — how long a hole-map request waits for the catalog to say which course this is. A catalog that does not
+ *  answer in this time is treated exactly like one that answered with an error: no identity, nothing banked, and the
+ *  test course's own gate falls back to refusing by name / ground (fail closed, quickly). */
+export const IDENT_TIMEOUT_MS = 2000;
 const validCardRows = (c: any): c is CardHole[] => Array.isArray(c) && c.length >= 3 && c.every((h) => h && Number.isInteger(Number(h.num)) && Number(h.num) >= 1);
 
 /** Saved-map keys. With an identity the key is the immutable "cid:<id>[/n:..]"; the name / coordinate keys are only
@@ -65,7 +69,7 @@ export function keysForRequest(ident: IdentAt | null, lat: number, lng: number, 
 
 /** Resolve a claimed course identity through the catalog. null = no identity (unknown course, a claim the catalog
  *  refuses, or a catalog that did not give a well-formed answer). The identity never echoes a request value. */
-export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null): Promise<IdentAt | null> {
+export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null, timeoutMs: number = IDENT_TIMEOUT_MS): Promise<IdentAt | null> {
   const shape = (d: any, lay: string | null): IdentAt | null => {
     // An answer that does not say (as a boolean) whether this is the test course is no identity: sandbox decisions fail closed.
     if (!d || d.ok !== true || !validCourseId(d.cid) || typeof d.name !== "string" || typeof d.sandbox !== "boolean") return null;
@@ -78,11 +82,11 @@ export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, 
   if (!validCourseId(courseId)) {
     // No id (older round, typed name): the catalog may still resolve it when the name is unambiguous at this facility.
     if (!courseName || (layout != null && layout !== "")) return null;
-    return shape(await catJson(cat, `courseident?name=${encodeURIComponent(courseName)}&lat=${lat}&lng=${lng}`), null);
+    return shape(await catJson(cat, `courseident?name=${encodeURIComponent(courseName)}&lat=${lat}&lng=${lng}`, undefined, timeoutMs), null);
   }
   const lay = layout == null || layout === "" ? null : (validLayout(layout) ? (layout as string) : undefined);
   if (lay === undefined) return null;
-  return shape(await catJson(cat, `courseident?cid=${encodeURIComponent(courseId as string)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`), lay);
+  return shape(await catJson(cat, `courseident?cid=${encodeURIComponent(courseId as string)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`, undefined, timeoutMs), lay);
 }
 
 export type MapLoad = {
