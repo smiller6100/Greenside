@@ -293,11 +293,21 @@ function isTombstoned(r: any, scoped: Set<string>, legacy: Set<string>): boolean
 // upload of a deleted round, so a stale device or an offline replay can never bring it back).
 export const TRASH_MS = 30 * 86400000;
 function trashKey(): string { const a = getAccount(); return a ? "gs:trash:" + a.id : "gs:trash:guest"; }
-function loadTrash(): { code: string; ts: number; rec: any }[] { try { const t = JSON.parse(localStorage.getItem(trashKey()) || "[]"); return Array.isArray(t) ? t : []; } catch { return []; } }
-function saveTrash(t: { code: string; ts: number; rec: any }[]) { try { localStorage.setItem(trashKey(), JSON.stringify(t.filter((x) => x && x.rec && Date.now() - (Number(x.ts) || 0) < TRASH_MS).sort((a, b) => b.ts - a.ts).slice(0, 60))); } catch { /* */ } }
+function loadTrash(): { code: string; ts: number; rec: any; gen?: number | null }[] { try { const t = JSON.parse(localStorage.getItem(trashKey()) || "[]"); return Array.isArray(t) ? t : []; } catch { return []; } }
+function saveTrash(t: { code: string; ts: number; rec: any; gen?: number | null }[]) { try { localStorage.setItem(trashKey(), JSON.stringify(t.filter((x) => x && x.rec && Date.now() - (Number(x.ts) || 0) < TRASH_MS).sort((a, b) => b.ts - a.ts).slice(0, 60))); } catch { /* */ } }
 export function listDeletedRounds(): { code: string; ts: number; rec: any }[] {
   const live = new Set(loadLocalRounds().map((r) => r && String(r.code)));
   return loadTrash().filter((x) => x && x.rec && Date.now() - (Number(x.ts) || 0) < TRASH_MS && !live.has(String(x.code))).sort((a, b) => b.ts - a.ts);
+}
+// Send a pending restore. Confirmed: the marker is cleared. Refused as stale or expired (the round was deleted again
+// since, or its 30 days ran out): the deletion stands — the local copy goes, and the next sync refreshes the list.
+function pushRestore(rec: any, ctx: OpCtx) {
+  const code = String(rec.code);
+  fetch("/api/account/round", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify(rec) })
+    .then(async (r) => { if (!ctxValid(ctx)) return; const d: any = await r.json().catch(() => null);
+      if (r.ok && d && d.ok !== false) { clearRestoreFlag(code); return; }
+      if (d && (d.error === "stale-restore" || d.error === "restore-expired")) { saveLocalRounds(loadLocalRounds().filter((x) => !(x && x.code === code && x.restore))); addTombstone(code); try { window.dispatchEvent(new Event("gs:rounds")); } catch { /* */ } } })
+    .catch(() => { /* offline: retried on the next sync */ });
 }
 function clearRestoreFlag(code: string) { const all = loadLocalRounds(); let ch = false; for (const r of all) if (r && r.code === code && r.restore) { delete r.restore; ch = true; } if (ch) saveLocalRounds(all); }
 // Restore = the explicit, deliberate undo of a delete. The record returns to this device at once; the `restore`
@@ -305,14 +315,15 @@ function clearRestoreFlag(code: string) { const all = loadLocalRounds(); let ch 
 export async function restoreRound(code: string): Promise<boolean> {
   const ctx = opCtx();
   const item = loadTrash().find((x) => x && x.code === code); if (!item || !item.rec) return false;
-  const rec = { ...item.rec, hidden: undefined, savedAt: Math.max(Date.now(), (Number(item.rec.savedAt) || 0) + 1), ...(ctx ? { acct: ctx.id, restore: true } : {}) };
+  // P12R §6 — the restore names the server's deletion generation it undoes (see UserProfile): a later deletion wins.
+  const rec = { ...item.rec, hidden: undefined, savedAt: Math.max(Date.now(), (Number(item.rec.savedAt) || 0) + 1), ...(ctx ? { acct: ctx.id, restore: true, ...(item.gen != null ? { restoreGen: item.gen } : {}) } : {}) };
   delete rec.hidden;
   try { const k = tombKey(); const t: string[] = JSON.parse(localStorage.getItem(k) || "[]"); localStorage.setItem(k, JSON.stringify(t.filter((x) => codeOfTomb(x) !== code && x !== code))); } catch { /* */ }
   try { const k = basisKey(); const m = JSON.parse(localStorage.getItem(k) || "{}"); delete m[code]; localStorage.setItem(k, JSON.stringify(m)); } catch { /* */ }
   const all = loadLocalRounds().filter((r) => r && r.code !== code); all.unshift(rec);
   if (!saveLocalRoundsSafe(all)) return false;
   saveTrash(loadTrash().filter((x) => x.code !== code));
-  if (ctx) pushRoundConfirmed(rec, ctx).then((ok) => { if (ok) clearRestoreFlag(code); }).catch(() => {});
+  if (ctx) pushRestore(rec, ctx);
   return true;
 }
 // P12 §5 — correct the date a round was played (the round's own scores are untouched). Returns false when the
@@ -338,7 +349,8 @@ export function deleteRound(code: string) {
   // sync delete-replay carries the same basis.
   const basis = target ? (target.savedAt ?? null) : null;
   recordDeleteBasis(code, basis);
-  if (ctx) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, basis }) }).catch(() => {});
+  if (ctx) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, basis }) })
+    .then((r) => r.json()).then((d: any) => { if (d && d.gen != null && ctxValid(ctx)) saveTrash(loadTrash().map((x) => (x && x.code === code ? { ...x, gen: d.gen, ts: Number(d.ts) || x.ts } : x))); }).catch(() => {});
 }
 
 // Package A — revision-safe, identity-keyed merge (recordId + authoritative revision; an older snapshot
@@ -471,7 +483,14 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
     // and re-offered it forever, while the server refused the upload). A round this device is explicitly restoring
     // is kept. The 30-day recoverable copies the server holds are added to this device's Recently deleted list.
     const serverTombs = new Set<string>((d.tombs || []).map((x: any) => String(x)));
-    if (Array.isArray(d.deleted) && d.deleted.length) { const mine = loadTrash(); const have = new Set(mine.map((x) => x.code)); saveTrash([...mine, ...d.deleted.filter((x: any) => x && x.code && x.rec && !have.has(String(x.code))).map((x: any) => ({ code: String(x.code), ts: Number(x.ts) || Date.now(), rec: { ...x.rec, acct: myId } }))]); }
+    // P12R §6 — the server's list is the authority for what is restorable: its generation and its clock replace this
+    // device's (so a deletion made again elsewhere updates the entry here), and an entry the server no longer keeps
+    // for a round it still holds a tombstone for (expired) leaves this device's list too.
+    { const srv = new Map<string, any>((Array.isArray(d.deleted) ? d.deleted : []).filter((x: any) => x && x.code && x.rec).map((x: any) => [String(x.code), x]));
+      const mine = loadTrash().filter((x) => !(x && x.rec && x.rec.acct === myId && serverTombs.has(String(x.code)) && !srv.has(String(x.code))));
+      const have = new Set(mine.map((x) => String(x.code)));
+      saveTrash([...mine.map((x) => { const sv = srv.get(String(x.code)); return sv ? { ...x, gen: sv.gen ?? null, ts: Number(sv.ts) || x.ts } : x; }),
+        ...[...srv.values()].filter((x: any) => !have.has(String(x.code))).map((x: any) => ({ code: String(x.code), ts: Number(x.ts) || Date.now(), gen: x.gen ?? null, rec: { ...x.rec, acct: myId } }))]); }
     const localIso = isolateForAccount(loadLocalRounds(), myId)                // drop other-account rounds
       .filter((rr: any) => !(rr && rr.acct === myId && !rr.restore && serverTombs.has(String(rr.code))));
     const cloud = (d.rounds || []).map((x: any) => ({ ...x, acct: myId }));    // cloud rounds belong to this account
@@ -484,7 +503,7 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
       if (rr.acct !== myId) continue;
       const c = cloudById[recordId(rr)];
       // P12 §5 — an explicit restore still waiting for the server: finished when the cloud holds the round again.
-      if ((rr as any).restore) { if (cloudCodes.has(String(rr.code)) && !serverTombs.has(String(rr.code))) clearRestoreFlag(String(rr.code)); else pushRoundConfirmed(rr, ctx).then((ok) => { if (ok) clearRestoreFlag(String(rr.code)); }).catch(() => {}); continue; }
+      if ((rr as any).restore) { if (cloudCodes.has(String(rr.code)) && !serverTombs.has(String(rr.code))) clearRestoreFlag(String(rr.code)); else Promise.resolve(pushRestore(rr, ctx)).then(() => {}).catch(() => {}); continue; }
       const sameTier = authorityTier(rr) === authorityTier({ ...c, acct: myId });
       const higher = !c || authorityTier(rr) > authorityTier({ ...c, acct: myId }) ||
         (sameTier && revisionOf(rr) > revisionOf(c)) ||

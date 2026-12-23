@@ -233,5 +233,23 @@ export function assocReport(mapHoles: any[], card: CardHole[]): AssocReport {
 /** Compact result for a hole-map response (the golfer never sees per-hole evidence). */
 export const assocSummary = (r: AssocReport) => ({ status: r.status, confidence: r.confidence, fails: r.fails, measured: r.measured, issues: r.issues.slice(0, 4) });
 
+/** P12R §1 — the card holes whose own geometry cannot be trusted even when the course as a whole passes: the mapped
+ *  hole fails this card hole, or its number is mapped twice. (An unmapped hole simply has no geometry to show.) */
+export function holesToHold(r: AssocReport | null | undefined): number[] {
+  if (!r) return [];
+  const dup = new Set<number>(); for (const i of r.issues) { const m = /^duplicate mapped hole numbers?: (.+)$/.exec(i); if (m) m[1].split(",").forEach((x) => dup.add(Number(x.trim()))); }
+  return r.holes.filter((h) => h.verdict === "fails" || dup.has(h.num)).map((h) => h.num).sort((a, b) => a - b);
+}
+/** verified = a person checked it · conflicting = cannot be this scorecard · incomplete = holes missing or too little
+ *  to judge · plausible = fits the scorecard, never checked by a person. ("unavailable" = no map at all; "unchecked" =
+ *  no scorecard to compare against.) */
+export type GeoState = "verified" | "plausible" | "incomplete" | "conflicting" | "unavailable" | "unchecked";
+export function geoStateOf(r: AssocReport | null | undefined, verified: boolean): GeoState {
+  if (verified) return "verified";
+  if (!r) return "unchecked";
+  if (r.status === "mismatch") return "conflicting";
+  if (r.status === "unknown" || r.holes.some((h) => h.ref == null)) return "incomplete";
+  return "plausible";
+}
 /** Should GPS guidance from this map be withheld? Only a clear mismatch on an unverified map. */
 export const guidanceWithheld = (r: AssocReport | null | undefined, verified: boolean) => !!r && r.status === "mismatch" && !verified;

@@ -6387,3 +6387,7 @@ button.cda-tile { cursor: pointer; }
 .sim-bar-b button { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .sim-bar-b button.on { background: var(--ink); color: var(--card); border-color: var(--ink); }
 .ag-nm em.ag-test { color: var(--warn); }
+/* P12R — a review-queue row that is not itself a button (it carries its own actions). */
+.cda-row.cda-row-static { cursor: default; grid-template-areas: "main main" "chips chips"; }
+.cda-row.cda-row-static .cda-chips { flex-wrap: wrap; gap: 8px; }
+.cda-row.cda-row-static .ghostbtn { min-height: 44px; }

@@ -301,6 +301,10 @@ run "P11 capacity: 20 courses / 400 golfers / outage recovery" "node" worker/cap
 run "P12 course measurement + hole association (real Marquette GC OSM)" "node" worker/p12_assoc_test.mjs
 run "P12 Course Data Admin workspace (server)" "node" worker/p12_admin_test.mjs
 run "P12 sandbox club + synthetic test course" "node" worker/p12_sandbox_test.mjs
+run "P12R map integrity (review findings, real OSM fixtures)" "node" worker/p12r_integrity_test.mjs
+run "P12R real-course corpus (official Legend cards vs OSM)" "node" worker/p12_realcourse_test.mjs
+run "P12R history: deletion generations" "node" worker/p12r_history_test.mjs
+run "P12R rollback safety (Package 11 build on current data)" "node" worker/p12r_rollback_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

@@ -122,9 +122,29 @@ export class GolfRound implements DurableObject {
     }
 
     // Create / initialise the round (called once by the Worker on create).
+    // P12R §3 — a round on the synthetic test course is readable and joinable only with a pass the Worker mints for an
+    // account it has just confirmed as a platform owner or test-club staff member. Every request that reaches this
+    // object from outside (plain read, socket upgrade) is refused without one; the flag is set once, at creation, by
+    // the Worker from the catalog (never from the client). Passes expire, so revoked staff lose access.
+    if (url.hostname === "do" && url.pathname === "/sbx-mint" && request.method === "POST") {
+      if (!(await this.ctx.storage.get("sbx"))) return Response.json({ ok: false, error: "not-sandbox" }, { status: 404 });
+      const now = Date.now(); const passes = ((await this.ctx.storage.get<Record<string, number>>("sbxpass")) || {});
+      for (const k of Object.keys(passes)) if (passes[k] < now) delete passes[k];
+      const keys = Object.keys(passes); if (keys.length >= 60) delete passes[keys.sort((x, y) => passes[x] - passes[y])[0]];
+      const pass = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("");
+      passes[pass] = now + 6 * 3600_000; await this.ctx.storage.put("sbxpass", passes);
+      return Response.json({ ok: true, pass, exp: passes[pass] });
+    }
+    if (url.hostname !== "do" && await this.ctx.storage.get("sbx")) {
+      const pass = url.searchParams.get("sbx") || request.headers.get("x-sbx-pass") || "";
+      const passes = ((await this.ctx.storage.get<Record<string, number>>("sbxpass")) || {});
+      if (!pass || !(passes[pass] > Date.now())) return Response.json({ error: "sandbox-auth" }, { status: 403 });
+    }
     if (url.pathname.endsWith("/init") && request.method === "POST") {
       const cfg = await request.json<any>();
       const existing = await this.ctx.storage.get("state");
+      if (!existing && cfg && cfg.sbxRound === true) await this.ctx.storage.put("sbx", 1);
+      if (cfg) delete cfg.sbxRound;
       if (!existing) {
         const { adminToken, seatKeys, lgTag, ...rest } = cfg;
         if (adminToken) await this.ctx.storage.put("adminToken", adminToken);

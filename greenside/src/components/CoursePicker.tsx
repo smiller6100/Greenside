@@ -61,8 +61,8 @@ type Detail = { id: string; version: string | null; name: string; where: string;
 // Load a course's authoritative scorecard. One retry on rate-limit / server error. A non-OK answer reports
 // the most specific status available (the worker may wrap an upstream status in the body).
 export async function fetchCourse(id: string): Promise<{ ok: true; data: any } | { ok: false; status: number }> {
-  let r = await fetch(`/api/courses/${id}`);
-  if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise((res) => setTimeout(res, 650)); r = await fetch(`/api/courses/${id}`); }
+  let r = await fetch(`/api/courses/${id}`, { headers: authHeaders() });
+  if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise((res) => setTimeout(res, 650)); r = await fetch(`/api/courses/${id}`, { headers: authHeaders() }); }
   if (!r.ok) {
     let status = r.status;
     try { const e: any = await r.json(); if (e && e.status) status = Number(e.status) || status; } catch { /* */ }

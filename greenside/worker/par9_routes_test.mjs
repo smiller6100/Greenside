@@ -128,7 +128,7 @@ const u3 = await upsert({ ...card, source: "osm" });
 ok(u3.kept && /geometry/.test(u3.reason || ""), "an 'osm' (geometry) source never writes the card");
 // Crowd geometry for hole 9 tagged par 5, and holemap numbering with a card: card unchanged.
 const green = [merrill.lat + 0.002, merrill.lng];
-const sh = await api("/api/savehole", { lat: merrill.lat, lng: merrill.lng, holeNum: 9, par: 5, courseName: merrill.name, mapCourse: merrill.name, holes: 18, courseId: cid, green: { lat: green[0], lng: green[1], src: "tap" }, tee: { lat: green[0] - 175 / 110540, lng: green[1], src: "tap" } });
+const sh = await api("/api/savehole", { lat: merrill.lat, lng: merrill.lng, holeNum: 9, par: 5, courseName: merrill.name, mapCourse: merrill.name, holes: 18, courseId: cid, green: { lat: green[0], lng: green[1], src: "tap" }, tee: { lat: green[0] - 175 / 110540, lng: green[1], src: "tap" } }, { "x-admin-key": "K" });
 await api("/api/holemap", { lat: merrill.lat, lng: merrill.lng, holes: 18, card: badHoles, course: merrill.name, courseId: cid });
 g = await api(`/api/courses/${cid}`);
 ok(sh.body.ok && g.body.holes[8].par === 3 && g.body.tees.find((t) => t.name === "White").holes[8].yards === 170, "map geometry (crowd hole 9 'par 5', holemap numbering) never changes par or card yardage");

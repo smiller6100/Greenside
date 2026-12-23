@@ -78,19 +78,47 @@ ok((await search("GS2 Test", STAFF)).some((c) => c.id === cid), "C: staff of the
 
 // ---- D. isolation ----
 const cfg = (extra = {}) => ({ name: "Sandbox round", courseName: "GS2 Test Golf Club", courseId: cid, lat: tc.course.lat, lng: tc.course.lng, players: [{ id: "p1", name: "Golfer", hcp: 10 }, { id: "p2", name: "Friend", hcp: 18 }], course: white, env: "prod", ...extra });
-const R = await J(await post("/api/round", GOLF, cfg()));
-ok(R.code && R.env === "test", `D: an everyday round on the test course is created as a TEST round by the server (client asked for prod) (${R.env})`);
-const st = await J(await get(`/api/round/${R.code}`, GOLF));
+// P12R §3 — the original gap: an ordinary golfer who KNOWS the course id could read its card and start a round on it.
+const denied = await J(await post("/api/round", GOLF, cfg()));
+ok(denied.s === 403 && denied.error === "sandbox-auth" && !denied.code, `D: an ordinary golfer cannot start a round on the test course by its id (${denied.s} ${denied.error})`);
+ok((await J(await post("/api/round", null, cfg()))).s === 403, "D: nor can a signed-out request");
+ok((await J(await post("/api/round", { id: OWN.id, secret: "wrong" }, cfg()))).s === 403, "D: nor the owner's id with a wrong secret");
+ok((await J(await post("/api/round", GOLF, { ...cfg(), courseId: undefined }))).s === 403, "D: nor by its name and location without the id (fail closed on look-alikes)");
+ok((await J(await get(`/api/courses/${cid}`, GOLF))).s === 404 && (await J(await get(`/api/courses/${cid}`, null))).s === 404, "D: direct course lookup by id answers not-found to everyone else");
+{ const mine = await J(await get(`/api/courses/${cid}`, STAFF)); ok(mine.s === 200 && mine.name === "GS2 Test Golf Club" && (mine.holes || []).length === 18, `D: staff can open the test course's card directly (${mine.s})`); }
+{ const q = `/api/holemap?lat=${tc.course.lat}&lng=${tc.course.lng}&holes=18&cid=${cid}&course=${encodeURIComponent("GS2 Test Golf Club")}`;
+  const g1 = await J(await get(q, GOLF)), g2 = await J(await get(q, STAFF));
+  ok(g1.available === false && g2.available === true && (g2.holes || []).length === 18, `D: the test course's hole map is served to testers only (golfer ${g1.available}, staff ${g2.available})`);
+  const p1 = await J(await post("/api/holemap", GOLF, { lat: tc.course.lat, lng: tc.course.lng, holes: 18, courseId: cid, course: "GS2 Test Golf Club", card: [] }));
+  ok(p1.available === false, "D: and the POST form of the hole map is refused the same way"); }
+const R = await J(await post("/api/round", STAFF, cfg()));
+ok(R.code && R.env === "test" && typeof R.sbx === "string" && R.sbx.length >= 32, `D: a tester's everyday round on the test course is created as a TEST round by the server (client asked for prod) (${R.env})`);
+ok((await J(await get(`/api/round/${R.code}`, GOLF))).s === 403 && (await J(await get(`/api/round/${R.code}`, STAFF))).s === 403, "D: the round answers 403 to any read without a pass (an account alone is not a pass; a leaked code is not access)");
+ok((await J(await get(`/api/round/${R.code}?sbx=${"0".repeat(32)}`, GOLF))).s === 403, "D: a made-up pass is refused");
+{ const up = await mf.dispatchFetch(`${base}/api/round/${R.code}/connect?caps=delta`, { headers: { Upgrade: "websocket" } }); ok(up.status === 403 && !up.webSocket, `D: a socket without a pass is refused (${up.status})`);
+  const up2 = await mf.dispatchFetch(`${base}/api/round/${R.code}/connect?caps=delta&sbx=${R.sbx}`, { headers: { Upgrade: "websocket" } }); ok(up2.status === 101 && !!up2.webSocket, `D: with the pass the socket opens (${up2.status})`); try { up2.webSocket.accept(); up2.webSocket.close(); } catch { /* */ } }
+const st = await J(await get(`/api/round/${R.code}?sbx=${R.sbx}`, STAFF));
 ok((st.env || st.state?.env) === "test", "D: the round itself carries env=test");
+ok((await J(await post(`/api/round/${R.code}/sandbox-pass`, GOLF, {}))).s === 403 && (await J(await post(`/api/round/${R.code}/sandbox-pass`, null, {}))).s === 403, "D: an ordinary golfer cannot get a pass to join it");
+{ const m2 = await J(await post(`/api/round/${R.code}/sandbox-pass`, OWN, {})); ok(m2.ok && m2.pass && m2.pass !== R.sbx && (await J(await get(`/api/round/${R.code}?sbx=${m2.pass}`, null))).s === 200, "D: another tester (the owner) gets their own pass and can join"); }
 for (const [label, f] of [["skins", { formats: { skins: true } }], ["match play", { formats: { match: true } }], ["stableford", { formats: { stableford: true } }], ["scramble", { teamMode: "scramble" }], ["best ball", { teamMode: "bestball" }]]) {
-  const r = await J(await post("/api/round", GOLF, cfg(f))); ok(r.code && r.env === "test", `D: ${label} on the test course is a test round`);
+  const r = await J(await post("/api/round", STAFF, cfg(f))); ok(r.code && r.env === "test", `D: ${label} on the test course is a test round`);
 }
 const snap = { code: R.code, me: "p1", savedAt: Date.now(), endedAt: Date.now(), name: "Sandbox round", courseName: "GS2 Test Golf Club", course: white, players: cfg().players, scores: { p1: Object.fromEntries(white.map((h) => [h.num, h.par])) }, env: "prod", source: "casual" };
-const pr = await J(await put("/api/account/round", GOLF, snap));
-const meG = await J(await get("/api/account/me", GOLF));
+const pr = await J(await put("/api/account/round", STAFF, snap));
+const meG = await J(await get("/api/account/me", STAFF));
 ok(pr.ok !== false && !(meG.rounds || []).some((r) => r.code === R.code) && (meG.testRounds || []).some((r) => r.code === R.code && r.env === "test"), "D: its saved record is kept apart from real history (stats and handicap never read it), whatever the client claims");
-const real = await J(await post("/api/round", GOLF, { ...cfg(), courseId: undefined, courseName: "Somewhere Real" }));
-ok(real.code && real.env !== "test", "D: a round anywhere else is an ordinary round");
+const real = await J(await post("/api/round", GOLF, { ...cfg(), courseId: undefined, courseName: "Somewhere Real", lat: 44.5, lng: -88.1, sbxRound: true }));
+{ const rg = await J(await get(`/api/round/${real.code}`, null)); ok(real.code && real.env !== "test" && !real.sbx && rg.s !== 403 && rg.env === "prod", `D: a round anywhere else is an ordinary round (a client-sent sandbox flag does nothing) (${JSON.stringify(real).slice(0, 80)} ${rg.s} ${rg.env})`); }
+// the sandbox dashboard's activity
+{ const actG = await J(await get("/api/org/test-club/activity", GOLF)); const act = await J(await get("/api/org/test-club/activity", STAFF));
+  ok(actG.s === 403 && act.ok && act.rounds.some((r) => r.code === R.code && r.players.length === 2) && !act.rounds.some((r) => r.code === real.code), `D: the test club's activity lists the test rounds (and no real round) for testers only (${act.rounds?.length})`); }
+// revoked staff lose everything at once (search, card, new rounds, new passes)
+{ const TEMP = await acct("Temp"); const inv2 = await J(await post("/api/org/gss-test-club/invite", OWN, { role: "manager" })); await post("/api/org/gss-test-club/accept", TEMP, { code: inv2.code });
+  const before = (await J(await post(`/api/round/${R.code}/sandbox-pass`, TEMP, {}))).ok === true;
+  const rv = await J(await post("/api/org/gss-test-club/revoke", OWN, { accountId: TEMP.id }));
+  const after = await J(await post(`/api/round/${R.code}/sandbox-pass`, TEMP, {}));
+  ok(before && after.s === 403 && (await J(await post("/api/round", TEMP, cfg()))).s === 403 && (await J(await get(`/api/courses/${cid}`, TEMP))).s === 404 && !(await search("GS2 Test", TEMP)).some((c) => c.id === cid), `D: revoked staff are refused a pass, a round, the card and the search result (revoke ${rv.s || 200}, pass ${after.s})`); }
 const comp = await J(await post("/api/round", GOLF, cfg({ outing: true })));
 ok(comp.s === 422 && comp.error === "sandbox-course", `D: a production outing on the test course is refused (${comp.s} ${comp.error})`);
 

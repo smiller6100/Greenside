@@ -65,6 +65,13 @@ export class CourseCatalog implements DurableObject {
       try { this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS course_ext_course ON course_ext (course_id)"); } catch {}
       // P11-1 — reconciliation: a merged record points at its survivor; every merge is recorded and can be undone.
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN merged_into TEXT"); } catch {}
+      // P12R §4 — ROLLBACK SAFETY. A hidden record (the test course, an archived course) also carries a marker in
+      // `merged_into` ("~sandbox" / "~archived"). Every golfer-facing query of EVERY release since merges exist filters
+      // `merged_into IS NULL`, and lookups by id follow `merged_into` to a record that does not exist — so a release
+      // that has never heard of the sandbox / archived columns still cannot list or open these records. Current code
+      // treats a "~" marker as "not merged" (resolveId stops at it). Re-applied here so rows hidden by an earlier build
+      // of this package are covered too; the columns remain the source of truth going forward.
+      try { this.ctx.storage.sql.exec("UPDATE courses SET merged_into='~sandbox' WHERE COALESCE(sandbox,0)=1 AND merged_into IS NULL"); this.ctx.storage.sql.exec("UPDATE courses SET merged_into='~archived' WHERE COALESCE(archived,0)=1 AND COALESCE(sandbox,0)=0 AND merged_into IS NULL"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN aliases TEXT"); } catch {} // P11-1 historical names (JSON list)
       this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS course_merge (id TEXT PRIMARY KEY, at INTEGER, by_txt TEXT, reason TEXT, evidence TEXT, survivor TEXT, absorbed TEXT, detail TEXT, op_id TEXT, undone INTEGER DEFAULT 0)");
       // P11-2 — durable identity conflicts for the reconciliation queue (never silently resolved).
@@ -107,6 +114,8 @@ export class CourseCatalog implements DurableObject {
       try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN legacy_of TEXT"); } catch {}
       // LGCID — audit of explicit admin map assignments (claimmap), successes and refusals. In-DO DDL, no migration.
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapaudit (at INTEGER, op TEXT, key TEXT, source TEXT, by_txt TEXT, detail TEXT)`);
+      // P12R §1 — golfer map pins are SUGGESTIONS for an administrator, never the shared map.
+      this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapsuggest (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, hole INTEGER, body TEXT, by_txt TEXT, at INTEGER, status TEXT DEFAULT 'open', decided_by TEXT, decided_at INTEGER)`);
       // P12 §2/§3 (in-DO DDL, no migration). holemaps.assoc: the last geometry-vs-scorecard association diagnostic for
       // an id-keyed map (JSON {status, fails, measured, n, kind, at}); a DIAGNOSTIC only, it never changes geometry.
       // courses.archived: a recoverable removal from golfer search (the record, its card and its maps are kept).
@@ -359,11 +368,15 @@ export class CourseCatalog implements DurableObject {
     }
     return true;
   }
+  /** P12R §1 — is this record's scorecard AUTHORITATIVE (a provider's, an administrator's, or verified by a person)?
+   *  A record a golfer's round, scan or saved custom course created is in the catalog but is not an authority: it can
+   *  neither steer nor validate a map every golfer shares. */
+  static authoritative(r: any): boolean { return !!Number(r?.verified) || ["provider", "admin", "official", "golfcourseapi", "golfcore"].includes(String(r?.provenance || "").toLowerCase()); }
   /** Follow merged_into to the surviving record (bounded). */
   resolveId(id: string): string {
     // Chains of any length resolve; a cycle (which merges refuse to create) stops at the first repeat.
     let cur = id; const seen = new Set<string>();
-    while (!seen.has(cur) && seen.size < 1000) { seen.add(cur); const r: any = this.ctx.storage.sql.exec("SELECT merged_into FROM courses WHERE id = ?", cur).toArray()[0]; if (!r || !r.merged_into) return cur; cur = r.merged_into; }
+    while (!seen.has(cur) && seen.size < 1000) { seen.add(cur); const r: any = this.ctx.storage.sql.exec("SELECT merged_into FROM courses WHERE id = ?", cur).toArray()[0]; if (!r || !r.merged_into || String(r.merged_into).startsWith("~")) return cur; cur = r.merged_into; }
     return cur;
   }
   /** A preview is bound to the exact state of both records: any change in between makes it stale. */
@@ -517,24 +530,28 @@ export class CourseCatalog implements DurableObject {
         const lat = Number(url.searchParams.get("lat")), lng = Number(url.searchParams.get("lng"));
         if (!sc || !Number.isFinite(lat) || !Number.isFinite(lng)) return Response.json({ ok: false, reason: "no-name" });
         const d = 0.02;
-        const near = (sql.exec("SELECT id,name,lat,lng,holes FROM courses WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", lat - d, lat + d, lng - d * 1.5, lng + d * 1.5).toArray() as any[])
+        const near = (sql.exec("SELECT id,name,lat,lng,holes,provenance,verified FROM courses WHERE merged_into IS NULL AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", lat - d, lat + d, lng - d * 1.5, lng + d * 1.5).toArray() as any[])
           .filter((r) => haversineM(lat, lng, Number(r.lat), Number(r.lng)) <= 1500 && mapScope(String(r.name || "")) === sc);
         if (near.length !== 1) return Response.json({ ok: false, reason: near.length ? "ambiguous-name" : "no-match" });
         let holes: any[] = []; try { holes = JSON.parse(near[0].holes || "[]"); } catch { /* */ }
         if (holes.some((h: any) => h && h.nine)) return Response.json({ ok: false, reason: "nines-unknown" });
-        return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true });
+        return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]) });
       }
-      const r: any = sql.exec("SELECT id,name,lat,lng,holes FROM courses WHERE id = ?", cid).toArray()[0];
+      // P12R §1 — the identity returned is the CANONICAL one: a merged record resolves to its survivor, the catalog's own
+      // coordinate (never the caller's) is what a shared map is fetched at, and a facility with more than two named
+      // nines has no "whole course" map — the played combination must be named.
+      const canon = this.resolveId(cid);
+      const r: any = sql.exec("SELECT id,name,lat,lng,holes,provenance,verified,COALESCE(sandbox,0) AS sandbox FROM courses WHERE id = ?", canon).toArray()[0];
       if (!r) return Response.json({ ok: false, reason: "unknown-course" });
       const lat = Number(url.searchParams.get("lat")), lng = Number(url.searchParams.get("lng"));
       if (r.lat != null && r.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && haversineM(lat, lng, Number(r.lat), Number(r.lng)) > 5000) return Response.json({ ok: false, reason: "far" });
+      let choles: any[] = []; try { choles = JSON.parse(r.holes || "[]"); } catch { /* */ }
+      const have = new Set(choles.map((h: any) => String(h?.nine ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)).filter(Boolean));
       if (layout) {
         if (!validLayout(layout)) return Response.json({ ok: false, reason: "bad-layout" });
-        let holes: any[] = []; try { holes = JSON.parse(r.holes || "[]"); } catch { /* */ }
-        const have = new Set(holes.map((h: any) => String(h?.nine ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)).filter(Boolean));
         if (!layout.slice(2).split("+").every((n) => have.has(n))) return Response.json({ ok: false, reason: "unknown-nines" });
-      }
-      return Response.json({ ok: true, name: r.name });
+      } else if (have.size > 2) return Response.json({ ok: false, reason: "layout-required" });
+      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r) });
     }
     // WS-CID — admin: explicitly assign an earlier (name-scoped or coordinate-only) map to a course id when the
     // automatic copy refused it as ambiguous. Copy only (the source row is untouched); never over an existing id map.
@@ -614,6 +631,10 @@ export class CourseCatalog implements DurableObject {
     // canonical card and map after testing has changed them. `q` answers the eligible searcher's query.
     if (url.pathname.endsWith("/sandboxcourse") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
+      // P12R §3 — the test club's own activity feed: the test rounds started on its course (newest 40). Kept here,
+      // beside the test course, and never joined with real-course activity.
+      if (b.note && typeof b.note.code === "string") { const l = ((await this.ctx.storage.get<any[]>("sbxRounds")) || []).filter((x) => x.code !== b.note.code); l.unshift({ code: b.note.code.slice(0, 12), at: Date.now(), by: String(b.note.by || "").slice(0, 80) }); await this.ctx.storage.put("sbxRounds", l.slice(0, 40)); return Response.json({ ok: true }); }
+      if (b.activity) return Response.json({ ok: true, rounds: (await this.ctx.storage.get<any[]>("sbxRounds")) || [] });
       const hit = () => { const id = sql.exec("SELECT id FROM courses WHERE sandbox = 1 LIMIT 1").toArray()[0]?.id as string | undefined; return id || null; };
       let id = hit(); const fresh = !id;
       if (b.ensure || b.reset) {
@@ -623,7 +644,7 @@ export class CourseCatalog implements DurableObject {
             const up: any = await (await this.fetch(new Request("https://do/upsert", { method: "POST", body: JSON.stringify({ name: SANDBOX_NAME, where: SANDBOX_WHERE, lat: SANDBOX_ORIGIN[0], lng: SANDBOX_ORIGIN[1], ...card, source: "manual", coordSrc: "admin" }) }))).json();
             id = up?.id || null; if (!id) return Response.json({ ok: false, error: "sandbox-create-failed" }, { status: 500 });
           }
-          sql.exec("UPDATE courses SET sandbox = 1, name = ?, where_txt = ?, lat = ?, lng = ?, holes = ?, tees = ?, default_tee = ?, verified = 1, archived = 0, merged_into = NULL WHERE id = ?", SANDBOX_NAME, SANDBOX_WHERE, SANDBOX_ORIGIN[0], SANDBOX_ORIGIN[1], JSON.stringify(card.holes), JSON.stringify(card.tees), card.defaultTee, id);
+          sql.exec("UPDATE courses SET sandbox = 1, name = ?, where_txt = ?, lat = ?, lng = ?, holes = ?, tees = ?, default_tee = ?, verified = 1, archived = 0, merged_into = '~sandbox' WHERE id = ?", SANDBOX_NAME, SANDBOX_WHERE, SANDBOX_ORIGIN[0], SANDBOX_ORIGIN[1], JSON.stringify(card.holes), JSON.stringify(card.tees), card.defaultTee, id);
           const key = "cid:" + id, map = { ...sandboxMap(), cid: id, layout: null };
           const prev = sql.exec("SELECT version FROM holemaps WHERE coordkey = ?", key).toArray()[0] as any;
           const ver = (Number(prev?.version) || 0) + 1;
@@ -888,8 +909,8 @@ export class CourseCatalog implements DurableObject {
       if (!r) return Response.json({ found: false }, { status: 404 });
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
       return Response.json({ found: true, id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null,
-        provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays,
-        audit: pj(r.audit, null), corrections: pj(r.corrlog, []), aliases: pj(r.aliases, []), coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), mergedInto: r.merged_into || null }); // PAR9 + P11
+        provenance: r.provenance || null, authoritative: CourseCatalog.authoritative(r), verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays,
+        audit: pj(r.audit, null), corrections: pj(r.corrlog, []), aliases: pj(r.aliases, []), coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), mergedInto: r.merged_into && !String(r.merged_into).startsWith("~") ? r.merged_into : null }); // PAR9 + P11
     }
 
     // P3 — candidate retrieval for scorecard course identification: distinctive name/town tokens (LIKE),
@@ -1455,7 +1476,7 @@ export class CourseCatalog implements DurableObject {
     // Everything is read from stored columns (the card audit stamp, the map diagnostic), nothing is recomputed or
     // written here.
     if (url.pathname.endsWith("/adminlist")) {
-      const rows = sql.exec("SELECT id,name,where_txt,lat,lng,coord_src,holes,tees,provenance,verified,scan_issues,audit,plays,version,archived,ext_ids FROM courses WHERE merged_into IS NULL ORDER BY lower(name)").toArray() as any[];
+      const rows = sql.exec("SELECT id,name,where_txt,lat,lng,coord_src,holes,tees,provenance,verified,scan_issues,audit,plays,version,archived,ext_ids FROM courses WHERE (merged_into IS NULL OR merged_into = '~archived') ORDER BY lower(name)").toArray() as any[];
       const maps = new Map<string, any[]>();
       let mrows: any[] = [];
       try { mrows = sql.exec("SELECT coordkey, verified, provenance, version, updated, assoc, json_array_length(map, '$.holes') AS n FROM holemaps WHERE coordkey LIKE 'cid:%'").toArray() as any[]; }
@@ -1467,6 +1488,44 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ ok: true, at: Date.now(), courses: rows.map((r) => CourseCatalog.adminRow(r, maps.get(r.id) || [], openConf.get(r.id) || 0)) });
     }
     // Dashboard counts, from the same rows (so a number on the dashboard always equals the filtered database list).
+    // P12R §1 — a golfer's tee / green pin for one hole. Stored as an open suggestion (bounded: the newest 12 per hole
+    // of a map key, 400 per key); the shared map is not touched. An administrator accepts or dismisses it.
+    if (url.pathname.endsWith("/suggesthole") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.coordkey || !b.hole || !Number.isFinite(Number(b.holeNum))) return Response.json({ ok: false });
+      const key = String(b.coordkey).slice(0, 160), holeNum = Number(b.holeNum);
+      sql.exec("INSERT INTO mapsuggest (key,hole,body,by_txt,at,status) VALUES (?,?,?,?,?,'open')", key, holeNum,
+        JSON.stringify({ hole: b.hole, hasTee: !!b.hasTee, hasGreen: !!b.hasGreen, teeConf: Number(b.teeConf) || 0.7, greenConf: Number(b.greenConf) || 0.7, courseName: b.courseName ? String(b.courseName).slice(0, 120) : null, extra: b.keys || null }),
+        String(b.by || "golfer").slice(0, 80), Date.now());
+      sql.exec("DELETE FROM mapsuggest WHERE key=? AND hole=? AND status='open' AND id NOT IN (SELECT id FROM mapsuggest WHERE key=? AND hole=? AND status='open' ORDER BY id DESC LIMIT 12)", key, holeNum, key, holeNum);
+      sql.exec("DELETE FROM mapsuggest WHERE key=? AND id NOT IN (SELECT id FROM mapsuggest WHERE key=? ORDER BY id DESC LIMIT 400)", key, key);
+      return Response.json({ ok: true, pending: true, hole: { ...b.hole, ref: holeNum } });
+    }
+    if (url.pathname.endsWith("/suggestions") && request.method === "GET") {
+      const key = url.searchParams.get("key");
+      const rows = (key ? sql.exec("SELECT id,key,hole,body,by_txt,at,status FROM mapsuggest WHERE key=? AND status='open' ORDER BY id DESC LIMIT 200", key) : sql.exec("SELECT id,key,hole,body,by_txt,at,status FROM mapsuggest WHERE status='open' ORDER BY id DESC LIMIT 200")).toArray() as any[];
+      const nameOf = (k: string) => { const idn = isIdKey(k) ? CourseCatalog.identOf(k) : null; if (!idn) return null; const r: any = sql.exec("SELECT name FROM courses WHERE id=?", idn.cid).toArray()[0]; return r ? String(r.name) : null; };
+      return Response.json({ ok: true, suggestions: rows.map((r) => { let body: any = {}; try { body = JSON.parse(r.body); } catch { /* */ } return { id: r.id, key: r.key, cid: isIdKey(r.key) ? (CourseCatalog.identOf(r.key)?.cid || null) : null, course: nameOf(r.key) || body.courseName || null, hole: r.hole, tee: body.hasTee ? body.hole?.tee || null : null, green: body.hasGreen ? body.hole?.greenC || null : null, by: r.by_txt, at: r.at }; }) });
+    }
+    // Accept applies the pin through the same endpoint-aware merge an administrator's own edit uses (a verified
+    // endpoint is never downgraded); only an id-keyed map (a catalog course) can receive it. Both outcomes are audited.
+    if (url.pathname.endsWith("/suggestion") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const row: any = b && Number.isInteger(Number(b.id)) ? sql.exec("SELECT * FROM mapsuggest WHERE id=?", Number(b.id)).toArray()[0] : null;
+      if (!row || row.status !== "open") return Response.json({ ok: false, error: "not-open" }, { status: 404 });
+      const by = String(b.by || "admin").slice(0, 80), reason = String(b.reason || "").trim().slice(0, 300);
+      if (b.action !== "accept" && b.action !== "dismiss") return Response.json({ ok: false, error: "bad-action" }, { status: 400 });
+      if (b.action === "accept") {
+        if (!isIdKey(String(row.key))) return Response.json({ ok: false, error: "not-a-catalog-course" }, { status: 422 });
+        if (!reason) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
+        let body: any = {}; try { body = JSON.parse(row.body); } catch { /* */ }
+        const r: any = await (await this.fetch(new Request("https://do/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: row.key, holeNum: row.hole, hole: body.hole, hasTee: body.hasTee, hasGreen: body.hasGreen, teeConf: body.teeConf, greenConf: body.greenConf, provenance: "crowd", courseName: body.courseName || "crowd" }) }))).json();
+        if (!r || !r.ok) return Response.json({ ok: false, error: "apply-failed" }, { status: 409 });
+      }
+      sql.exec("UPDATE mapsuggest SET status=?, decided_by=?, decided_at=? WHERE id=?", b.action === "accept" ? "accepted" : "dismissed", by, Date.now(), row.id);
+      sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), b.action === "accept" ? "suggestion-accept" : "suggestion-dismiss", String(row.key), "golfer", by, JSON.stringify({ id: row.id, hole: row.hole, from: row.by_txt, reason }));
+      return Response.json({ ok: true, status: b.action === "accept" ? "accepted" : "dismissed" });
+    }
     if (url.pathname.endsWith("/admindash")) {
       const list: any = await (await this.fetch(new Request("https://do/adminlist"))).json();
       const cs: any[] = (list.courses || []), live = cs.filter((c) => !c.archived);
@@ -1485,6 +1544,7 @@ export class CourseCatalog implements DurableObject {
         mapComplete: n((c) => c.map.status === "complete" || c.map.status === "verified"), mapVerified: n((c) => c.map.status === "verified"), mapPartial: n((c) => c.map.status === "partial"),
         mapMissing: n((c) => c.map.status === "none"), mapMismatch: n((c) => c.map.assoc === "mismatch"), mapReview: n((c) => c.map.assoc === "review"), mapUnchecked: n((c) => c.map.status !== "none" && !c.map.assoc),
         needsReview: n((c) => c.review.length > 0), conflicts, merges,
+        suggestions: Number((sql.exec("SELECT COUNT(*) AS c FROM mapsuggest WHERE status='open'").toArray()[0] as any).c) || 0,
         rounds7: sum("round", since), rounds30: sum("round", dayStr(29)), scans30: sum("scan", dayStr(29)) },
         provider: { days: 7, ...prov, total: prov.ok + prov.none + prov.unavailable + prov.withheld },
         lastMapEdit: Number(lastEdit?.t) || null });
@@ -1505,8 +1565,8 @@ export class CourseCatalog implements DurableObject {
       const id = String(b?.id || ""), reason = String(b?.reason || "").trim().slice(0, 200), on = b?.restore ? 0 : 1;
       if (reason.length < 3) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
       const r: any = sql.exec("SELECT id, archived, merged_into FROM courses WHERE id = ?", id).toArray()[0];
-      if (!r || r.merged_into) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
-      sql.exec("UPDATE courses SET archived = ?, archive_note = ? WHERE id = ?", on, JSON.stringify({ reason, by: String(b.by || "admin").slice(0, 60), at: Date.now() }), id);
+      if (!r || (r.merged_into && !String(r.merged_into).startsWith("~")) || r.merged_into === "~sandbox") return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      sql.exec("UPDATE courses SET archived = ?, archive_note = ?, merged_into = ? WHERE id = ?", on, JSON.stringify({ reason, by: String(b.by || "admin").slice(0, 60), at: Date.now() }), on ? "~archived" : null, id);
       try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), on ? "course-archive" : "course-restore", `cid:${id}`, "admin", String(b.by || "admin").slice(0, 60), JSON.stringify({ reason })); } catch { /* */ }
       return Response.json({ ok: true, archived: !!on });
     }

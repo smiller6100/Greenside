@@ -4,10 +4,11 @@
 // so existing caches keep working), progressive two-point mapping (save a hole's tee/green to the shared
 // catalog) and per-hole "skip mapping". Extracted from Round.tsx (the reference experience); the Ryder Cup
 // previously had a thinner copy with no offline cache and no timeout.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
-import { assocReport } from "../../lib/holeAssoc"; // P12 §2
+import { assocReport, holesToHold } from "../../lib/holeAssoc"; // P12 §2
+import { authHeaders } from "../../lib/account"; // P12R §3 — the test course's map is for eligible accounts only
 import { courseMapIdent, idCacheKey, mapFitsIdent, type MapIdent } from "../../lib/courseMapIdentity";
 
 const HOLEMAP_CACHE_MAX = 8;
@@ -52,6 +53,7 @@ export interface HoleGeometry {
   saveMsg: string;
   saveHole: (holeNum: number, par: number | null, ends: SaveEnds) => Promise<void>;
   skipped: Set<number>;
+  held: Set<number>;                      // P12R §1 — holes whose map does not match their scorecard row (no distances)
   skip: (holeNum: number) => void;
   unskip: (holeNum: number) => void;
   find: (num: number) => any | null;   // the mapped hole for a scorecard number (by OSM/crowd ref)
@@ -103,7 +105,7 @@ export function useHoleGeometry(opts: {
     setHoleMap(early && early.available ? { ...early, offline: false, cached: true } : null);
     // The server echoes the identity it accepted (map.cid); a map it served under the name scope is cached there.
     const cacheKeyFor = (d: any) => ident && d && d.cid === ident.cid && (d.layout || null) === ident.layout ? idCacheKey(ident, n) : holeMapCacheKey(lat, lng, n, scope);
-    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card, ...(scope ? { course: opts.courseName } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout } : {}) }) })
+    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card, ...(scope ? { course: opts.courseName } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout } : {}) }) })
       .then((r) => r.json())
       .then((d: any) => {
         if (!alive) return; done = true;
@@ -135,27 +137,60 @@ export function useHoleGeometry(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, lat, lng, n, nonce, opts.reloadKey, opts.courseName, opts.courseId, opts.courseLayout, (opts.nines || []).join("+")]);
 
-  const saveHole = async (holeNum: number, par: number | null, ends: SaveEnds) => {
+  // P12R §1 — a golfer's own pins live on THIS device (and are filed as a suggestion for the course's administrators);
+  // they are never written into the map every other golfer sees.
+  const pinIdent = courseMapIdent({ courseId: opts.courseId, layout: opts.courseLayout, nines: opts.nines });
+  const pinKey = lat == null || lng == null ? null : `gs:mypins:${pinIdent ? `cid:${pinIdent.cid}${pinIdent.layout ? "/" + pinIdent.layout : ""}` : `${lat.toFixed(4)},${lng.toFixed(4)}:${mapScope(opts.courseName) || ""}`}`;
+  const [pins, setPins] = useState<Record<string, { hole: any; ends: SaveEnds }>>({});
+  useEffect(() => { let v: any = {}; if (pinKey) { try { v = JSON.parse(localStorage.getItem(pinKey) || "{}") || {}; } catch { v = {}; } } setPins(v && typeof v === "object" ? v : {}); }, [pinKey]);
+
+  const saveHole = async (holeNum: number, par: number | null, endsIn: SaveEnds) => {
     if (lat == null || lng == null) return;
-    if (!ends.tee && !ends.green) return;
+    if (!endsIn.tee && !endsIn.green) return;
+    const prior = pins[String(holeNum)]?.ends || {};
+    const ends: SaveEnds = { tee: endsIn.tee || prior.tee, green: endsIn.green || prior.green }; // keep the end pinned earlier
     // Freshness, not just accuracy: a stale but accurate fix would map the hole from where the golfer used to be.
     if ((ends.tee?.src === "gps" || ends.green?.src === "gps") && !opts.gpsReliable) { setSaveMsg("Your GPS fix isn't current — wait for a live fix, or tap the spot on the map instead."); return; }
     setSaving(true); setSaveMsg("");
     try {
       const ident = courseMapIdent({ courseId: opts.courseId, layout: opts.courseLayout, nines: opts.nines });
       const body = { ...(opts.saveExtra || {}), lat, lng, holeNum, par, courseName: opts.courseName || "crowd", ...(mapScope(opts.courseName) ? { mapCourse: opts.courseName, holes: n } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout, holes: n } : {}), tee: ends.tee, green: ends.green };
-      const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
       const d: any = await r.json();
-      if (d && d.ok) setNonce((x) => x + 1);
+      if (d && d.ok && d.hole) {
+        const next = { ...pins, [String(holeNum)]: { hole: { ...d.hole, ref: holeNum, mine: true }, ends } };
+        setPins(next); if (pinKey) { try { localStorage.setItem(pinKey, JSON.stringify(next)); } catch { /* */ } }
+      }
       else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
       else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");
     } catch { /* */ }
     setSaving(false);
   };
 
-  const find = (num: number) => (holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes.find((x: any) => x.ref === num) || null : null);
+  // P12R §1 — hole by hole: a hole whose mapped geometry cannot be this card's hole shows no distances, even when the
+  // rest of the course is fine. The server's list (judged against the catalog card) plus this round's own card, so a
+  // copy saved on this device before the rule existed is held too. A map a person verified is never held.
+  const cardSig = (opts.card || []).map((h) => `${h.num}:${h.par}:${h.yards ?? ""}`).join(",");
+  const held = useMemo(() => {
+    const out = new Set<number>();
+    if (!holeMap?.available || !Array.isArray(holeMap.holes) || holeMap.trusted === true) return out;
+    for (const x of Array.isArray(holeMap.holdHoles) ? holeMap.holdHoles : []) out.add(Number(x));
+    if (!(opts.courseLayout || (opts.nines || []).length) && (opts.card || []).length >= 3) { try { for (const x of holesToHold(assocReport(holeMap.holes, opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards }))))) out.add(x); } catch { /* */ } }
+    for (const x of Object.keys(pins)) out.delete(Number(x)); // the golfer's own pin replaces that hole
+    return out;
+  }, [holeMap, cardSig, opts.courseLayout, (opts.nines || []).join("+"), pins]);
+  // The map this golfer sees: the shared map with their own pins laid over it (never over a map a person verified).
+  const viewMap = useMemo(() => {
+    const mine = Object.values(pins).map((p) => p.hole).filter((h) => h && Number.isFinite(h.ref));
+    if (!mine.length || holeMap == null || holeMap.retry || holeMap.withheld || holeMap.trusted === true) return holeMap;
+    const base: any[] = holeMap.available && Array.isArray(holeMap.holes) ? holeMap.holes : [];
+    const refs = new Set(mine.map((h) => h.ref));
+    return { ...holeMap, available: true, holes: [...base.filter((h: any) => !refs.has(h.ref)), ...mine], minePins: [...refs] };
+  }, [holeMap, pins]);
+  const find = (num: number) => (!held.has(num) && viewMap?.available && Array.isArray(viewMap.holes) ? viewMap.holes.find((x: any) => x.ref === num) || null : null);
   return {
-    holeMap, lat, lng, reload: () => setNonce((x) => x + 1), saving, saveMsg, saveHole,
+    held,
+    holeMap: viewMap, lat, lng, reload: () => setNonce((x) => x + 1), saving, saveMsg, saveHole,
     skipped, skip: (h) => setSkipped((s) => new Set(s).add(h)), unskip: (h) => setSkipped((s) => { const x = new Set(s); x.delete(h); return x; }), find,
   };
 }

@@ -259,6 +259,47 @@ function CoursePage({ id, tab, row, adminKey, onChanged }: { id: string; tab: st
   );
 }
 
+// P12R §1 — golfer map pins. A golfer's pin never changes the map everyone shares: it waits here until an administrator
+// accepts it (with a reason, audited) or dismisses it.
+function Suggestions({ adminKey, onChanged }: { adminKey: string; onChanged: () => void }) {
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  const H = { "x-admin-key": adminKey, "content-type": "application/json" };
+  const load = () => { fetch("/api/admin/courses/suggestions", { headers: H }).then((r) => r.json()).then((d: any) => setRows(d.suggestions || [])).catch(() => setRows([])); };
+  useEffect(load, [adminKey]);
+  const decide = async (sg: any, action: "accept" | "dismiss") => {
+    const reason = await askText(action === "accept" ? `Accept this pin for hole ${sg.hole} into the shared map? Say what you checked it against.` : `Dismiss this pin for hole ${sg.hole}? A short reason is kept in the course history.`, { title: action === "accept" ? "Accept pin" : "Dismiss pin", placeholder: "Reason", confirmLabel: action === "accept" ? "Accept" : "Dismiss" });
+    if (!reason || !reason.trim()) return;
+    setBusy(sg.id); setNote("");
+    try { const d: any = await (await fetch("/api/admin/courses/suggestion", { method: "POST", headers: H, body: JSON.stringify({ id: sg.id, action, reason: reason.trim() }) })).json();
+      setNote(d.ok ? (action === "accept" ? "Pin accepted into the shared map." : "Pin dismissed.") : d.error === "not-a-catalog-course" ? "This pin is for a course that is not in the course database, so it cannot be added to a shared map." : "That did not go through. Reload and try again.");
+    } catch { setNote("That did not go through. Check the connection."); }
+    setBusy(null); load(); onChanged();
+  };
+  const fmt = (p: any) => (Array.isArray(p) ? `${Number(p[0]).toFixed(5)}, ${Number(p[1]).toFixed(5)}` : "");
+  return (
+    <div className="cda-panel" data-testid="cda-suggestions">
+      <h2>Golfer pins to review{rows ? ` · ${rows.length}` : ""}</h2>
+      <p className="hint left">When a golfer marks a tee or green, it is kept on their own phone and listed here. The shared map changes only when you accept a pin.</p>
+      {note && <p className="hint left" role="status">{note}</p>}
+      {!rows ? <p className="hint left"><span className="spin xs" /> Loading…</p> : !rows.length ? <p className="hint left">No pins are waiting.</p> : (
+        <div className="cda-list">{rows.map((sg) => (
+          <div key={sg.id} className="cda-row cda-row-static">
+            <span className="cda-row-main"><b>{sg.course || "Unknown course"} · hole {sg.hole}</b>
+              <span className="cda-row-sub">{[sg.green ? `Green ${fmt(sg.green)}` : "", sg.tee ? `Tee ${fmt(sg.tee)}` : "", new Date(sg.at).toLocaleDateString(), sg.by === "guest" ? "guest" : "signed-in golfer"].filter(Boolean).join(" · ")}</span></span>
+            <span className="cda-chips">
+              {sg.cid && <button className="ghostbtn" onClick={() => go(`course/${sg.cid}/map`)}>Open map</button>}
+              <button className="ghostbtn" disabled={busy === sg.id || !sg.cid} onClick={() => void decide(sg, "accept")}>Accept</button>
+              <button className="ghostbtn" disabled={busy === sg.id} onClick={() => void decide(sg, "dismiss")}>Dismiss</button>
+            </span>
+          </div>
+        ))}</div>
+      )}
+    </div>
+  );
+}
+
 function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: string; onChanged: () => void }) {
   const [run, setRun] = useState<{ done: number; total: number } | null>(null);
   const [note, setNote] = useState("");
@@ -295,6 +336,7 @@ function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: s
           <div className="cda-list">{noloc.slice(0, 40).map((c) => <button key={c.id} className="cda-row" onClick={() => go(`course/${c.id}`)}><span className="cda-row-main"><b>{c.name}</b><span className="cda-row-sub">{[c.where, c.layout].filter(Boolean).join(" · ")}</span></span><ChevronRight size={18} className="cda-row-go" aria-hidden /></button>)}</div>
         </div>
       )}
+      <Suggestions adminKey={adminKey} onChanged={onChanged} />
       <div className="cda-panel"><CourseReviewQueue adminKey={adminKey} onReview={(id) => go(`course/${id}`)} /></div>
     </div>
   );

@@ -46,9 +46,9 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
   const g = await doGet(`key=${encodeURIComponent("cid:" + idA)}&legacy=${K}&namekey=${encodeURIComponent(K + "|pinehills")}&course=Pine%20Hills&holes=18`);
   ok(!g.found && /ambiguous/.test(g.reason || ""), `reason recorded: ${g.reason}`);
   // Each layout maps its own holes under its own id key
-  let s = await api("/api/savehole", { lat: C[0], lng: C[1], holeNum: 1, par: 4, courseName: "Pine Hills", mapCourse: "Pine Hills", holes: 18, courseId: idA, green: tap(C, 400), tee: tap(C, 50) });
+  let s = await api("/api/savehole", { lat: C[0], lng: C[1], holeNum: 1, par: 4, courseName: "Pine Hills", mapCourse: "Pine Hills", holes: 18, courseId: idA, green: tap(C, 400), tee: tap(C, 50) }, { "x-admin-key": "K" });
   ok(s.body.ok && s.body.holes === 1, "layout A saves hole 1 to its id map");
-  s = await api("/api/savehole", { lat: C[0], lng: C[1], holeNum: 1, par: 3, courseName: "Pine Hills", mapCourse: "Pine Hills", holes: 18, courseId: idB, green: tap(C, -300), tee: tap(C, -150) });
+  s = await api("/api/savehole", { lat: C[0], lng: C[1], holeNum: 1, par: 3, courseName: "Pine Hills", mapCourse: "Pine Hills", holes: 18, courseId: idB, green: tap(C, -300), tee: tap(C, -150) }, { "x-admin-key": "K" });
   ok(s.body.ok && s.body.holes === 1, "layout B saves hole 1 to its own id map");
   const a1 = await hm(C, 18, "Pine Hills", idA), b1 = await hm(C, 18, "Pine Hills", idB);
   ok(a1.body.available && a1.body.holes[0].par === 4 && a1.body.cid === idA, "layout A reads only A's geometry");
@@ -76,7 +76,7 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
 {
   const R = [43.6001, -88.6002], K = lk(R);
   const id = await upsert("Old Mill Golf", "Kohler, WI", R);
-  let s = await api("/api/savehole", { lat: R[0], lng: R[1], holeNum: 5, par: 5, courseName: "Old Mill Golf", mapCourse: "Old Mill Golf", holes: 18, courseId: id, green: tap(R, 450), tee: tap(R, 0) });
+  let s = await api("/api/savehole", { lat: R[0], lng: R[1], holeNum: 5, par: 5, courseName: "Old Mill Golf", mapCourse: "Old Mill Golf", holes: 18, courseId: id, green: tap(R, 450), tee: tap(R, 0) }, { "x-admin-key": "K" });
   ok(s.body.ok, "hole 5 mapped before the rename");
   await doPost("/rename", { id, name: "Mill Creek Links", where: "Kohler, WI" });
   const after = await api(`/api/courses/${id}`);
@@ -84,7 +84,7 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
   const r = await hm(R, 18, "Mill Creek Links", id);
   ok(r.body.available && r.body.holes.some((h) => h.ref === 5 && h.par === 5) && r.body.cid === id, "after the rename the same id map is served under the new name");
   ok(!(await doGet(`key=${encodeURIComponent(K + "|millcreeklinks")}`)).found, "no new name-keyed row was created by the rename");
-  s = await api("/api/savehole", { lat: R[0], lng: R[1], holeNum: 6, par: 4, courseName: "Mill Creek Links", mapCourse: "Mill Creek Links", holes: 18, courseId: id, green: tap(R, 350), tee: tap(R, 0) });
+  s = await api("/api/savehole", { lat: R[0], lng: R[1], holeNum: 6, par: 4, courseName: "Mill Creek Links", mapCourse: "Mill Creek Links", holes: 18, courseId: id, green: tap(R, 350), tee: tap(R, 0) }, { "x-admin-key": "K" });
   ok(s.body.ok && s.body.holes === 2, "contributions after the rename land in the same map (2 holes)");
 }
 
@@ -94,20 +94,20 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
   const n1 = "The Very Long Championship Golf Course At Pleasant Valley Resort North", n2 = "The Very Long Championship Golf Course At Pleasant Valley Resort South";
   const i1 = await upsert(n1, "Valley, WI", L), i2 = await upsert(n2, "Valley, WI", at(L, 200));
   // WS-G control: both names produce ONE name-scoped key
-  const w1 = await api("/api/savehole", { lat: L[0], lng: L[1], holeNum: 1, par: 4, courseName: n1, mapCourse: n1, holes: 18, green: tap(L, 400), tee: tap(L, 50) });
-  const w2 = await api("/api/savehole", { lat: L[0], lng: L[1], holeNum: 2, par: 3, courseName: n2, mapCourse: n2, holes: 18, green: tap(L, 200), tee: tap(L, 50) });
+  const w1 = await api("/api/savehole", { lat: L[0], lng: L[1], holeNum: 1, par: 4, courseName: n1, mapCourse: n1, holes: 18, green: tap(L, 400), tee: tap(L, 50) }, { "x-admin-key": "K" });
+  const w2 = await api("/api/savehole", { lat: L[0], lng: L[1], holeNum: 2, par: 3, courseName: n2, mapCourse: n2, holes: 18, green: tap(L, 200), tee: tap(L, 50) }, { "x-admin-key": "K" });
   ok(w1.body.ok && w2.body.ok && w2.body.holes === 2, "control: without ids the two long names write ONE name-scoped map (the reported defect)");
   // With ids: separate maps, and the collided name map is not adopted by either (ambiguous)
   const r1 = await hm(L, 18, n1, i1), r2 = await hm(L, 18, n2, i2);
   ok(!r1.body.available && !r2.body.available, "neither long-named course inherits the collided name map");
-  await api("/api/savehole", { lat: L[0], lng: L[1], holeNum: 1, par: 4, courseName: n1, mapCourse: n1, holes: 18, courseId: i1, green: tap(L, 400), tee: tap(L, 50) });
-  await api("/api/savehole", { lat: L[0], lng: L[1], holeNum: 1, par: 5, courseName: n2, mapCourse: n2, holes: 18, courseId: i2, green: tap(L, 480), tee: tap(L, 0) });
+  await api("/api/savehole", { lat: L[0], lng: L[1], holeNum: 1, par: 4, courseName: n1, mapCourse: n1, holes: 18, courseId: i1, green: tap(L, 400), tee: tap(L, 50) }, { "x-admin-key": "K" });
+  await api("/api/savehole", { lat: L[0], lng: L[1], holeNum: 1, par: 5, courseName: n2, mapCourse: n2, holes: 18, courseId: i2, green: tap(L, 480), tee: tap(L, 0) }, { "x-admin-key": "K" });
   const a = await hm(L, 18, n1, i1), b = await hm(L, 18, n2, i2);
   ok(a.body.holes.length === 1 && a.body.holes[0].par === 4 && b.body.holes.length === 1 && b.body.holes[0].par === 5, "each long-named course has its own map");
   // punctuation-only collision
   const P = [43.7501, -88.7502];
   const p1 = await upsert("St. Andrews-Links", "Here", P), p2 = await upsert("St Andrews Links", "There", at(P, 100));
-  await api("/api/savehole", { lat: P[0], lng: P[1], holeNum: 3, par: 3, courseName: "St. Andrews-Links", mapCourse: "St. Andrews-Links", holes: 18, courseId: p1, green: tap(P, 150), tee: tap(P, 0) });
+  await api("/api/savehole", { lat: P[0], lng: P[1], holeNum: 3, par: 3, courseName: "St. Andrews-Links", mapCourse: "St. Andrews-Links", holes: 18, courseId: p1, green: tap(P, 150), tee: tap(P, 0) }, { "x-admin-key": "K" });
   const pp = await hm(P, 18, "St Andrews Links", p2);
   ok(!pp.body.available, "a course whose name normalizes to the same scope does not see the other's id map");
 }
@@ -121,8 +121,8 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
   await doPost("/savemap", { coordkey: K + "|threeninesclub", name: "Three Nines Club", map: mkMap(18, F) });
   let r = await hm(F, 18, "Three Nines Club", fid, "n:red+white");
   ok(!r.body.available, "an unstamped earlier map is not handed to Red+White");
-  await api("/api/savehole", { lat: F[0], lng: F[1], holeNum: 10, par: 5, courseName: "Three Nines Club", mapCourse: "Three Nines Club", holes: 18, courseId: fid, layout: "n:red+white", green: tap(F, 450), tee: tap(F, 0) });
-  await api("/api/savehole", { lat: F[0], lng: F[1], holeNum: 10, par: 3, courseName: "Three Nines Club", mapCourse: "Three Nines Club", holes: 18, courseId: fid, layout: "n:red+blue", green: tap(F, 150), tee: tap(F, 0) });
+  await api("/api/savehole", { lat: F[0], lng: F[1], holeNum: 10, par: 5, courseName: "Three Nines Club", mapCourse: "Three Nines Club", holes: 18, courseId: fid, layout: "n:red+white", green: tap(F, 450), tee: tap(F, 0) }, { "x-admin-key": "K" });
+  await api("/api/savehole", { lat: F[0], lng: F[1], holeNum: 10, par: 3, courseName: "Three Nines Club", mapCourse: "Three Nines Club", holes: 18, courseId: fid, layout: "n:red+blue", green: tap(F, 150), tee: tap(F, 0) }, { "x-admin-key": "K" });
   const rw = await hm(F, 18, "Three Nines Club", fid, "n:red+white"), rb = await hm(F, 18, "Three Nines Club", fid, "n:red+blue");
   ok(rw.body.holes.find((h) => h.ref === 10)?.par === 5 && rw.body.layout === "n:red+white", "Red+White hole 10 (White 1) is its own");
   ok(rb.body.holes.find((h) => h.ref === 10)?.par === 3 && rb.body.layout === "n:red+blue", "Red+Blue hole 10 (Blue 1) is its own");
@@ -175,7 +175,7 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
   ok(o1.ok === false && o1.skipped === "lower-confidence", "automatic OSM save cannot overwrite the verified id map");
   const o2 = await doPost("/savemap", { coordkey: "cid:" + vid, name: "Somebody", map: mkMap(3, V), confidence: 0.99 });
   ok(o2.ok === false, "even a higher-confidence unverified save cannot overwrite it");
-  const sh = await api("/api/savehole", { lat: V[0], lng: V[1], holeNum: 1, par: 3, courseName: "Verified Ridge", mapCourse: "Verified Ridge", holes: 18, courseId: vid, green: tap(V, 900), tee: tap(V, 700) });
+  const sh = await api("/api/savehole", { lat: V[0], lng: V[1], holeNum: 1, par: 3, courseName: "Verified Ridge", mapCourse: "Verified Ridge", holes: 18, courseId: vid, green: tap(V, 900), tee: tap(V, 700) }, { "x-admin-key": "K" });
   g = await doGet(`key=${encodeURIComponent("cid:" + vid)}`);
   ok(g.verified === true && g.map.holes.length === 18, `a crowd contribution does not unverify the map (savehole ok=${sh.body.ok})`);
   const cm = await api("/api/admin/courses/claimmap", { id: vid, source: "legacy" }, { "x-admin-key": "K" });
@@ -193,7 +193,7 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
   ok(!(await doGet(`key=${encodeURIComponent("cid:" + far)}`)).found, "nothing written under the far course's id");
   r = await hm(X, 18, "Real Course", "c_doesnotexist");
   ok(r.body.available && !r.body.cid, "an unknown id is ignored (WS-G behaviour)");
-  const s = await api("/api/savehole", { lat: X[0], lng: X[1], holeNum: 2, par: 4, courseName: "Real Course", mapCourse: "Real Course", holes: 18, courseId: far, green: tap(X, 300), tee: tap(X, 0) });
+  const s = await api("/api/savehole", { lat: X[0], lng: X[1], holeNum: 2, par: 4, courseName: "Real Course", mapCourse: "Real Course", holes: 18, courseId: far, green: tap(X, 300), tee: tap(X, 0) }, { "x-admin-key": "K" });
   ok(s.body.ok && !(await doGet(`key=${encodeURIComponent("cid:" + far)}`)).found, "a savehole with a mismatched id writes the name-scoped map, never the other course's id map");
 }
 
@@ -215,7 +215,7 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
 {
   const Y = [44.5001, -89.5002], K = lk(Y);
   const yid = await upsert("Yarrow Glen", "Y, WI", Y);
-  await api("/api/savehole", { lat: Y[0], lng: Y[1], holeNum: 4, par: 3, courseName: "Yarrow Glen", mapCourse: "Yarrow Glen", holes: 18, courseId: yid, green: tap(Y, 150), tee: tap(Y, 0) });
+  await api("/api/savehole", { lat: Y[0], lng: Y[1], holeNum: 4, par: 3, courseName: "Yarrow Glen", mapCourse: "Yarrow Glen", holes: 18, courseId: yid, green: tap(Y, 150), tee: tap(Y, 0) }, { "x-admin-key": "K" });
   const r = await hm(Y, 18, "Yarrow Glen");
   ok(r.body.available && r.body.cid === yid && r.body.holes.some((h) => h.ref === 4), "a name-only round resolves to the id map when exactly one catalog course here has that name");
   // ambiguous name (section 1's two "Pine Hills" rows): never resolved by name

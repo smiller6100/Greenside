@@ -32,6 +32,11 @@ export class UserProfile implements DurableObject {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    // Test-only (TEST_MODE=1, never set in production): age a tombstone so the 30-day expiry can be exercised.
+    if (path.endsWith("/__age-tomb") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
+      const b = await request.json<any>().catch(() => ({})); const k = "tomb:" + String(b.code || ""); const tb = await this.ctx.storage.get<any>(k);
+      if (!tb) return Response.json({ ok: false }); await this.ctx.storage.put(k, { ...tb, ts: Number(tb.ts) - Number(b.days || 0) * 86400000 }); return Response.json({ ok: true });
+    }
     // Create the account once. Stores the secret and name; a second create is ignored.
     if (path.endsWith("/create") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
@@ -125,7 +130,7 @@ export class UserProfile implements DurableObject {
       const tombs: string[] = []; const deleted: any[] = []; const nowT = Date.now();
       for (const [k, v] of tombMap) {
         const code = k.slice(5); tombs.push(code);
-        if (v && v.rec) { if (nowT - (Number(v.ts) || 0) > 30 * 86400000) await this.ctx.storage.put(k, { ts: v.ts }); else if (v.rec.env !== "test") deleted.push({ code, ts: v.ts, rec: v.rec }); }
+        if (v && v.rec) { if (nowT - (Number(v.ts) || 0) > 30 * 86400000) await this.ctx.storage.put(k, { ts: v.ts, ...(v.gen != null ? { gen: v.gen } : {}) }); else if (v.rec.env !== "test") deleted.push({ code, ts: v.ts, gen: v.gen ?? null, rec: v.rec }); }
       }
       // B3 — cross-device golfer preferences: favorite/recent courses, default formats, handicap mode, recent
       // playing partners. A convenience blob the golfer owns; never authoritative scoring data.
@@ -267,12 +272,21 @@ export class UserProfile implements DurableObject {
       const ns = (isTest ? "troom:" : "round:") + code;
       const other = (isTest ? "round:" : "troom:") + code;
       const restore = snap.restore === true;
-      delete snap.restore;                                       // control flag, never stored as data
+      const restoreGen = snap.restoreGen == null ? null : Number(snap.restoreGen);
+      delete snap.restore; delete snap.restoreGen;               // control flags, never stored as data
       // C-3 — durable deletion with EXPLICIT restoration. A tombstone blocks EVERY ordinary upload of this
       // code (a newer client savedAt is NOT proof of intentional restoration — it may be a stale-device
       // replay). Only an explicit restore (restore:true, a deliberate user action) clears the tombstone.
       const tomb = await this.ctx.storage.get<any>("tomb:" + code);
       if (tomb && !restore) return Response.json({ ok: false, error: "deleted" });
+      // P12R §6 — a restore undoes ONE specific deletion. Every deletion of a round gets the next generation number,
+      // kept on this server; a restore must name the generation it is undoing. So a restore that was sent before a
+      // later deletion (a delayed request, a stale device, a retry) can never override that later deletion. The 30-day
+      // window is measured from the deletion on this server's clock and is not extended by repeated requests.
+      if (tomb && restore) {
+        if (tomb.gen != null && restoreGen !== Number(tomb.gen)) return Response.json({ ok: false, error: "stale-restore" });
+        if (Date.now() - (Number(tomb.ts) || 0) > 30 * 86400000) return Response.json({ ok: false, error: "restore-expired" });
+      }
       // B-02 — authority + ordering at the persistence boundary: never let an older/weaker snapshot overwrite
       // a newer/stronger one. (Atomic within this single-threaded DO.)
       const existing = (await this.ctx.storage.get<any>(ns)) || (await this.ctx.storage.get<any>(other));
@@ -311,9 +325,16 @@ export class UserProfile implements DurableObject {
         // P12 §5 — recoverable: the deleted record rides in its tombstone for 30 days (see /me), so Restore works
         // from any device. A repeated delete never loses the copy an earlier delete kept.
         const prevTomb = await this.ctx.storage.get<any>("tomb:" + code);
-        await this.ctx.storage.put("tomb:" + code, { ts: Date.now(), ...(live ? { rec: live } : prevTomb?.rec ? { rec: prevTomb.rec } : {}) });
+        // P12R §6 — a repeat of a delete that already happened (nothing live) changes nothing: same generation, same
+        // clock, so the recovery window cannot be stretched by resending it. A delete of a LIVE record is a new deletion.
+        if (prevTomb && !live) return Response.json({ ok: true, gen: prevTomb.gen ?? null, ts: prevTomb.ts, repeat: true });
+        const gen = (Number(await this.ctx.storage.get<number>("delgen:" + code)) || Number(prevTomb?.gen) || 0) + 1;
+        await this.ctx.storage.put("delgen:" + code, gen);
+        const ts = Date.now();
+        await this.ctx.storage.put("tomb:" + code, { ts, gen, ...(live ? { rec: live } : {}) });
         await this.ctx.storage.delete("round:" + code);
         await this.ctx.storage.delete("troom:" + code);
+        return Response.json({ ok: true, gen, ts });
       }
       return Response.json({ ok: true });
     }

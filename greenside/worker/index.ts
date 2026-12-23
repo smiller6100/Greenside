@@ -1,5 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
-import { SANDBOX_ORG_ID, SANDBOX_NAME } from "./sandboxCourse";
+import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
@@ -28,7 +28,7 @@ import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
-import { assocReport, assocSummary, guidanceWithheld, cardFromRecord, type CardHole } from "../src/lib/holeAssoc"; // P12 §2
+import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, cardFromRecord, type CardHole } from "../src/lib/holeAssoc"; // P12 §2
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
@@ -215,14 +215,19 @@ async function overpassJson(q: string): Promise<any | null> {
 // Fetch a hole map and, on a fresh success, bank it permanently in the global catalog so the
 // course is instant and reliable from then on and never re-fetched. Never overwrites a hand-drawn
 // map (those are saved under the course name; auto-built maps are saved under "osm").
-async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: number, courseName?: string | null, ident: MapIdent | null = null, card?: CardHole[] | null): Promise<Response> {
+// P12R §1 — a map is BANKED (shared with every golfer) only under an authoritative catalog identity: the catalog
+// confirmed the course and layout, the geometry was fetched at the catalog's own coordinate, and `card` is the
+// catalog's scorecard (callers pass nothing else). A course the catalog does not know — a typed name, a custom card,
+// a test round — still gets a live map for that request, but nothing it sends is kept for anyone else.
+async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: number, courseName?: string | null, ident: IdentAt | null = null, card?: CardHole[] | null): Promise<Response> {
   const mk = mapKeysFor(lat, lng, courseName, wantHoles, true, ident);
+  if (ident && ident.at) { lat = ident.at[0]; lng = ident.at[1]; }
   const resp = await holeMapFor(lat, lng, wantHoles, courseName, card);
   try {
-    if (resp.ok) {
+    if (resp.ok && ident && ident.auth && !ident.sandbox) {
       const map: any = await resp.clone().json();
       // P12 §2: geometry that cannot be this course's scorecard is never banked (it would be reused for every golfer).
-      if (map && map.available && !(card && card.length >= 3 && assocReport(map.holes, card).status === "mismatch")) {
+      if (map && map.available && !map.ambiguous && !(card && card.length >= 3 && assocReport(map.holes, card).status === "mismatch")) {
         const existing: any = await catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json()).catch(() => null);
         const handMapped = existing && existing.found && existing.name && existing.name !== "osm";
         if (!handMapped) {
@@ -259,15 +264,23 @@ async function mapIdentFor(env: any, lat: number, lng: number, courseId: unknown
     if (!courseName || (layout != null && layout !== "")) return null;
     try {
       const d: any = await catalog(env).fetch(`https://do/courseident?name=${encodeURIComponent(courseName)}&lat=${lat}&lng=${lng}`).then((r) => r.json());
-      return d && d.ok && validCourseId(d.cid) ? { cid: d.cid, layout: null } : null;
+      return d && d.ok && validCourseId(d.cid) ? withAt({ cid: d.cid, layout: null }, d) : null;
     } catch { return null; }
   }
   const lay = layout == null || layout === "" ? null : (validLayout(layout) ? layout : undefined);
   if (lay === undefined) return null;
   try {
     const d: any = await catalog(env).fetch(`https://do/courseident?cid=${encodeURIComponent(courseId)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`).then((r) => r.json());
-    return d && d.ok ? { cid: courseId, layout: lay } : null;
+    return d && d.ok ? withAt({ cid: validCourseId(d.cid) ? d.cid : courseId, layout: lay }, d) : null;
   } catch { return null; }
+}
+// P12R §1 — a validated identity carries the CATALOG's coordinate (non-enumerable to the key helpers: `at` is not part
+// of the key). A shared map is always fetched at the catalog's point, so a caller's lat/lng cannot steer what is banked
+// under a course id. `sandbox` marks the synthetic test course, whose map is only ever written by its own reset route.
+type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean };
+function withAt(ident: MapIdent, d: any): IdentAt {
+  const at: [number, number] | null = d && Number.isFinite(Number(d.lat)) && Number.isFinite(Number(d.lng)) && d.lat != null && d.lng != null ? [Number(d.lat), Number(d.lng)] : null;
+  return { ...ident, at, sandbox: !!(d && d.sandbox), auth: !!(d && d.auth) };
 }
 
 // P12 §2 — the scorecard a map must be validated against: the catalog course's own card (par + the yardage range over
@@ -277,7 +290,7 @@ async function cardForIdent(env: any, ident: MapIdent | null): Promise<CardHole[
   if (!ident || ident.layout) return null;
   try {
     const rec: any = await Promise.race([catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(ident.cid)}`).then((r: Response) => r.json()), new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), 3000))]);
-    if (!rec || !rec.found || !Array.isArray(rec.holes) || rec.holes.some((h: any) => h && h.nine != null)) return null;
+    if (!rec || !rec.found || !rec.authoritative || !Array.isArray(rec.holes) || rec.holes.some((h: any) => h && h.nine != null)) return null;
     const card = cardFromRecord(rec.holes, rec.tees); return card.length >= 3 ? card : null;
   } catch { return null; }
 }
@@ -289,13 +302,29 @@ function mapMetric(env: any, ctx: any, map: any, type?: string) {
   const t = type || (map && map.available ? "map_ok" : map && map.reason === "provider-unavailable" ? "map_unavail" : "map_none");
   try { ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: t }) }).catch(() => {})); } catch { /* */ }
 }
+// A short signature of built hole geometry (numbers + every centerline point to ~1 m): the version a preview is bound to.
+function osmSig(holes: any[]): string {
+  let h = 2166136261 >>> 0; const eat = (n: number) => { h ^= n & 0xffff; h = Math.imul(h, 16777619) >>> 0; h ^= (n >>> 16) & 0xffff; h = Math.imul(h, 16777619) >>> 0; };
+  for (const x of holes || []) { eat(Number(x.ref) || 0); for (const p of x.line || []) { eat(Math.round(p[0] * 1e5)); eat(Math.round(p[1] * 1e5)); } }
+  return `${(holes || []).length}-${h.toString(16)}`;
+}
 function stampAssoc(map: any, card: CardHole[] | null, verified: boolean) {
   if (!map || !map.available || !Array.isArray(map.holes)) return;
   delete map.assoc; delete map.guidance; delete map.trusted;
   if (verified) map.trusted = true; // a human verified this geometry: devices keep it without re-deriving
-  if (!card) return;
+  delete map.holdHoles; delete map.geoState; delete map.conflict;
+  const amb = !verified && map.ambiguous ? map.ambiguous : null;
+  if (!card) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (amb) map.guidance = "withheld"; return; }
   const rep = assocReport(map.holes, card); map.assoc = assocSummary(rep);
   if (guidanceWithheld(rep, verified)) map.guidance = "withheld";
+  // P12R §1 — hole by hole: a course that passes overall can still carry one wrong hole. On an unverified map those
+  // holes show no distances; on a verified map the guidance stays (a person checked it) and the conflict is flagged.
+  // An ambiguous build that this card does not positively confirm is withheld; one it confirms keeps its distances
+  // except on the very numbers that were mapped twice.
+  if (amb && rep.status !== "ok") map.guidance = "withheld";
+  const bad = [...new Set([...holesToHold(rep), ...(amb ? amb.dup : [])])].sort((x, y) => x - y);
+  if (bad.length) { if (verified) map.conflict = bad; else map.holdHoles = bad; }
+  map.geoState = amb && rep.status !== "ok" ? "conflicting" : geoStateOf(rep, verified);
 }
 
 // ---- Bulk OSM import (admin) ----
@@ -683,7 +712,7 @@ function hmAlong(c: number[], tee: number[], gEnd: number[]): number {
   return (C[0] * G[0] + C[1] * G[1]) / L;
 }
 
-function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null, opt?: { pick?: number; list?: boolean }): any {
+function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null, opt?: { pick?: number; pickOsm?: string; list?: boolean }): any {
   const els = (data && data.elements) || [];
   const ways = els.filter((e: any) => e.type === "way" && Array.isArray(e.geometry) && e.geometry.length);
   const g = (v: string) => ways.filter((w: any) => w.tags && w.tags.golf === v);
@@ -725,13 +754,14 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   // Course boundaries (to isolate ONE course when several are nearby). Ways + relation outers.
   const boundaries: number[][][] = [];
   const bName = new Map<number[][], string>(); // WS-G: boundary -> OSM name (course identity at a facility)
+  const bId = new Map<number[][], string>();   // P12R §5: boundary -> its OpenStreetMap id ("w123" / "r45.678"), stable across responses
   els.forEach((e: any) => {
     if (!e.tags || e.tags.leisure !== "golf_course") return;
     const nm = String(e.tags.name || "");
-    if (e.type === "way" && Array.isArray(e.geometry) && e.geometry.length >= 4) { const r = hmRing(e.geometry); boundaries.push(r); if (nm) bName.set(r, nm); }
+    if (e.type === "way" && Array.isArray(e.geometry) && e.geometry.length >= 4) { const r = hmRing(e.geometry); boundaries.push(r); if (nm) bName.set(r, nm); bId.set(r, `w${e.id}`); }
     else if (e.type === "relation" && Array.isArray(e.members)) {
       e.members.forEach((m: any) => {
-        if ((m.role === "outer" || !m.role) && Array.isArray(m.geometry) && m.geometry.length >= 4) { const r = hmRing(m.geometry); boundaries.push(r); if (nm) bName.set(r, nm); }
+        if ((m.role === "outer" || !m.role) && Array.isArray(m.geometry) && m.geometry.length >= 4) { const r = hmRing(m.geometry); boundaries.push(r); if (nm) bName.set(r, nm); bId.set(r, `r${e.id}${m.ref != null ? `.${m.ref}` : ""}`); }
       });
     }
   });
@@ -773,9 +803,12 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     // facility is often drawn as separate pieces (an 18 plus a 9, or three 9s); this gathers all
     // of them while still stopping before it pulls in a genuinely different course nearby.
     // P12 §3 (admin mapping workspace): list every OSM course drawn at this facility, or build exactly the one chosen.
-    if (opt?.list) return { candidates: pre.map((x) => ({ i: courses.indexOf(x.c), name: bName.get(x.c.ring) || null, holes: x.n, atPoint: !!x.contains, meters: Math.round(x.dist), nameMatch: x.named, fit: x.fit,
+    // P12R §5 — a candidate is named by its OpenStreetMap boundary id, never by its position in the provider's answer.
+    const oidOf = (c: any) => bId.get(c.ring) || `g${Math.round((c.ring?.[0]?.[0] || 0) * 1e4)}_${Math.round((c.ring?.[0]?.[1] || 0) * 1e4)}_${c.holes.length}`;
+    if (opt?.list) return { candidates: pre.map((x) => ({ i: courses.indexOf(x.c), osmId: oidOf(x.c), name: bName.get(x.c.ring) || null, holes: x.n, atPoint: !!x.contains, meters: Math.round(x.dist), nameMatch: x.named, fit: x.fit,
       refs: x.c.holes.map((w: any) => parseInt(w.tags.ref)).filter((n: number) => Number.isFinite(n)).sort((a: number, b: number) => a - b) })) };
     if (opt?.pick != null) scored = pre.filter((x) => courses.indexOf(x.c) === opt.pick);
+    if (opt?.pickOsm != null) { scored = pre.filter((x) => oidOf(x.c) === opt.pickOsm); if (!scored.length) return { available: false, reason: "osm-course-gone" }; }
     let cum = 0;
     for (const s of scored) {
       const after = cum + s.n;
@@ -886,10 +919,16 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   }).sort((a: any, b: any) => (a.ref || 99) - (b.ref || 99));
 
   // Safety net: if duplicate hole numbers remain, keep the first of each.
-  const seen = new Set<number>();
-  holes = holes.filter((h: any) => { if (h.ref == null) return true; if (seen.has(h.ref)) return false; seen.add(h.ref); return true; });
+  // P12R §1/§2 — but say so: two mapped holes with the same number inside the chosen ground (three nines each numbered
+  // 1-9, two 18s inside one boundary) means "the first of each" may be a BLEND of different nines or courses. The
+  // numbers are reported as `ambiguous`; such a map is never banked and its guidance is held unless a person verified it.
+  const seen = new Set<number>(); const dupRefs = new Set<number>();
+  holes = holes.filter((h: any) => { if (h.ref == null) return true; if (seen.has(h.ref)) { dupRefs.add(h.ref); return false; } seen.add(h.ref); return true; });
+  // A suffix on the number ("1N", "Birr - 1") names a nine the parser cannot select: the same ambiguity.
+  const suffixed = holeWays.filter((w: any) => { const r = String(w.tags?.ref ?? "").trim(); return r !== "" && !/^\d+$/.test(r); }).length;
+  const ambiguous = dupRefs.size || suffixed ? { dup: [...dupRefs].sort((a2, b2) => a2 - b2), suffixed, ways: holeWays.length } : null;
 
-  return { available: true, counts, holes, ...(osmName ? { osmName } : {}) };
+  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(ambiguous ? { ambiguous } : {}) };
 }
 
 // ---- Phase 0: normalized per-feature coverage metadata ----
@@ -964,6 +1003,20 @@ const isSandboxCourse = async (env: Env, courseId: unknown): Promise<boolean> =>
   if (!courseId || typeof courseId !== "string") return false;
   try { return !!((await (await catalog(env).fetch(`https://do/issandbox?id=${encodeURIComponent(courseId)}`)).json()) as any).sandbox; } catch { return false; }
 };
+// P12R §3 — fail closed: when the catalog cannot answer, anything that LOOKS like the test course (its name, or a point
+// at its synthetic location) is treated as the test course, so an outage can never turn a test round into real golf.
+const looksSandbox = (cfg: any): boolean => {
+  if (typeof cfg?.courseName === "string" && cfg.courseName.trim().toLowerCase() === SANDBOX_NAME.toLowerCase()) return true;
+  const la = Number(cfg?.lat), ln = Number(cfg?.lng);
+  return Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la - SANDBOX_ORIGIN[0]) < 0.004 && Math.abs(ln - SANDBOX_ORIGIN[1]) < 0.005;
+};
+async function sandboxCourseStrict(env: Env, cfg: any): Promise<boolean> {
+  if (cfg?.courseId && typeof cfg.courseId === "string") {
+    try { const d: any = await (await catalog(env).fetch(`https://do/issandbox?id=${encodeURIComponent(cfg.courseId)}`)).json(); if (d && typeof d.sandbox === "boolean") return d.sandbox; } catch { /* fall through */ }
+    return looksSandbox(cfg);
+  }
+  return looksSandbox(cfg);
+}
 async function competitionCourseGate(env: Env, cfg: any, opts?: { requireCourse?: boolean }) {
   // P12 §4 — the synthetic test course can only host sandbox play: a production competition is refused outright.
   if (normEnv(cfg.env) !== "test" && (cfg.outing || cfg.league || cfg.tournament || opts?.requireCourse) && await isSandboxCourse(env, cfg.courseId))
@@ -1020,7 +1073,13 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   if (lat != null && lng != null && Array.isArray(cfg.course) && cfg.course.length) {
     // WS-CID — bank under the course's immutable identity when the round carries a catalog id (else the WS-G key).
     const ci = courseMapIdent({ courseId: cfg.courseId, layout: cfg.courseLayout, nines: cfg.nines });
-    ctx.waitUntil((async () => holeMapPersist(env, lat, lng, cfg.course.length, cfg.courseName || null, ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null)), (ci && ci.layout) || cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) || cfg.course.some((h: any) => h && h.nine != null) ? null : cardFromRecord(cfg.course, cfg.tees)))().catch(() => {}));
+    // P12R §1 — warm the shared map ONLY for a production round on a catalog course, and validate it against the
+    // CATALOG's scorecard. The round's own course / tee rows come from the client and never reach the shared map.
+    if (!isTest) ctx.waitUntil((async () => {
+      const idn = ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null));
+      if (!idn) return;
+      await holeMapPersist(env, lat, lng, cfg.course.length, cfg.courseName || null, idn, await cardForIdent(env, idn));
+    })().catch(() => {}));
   }
   return { code, adminToken, lat, lng }; // LGDASH9 — lat/lng let a league start remember where its course is
 }
@@ -1268,6 +1327,11 @@ export default {
         });
       }
       if (id.startsWith("c_")) {
+        // P12R §3 — the test course's card by direct id: eligible accounts only; everyone else gets "not found".
+        // (Fail closed: if the catalog cannot say whether this id is the test course, nothing is returned.)
+        { let sb: any = null; try { sb = await (await catalog(env).fetch(`https://do/issandbox?id=${encodeURIComponent(id)}`)).json(); } catch { /* */ }
+          if (!sb || typeof sb.sandbox !== "boolean") return Response.json({ error: "unavailable" }, { status: 503 });
+          if (sb.sandbox && !(await sandboxEligible(env, request))) return Response.json({ error: "not-found" }, { status: 404 }); }
         const r = await catalog(env).fetch(`https://do/get?id=${encodeURIComponent(id)}`);
         if (!r.ok) return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
         const c: any = await r.json();
@@ -1743,6 +1807,8 @@ export default {
       // path rounds use, to discover OSM geometry and save it). mapedit applies audited tee / green placements and
       // verification to the SAVED map of that course + layout.
       // ---- P12 §3 — Course Data Admin workspace (platform administration; admin key enforced above for /api/admin/*) ----
+      if (path === "/api/admin/courses/suggestions" && request.method === "GET") { const k = url.searchParams.get("key"); return new Response(await (await catalog(env).fetch(`https://do/suggestions${k ? `?key=${encodeURIComponent(k)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, by: String(b.by || "admin").slice(0, 80) }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/dashboard" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/admindash")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/list" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/adminlist")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
@@ -1763,8 +1829,9 @@ export default {
         const oCard = !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null) : null;
         const listed: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, rec.name, oCard, { list: true });
         const out = ((listed && listed.candidates) || []).slice(0, 8).map((c: any) => {
-          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pick: c.i });
+          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pickOsm: c.osmId });
           const holes = built && built.available ? built.holes.filter((h: any) => Number.isFinite(h.ref)) : [];
+          c.sig = osmSig(holes); c.ambiguous = (built && built.ambiguous) || null; // the preview is bound to exactly this geometry
           const rep = oCard && holes.length ? assocReport(holes, oCard) : null;
           return { ...c, holes: holes.length, assoc: rep ? assocSummary(rep) : null, outline: holes.map((h: any) => ({ ref: h.ref, par: h.par ?? null, line: h.line, greenC: h.greenC || null, tee: h.tee || null, yds: h.teeToGreenYds ?? null })) };
         });
@@ -1796,9 +1863,15 @@ export default {
         if (b.useOsm != null) {
           const raw = await osmRawFor(Number(rec.lat), Number(rec.lng));
           if (!raw.elements) return Response.json({ ok: false, error: raw.answered ? "no-geometry" : "provider-unavailable" }, { status: raw.answered ? 404 : 503 });
-          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pick: Number(b.useOsm) });
-          if (!built || !built.available) return Response.json({ ok: false, error: "no-geometry" }, { status: 404 });
-          replace = { holes: built.holes.filter((h: any) => Number.isFinite(h.ref)), osmName: built.osmName || null };
+          // P12R §5 — chosen by its stable OpenStreetMap id and bound to the previewed geometry: if the provider's data
+          // changed (or the course is gone) since the administrator looked at it, nothing is applied.
+          const want = b.useOsm && typeof b.useOsm === "object" ? b.useOsm : null;
+          if (!want || typeof want.osmId !== "string" || typeof want.sig !== "string") return Response.json({ ok: false, error: "osm-choice-required", message: "Choose the OpenStreetMap course again." }, { status: 400 });
+          const built: any = parseHoleMap({ elements: raw.elements }, Number(rec.lat), Number(rec.lng), 0, null, null, { pickOsm: want.osmId });
+          if (!built || !built.available) return Response.json({ ok: false, error: built?.reason === "osm-course-gone" ? "osm-changed" : "no-geometry", message: "OpenStreetMap no longer has that course as previewed. Reload the list." }, { status: built?.reason === "osm-course-gone" ? 409 : 404 });
+          const bh = built.holes.filter((h: any) => Number.isFinite(h.ref));
+          if (osmSig(bh) !== want.sig) return Response.json({ ok: false, error: "osm-changed", message: "OpenStreetMap's data for that course changed since the preview. Reload the list and check it again." }, { status: 409 });
+          replace = { holes: bh, osmName: built.osmName || null };
         }
         if (!saved && !b.create && !replace) return Response.json({ ok: false, error: "no-map", message: "This course has no map yet." }, { status: 404 });
         const r = await catalog(env).fetch("https://do/mapedit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: saved ? saved.key : mk.key, baseVersion: b.baseVersion, edits: b.edits, renumber: b.renumber, replace, create: !saved, verify: !!b.verify, reason: b.reason, evidence: b.evidence, preview: !!b.preview, by }) });
@@ -1966,9 +2039,16 @@ export default {
       // P12 §4 — the ONE exception, decided by the server from the catalog (never from the client): an everyday
       // round on the synthetic test course is a SANDBOX round. Its scores, stats, history, handicap estimate, course
       // popularity and Live Course never mix with real golf (the existing env=test isolation does the rest).
-      const sandboxRound = !cfg.outing && !cfg.league && await isSandboxCourse(env, cfg.courseId);
-      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: sandboxRound ? "test" : "prod", owner: null }); // COURSE-COMP: never a client-declared owner
-      return Response.json({ code, adminToken, ...(sandboxRound ? { env: "test" } : {}) });
+      const sandboxRound = await sandboxCourseStrict(env, cfg);
+      // P12R §3 — and only an account the server has just confirmed (platform owner / test-club staff) may start one.
+      // Anyone else is refused: knowing the course id is not access.
+      if (sandboxRound && (cfg.outing || cfg.league || !(await sandboxEligible(env, request)))) return Response.json({ ok: false, error: "sandbox-auth", message: `${SANDBOX_NAME} is only available to its testers.` }, { status: 403 });
+      delete cfg.sbxRound;
+      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: sandboxRound ? "test" : "prod", owner: null, ...(sandboxRound ? { sbxRound: true } : {}) }); // COURSE-COMP: never a client-declared owner
+      let sbx: string | undefined;
+      if (sandboxRound) ctx.waitUntil(catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ note: { code, by: request.headers.get("x-account-id") || "" } }) }).catch(() => {}));
+      if (sandboxRound) { try { sbx = ((await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/sbx-mint", { method: "POST" })).json()) as any).pass; } catch { /* the client asks again */ } }
+      return Response.json({ code, adminToken, ...(sandboxRound ? { env: "test", sbx } : {}) });
     }
 
     // ---- Clubhouse live field: every active round at a course (admin only) ----
@@ -3073,6 +3153,21 @@ export default {
       try { course = ((await (await catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ ensure: true, by: a.id }) })).json()) as any).course || null; } catch { /* the club still opens; the course is created on the first eligible search */ }
       return Response.json({ ok: true, orgId, created: !r.already, name: SANDBOX_NAME, course });
     }
+    // P12R §3 — the sandbox dashboard's activity: the test rounds played on the test course, read from each round's own
+    // object. Platform owner or test-club staff only (the same server check as search). Real rounds are never listed.
+    if (path === "/api/org/test-club/activity" && request.method === "GET") {
+      if (!(await sandboxEligible(env, request))) return Response.json({ ok: false, error: "sandbox-auth" }, { status: 403 });
+      const list: any[] = ((await (await catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ activity: true }) })).json().catch(() => ({}))) as any).rounds || [];
+      const out = await Promise.all(list.slice(0, 15).map(async (x) => {
+        try {
+          const st: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(x.code).toUpperCase())).fetch("https://do/")).json();
+          if (!st || st.env !== "test") return null;
+          const players = (st.players || []).map((p: any) => { const sc = (st.scores && st.scores[p.id]) || {}; const vals = Object.values(sc).map((v: any) => Number(v && typeof v === "object" ? v.s ?? v.strokes : v)).filter((n) => Number.isFinite(n) && n > 0); return { name: String(p.name || "Golfer").slice(0, 40), thru: vals.length, total: vals.reduce((a2, b2) => a2 + b2, 0) }; });
+          return { code: x.code, at: x.at, course: st.courseName || SANDBOX_NAME, tee: st.teeName || null, format: (st.formats && st.formats[0]) || st.format || "stroke", ended: !!st.endedAt, players };
+        } catch { return null; }
+      }));
+      return Response.json({ ok: true, rounds: out.filter(Boolean) });
+    }
     // P12 §4 — RESET the test course to its canonical synthetic card and hole map. Platform owner only, requires a
     // reason, audited in the map audit trail. It touches the test course ONLY (no rounds, no events, no real course).
     if (path === "/api/org/test-club/course-reset" && request.method === "POST") {
@@ -3624,6 +3719,7 @@ export default {
       // no Overpass round-trip. Falls through to the live OSM fetch when there isn't one.
       const gCourse = url.searchParams.get("course");
       const gIdent = await mapIdentFor(env, lat, lng, url.searchParams.get("cid"), url.searchParams.get("layout"), gCourse); // WS-CID
+      if (gIdent && (gIdent as IdentAt).sandbox && !(await sandboxEligible(env, request))) return Response.json({ available: false }); // P12R §3
       const mk = mapKeysFor(lat, lng, gCourse, wantHoles, true, gIdent);
       // The DO read is capped at 3s: a slow or wedged catalog can never leave the client
       // stuck on "Loading…" — it just falls through to the live OSM fetch.
@@ -3659,6 +3755,7 @@ export default {
       // WS-G: `course` (sent by current clients) scopes the saved map to this course; absent = legacy key.
       const pCourse = typeof b.course === "string" ? b.course : null;
       const pIdent = await mapIdentFor(env, lat, lng, b.courseId, b.layout, pCourse); // WS-CID — immutable course/layout key
+      if (pIdent && (pIdent as IdentAt).sandbox && !(await sandboxEligible(env, request))) return Response.json({ available: false }); // P12R §3
       const mk = mapKeysFor(lat, lng, pCourse, wantHoles, true, pIdent);
       const getmap = () => catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json());
       const withTimeout = (p: Promise<any>, ms: number): Promise<any> => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
@@ -3672,8 +3769,12 @@ export default {
       try { const sm: any = await withTimeout(getmap(), 3000); if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; pVerified = !!sm.verified;
         if (catCard && !pVerified && (sm.name || "osm") === "osm" && assocReport(map.holes, catCard).status === "mismatch") map = null; } } catch { /* */ }
       if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent, catCard); try { map = await resp.json(); } catch { /* */ } pVerified = false; mapMetric(env, ctx, map); }
-      if (map && map.available && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) {
-        const added = numberHolesFromCard(map, card);
+      // P12R §1 — unnumbered OSM holes may be numbered for EVERYONE only from the catalog's card; a card the client sent
+      // numbers them in this one response and is never saved.
+      const numCard = catCard ? catCard.map((c) => ({ num: c.num, par: c.par, yards: c.yardsMax ?? c.yards ?? c.yardsMin })) : null;
+      if (map && map.available && !numCard && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) { map = JSON.parse(JSON.stringify(map)); numberHolesFromCard(map, card); }
+      else if (map && map.available && numCard && pIdent && (pIdent as IdentAt).auth && !(pIdent as IdentAt).sandbox && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) {
+        const added = numberHolesFromCard(map, numCard);
         if (added > 0) {
           // Re-bank the now-numbered map, but never over a hand-mapped one.
           let handMapped = false;
@@ -3726,9 +3827,20 @@ export default {
       // A tap on imagery ~0.7; a GPS fix scales with accuracy (≤5 m → ~0.79, 15 m → ~0.66).
       const confOf = (e: any) => e ? (e.src === "gps" ? Math.max(0.6, 0.85 - (Number(e.acc) || 10) * 0.013) : 0.7) : 0.7;
       const hole = buildCrowdHole(holeNum, b.par != null ? Number(b.par) : null, green ? green.coord : null, tee ? tee.coord : null);
-      const r = await catalog(env).fetch("https://do/savehole", {
+      // An administrator's own pin (platform key) is applied to the shared map directly, as before.
+      if (env.ADMIN_KEY && request.headers.get("x-admin-key") === env.ADMIN_KEY) {
+        const r = await catalog(env).fetch("https://do/savehole", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ coordkey: smk.key, ...smk.body, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd" }),
+        });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
+      // P12R §1 — a golfer's pin never changes the shared map. It is kept on that golfer's device (the response carries
+      // the built hole) and filed as a suggestion an administrator can accept into the course's map.
+      const who = await accountAuth(env, request).catch(() => null);
+      const r = await catalog(env).fetch("https://do/suggesthole", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ coordkey: smk.key, ...smk.body, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd" }),
+        body: JSON.stringify({ coordkey: smk.key, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), courseName: b.mapCourse || b.courseName || "crowd", by: who ? `acct:${who.id}` : "guest" }),
       });
       return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
     }
@@ -3824,6 +3936,13 @@ export default {
       return stub.fetch(request);
     }
 
+    // P12R §3 — a pass for a test-course round: only for an account the server confirms as eligible right now.
+    { const sm = path.match(/^\/api\/round\/([A-Za-z0-9]+)\/sandbox-pass$/);
+      if (sm && request.method === "POST") {
+        if (!(await sandboxEligible(env, request))) return Response.json({ ok: false, error: "sandbox-auth" }, { status: 403 });
+        const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(sm[1].toUpperCase())).fetch("https://do/sbx-mint", { method: "POST" });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      } }
     // ---- A round's live object ----
     const m = path.match(/^\/api\/round\/([A-Za-z0-9]+)(?:\/connect)?$/);
     if (m) {

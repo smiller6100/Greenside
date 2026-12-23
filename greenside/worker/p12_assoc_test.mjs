@@ -116,7 +116,10 @@ ok(ht.available && ht.osmName === "Marquette Golf Club" && ht.holes.every((h) =>
   // (a coordinate 20 m away: the edge cache holds the good answer for the exact clubhouse point)
   const down = await get(`/api/holemap?lat=${CLUB.lat + 0.0002}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Gc — Greywalls")}&cid=${GW.id}`);
   mode = "ok";
-  ok(!down.available || down.guidance === "withheld", `provider down and only a bad saved map: no unreliable hole map is shown (${down.available ? "withheld" : down.reason || "unavailable"})`);
+  // (P12R: a catalog course's map is fetched at the CATALOG's coordinate, so the request's own lat/lng no longer picks
+  //  the lookup point; a validated answer still held at the edge for that point may be served instead.)
+  const h7 = down.available && Array.isArray(down.holes) ? down.holes.find((h) => h.ref === 7) : null;
+  ok(!down.available || down.guidance === "withheld" || (h7 && h7.tee[0] < 46.5312), `provider down and only a bad saved map: the bad map is never shown (${!down.available ? down.reason || "unavailable" : down.guidance || "validated copy"})`);
 
   // a hand-drawn (crowd) map that does not fit is not silently replaced, but its guidance is withheld
   await CAT.fetch("https://do/savemap", { method: "POST", body: JSON.stringify({ coordkey: key, name: "Marquette Gc — Greywalls", map: wrong, force: true }) });

@@ -4,6 +4,7 @@ import { getAccount } from "./account";
 import * as outbox from "./outbox";
 import { applyFirWire, validFirWire } from "./fairway";
 import { DeltaTracker } from "./roundDelta"; // WS-DELTA
+import { sbxQuery, sbxMint } from "./sandboxPass"; // P12R §3
 
 // A stable per-device authorship id for deterministic conflict resolution (two devices on one hole are
 // distinct authors). Separate from the authorization identity (account+player), which scopes replay.
@@ -149,7 +150,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       // WS-DELTA — opt in to versioned delta frames; a server that doesn't know the flag ignores it and keeps
       // sending full state, which this client still handles. One tracker per socket: a reconnect starts over
       // from the snapshot the server sends on connect.
-      const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect?caps=delta`);
+      const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect?caps=delta${sbxQuery(code)}`);
       const tracker = new DeltaTracker();
       wsRef.current = sock;
       // B1-C05/D03 — identify (authenticate) on open; the outbox is replayed ONLY after the server's positive
@@ -219,7 +220,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
         setConnected(false);
         if (wantRef.current) setShareStatus("pending"); // sharing is not confirmed while disconnected
         if (e.code === 4404) { setMissing(true); return; }
-        if (!opened && !probed) { probed = true; fetch(`/api/round/${code}`).then((r) => { if (alive && r.status === 404) { alive = false; clearTimeout(retry); setMissing(true); } }).catch(() => { /* offline: keep retrying */ }); }   // LOAD9 safety net
+        if (!opened && !probed) { probed = true; fetch(`/api/round/${code}`).then((r) => { if (alive && r.status === 404) { alive = false; clearTimeout(retry); setMissing(true); } else if (alive && r.status === 403) { probed = false; void sbxMint(code); /* P12R §3 — a test-course round: renew the pass, the next retry carries it */ } }).catch(() => { /* offline: keep retrying */ }); }   // LOAD9 safety net
         fails++;
         if (fails >= 3 && hosts.length > 1) { hostIdx = (hostIdx + 1) % hosts.length; fails = 0; } // switch hosts
         retry = setTimeout(connect, 1200);

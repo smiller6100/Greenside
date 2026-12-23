@@ -89,8 +89,11 @@ async function startRound(pg) {
   await pg.waitForFunction(() => /#\/r\//.test(location.hash), null, { timeout: 10000 }).catch(() => {});
   for (let i = 0; i < 50 && created.length === before; i++) await pg.waitForTimeout(100);
   const code = await pg.evaluate(() => (location.hash.match(/#\/r\/([A-Za-z0-9]+)/) || [])[1] || "");
-  const st = code ? await (await mf.dispatchFetch(`${base}/api/round/${code}`)).json() : null;
-  return { payload: created[created.length - 1], st };
+  // P12R §3 — a test-course round answers only with the pass the server gave this tester's device.
+  const pass = code ? await pg.evaluate((c) => localStorage.getItem(`gs:sbx:${c.toUpperCase()}`), code) : null;
+  const bare = code ? (await mf.dispatchFetch(`${base}/api/round/${code}`)).status : 0;
+  const st = code ? await (await mf.dispatchFetch(`${base}/api/round/${code}?sbx=${pass || ""}`)).json() : null;
+  return { payload: created[created.length - 1], st, code, pass, bare };
 }
 
 
@@ -117,7 +120,8 @@ ok(prov.ok && prov.course?.id, "setup: the platform owner has provisioned the te
   if (SHOT) await pg.screenshot({ path: join(SHOTS, "sandbox_search_390.png") });
   await row.click(); await pg.locator(".coursecard").waitFor({ timeout: 8000 });
   await homeTee(pg, "White");
-  const { payload, st } = await startRound(pg);
+  const { payload, st, code: rcode, pass, bare } = await startRound(pg);
+  ok(!!pass && bare === 403, `the round can be read only with this tester's pass (pass stored: ${!!pass}; a bare read answers ${bare})`);
   ok(st && st.env === "test" && st.courseId === prov.course.id && payload && payload.env !== "test", `the round is a test round by the server's decision, not the client's (state env ${st?.env}; client sent ${payload?.env || "none"})`);
   await diagram(pg);
   const bar = pg.locator('[data-testid="sim-bar"]'); await bar.waitFor({ timeout: 15000 });
@@ -142,6 +146,22 @@ ok(prov.ok && prov.course?.id, "setup: the platform owner has provisioned the te
   // the device's record of the round is a sandbox record: History and Stats never list it
   await pg.goto(`${base}/#/history`, { waitUntil: "load" }); await pg.waitForTimeout(1200);
   ok((await pg.locator(".hist-card", { hasText: "GS2 Test Golf Club" }).count()) === 0, "the test round does not appear in History");
+  // 3. the same activity, seen in the sandbox Course Management dashboard
+  await pg.goto(`${base}/#/org/settings`, { waitUntil: "load" }); await pg.waitForTimeout(2500);
+  const act = pg.locator('[data-testid="cm-testactivity"]');
+  const seen = await act.waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+  if (seen) { await act.scrollIntoViewIfNeeded(); await pg.locator('[data-testid="cm-testrounds"]').waitFor({ timeout: 8000 }).catch(() => {}); }
+  ok(seen && /in progress|finished/.test(await act.textContent()) && (await pg.locator('[data-testid="cm-testrounds"] .cm-roster').count()) >= 1, `the test club's Course Management shows the test round under Test activity (${seen ? (await act.textContent()).replace(/\s+/g, " ").slice(0, 120) : "panel not found"})`);
+  if (SHOT && seen) await pg.screenshot({ path: join(SHOTS, "sandbox_cm_activity_390.png"), fullPage: false });
+  await ctx.close(); }
+
+// 4. an ordinary golfer who is handed the test round's link cannot open it
+{ ACCOUNT = GOLFER; const { ctx, pg } = await newPage();
+  const code = created.length ? (await mf.dispatchFetch(`${base}/api/org/test-club/activity`, { headers: { "x-account-id": OWNER.id, "x-account-secret": OWNER.secret } }).then((r) => r.json())).rounds?.[0]?.code : null;
+  const denied = await mf.dispatchFetch(`${base}/api/round/${code}/sandbox-pass`, { method: "POST", headers: { "x-account-id": GOLFER.id, "x-account-secret": GOLFER.secret } });
+  await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load" }); await pg.waitForTimeout(3500);
+  const got = await pg.evaluate((c) => localStorage.getItem(`gs:sbx:${String(c).toUpperCase()}`), code);
+  ok(code && denied.status === 403 && !got && (await pg.locator('[data-testid="sim-bar"]').count()) === 0, `an ordinary golfer given the round's link gets no pass and no round (${denied.status})`);
   await ctx.close(); }
 
 await browser.close(); server.close(); await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch { /* */ }
