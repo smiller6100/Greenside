@@ -278,7 +278,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // MODAL9 — explicit exits shared by the invite sheet and the leave sheet (never triggered by a plain close).
   const [inviteCancel, setInviteCancel] = useState(false);
   const leaveKeep = () => { location.replace(location.pathname + location.search); };
-  const endRoundAndExit = () => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); list[i].savedAt = Math.max(Date.now(), Number(list[i].savedAt) || 0); localStorage.setItem("gs:rounds", JSON.stringify(list)); pushRoundNow(list[i]); /* STATS9 */ } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); };
+  const endRoundAndExit = () => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = list[i].endedAt || Date.now(); /* P12 §5: re-ending a round opened to correct a score keeps the day it was played */ list[i].savedAt = Math.max(Date.now(), Number(list[i].savedAt) || 0); localStorage.setItem("gs:rounds", JSON.stringify(list)); pushRoundNow(list[i]); /* STATS9 */ } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); };
   // self-join (outings)
   const [joinName, setJoinName] = useState("");
   const [joinHcp, setJoinHcp] = useState("12");
@@ -354,6 +354,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         stats: (state as any).stats || {},
         formats: state.formats, handicapMode: state.handicapMode,
         endedAt: prev?.endedAt || 0, // preserved across live updates; set when the round is ended
+        ...(prev?.playedAt != null ? { playedAt: prev.playedAt } : {}), // P12 §5: a corrected play date survives live updates
         // Package A — provenance + eligibility for the unified history projection (see
         // docs/GSS_HISTORY_ARCHITECTURE.md). Casual rounds default to source=casual, env=prod, no event.
         source: (state as any).tournament ? "tournament" : state.outing ? "outing" : "casual",

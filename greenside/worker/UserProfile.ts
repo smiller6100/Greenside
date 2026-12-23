@@ -118,10 +118,19 @@ export class UserProfile implements DurableObject {
       // Package A — the golfer's entered handicap SEED (their current GHIN/index as a starting reference),
       // kept distinct from the evolving unofficial GSS estimate derived from eligible rounds.
       const hcpSeed = (await this.ctx.storage.get<any>("hcpSeed")) || null;
+      // P12 §5 — deletions follow the account: every device learns which rounds were deleted (so a copy still held
+      // on another device is removed there instead of lingering), and a round deleted in the last 30 days can be
+      // restored from any device. After 30 days the kept copy is dropped; the tombstone stays.
+      const tombMap = await this.ctx.storage.list<any>({ prefix: "tomb:" });
+      const tombs: string[] = []; const deleted: any[] = []; const nowT = Date.now();
+      for (const [k, v] of tombMap) {
+        const code = k.slice(5); tombs.push(code);
+        if (v && v.rec) { if (nowT - (Number(v.ts) || 0) > 30 * 86400000) await this.ctx.storage.put(k, { ts: v.ts }); else if (v.rec.env !== "test") deleted.push({ code, ts: v.ts, rec: v.rec }); }
+      }
       // B3 — cross-device golfer preferences: favorite/recent courses, default formats, handicap mode, recent
       // playing partners. A convenience blob the golfer owns; never authoritative scoring data.
       const prefs = (await this.ctx.storage.get<any>("prefs")) || null;
-      return Response.json({ ok: true, name, friends, rounds, testRounds, cups, username, orgs, hcpSeed, prefs });
+      return Response.json({ ok: true, name, friends, rounds, testRounds, cups, username, orgs, hcpSeed, prefs, tombs, deleted });
     }
 
     // B3 — store the golfer's cross-device preferences. The client sends the full merged blob (it reconciles
@@ -278,6 +287,9 @@ export class UserProfile implements DurableObject {
       // STATS9 — a finished self-scored round stays finished: a newer client snapshot taken before End round (another
       // device viewing the live round) keeps its content but inherits the stored endedAt (client tier only).
       if (existing && existing.endedAt && !snap.endedAt && authTier(existing) === 0 && authTier(snap) === 0) snap.endedAt = existing.endedAt;
+      // P12 §5 — a corrected play date stays corrected: a newer client snapshot written by a device that has not
+      // seen the correction (the live-round writer rebuilds the record) inherits the stored playedAt.
+      if (existing && existing.playedAt && snap.playedAt == null && authTier(existing) === 0 && authTier(snap) === 0) snap.playedAt = existing.playedAt;
       await this.ctx.storage.delete(other);
       await this.ctx.storage.put(ns, snap);
       if (tomb) await this.ctx.storage.delete("tomb:" + code);   // explicit restore consumes the tombstone
@@ -296,7 +308,10 @@ export class UserProfile implements DurableObject {
         const live = (await this.ctx.storage.get<any>("round:" + code)) || (await this.ctx.storage.get<any>("troom:" + code));
         if (live && basis != null && Number.isFinite(basis) && (live.savedAt || 0) > basis) return Response.json({ ok: true, ignored: "stale-delete" });
         // B-02/B-04 — durable tombstone so a delayed upload can't resurrect a deleted round.
-        await this.ctx.storage.put("tomb:" + code, { ts: Date.now() });
+        // P12 §5 — recoverable: the deleted record rides in its tombstone for 30 days (see /me), so Restore works
+        // from any device. A repeated delete never loses the copy an earlier delete kept.
+        const prevTomb = await this.ctx.storage.get<any>("tomb:" + code);
+        await this.ctx.storage.put("tomb:" + code, { ts: Date.now(), ...(live ? { rec: live } : prevTomb?.rec ? { rec: prevTomb.rec } : {}) });
         await this.ctx.storage.delete("round:" + code);
         await this.ctx.storage.delete("troom:" + code);
       }
