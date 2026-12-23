@@ -17,7 +17,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 const PERSIST = mkdtempSync(join(tmpdir(), "p12sbx-"));
 const mk = (extra = {}) => new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
-  bindings: { COURSE_MGMT: "pilot", ADMIN_KEY: "K", ...extra }, outboundService: async () => new Response("no network in test", { status: 599 }),
+  bindings: { COURSE_MGMT: "pilot", ADMIN_KEY: "K", ...extra }, // no network: the map provider "answers" that nothing is drawn at the asked place (so an unmapped hole can be pinned); all else fails
+  outboundService: async (req) => /overpass|openstreetmap\.org\/api/.test(req.url) ? (/overpass/.test(req.url) ? Response.json({ elements: [] }) : new Response('<?xml version="1.0"?><osm version="0.6"></osm>', { headers: { "content-type": "text/xml" } })) : new Response("no network in test", { status: 599 }),
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 let mf = mk(); await mf.ready;
 const signup = async (u, n) => { const r = await (await mf.dispatchFetch(`http://127.0.0.1:${PORT}/api/account/signup`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: u, password: "secret123", name: n }) })).json(); return { id: r.accountId, secret: r.secret, name: r.name, username: r.username }; };
@@ -44,19 +45,22 @@ const server = createServer(async (req, res) => {
   } catch (e) { res.statusCode = 500; res.end(String(e)); }
 });
 const wss = new WebSocketServer({ noServer: true }); // the round screen's live connection, relayed to the worker
-server.on("upgrade", (req, socket, head) => {
-  wss.handleUpgrade(req, socket, head, async (client) => {
-    const early = []; let mws = null;
-    client.on("message", (data) => { const t = typeof data === "string" ? data : data.toString(); if (mws) { try { mws.send(t); } catch {} } else early.push(t); });
-    try {
-      const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: { Upgrade: "websocket", Connection: "Upgrade" } });
-      mws = r.webSocket; if (!mws) { client.close(); return; }
-      mws.accept();
-      mws.addEventListener("message", (e) => { try { client.send(e.data); } catch {} });
-      mws.addEventListener("close", () => { try { client.close(); } catch {} });
-      for (const t of early.splice(0)) { try { mws.send(t); } catch {} }
-      client.on("close", () => { try { mws.close(); } catch {} });
-    } catch { try { client.close(); } catch {} }
+// P12R3 — the relay behaves like the real edge: the worker is asked FIRST; a refused upgrade is a failed handshake in
+// the browser (never "opened, then closed"), and a close from the worker reaches the browser with its code.
+const upgrades = []; // { url, status } of every socket the app tried to open
+const live = new Set(); const liveSocks = (code) => [...live].filter((u) => u.includes(`/api/round/${code}/`)).length;
+server.on("upgrade", async (req, socket, head) => {
+  let r = null;
+  try { r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: { Upgrade: "websocket", Connection: "Upgrade" } }); } catch { /* */ }
+  const mws = r && r.webSocket; upgrades.push({ url: req.url, status: r ? r.status : 0 });
+  if (!mws) { try { socket.write(`HTTP/1.1 ${r ? r.status : 502} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); socket.destroy(); } catch { /* */ } return; }
+  mws.accept(); const early = []; let client = null; const tag = req.url + "#" + upgrades.length; live.add(tag);
+  mws.addEventListener("message", (e) => { if (client) { try { client.send(e.data); } catch {} } else early.push(e.data); });
+  mws.addEventListener("close", (e) => { live.delete(tag); try { if (client) client.close(e.code >= 3000 && e.code < 5000 ? e.code : 1000, e.reason || ""); else socket.destroy(); } catch {} });
+  wss.handleUpgrade(req, socket, head, (c) => {
+    client = c; for (const t of early.splice(0)) { try { c.send(t); } catch {} }
+    c.on("message", (data) => { try { mws.send(typeof data === "string" ? data : data.toString()); } catch {} });
+    c.on("close", () => { live.delete(tag); try { mws.close(); } catch {} });
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -66,7 +70,8 @@ const browser = await chromium.launch();
 async function newPage(plant = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
-  await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); localStorage.setItem("gs:account", JSON.stringify(a.acc)); for (const [k, v] of Object.entries(a.plant || {})) localStorage.setItem(k, v); } catch {} }, { acc: ACCOUNT, plant });
+  if (ctx.routeWebSocket) await ctx.routeWebSocket(/workers\.dev/, (ws) => ws.close()); // the app's fallback socket host is never contacted from a test
+  await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); for (const [k, v] of Object.entries(a.plant || {})) localStorage.setItem(k, v); } catch {} }, { acc: ACCOUNT, plant });
   const pg = await ctx.newPage();
   pg.on("pageerror", (e) => console.log("  PAGEERR", String(e).slice(0, 160)));
   await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
@@ -90,10 +95,12 @@ async function startRound(pg) {
   for (let i = 0; i < 50 && created.length === before; i++) await pg.waitForTimeout(100);
   const code = await pg.evaluate(() => (location.hash.match(/#\/r\/([A-Za-z0-9]+)/) || [])[1] || "");
   // P12R §3 — a test-course round answers only with the pass the server gave this tester's device.
-  const pass = code ? await pg.evaluate((c) => localStorage.getItem(`gs:sbx:${c.toUpperCase()}`), code) : null;
+  // P12R3 — kept under the signed-in account's id; it works only together with that account's own credentials.
+  const pass = code ? await pg.evaluate(([c, a]) => { try { return JSON.parse(localStorage.getItem(`gs:sbx:${a}:${c.toUpperCase()}`) || "null")?.p || null; } catch { return null; } }, [code, ACCOUNT.id]) : null;
   const bare = code ? (await mf.dispatchFetch(`${base}/api/round/${code}`)).status : 0;
-  const st = code ? await (await mf.dispatchFetch(`${base}/api/round/${code}?sbx=${pass || ""}`)).json() : null;
-  return { payload: created[created.length - 1], st, code, pass, bare };
+  const alone = code ? (await mf.dispatchFetch(`${base}/api/round/${code}?sbx=${pass || ""}`)).status : 0;
+  const st = code ? await (await mf.dispatchFetch(`${base}/api/round/${code}`, { headers: { "x-account-id": ACCOUNT.id, "x-account-secret": ACCOUNT.secret, "x-sbx-pass": pass || "" } })).json() : null;
+  return { payload: created[created.length - 1], st, code, pass, bare, alone };
 }
 
 
@@ -103,6 +110,7 @@ const diagram = async (pg) => { const play = pg.getByRole("button", { name: /^Pl
   const sw = pg.getByRole("button", { name: /Diagram/i }).first(); if (await sw.isVisible().catch(() => false)) await sw.click(); };
 
 
+let OWNER_ROUND = "", OWNER_PASS = "";
 const prov = await (await mf.dispatchFetch(`${base}/api/org/test-club`, { method: "POST", headers: { "content-type": "application/json", "x-account-id": OWNER.id, "x-account-secret": OWNER.secret }, body: "{}" })).json();
 ok(prov.ok && prov.course?.id, "setup: the platform owner has provisioned the test club and its course");
 
@@ -120,8 +128,10 @@ ok(prov.ok && prov.course?.id, "setup: the platform owner has provisioned the te
   if (SHOT) await pg.screenshot({ path: join(SHOTS, "sandbox_search_390.png") });
   await row.click(); await pg.locator(".coursecard").waitFor({ timeout: 8000 });
   await homeTee(pg, "White");
-  const { payload, st, code: rcode, pass, bare } = await startRound(pg);
-  ok(!!pass && bare === 403, `the round can be read only with this tester's pass (pass stored: ${!!pass}; a bare read answers ${bare})`);
+  const { payload, st, code: rcode, pass, bare, alone } = await startRound(pg);
+  OWNER_ROUND = rcode; OWNER_PASS = pass;
+  ok(!!pass && bare === 403 && alone === 403, `the round can be read only with this tester's pass AND account (pass stored under the account: ${!!pass}; a bare read answers ${bare}; the pass without the account ${alone})`);
+  ok((await pg.evaluate(() => Object.keys(localStorage).filter((k) => /sbt|ticket/i.test(k) || (k.startsWith("gs:sbx") && /"t":/.test(localStorage.getItem(k) || ""))).length)) === 0 && upgrades.some((u) => u.status === 101 && /[?&]sbt=[0-9a-f]{32}/.test(u.url)) && !upgrades.some((u) => /[?&]sbx=/.test(u.url)), "the socket opened with a one-time connect ticket; no ticket is stored on the device and the pass is never put in a socket address");
   ok(st && st.env === "test" && st.courseId === prov.course.id && payload && payload.env !== "test", `the round is a test round by the server's decision, not the client's (state env ${st?.env}; client sent ${payload?.env || "none"})`);
   await diagram(pg);
   const bar = pg.locator('[data-testid="sim-bar"]'); await bar.waitFor({ timeout: 15000 });
@@ -155,14 +165,129 @@ ok(prov.ok && prov.course?.id, "setup: the platform owner has provisioned the te
   if (SHOT && seen) await pg.screenshot({ path: join(SHOTS, "sandbox_cm_activity_390.png"), fullPage: false });
   await ctx.close(); }
 
-// 4. an ordinary golfer who is handed the test round's link cannot open it
-{ ACCOUNT = GOLFER; const { ctx, pg } = await newPage();
-  const code = created.length ? (await mf.dispatchFetch(`${base}/api/org/test-club/activity`, { headers: { "x-account-id": OWNER.id, "x-account-secret": OWNER.secret } }).then((r) => r.json())).rounds?.[0]?.code : null;
-  const denied = await mf.dispatchFetch(`${base}/api/round/${code}/sandbox-pass`, { method: "POST", headers: { "x-account-id": GOLFER.id, "x-account-secret": GOLFER.secret } });
-  await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load" }); await pg.waitForTimeout(3500);
-  const got = await pg.evaluate((c) => localStorage.getItem(`gs:sbx:${String(c).toUpperCase()}`), code);
-  ok(code && denied.status === 403 && !got && (await pg.locator('[data-testid="sim-bar"]').count()) === 0, `an ordinary golfer given the round's link gets no pass and no round (${denied.status})`);
+const hdr = (a) => ({ "content-type": "application/json", "x-account-id": a.id, "x-account-secret": a.secret });
+const sbxKeys = (pg) => pg.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("gs:sbx:")));
+const notFound = (pg, ms = 20000) => pg.getByRole("heading", { name: "Round not found" }).waitFor({ timeout: ms }).then(() => true).catch(() => false);
+const opened101 = (from) => upgrades.slice(from).filter((u) => u.status === 101 && u.url.includes(`/api/round/${OWNER_ROUND}/`)).length;
+// "The round is open": its live state reached the screen (the leaderboard with the player in it; neither the loader nor "not found").
+const roundOpen = async (pg, from = 0) => { const shown = await pg.waitForFunction(() => { const t = document.body.innerText; return !/Round not found|Opening round/.test(t) && /Join this round|Leaderboard/.test(t) && /Sam/.test(t); }, null, { timeout: 25000 }).then(() => true).catch(() => false);
+  for (let i = 0; i < 150 && opened101(from) === 0; i++) await pg.waitForTimeout(100); // ...and it is LIVE: a socket the server accepted since `from`
+  for (let i = 0; i < 50 && !(await sbxKeys(pg)).length; i++) await pg.waitForTimeout(100);
+  return shown && opened101(from) >= 1; };
+const signOutUi = async (pg) => { await pg.goto(`${base}/#/profile`, { waitUntil: "load" }); await pg.getByRole("button", { name: /Sign out of this device/ }).first().click(); await pg.getByPlaceholder("username").waitFor({ timeout: 8000 }); };
+const signInUi = async (pg, user) => { if (!/#\/profile/.test(pg.url())) await pg.goto(`${base}/#/profile`, { waitUntil: "load" }); await pg.getByPlaceholder("username").fill(user); await pg.getByPlaceholder("password").fill("secret123"); await pg.locator("button.primary", { hasText: /^Sign in$/ }).click(); await pg.getByRole("button", { name: /Sign out of this device/ }).first().waitFor({ timeout: 10000 }); };
+
+// 4. an ordinary golfer who is handed the test round's link, or a copy of the tester's pass, cannot open it
+{ ACCOUNT = GOLFER; const { ctx, pg } = await newPage(); const n0 = upgrades.length;
+  const denied = await mf.dispatchFetch(`${base}/api/round/${OWNER_ROUND}/sandbox-pass`, { method: "POST", headers: hdr(GOLFER) });
+  await pg.goto(`${base}/#/r/${OWNER_ROUND}`, { waitUntil: "load" });
+  const nf = await notFound(pg);
+  ok(OWNER_ROUND && denied.status === 403 && nf && (await sbxKeys(pg)).length === 0 && opened101(n0) === 0 && !/GS2 Test/.test(await holeText(pg)), `an ordinary golfer given the round's link gets no pass, no socket and "Round not found" (${denied.status}, sockets opened ${opened101(n0)})`);
+  // the tester's pass copied onto this golfer's device: under the golfer's own account, and under the earlier build's key
+  await pg.evaluate(([c, a, p]) => { localStorage.setItem(`gs:sbx:${a}:${c}`, JSON.stringify({ p, e: Date.now() + 600000 })); localStorage.setItem(`gs:sbx:${c}`, p); }, [OWNER_ROUND, GOLFER.id, OWNER_PASS]);
+  const n1 = upgrades.length; await pg.reload({ waitUntil: "load" });
+  const nf2 = await notFound(pg);
+  ok(nf2 && opened101(n1) === 0 && !(await sbxKeys(pg)).includes(`gs:sbx:${GOLFER.id}:${OWNER_ROUND}`), `a tester's pass copied into another account's browser opens nothing and is discarded (sockets opened ${opened101(n1)})`);
   await ctx.close(); }
+
+// 5. a shared device: sign-out in another tab closes the open test round; the next account cannot open it; the tester can come back
+{ ACCOUNT = OWNER; const { ctx, pg } = await newPage({ "gs:lastRound": OWNER_ROUND, "gs:lastRoundName": "GS2 Test Golf Club" }); const n0 = upgrades.length;
+  await pg.goto(`${base}/#/r/${OWNER_ROUND}`, { waitUntil: "load" });
+  const reopened = await roundOpen(pg, n0);
+  ok(reopened && opened101(n0) >= 1 && (await sbxKeys(pg)).join() === `gs:sbx:${OWNER.id}:${OWNER_ROUND}`, "a device with no stored pass re-earns access for the signed-in tester without asking anything (pass and ticket minted in the background)");
+  const live0 = liveSocks(OWNER_ROUND);
+  const [pb] = await Promise.all([ctx.waitForEvent("page"), pg.evaluate(() => { window.open(location.origin + "/#/profile"); })]); // a second tab of the same browser
+  await pb.waitForLoadState("load"); await pb.getByRole("button", { name: /Sign out of this device/ }).first().click(); await pb.getByPlaceholder("username").waitFor({ timeout: 8000 });
+  const nf = await notFound(pg);
+  for (let i = 0; i < 80 && liveSocks(OWNER_ROUND) > 0; i++) await pg.waitForTimeout(100);
+  ok(live0 >= 1 && nf && liveSocks(OWNER_ROUND) === 0, `signing out in another tab closes the open test round here: "Round not found", socket closed (${live0} -> ${liveSocks(OWNER_ROUND)})`);
+  const left0 = await pg.evaluate(() => ({ sbx: Object.keys(localStorage).filter((k) => k.startsWith("gs:sbx:")), last: localStorage.getItem("gs:lastRound"), acct: localStorage.getItem("gs:account") }));
+  const left = { ...left0, rstate: await pg.evaluate((c) => Object.keys(localStorage).filter((k) => k.startsWith(`gs:rstate:${c}:`)), OWNER_ROUND) };
+  ok(left.sbx.length === 0 && !left.last && !left.acct && left.rstate.length === 0, `sign-out erased the test-course pass, the cached copy of the test round and the "resume" pointer to it (${JSON.stringify(left)})`);
+  await signInUi(pb, "p12golfer"); const n1 = upgrades.length;
+  await pb.goto(`${base}/#/`, { waitUntil: "load" }); await pb.locator(".cpi .searchbox input").waitFor({ timeout: 10000 }); await pb.waitForTimeout(800);
+  ok(!/GS2 Test/.test(await holeText(pb)), "the next account's Home offers nothing about the test round");
+  await pb.goto(`${base}/#/r/${OWNER_ROUND}`, { waitUntil: "load" });
+  ok((await notFound(pb)) && opened101(n1) === 0 && (await sbxKeys(pb)).length === 0, `the next account on this device cannot open the test round by its address (sockets opened ${opened101(n1)})`);
+  await pg.reload({ waitUntil: "load" });
+  ok((await notFound(pg)) && opened101(n1) === 0, "nor can the first tab, now that the device belongs to the other account");
+  await signOutUi(pb); await signInUi(pb, "p12owner"); const n2 = upgrades.length;
+  await pb.goto(`${base}/#/r/${OWNER_ROUND}`, { waitUntil: "load" });
+  ok((await roundOpen(pb, n2)) && (await sbxKeys(pb)).join() === `gs:sbx:${OWNER.id}:${OWNER_ROUND}`, "the tester signs back in and the test round opens again");
+  await ctx.close(); }
+
+// 6. a tester removed from the test club while the round is open on their phone
+{ const STAFFER = await signup("p12staff", "Stan");
+  const inv = await (await mf.dispatchFetch(`${base}/api/org/gss-test-club/invite`, { method: "POST", headers: hdr(OWNER), body: JSON.stringify({ role: "manager" }) })).json();
+  await mf.dispatchFetch(`${base}/api/org/gss-test-club/accept`, { method: "POST", headers: hdr(STAFFER), body: JSON.stringify({ code: inv.code }) });
+  ACCOUNT = STAFFER; const { ctx, pg } = await newPage(); const n0 = upgrades.length;
+  await pg.goto(`${base}/#/r/${OWNER_ROUND}`, { waitUntil: "load" });
+  const joined = await roundOpen(pg, n0); const live0 = liveSocks(OWNER_ROUND);
+  const pass = await pg.evaluate(([c, a]) => { try { return JSON.parse(localStorage.getItem(`gs:sbx:${a}:${c}`) || "null")?.p || ""; } catch { return ""; } }, [OWNER_ROUND, STAFFER.id]);
+  const readAs = async () => (await mf.dispatchFetch(`${base}/api/round/${OWNER_ROUND}`, { headers: { ...hdr(STAFFER), "x-sbx-pass": pass } })).status;
+  const before = await readAs();
+  ok(joined && live0 >= 1 && before === 200, `a test-club staff member opens the test round from its link (read ${before})`);
+  const rv = await (await mf.dispatchFetch(`${base}/api/org/gss-test-club/revoke`, { method: "POST", headers: hdr(OWNER), body: JSON.stringify({ accountId: STAFFER.id }) })).json();
+  const nf = await notFound(pg);
+  for (let i = 0; i < 80 && liveSocks(OWNER_ROUND) > 0; i++) await pg.waitForTimeout(100);
+  const after = await readAs();
+  ok(rv.ok && rv.sandboxRevocation?.sockets >= 1 && nf && liveSocks(OWNER_ROUND) === 0 && after === 403 && (await sbxKeys(pg)).length === 0 && (await pg.evaluate((c) => Object.keys(localStorage).filter((k) => k.startsWith(`gs:rstate:${c}:`)).length, OWNER_ROUND)) === 0, `removed from the test club: the open round closes on their phone ("Round not found"), the same pass is refused, and it is erased from the device (read ${after}, sockets ${live0} -> ${liveSocks(OWNER_ROUND)})`);
+  if (SHOT) await pg.screenshot({ path: join(SHOTS, "sandbox_revoked_390.png") });
+  await ctx.close(); }
+
+// 7. personal pins on a shared device: one browser profile, two accounts and a signed-out guest
+{ const PA = await signup("p12pina", "Ann"), PB = await signup("p12pinb", "Bob");
+  const LATP = 44.61, LNGP = -88.21, PKEY = `${LATP.toFixed(4)},${LNGP.toFixed(4)}:pinpark`;
+  const holesP = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 380 }));
+  const mkRound = async (a) => (await (await mf.dispatchFetch(`${base}/api/round`, { method: "POST", headers: hdr(a), body: JSON.stringify({ name: "Pin round", courseName: "Pin Park", lat: LATP, lng: LNGP, players: [{ id: "p1", name: a.name, hcp: 0 }], course: holesP }) })).json()).code;
+  const RA = await mkRound(PA), RB = await mkRound(PB);
+  const pinKeys = (pg) => pg.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("gs:mypins:")).sort());
+  // the hole view for hole 1: "capture" = not mapped for this viewer (place the green); "mapped" = this viewer has a hole to play
+  const holeMode = async (pg, code, who) => { await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load" }); const play = pg.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 15000 }); await pg.waitForTimeout(600);
+    const sheet = pg.locator(".m9-sheet"); // first visit to a round: "Join this round" — take the seat with this golfer's name, or watch
+    if (await sheet.isVisible().catch(() => false)) { const seat = sheet.locator("button", { hasText: who || "\u0000" }).first(); if (who && await seat.isVisible().catch(() => false)) await seat.click(); else await sheet.getByRole("button", { name: /Just watching/ }).click(); await sheet.waitFor({ state: "hidden", timeout: 8000 }).catch(() => {}); }
+    await play.click();
+    return pg.waitForFunction(() => { if (document.querySelector(".cap-ui")) return "capture"; if (document.querySelector(".glmap-panel") && !document.querySelector(".cap-ui")) return "mapped"; if (document.querySelector(".holemap-empty")) return "empty"; return null; }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => "none"); };
+  ACCOUNT = PA; const { ctx, pg } = await newPage();
+  const saves = []; pg.on("response", async (r) => { if (r.url().endsWith("/api/savehole")) { try { saves.push(await r.json()); } catch { /* */ } } });
+  const m0 = await holeMode(pg, RA, "Ann");
+  // Ann pins the green of hole 1 by tapping the map, then saves
+  const box = await pg.locator(".glmap-wrap, .glmap, .maplibregl-map").first().boundingBox().catch(() => null);
+  if (box) await pg.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
+  const canSave = await pg.waitForFunction(() => { const b = document.querySelector(".cap-save"); return b && !b.disabled; }, null, { timeout: 8000 }).then(() => true).catch(() => false);
+  if (canSave) await pg.locator(".cap-save").click();
+  for (let i = 0; i < 80 && !saves.length; i++) await pg.waitForTimeout(100);
+  const keysA = await pinKeys(pg); const mineKey = `gs:mypins:a:${PA.id}:${PKEY}`;
+  ok(m0 === "capture" && canSave && saves[0]?.ok === true && keysA.join() === mineKey, `Ann pins the green of an unmapped hole in the running app; it is saved on the device under HER account only (${keysA.join() || "nothing saved"})`);
+  const mA = await holeMode(pg, RA, "Ann");
+  ok(mA === "mapped", `Ann now sees hole 1 as mapped by her own pin (${mA})`);
+  if (SHOT) await pg.screenshot({ path: join(SHOTS, "pins_account_a_390.png") });
+  // an un-owned record left by the earlier build, on a device whose identity has changed before: it belongs to nobody
+  await pg.evaluate(([k, v]) => localStorage.setItem(`gs:mypins:${k}`, v), [`${LATP.toFixed(4)},${LNGP.toFixed(4)}:otherpark`, await pg.evaluate((k) => localStorage.getItem(k), mineKey)]);
+  await signOutUi(pg);
+  const mGuest = await holeMode(pg, RA);
+  ok(mGuest === "capture" && (await pinKeys(pg)).includes(mineKey), `signed out, the same device shows hole 1 as NOT mapped: the guest does not get Ann's pin (${mGuest}); her record is kept for her`);
+  await signInUi(pg, "p12pinb");
+  const mB = await holeMode(pg, RB, "Bob");
+  ok(mB === "capture", `Bob signs in on the same device and opens his own round on the same course: Ann's pin is not shown to him (${mB})`);
+  if (SHOT) await pg.screenshot({ path: join(SHOTS, "pins_account_b_390.png") });
+  const box2 = await pg.locator(".glmap-wrap, .glmap, .maplibregl-map").first().boundingBox().catch(() => null);
+  if (box2) await pg.mouse.click(box2.x + box2.width * 0.3, box2.y + box2.height * 0.22);
+  await pg.waitForFunction(() => { const b = document.querySelector(".cap-save"); return b && !b.disabled; }, null, { timeout: 8000 }).catch(() => {});
+  const nS = saves.length; await pg.locator(".cap-save").click().catch(() => {}); for (let i = 0; i < 80 && saves.length === nS; i++) await pg.waitForTimeout(100);
+  const all = await pg.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("gs:mypins:")).map((k) => [k, localStorage.getItem(k)])));
+  const bKey = `gs:mypins:a:${PB.id}:${PKEY}`;
+  ok(!!all[bKey] && !!all[mineKey] && all[bKey] !== all[mineKey] && JSON.parse(all[mineKey])["1"].hole.greenC.join() !== JSON.parse(all[bKey])["1"].hole.greenC.join(), "Bob's own pin is stored under his account and leaves Ann's untouched (two separate records for the same course)");
+  ok(Object.keys(all).filter((k) => k.endsWith(":otherpark")).join() === `gs:mypins:${LATP.toFixed(4)},${LNGP.toFixed(4)}:otherpark`, "the un-owned record from the earlier build was handed to neither account nor the guest (left as it was, read by nobody)");
+  await signOutUi(pg); await signInUi(pg, "p12pina");
+  const mA2 = await holeMode(pg, RA, "Ann");
+  ok(mA2 === "mapped" && JSON.parse(await pg.evaluate((k) => localStorage.getItem(k), mineKey))["1"].hole.greenC.join() === JSON.parse(all[mineKey])["1"].hole.greenC.join(), `Ann signs back in and her own pin is there again, unchanged (${mA2})`);
+  await ctx.close();
+  // a device that has only ever been used signed out: its earlier-build pins are the guest's, and are adopted once
+  ACCOUNT = null; const g = await newPage({ [`gs:mypins:${PKEY}`]: all[mineKey] });
+  const mG = await holeMode(g.pg, RA);
+  ok(mG === "mapped" && (await pinKeys(g.pg)).join() === `gs:mypins:guest:${PKEY}`, `on a device that never had an account, an earlier-build pin is moved into the guest's own namespace and still shown (${mG}; ${(await pinKeys(g.pg)).join()})`);
+  await g.ctx.close(); }
 
 await browser.close(); server.close(); await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch { /* */ }
 console.log(`P12 sandbox journey (running app): ${PASS} passed, ${FAIL} failed`);

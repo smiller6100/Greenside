@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
 import { assocReport, holesToHold } from "../../lib/holeAssoc"; // P12 §2
+import { pinOwner, readPins, writePins } from "../../lib/pinStore"; // P12R3 — own pins are per account
 import { authHeaders } from "../../lib/account"; // P12R §3 — the test course's map is for eligible accounts only
 import { courseMapIdent, idCacheKey, mapFitsIdent, type MapIdent } from "../../lib/courseMapIdentity";
 
@@ -123,7 +124,10 @@ export function useHoleGeometry(opts: {
           setHoleMap({ available: false, withheld: true });
           return;
         }
-        setHoleMap(d); if (d && d.available) cacheHoleMap(cacheKeyFor(d), d);
+        setHoleMap(d);
+        // P12R3 — a map the server marks private (the test course, served to its testers only) is never kept on the device.
+        if (d && d.available && d.private) { try { localStorage.removeItem(cacheKeyFor(d)); } catch { /* */ } }
+        else if (d && d.available) cacheHoleMap(cacheKeyFor(d), d);
       })
       .catch(() => {
         if (!alive) return;
@@ -140,9 +144,12 @@ export function useHoleGeometry(opts: {
   // P12R §1 — a golfer's own pins live on THIS device (and are filed as a suggestion for the course's administrators);
   // they are never written into the map every other golfer sees.
   const pinIdent = courseMapIdent({ courseId: opts.courseId, layout: opts.courseLayout, nines: opts.nines });
-  const pinKey = lat == null || lng == null ? null : `gs:mypins:${pinIdent ? `cid:${pinIdent.cid}${pinIdent.layout ? "/" + pinIdent.layout : ""}` : `${lat.toFixed(4)},${lng.toFixed(4)}:${mapScope(opts.courseName) || ""}`}`;
+  const pinKey = lat == null || lng == null ? null : `${pinIdent ? `cid:${pinIdent.cid}${pinIdent.layout ? "/" + pinIdent.layout : ""}` : `${lat.toFixed(4)},${lng.toFixed(4)}:${mapScope(opts.courseName) || ""}`}`;
   const [pins, setPins] = useState<Record<string, { hole: any; ends: SaveEnds }>>({});
-  useEffect(() => { let v: any = {}; if (pinKey) { try { v = JSON.parse(localStorage.getItem(pinKey) || "{}") || {}; } catch { v = {}; } } setPins(v && typeof v === "object" ? v : {}); }, [pinKey]);
+  // P12R3 — pins are per identity (src/lib/pinStore.ts): re-read when the course OR the signed-in account changes.
+  const [pinWho, setPinWho] = useState(pinOwner());
+  useEffect(() => { const f = () => setPinWho(pinOwner()); const g = (e: StorageEvent) => { if (e.key === "gs:account" || e.key === null) f(); }; window.addEventListener("gs-account", f); window.addEventListener("storage", g); return () => { window.removeEventListener("gs-account", f); window.removeEventListener("storage", g); }; }, []);
+  useEffect(() => { setPins(pinKey ? readPins(pinKey) : {}); }, [pinKey, pinWho]);
 
   const saveHole = async (holeNum: number, par: number | null, endsIn: SaveEnds) => {
     if (lat == null || lng == null) return;
@@ -152,6 +159,7 @@ export function useHoleGeometry(opts: {
     // Freshness, not just accuracy: a stale but accurate fix would map the hole from where the golfer used to be.
     if ((ends.tee?.src === "gps" || ends.green?.src === "gps") && !opts.gpsReliable) { setSaveMsg("Your GPS fix isn't current — wait for a live fix, or tap the spot on the map instead."); return; }
     setSaving(true); setSaveMsg("");
+    const madeBy = pinOwner(); // P12R3 — the pin belongs to whoever is signed in NOW; a switch before the reply drops it
     try {
       const ident = courseMapIdent({ courseId: opts.courseId, layout: opts.courseLayout, nines: opts.nines });
       const body = { ...(opts.saveExtra || {}), lat, lng, holeNum, par, courseName: opts.courseName || "crowd", ...(mapScope(opts.courseName) ? { mapCourse: opts.courseName, holes: n } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout, holes: n } : {}), tee: ends.tee, green: ends.green };
@@ -159,7 +167,7 @@ export function useHoleGeometry(opts: {
       const d: any = await r.json();
       if (d && d.ok && d.hole) {
         const next = { ...pins, [String(holeNum)]: { hole: { ...d.hole, ref: holeNum, mine: true }, ends } };
-        setPins(next); if (pinKey) { try { localStorage.setItem(pinKey, JSON.stringify(next)); } catch { /* */ } }
+        if (pinKey && pinOwner() === madeBy) { setPins(next); writePins(pinKey, madeBy, next); }
       }
       else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
       else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");

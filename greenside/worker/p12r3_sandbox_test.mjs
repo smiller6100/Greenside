@@ -1,0 +1,273 @@
+// P12R3 — sandbox and account security for the GS2 Test Golf Club (hardening round 3).
+//   A. account-bound access: a pass works only with the account it was minted for; a socket needs that account's
+//      single-use connect ticket; credentials left by the earlier build (bearer pass, account-less socket) are dead
+//   B. immediate revocation: a tester removed from the test club loses the SAME pass at once and every open socket on a
+//      test round is closed (push); a round the push never reached closes the socket itself (fail-closed backstop);
+//      a platform owner dropped from the allowlist loses an issued pass
+//   C. alternate routes: every route that could reveal or accept test-course data, as a non-tester
+//   D. outages and malformed identity answers: catalog 5xx / non-JSON / missing field / wrong type / timeout, and the
+//      test club's membership answer malformed: every decision refuses
+//   E. non-contamination: a test round played end to end shows in Test activity and the account's test records and
+//      nowhere in production history, usage counters, the live field or a friend's view; a real round is the control
+// Build + run from greenside/:
+//   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node worker/p12r3_sandbox_test.mjs
+import mfpkg from "miniflare";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+const { Miniflare } = mfpkg;
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
+const DO = (c) => ({ className: c, useSQLite: true });
+const base = "http://localhost";
+const PERSIST = mkdtempSync(join(tmpdir(), "p12r3sbx-"));
+const mk = (extra = {}) => new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "pilot", ADMIN_KEY: "K", TEST_MODE: "1", ...extra }, durableObjectsPersist: PERSIST,
+  durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
+let mf = mk(); await mf.ready;
+const J = async (r) => { const t = await r.text(); try { const d = JSON.parse(t); return { s: r.status, _text: t, ...(d && typeof d === "object" && !Array.isArray(d) ? d : { _v: d }) }; } catch { return { s: r.status, _text: t }; } };
+const auth = (a) => (a ? { "x-account-id": a.id, "x-account-secret": a.secret } : {});
+let ipn = 0; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
+const post = (p, a, b, h = {}) => mf.dispatchFetch(`${base}${p}`, { method: "POST", headers: { ...auth(a), "content-type": "application/json", "cf-connecting-ip": fip(), ...h }, body: JSON.stringify(b || {}) });
+const put = (p, a, b) => mf.dispatchFetch(`${base}${p}`, { method: "PUT", headers: { ...auth(a), "content-type": "application/json", "cf-connecting-ip": fip() }, body: JSON.stringify(b || {}) });
+const get = (p, a, h = {}) => mf.dispatchFetch(`${base}${p}`, { headers: { ...auth(a), "cf-connecting-ip": fip(), ...h } });
+const adm = (p, b) => mf.dispatchFetch(`${base}${p}`, { method: b ? "POST" : "GET", headers: { "x-admin-key": "K", "content-type": "application/json", "cf-connecting-ip": fip() }, body: b ? JSON.stringify(b) : undefined }).then(J);
+const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/api/account/create`, { method: "POST", body: JSON.stringify({ name: n }) })); return { id: d.accountId, secret: d.secret, name: n }; };
+const until = async (f, ms = 8000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 40)); } };
+const fault = (b) => post("/api/__test/sbxfault", null, b);
+
+const OWN = await acct("Owner"), OWN2 = await acct("Second owner"), GOLF = await acct("Golfer");
+await mf.dispose();
+mf = mk({ PLATFORM_OWNERS: `${OWN.id},${OWN2.id}` }); await mf.ready;
+
+const tc = await J(await post("/api/org/test-club", OWN, {}));
+const cid = tc.course.id, LAT = tc.course.lat, LNG = tc.course.lng, NAME = "GS2 Test Golf Club";
+const card = await J(await get(`/api/courses/${cid}`, OWN));
+const white = card.tees.find((t) => t.name === "White").holes;
+const join1 = async (name) => { const a = await acct(name); const inv = await J(await post("/api/org/gss-test-club/invite", OWN, { role: "manager" })); await post("/api/org/gss-test-club/accept", a, { code: inv.code }); return a; };
+const STAFF = await join1("Staff"), STAFF2 = await join1("Staff two");
+const MARK = "Zqxmarker";
+const cfg = (extra = {}) => ({ name: "Sandbox round", courseName: NAME, courseId: cid, lat: LAT, lng: LNG, players: [{ id: "p1", name: MARK, hcp: 10 }, { id: "p2", name: "Friend", hcp: 18 }], course: white, teeName: "White", ...extra });
+const mint = async (code, a) => J(await post(`/api/round/${code}/sandbox-pass`, a, {}));
+const read = (code, pass_, a, viaHeader) => get(`/api/round/${code}${viaHeader || !pass_ ? "" : `?sbx=${pass_}`}`, a, viaHeader && pass_ ? { "x-sbx-pass": pass_ } : {}).then(J);
+// Open a socket with a connect ticket. Returns { status, ws, inbox, closed } (closed = the close event, when it comes).
+const open = async (code, q) => {
+  const r = await mf.dispatchFetch(`${base}/api/round/${code}/connect?caps=delta${q || ""}`, { headers: { Upgrade: "websocket" } });
+  const o = { status: r.status, ws: r.webSocket || null, inbox: [], closed: null };
+  // Like the app, every socket identifies itself as soon as it is open. (A local-runtime detail: a client that has never
+  // sent a frame is told of a server-side close only after a ten-second transport timeout; the app always sends this.)
+  if (o.ws) { o.ws.accept(); o.ws.send(JSON.stringify({ type: "identify", pid: "", rid: 1 })); o.ws.addEventListener("message", (e) => { try { o.inbox.push(JSON.parse(e.data)); } catch { /* */ } }); o.ws.addEventListener("close", (e) => { o.closed = { code: e.code, reason: e.reason }; }); }
+  return o;
+};
+const gotState = (o) => o.inbox.some((m) => m.type === "state" || m.type === "snap" || m.state || m.snapshot);
+
+// ---------------------------------------------------------------- A. account-bound access
+const R = await J(await post("/api/round", STAFF, cfg()));
+ok(R.code && R.env === "test" && /^[0-9a-f]{32}$/.test(R.sbx || "") && /^[0-9a-f]{32}$/.test(R.sbt || "") && R.sbx !== R.sbt, `A: creating a test round returns a pass and a separate connect ticket (${R.env})`);
+ok(R.sbxExp - Date.now() <= 15 * 60_000 && R.sbxExp > Date.now(), `A: the pass lives minutes, not hours (${Math.round((R.sbxExp - Date.now()) / 60000)} min)`);
+ok((await read(R.code, R.sbx, STAFF)).s === 200 && (await read(R.code, R.sbx, STAFF, true)).s === 200, "A: the pass with its own account's credentials reads the round (query or header form)");
+{ const a = await read(R.code, R.sbx, null), b = await read(R.code, R.sbx, GOLF), c = await read(R.code, R.sbx, STAFF2), d = await read(R.code, R.sbx, OWN), e = await read(R.code, R.sbx, { id: STAFF.id, secret: "x".repeat(24) }), f = await read(R.code, R.sbx, { id: STAFF.id, secret: "" });
+  ok(a.s === 403 && !a._text.includes(MARK), `A: the pass in a signed-out browser does nothing (${a.s})`);
+  ok(b.s === 403 && !b._text.includes(MARK), `A: the pass copied to an ordinary golfer's account does nothing (${b.s})`);
+  ok(c.s === 403 && d.s === 403, `A: the pass copied to ANOTHER tester's account is refused too: it belongs to one account (${c.s}/${d.s})`);
+  ok(e.s === 403 && f.s === 403, `A: the right account id with a wrong or empty secret is refused (${e.s}/${f.s})`); }
+ok((await read(R.code, null, STAFF)).s === 403, "A: the account's credentials without a pass do not read the round");
+{ const s0 = await open(R.code, `&sbx=${R.sbx}`); ok(s0.status === 403 && !s0.ws, `A: the pass does not open a socket (${s0.status})`);
+  const s1 = await open(R.code, `&sbt=${R.sbt}`); ok(s1.status === 101 && !!(await until(() => gotState(s1))), `A: the connect ticket opens the socket and the round state arrives (${s1.status})`);
+  const s2 = await open(R.code, `&sbt=${R.sbt}`); ok(s2.status === 403 && !s2.ws, `A: the same ticket a second time is refused: single use (${s2.status})`);
+  const s3 = await open(R.code, `&sbt=${"0".repeat(32)}`), s4 = await open(R.code, "&sbt="); ok(s3.status === 403 && s4.status === 403, "A: a made-up or empty ticket is refused");
+  try { s1.ws.close(); } catch { /* */ } }
+{ const m = await mint(R.code, STAFF2); ok(m.ok && m.pass !== R.sbx && (await read(R.code, m.pass, STAFF2)).s === 200 && (await read(R.code, m.pass, STAFF)).s === 403, "A: a second tester gets their own pass; it does not work for the first tester's account either"); }
+{ const g = await mint(R.code, GOLF), n = await mint(R.code, null), w = await mint(R.code, { id: OWN.id, secret: "nope" }); ok(g.s === 403 && n.s === 403 && w.s === 403 && !g.pass && !g.ticket, "A: an ordinary golfer, a signed-out browser and a wrong secret get no pass and no ticket"); }
+{ const m = await J(await post("/api/round", GOLF, { ...cfg(), courseId: undefined, courseName: "Somewhere Real", lat: 44.5, lng: -88.1 })); const p = await mint(m.code, OWN);
+  ok(m.code && p.s === 404 && (await J(await get(`/api/round/${m.code}`, null))).s === 200, `A: an ordinary round has no passes and stays openly readable as before (${p.s})`); }
+// credentials an earlier build issued: a bearer pass bound to no account, and a socket that carries no account
+{ const OLD = "ab".repeat(16); const w = await J(await post(`/api/__test/sbxlegacy/${R.code}?pass=${OLD}`, null, {}));
+  const r1 = await read(R.code, OLD, null), r2 = await read(R.code, OLD, STAFF), r3 = await open(R.code, `&sbx=${OLD}`);
+  ok(w.ok && r1.s === 403 && r2.s === 403 && r3.status === 403, `A: a pass issued by the earlier build (bearer, six hours) is refused, even with a tester's account (${r1.s}/${r2.s}/${r3.status})`);
+  const lr = await mf.dispatchFetch(`${base}/api/__test/sbxlegacy/${R.code}`, { headers: { Upgrade: "websocket" } }); const ls = { closed: null, inbox: [] };
+  lr.webSocket.accept(); lr.webSocket.addEventListener("message", (e) => ls.inbox.push(e.data)); lr.webSocket.addEventListener("close", (e) => { ls.closed = { code: e.code }; });
+  lr.webSocket.send(JSON.stringify({ type: "identify", pid: "p1", rid: 1 })); // its first frame: swept before it is processed
+  const c = await until(() => ls.closed);
+  ok(lr.status === 101 && c && c.code === 4403 && !ls.inbox.some((x) => String(x).includes(MARK)), `A: a socket left open by the earlier build (no account) is closed on the next activity and is sent nothing (${c && c.code})`); }
+
+// ---------------------------------------------------------------- B. immediate revocation
+{ const TEMP = await join1("Temp");
+  const m1 = await mint(R.code, TEMP), m2 = await mint(R.code, TEMP), m3 = await mint(R.code, TEMP);
+  const a = await open(R.code, `&sbt=${m1.ticket}`), b = await open(R.code, `&sbt=${m2.ticket}`);
+  const R2 = await J(await post("/api/round", TEMP, cfg())); const c = await open(R2.code, `&sbt=${R2.sbt}`);
+  const other = await mint(R.code, STAFF); const keep = await open(R.code, `&sbt=${other.ticket}`);
+  await until(() => gotState(a) && gotState(b) && gotState(c) && gotState(keep));
+  ok(a.status === 101 && b.status === 101 && c.status === 101 && (await read(R.code, m3.pass, TEMP)).s === 200, "B: before revocation the tester's pass reads the round and three sockets are open (two rounds)");
+  const nA = a.inbox.length;
+  const rv = await J(await post("/api/org/gss-test-club/revoke", OWN, { accountId: TEMP.id }));
+  ok(rv.ok && rv.sandboxRevocation && rv.sandboxRevocation.sockets === 3 && rv.sandboxRevocation.rounds >= 2, `B: the revoke answer reports the test rounds told and the sockets closed (${JSON.stringify(rv.sandboxRevocation)})`);
+  const ca = await until(() => a.closed), cb = await until(() => b.closed), cc = await until(() => c.closed);
+  ok(ca && ca.code === 4403 && cb && cb.code === 4403 && cc && cc.code === 4403, `B: every open socket of the revoked tester is closed, on both rounds (${ca && ca.code}/${cb && cb.code}/${cc && cc.code})`);
+  const after = await read(R.code, m3.pass, TEMP), after2 = await read(R.code, m3.pass, TEMP, true);
+  ok(after.s === 403 && after2.s === 403 && !after._text.includes(MARK), `B: the SAME pass that worked a moment ago is refused (${after.s})`);
+  const t3 = await open(R.code, `&sbt=${m3.ticket}`); ok(t3.status === 403 && !t3.ws, `B: a connect ticket issued before the revocation is refused (${t3.status})`);
+  ok((await mint(R.code, TEMP)).s === 403 && (await J(await post("/api/round", TEMP, cfg()))).s === 403, "B: and no new pass or round");
+  // the other tester is untouched, and what they do next never reaches the revoked sockets
+  keep.ws.send(JSON.stringify({ type: "score", playerId: "p1", hole: 1, strokes: 5 }));
+  const st = await until(async () => { const s = await read(R.code, other.pass, STAFF); return s.scores && s.scores.p1 && s.scores.p1[1] ? s : null; });
+  ok(!!st && !keep.closed, "B: another tester's socket stays open and keeps scoring");
+  ok(a.inbox.slice(nA).every((m) => m.type === "sandboxRevoked"), `B: the revoked socket received nothing but the revocation notice (${a.inbox.slice(nA).map((m) => m.type).join() || "nothing"})`);
+  try { keep.ws.close(); } catch { /* */ } }
+// backstop: membership removed WITHOUT the Worker's push (the round was never told). The round object notices itself.
+{ const T2 = await join1("Temp two"); const m = await mint(R.code, T2); const idle = await open(R.code, `&sbt=${m.ticket}`); const m2 = await mint(R.code, T2);
+  const act = await mint(R.code, STAFF); const live = await open(R.code, `&sbt=${act.ticket}`); await until(() => gotState(idle) && gotState(live));
+  const org = await mf.getDurableObjectNamespace("ORG"); const rr = await org.get(org.idFromName("gss-test-club")).fetch("https://do/revoke", { method: "POST", headers: { "x-actor": OWN.id, "content-type": "application/json" }, body: JSON.stringify({ accountId: T2.id }) });
+  const rj = await rr.json(); const t0 = Date.now();
+  const refused = await read(R.code, m2.pass, T2);
+  ok(rj.ok && refused.s === 403, `B: with no push at all, the pass is refused on the very next read (eligibility is asked fresh every request) (${refused.s})`);
+  let h = 1; const closed = await until(async () => { live.ws.send(JSON.stringify({ type: "score", playerId: "p2", hole: (h++ % 18) + 1, strokes: 4 })); await new Promise((r) => setTimeout(r, 150)); return idle.closed; }, 12000);
+  ok(closed && closed.code === 4403 && Date.now() - t0 < 9000, `B: and the idle socket is closed by the round itself within its re-check window, on other testers' activity (${closed && closed.code}, ${Date.now() - t0} ms)`);
+  ok(!live.closed, "B: the active tester's socket is not affected");
+  try { live.ws.close(); } catch { /* */ } }
+// a membership answer the round cannot trust closes sockets too (fail closed), and recovers when it can
+{ const m = await mint(R.code, STAFF2); const s = await open(R.code, `&sbt=${m.ticket}`); await until(() => gotState(s)); const m2 = await mint(R.code, STAFF2);
+  await fault({ org: "text" });
+  const r = await read(R.code, m2.pass, STAFF2);
+  let h = 1; const closed = await until(async () => { try { s.ws.send(JSON.stringify({ type: "score", playerId: "p2", hole: (h++ % 18) + 1, strokes: 4 })); } catch { /* closed */ } await new Promise((x) => setTimeout(x, 150)); return s.closed; }, 12000);
+  await fault({ org: "" });
+  const back = await mint(R.code, STAFF2);
+  ok(r.s === 403 && closed && closed.code === 4403 && back.ok && (await read(R.code, back.pass, STAFF2)).s === 200, `B: while the test club's membership answer is unreadable, reads are refused and the socket is closed; access returns when it is readable again (${r.s}/${closed && closed.code}/${back.s})`); }
+
+// ---------------------------------------------------------------- D. outages and malformed identity answers
+for (const mode of ["500", "text", "missing", "type", "role"]) {
+  await fault({ org: mode });
+  const m = await mint(R.code, STAFF), s = (await J(await get(`/api/courses/search?q=${encodeURIComponent("GS2 Test")}`, STAFF))).courses || [], c = await J(await get(`/api/courses/${cid}`, STAFF)), nr = await J(await post("/api/round", STAFF, cfg())), ac = await J(await get("/api/org/test-club/activity", STAFF));
+  ok(m.s === 403 && !m.pass && !s.some((x) => x.sandbox || x.id === cid) && c.s === 404 && nr.s === 403 && !nr.code && ac.s === 403, `D: membership answer "${mode}": no pass, no search hit, no card, no round, no activity (${m.s}/${c.s}/${nr.s}/${ac.s})`);
+}
+await fault({ org: "500" });
+ok((await mint(R.code, OWN)).ok === true, "D: a platform owner does not depend on the club's membership answer (allowlist), so the owner can still get in to investigate");
+await fault({ org: "" });
+ok((await mint(R.code, STAFF)).ok === true, "D: with the membership answer healthy again the tester is served");
+const qMap = `/api/holemap?lat=${LAT}&lng=${LNG}&holes=18&cid=${cid}&course=${encodeURIComponent(NAME)}`;
+for (const mode of ["500", "text", "missing", "type"]) {
+  await fault({ catalog: mode });
+  const c1 = await J(await get(`/api/courses/${cid}`, GOLF)), c2 = await J(await get(`/api/courses/${cid}`, null));
+  const hg = await J(await get(qMap, GOLF)), hp = await J(await post("/api/holemap", GOLF, { lat: LAT, lng: LNG, holes: 18, courseId: cid, course: NAME, card: [] }));
+  const r1 = await J(await post("/api/round", GOLF, cfg())), r2 = await J(await post("/api/round", GOLF, { ...cfg(), courseName: "Some Other Name", lat: 44.5, lng: -88.1 })), r3 = await J(await post("/api/round", GOLF, cfg({ outing: true, courseName: "Some Other Name", lat: 44.5, lng: -88.1 })));
+  ok(c1.s >= 400 && c2.s >= 400 && !c1._text.includes("Blue") && !c1.holes, `D: catalog "${mode}": the card by id is not served (${c1.s}/${c2.s})`);
+  ok(hg.available === false && hp.available === false && !hg.holes && !hp.holes, `D: catalog "${mode}": the hole map (GET and POST) is not served to a non-tester`);
+  ok(r1.s === 403 && !r1.code, `D: catalog "${mode}": a round naming the test course is refused for a non-tester (${r1.s})`);
+  ok(r2.s === 503 && !r2.code && r3.s === 503 && !r3.code, `D: catalog "${mode}": the test course's id under another name and place is NOT quietly created as a real round or a real outing (${r2.s}/${r3.s})`);
+}
+{ await fault({ catalog: "hang" }); const t0 = Date.now();
+  const c1 = await J(await get(`/api/courses/${cid}`, GOLF)); const el = Date.now() - t0;
+  await fault({ catalog: "" });
+  ok(c1.s === 503 && !c1.holes && el < 7000, `D: a catalog that does not answer is given up on and the card is refused (${c1.s}, ${el} ms)`); }
+await fault({ catalog: "" });
+{ const c = await J(await get(`/api/courses/${cid}`, STAFF)); const hm = await J(await get(qMap, STAFF)); ok(c.s === 200 && c.holes.length === 18 && c.sandbox === undefined && hm.available === true && hm.private === true, `D: healthy again, testers get the card and the map (marked private) (${c.s}, ${hm.available}, ${hm.private})`); }
+
+// ---------------------------------------------------------------- C. alternate routes, as a non-tester
+const leak = (x) => { const t = typeof x === "string" ? x : (x && x._text) || JSON.stringify(x || ""); return t.includes(MARK) || t.includes(cid) || t.includes("GS2 Test") || t.includes('"Blue"'); };
+for (const [who, a] of [["an ordinary golfer", GOLF], ["a signed-out visitor", null]]) {
+  const rows = [];
+  const add = async (label, p, expect) => { const d = await p; rows.push([label, d.s, leak(d), expect ? expect(d) : true]); };
+  await add("round state", get(`/api/round/${R.code}`, a).then(J), (d) => d.s === 403);
+  await add("round state with a stolen pass", get(`/api/round/${R.code}?sbx=${R.sbx}`, a).then(J), (d) => d.s === 403);
+  await add("round sponsors", get(`/api/round/${R.code}/sponsors`, a).then(J), (d) => d.s === 403);
+  await add("round sponsors write", post(`/api/round/${R.code}/sponsors`, a, { token: "x", sponsors: { banner: "x" } }).then(J), (d) => d.s >= 400);
+  await add("pace share", post(`/api/round/${R.code}/pace-share`, a, { token: "x", orgId: "gss-test-club", on: true }).then(J), (d) => d.s >= 400 || d.ok === false);
+  await add("outing join-info", get(`/api/outing/${R.code}/join-info`, a).then(J));
+  await add("tournament view", get(`/api/tournament/${R.code}`, a).then(J));
+  await add("tournament live board", get(`/api/tournament/${R.code}/live`, a).then(J));
+  await add("tournament self", post(`/api/tournament/${R.code}/self`, a, {}).then(J));
+  await add("registration resolve", post("/api/reg/resolve", a, { code: R.code }).then(J));
+  await add("registration find", post("/api/reg/find", a, { code: R.code, name: MARK }).then(J));
+  await add("league submit with this round", post("/api/league/ABCD/submit", a, { roundCode: R.code }).then(J));
+  await add("org outing detail (wrong org)", get(`/api/org/gss-test-club/outing/${R.code}/detail`, a).then(J), (d) => d.s >= 400);
+  await add("course card by id", get(`/api/courses/${cid}`, a).then(J), (d) => d.s === 404);
+  await add("course card by id (upper-case)", get(`/api/courses/${cid.toUpperCase()}`, a).then(J), (d) => d.s >= 400);
+  await add("canonical id lookup", get(`/api/courses/canonical?ids=${cid}`, a).then(J).then((d) => ({ ...d, _text: d._text.split(cid).join("") })));
+  await add("search by name", get(`/api/courses/search?q=${encodeURIComponent("GS2 Test")}`, a).then(J));
+  await add("search by place text", get(`/api/courses/search?q=${encodeURIComponent("not a real place")}`, a).then(J));
+  await add("nearby", get(`/api/courses/nearby?lat=${LAT}&lng=${LNG}`, a).then(J));
+  await add("nearest", get(`/api/courses/near?lat=${LAT}&lng=${LNG}`, a).then(J));
+  await add("identify from a scorecard", post("/api/courses/identify", a, { holes: 18, signature: { name: NAME, town: "Test course", par: white.map((h) => h.par), tees: [{ name: "White", yards: white.map((h) => h.yards) }] } }).then(J).then((d) => ({ s: d.s, _text: JSON.stringify(d.candidates || []), n: (d.candidates || []).length })), (d) => d.n === 0);
+  await add("contribute under its name", post("/api/courses/contribute", a, { confirmed: true, course: { name: NAME, where: "Test course (not a real place)", holes: white, tees: [{ name: "White", holes: white }] } }).then(J), (d) => d.ok !== true);
+  await add("hole map by id (GET)", get(qMap, a).then(J), (d) => d.available === false);
+  await add("hole map by id, no name (GET)", get(`/api/holemap?lat=${LAT}&lng=${LNG}&holes=18&cid=${cid}`, a).then(J), (d) => d.available === false);
+  await add("hole map by name + coordinate (GET)", get(`/api/holemap?lat=${LAT}&lng=${LNG}&holes=18&course=${encodeURIComponent(NAME)}`, a).then(J), (d) => d.available === false);
+  await add("hole map by coordinate only (GET)", get(`/api/holemap?lat=${LAT}&lng=${LNG}&holes=18`, a).then(J), (d) => d.available === false);
+  await add("hole map by id (POST)", post("/api/holemap", a, { lat: LAT, lng: LNG, holes: 18, courseId: cid, course: NAME, card: white }).then(J), (d) => d.available === false);
+  await add("hole map by name + coordinate (POST)", post("/api/holemap", a, { lat: LAT, lng: LNG, holes: 18, course: NAME, card: white }).then(J), (d) => d.available === false);
+  await add("hole map by id from far away (POST)", post("/api/holemap", a, { lat: 10, lng: 10, holes: 18, courseId: cid, card: white }).then(J), (d) => !d.holes || !d.holes.length);
+  await add("pin by id", post("/api/savehole", a, { lat: LAT, lng: LNG, holeNum: 1, par: 4, courseId: cid, holes: 18, green: { lat: LAT + 0.001, lng: LNG, src: "tap" } }).then(J), (d) => d.ok === false);
+  await add("pin by name", post("/api/savehole", a, { lat: LAT, lng: LNG, holeNum: 1, par: 4, mapCourse: NAME, holes: 18, green: { lat: LAT + 0.001, lng: LNG, src: "tap" } }).then(J), (d) => d.ok === false);
+  await add("pin from the round", post("/api/savehole", a, { lat: 44.5, lng: -88.1, holeNum: 1, par: 4, code: R.code, green: { lat: 44.501, lng: -88.1, src: "tap" } }).then(J), (d) => d.ok === false && d.reason === "sandbox");
+  await add("test activity", get("/api/org/test-club/activity", a).then(J), (d) => d.s === 403);
+  await add("course reset", post("/api/org/test-club/course-reset", a, { reason: "let me in" }).then(J), (d) => d.s === 401 || d.s === 403);
+  await add("club view", get("/api/org/gss-test-club/get", a).then(J), (d) => d.s >= 400 || !d.org);
+  await add("course map import (admin)", post("/api/coursemap", a, { lat: LAT, lng: LNG, holes: [] }).then(J), (d) => d.s === 401);
+  await add("geometry QA (admin)", get(`/api/admin/courses/geoqa?id=${cid}`, a).then(J), (d) => d.s === 401);
+  await add("map view (admin)", get(`/api/admin/courses/mapview?id=${cid}`, a).then(J), (d) => d.s === 401);
+  await add("live field (admin)", get(`/api/clubhouse?lat=${LAT}&lng=${LNG}`, a).then(J), (d) => d.s === 401);
+  if (a) await add("upload the round into my history", put("/api/account/round", a, { code: R.code, me: "p1", savedAt: Date.now(), endedAt: Date.now(), courseName: NAME, course: white, players: cfg().players, scores: { p1: { 1: 4 } } }).then(J), (d) => d.s === 403 && d.error === "sandbox-auth");
+  const bad = rows.filter((r) => r[2] || !r[3]);
+  ok(rows.length >= 36 && !bad.length, `C: ${rows.length} routes tried as ${who}: none reveals or accepts test-course data${bad.length ? " — FAILED: " + bad.map((b) => `${b[0]} (${b[1]}${b[2] ? ", leaks" : ""})`).join("; ") : ""}`);
+}
+{ const me = await J(await get("/api/account/me", GOLF)); ok(!JSON.stringify([me.rounds, me.testRounds]).includes(R.code), "C: the refused upload left nothing in the golfer's history or test records"); }
+// an alias id: a record merged INTO the test course must not become a side door to its card
+{ const c = await J(await post("/api/courses/contribute", OWN, { confirmed: true, course: { name: "Alias Links", where: "Nowhere", holes: white, tees: [{ name: "White", holes: white }] } }));
+  const pre = await adm("/api/admin/courses/merge", { survivor: cid, absorbed: c.id, reason: "alias route check", preview: true });
+  const mg = pre.previewToken ? await adm("/api/admin/courses/merge", { survivor: cid, absorbed: c.id, reason: "alias route check", previewToken: pre.previewToken, evidence: "test of the merged-id route", confirm: pre.expected }) : pre;
+  const g = await J(await get(`/api/courses/${c.id}`, GOLF)), n = await J(await get(`/api/courses/${c.id}`, null)), hm = await J(await get(`/api/holemap?lat=${LAT}&lng=${LNG}&holes=18&cid=${c.id}`, GOLF)), rr = await J(await post("/api/round", GOLF, { ...cfg(), courseId: c.id, courseName: "Alias Links", lat: 44.5, lng: -88.1 }));
+  if (mg.ok) {
+    ok(g.s === 404 && n.s === 404 && !leak(g) && hm.available === false && rr.s === 403, `C: an id merged into the test course answers not-found, serves no map and starts no round for a non-tester (${g.s}/${n.s}/${hm.available}/${rr.s})`);
+    const t = await J(await get(`/api/courses/${c.id}`, STAFF)); ok(t.s === 200 && t.name === NAME, "C: the same alias opens the test course for a tester");
+  } else ok(c.id && g.s === 200 && g.name === "Alias Links" && !leak(g), `C: the catalog refused to merge a record into the test course (${mg.error || mg.s}); the other record stays an ordinary course`);
+}
+
+// ---------------------------------------------------------------- B (cont.) a platform owner removed from the allowlist
+const own2 = await mint(R.code, OWN2);
+ok(own2.ok && (await read(R.code, own2.pass, OWN2)).s === 200, "B: a platform owner who is not club staff has a working pass");
+
+// ---------------------------------------------------------------- E. non-contamination
+const stats0 = await adm("/api/admin/stats");
+const P = await J(await post("/api/round", STAFF, cfg({ name: "Full test round" })));
+{ const s = await open(P.code, `&sbt=${P.sbt}`); await until(() => gotState(s));
+  for (const h of white) s.ws.send(JSON.stringify({ type: "score", playerId: "p1", hole: h.num, strokes: h.par + 1 }));
+  const pm = await mint(P.code, STAFF);
+  const done = await until(async () => { const st = await read(P.code, pm.pass, STAFF); return st.scores && st.scores.p1 && Object.keys(st.scores.p1).length === 18 ? st : null; });
+  ok(!!done && done.env === "test", "E: an authorized tester plays all 18 holes of a test round over the socket");
+  try { s.ws.close(); } catch { /* */ } }
+const scoresP = Object.fromEntries(white.map((h) => [h.num, h.par + 1]));
+const up = await J(await put("/api/account/round", STAFF, { code: P.code, me: "p1", savedAt: Date.now(), endedAt: Date.now(), name: "Full test round", courseName: NAME, courseId: cid, course: white, players: cfg().players, scores: { p1: scoresP }, env: "prod", source: "casual" }));
+// the control: the same tester plays a real round somewhere else
+const REALC = { name: "Real round", courseName: "Control Park", lat: 44.5, lng: -88.1, players: [{ id: "p1", name: "Staff", hcp: 10 }], course: white };
+const Q = await J(await post("/api/round", STAFF, REALC));
+const upQ = await J(await put("/api/account/round", STAFF, { code: Q.code, me: "p1", savedAt: Date.now(), endedAt: Date.now(), name: "Real round", courseName: "Control Park", course: white, players: REALC.players, scores: { p1: scoresP }, env: "test", source: "casual" }));
+const me = await J(await get("/api/account/me", STAFF));
+ok(up.ok !== false && upQ.ok !== false && (me.testRounds || []).some((r) => r.code === P.code && r.env === "test"), "E: the test round is in the account's TEST records");
+ok(!(me.rounds || []).some((r) => r.code === P.code) && !JSON.stringify(me.rounds || []).includes(NAME), "E: it is not in the account's history (the list statistics and the handicap estimate are computed from)");
+ok((me.rounds || []).some((r) => r.code === Q.code && r.env !== "test") && !(me.testRounds || []).some((r) => r.code === Q.code), "E: control: the real round IS in history (and a client claiming env=test cannot move it out)");
+{ const prodKeys = Object.keys(me).filter((k) => !["testRounds", "_text", "s"].includes(k)); const blob = JSON.stringify(Object.fromEntries(prodKeys.map((k) => [k, me[k]])));
+  ok(!blob.includes(P.code) && blob.includes(Q.code), `E: nothing else in the account record (handicap, stats, cups, prefs: ${prodKeys.join(",")}) refers to the test round`); }
+{ const act = await J(await get("/api/org/test-club/activity", STAFF)); const row = (act.rounds || []).find((r) => r.code === P.code); const p1 = row && row.players.find((p) => p.name === MARK);
+  ok(row && p1 && p1.thru === 18 && p1.total === white.reduce((s, h) => s + h.par + 1, 0) && !act.rounds.some((r) => r.code === Q.code), `E: Test activity shows the round, 18 holes, the right total; the real round is not there (${p1 && p1.thru}/${p1 && p1.total})`); }
+{ const tot = (x, k) => Number((x.totals || {})[k] || 0); let stats1 = null;
+  await until(async () => { stats1 = await adm("/api/admin/stats"); return tot(stats1, "round") > tot(stats0, "round") && tot(stats1, "players") > tot(stats0, "players"); }); // the counters are written after the response
+  const d = (k) => tot(stats1, k) - tot(stats0, k);
+  ok(d("round") === 1 && d("players") === 1 && stats1.today.round - stats0.today.round === 1, `E: usage counters moved by the real round only (rounds +${d("round")}, players +${d("players")}; the two-player test round added nothing)`); }
+{ const f1 = await adm(`/api/clubhouse?lat=${LAT}&lng=${LNG}`), f2 = await adm(`/api/clubhouse?lat=44.5&lng=-88.1`);
+  ok(Array.isArray(f1.rounds) && !f1._text.includes(P.code) && !f1._text.includes(R.code) && f2._text.includes(Q.code), "E: the live field at the test course's location lists no test round; the real round is on its own course's field"); }
+{ const list = await adm("/api/admin/courses"); const txt = list._text; const real = await J(await get(`/api/courses/search?q=${encodeURIComponent("Control Park")}`, GOLF));
+  ok((real.courses || []).some((c) => c.name === "Control Park") && !(real.courses || []).some((c) => c.sandbox), "E: the real round's course entered the shared catalog; searching it as a golfer shows no test course");
+  const dash = await adm("/api/admin/courses/dashboard"); ok(dash.s === 200 && typeof txt === "string", "E: (admin course views still answer)"); }
+{ await post("/api/account/friends", GOLF, { add: { id: STAFF.id, name: "Staff" } }); const fc = await J(await get(`/api/account/card/${STAFF.id}`, GOLF));
+  ok(!fc._text.includes(P.code) && !fc._text.includes(NAME), `E: a friend's view of the tester's card shows no test round (${fc.s})`); }
+ok((await J(await get(`/api/courses/search?q=${encodeURIComponent("GS2 Test")}`, STAFF))).courses?.[0]?.id === cid && !((await J(await get(`/api/courses/search?q=${encodeURIComponent("GS2 Test")}`, GOLF))).courses || []).some((c) => c.sandbox || c.id === cid), "E: GS2 Test Golf Club is still found by testers and by nobody else");
+
+// ---------------------------------------------------------------- B (end) restart without OWN2 on the allowlist
+await mf.dispose();
+mf = mk({ PLATFORM_OWNERS: OWN.id }); await mf.ready;
+{ const r = await read(R.code, own2.pass, OWN2), m = await mint(R.code, OWN2), s = (await J(await get(`/api/courses/search?q=${encodeURIComponent("GS2 Test")}`, OWN2))).courses || [];
+  ok(r.s === 403 && m.s === 403 && !s.some((c) => c.sandbox), `B: an account dropped from the platform-owner allowlist loses its ISSUED pass, new passes and the search result (${r.s}/${m.s})`);
+  const o = await mint(R.code, OWN); ok(o.ok && (await read(R.code, o.pass, OWN)).s === 200, "B: the remaining owner is unaffected"); }
+
+await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch { /* */ }
+console.log(`P12R3 sandbox and account security: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

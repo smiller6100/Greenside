@@ -1,5 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
+import { sandboxEligibleId } from "./sandboxAccess"; // P12R3
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
@@ -271,7 +272,7 @@ async function mapIdentFor(env: any, lat: number, lng: number, courseId: unknown
   if (lay === undefined) return null;
   try {
     const d: any = await catalog(env).fetch(`https://do/courseident?cid=${encodeURIComponent(courseId)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`).then((r) => r.json());
-    return d && d.ok ? withAt({ cid: validCourseId(d.cid) ? d.cid : courseId, layout: lay }, d) : null;
+    return d && d.ok === true && typeof d.sandbox === "boolean" ? withAt({ cid: validCourseId(d.cid) ? d.cid : courseId, layout: lay }, d) : null; // P12R3: an answer that does not say whether it is the test course is no identity
   } catch { return null; }
 }
 // P12R §1 — a validated identity carries the CATALOG's coordinate (non-enumerable to the key helpers: `at` is not part
@@ -994,15 +995,27 @@ function coverageReport(map: any): any {
 async function sandboxEligible(env: Env, request: Request): Promise<{ id: string } | null> {
   if (!request.headers.get("x-account-id")) return null;
   const a = await accountAuth(env, request).catch(() => null); if (!a) return null;
-  const owners = String((env as any).PLATFORM_OWNERS || "").split(",").map((x) => x.trim()).filter(Boolean);
-  if (owners.includes(a.id)) return { id: a.id };
-  try { const m: any = await (await env.ORG.get(env.ORG.idFromName(SANDBOX_ORG_ID)).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json(); if (m && m.ok && m.role) return { id: a.id }; } catch { /* */ }
-  return null;
+  return (await sandboxEligibleId(env as any, a.id)) ? { id: a.id } : null; // P12R3: one rule, shared with the round object; fails closed
 }
-const isSandboxCourse = async (env: Env, courseId: unknown): Promise<boolean> => {
-  if (!courseId || typeof courseId !== "string") return false;
-  try { return !!((await (await catalog(env).fetch(`https://do/issandbox?id=${encodeURIComponent(courseId)}`)).json()) as any).sandbox; } catch { return false; }
-};
+// P12R3 — tri-state: true / false when the catalog ANSWERS with a boolean; null when it cannot (outage, 5xx, non-JSON,
+// missing or mistyped field). Callers treat null as "could be the test course" and refuse.
+async function sandboxFlag(env: Env, courseId: string): Promise<boolean | null> {
+  try { const r: any = await Promise.race([catalog(env).fetch(`https://do/issandbox?id=${encodeURIComponent(courseId)}`), new Promise((res) => setTimeout(() => res(null), 3000))]); if (!r || r.status !== 200) return null; /* a catalog that does not answer in 3 s has not answered */ const d: any = await r.json().catch(() => null); return d && typeof d === "object" && typeof d.sandbox === "boolean" ? d.sandbox : null; } catch { return null; }
+}
+// P12R3 — the test rounds the catalog knows about (worker-internal list; newest first).
+async function sandboxRoundCodes(env: Env): Promise<string[]> {
+  try { const d: any = await (await catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ activity: true }) })).json(); return (Array.isArray(d?.rounds) ? d.rounds : []).map((x: any) => String(x?.code || "").toUpperCase()).filter((c: string) => /^[A-Z0-9]{3,12}$/.test(c)); } catch { return []; }
+}
+// P12R3 — a tester has just lost access: tell every known test round to forget the account and close its sockets NOW.
+// Best effort by design: the round object itself re-checks eligibility on every request and before every socket
+// message, so a round this push cannot reach still refuses the account.
+async function sandboxRevokePush(env: Env, accountId: string): Promise<{ rounds: number; sockets: number }> {
+  let rounds = 0, sockets = 0;
+  await Promise.all((await sandboxRoundCodes(env)).map(async (code) => {
+    try { const d: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/sbx-revoke", { method: "POST", body: JSON.stringify({ accountId }) })).json(); if (d && d.ok) { rounds++; sockets += Number(d.closed) || 0; } } catch { /* the round's own re-check covers it */ }
+  }));
+  return { rounds, sockets };
+}
 // P12R §3 — fail closed: when the catalog cannot answer, anything that LOOKS like the test course (its name, or a point
 // at its synthetic location) is treated as the test course, so an outage can never turn a test round into real golf.
 const looksSandbox = (cfg: any): boolean => {
@@ -1010,16 +1023,21 @@ const looksSandbox = (cfg: any): boolean => {
   const la = Number(cfg?.lat), ln = Number(cfg?.lng);
   return Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la - SANDBOX_ORIGIN[0]) < 0.004 && Math.abs(ln - SANDBOX_ORIGIN[1]) < 0.005;
 };
-async function sandboxCourseStrict(env: Env, cfg: any): Promise<boolean> {
+async function sandboxCourseStrict(env: Env, cfg: any): Promise<boolean | null> {
   if (cfg?.courseId && typeof cfg.courseId === "string") {
-    try { const d: any = await (await catalog(env).fetch(`https://do/issandbox?id=${encodeURIComponent(cfg.courseId)}`)).json(); if (d && typeof d.sandbox === "boolean") return d.sandbox; } catch { /* fall through */ }
-    return looksSandbox(cfg);
+    let f = await sandboxFlag(env, cfg.courseId); if (f === null) f = await sandboxFlag(env, cfg.courseId); // one retry
+    // P12R3: a "no" for the id does not clear a request that still names the test course or sits on its ground; and
+    // when the catalog cannot say what this id is, the answer is "unknown" (the caller refuses; it never guesses "real").
+    return f === true || looksSandbox(cfg) ? true : (f === null ? null : false);
   }
   return looksSandbox(cfg);
 }
 async function competitionCourseGate(env: Env, cfg: any, opts?: { requireCourse?: boolean }) {
   // P12 §4 — the synthetic test course can only host sandbox play: a production competition is refused outright.
-  if (normEnv(cfg.env) !== "test" && (cfg.outing || cfg.league || cfg.tournament || opts?.requireCourse) && await isSandboxCourse(env, cfg.courseId))
+  const sbGate = normEnv(cfg.env) !== "test" && (cfg.outing || cfg.league || cfg.tournament || opts?.requireCourse) && typeof cfg.courseId === "string" && cfg.courseId ? await sandboxFlag(env, cfg.courseId) : false;
+  // P12R3 — fail closed: a catalog that cannot say whether this is the test course does not get a production competition.
+  if (sbGate === null) return { error: "course-unavailable", message: "Course data is briefly unavailable. Try again in a moment.", status: 503 };
+  if (sbGate)
     return { error: "sandbox-course", message: `${SANDBOX_NAME} is a test course. It can only be used for test rounds and the test club's own events.`, status: 422 };
   const c = { ...cfg, env: normEnv(cfg.env) }; const g = await courseGate(env, c, opts);
   if (!g) for (const k of ["courseId", "courseRev", "courseSource"]) if (c[k] != null) cfg[k] = c[k];
@@ -1095,6 +1113,16 @@ export default {
 
     // TEST-ONLY (env-gated, 404 in production): arm a one-shot interrupted-write fault on a round's next
     // state mutation, for R2-F2 failure-injection tests. Reachable only when TEST_MODE=1 is bound.
+    // TEST-ONLY (P12R3): make the catalog's / the test club's identity answers fail, to prove sandbox decisions fail closed.
+    if (path === "/api/__test/sbxfault" && request.method === "POST") {
+      if ((env as any).TEST_MODE !== "1") return new Response("Not found", { status: 404 });
+      const fb = await request.json<any>().catch(() => ({}));
+      if ("catalog" in fb) await catalog(env).fetch("https://do/__test_sbxfault", { method: "POST", body: JSON.stringify({ mode: fb.catalog }) });
+      if ("org" in fb && env.ORG) await env.ORG.get(env.ORG.idFromName(SANDBOX_ORG_ID)).fetch("https://do/__test_meta_fault", { method: "POST", body: JSON.stringify({ mode: fb.org }) });
+      return Response.json({ ok: true });
+    }
+    { const lg = path.match(/^\/api\/__test\/sbxlegacy\/([A-Za-z0-9]+)$/);
+      if (lg) { if ((env as any).TEST_MODE !== "1") return new Response("Not found", { status: 404 }); return env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(lg[1].toUpperCase())).fetch(new Request(`https://do/__test_sbx_legacy${url.search}`, { method: request.method, headers: request.headers })); } }
     const faultM = path.match(/^\/api\/__test\/fault\/([A-Za-z0-9]+)$/);
     if (faultM && request.method === "POST") {
       if ((env as any).TEST_MODE !== "1") return new Response("Not found", { status: 404 });
@@ -1329,12 +1357,19 @@ export default {
       if (id.startsWith("c_")) {
         // P12R §3 — the test course's card by direct id: eligible accounts only; everyone else gets "not found".
         // (Fail closed: if the catalog cannot say whether this id is the test course, nothing is returned.)
-        { let sb: any = null; try { sb = await (await catalog(env).fetch(`https://do/issandbox?id=${encodeURIComponent(id)}`)).json(); } catch { /* */ }
-          if (!sb || typeof sb.sandbox !== "boolean") return Response.json({ error: "unavailable" }, { status: 503 });
-          if (sb.sandbox && !(await sandboxEligible(env, request))) return Response.json({ error: "not-found" }, { status: 404 }); }
+        const sbf = await sandboxFlag(env, id);
+        if (sbf === null) return Response.json({ error: "unavailable" }, { status: 503 });
+        const sbOk = sbf ? !!(await sandboxEligible(env, request)) : false;
+        if (sbf && !sbOk) return Response.json({ error: "not-found" }, { status: 404 });
         const r = await catalog(env).fetch(`https://do/get?id=${encodeURIComponent(id)}`);
         if (!r.ok) return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
-        const c: any = await r.json();
+        const c: any = await r.json().catch(() => null);
+        // P12R3 — the record itself says whether it is the test course (an alias or merged id resolves to it): a body
+        // that does not say, or says yes to a caller not cleared above, is never returned.
+        if (!c || typeof c !== "object" || typeof c.sandbox !== "boolean") return Response.json({ error: "unavailable" }, { status: 503 });
+        if (c.sandbox && !sbOk && !(await sandboxEligible(env, request))) return Response.json({ error: "not-found" }, { status: 404 });
+        if (c.sandbox) { delete c.sandbox; return Response.json(c, { headers: { "cache-control": "private, no-store" } }); }
+        delete c.sandbox;
         // Self-heal: a scanned course with no coords gets geocoded once so its rounds can show a map.
         if ((c.lat == null || c.lng == null) && c.name) {
           // P11-D: coordinates are never borrowed from a name match; only a geocoder result is stored.
@@ -2047,15 +2082,18 @@ export default {
       // round on the synthetic test course is a SANDBOX round. Its scores, stats, history, handicap estimate, course
       // popularity and Live Course never mix with real golf (the existing env=test isolation does the rest).
       const sandboxRound = await sandboxCourseStrict(env, cfg);
+      if (sandboxRound === null) return Response.json({ ok: false, error: "course-unavailable", message: "Course data is briefly unavailable. Try again in a moment.", retryable: true }, { status: 503 });
       // P12R §3 — and only an account the server has just confirmed (platform owner / test-club staff) may start one.
       // Anyone else is refused: knowing the course id is not access.
-      if (sandboxRound && (cfg.outing || cfg.league || !(await sandboxEligible(env, request)))) return Response.json({ ok: false, error: "sandbox-auth", message: `${SANDBOX_NAME} is only available to its testers.` }, { status: 403 });
+      const sbxBy = sandboxRound ? await sandboxEligible(env, request) : null;
+      if (sandboxRound && (cfg.outing || cfg.league || !sbxBy)) return Response.json({ ok: false, error: "sandbox-auth", message: `${SANDBOX_NAME} is only available to its testers.` }, { status: 403 });
       delete cfg.sbxRound;
       const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: sandboxRound ? "test" : "prod", owner: null, ...(sandboxRound ? { sbxRound: true } : {}) }); // COURSE-COMP: never a client-declared owner
       let sbx: string | undefined;
-      if (sandboxRound) ctx.waitUntil(catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ note: { code, by: request.headers.get("x-account-id") || "" } }) }).catch(() => {}));
-      if (sandboxRound) { try { sbx = ((await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/sbx-mint", { method: "POST" })).json()) as any).pass; } catch { /* the client asks again */ } }
-      return Response.json({ code, adminToken, ...(sandboxRound ? { env: "test", sbx } : {}) });
+      if (sandboxRound) ctx.waitUntil(catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ note: { code, by: sbxBy!.id } }) }).catch(() => {}));
+      let sbt: string | undefined, sbxExp: number | undefined;
+      if (sandboxRound) { try { const mt: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/sbx-mint", { method: "POST", body: JSON.stringify({ accountId: sbxBy!.id }) })).json(); if (mt && mt.ok) { sbx = mt.pass; sbt = mt.ticket; sbxExp = mt.exp; } } catch { /* the client asks again */ } }
+      return Response.json({ code, adminToken, ...(sandboxRound ? { env: "test", sbx, sbt, sbxExp } : {}) }, sandboxRound ? { headers: { "cache-control": "no-store" } } : undefined);
     }
 
     // ---- Clubhouse live field: every active round at a course (admin only) ----
@@ -2201,12 +2239,14 @@ export default {
       //      prod casual — it is deferred (503) so the client retries; only a SUCCESSFUL "no managed state"
       //      resolution is treated as a legitimate offline/manual casual round.
       let roundEnv = "prod", managed = false, owns = false, serverEventId: any = undefined, owner: any = null; let tourn = false;
-      let resolved = false, retired = false; let clientAuthored = false;   // WS-SV — historical/imported (no live round)
+      let resolved = false, retired = false; let clientAuthored = false; let sbxRoundRec = false;   // WS-SV — historical/imported (no live round)
       try {
         const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/acct-resolve", { headers: { "x-account": a.id } });
         if (rr.status === 410) { retired = true; resolved = true; }
-        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; owner = rs.owner ?? null; if (rs.eventId != null) serverEventId = rs.eventId; tourn = !!rs.tournament; clientAuthored = rs.exists === false; } }
+        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; owner = rs.owner ?? null; if (rs.eventId != null) serverEventId = rs.eventId; tourn = !!rs.tournament; clientAuthored = rs.exists === false; sbxRoundRec = rs.sbx === true; } }
       } catch { /* transient — leave resolved=false */ }
+      // P12R3 — a test-course round's record is accepted only from an account that may play there now.
+      if (resolved && sbxRoundRec && !(await sandboxEligibleId(env as any, a.id))) return Response.json({ ok: false, error: "sandbox-auth" }, { status: 403 });
       if (retired) return Response.json({ ok: false, error: "retired" });
       // C-1 — FAIL CLOSED. The round's classification (sandbox vs prod, managed vs casual) is established ONLY
       // by the authoritative resolver, never by client markers (a sandbox/managed record can omit them). A
@@ -3167,8 +3207,8 @@ export default {
       const list: any[] = ((await (await catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ activity: true }) })).json().catch(() => ({}))) as any).rounds || [];
       const out = await Promise.all(list.slice(0, 15).map(async (x) => {
         try {
-          const st: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(x.code).toUpperCase())).fetch("https://do/")).json();
-          if (!st || st.env !== "test") return null;
+          const st: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(x.code).toUpperCase())).fetch("https://do/", { headers: { "x-sbx-internal": "1" } })).json(); // P12R3: an audited internal read
+          if (!st || st.env !== "test" || !Array.isArray(st.players)) return null;
           const players = (st.players || []).map((p: any) => { const sc = (st.scores && st.scores[p.id]) || {}; const vals = Object.values(sc).map((v: any) => Number(v && typeof v === "object" ? v.s ?? v.strokes : v)).filter((n) => Number.isFinite(n) && n > 0); return { name: String(p.name || "Golfer").slice(0, 40), thru: vals.length, total: vals.reduce((a2, b2) => a2 + b2, 0) }; });
           return { code: x.code, at: x.at, course: st.courseName || SANDBOX_NAME, tee: st.teeName || null, format: (st.formats && st.formats[0]) || st.format || "stroke", ended: !!st.endedAt, players };
         } catch { return null; }
@@ -3551,7 +3591,14 @@ export default {
         const rd: any = await rr.json().catch(() => ({}));
         return Response.json(scrubCodes(rd, await aliasMap(orgId, rv?.paceLinks || [], rv?.events)), { status: rr.status });
       }
-      const r = await orgFwd(orgId, "/" + action, a.id, b);
+      const r0 = await orgFwd(orgId, "/" + action, a.id, b);
+      // P12R3 — removed from the test club: every test round forgets the account and closes its sockets before this answers.
+      let r = r0;
+      if (orgId === SANDBOX_ORG_ID && action === "revoke" && typeof b?.accountId === "string" && b.accountId) {
+        const txt0 = await r0.text(); let d0: any = null; try { d0 = JSON.parse(txt0); } catch { /* */ }
+        const sandboxRevocation = d0 && d0.ok ? await sandboxRevokePush(env, b.accountId) : null;
+        r = new Response(d0 && d0.ok ? JSON.stringify({ ...d0, sandboxRevocation }) : txt0, { status: r0.status, headers: { "content-type": "application/json" } });
+      }
       // FACSEC8 — a staff member revoked, or demoted below event management: the Org DO has already bumped their
       // generation in the same write as the membership change, so every club-event grant they held is refused from
       // this instant (each use re-verifies). The per-event clean-up (drop grants, close their open Cup sockets) is a
@@ -3726,7 +3773,8 @@ export default {
       // no Overpass round-trip. Falls through to the live OSM fetch when there isn't one.
       const gCourse = url.searchParams.get("course");
       const gIdent = await mapIdentFor(env, lat, lng, url.searchParams.get("cid"), url.searchParams.get("layout"), gCourse); // WS-CID
-      if (gIdent && (gIdent as IdentAt).sandbox && !(await sandboxEligible(env, request))) return Response.json({ available: false }); // P12R §3
+      // P12R §3 / P12R3 — the test course's map: testers only. When the catalog gave no identity, a request that names the test course or its ground is treated as the test course.
+      if ((gIdent ? (gIdent as IdentAt).sandbox : looksSandbox({ courseName: gCourse, lat, lng })) && !(await sandboxEligible(env, request))) return Response.json({ available: false }, { headers: { "cache-control": "private, no-store" } });
       const mk = mapKeysFor(lat, lng, gCourse, wantHoles, true, gIdent);
       // The DO read is capped at 3s: a slow or wedged catalog can never leave the client
       // stuck on "Loading…" — it just falls through to the live OSM fetch.
@@ -3749,6 +3797,7 @@ export default {
       if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
       normalizeHoleMap(map, prov);
       map.coverage = coverageReport(map);
+      if (gIdent && (gIdent as IdentAt).sandbox) { map.private = true; return Response.json(map, { headers: { "cache-control": "private, no-store" } }); } // P12R3: testers only, never kept on a device or a cache
       return Response.json(map);
     }
 
@@ -3762,7 +3811,7 @@ export default {
       // WS-G: `course` (sent by current clients) scopes the saved map to this course; absent = legacy key.
       const pCourse = typeof b.course === "string" ? b.course : null;
       const pIdent = await mapIdentFor(env, lat, lng, b.courseId, b.layout, pCourse); // WS-CID — immutable course/layout key
-      if (pIdent && (pIdent as IdentAt).sandbox && !(await sandboxEligible(env, request))) return Response.json({ available: false }); // P12R §3
+      if ((pIdent ? (pIdent as IdentAt).sandbox : looksSandbox({ courseName: pCourse, lat, lng })) && !(await sandboxEligible(env, request))) return Response.json({ available: false }, { headers: { "cache-control": "private, no-store" } }); // P12R §3 / P12R3
       const mk = mapKeysFor(lat, lng, pCourse, wantHoles, true, pIdent);
       const getmap = () => catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json());
       const withTimeout = (p: Promise<any>, ms: number): Promise<any> => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
@@ -3791,6 +3840,7 @@ export default {
       }
       if (map && mk.scope) map.scope = mk.scope;
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
+      if (map && pIdent && (pIdent as IdentAt).sandbox) map.private = true; // P12R3: the app does not keep the test course's map on the device
       if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); }
       return Response.json(map || { available: false });
     }
@@ -3808,7 +3858,7 @@ export default {
       // authoritative state, not trusted from the client.
       if (b.code) {
         try {
-          const rs: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(b.code).toUpperCase())).fetch("https://do/")).json();
+          const rs: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(b.code).toUpperCase())).fetch("https://do/")).json(); // (a test-course round answers 403 with env "test")
           if (rs && rs.env === "test") return Response.json({ ok: false, reason: "sandbox" });
         } catch { /* if the round can't be read, fall through — a bare coordinate capture is prod */ }
       }
@@ -3830,6 +3880,8 @@ export default {
       }
       // WS-G: current clients send `mapCourse` → the course-scoped key (legacy map adopted first); else legacy.
       const sIdent = await mapIdentFor(env, lat, lng, b.courseId, b.layout, typeof b.mapCourse === "string" ? b.mapCourse : null); // WS-CID
+      // P12R3 — nothing is filed against the test course (by id, alias, name or its ground), from a round or not.
+      if (sIdent ? (sIdent as IdentAt).sandbox : looksSandbox({ courseName: b.mapCourse, lat, lng })) return Response.json({ ok: false, reason: "sandbox" });
       const smk = mapKeysFor(lat, lng, typeof b.mapCourse === "string" ? b.mapCourse : null, parseInt(b.holes) || 0, true, sIdent);
       // A tap on imagery ~0.7; a GPS fix scales with accuracy (≤5 m → ~0.79, 15 m → ~0.66).
       const confOf = (e: any) => e ? (e.src === "gps" ? Math.max(0.6, 0.85 - (Number(e.acc) || 10) * 0.013) : 0.7) : 0.7;
@@ -3946,9 +3998,10 @@ export default {
     // P12R §3 — a pass for a test-course round: only for an account the server confirms as eligible right now.
     { const sm = path.match(/^\/api\/round\/([A-Za-z0-9]+)\/sandbox-pass$/);
       if (sm && request.method === "POST") {
-        if (!(await sandboxEligible(env, request))) return Response.json({ ok: false, error: "sandbox-auth" }, { status: 403 });
-        const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(sm[1].toUpperCase())).fetch("https://do/sbx-mint", { method: "POST" });
-        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+        const who = await sandboxEligible(env, request);
+        if (!who) return Response.json({ ok: false, error: "sandbox-auth" }, { status: 403, headers: { "cache-control": "no-store" } });
+        const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(sm[1].toUpperCase())).fetch("https://do/sbx-mint", { method: "POST", body: JSON.stringify({ accountId: who.id }) }); // P12R3: bound to this account
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
       } }
     // ---- A round's live object ----
     const m = path.match(/^\/api\/round\/([A-Za-z0-9]+)(?:\/connect)?$/);

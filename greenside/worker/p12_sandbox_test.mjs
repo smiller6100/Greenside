@@ -96,11 +96,13 @@ ok(R.code && R.env === "test" && typeof R.sbx === "string" && R.sbx.length >= 32
 ok((await J(await get(`/api/round/${R.code}`, GOLF))).s === 403 && (await J(await get(`/api/round/${R.code}`, STAFF))).s === 403, "D: the round answers 403 to any read without a pass (an account alone is not a pass; a leaked code is not access)");
 ok((await J(await get(`/api/round/${R.code}?sbx=${"0".repeat(32)}`, GOLF))).s === 403, "D: a made-up pass is refused");
 { const up = await mf.dispatchFetch(`${base}/api/round/${R.code}/connect?caps=delta`, { headers: { Upgrade: "websocket" } }); ok(up.status === 403 && !up.webSocket, `D: a socket without a pass is refused (${up.status})`);
-  const up2 = await mf.dispatchFetch(`${base}/api/round/${R.code}/connect?caps=delta&sbx=${R.sbx}`, { headers: { Upgrade: "websocket" } }); ok(up2.status === 101 && !!up2.webSocket, `D: with the pass the socket opens (${up2.status})`); try { up2.webSocket.accept(); up2.webSocket.close(); } catch { /* */ } }
+  // P12R3 — the pass alone no longer opens a socket: it takes the single-use connect ticket minted for the account.
+  const up1 = await mf.dispatchFetch(`${base}/api/round/${R.code}/connect?caps=delta&sbx=${R.sbx}`, { headers: { Upgrade: "websocket" } }); ok(up1.status === 403 && !up1.webSocket, `D: the pass by itself does not open a socket (${up1.status})`);
+  const up2 = await mf.dispatchFetch(`${base}/api/round/${R.code}/connect?caps=delta&sbt=${R.sbt}`, { headers: { Upgrade: "websocket" } }); ok(up2.status === 101 && !!up2.webSocket, `D: with the account's connect ticket the socket opens (${up2.status})`); try { up2.webSocket.accept(); up2.webSocket.close(); } catch { /* */ } }
 const st = await J(await get(`/api/round/${R.code}?sbx=${R.sbx}`, STAFF));
 ok((st.env || st.state?.env) === "test", "D: the round itself carries env=test");
 ok((await J(await post(`/api/round/${R.code}/sandbox-pass`, GOLF, {}))).s === 403 && (await J(await post(`/api/round/${R.code}/sandbox-pass`, null, {}))).s === 403, "D: an ordinary golfer cannot get a pass to join it");
-{ const m2 = await J(await post(`/api/round/${R.code}/sandbox-pass`, OWN, {})); ok(m2.ok && m2.pass && m2.pass !== R.sbx && (await J(await get(`/api/round/${R.code}?sbx=${m2.pass}`, null))).s === 200, "D: another tester (the owner) gets their own pass and can join"); }
+{ const m2 = await J(await post(`/api/round/${R.code}/sandbox-pass`, OWN, {})); ok(m2.ok && m2.pass && m2.pass !== R.sbx && (await J(await get(`/api/round/${R.code}?sbx=${m2.pass}`, OWN))).s === 200 && (await J(await get(`/api/round/${R.code}?sbx=${m2.pass}`, null))).s === 403, "D: another tester (the owner) gets their own pass and can join; the pass without the account does nothing"); }
 for (const [label, f] of [["skins", { formats: { skins: true } }], ["match play", { formats: { match: true } }], ["stableford", { formats: { stableford: true } }], ["scramble", { teamMode: "scramble" }], ["best ball", { teamMode: "bestball" }]]) {
   const r = await J(await post("/api/round", STAFF, cfg(f))); ok(r.code && r.env === "test", `D: ${label} on the test course is a test round`);
 }
