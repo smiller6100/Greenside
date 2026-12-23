@@ -16,12 +16,17 @@ const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env
 const SHOTS = join(ROOT, "docs", "review", "p12"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 const OSM = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/osm/legend_bristlecone.json"), "utf8"));
 const AT = { lat: 43.1141, lng: -88.3225 };
+const IRON = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/osm/ironwood_27.json"), "utf8")), IAT = { lat: 44.6321, lng: -86.2806 }; // the real 27-hole geometry, served at a spot away from section A/B
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   outboundService: async (req) => { const u = new URL(req.url);
-    if (/overpass/.test(u.hostname)) { const body = decodeURIComponent(await req.text().catch(() => "")); const m = /around:\d+,(-?[\d.]+),(-?[\d.]+)/.exec(body); const near = m && Math.abs(Number(m[1]) - AT.lat) < 0.06 && Math.abs(Number(m[2]) - AT.lng) < 0.08; return new Response(JSON.stringify({ elements: near ? OSM.elements : [] }), { headers: { "content-type": "application/json" } }); }
+    if (/overpass/.test(u.hostname)) { const body = decodeURIComponent(await req.text().catch(() => "")); const m = /around:\d+,(-?[\d.]+),(-?[\d.]+)/.exec(body); const near = m && Math.abs(Number(m[1]) - AT.lat) < 0.06 && Math.abs(Number(m[2]) - AT.lng) < 0.08;
+      if (m && Math.abs(Number(m[1]) - IAT.lat) < 0.06 && Math.abs(Number(m[2]) - IAT.lng) < 0.08) return new Response(JSON.stringify({ elements: IRON_AT }), { headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ elements: near ? OSM.elements : [] }), { headers: { "content-type": "application/json" } }); }
     if (u.hostname === "api.openstreetmap.org") return new Response("down", { status: 503 });
     return new Response("no network in test", { status: 599 }); },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
+// the Ironwood elements moved to IAT (same shapes; 1.5 degrees north, 2 degrees east of where they are)
+const IRON_AT = JSON.parse(JSON.stringify(IRON.elements), (k, v) => (k === "lat" && typeof v === "number" ? v + 1.5 : k === "lon" && typeof v === "number" ? v + 2 : k === "minlat" || k === "maxlat" ? v + 1.5 : k === "minlon" || k === "maxlon" ? v + 2 : v));
 await mf.ready;
 const base = `http://127.0.0.1:${PORT}`;
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
@@ -58,6 +63,12 @@ for (const [w, d] of [[390, 0.5], [1280, 1.0]]) { const at = { lat: AT.lat + d, 
   const legacy = `${at.lat.toFixed(4)},${at.lng.toFixed(4)}`;
   await cat("savemap", { coordkey: legacy, name: "crowd", provenance: "crowd", force: true, map: { available: true, holes: shift(live.holes, d, d), counts: live.counts } });
   EARLY[w] = { id: c.id, name, legacy, ...at }; }
+
+// C. a 27-hole course (real Ironwood geometry: one loop named "Birr", two unnamed) whose catalog nines are Red / White / Blue
+const LOOPC = {};
+for (const w of [390, 1280]) { const nh = ["Red", "White", "Blue"].flatMap((nine) => Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, nine })));
+  const c = await cat("upsert", { name: `Three Loops Club ${w}`, where: "Testville, MI", holes: nh, source: "provider", coordSrc: "provider", ...IAT }); LOOPC[w] = { id: c.id, ...IAT }; }
+const pair = async (c) => J(await mf.dispatchFetch(`${base}/api/holemap?lat=${c.lat}&lng=${c.lng}&holes=18&cid=${c.id}&layout=${encodeURIComponent("n:red+white")}`));
 
 const browser = await chromium.launch();
 const login = async (pg) => { await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); };
@@ -117,6 +128,28 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const mvE2 = await adm(`/api/admin/courses/mapview?id=${E.id}`); const actE = (await cat(`adminactivity?key=${encodeURIComponent("cid:" + E.id)}`)).activity;
   ok(mvE2.saved && mvE2.saved.map.holes.length === 18 && !mvE2.earlier && (await cat(`getmap?key=${encodeURIComponent(E.legacy)}`)).found && actE.some((a) => a.op === "claim" && /Dana/.test(a.by)), `${tag}: the earlier map is now the course's own map (audited, with who); the earlier entry is unchanged`);
   ok((await pg.locator('[data-testid="mw-earlier"]').count()) === 0, `${tag}: the notice is gone once the map is assigned`);
+  // ---- C. say which OpenStreetMap loop is which nine
+  const L = LOOPC[W]; const p0 = await pair(L);
+  ok(p0.available && !!p0.ambiguous && !p0.loop, `${tag}: (setup) Red + White names no mapped loop, so golfers get no selection`);
+  await pg.evaluate((id) => { location.hash = `#/admin/course/${id}/map`; }, L.id);
+  const lb = pg.locator('[data-testid="mw-loops"]'); await lb.waitFor({ timeout: 15000 });
+  const lt = (await lb.innerText()).replace(/\s+/g, " ");
+  const opts = await pg.locator('[data-testid="mw-loop-pick-red"] option').allInnerTexts();
+  ok(/3 loops here/.test(lt) && (await lb.locator(".cfr-row").count()) === 3 && opts.length === 4 && opts.some((o) => /birr \(9 holes\)/i.test(o)) && opts.filter((o) => /unnamed in OpenStreetMap/.test(o)).length === 2 && (await pg.locator('[data-testid="mw-loop-go-red"]').isDisabled()), `${tag}: the workspace lists the three nines, each with the three mapped loops to choose from; nothing is assigned yet`);
+  const assign = async (nine, loop) => { await pg.locator(`[data-testid="mw-loop-pick-${nine}"]`).selectOption(loop); await pg.locator(`[data-testid="mw-loop-go-${nine}"]`).click();
+    const dl = pg.locator('[data-testid="m9-ask-text"]').last(); await dl.locator("textarea").waitFor({ timeout: 6000 }); const blocked = await dl.locator('button[type="submit"]').isDisabled();
+    await dl.locator("textarea").fill("checked against the club's course guide (test)"); await dl.locator('button[type="submit"]').click();
+    await pg.locator(`[data-testid="mw-loop-cur-${nine}"]`).waitFor({ timeout: 10000 }); return blocked; };
+  const blk = await assign("red", "birr"); await assign("white", "loop1");
+  if (SHOT) { await lb.scrollIntoViewIfNeeded(); await pg.screenshot({ path: join(SHOTS, `loop_assign_${tag}.png`) }); }
+  const p1 = await pair(L); const actL = (await cat(`adminactivity?key=${encodeURIComponent("cid:" + L.id)}`)).activity;
+  ok(blk && p1.available && !p1.ambiguous && p1.loopBy === "assigned" && (p1.loop || []).join() === "birr,loop1" && p1.holes.length === 18 && actL.filter((a) => a.op === "loop-map" && /course guide/.test(a.reason)).length === 2, `${tag}: after assigning Red and White (a reason is required, both audited) golfers playing Red + White are served those two loops as holes 1-18`);
+  ok(/Assigned by/.test(await pg.locator('[data-testid="mw-loop-cur-red"]').innerText()) && (await pg.locator('[data-testid="mw-loop-go-red"]').isDisabled()) && !(await overflowX(pg)), `${tag}: the row shows who assigned it; the panel fits the screen width`);
+  await pg.locator('[data-testid="mw-loop-rm-white"]').click();
+  const dr = pg.locator('[data-testid="m9-ask-text"]').last(); await dr.locator("textarea").waitFor({ timeout: 6000 }); await dr.locator("textarea").fill("wrong loop (test)"); await dr.locator('button[type="submit"]').click();
+  await pg.locator('[data-testid="mw-loop-msg"]', { hasText: /no longer assigned/ }).waitFor({ timeout: 10000 });
+  const p2 = await pair(L);
+  ok(!!p2.ambiguous && !p2.loop && (await pg.locator('[data-testid="mw-loop-cur-white"]').count()) === 0 && (await cat(`adminactivity?key=${encodeURIComponent("cid:" + L.id)}`)).activity.some((a) => a.op === "loop-unmap"), `${tag}: removing an assignment is audited and golfers are back to no selection`);
   await ctx.close();
 }
 await browser.close(); server.close(); await mf.dispose();

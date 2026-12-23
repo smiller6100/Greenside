@@ -25,12 +25,14 @@ import { idMapKey, validCourseId, validLayout, type MapIdent } from "../src/lib/
 import { mapScope, legacyMapKey, scopedMapKey } from "../src/lib/teeAssoc";
 
 /** A catalog-confirmed identity with everything a shared map is built from. */
-export type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean; name?: string | null; holes?: number; cardRev?: string | null };
+/** An administrator's assignment of a catalog nine ("" = the whole course) to one OpenStreetMap loop of the ground. */
+export type LoopLink = { nine: string; loop: string; start: [number, number] | null };
+export type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean; name?: string | null; holes?: number; cardRev?: string | null; loops?: LoopLink[] | null };
 export type CatalogFetch = (path: string, init?: RequestInit) => Promise<Response>;
 export type MapDeps = {
   cat: CatalogFetch;
   /** live geometry for a point (the OSM pipeline); the Response body is the hole-map JSON */
-  live: (lat: number, lng: number, wantHoles: number, courseName: string | null, card: CardHole[] | null, layout?: string | null) => Promise<Response>;
+  live: (lat: number, lng: number, wantHoles: number, courseName: string | null, card: CardHole[] | null, layout?: string | null, loops?: LoopLink[] | null) => Promise<Response>;
   /** number unnumbered mapped holes from a card (forced assignments only); returns how many were numbered */
   number?: (map: any, card: { num: number; par: number | null | undefined; yards: number | null | undefined }[]) => number;
   metric?: (map: any, type?: string) => void;
@@ -77,7 +79,11 @@ export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, 
     const la = num(d.lat), ln = num(d.lng);
     const at: [number, number] | null = la != null && ln != null && Math.abs(la) <= 90 && Math.abs(ln) <= 180 ? [la, ln] : null;
     const holes = Number.isInteger(Number(d.holes)) && Number(d.holes) >= 0 && Number(d.holes) <= 54 ? Number(d.holes) : 0;
-    return { cid: d.cid, layout: lay, at, sandbox: d.sandbox === true, auth: d.auth === true, name: d.name, holes, cardRev: typeof d.cardRev === "string" ? d.cardRev : null };
+    // the stored nine -> loop assignments: taken only when well-formed for every nine being played (else none)
+    const wantN = lay ? lay.slice(2).split("+") : [""];
+    const ll: LoopLink[] = (Array.isArray(d.loops) ? d.loops : []).filter((x: any) => x && typeof x.nine === "string" && typeof x.loop === "string" && x.loop && x.loop.length <= 60).map((x: any) => ({ nine: x.nine, loop: x.loop, start: Array.isArray(x.start) && num(x.start[0]) != null && num(x.start[1]) != null ? [Number(x.start[0]), Number(x.start[1])] as [number, number] : null }));
+    const loops = ll.length === wantN.length && wantN.every((n) => ll.some((x) => x.nine === n)) ? ll : null;
+    return { cid: d.cid, layout: lay, at, sandbox: d.sandbox === true, auth: d.auth === true, name: d.name, holes, cardRev: typeof d.cardRev === "string" ? d.cardRev : null, loops };
   };
   if (!validCourseId(courseId)) {
     // No id (older round, typed name): the catalog may still resolve it when the name is unambiguous at this facility.
@@ -102,6 +108,9 @@ export type MapLoad = {
 /** Load the map for a request. Everything shared is decided from catalog answers only. */
 export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number; wantHoles: number; course: string | null; ident: IdentAt | null; layoutHint?: string | null }): Promise<MapLoad> {
   const ident = q.ident;
+  // P12R3: a selection of nines IS validated and may be banked under its layout key, but only when the catalog holds an
+  // administrator's nine -> loop assignment for each of its nines (the catalog then answers with the layout's card and
+  // repeats the check in /savemap). Without the assignments a layout is served "unchecked" and never banked, as before.
   // Which nines (OSM loops) a live build selects: the layout of the catalog-confirmed identity. A layout the request
   // names without such an identity only steers that one private, never-banked answer (no identity = nothing is banked).
   const loopLayout = ident ? (ident.layout || null) : (typeof q.layoutHint === "string" && validLayout(q.layoutHint) ? q.layoutHint : null);
@@ -148,7 +157,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
 
   if (!out.map) {
     let lm: any = null;
-    try { lm = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout)).json(); } catch { lm = null; }
+    try { lm = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout, ident ? ident.loops || null : null)).json(); } catch { lm = null; }
     if (deps.metric) deps.metric(lm);
     if (lm && lm.available && Array.isArray(lm.holes)) {
       out.map = lm; out.source = "live"; out.verified = false; out.prov = "osm"; out.integ = null;

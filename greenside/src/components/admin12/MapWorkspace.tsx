@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, Plus, Minus, RotateCcw, RotateCw, Compass, Maximize2, Ruler, MousePointer2, Flag, CircleDot, Spline, Pentagon, Trash2, Check, X, RefreshCw, Layers, ArrowUp, ChevronLeft, ChevronRight, History, Eye, AlertTriangle, MapPin } from "lucide-react";
 import ConflictResolve from "./ConflictResolve"; // P12R3 — verified-map conflict resolution
 import EarlierMap from "./EarlierMap"; // P12R3 — assign an earlier, unassigned map
+import LoopAssign from "./LoopAssign"; // P12R3 — which OpenStreetMap loop is which nine
 import { askText, askConfirm } from "../ui/ask9";
 import { assocReport, measureHole, geoYards, geoMeters, bearingDeg, type CardHole } from "../../lib/holeAssoc";
 
@@ -456,6 +457,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           <button className="cda-icon sm" onClick={() => setIssue(null)} aria-label="Dismiss the issue"><X size={14} /></button>
         </div>
       )}
+      <LoopAssign adminKey={adminKey} courseId={courseId} onChanged={() => { void load(layout, true); onChanged?.(); }} />
       {view && <EarlierMap adminKey={adminKey} courseId={courseId} layout={layout} view={view} onChanged={() => { void load(layout, true); onChanged?.(); }} />}
       {view && <ConflictResolve key={`${view.integrity?.cardRev}|${view.integrity?.geoSig}|${(view.integrity?.hold || []).join(",")}`} adminKey={adminKey} courseId={courseId} layout={layout} view={view} onChanged={() => { void load(layout, true); onChanged?.(); }} />}
       {stale && (

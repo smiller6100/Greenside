@@ -124,6 +124,11 @@ export class CourseCatalog implements DurableObject {
       // plausibility check raised, and the decision reason.
       for (const c of ["src TEXT", "srcs TEXT", "n INTEGER DEFAULT 1", "last_at INTEGER", "cid TEXT", "layout TEXT", "card_rev TEXT", "geo_sig TEXT", "hole_sig TEXT", "flags TEXT", "reason TEXT"]) { try { this.ctx.storage.sql.exec(`ALTER TABLE mapsuggest ADD COLUMN ${c}`); } catch { /* present */ } }
       try { this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS mapsuggest_open ON mapsuggest (status, key, hole)"); } catch { /* */ }
+      // P12R3 — an administrator's assignment of a catalog nine (or, for a course with no named nines, the whole course:
+      // nine "") to one OpenStreetMap loop of the ground, for facilities whose catalog names differ from the loop names
+      // or whose loops are unlabelled. `start_*` is that loop's first tee when it was assigned: the assignment is honoured
+      // only while a loop with that key still starts there. In-DO DDL, no migration; every change is audited.
+      this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS looplink (cid TEXT NOT NULL, nine TEXT NOT NULL, loop TEXT NOT NULL, label TEXT, start_lat REAL, start_lng REAL, by_txt TEXT, at INTEGER, reason TEXT, PRIMARY KEY (cid, nine))`);
       // P12R3 — the mapping workspace's workflow (in-DO DDL, no migration; an older release never reads these tables).
       // mapdraft: ONE private working copy per map, autosaved by the admin workspace. Golfer reads use holemaps only,
       // so a draft cannot be served. maprev: an append-only snapshot of every published revision (who / when / why).
@@ -310,10 +315,36 @@ export class CourseCatalog implements DurableObject {
     if (!ch.length) return { state: "absent", card: null, cardRev, n: 0, auth };
     let n = ch.length;
     if (layout) { const want = new Set(layout.slice(2).split("+")); n = ch.filter((h: any) => want.has(String(h?.nine ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16))).length; }
-    if (layout || ch.some((h: any) => h && h.nine != null && h.nine !== "")) return { state: "layout", card: null, cardRev, n, auth };
+    if (layout || ch.some((h: any) => h && h.nine != null && h.nine !== "")) {
+      // P12R3 — a selection of nines is validated ONLY when an administrator has said which OpenStreetMap loop each of
+      // its nines is (looplink) and the course's scorecard is authoritative: the layout's card is then the two nines'
+      // rows in play order (1-9, 10-18). Without that it stays "layout": not validated, never banked.
+      const lc = layout && auth ? this.layoutCard(cid, layout, ch, ct) : null;
+      if (lc) return { state: "authoritative", card: lc.length >= 3 ? lc : null, cardRev, n, auth };
+      return { state: "layout", card: null, cardRev, n, auth };
+    }
     if (!auth) return { state: "not-authoritative", card: null, cardRev, n, auth };
     const card = cardFromRecord(ch, ct);
     return { state: "authoritative", card: card.length >= 3 ? card : null, cardRev, n, auth };
+  }
+  // P12R3 — nine -> OpenStreetMap loop assignments of one course ("" = the whole course).
+  loopLinks(cid: string): Map<string, { loop: string; label: string; start: [number, number] | null; by: string; at: number; reason: string }> {
+    const out = new Map<string, any>();
+    try { for (const r of this.ctx.storage.sql.exec("SELECT nine,loop,label,start_lat,start_lng,by_txt,at,reason FROM looplink WHERE cid = ?", cid).toArray() as any[]) out.set(String(r.nine), { loop: String(r.loop), label: String(r.label || r.loop), start: r.start_lat != null && r.start_lng != null ? [Number(r.start_lat), Number(r.start_lng)] : null, by: String(r.by_txt || ""), at: Number(r.at) || 0, reason: String(r.reason || "") }); } catch { /* */ }
+    return out;
+  }
+  static nineKey(v: any): string { return String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16); }
+  // The scorecard rows of a layout "n:a+b": nine a as holes 1-9, nine b as 10-18 (every tee the same way). null unless
+  // every nine of the layout is assigned to a loop and has exactly nine rows.
+  layoutCard(cid: string, layout: string, ch: any[], ct: any): CardHole[] | null {
+    const nines = layout.slice(2).split("+").filter(Boolean); if (!nines.length) return null;
+    const links = this.loopLinks(cid); if (!nines.every((n) => links.has(n))) return null;
+    const compose = (rows: any[]): any[] | null => { const out: any[] = [];
+      for (let j = 0; j < nines.length; j++) { const part = (Array.isArray(rows) ? rows : []).filter((h: any) => CourseCatalog.nineKey(h?.nine) === nines[j]).slice().sort((a: any, b: any) => (Number(a?.num) || 0) - (Number(b?.num) || 0)); if (part.length !== 9) return null; part.forEach((h: any, i: number) => { const { nine: _n, ...rest } = h; out.push({ ...rest, num: j * 9 + i + 1 }); }); }
+      return out; };
+    const holes = compose(ch); if (!holes) return null;
+    const tees = (Array.isArray(ct) ? ct : []).map((t: any) => { const hs = compose(t?.holes); return hs ? { ...t, holes: hs } : null; }).filter(Boolean);
+    return cardFromRecord(holes, tees.length ? tees : null);
   }
   // The integrity of one saved id-keyed map NOW: which scorecard revision and geometry it stands on, the verdict, the
   // holes the scorecard contradicts, the ones an administrator resolved for exactly this revision pair, and the holes
@@ -819,7 +850,47 @@ export class CourseCatalog implements DurableObject {
       // P12 round 3 — everything a shared map is built from comes back from HERE: the canonical name, the coordinate,
       // the physical hole count of the layout and the scorecard revision. Nothing of the kind is taken from a request.
       const ci = this.cardInfo(r.id, layout || null);
-      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, layout: layout || null });
+      // P12R3 — the administrator's nine -> loop assignments for exactly what is being played (all of its nines, or none).
+      const lk = this.loopLinks(r.id), wantN = layout ? layout.slice(2).split("+") : [""];
+      const loops = wantN.every((n) => lk.has(n)) ? wantN.map((n) => ({ nine: n, loop: lk.get(n)!.loop, start: lk.get(n)!.start })) : null;
+      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, layout: layout || null, loops });
+    }
+    // P12R3 — nine -> OpenStreetMap loop assignments (administrator, audited). The Worker has already checked that the
+    // loop exists on this course's ground and supplies its label and first tee.
+    if (url.pathname.endsWith("/looplinks")) {
+      const id = this.resolveId(url.searchParams.get("id") || "");
+      return Response.json({ ok: true, links: [...this.loopLinks(id).entries()].map(([nine, v]) => ({ nine, ...v })) });
+    }
+    if (url.pathname.endsWith("/looplink") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const id = this.resolveId(String(b?.id || "")), by = String(b?.by || "admin").slice(0, 60), reason = String(b?.reason || "").trim().slice(0, 300);
+      const c: any = sql.exec("SELECT id,holes FROM courses WHERE id = ?", id).toArray()[0];
+      if (!c) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      let ch: any[] = []; try { ch = JSON.parse(c.holes || "[]"); } catch { ch = []; }
+      const have = new Set(ch.map((h: any) => CourseCatalog.nineKey(h?.nine)).filter(Boolean));
+      const nine = CourseCatalog.nineKey(b?.nine), key = `cid:${id}`;
+      if (nine ? !have.has(nine) : have.size > 0) return Response.json({ ok: false, error: "unknown-nine", nines: [...have] }, { status: 400 });
+      if (reason.length < 3) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
+      const prev = this.loopLinks(id).get(nine) || null;
+      // A map banked automatically for a selection that includes this nine was built from the earlier assignment (or
+      // from none): it is dropped so the next read builds from the new one. Administrators' and verified maps stay.
+      const dropAuto = () => { let n = 0; for (const r of sql.exec("SELECT coordkey FROM holemaps WHERE (coordkey = ? OR coordkey LIKE ?) AND name = 'osm' AND COALESCE(verified,0) = 0", key, key + "/n:%").toArray() as any[]) { const idn = CourseCatalog.identOf(String(r.coordkey)); if (!idn) continue; const uses = nine ? !!idn.layout && idn.layout.slice(2).split("+").includes(nine) : !idn.layout; if (uses) { sql.exec("DELETE FROM holemaps WHERE coordkey = ?", String(r.coordkey)); n++; } } return n; };
+      if (b.remove) {
+        if (!prev) return Response.json({ ok: false, error: "not-assigned" }, { status: 404 });
+        sql.exec("DELETE FROM looplink WHERE cid = ? AND nine = ?", id, nine); const dropped = dropAuto();
+        sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "loop-unmap", key, "admin", by, JSON.stringify({ reason, nine, was: prev.loop, evidence: `${nine || "whole course"} was ${prev.label}`, dropped }));
+        return Response.json({ ok: true, removed: true, dropped, links: [...this.loopLinks(id).entries()].map(([n, v]) => ({ nine: n, ...v })) });
+      }
+      const loop = String(b?.loop || "").slice(0, 60), label = String(b?.label || loop).slice(0, 120);
+      const st = Array.isArray(b?.start) && Number.isFinite(Number(b.start[0])) && Number.isFinite(Number(b.start[1])) && Math.abs(Number(b.start[0])) <= 90 && Math.abs(Number(b.start[1])) <= 180 ? [Number(b.start[0]), Number(b.start[1])] : null;
+      if (!loop || /[\u0000-\u001f]/.test(loop) || !st) return Response.json({ ok: false, error: "bad-loop" }, { status: 400 });
+      // one loop is one nine: the same loop cannot be two nines of a course
+      const clash = [...this.loopLinks(id).entries()].find(([n, v]) => n !== nine && v.loop === loop);
+      if (clash) return Response.json({ ok: false, error: "loop-in-use", nine: clash[0] }, { status: 409 });
+      sql.exec("INSERT INTO looplink (cid,nine,loop,label,start_lat,start_lng,by_txt,at,reason) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(cid,nine) DO UPDATE SET loop=excluded.loop, label=excluded.label, start_lat=excluded.start_lat, start_lng=excluded.start_lng, by_txt=excluded.by_txt, at=excluded.at, reason=excluded.reason", id, nine, loop, label, st[0], st[1], by, Date.now(), reason);
+      const dropped = dropAuto();
+      sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "loop-map", key, "admin", by, JSON.stringify({ reason, nine, loop, label, start: st, was: prev ? prev.loop : null, evidence: `${nine || "whole course"} = ${label}${prev ? ` (was ${prev.label})` : ""}`, dropped }));
+      return Response.json({ ok: true, dropped, links: [...this.loopLinks(id).entries()].map(([n, v]) => ({ nine: n, ...v })) });
     }
     // WS-CID — admin: explicitly assign an earlier (name-scoped or coordinate-only) map to a course id when the
     // automatic copy refused it as ambiguous. Copy only (the source row is untouched); never over an existing id map.

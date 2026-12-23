@@ -6494,3 +6494,7 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .cfr-form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
 .cfr-form .primary { width: auto; min-height: 44px; padding: 0 14px; border-radius: 12px; white-space: nowrap; }
 @media (max-width: 720px) { .cfr-form { grid-template-columns: minmax(0, 1fr); } .cfr-form .primary { white-space: normal; } }
+.lpa { border-color: var(--line); background: var(--card); }
+.lpa .cfr-row select { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
+.lpa .cfr-row .ghostbtn { margin-left: 0; min-height: 44px; }
+.lpa .cfr-row b { flex: 0 0 auto; min-width: 64px; }
