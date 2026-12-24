@@ -37,15 +37,17 @@ import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, cl
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
 import { handleFacilityCompApi } from "./facilityRoutes"; // COURSE-COMP (FACSEC8: rotateFacilityKeys removed)
-import { ownerOf, golferOrganizer, organizerKey, normOwner } from "./facilityAuth.ts"; // [INTEL-NAV] club vs private competitions feed intelligence once
+import { ownerOf, golferOrganizer, organizerKey, normOwner, facilityMember } from "./facilityAuth.ts"; // [INTEL-NAV] club vs private competitions feed intelligence once
 import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
 import { projectionDedup, intelSummary, type IntelRound } from "../src/lib/intelDedup"; // [INTEL-NAV]
 import { aliasMap, unalias, unaliasKey, scrubCodes, stripPrivate, sharedProgress, identTokens, cupIdentTokens, bindAliasStore } from "./intelUnify"; // [INTEL-NAV] [INTEL8] bindAliasStore
 import { TOUR_CHILD_MAX, childCodes } from "./intelChildren"; // [INTEL8]
 import { tvRevokeAll } from "./cup9Tv"; // CUP9 — clubhouse display socket revocation
 import { meterEnv, meterRoute } from "./doMeter"; // SPECT — bench meter (TEST_MODE + DO_METER only)
-import { handleStoreAdmin } from "./storeRelease.ts"; // STORE2
+import { handleStoreAdmin, journalEnabled } from "./storeRelease.ts"; // STORE2
 import { adminCfg, adminRouteRole, keyFingerprint, ADMIN_TOKEN_PREFIX, type AdminRole } from "./adminAuth"; // P12R3
+import { entitlementCheck, notEntitled, type Feature } from "./entitlements"; // P12 final (H)
+import { opsOn, opsCount, opsFlush } from "./opsHealth"; // P12 final (H)
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
@@ -105,6 +107,9 @@ async function accountAuth(env: Env, request: Request): Promise<{ id: string; se
 // `actor` is what the audit trail records; `legacy` is the unchanged shared-key behaviour (audit text as before).
 type AdminPrincipal = { kind: "key" | "recovery" | "account"; actor: string; account: string | null; role: AdminRole; legacy: boolean; exp?: number };
 const adminAuthCall = async (env: Env, body: any): Promise<any> => { try { return await (await catalog(env).fetch("https://do/adminauth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(); } catch { return { ok: false, error: "unavailable" }; } };
+// P12 final (H) — THE entitlement check (worker/entitlements.ts). Every commercial gate goes through this one call.
+const entitled = (env: Env, subject: string, feature: Feature, plan?: unknown) =>
+  entitlementCheck(async (body) => (await catalog(env).fetch("https://do/entitle", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(), subject, feature, plan);
 async function adminPrincipal(env: Env, request: Request): Promise<AdminPrincipal | { deny: 401 | 403 }> {
   const cfg = adminCfg(env);
   const sess = request.headers.get("x-admin-session") || "", key = request.headers.get("x-admin-key") || "";
@@ -123,7 +128,7 @@ async function adminPrincipal(env: Env, request: Request): Promise<AdminPrincipa
 }
 // Routes whose own audit row already carries the actor; every other admin write gets a generic "admin-action" row.
 // (mapdraft stores its author on the private draft and mappreview writes nothing: neither is a published change.)
-const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task"]);
+const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task", "/api/admin/entitlements"]);
 /** Returns the authorized principal, or the Response to send. Also answers the three sign-in routes itself. */
 async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path: string): Promise<AdminPrincipal | Response> {
   const cfg = adminCfg(env), method = request.method;
@@ -1360,7 +1365,7 @@ function enforceHolds(map: any, capable: boolean): any {
   return { ...map, holes: map.holes.map((h: any) => (hold.has(Number(h?.ref)) ? stub(h) : h)), serverHeld: [...hold].sort((a, b) => a - b) };
 }
 
-export default {
+const app = {
   async fetch(request: Request, env0: Env, ctx: ExecutionContext): Promise<Response> {
     // P12R3 (review, SB5) — a test-course round answers the Worker's own internal reads with 403 sandbox-auth. One
     // place decides when such a read may go ahead: only on behalf of a caller whose account credentials check out and
@@ -1972,6 +1977,55 @@ export default {
       const clientBy = (raw: unknown, dflt: string, max: number) => { if (!adm.legacy || adminCfg(env).accounts) return adm.actor; const v = String(raw || "").trim().slice(0, max); return !v || /^(acct|admin-key|recovery-key|system)\b\s*:?/i.test(v) ? dflt : v; };
       { const r = await handleAdministrators(path, request, env, adm); if (r) return r; }
       { const r = await handleStoreAdmin(path, request, env as any); if (r) return r; } // STORE2 — storage release registry / downgrade drain
+      // P12 final (H) — read-only operational health: counts, queue sizes, provider outcomes, request/error counts.
+      if (path === "/api/admin/health" && request.method === "GET") {
+        const r = await catalog(env).fetch("https://do/opshealth");
+        const d: any = await r.json().catch(() => null);
+        if (!d || !d.ok) return Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
+        const cfgH = adminCfg(env);
+        return Response.json({ ...d, build: BUILD, config: { courseManagement: env.COURSE_MGMT === "ga" ? "ga" : env.COURSE_MGMT === "pilot" ? "pilot" : "off", adminAccounts: cfgH.accounts, adminKeyMode: cfgH.keyMode, storeJournal: journalEnabled(env as any), containment: (env as any).CONTAINMENT === "1", rateLimiter: !!env.RATE_LIMIT, opsMetrics: opsOn(env) } }, { headers: { "cache-control": "no-store" } });
+      }
+      // P12 final (H) — the activation preflight for account administration (owner only; read-only). Answers in every
+      // configuration, so it can be read with the shared key BEFORE any switch is changed. See ADMIN_ACTIVATION_RUNBOOK.md.
+      if (path === "/api/admin/readiness" && request.method === "GET") {
+        const d: any = await adminAuthCall(env, { op: "readiness" });
+        if (!d || !d.ok) return Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
+        const owners = await Promise.all((d.bootstrapOwners as string[]).slice(0, 20).map(async (id) => {
+          let exists = false; try { exists = !!((await (await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(id)).fetch("https://do/ident")).json()) as any)?.exists; } catch { /* reads as not found */ }
+          return { account: id, exists };
+        }));
+        const real = owners.filter((o) => o.exists).length, able = real + Number(d.storedOwners || 0);
+        const viaAccount = adm.kind === "account" && adm.role === "owner";
+        const checks = [
+          { id: "key-configured", pass: d.keyMode !== "none", detail: d.keyMode !== "none" ? "ADMIN_KEY is set." : "ADMIN_KEY is not set. It must stay set in every mode (links and claim cards are derived from it)." },
+          { id: "owners-listed", pass: owners.length > 0, detail: owners.length ? `PLATFORM_OWNERS lists ${owners.length} account id(s).` : "PLATFORM_OWNERS is empty: nobody could sign in as an owner." },
+          { id: "owners-exist", pass: owners.length > 0 && real === owners.length, detail: owners.length === 0 ? "No owner ids to check." : real === owners.length ? "Every listed id is a real GS2 account." : `${owners.length - real} listed id(s) are not GS2 accounts (check for a typing mistake).` },
+          { id: "accounts-on", pass: !!d.accounts, detail: d.accounts ? "ADMIN_ACCOUNTS is on." : "ADMIN_ACCOUNTS is not on: account sign-in is not available yet." },
+          { id: "owner-session-proven", pass: viaAccount, detail: viaAccount ? "This check was read with an owner's own admin session, so account sign-in works for this owner." : "This check was read with the shared password. Read it again from Course Data Admin signed in as an owner before switching the password off." },
+          { id: "second-owner", pass: able >= 2, detail: able >= 2 ? `${able} owners can sign in.` : "Only one owner can sign in. A second owner is recommended before the password is switched off." },
+        ];
+        const safe = {
+          enableAccounts: d.keyMode !== "none" && real > 0,
+          keyRecovery: !!d.accounts && d.keyMode !== "none" && able > 0,
+          keyOff: !!d.accounts && able > 0 && viaAccount,
+        };
+        return Response.json({ ok: true, readOnly: true, accounts: !!d.accounts, keyMode: d.keyMode, sessionTtlS: d.sessionTtlS, readWith: adm.kind, bootstrapOwners: owners, storedOwners: d.storedOwners, storedDataAdmins: d.storedDataAdmins, ownersAbleToSignIn: able, checks, safe,
+          recovery: "If nobody can open administration: in the Cloudflare dashboard set ADMIN_KEY_MODE=recovery (or remove it). The shared password then works again with owner rights and is recorded as recovery-key." }, { headers: { "cache-control": "no-store" } });
+      }
+      // P12 final (H) — entitlement overrides (owner only). GET lists features, plans, overrides and their audit rows;
+      // POST {action:"set"|"clear", subject:"acct:<id>"|"org:<id>", feature, granted, reason} is audited with the actor.
+      if (path === "/api/admin/entitlements") {
+        const hdrE = { "content-type": "application/json", "cache-control": "no-store" };
+        if (request.method === "GET") { const r = await catalog(env).fetch("https://do/entitle", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "list" }) }); return new Response(await r.text(), { status: r.status, headers: hdrE }); }
+        if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+        const b = await request.json<any>().catch(() => ({}));
+        const action = b.action === "set" ? "set" : b.action === "clear" ? "clear" : "";
+        if (!action) return Response.json({ ok: false, error: "bad-action" }, { status: 400 });
+        // The test club is never suspended from here: it is the owner's own sandbox and its isolation rules live elsewhere.
+        if (String(b.subject || "") === "org:" + SANDBOX_ORG_ID) return Response.json({ ok: false, error: "sandbox-subject", message: "The test club's entitlements are not changed here." }, { status: 400 });
+        const r = await catalog(env).fetch("https://do/entitle", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: action, subject: b.subject, feature: b.feature, granted: b.granted, reason: b.reason, by: adm.actor }) });
+        return new Response(await r.text(), { status: r.status, headers: hdrE });
+      }
       // Reset a user's password (the interim recovery path until self-serve email reset is wired up).
       if (path === "/api/admin/account-reset" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
@@ -2638,6 +2692,17 @@ export default {
       const r = await a.stub.fetch("https://do/me", { headers: { "x-secret": a.secret } });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
+    // P12 final (H) — the account's own data as one downloadable document (everything the profile object holds for
+    // this account: name, username, rounds, test rounds, friends, handicap seed, preferences, club memberships,
+    // recently deleted rounds). Signed-in account only; the account secret is never part of it.
+    if (path === "/api/account/export" && request.method === "GET") {
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      if ((await rateLimited(env, [{ key: "acctexport:acct:" + a.id, windowMs: 3600000, max: 20 }], { required: false })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: { "cache-control": "no-store" } });
+      const me: any = await (await a.stub.fetch("https://do/me", { headers: { "x-secret": a.secret } })).json().catch(() => null);
+      if (!me || !me.ok) return Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
+      const { ok: _ok, ...data } = me;
+      return new Response(JSON.stringify({ format: "gs2-account-export-1", exportedAt: new Date().toISOString(), accountId: a.id, data }, null, 1), { headers: { "content-type": "application/json", "cache-control": "no-store", "content-disposition": `attachment; filename="gs2-account-export.json"` } });
+    }
     if (path === "/api/account/prefs" && request.method === "PUT") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const body = await request.text();
@@ -3046,6 +3111,15 @@ export default {
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
 
     // ---- Tournaments (T0/T1) — additive, self-contained routes (worker/tournamentRoutes.ts) ----
+    // P12 final (H) — entitlement gate for everything a club CREATES (outing, tournament, club league, club Ryder Cup).
+    // Asked only for a signed-in member of that club: anyone else falls through to the route's own 401 / 403, so a
+    // club's entitlement state is never disclosed to another tenant. The test club is not gated here.
+    { const em = request.method === "POST" && env.ORG ? path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(outing|tournament|league|cup)$/) : null;
+      if (em && em[1] !== SANDBOX_ORG_ID) {
+        const ea = await accountAuth(env, request);
+        const mem = ea ? await facilityMember(env, em[1], ea.id) : null;
+        if (mem && mem.role && !(await entitled(env, "org:" + em[1], "course.management")).granted) return notEntitled("course.management");
+      } }
     { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); // COURSE-COMP — club leagues/Cups, private tournaments
       // [INTEL-NAV] the staff alias scrub covers the facility routes too: any golfer-shared code that ever reached a
       // facility response leaves as the club's alias (the club's own indexed codes are kept: the console needs them).
@@ -3604,6 +3678,7 @@ export default {
       // owner-provisioned test club (and whoever is invited to it) operates. General availability
       // opens creation.
       if (env.COURSE_MGMT !== "ga") return Response.json({ ok: false, error: "Course management is in limited pilot — creating new organizations isn't open yet." }, { status: 403 });
+      if (!(await entitled(env, "acct:" + a.id, "course.management")).granted) return notEntitled("course.management"); // P12 final (H)
       const b = await request.json<any>().catch(() => ({}));
       const orgId = "o_" + genCode(12);
       const r: any = await (await orgStub(orgId).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, name: String(b.name || "Organization").slice(0, 80), ownerAccountId: a.id, env: "prod", plan: "free" }) })).json();
@@ -4051,6 +4126,7 @@ export default {
       // P10-A: leagues require a registered GS2 account (owner decision). Enforced here, not only in the UI.
       const ca = await accountAuth(env, request);
       if (!ca) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to create a league." }, { status: 401, headers: { "cache-control": "no-store" } });
+      if (!(await entitled(env, "acct:" + ca.id, "league.personal")).granted) return notEntitled("league.personal"); // P12 final (H)
       const b = await request.json<any>().catch(() => ({}));
       const code = genCode(5), adminSecret = genCode(16);
       // [COMMISH] the signed-in creator is the league's lead commissioner account from the start.
@@ -4435,5 +4511,25 @@ export default {
     }
 
     return new Response("Not found", { status: 404 });
+  },
+};
+
+// P12 final (H) — the Worker's entry. With OPS_METRICS unset (the default) this is a plain pass-through. With
+// OPS_METRICS=on each finished request is counted in memory (worker/opsHealth.ts) and the totals are written to the
+// catalog at most once a minute; the response itself is returned untouched (WebSocket upgrades included).
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (!opsOn(env)) return app.fetch(request, env, ctx);
+    let path = ""; try { path = new URL(request.url).pathname; } catch { /* */ }
+    const send = (counts: Record<string, number>) => catalog(env).fetch("https://do/opsflush", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ counts }) });
+    try {
+      const res = await app.fetch(request, env, ctx);
+      opsCount(path, res.status, false);
+      opsFlush(send, ctx, Date.now(), path === "/api/admin/health"); // the health read itself reports up-to-date figures next time
+      return res;
+    } catch (e) {
+      opsCount(path, 0, true); opsFlush(send, ctx, Date.now(), true);
+      throw e;
+    }
   },
 };
