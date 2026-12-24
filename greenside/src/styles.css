@@ -6458,6 +6458,14 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .mc-hist { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--mut); }
 .mc-hist b { color: var(--ink); font-weight: 650; }
 .mc-hist span { overflow-wrap: anywhere; }
+.mc-extra { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.mc-extra > .hint { margin: 0; max-width: 78ch; }
+.mc-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.mc-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.mc-rows li > div { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mc-rows b { font-size: 15px; overflow-wrap: anywhere; } .mc-rows span { font-size: 13px; color: var(--mut); overflow-wrap: anywhere; }
+.mc-rows .ghostbtn { width: auto; min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 7px; margin: 0; background: var(--card-2); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
+.mc-audit-sum { margin: 0; font-size: 14px; color: var(--ink); }
 @media (max-width: 560px) { .mc-hole { grid-template-columns: 1fr; } .mc-hole-h { padding: 10px 10px 0; } .mc-facts > div { grid-template-columns: 1fr; gap: 0; } }
 .mw-issues { padding: 12px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
 .mw-issues ul { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }

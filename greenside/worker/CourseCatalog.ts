@@ -791,14 +791,30 @@ export class CourseCatalog implements DurableObject {
   //                       the record with the smaller id, so a pair is never two tasks.
   mcCourseDirect(cidIn: string, now = Date.now(), peers?: any[]): any {
     const sql = this.ctx.storage.sql, host = this.mcHost(), c = host.course(cidIn); if (!c || !c.ok) return null;
-    const r: any = sql.exec("SELECT id,name,where_txt,lat,lng,scan_issues,audit,candidates FROM courses WHERE id = ?", c.id).toArray()[0]; if (!r) return null;
+    const r: any = sql.exec("SELECT id,name,where_txt,lat,lng,scan_issues,audit,candidates,holes,tees,default_tee FROM courses WHERE id = ?", c.id).toArray()[0]; if (!r) return null;
     const out: any = {};
     try {
       let scan: any[] = [], cands: any[] = [], audit: any = null; try { scan = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { scan = []; } try { cands = r.candidates ? JSON.parse(r.candidates) : []; } catch { cands = []; } try { audit = r.audit ? JSON.parse(r.audit) : null; } catch { audit = null; }
       const why: string[] = [];
-      if (Array.isArray(cands) && cands.length) why.push(`${cands.length} contributed scorecard${cands.length > 1 ? "s disagree" : " disagrees"} with the card on record`);
-      if (Array.isArray(scan) && scan.length) why.push(`flagged when it was read: ${scan.slice(0, 4).map((x) => String(x).slice(0, 30)).join(", ")}`);
-      if (audit && (audit.status === "review" || audit.status === "invalid")) why.push(`its own check says ${audit.status}${audit.summary ? `: ${String(audit.summary).slice(0, 90)}` : ""}`);
+      // only an OFFICIAL card can be contradicted: a golfer-entered record has nothing on record to conflict with (its
+      // course is listed under "Not in the catalog" instead)
+      const official = !!(host.authoritative && host.authoritative(c.id));
+      // A contribution is kept whenever it is not the identical record (a round that sent only the tee it played is
+      // kept too). It CONFLICTS only when a row it does carry differs from the same row on record: hole count, par,
+      // stroke index, or a yardage both sides give.
+      let recH: any[] = [], recT: any[] = []; try { recH = JSON.parse(r.holes || "[]") || []; } catch { recH = []; } try { recT = (r.tees ? JSON.parse(r.tees) : []) || []; } catch { recT = []; }
+      const differs = (a: any[], b: any[]) => !Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.some((h, i) => { const o = b.find((x: any) => Number(x?.num) === Number(h?.num) && String(x?.nine ?? "") === String(h?.nine ?? "")) || b[i];
+        return !o || (Number(h?.par) || 0) !== (Number(o?.par) || 0) || ((Number(h?.si) || 0) > 0 && (Number(o?.si) || 0) > 0 && Number(h.si) !== Number(o.si)) || ((Number(h?.yards) || 0) > 0 && (Number(o?.yards) || 0) > 0 && Number(h.yards) !== Number(o.yards)); });
+      const teeOnRecord = (n: any) => (Array.isArray(recT) ? recT : []).find((t: any) => t && t.name === n);
+      const conflicting = (Array.isArray(cands) ? cands : []).filter((k: any) => { if (!k || typeof k !== "object") return false;
+        const own = Array.isArray(k.holes) && k.holes.length ? k.holes : null; const base = (k.defaultTee && teeOnRecord(k.defaultTee)?.holes) || recH;
+        if (own && differs(own, base)) return true;
+        return (Array.isArray(k.tees) ? k.tees : []).some((t: any) => { const o = t && teeOnRecord(t.name); return !!o && differs(t.holes || [], o.holes || []); }); });
+      cands = conflicting;
+      if (!official) { /* nothing to compare */ }
+      else if (cands.length) why.push(`${cands.length} contributed scorecard${cands.length > 1 ? "s disagree" : " disagrees"} with the card on record`);
+      if (official && Array.isArray(scan) && scan.length) why.push(`flagged when it was read: ${scan.slice(0, 4).map((x) => String(x).slice(0, 30)).join(", ")}`);
+      if (official && audit && (audit.status === "review" || audit.status === "invalid")) why.push(`its own check says ${audit.status}${audit.summary ? `: ${String(audit.summary).slice(0, 90)}` : ""}`);
       out.card = mcDirect(sql as any, host, c.id, "card-conflict", why.length ? [{ layout: null, hole: 0, severity: "review", detail: `the scorecard on record is in question (par and stroke index are never changed automatically): ${why.join("; ")}` }] : [], "the scorecard on record is no longer flagged", now);
     } catch { /* */ }
     try {

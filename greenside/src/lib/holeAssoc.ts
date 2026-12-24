@@ -378,11 +378,24 @@ export function assocReport(mapHoles: any[], card: CardHole[]): AssocReport {
   const sel = oneTee ? selectedTeeFit(ms, cardRows) : null;
   const teeBad = tf.length > 0 && tf.every((t) => teeMismatch(t, oneTee)) && !(sel && (sel.follows || sel.farForward));
   const fwdBad = !!sel && sel.farForward && !sel.follows && holes.some((h) => h.verdict === "fails");
+  // P12F — TEE ANCHORING for a card that prints several tees. On the right course at least one printed tee IS the
+  // playing distance of the mapped tee positions on most holes (measured on the official corpus: 78-100% of the holes,
+  // nine by nine); on another course no tee is (at most 56%). When tee boxes are mapped on two thirds of the holes, no
+  // printed tee is anchored on two thirds of them, AND the best-following tee is off on 30% of the holes (at least 3),
+  // the two independent signals agree: these are not this card's holes. This is what separates two nine-hole loops
+  // whose all-tee ranges happen to overlap. Without mapped tee boxes it says nothing.
+  let unanchored = false;
+  if (!oneTee && perTee && tf.length) {
+    const fits = teeVectors(cardRows).map((v) => selectedTeeFit(ms, cardRows.map((r, i) => ({ num: r.num, par: r.par, tees: [v[i]] }))));
+    const usable = fits.filter((f) => f.n >= 6 && f.boxes >= Math.ceil((f.n * 2) / 3));
+    unanchored = usable.length > 0 && usable.length === fits.filter((f) => f.n >= 6).length && !usable.some((f) => f.match >= f.n * 0.66) && perTee.off >= Math.max(3, Math.ceil(perTee.n * 0.3));
+    if (unanchored) issues.push(`no tee of the scorecard is the playing distance of the mapped tee positions (best: ${Math.max(...usable.map((f) => f.match))} of ${usable[0].n} holes), and ${perTee.off} of ${perTee.n} holes are off the closest tee's yardages`);
+  }
   if (teeBad && perTee) issues.push(`${perTee.off} of ${perTee.n} mapped holes do not follow any tee's yardage sequence (closest: tee ${perTee.tee + 1}, median difference ${perTee.medianPct}%)`);
   const unjudged = holes.filter((h) => h.verdict === "unknown" && h.ref != null).map((h) => h.num);
   let status: AssocStatus;
   if (nJ < Math.max(3, Math.ceil(cardRows.length / 3))) { status = "unknown"; issues.push("not enough measurable holes to validate the map"); }
-  else if (fails >= Math.max(2, Math.ceil(nJ * 0.2)) || (fails >= 1 && suggestion) || teeBad || fwdBad) status = "mismatch";
+  else if (fails >= Math.max(2, Math.ceil(nJ * 0.2)) || (fails >= 1 && suggestion) || teeBad || fwdBad || unanchored) status = "mismatch";
   else if (fails >= 1 || loose >= Math.max(2, Math.ceil(nJ * 0.25)) || dups.length || missing.length || unnumbered) status = "review";
   // P12R3 (review) — "ok" is a statement about the WHOLE card: a mapped hole the card says nothing about (no par, no
   // yardage) or that cannot be measured was not checked. More than one such hole is "review" (never banked, never
@@ -460,7 +473,10 @@ export function cardRevOf(holes: any[] | null | undefined, tees?: any[] | null):
 export function geoSigOf(mapHoles: any[] | null | undefined): string {
   const f = fnv(); const r5 = (v: any) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 1e5) : "x");
   const pt = (p: any) => (Array.isArray(p) && p.length >= 2 ? `${r5(p[0])},${r5(p[1])}` : "-");
-  const hs = (Array.isArray(mapHoles) ? mapHoles : []).map((h) => `${h?.ref == null ? "?" : Number(h.ref)}|${pt(h?.tee)}|${pt(h?.greenC)}|${(Array.isArray(h?.line) ? h.line : []).map(pt).join(" ")}`).sort();
+  // P12F — the mapped tee boxes are part of the judged geometry (a one-tee card is validated against them), so moving,
+  // adding or removing one makes the stamp stale. A hole with no tee box signs exactly as before.
+  const boxes = (h: any) => { const b = (Array.isArray(h?.tees) ? h.tees : []).filter((t: any) => Array.isArray(t) && t.length).map((t: any) => t.map(pt).join(" ")).sort(); return b.length ? `|T${b.join("/")}` : ""; };
+  const hs = (Array.isArray(mapHoles) ? mapHoles : []).map((h) => `${h?.ref == null ? "?" : Number(h.ref)}|${pt(h?.tee)}|${pt(h?.greenC)}|${(Array.isArray(h?.line) ? h.line : []).map(pt).join(" ")}${boxes(h)}`).sort();
   for (const s of hs) f.str(s + ";");
   return `g${hs.length}-${f.out()}`;
 }

@@ -147,6 +147,13 @@ const TWIN_FAR = await cat("upsert", { name: "Legend at Twin Oaks", where: "Farv
   const t = (await tasksOf(C)).filter((x) => x.code === "card-conflict");
   ok(t.length === 1 && t[0].severity === "review" && /par and stroke index are never changed automatically/.test(t[0].detail), `a contributed scorecard that disagrees with the card on record -> one card-conflict task (${sig(await tasksOf(C))})`);
   const c2 = (await raw()).courses.find((x) => x.id === C.id); ok(c2.holes === rawC.holes && c2.version === rawC.version, "the authoritative card itself is untouched by the conflict task"); }
+// a round that sends only the tee it played (no tees table, the same par / stroke index / yardages) is kept by the
+// catalog as a contribution, but it contradicts nothing: no task
+{ const C = await up("Same Card Golf Club");
+  await cat("upsert", { name: "Same Card Golf Club", where: "Hartland, WI", courseId: C.id, holes: HOLES, defaultTee: "Blue", source: "round", ...AT });
+  const rawC = (await raw()).courses.find((x) => x.id === C.id);
+  ok(!!rawC.candidates && rawC.candidates !== "[]", "fixture check: the catalog kept the round's card as a contribution");
+  await recAudit(); ok((await tasksOf(C)).filter((x) => x.code === "card-conflict").length === 0, `a contribution whose rows equal the card on record is not a conflict (${sig(await tasksOf(C))})`); }
 
 // ------------------------------------------------------------------------------------------------ H
 console.log("H. missing courses (uncatalogued demand)");
@@ -172,6 +179,9 @@ for (const n of ["Alpha Typed GC", "Bravo Typed GC", "Charlie Typed GC", "Delta 
   const auth = (await raw()).courses.find((c) => c.id === m0.cid)?.provenance;
   ok(auth === "provider", "fixture check: the provider import made the record authoritative");
   ok(!(await missing()).some((r) => /typed\s+meadows/i.test(r.name)) && (await list()).counts.missingCourses === 3, "once the course has an authoritative record its demand row leaves by itself"); }
+
+{ await recAudit(); const typed = (await missing()).map((m) => m.cid).filter(Boolean);
+  ok(typed.length >= 1 && !flat(await list()).some((t) => t.code === "card-conflict" && typed.includes(t.cid)), "a golfer-entered record is never a card-conflict task: it has no official card to contradict"); }
 
 // ------------------------------------------------------------------------------------------------ I
 console.log("I. persistent provider failure");
