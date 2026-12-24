@@ -287,8 +287,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
 
       {msg && <div className="sa-msg">{msg}</div>}
       {confirmFill && (
-        <div className="rm-confirm">Place the {pool.length} unassigned golfer{pool.length === 1 ? "" : "s"} into groups of {groupSize}? Registered groups stay together; already-placed golfers aren't moved.
-          <div className="rm-confirm-row"><button className="rm-primary" disabled={busy} onClick={doAutofill}>Place them</button><button className="rm-ghost sm" onClick={() => setConfirmFill(false)}>Cancel</button></div></div>
+        <div className="sa-confirm" role="group" aria-label="Confirm auto-fill" data-testid="sa-fill-confirm">Place the {pool.length} unassigned golfer{pool.length === 1 ? "" : "s"} into groups of {groupSize}? Registered groups stay together; already-placed golfers aren't moved.
+          <div className="sa-confirm-row"><button className="rm-primary" disabled={busy} onClick={doAutofill}>Place them</button><button className="rm-ghost sm" onClick={() => setConfirmFill(false)}>Cancel</button></div></div>
       )}
       {oversized.length > 0 && <div className="sa-warn"><AlertTriangle size={14} /> {oversized.map(groupLabel).join(", ")} {oversized.length === 1 ? "has" : "have"} more than {groupSize} golfers.</div>}
       {!canManage && <p className="cm-help" style={{ marginTop: 4 }}>You can view the roster. Managing groups and passes needs manager access.</p>}

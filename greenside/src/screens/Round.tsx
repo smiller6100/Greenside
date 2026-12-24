@@ -69,7 +69,16 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, testOnly, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
+  const { state, connected, missing, testOnly, joinRefused, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
+  // A refused self-join: the seat taken on this screen is given back and the join sheet returns with the reason.
+  const [joinErr, setJoinErr] = useState("");
+  useEffect(() => {
+    if (!joinRefused) return;
+    try { localStorage.removeItem(`gs:me:${code}`); localStorage.removeItem(`gs:claimed:${code}`); } catch { /* */ }
+    setMe(null); setClaimed(false);
+    setJoinErr(joinRefused.reason === "no-such-group" ? "That foursome is not part of this outing. Pick another." : "This outing's groups are set by the club, so you were not added. Find your name to check in with your group.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinRefused]);
   // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
   const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) { sessionStorage.removeItem(`gs:openScore:${code}`); return "score"; } } catch { /* */ } return "board"; });
   // LOAD9 — the hole map's code and the imagery connection start now (after this first render), overlapping the socket
@@ -1780,9 +1789,19 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
           /* MODAL9 — a required step: closing never joins or claims a seat ("Just watching" stays an explicit
              choice). X / Escape / Back leave to Home with nothing changed; a typed name asks before it is discarded. */
           <Sheet title={state.outing ? (joinGroup ? `Join Group ${joinGroup}` : "Join the outing") : "Join this round"} onClose={() => { location.hash = "#/"; }} backdropClose={false} dirty={!!joinName.trim() && joinName.trim() !== joinSeed.name} dirtyMessage="Leave without joining? Your name isn't saved yet." testId="join-sheet">
-            {state.outing ? (
+            {state.outing && (state as any).regManaged && !isCreator ? (
+              /* A club-run outing with registration: groups come from the club's list, so nobody adds themselves here
+                 (the server refuses it). The golfer finds their name and checks in with their group instead. */
+              <div data-testid="join-managed">
+                <p>The club sets the groups for this outing. Find your name to check in with your group and open its scorecard.</p>
+                {joinErr && <p className="err" role="alert">{joinErr}</p>}
+                <button className="primary" onClick={() => { location.hash = `#/join/${code}`; }}>Find my name</button>
+                <button className="ghostbtn" onClick={() => claim(null)}>Just watching</button>
+              </div>
+            ) : state.outing ? (
               <>
                 <p>{joinGroup ? "Add yourself to this foursome." : "Pick your foursome and add yourself."}</p>
+                {joinErr && <p className="err" role="alert" data-testid="join-err">{joinErr}</p>}
                 {!joinGroup && (
                   <label className="joinrow">Foursome
                     <select className="hcpin" value={pickG} onChange={(e) => setPickGroup(e.target.value)} data-testid="join-group">

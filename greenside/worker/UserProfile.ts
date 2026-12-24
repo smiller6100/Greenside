@@ -311,6 +311,8 @@ export class UserProfile implements DurableObject {
         await this.ctx.storage.put("orgs", next.slice(0, 100));
       } else if (b.removeId) {
         await this.ctx.storage.put("orgs", list.filter((o) => o.orgId !== b.removeId));
+      } else if (b.setRole && b.setRole.orgId) { // the role shown beside a club the account already lists (in place: the order is kept)
+        await this.ctx.storage.put("orgs", list.map((o) => (o.orgId === b.setRole.orgId ? { ...o, role: String(b.setRole.role || "").slice(0, 20) } : o)));
       }
       return Response.json({ ok: true, orgs: (await this.ctx.storage.get<any[]>("orgs")) || [] });
     }

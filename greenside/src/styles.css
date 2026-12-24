@@ -2122,6 +2122,11 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .rm-ic:hover { background: rgba(30,51,82,.07); color: var(--pine); }
 .rm-ic.danger:hover, .rm-ic.danger.on { color: var(--over); background: rgba(216,63,47,.1); }
 .rm-ic.sm { padding: 3px; }
+/* The auto-fill confirmation sits in the page under the bulk actions. It used .rm-confirm (the small "Confirm" tag that
+   hangs beside the delete icon), which placed the question and its two buttons off the left edge of the screen. */
+.sa-confirm { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2, var(--card)); font-size: 14px; line-height: 1.35; }
+.sa-confirm-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.sa-confirm-row button { min-height: 44px; }
 .rm-confirm { position: absolute; top: -8px; right: 100%; margin-right: 4px; background: var(--over); color: #fff; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
 .rm-golfers { margin-top: 9px; display: flex; flex-direction: column; gap: 5px; }
 .rm-golfer { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
@@ -7402,3 +7407,11 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .scard-holebtn:hover span { background: color-mix(in srgb, var(--ink) 7%, var(--card)); }
 .scard-holebtn:active span { background: color-mix(in srgb, var(--ink) 12%, var(--card)); }
 .scard-holebtn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 8px; }
+/* Course staff on a phone: the outing group tools and the tournament desk controls are 44px touch targets (the three
+   group selects were 30px tall, Check in 38px, Lock 32px). Wider screens keep their compact size. */
+@media (max-width: 719px) {
+  .sa-bulk select { min-height: 44px; }
+  .tn-ci { min-height: 44px; }
+  .t5-lock { min-height: 44px; min-width: 68px; }
+  .t5-golfer { min-height: 44px; }
+}

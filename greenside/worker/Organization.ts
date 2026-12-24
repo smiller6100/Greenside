@@ -677,6 +677,9 @@ export class Organization implements DurableObject {
       const currentRole = members[target];
       if (!currentRole || !["owner", "admin", "manager", "proshop", "viewer"].includes(newRole)) return this.bad("bad");
       if (!canChangeRole(actorRole, currentRole, newRole)) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      // Ownership is never granted by a role change. It moves only through the two-step transfer (the owner offers,
+      // the other person accepts, the owner applies), so one tap on a role list cannot hand the club to someone.
+      if (newRole === "owner" && currentRole !== "owner") return Response.json({ ok: false, error: "use-transfer", message: "Ownership moves through Make owner: they accept, then you confirm." }, { status: 400 });
       // Demoting an owner must not drop the last one.
       if (currentRole === "owner" && newRole !== "owner" && wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
       members[target] = newRole;
