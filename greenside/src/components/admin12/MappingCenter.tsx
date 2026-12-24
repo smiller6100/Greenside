@@ -44,7 +44,10 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
   const [view, setViewSt] = useState(viewOf);
   const setView = (v: string) => { setViewSt(v); try { history.replaceState(null, "", `#/admin/mapping${v !== "active" ? `?view=${encodeURIComponent(v)}` : ""}`); } catch { /* */ } };
   useEffect(() => { const on = () => { if (/^#\/admin\/mapping/.test(location.hash)) setViewSt(viewOf()); }; window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-  const [d, setD] = useState<any>(null);
+  // The list is kept with the view it was loaded for, so a view never shows (even for one frame) the rows of the view
+  // that was open before it, and an answer that arrives late for an earlier view is ignored.
+  const [dv, setD] = useState<{ view: string; data: any } | null>(null);
+  const d: any = dv && dv.view === view ? dv.data : null;
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<number | null>(null);
   const [detail, setDetail] = useState<any>(null);          // { task, history } for the open task
@@ -53,7 +56,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
   const [note, setNote] = useState("");
   const load = async (v = view) => {
     setErr("");
-    try { const j: any = await (await fetch(`/api/admin/courses/mapcenter?status=${encodeURIComponent(LOCAL.has(v) ? "active" : v)}`, { headers: H })).json(); if (j.ok) setD(j); else setErr("Couldn't load the Mapping Center."); }
+    try { const j: any = await (await fetch(`/api/admin/courses/mapcenter?status=${encodeURIComponent(LOCAL.has(v) ? "active" : v)}`, { headers: H })).json(); if (j.ok) setD({ view: v, data: j }); else setErr("Couldn't load the Mapping Center."); }
     catch { setErr("Couldn't load the Mapping Center — check the connection."); }
   };
   useEffect(() => { setD(null); setOpen(null); void load(view); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [view, adminKey]);
