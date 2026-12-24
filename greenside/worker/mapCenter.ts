@@ -36,6 +36,7 @@ export type McBasis = {
   /** the provider answered and has no golf holes here */ none: boolean;
   /** the authoritative scorecard judged the map hole by hole */ card: boolean;
   cardState: string | null; verified: boolean;
+  /** WCA — the map in hand is verified by a person or POSITIVELY validated by the authoritative scorecard (optional: a report from an earlier build does not carry it and never closes a `map-unvalidated` task) */ validated?: boolean;
   /** hole numbers present in the map (repeats kept) */ refs: number[];
 };
 /** GAP1(d) — what a report (and so a task) was judged against: the scorecard revision (`cardRevOf`, every tee's rows) and
@@ -46,7 +47,7 @@ export type McReport = { cid: string; layout: string | null; src: "golfer" | "wa
 /** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
  *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make
  *  in the mapping workspace, and the last one would file a task for every golfer-created course. */
-export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing"]);
+export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "map-unvalidated", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing"]);
 /** Codes whose tasks are kept from the catalog's own records (mcDirect), not from a map report: a report neither files
  *  nor resolves them. `pin-suggestion`: a golfer's pin waiting for review is an outstanding correction.
  *  `location-missing`: golfers start rounds at a catalog course that has no saved location, so no map can be asked for
@@ -97,6 +98,7 @@ function buildReport0(i: { cid: string; layout: string | null; src: McReport["sr
     if (loopTask && x.code === "ambiguous-build") continue;
     add(x.code, x.severity, x.detail, x.hole);
   }
+  basis.validated = avail && (!!i.verified || (!!card && !loopTask && !raw.some((x) => x.code === "course-mismatch" || x.code === "map-unvalidated" || x.code === "ambiguous-build")));
   // Structural evidence (card or no card). A person verified a verified map: its routing is not second-guessed.
   if (avail && !i.verified) {
     let s: any = null, se: any = null; try { se = structuralEvidence(m); s = m.struct && typeof m.struct === "object" ? m.struct : structSummary(se); } catch { s = null; }
@@ -133,6 +135,7 @@ export function gone(code: string, hole: number, b: McBasis): string | null {
     case "duplicate-number": return b.map && has === 1 ? "the hole number is now mapped once" : null;
     case "tee-missing": case "green-missing": return b.map && has >= 1 ? "the hole now has it mapped" : null;
     case "hole-fails-card": case "verified-conflict": return b.map && b.card && has >= 1 ? "the hole now agrees with the scorecard (or the conflict was resolved)" : null;
+    case "map-unvalidated": return b.map && b.validated === true ? (b.verified ? "the map was verified by a person" : "the map is now positively validated against the scorecard") : null;
     case "course-mismatch": case "numbering-suggestion": return b.map && b.card ? "the map now fits the scorecard" : null;
     case "loop-unassigned": return b.map ? (b.verified ? "the map was verified by a person" : "the loop this course plays is now identified") : null;
     case "ambiguous-build": case "hole-unnumbered": return b.map ? "no longer detected in the map" : null;

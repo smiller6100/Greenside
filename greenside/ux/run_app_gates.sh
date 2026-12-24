@@ -67,6 +67,7 @@ ux/prem_compete_app_test.mjs
 ux/prem_ops_app_test.mjs
 ux/prem_personal_app_test.mjs
 ux/rv1_golfer_app_test.mjs
+ux/wca_wrongcourse_app_test.mjs
 ux/netguard_static_test.mjs
 ux/evidence_static_test.mjs
 ux/premium_rules_behaviour_test.mjs

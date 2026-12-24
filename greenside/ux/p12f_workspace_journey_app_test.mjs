@@ -236,7 +236,9 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   // ---- 10. preview and publish
   await pg.getByRole("button", { name: "Preview" }).click(); await pg.locator('[data-testid="mw-review"]').waitFor({ timeout: 8000 });
   { const tx = (await pg.locator('[data-testid="mw-review"]').textContent()).replace(/\s+/g, " "); const cell = (await pg.locator('[data-testid="mw-pv-holes"] .mw-pv-hole').first().textContent()).replace(/\s+/g, " ");
-    ok(/Preview: what golfers would receive/.test(tx) && /Nothing is published yet/.test(tx) && new RegExp(`^1 ?${tY} yds$`).test(cell), `${tag}: the preview shows golfers would get hole 1 at ${tY} yds, and that nothing is published yet (${cell})`); }
+    // WCA: a published map that is not verified, and that the scorecard cannot positively confirm (one hole of nine is
+    // mapped), gives golfers no distances. The preview says so before anything is published, and says what to do.
+    ok(/Preview: what golfers would receive/.test(tx) && /Nothing is published yet/.test(tx) && /Golfers are shown NO distances: nothing positively ties this map to the scorecard yet and it is not verified\. Verify it to show distances\./.test(tx) && /^1 ?no distance$/.test(cell), `${tag}: the preview says nothing is published yet, and that golfers get no distances from this map until it is verified (${cell})`); }
   await pg.getByRole("button", { name: "Close preview" }).click();
   await pg.getByRole("button", { name: "Publish", exact: true }).click(); await answer(pg, "Hole 1 traced on the imagery");
   await pg.locator(".mw-msg", { hasText: /Published version 1/ }).waitFor({ timeout: 10000 });
@@ -247,6 +249,12 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.getByRole("button", { name: "History" }).last().click(); await pg.locator('[data-testid="mw-revs"]').waitFor({ timeout: 8000 });
   ok(/Version 1 \(published\)/.test(await pg.locator('[data-testid="mw-revs"]').textContent()) && /Hole 1 traced on the imagery/.test(await pg.locator('[data-testid="mw-revs"]').textContent()), `${tag}: the revision history has it, with the reason`);
   await pg.getByRole("button", { name: "Close history" }).click();
+  // WCA: the administrator verifies the map they traced (reason and evidence, audited); only then do golfers get distances
+  { const pre = await (await api(`/api/holemap?lat=${S.G[0]}&lng=${S.G[1]}&holes=9&hv=1&cid=${C.id}&course=${encodeURIComponent(NAME)}`)).json();
+    ok(pre.available === true && pre.guidance === "withheld" && pre.guidanceWhy === "unvalidated", `${tag}: published but not verified: golfers are served it with guidance withheld (${pre.guidance}/${pre.guidanceWhy})`);
+    await pg.getByRole("button", { name: "Verify", exact: true }).click(); await answer(pg, "Traced on the imagery and checked against the card"); await answer(pg, "Aerial imagery and the club's yardage book (test)");
+    await pg.locator(".mw-msg", { hasText: /Map verified/ }).waitFor({ timeout: 10000 });
+    ok((await pg.locator('[data-testid="mw-state"]').textContent()).trim().startsWith("Verified") && dialogs.length === 0, `${tag}: the administrator verifies it with a reason and evidence (${(await pg.locator('[data-testid="mw-state"]').textContent()).trim()})`); }
   await ctx.close();
 
   // ---- 11. a golfer plays it

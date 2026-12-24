@@ -668,7 +668,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
             return (
               <>
                 <p className={`mw-pv-state ${withheld || !g.available ? "bad" : held.length ? "warn" : "ok"}`} data-testid="mw-pv-state" data-geo={st}>
-                  {!g.available ? "Golfers get no map: no hole has a green yet." : withheld ? "Golfers are shown NO distances: this map does not match the scorecard and is not verified." : GEO_LABEL[st] || "Golfers see distances"}
+                  {!g.available ? "Golfers get no map: no hole has a green yet." : withheld ? (g.guidanceWhy === "mismatch" ? "Golfers are shown NO distances: this map does not match the scorecard and is not verified." : g.guidanceWhy === "ambiguous" ? "Golfers are shown NO distances: several courses or nines are blended in this map and it is not verified." : "Golfers are shown NO distances: nothing positively ties this map to the scorecard yet and it is not verified. Verify it to show distances.") : GEO_LABEL[st] || "Golfers see distances"}
                   {!withheld && held.length ? ` Held back (shown as being checked): hole${held.length > 1 ? "s" : ""} ${held.join(", ")}.` : ""}
                   {g.conflict && g.conflict.length ? ` Verified, but flagged for review: hole${g.conflict.length > 1 ? "s" : ""} ${g.conflict.join(", ")}.` : ""}
                 </p>

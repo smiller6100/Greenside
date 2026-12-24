@@ -6,7 +6,9 @@
 //     identity (Organization `displayCourse`), never through a round: with nobody playing the course is still drawn.
 //  2. Geometry comes through the one shared-map path golfers use (worker/sharedMap.ts loadCourseMap + stampAssoc +
 //     enforceHolds, catalog identity only). A display never names a coordinate or a course of its own, so it cannot be
-//     handed another course's holes; a hole the catalog holds is not drawn; a withheld map is not drawn at all.
+//     handed another course's holes; a hole the catalog holds is not drawn; a map withheld because it cannot be
+//     this scorecard (or blends several courses) is not drawn at all. WCA: a map that is merely not positively
+//     validated yet IS drawn here (golfers get no distances from it; a drawing carries none).
 //  3. What leaves the server is a drawing: hole numbers, pars, centre lines, tees, greens, fairways, bunkers and water.
 //     No yardage and no distance is sent (a display measures nothing).
 //  4. A group gets a MARKER only when (a) it is on the public pace board already (anonymous tracking number), (b) its
@@ -71,7 +73,9 @@ export function projectDisplayMap(map: any, cardHoles: number): DisplayMap {
 /** What a display is told about the course's map. `checking`: geometry exists but the catalog withholds it. */
 export function displayStateOf(served: any | null, drawn: DisplayMap): DisplayState {
   if (served && served.available && Array.isArray(served.holes)) {
-    if (served.serverHeld === "all" || served.guidance === "withheld") return "checking";
+    // WCA — a map that is only "not validated yet" is still drawn (a drawing carries no distance); one that cannot be
+    // this scorecard, or blends several courses, is not.
+    if (served.serverHeld === "all" || (served.guidance === "withheld" && served.guidanceWhy !== "unvalidated")) return "checking";
     return drawn.holes.length ? "mapped" : drawn.held.length ? "checking" : "unmapped";
   }
   return served && served.reason === "provider-unavailable" ? "unavailable" : "unmapped";

@@ -392,6 +392,7 @@ run "FINAL capacity: mixed scenario, 3 courses / 60 golfers (local simulation)" 
 run "RV1 security: IPv6 /64 rate-limit keys, friend-request inbox" "node" worker/rv1_security_test.mjs
 run "RV1 upgrade from the live build: admin resolutions and pin bindings survive" "node" worker/rv1_upgrade_test.mjs
 run "RV1 mapping: numbering needs ground routing, card-numbered maps unbanked, one-tee nines" "node" worker/rv1_mapping_test.mjs
+run "WCA: guidance only from a positively validated or verified map; wrong pairings shown: zero" "node" worker/wca_validation_test.mjs
 run "RV1 units: league label, outing foursomes, map ends, loopback host" "node" worker/rv1_units_test.mjs
 run "RV2 units: Cup team labels, test-round state, diagram credit, season dates" "node" worker/rv2_units_test.mjs
 run "RV2 league guard: a tournament round is not a league card; platform-owner flag" "node" worker/rv2_league_guard_test.mjs

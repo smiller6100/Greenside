@@ -290,7 +290,7 @@ const clean = (id, r, n, name) => {
   ok(refsOf(r.m).join() === seq(n) && !r.m.ambiguous, `${id}: ${n} holes numbered 1..${n}, each once, not ambiguous (${refsOf(r.m).join()})`);
   ok(real(r.f.ways, r.m), `${id}: every returned hole is a hole way of the fixture — none fabricated, none twice`);
   ok(r.st.complete && r.st.contained === n && !r.st.continuityBreaks.length && !r.st.reversed.length && r.st.measurable === n, `${id}: complete, all ${n} contained in the boundary, routing continuous, none suspected reversed`);
-  ok(neverVerified(r.m) && r.m.geoState === "unchecked" && r.m.guidance !== "withheld", `${id}: with no scorecard the state is "unchecked" — never verified or plausible`);
+  ok(neverVerified(r.m) && r.m.geoState === "unchecked" && r.m.guidance === "withheld" && r.m.guidanceWhy === "unvalidated" && r.m.holes.every((h) => !h.held), `${id}: with no scorecard the state is "unchecked" — never verified or plausible; WCA: nothing validates it, so it gives no distances (the geometry is still in the answer for a caller that draws it)`);
 };
 
 // ---- G1. Timber Ridge: the owner's reference is East Lansing, Michigan. The Minocqua, Wisconsin course is a DIFFERENT course with the same name.
@@ -374,7 +374,7 @@ const clean = (id, r, n, name) => {
 {
   const Q = (name, d = 0) => ({ lat: 52.4961 + d, lng: -9.6787, holes: 18, name });
   const o = await run("ballybunion_ie", "Ballybunion Golf Club — Old Course (County Kerry, Ireland)", Q("Ballybunion Golf Club — Old Course")), c = await run("ballybunion_ie", "Ballybunion Golf Club — Cashen Course", Q("Ballybunion Golf Club — Cashen Course", 0.0001)), n = await run("ballybunion_ie", "Ballybunion Golf Club (no course named)", Q("Ballybunion Golf Club", 0.0002));
-  for (const [id, r, key] of [["old", o, "oldcourse"], ["cashen", c, "cashen"]]) ok(r.m.available && refsOf(r.m).join() === seq(18) && !r.m.ambiguous && r.m.loop.join() === key && r.m.loopBy === "name" && real(r.f.ways, r.m) && r.st.complete && !r.st.continuityBreaks.length && r.m.guidance !== "withheld", `ballybunion ${id}: the named course's 18 holes, complete and continuous (loop ${r.m.loop})`);
+  for (const [id, r, key] of [["old", o, "oldcourse"], ["cashen", c, "cashen"]]) ok(r.m.available && refsOf(r.m).join() === seq(18) && !r.m.ambiguous && r.m.loop.join() === key && r.m.loopBy === "name" && real(r.f.ways, r.m) && r.st.complete && !r.st.continuityBreaks.length && r.m.guidanceWhy === "unvalidated" /* WCA: no scorecard judged it, so it is neither ambiguous nor a mismatch, and it gives no distances until validated */, `ballybunion ${id}: the named course's 18 holes, complete and continuous (loop ${r.m.loop})`);
   ok(!o.m.holes.some((h) => c.m.holes.some((x) => x.tee[0] === h.tee[0] && x.tee[1] === h.tee[1])), "ballybunion: Old and Cashen share no hole");
   ok(o.m.holes.every((h) => /^Old Course/.test(o.f.ways[wayIdx(o.f.ways, h)].tags.name || "")), "ballybunion old: every hole is an OSM way named \"Old Course n\"");
   const c10 = c.m.holes.find((h) => h.ref === 10), w10 = c.f.ways[wayIdx(c.f.ways, c10)], c11 = c.m.holes.find((h) => h.ref === 11), w11 = c.f.ways[wayIdx(c.f.ways, c11)];
@@ -461,7 +461,7 @@ console.log("\n== H. through the catalog (identity, layouts, loop chosen by card
   const rec = await up({ name: "Kennemer Golf & Country Club", where: "Zandvoort, NL", lat: 52.3737, lng: 4.5575, holes: [...nine("Van Hengel", 0), ...nine("Pennink", 9), ...nine("Colt", 18)], source: "provider", coordSrc: "provider" });
   const osm = FIX.kennemer_nl.osmDoc; const q = (layout) => holemap(osm, { lat: 52.3737, lng: 4.5575, holes: 18, name: "Kennemer Golf & Country Club", cid: rec.id, layout });
   const a = await q("n:pennink+colt");
-  ok(a.available && a._live && a.cid === rec.id && a.layout === "n:pennink+colt" && a.loopBy === "layout" && refsOf(a).join() === seq(18) && !a.ambiguous && a.guidance !== "withheld", `H1: catalog course + layout n:pennink+colt -> the Pennink and Colt loops as holes 1-18 (cid ${a.cid}, layout ${a.layout})`);
+  ok(a.available && a._live && a.cid === rec.id && a.layout === "n:pennink+colt" && a.loopBy === "layout" && refsOf(a).join() === seq(18) && !a.ambiguous && a.guidanceWhy === "unvalidated" /* WCA: no scorecard judged it, so it is neither ambiguous nor a mismatch, and it gives no distances until validated */, `H1: catalog course + layout n:pennink+colt -> the Pennink and Colt loops as holes 1-18 (cid ${a.cid}, layout ${a.layout})`);
   const sv = await saved(`cid:${rec.id}/n:pennink+colt`), svWhole = await saved(`cid:${rec.id}`);
   ok(!sv.found && !svWhole.found && a.geoState === "unchecked" && !a.assoc && !a.validation && !a.trusted, "H1: the composed map is served unchecked for this answer and is banked nowhere (not under cid:<id>/n:pennink+colt, not under the bare course id) until nines are validated");
   const a2 = await q("n:pennink+colt"); ok(a2.available && a2.holes.length === 18 && a2.holes[0].line.join() === a.holes[0].line.join() && a2.loopBy === "layout" && a2.geoState === "unchecked" && !(await saved(`cid:${rec.id}/n:pennink+colt`)).found, "H1: asked again, the same loops are selected again and it is still not banked");
@@ -543,7 +543,7 @@ console.log("\n== I. review fixes: hole number from a name, one-letter loops, co
   const names = ["Tea Olive", "Pink Dogwood", "Flowering Peach", "Flowering Crab Apple", "Magnolia", "Juniper", "Pampas", "Yellow Jasmine", "Carolina Cherry", "Camellia", "White Dogwood", "Golden Bell", "Azalea", "Chinese Fir", "Firethorn", "Redbud", "Nandina", "Holly"];
   const d2 = { elements: [...L.map((h, k) => holeWay(h, { ref: String(k + 1), name: `${k + 1} - ${names[k]}` }))] };
   const m2 = await holemap(d2, { lat: P(0, 0)[0], lng: P(0, 0)[1] + 0.0008, holes: 18, name: "Synthetic Named Holes Golf Club" });
-  ok(m2.available && refsOf(m2).join() === seq(18) && !m2.ambiguous && !(m2.loops && m2.loops.length > 1) && m2.guidance !== "withheld", `I2: holes that each carry their own name are one course of 18, not eighteen "loops" (loops ${JSON.stringify((m2.loops || []).map((l) => l.key || l))})`);
+  ok(m2.available && refsOf(m2).join() === seq(18) && !m2.ambiguous && !(m2.loops && m2.loops.length > 1) && m2.guidanceWhy === "unvalidated" /* WCA: no scorecard judged it, so it is neither ambiguous nor a mismatch, and it gives no distances until validated */, `I2: holes that each carry their own name are one course of 18, not eighteen "loops" (loops ${JSON.stringify((m2.loops || []).map((l) => l.key || l))})`);
 }
 { // I3. a one-letter loop is named by a compass word, never by the initial of some other word in the course's name
   ok(!groupMatchesName({ key: "e", label: "e" }, "Elkhorn") && !groupMatchesName({ key: "e", label: "e" }, "Event") && !groupMatchesName({ key: "w", label: "w" }, "Wisconsin") && !groupMatchesName({ key: "s", label: "s" }, "Sandbelt") && !groupMatchesName({ key: "w", label: "w" }, "Women"), "I3: E / W / S are not Elkhorn, Event, Wisconsin, Sandbelt or Women");
@@ -598,7 +598,7 @@ console.log("\n== I. review fixes: hole number from a name, one-letter loops, co
   const doc3 = { elements: [{ type: "way", id: SID++, tags: { leisure: "golf_course", name: "Synthetic Half Boundary Golf Club" }, geometry: sq(0, 0, 520).map(ll) }, ...F.map((h, i) => holeWay(h, { ref: String(i + 1) })), ...G.map((h, i) => holeWay(h, { ref: String(i + 10) }))] };
   const m3 = await holemap(doc3, { lat: O[0], lng: O[1] + 0.0012, holes: 18, name: "Synthetic Half Boundary Golf Club" });
   const outM = (m3.holes || []).filter((h) => h.q && h.q.out >= 250).length;
-  ok(m3.available && refsOf(m3).join() === seq(18) && outM >= 5 && !m3.holdHoles && !(m3.struct && m3.struct.held) && m3.guidance !== "withheld", `I7: holes 10-18 lie up to 900 m outside the drawn boundary (${outM} of them 250 m or more) and follow on from hole 9: none is held (${JSON.stringify(m3.holdHoles || [])})`);
+  ok(m3.available && refsOf(m3).join() === seq(18) && outM >= 5 && !m3.holdHoles && !(m3.struct && m3.struct.held) && m3.guidanceWhy === "unvalidated" /* WCA: no scorecard judged it, so it is neither ambiguous nor a mismatch, and it gives no distances until validated */, `I7: holes 10-18 lie up to 900 m outside the drawn boundary (${outM} of them 250 m or more) and follow on from hole 9: none is held (${JSON.stringify(m3.holdHoles || [])})`);
   // (control) a hole far away that nothing joins is still held
   const far = { tee: P(6000, 6000), green: P(6300, 6000) };
   const doc4 = { elements: [...doc3.elements.filter((e) => e.tags.ref !== "14").map((e) => ({ ...e })), holeWay(far, { ref: "14" })] };

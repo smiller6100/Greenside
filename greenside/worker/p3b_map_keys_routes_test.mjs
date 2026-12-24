@@ -164,7 +164,7 @@ ok(!(await doGet(`key=${lKey}`)).map.holes[7].teeSets, "legacy row not modified 
 qa = await api(`/api/admin/courses/qa?id=${cid}&tee=White`, null, { "x-admin-key": "K" });
 ok((qa.body.teeAssoc || []).find((h) => h.num === 8).tees.find((t) => t.name === "White").status === "verified", "QA now shows hole 8 White as confirmed");
 // Golfer's hole map (current client: sends the round's catalog course id) carries the verified association
-r = await api("/api/holemap", { lat: L[0], lng: L[1], holes: 18, card: [], course: "Fixture Legends", courseId: cid });
+r = await api("/api/holemap", { lat: L[0], lng: L[1], holes: 18, card: [], course: "Fixture Legends", courseId: cid, hv: 1 /* as the current client sends: it applies the hold list itself (WCA: without it an unvalidated map arrives with no geometry) */ });
 ok(r.body.holes.find((h) => h.ref === 8)?.teeSets?.White?.verified === true, "golfer's hole map carries the confirmed White box");
 // Assign the box the hole line starts in to Black on hole 1
 const as1 = await api("/api/admin/courses/teeassoc", { id: cid, tee: "Black", hole: 1, box: 0 }, { "x-admin-key": "K" });
@@ -172,7 +172,7 @@ ok(as1.body.ok && as1.body.teeSets.Black.box === 0, "admin can assign the line-s
 // Survives an automatic map refresh (higher-confidence OSM save without teeSets)
 const ref = mkMap(18, L); ref.holes[7] = mkHole(8, 4, at(L, 600 * 8), 409, [343]);
 await doPost("/savemap", { coordkey: "cid:" + cid, name: "osm", map: ref, confidence: 0.9, legacy: lKey, scope: "fixturelegends", force: true }); // P12 round 3: seeded (this golfer-created course has no authoritative card, so an unforced automatic save is refused)
-r = await api("/api/holemap", { lat: L[0], lng: L[1], holes: 18, card: [], course: "Fixture Legends", courseId: cid });
+r = await api("/api/holemap", { lat: L[0], lng: L[1], holes: 18, card: [], course: "Fixture Legends", courseId: cid, hv: 1 /* as the current client sends: it applies the hold list itself (WCA: without it an unvalidated map arrives with no geometry) */ });
 ok(r.body.holes.find((h) => h.ref === 8)?.teeSets?.White?.verified === true && r.body.holes.find((h) => h.ref === 1)?.teeSets?.Black, "confirmed tee boxes survive a map refresh");
 // Clear
 const cl = await api("/api/admin/courses/teeassoc", { id: cid, tee: "White", hole: 8, clear: true }, { "x-admin-key": "K" });

@@ -70,7 +70,7 @@ console.log("B. a course's own tees");
   console.log(`   earlier rule rejected on its own course: ${was.join("; ") || "none"}`);
   ok(n === 27 && was.length === 2 && was.every((x) => /Teal/.test(x)), `reproduced: the earlier rule rejected the shortest forward tee of two courses on their own course (${was.length} of ${n})`);
   ok(now.length === 0, `now no tee of a course's own official card is rejected, with tee boxes or with centrelines only (${now.length} of ${n * 2}: ${now.join(", ") || "none"})`);
-  ok(review.length > 0 && review.every((x) => /Teal|Green|Orange/.test(x)), `the far-forward tees are kept but not called validated (${[...new Set(review)].join(", ")})`);
+  ok(review.length > 0 && review.every((x) => /Gold|Red|Teal|Green|Orange/.test(x)), `the forward tees are not rejected and not called validated where nothing positive ties them to the map (WCA: never a Black, Blue or White tee) (${[...new Set(review)].join(", ")})`);
 }
 
 // ---------------------------------------------------------------------------------------------- C. wrong courses
@@ -147,6 +147,6 @@ console.log("F. tee association by playing distance");
   const dropped = JSON.parse(JSON.stringify(g)); dropped.find((x) => (x.tees || []).length).tees = [];
   ok(ENG.geoSigOf(g) === ENG.geoSigOf(JSON.parse(JSON.stringify(g))) && ENG.geoSigOf(moved) !== ENG.geoSigOf(g) && ENG.geoSigOf(dropped) !== ENG.geoSigOf(g), "the geometry signature covers the mapped tee boxes: moving or removing one makes a stored validation stamp stale");
   ok(ENG.geoSigOf(linesOnly(g)) === ENG.geoSigOf(linesOnly(g).map((x) => ({ ...x, tees: [] }))), "a hole without tee boxes signs the same with or without an empty list"); }
-ok(ASSOC_ENGINE === 8, "the engine revision is bumped, so stored validation stamps made under the earlier rule are judged again");
+ok(ASSOC_ENGINE === 9, "the engine revision is bumped, so stored validation stamps made under the earlier rule are judged again");
 console.log(`\nP12F tee fit: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

@@ -1519,10 +1519,14 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
 // holes with no playable geometry, and every hole when guidance is withheld: there is nothing left to measure from.
 // Returns the map to answer with: a COPY when anything is withheld (the loaded map itself is still read after the
 // response, by the Mapping Center report).
-function enforceHolds(map: any, capable: boolean): any {
+// WCA — `drawOnly` is a DISPLAY (clubhouse dashboard, TV, spectator course view): what it receives is projected to a
+// drawing with no yardage and no distance (worker/displayCourse.ts). A map that is merely not validated yet
+// (guidanceWhy "unvalidated") may still be DRAWN there, minus its held holes; a map that cannot be this scorecard or
+// that blends several courses is not drawn at all, as before. A golfer's client never passes drawOnly.
+function enforceHolds(map: any, capable: boolean, drawOnly = false): any {
   if (capable || !map || !map.available || !Array.isArray(map.holes)) return map;
   const stub = (h: any) => ({ ref: h?.ref, par: h?.par ?? null, tee: null, greenC: null, line: [], fairways: [], rough: [], tees: [], hazards: [], held: true });
-  if (map.guidance === "withheld") return { ...map, holes: map.holes.map(stub), serverHeld: "all" };
+  if (map.guidance === "withheld" && !(drawOnly && map.guidanceWhy === "unvalidated")) return { ...map, holes: map.holes.map(stub), serverHeld: "all" };
   const hold = new Set<number>((Array.isArray(map.holdHoles) ? map.holdHoles : []).map(Number)); if (!hold.size) return map;
   return { ...map, holes: map.holes.map((h: any) => (hold.has(Number(h?.ref)) ? stub(h) : h)), serverHeld: [...hold].sort((a, b) => a - b) };
 }
@@ -4198,7 +4202,7 @@ const app = {
       let served: any = L.map ? JSON.parse(JSON.stringify(L.map)) : null;
       if (served && served.available) {
         stampAssoc(served, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked });
-        served = enforceHolds(served, false); // a display never claims it can apply holds itself: held holes arrive empty
+        served = enforceHolds(served, false, true); // a display never claims it can apply holds itself: held holes arrive empty
       }
       const drawn = projectDisplayMap(served, nHoles);
       const state = displayStateOf(served, drawn);
@@ -4246,7 +4250,7 @@ const app = {
         // saved maps only: a spectator page never causes a provider request of its own
         const L = await loadCourseMap({ ...mapDeps(env, ctx), live: async () => Response.json({ available: false, reason: "no-geometry" }), metric: undefined }, { lat: ident.at[0], lng: ident.at[1], wantHoles: nHoles, course: null, ident });
         let served: any = L.map ? JSON.parse(JSON.stringify(L.map)) : null;
-        if (served && served.available) { stampAssoc(served, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: true }); served = enforceHolds(served, false); }
+        if (served && served.available) { stampAssoc(served, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: true }); served = enforceHolds(served, false, true); }
         const drawn = projectDisplayMap(served, nHoles); const state = displayStateOf(served, drawn);
         course = { state, course: { name: ident.name || String(st.courseName || "Course"), holes: nHoles, test: false, ...(mi!.layout ? { layout: layoutLabel(mi!.layout) } : {}) }, map: state === "mapped" ? drawn : null };
       }
@@ -4827,7 +4831,9 @@ const app = {
       mcObserve(env, ctx, pIdent, L, "golfer"); // P12R3 — Mapping Center: judged on the catalog's map and card only (never the client's card)
       let map: any = L.map; const pVerified = L.verified, mk = { scope: L.scope };
       // P12R3 (review) — the client's card is ONE selected tee: its yardage is a floor for the mapped length (see selectedTeeRows)
-      const pCard = L.card || (!pIdent?.layout && sent.length >= 3 ? selectedTeeRows(sent) : null);
+      // WCA — also for a selection of nines: without a validated layout map nothing is shown on the catalog's word, and the
+      // golfer's own card (the composed layout, numbered as played) can only positively validate it for this golfer.
+      const pCard = L.card || (sent.length >= 3 ? selectedTeeRows(sent) : null);
       if (map && map.available && !L.card && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) { map = JSON.parse(JSON.stringify(map)); numberHolesFromCard(map, card); }
       if (map && mk.scope) map.scope = mk.scope;
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }

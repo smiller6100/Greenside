@@ -311,7 +311,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       if (!inline && (props as SheetProps).purpose === "competition" && lat != null && lng != null && !nines) {
         setGeoState("loading");
         const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 15000);
-        fetch(`/api/holemap?lat=${lat}&lng=${lng}&holes=${holes.length}`, { signal: ctrl.signal }).then((r) => r.json()).then((m: any) => {
+        fetch(`/api/holemap?lat=${lat}&lng=${lng}&holes=${holes.length}&hv=1` /* WCA: geometry for the card-vs-map check only; no distance is shown from it */, { signal: ctrl.signal }).then((r) => r.json()).then((m: any) => {
           if (seq !== detailSeq.current) return;
           if (m && m.available && Array.isArray(m.holes) && m.holes.length) { setGeo({ map: m }); setGeoState("ok"); } else setGeoState("none");
         }).catch(() => { if (seq === detailSeq.current) setGeoState("none"); }).finally(() => clearTimeout(tm));
