@@ -85,10 +85,12 @@ export class GolfRound implements DurableObject {
   rstore!: RoundStore;
   // SPECT — spectator board sockets (tag "spect"), created on first use; invisible to every round broadcast.
   _spect: SpectHub | null = null;
+  _rawCtx: DurableObjectState | null = null; // unwrapped state, for the TEST_MODE /__abort seam only
   get spect(): SpectHub { return this._spect || (this._spect = new SpectHub(this)); }
 
   constructor(ctx: DurableObjectState, env: Env) {
     const test = (env as any)?.TEST_MODE === "1";   // STORE
+    this._rawCtx = ctx;
     // STORE2 — journal layout only when STORE_JOURNAL="on" AND the round is in the release registry; default = legacy layout.
     this.rstore = new RoundStore(ctx.storage, { ledgerCap: () => this._pruneCapTest || 1000, journal: journalEnabled(env as any), register: (code: string) => storeRegister(env as any, code), idleMs: test ? Number((env as any)?.STORE_IDLE_MS) || undefined : undefined, crashAfter: test && (env as any)?.STORE_CRASH_AFTER != null ? Number((env as any).STORE_CRASH_AFTER) : undefined, bytes: test && (env as any)?.STORE_STATS === "1", passthrough: test && (env as any)?.STORE_PASSTHROUGH === "1", test });
     this.ctx = spectCtx(this.rstore.wrapCtx(ctx));   // STORE; SPECT: untagged getWebSockets() excludes spectator sockets
@@ -115,6 +117,9 @@ export class GolfRound implements DurableObject {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    // CAPACITY bench seam (TEST_MODE only; production never binds it): kill THIS object mid-request, the way the platform
+    // does when it evicts or resets one object, so benches can prove recovery from an individual object failure.
+    if (url.hostname === "do" && url.pathname.endsWith("/__abort") && (this.env as any).TEST_MODE === "1") { (this._rawCtx as any).abort("capacity bench: simulated object failure"); return new Response("aborted"); }
     if (url.hostname === "do" && url.pathname.endsWith("/__store") && (this.env as any).TEST_MODE === "1") return this.rstore.testRoute(await request.json<any>().catch(() => ({}))); // STORE
     if (url.hostname === "do" && url.pathname.endsWith("/__store-release") && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return Response.json(b?.action === "fold" ? await this.rstore.drainFold() : { ok: true, status: await this.rstore.layoutStatus() }); } // STORE2 — worker-internal (admin drain)
 

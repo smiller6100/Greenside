@@ -459,8 +459,13 @@ function golfCourseCenters(data: any): { lat: number; lng: number; osmId: string
 }
 
 // Resolve a course to coordinates, returning debug on failure so we can see what OSM returned.
-// Polite to Nominatim (~1 req/sec), keeps only golf_course results, and never caches a miss.
-async function geocodeWithDebug(env: any, name: string, where: string): Promise<{ coords: { lat: number; lng: number } | null; debug: any }> {
+// Polite to Nominatim (~1 req/sec), keeps only golf_course results.
+// FINAL §J — a miss is remembered BRIEFLY (never as a location): a course the providers answered for and did not
+// find is not asked about again for an hour; a lookup that hit a provider failure is not retried for five minutes.
+// Before, every round start at such a course and every phone opening such a round repeated the whole lookup
+// (several provider requests and seconds of waiting each time). A found location is cached exactly as before.
+const GEO_MISS_TTL_S = 3600, GEO_OUTAGE_TTL_S = 300;
+async function geocodeWithDebug(env: any, name: string, where: string, opt?: { fresh?: boolean }): Promise<{ coords: { lat: number; lng: number } | null; debug: any }> {
   if (!name) return { coords: null, debug: { reason: "no-name" } };
   // Private clubs that public geocoders can't resolve by name. Matched on a distinctive
   // lowercased phrase in the course name; checked before any network lookup.
@@ -475,7 +480,8 @@ async function geocodeWithDebug(env: any, name: string, where: string): Promise<
   const UA = "GreenSideStrokes/1.0 (+https://greensidestrokes.com; golf hole maps)";
   const cacheKey = `https://cache/geo/v5/${encodeURIComponent((name + "|" + w).toLowerCase())}`;
   const cache = (caches as any).default;
-  try { const hit = await cache.match(cacheKey); if (hit) { const j: any = await hit.json(); if (j && j.lat != null) return { coords: { lat: j.lat, lng: j.lng }, debug: { cached: true } }; } } catch { /* */ }
+  try { const hit = await cache.match(cacheKey); if (hit) { const j: any = await hit.json(); if (j && j.lat != null) return { coords: { lat: j.lat, lng: j.lng }, debug: { cached: true } }; if (j && j.miss && !opt?.fresh) return { coords: null, debug: { cached: true, miss: j.miss } }; } } catch { /* */ }
+  let outage = false; // a provider failed to answer (as opposed to answering "nothing by that name")
 
   const cleaned = name.replace(/\s+[-—/|]\s+/g, " ").trim();
   const parts = name.split(/\s+[-—/|]\s+/).map((s) => s.trim()).filter(Boolean);
@@ -494,6 +500,7 @@ async function geocodeWithDebug(env: any, name: string, where: string): Promise<
     if (env.GOLF_API_KEY) {
       try {
         const res = await fetch(`${GOLF_API}/search?search_query=${encodeURIComponent(q)}`, { headers: { Authorization: `Key ${env.GOLF_API_KEY}` } });
+        if (!res.ok) outage = true;
         if (res.ok) {
           const loc = (((await res.json()) as any).courses || [])[0]?.location || {};
           if (loc.latitude != null && loc.longitude != null) {
@@ -502,12 +509,12 @@ async function geocodeWithDebug(env: any, name: string, where: string): Promise<
             return { coords, debug: { ...debug, hit: "golfapi:" + q } };
           }
         }
-      } catch { /* */ }
+      } catch { outage = true; }
     }
     await sleep(1100); // honour Nominatim's ~1 req/sec policy
     try {
       const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`, { headers: { "user-agent": UA, "accept": "application/json" } });
-      if (!res.ok) { debug.tried.push({ q, status: res.status }); continue; }
+      if (!res.ok) { outage = true; debug.tried.push({ q, status: res.status }); continue; }
       const arr = (((await res.json()) as any) || []) as any[];
       debug.tried.push({ q, n: arr.length, types: arr.slice(0, 3).map((h) => (h.class || h.category) + "/" + h.type) });
       const golf = arr.find((h) => (h.class === "leisure" || h.category === "leisure") && h.type === "golf_course");
@@ -519,7 +526,7 @@ async function geocodeWithDebug(env: any, name: string, where: string): Promise<
           return { coords, debug: { ...debug, hit: "osm:" + q } };
         }
       }
-    } catch { debug.tried.push({ q, status: "fetch-failed" }); }
+    } catch { outage = true; debug.tried.push({ q, status: "fetch-failed" }); }
   }
 
   // Final fallback: Nominatim text search can't see this course, but its geometry is in OSM.
@@ -529,13 +536,14 @@ async function geocodeWithDebug(env: any, name: string, where: string): Promise<
     let clat = NaN, clng = NaN;
     try {
       const cr = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(w)}`, { headers: { "user-agent": GS_UA, "accept": "application/json" } });
-      if (cr.ok) { const a = (((await cr.json()) as any) || [])[0]; if (a) { clat = parseFloat(a.lat); clng = parseFloat(a.lon); } }
-    } catch { /* */ }
+      if (cr.ok) { const a = (((await cr.json()) as any) || [])[0]; if (a) { clat = parseFloat(a.lat); clng = parseFloat(a.lon); } } else outage = true;
+    } catch { outage = true; }
     if (isFinite(clat) && isFinite(clng)) {
       // Pull every golf course near the town and match by distinctive word overlap with the
       // catalog name — robust to "The Legend at X" vs "The Legends at X" style differences.
       const oq = `[out:json][timeout:25];(way["leisure"="golf_course"](around:18000,${clat},${clng});relation["leisure"="golf_course"](around:18000,${clat},${clng}););out center tags;`;
       const od = await overpassJson(oq);
+      if (!od) outage = true;
       const els: any[] = (od && od.elements) || [];
       const stop = new Set(["the", "of", "at", "and", "a", "golf", "course", "courses", "club", "country", "links", "national", "resort", "gc", "cc"]);
       const toks = (s: string) => (s || "").toLowerCase().split(/[^a-z0-9]+/).filter((x) => x && !stop.has(x));
@@ -557,6 +565,7 @@ async function geocodeWithDebug(env: any, name: string, where: string): Promise<
       }
     } else debug.overpass = { town: "not-found" };
   }
+  try { await cache.put(cacheKey, Response.json({ miss: outage ? "outage" : "not-found" }, { headers: { "cache-control": `max-age=${outage ? GEO_OUTAGE_TTL_S : GEO_MISS_TTL_S}` } })); } catch { /* */ }
   return { coords: null, debug };
 }
 
@@ -2531,7 +2540,7 @@ const app = {
           let lat = c.lat, lng = c.lng, source = "catalog";
           let geo: any = null;
           if (lat == null || lng == null) {
-            const gr = await geocodeWithDebug(env, c.name, c.where || "");
+            const gr = await geocodeWithDebug(env, c.name, c.where || "", { fresh: true }); // the admin diagnostic always asks the providers
             if (gr.coords) {
               lat = gr.coords.lat; lng = gr.coords.lng; source = "geocoded";
               await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: c.id, lat, lng, src: "geocode" }) });

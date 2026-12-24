@@ -19,6 +19,7 @@ export type CellStatus = "empty" | "pending" | "confirmed" | "conflict" | "rejec
 // Package B B-1/C06 — cache the last round state SCOPED BY IDENTITY (gs:rstate:<code>:<authId>) so an offline
 // reload renders the round WITHOUT exposing another account's cached round data after a switch. The durable
 // outbox's pending ops are overlaid so unsynced offline scores show.
+const HELD_REPORT_DELAY_MS = 1500; // FINAL §J: a held score is reported to the round only if it is still held after this long
 const RSTATE = (code: string, authId: string) => `gs:rstate:${code}:${authId}`;
 function loadCachedState(code: string, authId: string): RoundState | null { try { return JSON.parse(localStorage.getItem(RSTATE(code, authId)) || "null"); } catch { return null; } }
 const guestAuthId = () => `${(() => { try { return (JSON.parse(localStorage.getItem("gs:account") || "null")?.id) || "guest"; } catch { return "guest"; } })()}`;
@@ -183,7 +184,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
             if (req && req.sock === sock && d.rid === req.rid && String(d.pid || "") === req.pid && authIdOf() === req.authId && sessionGen() === req.gen) {
               readyRef.current = { sock, authId: authIdOf(), gen: sessionGen(), verified: !!d.verified };
               replayOutbox(sock);
-              reportRef.current = null; reportSyncRef.current(); // WS-LG
+              reportRef.current = null; reportSyncRef.current(true); // WS-LG (at once: scores held while offline are announced before they are acknowledged)
             }
           }
           else if (d.type === "state") {
@@ -520,21 +521,38 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // WS-LG — tell the round how many score changes this phone still holds per player that the round hasn't accepted
   // (queued, refused or in conflict here). The league refuses to file a golfer whose scores another phone still holds
   // (worker/roundSync.ts). Sent once per change, and again on every (re)identify; an empty report clears it.
+  // FINAL §J — a score entered online is queued and acknowledged within a moment. Reporting it as "held" in between told
+  // the round nothing (the score itself arrives on the same socket first) and doubled the reports: a socket message,
+  // two storage reads and a write in the round object for every score. So a change that leaves scores held is
+  // reported only if they are STILL held after HELD_REPORT_DELAY_MS (stuck, refused or in conflict); the clean check-in
+  // once the outbox is empty goes at once, and so does the report on every (re)identify and the 4-minute heartbeat
+  // (`now`), which is how scores entered offline are announced before they are acknowledged.
   const reportRef = useRef<{ sock: WebSocket; key: string } | null>(null);
-  const reportSync = () => {
+  const heldTimerRef = useRef<any>(null);
+  const heldUnreportedRef = useRef(false); // the outbox held scores since the last report (so the next clean check-in must be sent)
+  const reportSync = (now = false) => {
     const sock = wsRef.current; if (!sock || !isReady(sock)) return;
     const pend: Record<string, number> = {};
     for (const e of [...syncInfo.pendingList, ...syncInfo.conflicts, ...syncInfo.rejections]) if (e && (e.kind === "score" || e.kind === "clear") && e.player) pend[e.player] = (pend[e.player] || 0) + 1;
     const key = JSON.stringify(pend);
-    if (reportRef.current && reportRef.current.sock === sock && reportRef.current.key === key) return;
-    try { sock.send(JSON.stringify({ type: "syncReport", dev: devRef.current, pend })); reportRef.current = { sock, key }; } catch { /* */ }
+    const same = !!reportRef.current && reportRef.current.sock === sock && reportRef.current.key === key;
+    if (key !== "{}" && !now) {
+      if (same) { if (heldTimerRef.current) { clearTimeout(heldTimerRef.current); heldTimerRef.current = null; } return; }
+      heldUnreportedRef.current = true;
+      if (!heldTimerRef.current) heldTimerRef.current = setTimeout(() => { heldTimerRef.current = null; reportSyncRef.current(true); }, HELD_REPORT_DELAY_MS);
+      return;
+    }
+    if (heldTimerRef.current) { clearTimeout(heldTimerRef.current); heldTimerRef.current = null; }
+    if (same && !heldUnreportedRef.current) return;
+    try { sock.send(JSON.stringify({ type: "syncReport", dev: devRef.current, pend })); reportRef.current = { sock, key }; heldUnreportedRef.current = false; } catch { /* */ }
   };
   const reportSyncRef = useRef(reportSync); reportSyncRef.current = reportSync;
   useEffect(() => { reportSyncRef.current(); }, [syncInfo]);
+  useEffect(() => () => { if (heldTimerRef.current) clearTimeout(heldTimerRef.current); }, []);
   // LGCID — heartbeat: while connected, re-send the report every 4 minutes so the round knows this phone's status is
   // current (a report older than 10 minutes counts as "unknown", never as clean).
   useEffect(() => {
-    const t = setInterval(() => { reportRef.current = null; reportSyncRef.current(); }, 4 * 60 * 1000);
+    const t = setInterval(() => { reportRef.current = null; reportSyncRef.current(true); }, 4 * 60 * 1000);
     return () => clearInterval(t);
   }, []);
 
