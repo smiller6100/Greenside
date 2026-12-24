@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { RoundState } from "./golf";
-import { getAccount } from "./account";
 import * as outbox from "./outbox";
 import { applyFirWire, validFirWire } from "./fairway";
 import { DeltaTracker } from "./roundDelta"; // WS-DELTA
+import { sbxKnown, sbxTicket, sbxMint, sbxHeaders } from "./sandboxPass"; // P12R §3 / P12R3
+import { getAccount } from "./account";
 
 // A stable per-device authorship id for deterministic conflict resolution (two devices on one hole are
 // distinct authors). Separate from the authorization identity (account+player), which scopes replay.
@@ -144,12 +145,29 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     let fails = 0;
     let opened = false, probed = false;   // LOAD9 — the one-time existence check for a server without 4404
 
+    // P12R3 — a test-course round's socket opens with a single-use ticket minted for the signed-in account. The account
+    // it was opened for is remembered so a sign-out / switch on this device closes it at once (see onAcct below).
+    let sbxAcct: string | null = null;
+    // Refused for good: stop, show "Round not found", and drop every copy of this test round's state kept on the device.
+    const gone = () => { alive = false; clearTimeout(retry); setConnected(false); setMissing(true); try { for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key && key.startsWith(`gs:rstate:${code}:`)) localStorage.removeItem(key); } } catch { /* */ } };
+    // LOAD9 — connect() is SYNCHRONOUS for an ordinary round: the socket is created in the same task as the mount, with
+    // no request of any kind in front of it. Only a round this device already knows (for the signed-in account) to be
+    // a test-course round asks for its ticket first, because that socket cannot open without one.
     const connect = () => {
+      if (!sbxKnown(code)) { sbxAcct = null; openSocket(""); return; }
+      void sbxTicket(code).then((t) => {
+        if (!alive) return;
+        if (t === "denied") { gone(); return; }                      // this account may not open the round
+        if (t === "error") { retry = setTimeout(connect, 1500); return; } // offline: try again
+        sbxAcct = t.acct; openSocket(`&sbt=${encodeURIComponent(t.ticket)}`);
+      });
+    };
+    const openSocket = (sbq: string) => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       // WS-DELTA — opt in to versioned delta frames; a server that doesn't know the flag ignores it and keeps
       // sending full state, which this client still handles. One tracker per socket: a reconnect starts over
       // from the snapshot the server sends on connect.
-      const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect?caps=delta`);
+      const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect?caps=delta${sbq}`);
       const tracker = new DeltaTracker();
       wsRef.current = sock;
       // B1-C05/D03 — identify (authenticate) on open; the outbox is replayed ONLY after the server's positive
@@ -219,7 +237,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
         setConnected(false);
         if (wantRef.current) setShareStatus("pending"); // sharing is not confirmed while disconnected
         if (e.code === 4404) { setMissing(true); return; }
-        if (!opened && !probed) { probed = true; fetch(`/api/round/${code}`).then((r) => { if (alive && r.status === 404) { alive = false; clearTimeout(retry); setMissing(true); } }).catch(() => { /* offline: keep retrying */ }); }   // LOAD9 safety net
+        if (!opened && !probed) { probed = true; fetch(`/api/round/${code}`, { headers: sbxHeaders(code), cache: "no-store" }).then(async (r) => { if (alive && r.status === 404) { alive = false; clearTimeout(retry); setMissing(true); } else if (alive && r.status === 403) { const b: any = await r.json().catch(() => null); if (!b || b.error !== "sandbox-auth") return; /* P12R §3 / P12R3 — a test-course round: ask for this account's pass; refused means the round is not this account's to open */ const m = await sbxMint(code); if (!alive) return; if (m === "denied") gone(); else probed = false; } }).catch(() => { /* offline: keep retrying */ }); }   // LOAD9 safety net
         fails++;
         if (fails >= 3 && hosts.length > 1) { hostIdx = (hostIdx + 1) % hosts.length; fails = 0; } // switch hosts
         retry = setTimeout(connect, 1200);
@@ -233,8 +251,13 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // which the browser reports as a plain failed handshake): after the first socket that never opened, the old
     // existence check runs once, so a missing round still ends on "Round not found", never an endless retry.
     connect();
+    // P12R3 — sign-out or account switch (this tab or another): a test-course socket opened for the previous account is
+    // closed now; the reconnect then has to earn access for whoever is signed in (nobody: "Round not found").
+    const onAcct = () => { if (sbxAcct && getAccount()?.id !== sbxAcct) { sbxAcct = null; probed = false; opened = false; try { wsRef.current?.close(); } catch { /* */ } } };
+    const onStore = (e: StorageEvent) => { if (e.key === "gs:account" || e.key === null) onAcct(); };
+    window.addEventListener("gs-account", onAcct); window.addEventListener("storage", onStore);
 
-    return () => { alive = false; clearTimeout(retry); if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; } wsRef.current?.close(); };
+    return () => { window.removeEventListener("gs-account", onAcct); window.removeEventListener("storage", onStore); alive = false; clearTimeout(retry); if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; } wsRef.current?.close(); };
   }, [code]);
 
   // Re-announce identity when the claimed player or admin token changes mid-session; reload this

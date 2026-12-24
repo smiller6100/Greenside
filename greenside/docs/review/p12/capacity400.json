@@ -1,0 +1,108 @@
+{
+  "exactlyOnce": {
+    "duplicateSends": 1200,
+    "firstApplications": 400,
+    "duplicateAcks": 800,
+    "lostAckResends": 400,
+    "alreadyAppliedBeforeCut": 392,
+    "cellsAtFirstRevision": true
+  },
+  "environment": "miniflare (workerd) in one process on one container; local measurement, not Cloudflare production",
+  "rounds": 20,
+  "concurrentSockets": 400,
+  "connectStorm": {
+    "wallMs": 926,
+    "connectMs": {
+      "n": 400,
+      "p50": 199.1,
+      "p95": 256.5,
+      "p99": 274.7,
+      "max": 274.8
+    },
+    "registerMs": {
+      "n": 400,
+      "p50": 418.4,
+      "p95": 640.6,
+      "p99": 659.2,
+      "max": 663.9
+    },
+    "identifyMs": {
+      "n": 400,
+      "p50": 221.9,
+      "p95": 380.8,
+      "p99": 407.8,
+      "max": 416.9
+    }
+  },
+  "reconnectStorms": [
+    {
+      "label": "storm 1",
+      "wallMs": 217,
+      "reIdentified": 400,
+      "timeToIdentifiedMs": {
+        "n": 400,
+        "p50": 204.7,
+        "p95": 213.5,
+        "p99": 216.7,
+        "max": 216.7
+      }
+    },
+    {
+      "label": "storm 2",
+      "wallMs": 199,
+      "reIdentified": 400,
+      "timeToIdentifiedMs": {
+        "n": 400,
+        "p50": 189.2,
+        "p95": 198.6,
+        "p99": 198.6,
+        "max": 198.6
+      }
+    },
+    {
+      "label": "storm 3",
+      "wallMs": 204,
+      "reIdentified": 400,
+      "timeToIdentifiedMs": {
+        "n": 400,
+        "p50": 194.7,
+        "p95": 203.7,
+        "p99": 203.7,
+        "max": 203.7
+      }
+    },
+    {
+      "label": "storm mid-round",
+      "wallMs": 218,
+      "reIdentified": 400,
+      "timeToIdentifiedMs": {
+        "n": 400,
+        "p50": 202.5,
+        "p95": 214.5,
+        "p99": 217.8,
+        "max": 217.8
+      }
+    }
+  ],
+  "scoring": {
+    "ops": 2400,
+    "applied": 2400,
+    "refused": 0,
+    "lost": 0,
+    "wallMs": 5466,
+    "opsPerSec": 439.1,
+    "ackMs": {
+      "n": 2400,
+      "p50": 511.2,
+      "p95": 773.1,
+      "p99": 1011.3,
+      "max": 1265.1
+    }
+  },
+  "traffic": {
+    "httpRequests": 100,
+    "socketMessagesToServer": 7200,
+    "socketMessagesFromServer": 79940,
+    "serverMessagesPerScore": 33.3
+  }
+}

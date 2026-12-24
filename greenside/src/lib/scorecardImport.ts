@@ -168,6 +168,32 @@ export function reviewFromRound(r: any): ReviewModel | null {
   return { course: String(r.courseName || r.name || ""), holes: nums.length, players, anyUncertain: false };
 }
 
+// P12 §5 — EDIT a saved imported / hand-entered round in place. `rebuilt` is what buildImportedRound produced from
+// the edit review. The result keeps the round's identity (code, participant, player ids, account, env, source) and
+// takes everything the golfer can correct from the review: scores (a cleared cell IS cleared), putts / fairways,
+// the play date, player names, and the course / tee when one was (re)chosen. savedAt is bumped so the corrected
+// copy wins on every device.
+export function editImportedRound(orig: any, rebuilt: any, opt: { whenTs: number; courseChosen: boolean }, now = Date.now()): any {
+  if (!orig || !rebuilt) return rebuilt || orig;
+  const base = opt.courseChosen ? attachCourseToRound(orig, rebuilt, now) : { ...orig };
+  const ids: string[] = (orig.players || []).map((p: any) => p.id);
+  const scores: Record<string, Record<number, number>> = {}; const stats: Record<string, Record<number, any>> = {};
+  (rebuilt.players || []).forEach((p: any, i: number) => {
+    const id = ids[i] || p.id;
+    scores[id] = { ...((rebuilt.scores || {})[p.id] || {}) };
+    const st = (rebuilt.stats || {})[p.id]; if (st && Object.keys(st).length) stats[id] = st;
+  });
+  const out = {
+    ...base,
+    savedAt: Math.max(now, (Number(orig.savedAt) || 0) + 1),
+    players: (orig.players || []).map((p: any, i: number) => ({ ...p, name: (rebuilt.players || [])[i]?.name || p.name })),
+    scores, stats, me: rebuilt.me ?? orig.me,
+    playedAt: opt.whenTs, endedAt: opt.whenTs, editedAt: now,
+  };
+  delete (out as any).restore;
+  return out;
+}
+
 // WS-G (P3b) — LATER course association that preserves the played round's historical identity. `rebuilt` is the
 // round buildImportedRound produced from the attach review (it carries the confirmed course: per-hole par/SI/
 // yardage in layout order, catalog id/version, layout, tee, rating/slope). The result keeps the ORIGINAL round's

@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProduction } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P11M_PORT || 8973), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "p11"); mkdirSync(SHOTS, { recursive: true });
@@ -52,6 +53,7 @@ await mf.dispatchFetch(base + "/api/org/create", { method: "POST", headers: { "x
 const browser = await chromium.launch();
 async function page(w, h) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+  await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|nominatim/, (r) => r.abort());
   await ctx.addInitScript((a) => { try { if (!sessionStorage.getItem("p11init")) { sessionStorage.setItem("p11init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); } } catch { /* */ } },
     { id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username });
@@ -60,61 +62,56 @@ async function page(w, h) {
   if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click();
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click();
-  await pg.locator(".cmp").first().waitFor({ timeout: 8000 }).catch(() => {});
+  await pg.locator('[data-testid="cda-dashboard"]').waitFor({ timeout: 8000 }).catch(() => {});
   return { ctx, pg, errs };
 }
+// P12 §3 — the mapper is the Map tab of a course in the full-screen Course Data Admin workspace (this journey was
+// written for the P11 popup panel; the same assertions now run against the workspace).
 const noOverflow = async (pg) => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+const openMap = async (pg, name) => { await pg.locator(".cda-nav button", { hasText: "Courses" }).click(); await pg.locator(".cda-search input").fill(name); await pg.locator(".cda-row", { hasText: name }).first().click(); await pg.getByRole("tab", { name: "Map" }).click(); await pg.locator('[data-testid="mw-state"]').waitFor({ timeout: 8000 }); };
+const answer = async (pg, text) => { const d = pg.locator('[data-testid="m9-ask-text"]').last(); await d.locator("textarea").waitFor({ timeout: 6000 }); await d.locator("textarea").fill(text); await d.locator('button[type="submit"]').click(); await pg.waitForTimeout(250); };
 let first = true;
 for (const [w, h] of [[390, 844], [1280, 900]]) {
   const { ctx, pg, errs } = await page(w, h);
-  const mapper = pg.locator(".cmp").first();
-  ok(await mapper.isVisible(), `${w}: the course mapper is on the course admin screen (permanent entry point)`);
-  // open Brandybrook from its course row
-  const row = pg.locator(".adminrow", { hasText: "The Legends of Brandybrook" }).first();
-  await row.getByRole("button", { name: "Map" }).click();
-  await pg.locator(".cmp-head", { hasText: "The Legends of Brandybrook" }).waitFor({ timeout: 8000 }).catch(() => {});
-  ok(await pg.locator(".cmp-head", { hasText: "The Legends of Brandybrook" }).isVisible(), `${w}: "Map" on a course row opens that course in the mapper`);
+  await openMap(pg, "The Legends of Brandybrook");
+  ok((await pg.locator(".cda-coursename h1").textContent()) === "The Legends of Brandybrook", `${w}: the course opens in the mapping workspace from the database`);
   if (first) {
-    ok(/No saved map/.test(await pg.locator(".cmp-status").textContent()), `${w}: no saved map before discovery`);
-    await pg.getByRole("button", { name: /Discover from OpenStreetMap/ }).click();
-    await pg.locator(".cmp-table tbody tr").first().waitFor({ timeout: 20000 }).catch(() => {});
+    ok(/No map yet/.test(await pg.locator('[data-testid="mw-state"]').textContent()), `${w}: no saved map before discovery`);
+    await pg.getByRole("button", { name: /OpenStreetMap courses here/ }).click();
+    await pg.locator('[data-testid="mw-osm"] .mw-osmrow').first().waitFor({ timeout: 20000 });
+    await pg.locator('[data-testid="mw-osm"] .mw-osmrow').first().getByRole("button", { name: "Use this course" }).click();
+    await answer(pg, "the club's only course");
+    await pg.locator(".mw-msg", { hasText: /Published/ }).waitFor({ timeout: 15000 }).catch(() => {});
   }
-  const rows = pg.locator(".cmp-table tbody tr");
+  const rows = pg.locator('[data-testid="mw-table"] tbody tr');
   ok((await rows.count()) === 18, `${w}: the hole table lists all 18 card holes (${await rows.count()})`);
-  const txt = await pg.locator(".cmp-table").textContent();
-  const mappedRows = await rows.evaluateAll((rs) => rs.filter((r) => /green · tee/.test(r.textContent || "")).length);
-  ok(mappedRows === 18, `${w}: all 18 holes have a green and a tee (${mappedRows})`);
+  const mappedRows = await rows.evaluateAll((rs) => rs.filter((r) => !/Not mapped/.test(r.textContent || "") && /\d{3}/.test(r.querySelectorAll("td")[3]?.textContent || "")).length);
+  ok(mappedRows === 18, `${w}: all 18 holes are mapped and measured (${mappedRows})`);
   ok(/\(OSM 5\)/.test(await rows.nth(7).textContent()) && /\(OSM 4\)/.test(await rows.nth(12).textContent()) && /^4/.test((await rows.nth(7).locator("td").nth(1).textContent()).trim()), `${w}: holes 8 and 13 show the card par with OSM's conflicting tag as a note`);
-  ok((await pg.locator(".cmp-svg .cmp-green").count()) >= 18, `${w}: the whole-course view draws every green (${await pg.locator(".cmp-svg .cmp-green").count()})`);
+  ok((await pg.locator(".mw-svg .mw-green").count()) >= 18, `${w}: the whole-course view draws every green (${await pg.locator(".mw-svg .mw-green").count()})`);
   ok(await noOverflow(pg), `${w}: no horizontal overflow`);
   if (SHOT) await pg.screenshot({ path: join(SHOTS, `mapper_course_${w}.png`), fullPage: false });
   if (first) {
-    await rows.nth(4).click();
-    await pg.locator(".cmp-tools", { hasText: "Hole 5" }).waitFor({ timeout: 5000 });
-    ok(await pg.locator(".cmp-svg").getAttribute("aria-label") === "Hole 5 map", `${w}: tapping a hole opens its own view`);
-    await pg.getByRole("button", { name: /Place green centre/ }).click();
-    const bx = await pg.locator(".cmp-svg").boundingBox(); await pg.locator(".cmp-svg").click({ position: { x: bx.width * 0.5, y: bx.height * 0.45 } });
-    ok(await pg.getByRole("button", { name: /Save 1 hole/ }).isEnabled(), `${w}: a placed green is a pending change`);
+    await rows.nth(4).click(); await pg.waitForTimeout(300);
+    ok(await pg.locator(".mw-svg").getAttribute("aria-label") === "Hole 5 map editor", `${w}: tapping a hole opens its own view`);
+    await pg.getByRole("button", { name: /^Green centre$/ }).click();
+    const bx = await pg.locator(".mw-svg").boundingBox(); await pg.mouse.click(bx.x + bx.width * 0.5, bx.y + bx.height * 0.45);
+    ok(/1 unsaved hole/.test(await pg.locator('[data-testid="mw-dirty"]').textContent()), `${w}: a placed green is a pending change`);
     if (SHOT) await pg.screenshot({ path: join(SHOTS, `mapper_hole5_${w}.png`) });
-    await pg.getByRole("button", { name: /Save 1 hole/ }).click();
-    await pg.locator(".m9-ask-in").fill("green centre was on the fringe"); await pg.getByRole("button", { name: "Save" }).last().click();
-    await pg.locator(".cmp-msg", { hasText: "Saved 1 change" }).waitFor({ timeout: 8000 }).catch(() => {});
-    const st2 = await pg.locator(".cmp-status").textContent(), m2 = (await pg.locator(".cmp-msg").textContent().catch(() => "")) || "";
-    ok(/Saved 1 change/.test(m2) && /version 2/.test(st2), `${w}: Save writes version 2 with the reason (${m2} | ${st2})`);
-    ok(/edited/.test(await pg.locator(".cmp-table tbody tr").nth(4).textContent()), `${w}: the hole is marked edited`);
-    await pg.getByRole("button", { name: /Verify map/ }).click();
-    await pg.locator(".m9-ask-in").fill("checked every hole against the yardage book"); await pg.getByRole("button", { name: "Continue" }).last().click();
-    await pg.locator(".m9-ask-in").fill("club yardage book 2026 and satellite"); await pg.getByRole("button", { name: "Verify map" }).last().click();
-    await pg.locator(".cmp-msg", { hasText: "Map verified" }).waitFor({ timeout: 8000 }).catch(() => {});
-    ok(/ verified /.test(` ${await pg.locator(".cmp-status").textContent()} `) && !/not verified/.test(await pg.locator(".cmp-status").textContent()), `${w}: Verify with evidence marks the map verified`);
-    // search opens any catalog course; an OSM outage reads as an outage and saves nothing
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "green centre was on the fringe"); // P12R3: Save became Publish (the draft is autosaved)
+    await pg.locator(".mw-msg", { hasText: "Published version 2" }).waitFor({ timeout: 8000 }).catch(() => {});
+    const st2 = await pg.locator('[data-testid="mw-state"]').textContent(), m2 = (await pg.locator(".mw-msg").textContent().catch(() => "")) || "";
+    ok(/Published version 2/.test(m2) && /version 2/.test(st2), `${w}: Publish writes version 2 with the reason (${m2} | ${st2})`);
+    await pg.getByRole("button", { name: /^Verify$/ }).click();
+    await answer(pg, "checked every hole against the yardage book"); await answer(pg, "club yardage book 2026 and satellite");
+    await pg.locator(".mw-msg", { hasText: "Map verified" }).waitFor({ timeout: 8000 }).catch(() => {});
+    ok(/^Verified/.test(await pg.locator('[data-testid="mw-state"]').textContent()), `${w}: Verify with evidence marks the map verified`);
+    // any catalog course opens from the database; an OSM outage reads as an outage and saves nothing
     osmDown = true;
-    await pg.locator(".cmp-search input").fill("outage valley"); await pg.locator(".cmp-search button").click();
-    await pg.locator(".cmp-hits button", { hasText: "Outage Valley GC" }).click();
-    await pg.locator(".cmp-head", { hasText: "Outage Valley GC" }).waitFor({ timeout: 8000 });
-    await pg.getByRole("button", { name: /Discover from OpenStreetMap/ }).click();
-    await pg.locator(".cmp-msg").waitFor({ timeout: 20000 }).catch(() => {});
-    ok(/Couldn't reach OpenStreetMap/.test(await pg.locator(".cmp-msg").textContent()) && /No saved map/.test(await pg.locator(".cmp-status").textContent()), `${w}: an OSM outage says so and saves nothing`);
+    await openMap(pg, "Outage Valley GC");
+    await pg.getByRole("button", { name: /OpenStreetMap courses here/ }).click();
+    await pg.locator(".mw-msg").waitFor({ timeout: 30000 }).catch(() => {});
+    ok(/Couldn't reach OpenStreetMap/.test(await pg.locator(".mw-msg").textContent()) && /No map yet/.test(await pg.locator('[data-testid="mw-state"]').textContent()), `${w}: an OSM outage says so and saves nothing`);
     osmDown = false;
   }
   ok(!errs.length, `${w}: no page errors (${errs.slice(0, 2).join(" | ")})`);

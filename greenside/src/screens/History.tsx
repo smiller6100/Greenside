@@ -1,6 +1,8 @@
 import { useMemo, useState, useEffect, useRef } from "react";
-import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2, Plus, MapPin } from "lucide-react";
-import { getAccount, syncDown } from "../lib/account";
+import { ChevronLeft, Flag, Users, Trophy, ChevronRight, Pencil, Trash2, RotateCcw, Play, Share2, Plus, MapPin, ChevronDown } from "lucide-react";
+import { getAccount, syncDown, deleteRound, restoreRound, listDeletedRounds, setRoundPlayedDate } from "../lib/account";
+import { askConfirm } from "../components/ui/ask9";
+import { Sheet } from "../components/ui/Sheet";
 import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, playedAtOf, revisionOf, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
 import CupRecordDetail, { CupRowMeta } from "../components/cup/CupRecordDetail"; // WS-CUPSTATS
@@ -17,7 +19,29 @@ import { DESK_QUERY } from "../lib/deskNav";
 type Filter = "all" | "casual" | "import" | "outing" | "league" | "cup" | "tournament";
 
 function loadRounds(): RoundRecord[] { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }
-function saveRounds(rs: RoundRecord[]) { try { localStorage.setItem("gs:rounds", JSON.stringify(rs)); } catch { /* */ } }
+
+// P12 §5 — what the golfer may do with a round, decided in one place.
+//   own everyday round (played in GS2 or entered / scanned): EDIT and DELETE;
+//   a round still in progress: DISCARD (the same recoverable delete, worded for what it is);
+//   a round shared with other players: removed from MY history only (theirs is untouched);
+//   a competition round (outing / league / tournament / Ryder Cup): no personal edit (the organizer corrects the
+//     official card); it can be removed from MY history, which never changes the competition's results.
+type RoundKind = "own" | "shared" | "unfinished" | "competition";
+function kindOf(r: RoundRecord): RoundKind {
+  const s = sourceOf(r);
+  if (isCupRecord(r) || s === "outing" || s === "league" || s === "tournament" || s === "cup" || (r as any).provisional) return "competition";
+  if (!isFinalized(r)) return "unfinished";
+  return Array.isArray(r.players) && r.players.length > 1 && s !== "import" ? "shared" : "own";
+}
+const canEdit = (r: RoundRecord) => kindOf(r) !== "competition";
+function deleteCopy(r: RoundRecord): { title: string; msg: string; confirm: string; label: string } {
+  const k = kindOf(r); const keep = "You can restore it from Recently deleted for 30 days.";
+  if (k === "unfinished") return { label: "Discard round", title: "Discard this round?", confirm: "Discard round", msg: `It leaves your history and Home on all your devices, and never counts in your stats.${Array.isArray(r.players) && r.players.length > 1 ? " Other players keep the round." : ""} ${keep}` };
+  if (k === "shared") return { label: "Remove from my history", title: "Remove this round from your history?", confirm: "Remove round", msg: `It leaves your history, stats and handicap estimate on all your devices. The other players keep their own record of it. ${keep}` };
+  if (k === "competition") return { label: "Remove from my history", title: "Remove this from your history?", confirm: "Remove", msg: `It leaves your personal history only. The competition's official results are not changed.${isCupRecord(r) ? "" : " " + keep}` };
+  return { label: "Delete round", title: "Delete this round?", confirm: "Delete round", msg: `It leaves your history, stats and handicap estimate on all your devices. ${keep}` };
+}
+const isoOf = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 // A compact, HONEST result for a row: individual rounds show gross vs par when computable; scramble shows
 // "Team round"; an unfinished round shows "In progress". Never fabricates an individual score for a team ball.
@@ -129,12 +153,45 @@ export default function History() {
     return c;
   }, [all]);
 
-  const hide = (r: RoundRecord) => {
-    // Personal-history hide — does NOT delete the authoritative competition record.
-    if (isCupRecord(r)) { hideCupRecord(r); setRev((v) => v + 1); return; }
-    const next = loadRounds().map((x) => (x.code === r.code && String(x.me) === String(r.me) ? { ...x, hidden: true } : x));
-    saveRounds(next); setRev((v) => v + 1);
+  // P12 §5 — Delete (trash) asks first, then removes the round durably: the account's server tombstone means no
+  // other device, stale cache or offline replay brings it back; it stays restorable for 30 days. A Ryder Cup record
+  // is a server projection of the Cup, so it is hidden from this history (the Cup itself is untouched).
+  const [note, setNote] = useState("");
+  const remove = async (r: RoundRecord) => {
+    const c = deleteCopy(r);
+    if (!(await askConfirm(c.msg, { title: c.title, confirmLabel: c.confirm, danger: true }))) return;
+    if (isCupRecord(r)) hideCupRecord(r); else deleteRound(r.code);
+    if (detail && detail.code === r.code) setDetail(null);
+    setNote(isCupRecord(r) ? "Removed from your history." : `${rowTitle(r)} removed. Restore it from Recently deleted below.`);
+    setRev((v) => v + 1);
   };
+  const [trashOpen, setTrashOpen] = useState(false);
+  const trash = useMemo(() => listDeletedRounds().filter((x) => (x.rec?.env === "test" ? "test" : "prod") === "prod"), [rev]);
+  const restore = async (code: string, title: string) => { const ok = await restoreRound(code); setNote(ok ? `${title} restored.` : "Couldn't restore that round on this device."); setRev((v) => v + 1); };
+  // Edit (pencil): an entered / scanned round reopens in the same review screen it was saved from; a round played
+  // in GS2 keeps its live card as the one source of truth, so its scores, putts and fairways are corrected there
+  // (every player sees the correction) and its play date is corrected here.
+  const [editing, setEditing] = useState<RoundRecord | null>(null);
+  const [editDate, setEditDate] = useState("");
+  const edit = (r: RoundRecord) => {
+    if ((r as any).imported) { location.hash = "#/import/edit/" + r.code; return; }
+    setEditDate(isoOf(playedAtOf(r) || Date.now())); setEditing(r);
+  };
+  const today = isoOf(Date.now());
+  const editDateTs = /^\d{4}-\d{2}-\d{2}$/.test(editDate) && editDate <= today ? new Date(editDate + "T12:00:00").getTime() : NaN;
+  const saveDate = () => { if (!editing || !Number.isFinite(editDateTs)) return; if (setRoundPlayedDate(editing.code, editDateTs)) { setNote("Date updated."); setRev((v) => v + 1); if (detail && detail.code === editing.code) setDetail({ ...detail, playedAt: editDateTs } as any); } setEditing(null); };
+  const editScores = (r: RoundRecord) => { try { sessionStorage.setItem(`gs:openScore:${r.code}`, "1"); } catch { /* */ } location.hash = `#/r/${r.code}`; };
+  const editSheet = editing && (
+    <Sheet title="Edit round" subtitle={rowTitle(editing)} onClose={() => setEditing(null)} testId="hist-edit">
+      <label className="hist-edit-f"><span>Date played</span>
+        <input type="date" value={editDate} max={today} onChange={(e) => setEditDate(e.target.value)} />
+      </label>
+      {!Number.isFinite(editDateTs) && <p className="hint left" role="alert">Choose a date that is not in the future.</p>}
+      <button className="primary" disabled={!Number.isFinite(editDateTs) || editDate === isoOf(playedAtOf(editing) || 0)} onClick={saveDate}>Save date</button>
+      <button className="ghostbtn" onClick={() => editScores(editing)}><Pencil size={15} /> Edit scores, putts and fairways</button>
+      <p className="hint left">Scores are corrected on the round's own scorecard{Array.isArray(editing.players) && editing.players.length > 1 ? ", so every player sees the correction" : ""}. Your stats and handicap estimate update as soon as you change one.</p>
+    </Sheet>
+  );
   // A-01 — open the OFFLINE snapshot for review (no live session needed). An in-progress round offers a
   // live "Resume"; a completed round is reviewed from its saved scorecard and can still be reopened live.
   // WS-H — focus restoration: returning from a round's review puts focus back on that round's card (not the top
@@ -171,6 +228,7 @@ export default function History() {
               no longer replaces the course); the course is not repeated when it already is the title. */}
           <p className="hint left">{[rowTitle(detail) !== detail.courseName ? (detail.courseName || null) : null, fmtPlayedDate(detail, "long") || null, finished ? null : "in progress"].filter(Boolean).join(" · ")}</p>
           {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : <RoundSnapshot snap={detail} />}
+          {kindOf(detail) === "competition" && !isCupRecord(detail) && <p className="hint left">Scores in a competition are corrected by its organizer.</p>}
           <div className="hist-detail-acts">
             {/* P3 — later catalog association for a round imported without a course (scores keep their hole numbers). */}
             {(detail as any).imported && !(detail as any).courseId && <button className="primary" onClick={() => { location.hash = "#/import/attach/" + detail.code; }}><MapPin size={15} /> Attach the course</button>}
@@ -178,6 +236,8 @@ export default function History() {
               : finished
               ? <button className="ghostbtn" onClick={() => openLive(detail)}><Share2 size={15} /> Open live view</button>
               : <button className="primary" onClick={() => resume(detail)}><Play size={15} /> Resume scoring</button>}
+            {canEdit(detail) && finished && <button className="ghostbtn" onClick={() => edit(detail)}><Pencil size={15} /> Edit round</button>}
+            <button className="ghostbtn hist-del" onClick={() => remove(detail)}><Trash2 size={15} /> {deleteCopy(detail).label}</button>
           </div>
         </div>
     );
@@ -190,6 +250,7 @@ export default function History() {
           <h2 className="rd-title" tabIndex={-1}>{rowTitle(detail)}</h2><span />
         </header>
         {detailPanel(detail)}
+        {editSheet}
       </div></div>
     );
   }
@@ -244,7 +305,10 @@ export default function History() {
                       <ChevronRight size={18} className="hist-chev" />
                     </span>
                   </button>
-                  <button className="hist-hide" title="Hide from my history" onClick={() => hide(r)} aria-label="Hide from my history"><EyeOff size={15} /></button>
+                  <span className="hist-acts">
+                    {canEdit(r) && isFinalized(r) && <button className="hist-act" title="Edit round" onClick={() => edit(r)} aria-label={`Edit ${rowTitle(r)}`}><Pencil size={16} /></button>}
+                    <button className="hist-act" title={deleteCopy(r).label} onClick={() => remove(r)} aria-label={`${deleteCopy(r).label}: ${rowTitle(r)}`}><Trash2 size={16} /></button>
+                  </span>
                 </div>
               );
             })}
@@ -255,7 +319,21 @@ export default function History() {
             )}
           </div>
         )}
-        <p className="hint left" style={{ marginTop: 14 }}>Team and scramble rounds show as participation. Hiding a round removes it from your history only — it never changes a competition's official record.</p>
+        {note && <p className="hist-note" role="status">{note}</p>}
+        {trash.length > 0 && (
+          <section className="hist-trash" data-testid="hist-trash">
+            <button className="hist-trash-h" aria-expanded={trashOpen} onClick={() => setTrashOpen((v) => !v)}><span>Recently deleted<em>{trash.length}</em></span><ChevronDown size={16} className={trashOpen ? "up" : ""} /></button>
+            {trashOpen && <>
+              {trash.map((x) => { const days = Math.max(1, Math.ceil((x.ts + 30 * 86400000 - Date.now()) / 86400000)); return (
+                <div key={x.code} className="hist-trash-row">
+                  <span className="hist-trash-nm"><b>{rowTitle(x.rec)}</b><em>{[fmtPlayedDate(x.rec, "short"), `${days} day${days === 1 ? "" : "s"} left`].filter(Boolean).join(" · ")}</em></span>
+                  <button className="ghostbtn sm" onClick={() => restore(x.code, rowTitle(x.rec))}><RotateCcw size={14} /> Restore</button>
+                </div>); })}
+              <p className="hint left">Deleted rounds are kept for 30 days, then removed for good.</p>
+            </>}
+          </section>
+        )}
+        <p className="hint left" style={{ marginTop: 14 }}>Team and scramble rounds show as participation. Removing a competition round takes it out of your history only; it never changes the competition's official record.</p>
       </div>
       {wide && (
         <section className="hist-aside" aria-label="Round review">
@@ -266,6 +344,7 @@ export default function History() {
         </section>
       )}
       </div>
+      {editSheet}
     </div></div>
   );
 }

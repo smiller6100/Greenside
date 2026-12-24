@@ -21,8 +21,18 @@ export type OrgView = {
   staffRev?: { status: "complete" | "pending"; pending: { type: string; code: string; tries: number }[] }; // FACSEC8 — staff revocation clean-up
 };
 
-// Platform-owner only (server-enforced): provision/open the permanent GSS Test Golf Club sandbox.
-export async function ensureTestClub(): Promise<{ ok: boolean; orgId?: string; created?: boolean; error?: string }> {
+// Platform-owner only (server-enforced): provision/open the permanent GS2 Test Golf Club sandbox.
+// P12 §4 — restore the test club's synthetic course (card + hole map) to its canonical state. Platform owner only,
+// needs a reason, audited on the server. Touches the test course only.
+export async function resetTestCourse(reason: string): Promise<{ ok: boolean; error?: string; course?: any }> {
+  try { return await (await fetch("/api/org/test-club/course-reset", { method: "POST", headers: hj(), body: JSON.stringify({ reason }) })).json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+// P12R §3 — the sandbox dashboard: the test rounds played on the test course (testers only, server-checked).
+export async function testClubActivity(): Promise<{ ok: boolean; rounds?: { code: string; at: number; course: string; tee: string | null; format: string; ended: boolean; players: { name: string; thru: number; total: number }[] }[] }> {
+  try { return await (await fetch("/api/org/test-club/activity", { headers: hj() })).json(); } catch { return { ok: false }; }
+}
+export async function ensureTestClub(): Promise<{ ok: boolean; orgId?: string; created?: boolean; error?: string; course?: any }> {
   try { return await (await fetch("/api/org/test-club", { method: "POST", headers: hj() })).json(); }
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }

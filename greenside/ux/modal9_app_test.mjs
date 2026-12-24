@@ -13,6 +13,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProduction } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = process.env.M9_DIST || join(ROOT, "dist"), PORT = +(process.env.M9_PORT || 8929), DO = (c) => ({ className: c, useSQLite: true });
 const BEFORE = !!process.env.M9_BEFORE; // capture-only mode against the pre-MODAL9 build (no assertions)
@@ -47,6 +48,7 @@ const nScores = (st) => Object.values(st?.scores || {}).reduce((a, m) => a + Obj
 const browser = await chromium.launch();
 const newCtx = async (w, h, mode = "coastal") => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: w < 900 });
+  await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
   await ctx.addInitScript((m) => { try { if (m !== "coastal") localStorage.setItem("gs:appearance", m); } catch {} }, mode);
   return ctx;

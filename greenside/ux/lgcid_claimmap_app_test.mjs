@@ -54,8 +54,7 @@ async function adminPage(w, h) {
   return { ctx, pg };
 }
 const openClaim = async (pg, name) => {
-  const row = pg.locator(".adminrow", { hasText: name }).first();
-  await row.getByRole("button", { name: "QA" }).click();
+  await pg.locator(".cda-nav button", { hasText: "Courses" }).click(); await pg.locator(".cda-search input").fill(name); await pg.locator(".cda-row", { hasText: name }).first().click(); // P12 §3: the full-screen workspace (database -> course -> Scorecard tab)
   await pg.locator('[data-testid="course-qa"]').waitFor({ timeout: 8000 });
   await pg.getByRole("button", { name: /Earlier maps for this course/ }).click();
   await pg.locator('[data-testid="map-claim"] .cqa-h').first().waitFor({ timeout: 8000 });

@@ -1,3 +1,4 @@
+import { authHeaders } from "../lib/account";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Sheet } from "./ui/Sheet"; // MODAL9
 import { Search, X, MapPin, ChevronRight, Check, Bookmark, RotateCcw } from "lucide-react";
@@ -60,8 +61,8 @@ type Detail = { id: string; version: string | null; name: string; where: string;
 // Load a course's authoritative scorecard. One retry on rate-limit / server error. A non-OK answer reports
 // the most specific status available (the worker may wrap an upstream status in the body).
 export async function fetchCourse(id: string): Promise<{ ok: true; data: any } | { ok: false; status: number }> {
-  let r = await fetch(`/api/courses/${id}`);
-  if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise((res) => setTimeout(res, 650)); r = await fetch(`/api/courses/${id}`); }
+  let r = await fetch(`/api/courses/${id}`, { headers: authHeaders() });
+  if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise((res) => setTimeout(res, 650)); r = await fetch(`/api/courses/${id}`, { headers: authHeaders() }); }
   if (!r.ok) {
     let status = r.status;
     try { const e: any = await r.json(); if (e && e.status) status = Number(e.status) || status; } catch { /* */ }
@@ -205,7 +206,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     const t = setTimeout(async () => {
       setErr(""); // P11 — a new search clears the previous course's error
       try {
-        const r = await fetch(`/api/courses/search?q=${encodeURIComponent(term)}`);
+        // P12 §4 — the signed-in account rides along so the server can decide who is offered the test course.
+        const r = await fetch(`/api/courses/search?q=${encodeURIComponent(term)}`, { headers: authHeaders() });
         if (seq !== searchSeq.current) return;
         if (!inline && r.status === 429) { setSearchState("error"); setErr("Course search is busy — wait a moment and try again."); return; }
         if (!inline && !r.ok) { setSearchState("error"); setErr("Course search is unavailable right now."); return; }
@@ -547,7 +549,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                   {results.map((h) => (
                     <button key={h.id} className="ag-row" onClick={() => choose(h)}>
                       <span className="ag-av"><MapPin size={15} /></span>
-                      <span className="ag-nm">{h.name}{h.where ? <em>{h.where}</em> : null}</span>
+                      <span className="ag-nm">{h.name}{(h as any).sandbox ? <em className="ag-test">Test course · rounds here never count in your stats</em> : h.where ? <em>{h.where}</em> : null}</span>
                       <ChevronRight size={16} className="ag-pl" />
                     </button>
                   ))}

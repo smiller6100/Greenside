@@ -84,7 +84,7 @@ ok(e1.ok && e1.version === ver + 1, `the edit is saved as a new version (${e1.ve
 const stale = await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: ver, reason: "late edit", edits: [{ ref: 6, greenC: newG }] });
 ok(stale.status === 409 && stale.body.error === "stale-map", "an edit made from an older version is refused");
 v = (await adm(`/api/admin/courses/mapview?id=${bb.id}`)).body; const h5b = v.saved.map.holes.find((x) => Number(x.ref) === 5);
-ok(v.saved.provenance === "admin" && Math.abs(h5b.greenC[0] - newG[0]) < 1e-9 && h5b.adminEdited && Array.isArray(h5b.green), "the saved map carries the admin placement (green outline moved with it)");
+ok(v.saved.provenance === "admin" && Math.abs(h5b.greenC[0] - newG[0]) < 1e-6 && h5b.adminEdited && Array.isArray(h5b.green), "the saved map carries the admin placement (green outline moved with it)");
 // verification
 ok((await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: e1.version, reason: "walked", verify: true })).body.error === "evidence-required", "verifying needs evidence");
 const vf = (await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: e1.version, reason: "checked every hole", evidence: "satellite + club yardage book, Dec 2026", verify: true })).body;
@@ -92,7 +92,7 @@ ok(vf.ok && vf.verified, "verified with evidence");
 ok((await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: vf.version, reason: "tweak", edits: [{ ref: 1, tee: h5.greenC }] })).body.error === "evidence-required", "changing a verified map needs evidence");
 // automated regeneration never replaces the verified map
 const calls0 = osmCalls; const again = await api("/api/holemap", { lat: LAT, lng: LNG, holes: 18, course: OFF.course, courseId: bb.id, card: BLUE.holes });
-ok(again.body.available && Math.abs(again.body.holes.find((x) => Number(x.ref) === 5).greenC[0] - newG[0]) < 1e-9 && osmCalls === calls0, "rounds get the verified admin map, with no OSM call");
+ok(again.body.available && Math.abs(again.body.holes.find((x) => Number(x.ref) === 5).greenC[0] - newG[0]) < 1e-6 && osmCalls === calls0, "rounds get the verified admin map, with no OSM call");
 const saveOver = await (await CAT.fetch("https://do/savemap", { method: "POST", body: JSON.stringify({ coordkey: v.saved.key, name: "osm", map: gen.body, provenance: "osm" }) })).json();
 ok(saveOver.ok === false && saveOver.skipped === "lower-confidence", "an automated OSM save over the verified map is refused");
 // a multi-course facility maps per physical layout

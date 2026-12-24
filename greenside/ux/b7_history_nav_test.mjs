@@ -69,8 +69,8 @@ ok(await prog.locator(".hist-holes").first().isVisible().catch(() => false), "th
 
 // The hide action must be fully on-screen (not clipped at the right edge).
 const vw = pg.viewportSize().width;
-const hideBox = await prog.locator(".hist-hide").first().boundingBox().catch(() => null);
-ok(hideBox && hideBox.x + hideBox.width <= vw + 1, `the hide action is not clipped (right edge ${hideBox ? Math.round(hideBox.x + hideBox.width) : "?"} ≤ ${vw})`);
+const hideBox = await prog.locator(".hist-act").first().boundingBox().catch(() => null);
+ok(hideBox && hideBox.x + hideBox.width <= vw + 1, `the delete action is not clipped (right edge ${hideBox ? Math.round(hideBox.x + hideBox.width) : "?"} ≤ ${vw})`);
 const rowBox = await prog.boundingBox().catch(() => null);
 ok(rowBox && rowBox.width <= vw + 1, "the card fits within the viewport width (no overflow)");
 

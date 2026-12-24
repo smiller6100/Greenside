@@ -82,12 +82,12 @@ async function run() {
   ok((await me(S)).rounds.find((r) => r.code === "ORD")?.name === "newer", "B-02: an older snapshot uploaded after a newer one does NOT overwrite it");
   // B-02/C-3 — durable delete: a tombstone blocks EVERY ordinary upload, even one with a NEWER savedAt (a
   // newer timestamp alone is not proof of intentional restoration — it may be a stale-device replay).
-  await J(await del("/api/account/round", S, { code: "ORD", basis: 5000 }));
+  const delORD = await J(await del("/api/account/round", S, { code: "ORD", basis: 5000 }));
   ok(!(await me(S)).rounds.some((r) => r.code === "ORD"), "C-3: the round is deleted");
   await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 9e12, name: "zombie", source: "casual", env: "prod" }));  // newer, but not an explicit restore
   ok(!(await me(S)).rounds.some((r) => r.code === "ORD"), "C-3: a newer plain upload cannot resurrect a deleted round (newer savedAt alone is insufficient)");
   // Only an EXPLICIT restore clears the tombstone.
-  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 9e12, name: "restored", source: "casual", env: "prod", restore: true }));
+  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 9e12, name: "restored", source: "casual", env: "prod", restore: true, restoreGen: delORD.gen })); // P12R §6: a restore names the deletion it undoes
   ok((await me(S)).rounds.find((r) => r.code === "ORD")?.name === "restored", "C-3: an explicit restore (restore:true) re-associates the round");
   // C-3 — a DELAYED delete retry addressed to the OLD basis cannot remove the authorized restoration.
   await J(await del("/api/account/round", S, { code: "ORD", basis: 5000 }));  // stale device still deleting the old version

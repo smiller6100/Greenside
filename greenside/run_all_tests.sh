@@ -110,6 +110,7 @@ bundle src/lib/golf.ts              golf_bundle.mjs
 bundle worker/_rt_entry.ts          rt_bundle.mjs
 bundle src/lib/tz.ts                tz_bundle.mjs
 bundle worker/cardSanitize.ts      card_sanitize_bundle.mjs
+bundle worker/pinSuggest.ts        pinsuggest_bundle.mjs
 bundle src/lib/courseAlias.ts      course_alias_bundle.mjs
 bundle worker/providerCards.ts     provider_cards_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
@@ -149,6 +150,9 @@ bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
 bundle worker/_games9_entry.ts        games9_bundle.mjs   # GAMES9
 bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
 bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
+bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement + hole association
+bundle worker/sharedMap.ts            sharedmap_bundle.mjs  # P12R3 shared-map identity / load / bank path (fail-closed tests)
+bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Center store (module-level test on node:sqlite)
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -297,6 +301,29 @@ run "P11 OSM hole generation (real Brandybrook OSM data)" "node" worker/p11_osm_
 run "P11 nine-hole and 27-hole stroke allocation" "node" worker/p11_nine_hole_strokes_test.mjs
 run "P11 universal course mapper (admin, real OSM data)" "node" worker/p11_mapper_test.mjs
 run "P11 capacity: 20 courses / 400 golfers / outage recovery" "node" worker/capacity20_bench.mjs
+run "P12 course measurement + hole association (real Marquette GC OSM)" "node" worker/p12_assoc_test.mjs
+run "P12 Course Data Admin workspace (server)" "node" worker/p12_admin_test.mjs
+run "P12 sandbox club + synthetic test course" "node" worker/p12_sandbox_test.mjs
+run "P12R map integrity (review findings, real OSM fixtures)" "node" worker/p12r_integrity_test.mjs
+run "P12R real-course corpus (official Legend cards vs OSM)" "node" worker/p12_realcourse_test.mjs
+run "P12R3 shared-map integrity + verified-map conflicts (real OSM fixtures)" "node" worker/p12r3_integrity_test.mjs
+run "P12R3 universal OSM engine + worldwide corpus (geometry only)" "node" worker/p12r3_universal_test.mjs
+run "P12R history: deletion generations" "node" worker/p12r_history_test.mjs
+run "P12R rollback safety (Package 11 build on current data)" "node" worker/p12r_rollback_test.mjs
+run "P12R3 sandbox and account security" "node" worker/p12r3_sandbox_test.mjs
+run "P12R3 review: map authority (rename, cache, partial card, layout publish, admin pin)" "node" worker/p12r3_review_test.mjs
+run "P12R3 account-based platform administration" "node" worker/p12r3_adminauth_test.mjs
+run "P12R3 integration (admin gate x shared map x workspace x sandbox x engine)" "node" worker/p12r3_integration_test.mjs
+run "P12R3 mapping workspace workflow (draft, preview, publish, revisions)" "node" worker/p12r3_workspace_test.mjs
+run "P12R3 Mapping Center (automatic review tasks, dedup, caps, outage, revalidation)" "node" worker/p12r3_mapcenter_test.mjs
+run "P12R3 golfer pin suggestions (plausibility, binding, abuse controls, review)" "node" worker/p12r3_pins_test.mjs
+run "P12R3 nine-to-loop assignment (27/36-hole fixtures, banking, admin apply with a loop)" "node" worker/p12r3_loops_test.mjs
+run "P12R3 card unit (recorded per course; metric card end to end)" "node" worker/p12r3_cardunit_test.mjs
+run "P12R3 structural hold policy (outside the boundary / reversed, no false hold on real courses)" "node" worker/p12r3_structhold_test.mjs
+run "P12R3 integration 2 (Mapping Center x pins x structural holds x loop assignment)" "node" worker/p12r3_integration2_test.mjs
+run "P12R3 Mapping Center store (large queue order and totals, met again, golfer-driven outage re-check, no-location task)" "node" worker/p12r3_mcstore_test.mjs
+run "P12R3 upgrade paths (Package 11 banked map that fails the card; round-2 pin suggestions)" "node" worker/p12r3_upgrade_test.mjs
+run "P12R3 administrator geometry (far-from-course rule, audited override)" "node" worker/p12r3_admingeo_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

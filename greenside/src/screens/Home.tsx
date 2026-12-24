@@ -23,17 +23,14 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
   }
   return out;
 }
-import { getAccount, syncDown, deleteRound, pushPrefs, golfName } from "../lib/account";
+import { getAccount, syncDown, deleteRound, pushPrefs, golfName, authHeaders } from "../lib/account";
+import { sbxStore } from "../lib/sandboxPass";
 import AddGolfers, { acctKey, nameKey, type PickedGolfer } from "../components/AddGolfers";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
 import HomeResume from "../components/home/HomeResume"; // ROUND8 (#27)
 import { resumableRounds, readResumeInputs } from "../lib/homeResume"; // ROUND8 (#27)
 import { getLeagues } from "../lib/leagues"; // ROUND8 (#27)
 import RoundSnapshot from "../components/RoundSnapshot";
-import CourseQAPanel from "../components/CourseQAPanel";
-import CourseReviewQueue from "../components/CourseReviewQueue"; // PAR9
-import CourseReconcilePanel from "../components/CourseReconcilePanel";
-import CourseMapperPanel from "../components/CourseMapperPanel"; // P11 §4 universal mapper
 import { DEFAULT_COURSE, type Hole, HCP_DEFS, } from "../lib/golf";
 import GamesField from "../components/games/GamesField"; // GAMES9 — format picker
 import { payloadFromGames, gamesFromRound, type RoundGames } from "../lib/games/round"; // GAMES9
@@ -104,9 +101,6 @@ export default function Home() {
   const [err, setErr] = useState("");
   const [last] = useState(() => ({ code: localStorage.getItem("gs:lastRound") || "", name: localStorage.getItem("gs:lastRoundName") || "" }));
   const [confirmNew, setConfirmNew] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
-  // [DESK8] the desktop rail's "Course data admin" opens this same sheet (Home owns it); flag survives the hop to Home.
-  useEffect(() => { const f = () => { try { if (sessionStorage.getItem("gs:open-course-admin")) { sessionStorage.removeItem("gs:open-course-admin"); setAdminOpen(true); } } catch { /* */ } }; f(); window.addEventListener("gs:course-admin", f); return () => window.removeEventListener("gs:course-admin", f); }, []);
   const [roundsOpen, setRoundsOpen] = useState(false);
   const [myRounds, setMyRounds] = useState<any[]>([]);
   const [viewRound, setViewRound] = useState<any | null>(null);
@@ -196,23 +190,6 @@ export default function Home() {
       return { fmt, winner: wname, st };
     } catch { return null; }
   };
-  const [adminKey, setAdminKey] = useState("");
-  const [adminAuthed, setAdminAuthed] = useState(false);
-  const [adminCourses, setAdminCourses] = useState<{ id: string; name: string; where: string; plays: number }[]>([]);
-  const [adminMsg, setAdminMsg] = useState("");
-  const [qaId, setQaId] = useState("");           // P3 — course QA panel open for this catalog course
-  const [mapId, setMapId] = useState("");         // P11 §4 — course open in the universal mapper
-  const mapperRef = useRef<HTMLDivElement | null>(null);
-  const [osmJob, setOsmJob] = useState<any>(null);
-  const [osmDry, setOsmDry] = useState(true);
-  const [engineBuild, setEngineBuild] = useState("");
-  const osmRun = useRef(false);
-  const [coverage, setCoverage] = useState<any[] | null>(null);
-  const [covRunning, setCovRunning] = useState(false);
-  const [covTotal, setCovTotal] = useState(0);
-  const [editId, setEditId] = useState("");
-  const [editName, setEditName] = useState("");
-  const [editWhere, setEditWhere] = useState("");
 
   // course
   const [courseId, setCourseId] = useState<string | null>(null); // R-SHARED-3 — stable catalog id of the picked course
@@ -409,92 +386,6 @@ export default function Home() {
     const gc = Math.max(2, Math.min(8, n)); setGroupCount(gc);
     setPlayers((ps) => ps.map((p) => ({ ...p, group: p.group.charCodeAt(0) - 65 >= gc ? GL(gc - 1) : p.group })));
   };
-  const adminLogin = async () => {
-    setAdminMsg("");
-    try {
-      const r = await fetch("/api/admin/check", { method: "POST", headers: { "x-admin-key": adminKey } });
-      const d: any = await r.json();
-      if (d.ok) { setAdminAuthed(true); loadAdminCourses(); loadStats(); loadImport(); }
-      else setAdminMsg(d.configured === false ? "Admin isn't set up yet — add the ADMIN_KEY secret in Cloudflare." : "Wrong password.");
-    } catch { setAdminMsg("Couldn't reach the server."); }
-  };
-  const [stats, setStats] = useState<any>(null);
-  const [statsReset, setStatsReset] = useState(false);
-  const loadStats = async () => {
-    try { const r = await fetch("/api/admin/stats", { headers: { "x-admin-key": adminKey } }); setStats(await r.json()); } catch { /* */ }
-  };
-  const resetStats = async () => {
-    setStatsReset(false);
-    try { await fetch("/api/admin/stats/reset", { method: "POST", headers: { "x-admin-key": adminKey } }); loadStats(); } catch { /* */ }
-  };
-  const loadAdminCourses = async () => {
-    try {
-      const r = await fetch("/api/admin/courses", { headers: { "x-admin-key": adminKey } });
-      const d: any = await r.json();
-      setAdminCourses(d.courses || []);
-    } catch { setAdminMsg("Couldn't load courses."); }
-  };
-
-  // OSM bulk import (admin). Starts a dry-run or real import, then paces through cells politely.
-  const osmHdr = () => ({ "x-admin-key": adminKey });
-  const loadImport = async () => { try { const r = await fetch("/api/admin/osm-import", { headers: osmHdr() }); const d = await r.json(); setOsmJob(d); if (d.build) setEngineBuild(d.build); } catch { /* */ } };
-  const startImport = async () => {
-    osmRun.current = true;
-    try {
-      const r = await fetch("/api/admin/osm-import?action=start", { method: "POST", headers: { ...osmHdr(), "content-type": "application/json" }, body: JSON.stringify({ region: "wi-pilot", dryRun: osmDry }) });
-      let j = await r.json(); setOsmJob(j);
-      while (osmRun.current && j && j.status === "running") {
-        await new Promise((res) => setTimeout(res, 2500)); // pace the public OSM servers
-        if (!osmRun.current) break;
-        try { const sr = await fetch("/api/admin/osm-import?action=step", { method: "POST", headers: osmHdr() }); j = await sr.json(); setOsmJob(j); } catch { break; }
-      }
-    } catch { /* */ }
-    osmRun.current = false;
-  };
-  const stopImport = async () => { osmRun.current = false; try { const r = await fetch("/api/admin/osm-import?action=cancel", { headers: osmHdr() }); setOsmJob(await r.json()); } catch { /* */ } };
-  const deleteAdminCourse = async (id: string) => {
-    try {
-      const r = await fetch("/api/admin/courses/delete", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id }) });
-      const d: any = await r.json();
-      if (d.ok) setAdminCourses((cs) => cs.filter((c) => c.id !== id));
-    } catch { setAdminMsg("Delete failed."); }
-  };
-  const startEdit = (c: { id: string; name: string; where: string }) => { setEditId(c.id); setEditName(c.name); setEditWhere(c.where || ""); };
-  const saveEdit = async () => {
-    if (!editName.trim()) return;
-    try {
-      const r = await fetch("/api/admin/courses/rename", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id: editId, name: editName.trim(), where: editWhere.trim() }) });
-      const d: any = await r.json();
-      if (d.ok) { setAdminCourses((cs) => cs.map((c) => c.id === editId ? { ...c, name: editName.trim(), where: editWhere.trim() } : c)); setEditId(""); setCoverage(null); }
-      else setAdminMsg("Rename failed.");
-    } catch { setAdminMsg("Rename failed."); }
-  };
-  const [covSel, setCovSel] = useState<string[]>([]);
-  const toggleCovSel = (id: string) => setCovSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-  const runCoverage = async () => {
-    setCovRunning(true); setCoverage([]); setAdminMsg(""); setCovTotal(0);
-    try {
-      if (covSel.length) {
-        const r = await fetch(`/api/admin/coverage?ids=${covSel.join(",")}`, { headers: { "x-admin-key": adminKey } });
-        const d: any = await r.json();
-        setCovTotal(d.total || 0); setCoverage(d.courses || []);
-      } else {
-        let offset = 0; const acc: any[] = [];
-        for (let page = 0; page < 40; page++) {
-          const r = await fetch(`/api/admin/coverage?offset=${offset}&limit=4`, { headers: { "x-admin-key": adminKey } });
-          const d: any = await r.json();
-          if (d.total != null) setCovTotal(d.total);
-          acc.push(...(d.courses || []));
-          setCoverage([...acc]);
-          if (d.nextOffset == null) break;
-          offset = d.nextOffset;
-        }
-      }
-    } catch { setAdminMsg("Coverage check failed — try again."); }
-    setCovRunning(false);
-  };
-  const closeAdmin = () => { setAdminOpen(false); setAdminAuthed(false); setAdminKey(""); setAdminCourses([]); setAdminMsg(""); setCoverage(null); setCovRunning(false); setCovTotal(0); setCovSel([]); };
-
   const parTotal = course.reduce((s, h) => s + h.par, 0);
   const selTee = tees.find((t) => t.name === teeName) || tees[0];
 
@@ -599,8 +490,12 @@ export default function Home() {
   async function submitPayload(payload: any) {
     setBusy(true);
     try {
-      const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-      const { code, adminToken } = await r.json();
+      const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify(payload) });
+      const made: any = await r.json().catch(() => ({}));
+      // A refused round (a course that cannot host it, or the test course for a non-tester) says why; nothing is opened.
+      if (!r.ok || !made || !made.code) { setErr(String(made?.message || "Couldn't create the round. Try again.")); setBusy(false); return; }
+      const { code, adminToken, sbx } = made;
+      if (sbx) sbxStore(code, { pass: sbx, exp: made.sbxExp, ticket: made.sbt }); // P12R §3 / P12R3 — the test-course round's pass, kept under this account
       // B3 — invite-at-setup: if the host chose to invite, the round opens its invite sheet (QR + code + link)
       // first thing, so partners can join (via the tested QR/code journey) as part of starting the round.
       if (inviteOnStartRef.current && !payload.outing) { try { sessionStorage.setItem("gs:inviteOnOpen", code); } catch { /* */ } }
@@ -696,7 +591,7 @@ export default function Home() {
           <NavDrawer open={menuOpen} onClose={() => setMenuOpen(false)} label="Menu">
               <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button></div>
               {/* [INTEL-NAV] golfer menu: golf only; Course Management (facility dashboards) only for club members. */}
-              <GolferNavItems signedIn={signedIn} roundsCount={myRounds.length} onClose={() => setMenuOpen(false)} onAdmin={() => setAdminOpen(true)} />
+              <GolferNavItems signedIn={signedIn} roundsCount={myRounds.length} onClose={() => setMenuOpen(false)} onAdmin={() => { location.hash = "#/admin"; }} /* P12 §3: the full-screen Course Data Admin workspace */ />
               {/* [CLEAN8] version moved to Settings › About (shown once) */}
           </NavDrawer>
         )}
@@ -1073,144 +968,6 @@ export default function Home() {
           </Sheet>
         )}
 
-        {adminOpen && (
-          <Sheet title={adminAuthed ? "Course admin" : "Admin"} onClose={closeAdmin}>
-            {!adminAuthed ? (
-              <>
-                <p>Enter the admin password to manage saved courses.</p>
-                <input className="admin-pw" type="password" placeholder="Password" value={adminKey}
-                  onChange={(e) => setAdminKey(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") adminLogin(); }} />
-                {adminMsg && <p className="err">{adminMsg}</p>}
-                <button className="primary" onClick={adminLogin}>Log in</button>
-                <button className="ghostbtn" onClick={closeAdmin}>Cancel</button>
-              </>
-            ) : (
-              <>
-                {stats && (
-                  <div className="usage">
-                    <div className="usage-h"><h3>Usage</h3><button className="ghostbtn sm" onClick={loadStats}>Refresh</button></div>
-                    <div className="usage-grid">
-                      <div className="ustat"><b>{stats.totals?.round || 0}</b><span>rounds all-time</span></div>
-                      <div className="ustat"><b>{stats.today?.round || 0}</b><span>rounds today</span></div>
-                      <div className="ustat"><b>{stats.d7?.round || 0}</b><span>rounds · 7d</span></div>
-                      <div className="ustat"><b>{stats.d30?.round || 0}</b><span>rounds · 30d</span></div>
-                      <div className="ustat"><b>{stats.totals?.scan || 0}</b><span>cards scanned</span></div>
-                      <div className="ustat"><b>{stats.totals?.players || 0}</b><span>player slots</span></div>
-                      <div className="ustat"><b>{stats.courses || 0}</b><span>courses saved</span></div>
-                    </div>
-                    {Array.isArray(stats.daily) && (() => {
-                      const last = stats.daily.slice(-14);
-                      const max = Math.max(1, ...last.map((d: any) => d.round));
-                      return (
-                        <div className="usage-chart">
-                          <div className="uchart-label">Rounds · last 14 days</div>
-                          <div className="uchart-bars">
-                            {last.map((d: any) => (
-                              <div key={d.day} className="uchart-col" title={`${d.day}: ${d.round}`}>
-                                <div className="uchart-bar" style={{ height: `${Math.round((d.round / max) * 100)}%` }} />
-                                <span className="uchart-d">{d.day.slice(8)}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                    {!statsReset ? (
-                      <button className="ghostbtn sm" onClick={() => setStatsReset(true)}>Reset usage stats</button>
-                    ) : (
-                      <div className="roundrow-del"><span>Reset all usage counts? (Use before launch to clear test data.)</span><button className="delbtn" onClick={resetStats}>Reset</button><button className="ghostbtn sm" onClick={() => setStatsReset(false)}>Cancel</button></div>
-                    )}
-                  </div>
-                )}
-                <div className="usage" style={{ marginTop: 14 }}>
-                  <div className="usage-h"><h3>OSM course import</h3>{osmJob && osmJob.status !== "running" && <button className="ghostbtn sm" onClick={loadImport}>Refresh</button>}</div>
-                  {engineBuild && <p className="hint left" style={{ marginTop: -4, opacity: 0.7 }}>Import engine: backend build {engineBuild}</p>}
-                  <p className="hint left">Imports Wisconsin course maps from OpenStreetMap, saved for everyone. Start with a dry run to see what it would import without saving anything.</p>
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0" }}>
-                    <input type="checkbox" checked={osmDry} onChange={(e) => setOsmDry(e.target.checked)} disabled={osmJob?.status === "running"} /> Dry run (don't save)
-                  </label>
-                  {osmJob?.counts && (
-                    <div className="usage-grid">
-                      <div className="ustat"><b>{osmJob.counts.discovered || 0}</b><span>found</span></div>
-                      <div className="ustat"><b>{osmJob.counts.complete || 0}</b><span>complete</span></div>
-                      <div className="ustat"><b>{osmJob.counts.partial || 0}</b><span>partial</span></div>
-                      <div className="ustat"><b>{osmJob.counts.boundary || 0}</b><span>boundary only</span></div>
-                      <div className="ustat"><b>{osmJob.counts.saved || 0}</b><span>saved</span></div>
-                      <div className="ustat"><b>{(osmJob.counts.failed || 0) + (osmJob.counts.skipped || 0)}</b><span>failed/skipped</span></div>
-                    </div>
-                  )}
-                  {osmJob?.cells && <p className="hint left">{osmJob.status}{osmJob.dryRun ? " · DRY RUN" : ""} · cell {Math.min(osmJob.cursor || 0, osmJob.cells.length)}/{osmJob.cells.length}{osmJob.lastMessage ? ` · ${osmJob.lastMessage}` : ""}</p>}
-                  {osmJob?.status === "running"
-                    ? <button className="delbtn" onClick={stopImport}>Stop import</button>
-                    : <button className="primary" onClick={startImport}>{osmDry ? "Start dry run (Wisconsin)" : "Import Wisconsin — save for everyone"}</button>}
-                </div>
-                <CourseReviewQueue adminKey={adminKey} onReview={(id) => setQaId(id)} /> {/* PAR9 */}
-                <CourseReconcilePanel adminKey={adminKey} onOpen={(id) => setQaId(id)} /> {/* P11 */}
-                <div ref={mapperRef}><CourseMapperPanel adminKey={adminKey} openId={mapId} /></div>
-                <h3>Manage courses</h3>
-                <p className="hint left">Tap Delete to remove a bad saved card. This can't be undone.</p>
-                {adminMsg && <p className="err">{adminMsg}</p>}
-                <div className="adminlist">
-                  {adminCourses.length === 0 && <p className="hint left">No saved courses.</p>}
-                  {adminCourses.map((c) => (
-                    <div className="adminrow" key={c.id}>
-                      {editId === c.id ? (
-                        <div className="adminedit">
-                          <input className="admin-pw" value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Course name" />
-                          <input className="admin-pw" value={editWhere} onChange={(e) => setEditWhere(e.target.value)} placeholder="City, State" />
-                          <div className="adminedit-btns">
-                            <button className="primary" onClick={saveEdit}>Save</button>
-                            <button className="ghostbtn" onClick={() => setEditId("")}>Cancel</button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <input type="checkbox" className="covpick" checked={covSel.includes(c.id)} onChange={() => toggleCovSel(c.id)} aria-label="select for coverage" />
-                          <div className="adminrow-info"><b>{c.name}</b>{c.where ? <span> · {c.where}</span> : null}<span className="dim"> · {c.plays}×</span></div>
-                          <button className="editbtn" onClick={() => setQaId(qaId === c.id ? "" : c.id)} aria-expanded={qaId === c.id}>QA</button>
-                          <button className="editbtn" onClick={() => { setMapId(c.id); setTimeout(() => mapperRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }}>Map</button>
-                          <button className="editbtn" onClick={() => startEdit(c)}>Edit</button>
-                          <button className="delbtn" onClick={() => deleteAdminCourse(c.id)}>Delete</button>
-                        </>
-                      )}
-                      {qaId === c.id && <CourseQAPanel id={c.id} adminKey={adminKey} />}
-                    </div>
-                  ))}
-                </div>
-                {covSel.length > 0 && <p className="hint left">{covSel.length} selected — coverage will check just these.</p>}
-                <button className="ghostbtn" onClick={runCoverage} disabled={covRunning}>{covRunning ? `Checking… ${coverage ? coverage.length : 0}${covTotal ? "/" + covTotal : ""}` : covSel.length ? `Check map for ${covSel.length} selected` : "Check hole-map coverage (all)"}</button>
-                {coverage && (
-                  <div className="adminlist">
-                    {coverage.length === 0 && !covRunning && <p className="hint left">No courses.</p>}
-                    {coverage.map((c) => {
-                      const ok = c.holesMapped > 0;
-                      const partial = ok && c.holesMapped < c.holesExpected;
-                      const status = ok ? `✓ ${c.holesMapped}/${c.holesExpected} holes mapped${c.foundRaw != null && c.foundRaw !== c.holesMapped ? ` · ${c.foundRaw} in OSM` : ""}${partial && (c.greens != null || c.tees != null) ? ` · ${c.greens ?? 0} greens, ${c.tees ?? 0} tees` : ""}`
-                        : c.source === "no-coords" ? "no location found"
-                        : c.mapErr ? `map error: ${c.mapErr}`
-                        : "not in OpenStreetMap";
-                      return (
-                        <div className="adminrow" key={c.id}>
-                          <div className="adminrow-info"><b>{c.name}</b>{c.where ? <span> · {c.where}</span> : null}
-                            <span className={ok ? "cov-ok" : "cov-no"}> · {status}</span>
-                            {c.source === "geocoded" && <span className="dim"> · geocoded</span>}
-                            {!ok && c.geo && (c.geo.tried || c.geo.overpass) && (
-                              <span className="dim cov-dbg">
-                                {(c.geo.tried || []).map((t: any) => `"${t.q}" → ${t.status != null ? t.status : (t.n + " hits" + (t.types && t.types.length ? " [" + t.types.join(", ") + "]" : ""))}`).join("  ·  ")}
-                                {c.geo.overpass && `  ·  town ${typeof c.geo.overpass.town === "string" ? c.geo.overpass.town : "ok"}${c.geo.overpass.pick ? `, matched "${c.geo.overpass.pick}"` : `, nearby: ${(c.geo.overpass.nearby || []).join("; ") || "none"}`}`}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                <button className="ghostbtn" onClick={closeAdmin}>Done</button>
-              </>
-            )}
-          </Sheet>
-        )}
       </div>
     </div>
   );

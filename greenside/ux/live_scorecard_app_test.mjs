@@ -18,6 +18,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProduction } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8895, DO = (c) => ({ className: c, useSQLite: true });
@@ -61,6 +62,7 @@ console.log("Live scorecard running-app gate — rounds", live.code, done.code);
 const browser = await chromium.launch();
 async function openCard(code, { w = 390, h = 900, ap = "coastal", admin = null, me = "p1", outing = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 800 });
+  await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap/, (r) => r.abort());
   await ctx.addInitScript(([c, tok, a, m]) => {
     localStorage.setItem(`gs:me:${c}`, m); localStorage.setItem(`gs:claimed:${c}`, "1");

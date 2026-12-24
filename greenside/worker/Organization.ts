@@ -128,14 +128,15 @@ export class Organization implements DurableObject {
   env: any;
   constructor(ctx: DurableObjectState, env: any) { this.ctx = ctx; this.env = env; }
 
-  private async meta() { return this.ctx.storage.get<OrgMeta>("meta"); }
+  // P12 §4 — the sandbox club's DISPLAY name follows the GS2 brand (its internal id, env and data are unchanged).
+  private async meta() { const m = await this.ctx.storage.get<OrgMeta>("meta"); if (m && m.orgId === "gss-test-club" && m.name === "GSS Test Golf Club") { m.name = "GS2 Test Golf Club"; await this.ctx.storage.put("meta", m); } return m; }
   private async members(): Promise<Record<string, OrgRole>> { return (await this.ctx.storage.get<Record<string, OrgRole>>("members")) || {}; }
   private asList(m: Record<string, OrgRole>): OrgMembership[] { return Object.entries(m).map(([accountId, role]) => ({ accountId, role })); }
   private actor(request: Request): string { return request.headers.get("x-actor") || ""; }
   private bad(msg = "bad") { return Response.json({ ok: false, error: msg }); }
 
   // ---- FACSEC8 — staff revocation: generation bump + durable per-event clean-up intent ----
-  _failMeta = 0; _revHold = false; _revLock: Promise<any> = Promise.resolve();
+  _metaFault = ""; _failMeta = 0; _revHold = false; _revLock: Promise<any> = Promise.resolve();
   // Storage writes that go in the SAME put as the membership change (so they commit or fail together).
   private async staffRevWrites(acct: string, prior: OrgRole | null | undefined, next: OrgRole | null): Promise<Record<string, unknown>> {
     if (!losesManagement(prior, next)) return {};
@@ -243,6 +244,13 @@ export class Organization implements DurableObject {
     // the org's env (to stamp child resources) in one call. Authoritative; no cache.
     if (path.endsWith("/meta")) {
       const id = url.searchParams.get("accountId") || "";
+      if (this.env?.TEST_MODE === "1" && this._metaFault) { // P12R3 seam: a malformed identity answer
+        if (this._metaFault === "text") return new Response("not json", { status: 200 });
+        if (this._metaFault === "missing") return Response.json({ ok: true });
+        if (this._metaFault === "type") return Response.json({ ok: true, env: meta.env, role: { owner: true }, gen: 0 });
+        if (this._metaFault === "role") return Response.json({ ok: true, env: meta.env, role: "superuser", gen: 0 });
+        if (this._metaFault === "500") return Response.json({ ok: true, env: meta.env, role: members[id] || "owner" }, { status: 500 });
+      }
       if (this.env?.TEST_MODE === "1" && this._failMeta > 0) { this._failMeta--; return Response.json({ ok: false, error: "test-unavailable" }, { status: 500 }); } // FACSEC8 seam
       const gen = ((await this.ctx.storage.get<Record<string, number>>("staffGen")) || {})[id] || 0; // FACSEC8 revocation generation
       return Response.json({ ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null, gen });
@@ -251,6 +259,7 @@ export class Organization implements DurableObject {
     // clean-up now and report its honest status; TEST_MODE seams for failure injection.
     if (path.endsWith("/staff-rev-run") && request.method === "POST") return Response.json({ ok: true, ...(await this.staffRevRun()) });
     if (path.endsWith("/staff-rev-status")) return Response.json({ ok: true, ...intentStatus(await this.staffRevIntents()) });
+    if (path.endsWith("/__test_meta_fault") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._metaFault = String(b.mode || ""); return Response.json({ ok: true }); } // P12R3
     if (path.endsWith("/__test_fail_meta") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._failMeta = Number(b.n) || 0; return Response.json({ ok: true }); }
     if (path.endsWith("/__test_rev_hold") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._revHold = !!b.on; return Response.json({ ok: true }); }
 

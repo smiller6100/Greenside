@@ -29,6 +29,7 @@ import { CupOpsFlusher } from "./components/cup/CupOpsIndicator"; // P0-CUP
 const ClubTv = lazyScreen(() => import("./screens/ClubTv"));
 const TourWatch = lazyScreen(() => import("./screens/TourWatch")); // WS-T5 — public spectator board (revocable link)
 const PaceShare = lazyScreen(() => import("./screens/PaceShare"));
+const CourseDataAdmin = lazyScreen(() => import("./screens/CourseDataAdmin")); // P12 §3
 import UpdatePrompt from "./components/UpdatePrompt"; // PERF8 (#32) — calm "Update available", deferred while scoring/queued
 import { legacyRedirect } from "./lib/navRoutes"; // [INTEL-NAV] old dashboard routes land inside Course Management
 import DesktopShell from "./components/desk8/DesktopShell"; // [DESK8] #24 responsive golfer shell (>= 1024 px)
@@ -77,10 +78,16 @@ export default function App() {
     const on = () => { fixLegacyHash(); setHash(location.hash); setRoute(resolveRoute()); setStats(location.hash.startsWith("#/stats")); setProfile(location.hash.startsWith("#/profile")); setLeagues(location.hash.startsWith("#/leagues")); setCup(location.hash.startsWith("#/cup")); setOrg(location.hash.startsWith("#/org")); setGci(location.hash.startsWith("#/gci")); setJoin(location.hash.startsWith("#/join")); setHist(location.hash.startsWith("#/history")); setImp(location.hash.startsWith("#/import")); setBag(location.hash.startsWith("#/bag")); setFriends(location.hash.startsWith("#/friends")); setTour(isTour()); setSignup(location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim")); };
     window.addEventListener("hashchange", on);
     window.addEventListener("pageshow", on); // re-check when iOS restores the tab
+    // The address may have changed between the first render and this (deferred) effect, with its hashchange delivered
+    // before the listener above existed: nothing would ever tell the app. Catch up once, against the address as it is.
+    if (location.hash !== hash) on();
     return () => { window.removeEventListener("hashchange", on); window.removeEventListener("pageshow", on); };
   }, []);
   useEffect(() => {
-    if (!route && !stats && !profile && !leagues && location.hash.includes("/r/")) {
+    // Decided against the address as it is NOW. This effect is scheduled by a render and runs later: a link opened in
+    // between (the hash already names a round, its hashchange not yet delivered) used to be erased here because the
+    // render's own `route` was still empty, and the golfer landed on Home instead of the round.
+    if (!route && !stats && !profile && !leagues && location.hash.includes("/r/") && !resolveRoute()) {
       try { history.replaceState(null, "", location.pathname + location.search); } catch { /* */ }
     }
   }, [route, stats, profile, leagues]);
@@ -89,6 +96,7 @@ export default function App() {
     if (hash.startsWith("#/watch/")) return <TourWatch key={hash} />; // WS-T5 — tournament spectator link (no sign-in)
     if (hash.startsWith("#/tv/")) return <ClubTv key={hash} />; // F-D — public clubhouse display (display key, no sign-in)
     if (hash.startsWith("#/pace-share/")) return <PaceShare key={hash} />; // F2 — share a round's pace with a club
+    if (hash.startsWith("#/admin")) return <CourseDataAdmin />; // P12 §3 — platform Course Data Admin (own full-screen shell)
     if (imp) return <ImportRound key={hash} />;
     if (bag) return <MyBag key={hash} />;
     if (friends) return <Friends key={hash} />;
@@ -114,7 +122,7 @@ export default function App() {
   // P0-CUP: CupOpsFlusher sends queued Ryder Cup ops from anywhere in the app (identity-checked per op).
   // [DESK8] #24 — golfer screens get the persistent desktop rail at >= 1024 px (invisible below). Not the round / hole view,
   // Course Management (own shell), public spectator / display pages or the sign-up / join / check-in flows.
-  const golferScreen = !hash.startsWith("#/watch/") && !hash.startsWith("#/tv/") && !hash.startsWith("#/pace-share/") && !join && !gci && !signup && !org && !(route && !stats && !profile && !leagues && !cup && !tour && !hist && !imp && !bag && !friends);
+  const golferScreen = !hash.startsWith("#/admin") && !hash.startsWith("#/watch/") && !hash.startsWith("#/tv/") && !hash.startsWith("#/pace-share/") && !join && !gci && !signup && !org && !(route && !stats && !profile && !leagues && !cup && !tour && !hist && !imp && !bag && !friends);
   // PERF8 — one Suspense/chunk-error boundary for the routed screen (keyed by route so a failed chunk can retry). [P8-INTEG] It sits
   // INSIDE the DESK8 rail so the rail stays put while a lazy screen chunk loads.
   return <><DesktopShell hash={hash} enabled={golferScreen}><RouteBoundary routeKey={hash + (route?.code || "")}>{screen}</RouteBoundary></DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /><UpdatePrompt routeCode={route?.code || null} /></>;

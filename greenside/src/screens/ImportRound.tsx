@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { ChevronLeft, Camera, PenLine, AlertTriangle, Check, MapPin, ChevronRight, ScanSearch } from "lucide-react";
-import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, reviewFromRound, attachCourseToRound, courseFromSignature, type ReviewModel } from "../lib/scorecardImport";
+import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, reviewFromRound, attachCourseToRound, editImportedRound, courseFromSignature, type ReviewModel } from "../lib/scorecardImport";
 import type { Scored, CardSignature } from "../lib/courseIdentify";
 import { getAccount, pushRound, golfName } from "../lib/account";
 import CoursePicker, { type CoursePick, type CourseHit } from "../components/CoursePicker";
@@ -92,6 +92,32 @@ export default function ImportRound() {
     if (r.playedAt) { const d = new Date(r.playedAt); setWhenISO(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // P12 §5 — "#/import/edit/<code>" reopens a saved imported / hand-entered round for correction: scores, putts and
+  // fairways, the play date, and the course / tee. The same review screen, prefilled with what GS2 already has.
+  const [editCode, setEditCode] = useState<string | null>(null);
+  useEffect(() => {
+    const m = location.hash.match(/^#\/import\/edit\/([A-Za-z0-9_]+)/);
+    if (!m) return;
+    const r = loadRounds().find((x: any) => x.code === m[1]);
+    const rv = reviewFromRound(r);
+    if (!r || !rv) { location.hash = "#/history"; return; }
+    setEditCode(r.code);
+    const ids: string[] = (r.players || []).map((p: any) => p.id);
+    setManual(ids.length === 1); setReview(rv); setMeIdx(Math.max(0, ids.indexOf(r.me))); setDupChoice(""); setStage("review");
+    const st: Record<number, Record<number, any>> = {};
+    ids.forEach((id, i) => { const src = (r.stats || {})[id]; if (src && Object.keys(src).length) st[i] = JSON.parse(JSON.stringify(src)); });
+    setHstats(st);
+    const course: any[] = Array.isArray(r.course) ? r.course : [];
+    const has = (k: string) => course.some((h) => h && h[k] != null);
+    // What the round already knows about its course is carried as the current choice (changing it is optional).
+    if (r.courseId || has("par")) setCoursePick({ id: r.courseId || null, version: r.courseVersion || null, name: String(r.courseName || r.name || ""), holeNums: course.map((h) => h.num),
+      pars: has("par") ? course.map((h) => h.par ?? null) : null, parsComplete: !!r.parKnown, si: has("si") ? course.map((h) => h.si ?? null) : null, yards: has("yards") ? course.map((h) => h.yards ?? null) : null,
+      teeName: r.teeName || undefined, rating: r.teeRating ?? null, slope: r.teeSlope ?? null, layout: r.courseLayout || undefined, holes: course.length } as any);
+    else setCoursePick(null);
+    const when = r.playedAt || r.endedAt;
+    if (when) { const d = new Date(when); setWhenISO(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const openPicker = (pre: { hit: CourseHit; tee?: string | null; layout?: any } | null) => { setPreselect(pre); setPickerOpen(true); };
   const identify = async (raw: any, n: number) => {
     const sig = raw?.printed || (raw?.course ? { name: raw.course } : null);
@@ -181,7 +207,7 @@ export default function ImportRound() {
   const meName = review && meIdx != null ? review.players[meIdx]?.name || "" : "";
   const meCells = review && meIdx != null ? review.players[meIdx]?.cells || [] : [];
   const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(whenISO) && Number.isFinite(isoToLocalTs(whenISO));
-  const dupCode = review && meIdx != null && dateOk && !attachCode ? findDuplicate({ courseId: coursePick?.id ?? null, course: review.course, layout: coursePick?.layout ?? null, whenTs: isoToLocalTs(whenISO), meName, acct: getAccount()?.id ?? null, holeNums: meCells.map((c) => c.hole), scores: meCells.map((c) => c.value) }, loadRounds()) : null;
+  const dupCode = review && meIdx != null && dateOk && !attachCode && !editCode ? findDuplicate({ courseId: coursePick?.id ?? null, course: review.course, layout: coursePick?.layout ?? null, whenTs: isoToLocalTs(whenISO), meName, acct: getAccount()?.id ?? null, holeNums: meCells.map((c) => c.hole), scores: meCells.map((c) => c.value) }, loadRounds()) : null;
   // §2B — only an existing IMPORTED round owned by this golfer may be UPDATED. A live/casual/managed round
   // that happens to match must never be overwritten by an imported snapshot — those can only be saved separate.
   const acctId = getAccount()?.id;
@@ -224,6 +250,8 @@ export default function ImportRound() {
     // Later association updates the SAME imported round, keeping its identity, played date and stats (WS-G).
     let toSave = round;
     if (attachCode) { const orig = loadRounds().find((r: any) => r.code === attachCode); toSave = orig ? attachCourseToRound(orig, round) : { ...round, code: attachCode }; }
+    // P12 §5 — an edit corrects the SAME round (identity kept; never a second copy).
+    if (editCode) { const orig = loadRounds().find((r: any) => r.code === editCode); if (!orig) { setSaveErr("This round is no longer on this device."); return; } toSave = editImportedRound(orig, round, { whenTs, courseChosen: !!coursePick }); }
     // §1D — honest save: only report success if the local write actually succeeded.
     let ok = false;
     try {
@@ -242,7 +270,7 @@ export default function ImportRound() {
     <div className="gs"><div className="frame home">
       <header className="dash-head">
         <button className="backbtn" aria-label="Back" onClick={back}><ChevronLeft size={20} /></button>
-        <h2>Add a past round</h2><span />
+        <h2>{editCode ? "Edit round" : "Add a past round"}</h2><span />
       </header>
       <div className="panel">
         {stage === "choose" && (
@@ -416,7 +444,7 @@ export default function ImportRound() {
             })()}
             {!gate.ready && gate.reason && <div className="imp-gate">{gate.reason}</div>}
             {saveErr && <div className="imp-err"><AlertTriangle size={15} /> {saveErr}</div>}
-            <button className="imp-save" disabled={!gate.ready || saved} onClick={doImport}>{saved ? <><Check size={16} /> Saved</> : "Save to my history"}</button>
+            <button className="imp-save" disabled={!gate.ready || saved} onClick={doImport}>{saved ? <><Check size={16} /> Saved</> : editCode ? "Save changes" : "Save to my history"}</button>
             <button className="imp-cancel" onClick={() => { setReview(null); setStage("choose"); }}>Start over</button>
           </div>
         )}

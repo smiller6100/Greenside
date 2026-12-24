@@ -72,15 +72,16 @@ ok(r.body.available && r.body.holes.length === 18 && r.body.scope === undefined,
 r = await api("/api/holemap", { lat: C[0], lng: C[1], holes: 18, card: [], course: "Brown Deer North" });
 ok(r.body.available && r.body.holes.length === 18 && r.body.scope === "browndeernorth", `North served the legacy map via its scoped key (scope ${r.body.scope})`);
 let sc = await doGet(`key=${encodeURIComponent(legacyKey + "|browndeernorth")}`);
-ok(sc.found && sc.key === legacyKey + "|browndeernorth" && sc.via === "scoped", "scoped row now exists (migrated: read old, wrote new)");
+// P12 round 3: a golfer's READ never writes. North was served the legacy map, and nothing was copied into a name key.
+ok(!sc.found, "a read does not migrate: no scoped row was written for North");
 const after = await doGet(`key=${legacyKey}`);
 ok(after.found && after.version === before.version && JSON.stringify(after.map) === JSON.stringify(before.map), "legacy row untouched by the migration");
 // Course South at the SAME coordinate: the legacy map is North's now -> South does not inherit it
-const sh = await api("/api/savehole", { lat: C[0], lng: C[1], holeNum: 1, par: 3, mapCourse: "Brown Deer South", courseName: "Brown Deer South", holes: 9, green: { lat: C[0] + 0.001, lng: C[1], src: "tap" }, tee: { lat: C[0] - 0.0005, lng: C[1], src: "tap" } });
+const sh = await api("/api/savehole", { lat: C[0], lng: C[1], holeNum: 1, par: 3, mapCourse: "Brown Deer South", courseName: "Brown Deer South", holes: 9, green: { lat: C[0] + 0.001, lng: C[1], src: "tap" }, tee: { lat: C[0] - 0.0005, lng: C[1], src: "tap" } }, { "x-admin-key": "K" });
 ok(sh.body.ok && sh.body.holes === 1, `South's crowd hole saved to its own map (holes ${sh.body.holes})`);
 sc = await doGet(`key=${encodeURIComponent(legacyKey + "|browndeersouth")}`);
 ok(sc.found && sc.map.holes.length === 1 && sc.map.holes[0].par === 3, "South's scoped map holds only South's hole");
-const north = await doGet(`key=${encodeURIComponent(legacyKey + "|browndeernorth")}`);
+const north = await doGet(`key=${encodeURIComponent(legacyKey + "|browndeernorth")}&legacy=${legacyKey}&scope=browndeernorth&holes=18&adopt=0`);
 ok(north.map.holes.length === 18 && north.map.holes[0].par === 4, "North's map is not touched by South's contribution");
 ok(JSON.stringify((await doGet(`key=${legacyKey}`)).map) === JSON.stringify(before.map), "legacy map still untouched");
 r = await api("/api/holemap", { lat: C[0], lng: C[1], holes: 9, card: [], course: "Brown Deer South" });
@@ -91,7 +92,7 @@ ok(r.body.available && r.body.holes.length === 18, "GET with course reads the sc
 r = await api(`/api/holemap?lat=${C[0]}&lng=${C[1]}&holes=18`);
 ok(r.body.available && r.body.holes.length === 18, "GET without course reads the legacy map");
 // Old-client savehole (no mapCourse) still writes the legacy key
-const legacyWrite = await api("/api/savehole", { lat: C[0], lng: C[1], holeNum: 19, courseName: "osm", green: { lat: C[0] + 0.003, lng: C[1], src: "tap" } });
+const legacyWrite = await api("/api/savehole", { lat: C[0], lng: C[1], holeNum: 19, courseName: "osm", green: { lat: C[0] + 0.003, lng: C[1], src: "tap" } }, { "x-admin-key": "K" });
 ok(legacyWrite.body.ok && (await doGet(`key=${legacyKey}`)).map.holes.some((h) => h.ref === 19), "old-client savehole keeps writing the legacy key");
 
 // ---- 1b. Live OSM at a shared clubhouse point: the course name picks the matching OSM boundary ----
@@ -103,7 +104,8 @@ ok(legacyWrite.body.ok && (await doGet(`key=${legacyKey}`)).map.holes.some((h) =
   ok(n2.body.holes.every((h) => h.par === 4), "course North still gets North");
   const fk = "43.4004,-88.3005";
   const sS = await doGet(`key=${encodeURIComponent(fk + "|fixturefacilitysouth")}`), sN = await doGet(`key=${encodeURIComponent(fk + "|fixturefacilitynorth")}`);
-  ok(sS.found && sN.found && sS.map.holes[0].par === 3 && sN.map.holes[0].par === 4, "each course banked under its own scoped key");
+  // P12R §1: these names are not catalog courses, so the live answers above are served but NOT kept as a shared map.
+  ok(!sS.found && !sN.found, "a course the catalog does not know is served live and never banked (no authoritative identity)");
 }
 
 // ---- 2. 27-hole facility: a 27-hole legacy map is not handed to an 18 ----
@@ -111,15 +113,15 @@ const F = [43.2002, -88.1003], fKey = "43.2002,-88.1003";
 await doPost("/savemap", { coordkey: fKey, name: "osm", map: mkMap(27, F) });
 const f18 = await doGet(`key=${encodeURIComponent(fKey + "|redwhite")}&legacy=${fKey}&scope=redwhite&holes=18`);
 ok(!f18.found, "27-hole legacy map not adopted for an 18-hole layout");
-const f27 = await doGet(`key=${encodeURIComponent(fKey + "|facility")}&legacy=${fKey}&scope=facility&holes=27`);
+const f27 = await doGet(`key=${encodeURIComponent(fKey + "|facility")}&legacy=${fKey}&scope=facility&holes=27&adopt=1`); // P12 round 3: the copy is explicit (no Worker route sends adopt=1)
 ok(f27.found && f27.map.holes.length === 27, "27-hole layout adopts it");
-const nohint = await doGet(`key=${encodeURIComponent(fKey + "|x9x")}&legacy=${fKey}&scope=x9x&holes=27`);
+const nohint = await doGet(`key=${encodeURIComponent(fKey + "|x9x")}&legacy=${fKey}&scope=x9x&holes=27&adopt=1`);
 ok(!nohint.found, "a second course cannot adopt an already-claimed legacy map");
 
 // ---- 3. Verified legacy map stays protected after migration ----
 const V = [43.3003, -88.2004], vKey = "43.3003,-88.2004";
 await doPost("/savemap", { coordkey: vKey, name: "Verified Links", map: mkMap(18, V), verified: true });
-const vs = await doGet(`key=${encodeURIComponent(vKey + "|verifiedlinks")}&legacy=${vKey}&scope=verifiedlinks&holes=18`);
+const vs = await doGet(`key=${encodeURIComponent(vKey + "|verifiedlinks")}&legacy=${vKey}&scope=verifiedlinks&holes=18&adopt=1`);
 ok(vs.found && vs.verified === true && vs.confidence >= 0.95, "verified flag + confidence copied to the scoped key");
 const over = await doPost("/savemap", { coordkey: vKey + "|verifiedlinks", name: "osm", map: mkMap(3, V), legacy: vKey, scope: "verifiedlinks" });
 ok(over.ok === false && over.skipped === "lower-confidence", "an automatic OSM save cannot overwrite the verified (migrated) map");
@@ -169,7 +171,7 @@ const as1 = await api("/api/admin/courses/teeassoc", { id: cid, tee: "Black", ho
 ok(as1.body.ok && as1.body.teeSets.Black.box === 0, "admin can assign the line-start box to a tee");
 // Survives an automatic map refresh (higher-confidence OSM save without teeSets)
 const ref = mkMap(18, L); ref.holes[7] = mkHole(8, 4, at(L, 600 * 8), 409, [343]);
-await doPost("/savemap", { coordkey: "cid:" + cid, name: "osm", map: ref, confidence: 0.9, legacy: lKey, scope: "fixturelegends" });
+await doPost("/savemap", { coordkey: "cid:" + cid, name: "osm", map: ref, confidence: 0.9, legacy: lKey, scope: "fixturelegends", force: true }); // P12 round 3: seeded (this golfer-created course has no authoritative card, so an unforced automatic save is refused)
 r = await api("/api/holemap", { lat: L[0], lng: L[1], holes: 18, card: [], course: "Fixture Legends", courseId: cid });
 ok(r.body.holes.find((h) => h.ref === 8)?.teeSets?.White?.verified === true && r.body.holes.find((h) => h.ref === 1)?.teeSets?.Black, "confirmed tee boxes survive a map refresh");
 // Clear

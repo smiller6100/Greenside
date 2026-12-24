@@ -278,7 +278,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // MODAL9 — explicit exits shared by the invite sheet and the leave sheet (never triggered by a plain close).
   const [inviteCancel, setInviteCancel] = useState(false);
   const leaveKeep = () => { location.replace(location.pathname + location.search); };
-  const endRoundAndExit = () => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); list[i].savedAt = Math.max(Date.now(), Number(list[i].savedAt) || 0); localStorage.setItem("gs:rounds", JSON.stringify(list)); pushRoundNow(list[i]); /* STATS9 */ } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); };
+  const endRoundAndExit = () => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = list[i].endedAt || Date.now(); /* P12 §5: re-ending a round opened to correct a score keeps the day it was played */ list[i].savedAt = Math.max(Date.now(), Number(list[i].savedAt) || 0); localStorage.setItem("gs:rounds", JSON.stringify(list)); pushRoundNow(list[i]); /* STATS9 */ } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); };
   // self-join (outings)
   const [joinName, setJoinName] = useState("");
   const [joinHcp, setJoinHcp] = useState("12");
@@ -354,6 +354,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         stats: (state as any).stats || {},
         formats: state.formats, handicapMode: state.handicapMode,
         endedAt: prev?.endedAt || 0, // preserved across live updates; set when the round is ended
+        ...(prev?.playedAt != null ? { playedAt: prev.playedAt } : {}), // P12 §5: a corrected play date survives live updates
         // Package A — provenance + eligibility for the unified history projection (see
         // docs/GSS_HISTORY_ARCHITECTURE.md). Casual rounds default to source=casual, env=prod, no event.
         source: (state as any).tournament ? "tournament" : state.outing ? "outing" : "casual",
@@ -448,7 +449,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // fallback header + scoring cards appear exactly as before.
   const [hmLong, setHmLong] = useState(false);
   useEffect(() => { if (holeMap != null) { setHmLong(false); return; } const t = setTimeout(() => setHmLong(true), 2500); return () => clearTimeout(t); }, [holeMap == null]);
-  const holeFallback = holeMap == null ? hmLong : !holeMap.available;   // LOAD9 — show the diagram header / below-map scoring
+  // P12R3 — once the map HAS arrived, a hole it holds back (no on-map selector / scoring) or has no distances for shows
+  // the same header + below-map scoring. Both are false while the map is on its way (hgeo.held is empty and
+  // hgeo.unmapped answers false without a map), so the reserved frame above is untouched: nothing appears and vanishes.
+  const holeFallbackFor = (num: number | undefined) => (holeMap == null ? hmLong : !holeMap.available || (num != null && (hgeo.held.has(num) || hgeo.unmapped(num))));   // LOAD9 — show the diagram header / below-map scoring
   const tourMatchHead = useTourMatchHead(code, state, me); // T6
   // WS-T5 — a tournament group that starts on another hole (shotgun / two tees) navigates in its own play order:
   // next after the last card hole wraps to the first, and the round ends on the hole before the start.
@@ -459,7 +463,22 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     const i = sh ? hcard.findIndex((h: any) => h.num === sh) : -1;
     return i > 0 ? i : 0;
   }, [state, me, hcard]);
-  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geo.gps, reliable: geo.reliable, startIdx: tourStartIdx });
+  // P12 §4 — TEST ROUNDS ONLY (a round on the GS2 Test Golf Club's synthetic course; the server sets env=test).
+  // An optional, clearly labeled simulated position so distances and the hole view can be exercised away from a
+  // course. It feeds the hole view only: it is never broadcast to partners and never exists in a real round.
+  const isSandboxRound = (state as any)?.env === "test";
+  const [simAt, setSimAt] = useState<"" | "tee" | "mid" | "green">("");
+  const simFix = useMemo(() => {
+    if (!isSandboxRound || !simAt) return null;
+    const num = hcard[holeIdx]?.num; const h: any = (holeMap?.holes || []).find((x: any) => Number(x.ref) === Number(num)); if (!h) return null;
+    const line: number[][] = Array.isArray(h.line) && h.line.length >= 2 ? h.line : h.tee && h.greenC ? [h.tee, h.greenC] : [];
+    if (line.length < 2) return null;
+    const a = line[line.length - 2], g = line[line.length - 1];
+    const p = simAt === "tee" ? line[0] : simAt === "mid" ? (line.length > 2 ? line[Math.floor(line.length / 2)] : [(line[0][0] + g[0]) / 2, (line[0][1] + g[1]) / 2]) : [g[0] + (a[0] - g[0]) * 0.12, g[1] + (a[1] - g[1]) * 0.12];
+    return { lat: p[0], lng: p[1], acc: 4, ts: Date.now() };
+  }, [isSandboxRound, simAt, holeIdx, holeMap, hcard]);
+  const geoView: typeof geo = simFix ? { ...geo, gps: simFix, gpsErr: "", gpsOn: true, mode: "current", modeLabel: "Simulated position", reliable: true, accState: "good", ctl: "on" } as typeof geo : geo;
+  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geoView.gps, reliable: geoView.reliable, startIdx: tourStartIdx });
   const hnavRef = useRef(hnav); hnavRef.current = hnav; // WS-T5 — keyboard shortcuts follow the same play order
 
   // Current weather at the course, refreshed every 10 min, for the rangefinder "plays like".
@@ -544,6 +563,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
   const course = state.course;
   const hole = course[holeIdx];
+  const holeFallback = holeFallbackFor(hole?.num);
   holeNumRef.current = hole?.num || holeIdx + 1;
   const useHcp = state.handicapMode !== "gross";
   // OWNER-3 — client mirror of the server's canEditWho (GolfRound): casual rounds = anyone; managed/outing/
@@ -1341,7 +1361,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {(!satView || holeFallback /* LOAD9 */) && (<>
             <div className="holehead">
               <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
-              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {dispDist(hole.yards)} {dispUnit()} · SI {hole.si}</div></div>
+              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par}{hole.yards ? <> · {dispDist(hole.yards)} {dispUnit()}</> : null} · SI {hole.si}</div></div>
               <button className="nav" aria-label="Next hole" disabled={!hnav.canNext} onClick={hnav.next}><ChevronRight size={20} /></button>
             </div>
             <div className="prog"><span style={{ width: `${(hnav.pos / course.length) * 100}%` }} /></div>
@@ -1556,12 +1576,18 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   {geo.gps && !me && <div className="loc-err" style={{ color: "var(--mut)" }}>Claim your name on the scorecard to share your spot with the group.</div>}
                 </>,
               };
-              return (
-                <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
+              return (<>
+                {isSandboxRound && (
+                  <div className="sim-bar" data-testid="sim-bar" role="group" aria-label="Test round: simulated position">
+                    <span className="sim-bar-l"><b>Test round</b>{simAt ? " · simulated position" : " · not counted in your stats"}</span>
+                    <span className="sim-bar-b">{([["", "Off"], ["tee", "Tee"], ["mid", "Mid-hole"], ["green", "Green"]] as const).map(([k, l]) => <button key={k || "off"} className={simAt === k ? "on" : ""} aria-pressed={simAt === k} onClick={() => setSimAt(k)}>{l}</button>)}</span>
+                  </div>
+                )}
+                <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geoView}
                   shotsKey={`gs:shots:${code}:${shotIdentity}`} satView={satView} gpsToggle={toggleGps}
                   locating={geoLoading} courseName={courseName} teeName={(state as any).teeName || null}
                   others={groupOthers} weather={weather} parked={scView !== "hole" || tab !== "score" /* PERF8, LOAD9 */} />
-              );
+              </>);
             })()}
             </div>
             </div>

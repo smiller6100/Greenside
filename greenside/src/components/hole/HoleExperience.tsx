@@ -18,7 +18,7 @@ import { dispDist, dispUnit } from "../../lib/prefs";
 import { useHoleShots } from "./useHoleShots";
 import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
 import type { HoleFormatAdapter, CardHole } from "./types";
-import type { HoleGeometry } from "./useHoleGeometry";
+import { cardYards, type HoleGeometry } from "./useHoleGeometry";
 import type { HoleNavState } from "./useHoleNav";
 import type { HoleGps } from "./useHoleGps";
 
@@ -66,6 +66,10 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const gpsErr = g.gpsErr || geo.saveMsg;
   const holeMap = geo.holeMap;
   const lat = geo.lat, lng = geo.lng;
+  // P12R3 (review) — the scorecard's distances in YARDS whatever unit the card is recorded in (a metric card recorded
+  // as metres is converted once, here), so "Card N" shows the right number in either display unit and every
+  // comparison with the mapped lengths is yards against yards.
+  const cardYds = cardYards(hole.yards, geo.cardUnit || "yd");
   const navProp = { num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: nav.prev, onNext: nav.next, canPrev: nav.canPrev, canNext: nav.canNext };
   const wrap = (body: React.ReactNode, extra?: React.ReactNode) => (
     <div className={p.parked ? "hx-parked" : "hx"} data-format={a.kind} hidden={p.parked || undefined}>
@@ -92,25 +96,34 @@ export default function HoleExperience(p: HoleExperienceProps) {
       <button className="hm-maplink" onClick={geo.reload}><RefreshCw size={13} /> Try again</button>
     </div>, scoringBelow);
 
+  // P12 §2 — the map for this course is under review (its holes did not match this scorecard): scoring is untouched,
+  // no distances are shown, and the golfer is not asked to map our database mid-round.
+  if (holeMap.withheld) return wrap(<div className="holemap-empty" data-testid="map-withheld">Hole maps for this course are being checked, so distances are hidden for now. Scoring works as normal.</div>, scoringBelow);
+
+  // P12R §1 — this one hole's map does not match its scorecard row (the rest of the course may be fine): no distances
+  // for it, no request to fix it, scoring as normal.
+  if (geo.held.has(hole.num)) return wrap(<div className="holemap-empty" data-testid="hole-withheld">The map for hole {hole.num} is being checked, so its distances are hidden for now. Scoring works as normal.</div>, scoringBelow);
+
   const found = geo.find(hole.num);
   const playable = found && Array.isArray(found.greenC) ? found : null;   // playable once it has a green
   const coordsOk = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
   const captureOk = (p.captureAllowed ?? true) && coordsOk;
-  const capture = !playable && captureOk && !geo.skipped.has(hole.num);
+  // P12R3 — golfers are never responsible for repairing course geometry. A hole (or a course) with nothing to play
+  // from shows one discreet line and scoring carries on; the server has already filed the problem for the course-data
+  // administrators. Placing a personal pin is optional and stays one tap away; it is never the default screen.
+  const capture = !playable && captureOk && geo.pinning.has(hole.num);
   if (!playable && !capture) {
-    if (geo.skipped.has(hole.num) && captureOk) return wrap(
-      <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => geo.unskip(hole.num)}><MapPin size={13} /> Map this hole</button>{a.noMapScoring ? "Scoring still works below." : "You can still enter scores on the Scorecard."}</div>, scoringBelow);
     return wrap(
-      <div className="holemap-empty">
-        {a.noMapScoring ? "No satellite view for this hole yet — scoring still works below." : <>{holeMap?.reason === "no-geometry" && p.courseName ? `${p.courseName} isn't drawn in OpenStreetMap yet.` : p.courseName ? `Couldn't find ${p.courseName} on the map automatically.` : "No course location to map from."} You can still enter scores on the Scorecard.</>}
-        {coordsOk || p.courseName ? <button className="hm-maplink" onClick={geo.reload}><RefreshCw size={13} /> Try again</button> : null}
+      <div className="holemap-empty hm-nodist" data-testid="no-distances">
+        {holeMap?.available ? `Distances aren't available for hole ${hole.num} yet.` : "Distances aren't available for this course yet."} Scoring works as normal.
+        {captureOk ? <button className="hm-maplink hm-pinlink" onClick={() => geo.unskip(hole.num)}><MapPin size={13} /> Add my own pin (optional)</button> : null}
       </div>, scoringBelow);
   }
   const seedTee = found && Array.isArray(found.tee) ? found.tee : null;
   // WS-G — tee-specific origin. A course-QA-verified tee box for the selected tee (or, with full rank evidence,
   // a probable one) moves the measuring origin to that MAPPED box; otherwise the hole line start stays and the
   // caption remains "≈ mapped tee". Never a coordinate computed from a yardage.
-  const teeA = playable ? associateTee({ mapHole: playable, card: { num: hole.num, par: hole.par, yards: hole.yards }, tee: p.teeName || null, allTees: p.allTees || null }) : null;
+  const teeA = playable ? associateTee({ mapHole: playable, card: { num: hole.num, par: hole.par, yards: cardYds }, tee: p.teeName || null, allTees: p.allTees || null }) : null;
   const teeHole = playable && teeA && teeA.origin ? holeForTee(playable, teeA) : playable;
   const hm = teeHole || found || { ref: hole.num, par: hole.par, line: seedTee ? [seedTee, seedTee] : [], tee: seedTee, green: null, greenC: null, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0, endpoints: { tee: !!seedTee, green: false } };
   const hasHole = !!playable;
@@ -121,14 +134,14 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // surface any more — the distance caption says "Approx. · mapped tee" (honest, one word), and the detailed
   // card-vs-map diagnostics live behind "About these yardages" in the gear menu. Never auto-corrects.
   const geoRow = holeMap?.available && Array.isArray(holeMap.holes)
-    ? geometryIntegrity([{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si }], holeMap.holes)[0] : null;
+    ? geometryIntegrity([{ num: hole.num, par: hole.par, yards: cardYds, si: hole.si }], holeMap.holes)[0] : null;
   const assocOn = !!(teeA && teeA.origin);
   const conflict = !assocOn && geoRow?.status === "conflicting" && geoRow.mappedYds != null && geoRow.cardYds != null;
   const teeCaption = assocOn ? teeA!.label : null;
   const yardInfo = (
     <div className="hx-info" role="dialog" aria-label="About these yardages" ref={infoRef}>
       <div className="hx-info-hd"><span>About these yardages</span><button onClick={() => setInfoOpen(false)} aria-label="Close"><X size={18} /></button></div>
-      <p><b>Card {dispDist(hole.yards)} {dispUnit()}</b>{p.teeName ? ` — ${p.teeName} tees` : " — the scorecard's tee set"}. That's the official hole length.</p>
+      <p><b data-testid="hx-card-dist">Card {dispDist(cardYds)} {dispUnit()}</b>{p.teeName ? ` — ${p.teeName} tees` : " — the scorecard's tee set"}. That's the official hole length.</p>
       <p>Map distances (B / C / F) are straight lines measured live <b>from you</b> once GPS is on, or from the mapped tee before that.</p>
       {assocOn
         ? <p className="hx-yardinfo">{teeA!.status === "verified" ? <>Before GPS, distances are measured from the <b>{p.teeName} tee box</b> confirmed for this hole (≈{dispDist(teeA!.originYds as number)} {dispUnit()} to the green).</> : <>Before GPS, distances are measured from the mapped box that best fits the <b>{p.teeName}</b> card (≈{dispDist(teeA!.originYds as number)} {dispUnit()}); not yet confirmed, so marked <b>≈</b>.</>}</p>
@@ -157,7 +170,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
     <div className="holemap-wrap">
       {capture
         ? <Suspense fallback={fallback}><HoleMapGL key={`h${hole.num}-c`} hole={hm as any} me={gps}
-            capture center={[lat as number, lng as number]} saving={geo.saving} expectedYards={hole.yards}
+            capture center={[lat as number, lng as number]} saving={geo.saving} expectedYards={cardYds}
             onSaveHole={(ends) => geo.saveHole(hole.num, hole.par, ends)}
             onSkip={() => geo.skip(hole.num)} nav={navProp} /></Suspense>
         : satView
@@ -195,7 +208,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
       )}
       {hasHole && !capture && !satView && (<>
         {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
-        {conflict && <div className="hm-note hx-approx">Map distances are approximate here (mapped tee ≈{dispDist(geoRow!.mappedYds as number)} {dispUnit()} vs card {dispDist(hole.yards)}).</div>}
+        {conflict && <div className="hm-note hx-approx">Map distances are approximate here (mapped tee ≈{dispDist(geoRow!.mappedYds as number)} {dispUnit()} vs card {dispDist(cardYds)}).</div>}
         <div className="holemap-legend">
           <span className="lg lg-t">Tee</span><span className="lg lg-f">Fairway</span>
           <span className="lg lg-r">Rough</span><span className="lg lg-g">Green</span>

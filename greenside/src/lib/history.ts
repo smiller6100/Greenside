@@ -174,8 +174,11 @@ function supersedes(r: RoundRecord, cur: RoundRecord): boolean {
 // could drop endedAt, so the round never reached Stats ("team or scramble play" on every device).
 function carryEnded(win: RoundRecord, lose: RoundRecord): RoundRecord {
   if (win === lose || authorityTier(win) !== 0 || authorityTier(lose) !== 0) return win;
-  if (win.endedAt || !lose.endedAt) return win;
-  return { ...win, endedAt: lose.endedAt };
+  // P12 §5 — a corrected play date carries forward the same way (a snapshot rebuilt by a device that has not seen
+  // the correction must not undo it).
+  const playedAt = (win as any).playedAt == null && (lose as any).playedAt != null ? { playedAt: (lose as any).playedAt } : null;
+  if (win.endedAt || !lose.endedAt) return playedAt ? { ...win, ...playedAt } : win;
+  return { ...win, endedAt: lose.endedAt, ...(playedAt || {}) };
 }
 export function mergeRecords(a: RoundRecord[], b: RoundRecord[], cap = 200): RoundRecord[] {
   const map = new Map<string, RoundRecord>();

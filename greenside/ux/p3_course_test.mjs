@@ -74,7 +74,7 @@ await api("/api/round", { name: "Seed", courseName: "Fixture Hills", customCard:
 const CID = (await api("/api/courses/search?q=fixture")).courses?.[0]?.id;
 ok(!!CID, "seed: catalog course banked");
 const green = [LAT + 0.004, LNG], teeAt = (yds) => [green[0] - (yds / 1.09361) / 110540, green[1]];
-const sh = await api("/api/savehole", { lat: LAT, lng: LNG, holeNum: 8, par: 4, green: { lat: green[0], lng: green[1], src: "tap" }, tee: { lat: teeAt(409)[0], lng: teeAt(409)[1], src: "tap" } });
+const sh = await api("/api/savehole", { lat: LAT, lng: LNG, holeNum: 8, par: 4, green: { lat: green[0], lng: green[1], src: "tap" }, tee: { lat: teeAt(409)[0], lng: teeAt(409)[1], src: "tap" } }, { "x-admin-key": "K" }); // P12R: an administrator's pin; a golfer's pin no longer writes the shared map
 ok(sh.ok, "seed: saved crowd map (hole 8 tee ≈409 yds from the green)");
 const acc = await api("/api/account/signup", { username: "p3golfer", password: "secret123", name: "Pat" });
 
@@ -227,8 +227,7 @@ let cupCode = "";
   if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click(); // P7: INTEL-NAV label await pg.waitForTimeout(300);
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
-  const rowEl = pg.locator(".adminrow", { hasText: "Fixture Hills" }).first();
-  await rowEl.getByRole("button", { name: "QA" }).click();
+  await pg.locator(".cda-nav button", { hasText: "Courses" }).click(); await pg.locator(".cda-search input").fill("Fixture Hills"); await pg.locator(".cda-row", { hasText: "Fixture Hills" }).first().click(); // P12 §3: the full-screen workspace (database -> course -> Scorecard tab)
   await pg.locator('[data-testid="course-qa"]').waitFor({ timeout: 6000 }).catch(() => {});
   await pg.locator(".cqa-tees button", { hasText: "White" }).click(); await pg.waitForTimeout(800);
   const flagRow = await pg.locator(".cqa-tbl tr.flag").first().textContent().catch(() => "");

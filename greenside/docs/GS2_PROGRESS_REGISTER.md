@@ -412,6 +412,63 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 | Brandybrook vs authoritative scorecard | OUTSTANDING (owner: official card photo/link) | record flagged needs-review |
 | Remaining: canonical id model + reconciliation tool, real-course corpus, universal /mapper, Cup privacy (E), P1 leagues/Cup usability/resume, P2, P3 | pending | |
 
+## Package 12 — Course Intelligence, Administration, Product Experience, Business Readiness (IN PROGRESS — notes `docs/review/p12/P12_NOTES.md`; prod `20f054f` = Package 11; NOT deployed)
+
+Checkpoint 2026-12-23: dev tip `637b5fd` pushed; CI run 51240264179 success (full suite, a11y, premium gate). Local: full suite saturated 8,750 / 1 at `8945485` (the 1 = a LOAD9 source contract tightened by §2, updated in `637b5fd`); app gates 31 scripts 4,549 / 0; a11y 145 / 0; premium audit 3,905 / 0. Report: `docs/review/p12/PACKAGE12_REPORT.md`. Awaiting independent review and the owner's deploy decision. Rollback caveat: Package 11 code ignores the `sandbox` / `archived` columns (remove the test course before any rollback).
+
+Six states per item: design / implementation / functional verification (automated + running app) / independent verification (ChatGPT) / deployment / physical acceptance (owner's phone). "—" = not started.
+
+| Item | Design | Implementation | Functional verification | Independent | Deployed | Physical |
+|---|---|---|---|---|---|---|
+| §2 Measurement + whole-course association engine (`src/lib/holeAssoc.ts`); Greywalls served its own holes; unreliable geometry withheld, scoring kept | done | done `1e2a491` | p12_assoc 38/0; p12_greywalls_app 13/0 | pending | no | pending |
+| §2 Only the catalog card steers course choice / banking (client card judges only) | done | done | p12_assoc, p11_mapper 45/0 | pending | no | n/a |
+| §2 QA pipeline: read-only geometry check + review queue | done | done `d0dac90` | p12_admin 62/0 | pending | no | n/a |
+| §2 Real fixtures: Greywalls (OSM real, card partial), Brandybrook (official) | done | done | in suite | pending | no | n/a |
+| §2 Real fixtures: Merrill Hills, Bristlecone, Bergamont, Wanaki, Timber Ridge geometry; 9-hole and 27-hole real courses | — | — | NOT DONE (official cards exist for three; no OSM geometry fixtures fetched) | — | — | — |
+| §2 Composed-nine (27-hole) layouts validated | partial | reports "unknown", never "ok" | not validated | — | — | — |
+| §3 Full-screen Course Data Admin (dashboard, database, course page, review, duplicates, imports, activity) | done | done `077723c` | p12_admin_app 86/0 at 390 / 820 / 1440 | pending | no | pending |
+| §3 Mapping workspace (imagery, pan / zoom / rotate, edit tools, renumber / swap, undo / redo, review / save / verify) | done | done `077723c` | p12_admin_app; p11_mapper_app 20/0 | pending | no | pending (imagery not testable headless) |
+| §3 Archive / restore replaces Delete in the list | done | done | p12_admin | pending | no | pending |
+| §3 Platform admin separate from Course Management, enforced server-side | done | done (key-based) | p12_admin (401 without key) | pending | no | n/a |
+| §3 Platform-admin ACCOUNT role (instead of a shared key) | owner decision | — | — | — | — | — |
+| §4 GS2 Test Golf Club: synthetic 18-hole course, searchable by owner / test staff, server-isolated test rounds, simulated position, audited reset | done | done `8945485` | p12_sandbox 36/0; p12_sandbox_app 11/0 | pending | no | pending |
+| §5 History Edit (pencil) / Delete (trash), confirmation, discard, recoverable 30 days, cross-device, no resurrection | done | done `d61158d` | p12_history_app 43/0 (two devices) | pending | no | pending |
+| §5 Change course / tee of a round played live in GS2 | — | NOT DONE (entered / scanned rounds can) | — | — | — | — |
+| §6 Facility / course / layout / tee revision tables; teeCategory sent by the app in every format; nine-hole selections | — | NOT DONE (server gate accepts teeCategory; no production card has category rows yet) | — | — | — | — |
+| §7 Leagues dashboard / scheduling / points editor; Ryder Cup and tournaments; registration + QR + scanner + branding; Live Course | — | NOT DONE in this package | — | — | — | — |
+| §8 Business readiness (onboarding, account policy, friends, monetization architecture) | — | NOT DONE; owner decisions listed in the Package 12 report | — | — | — | — |
+| §9 Capacity: 400 connections, reconnect storms, percentiles, cost | — | see the Package 12 report for what was run | — | — | — | — |
+| §10 App-wide premium QA | ongoing | app gates + premium audit + a11y run at integration | see report | pending | no | pending |
+| Brandybrook production correction | ready since P11 | not applied (owner authorization required) | — | — | — | — |
+
+### Package 12 — release hardening (review round 2 of `637b5fd`; report `docs/review/p12/PACKAGE12R_REPORT.md`; NOT deployed)
+
+Checkpoint 2026-12-23 (hardening): local full suite saturated 8,946 / 0 (181 suites); app gates 31 scripts, 30 green + `p3_course_test` fixed and re-run 43/0 (gates not re-run as a whole after that fix); a11y 145 / 0; premium audit 3,905 / 0; capacity400 10 / 0. Production still Package 11 `20f054f`.
+
+| Item | Design | Implementation | Functional verification | Independent | Deployed | Physical |
+|---|---|---|---|---|---|---|
+| §1 Shared map only under an authoritative catalog identity (canonical id, catalog coordinate, layout required at 27 holes, provider/admin/verified card); round creation and POST numbering no longer use client cards | done | done `4529125` | p12r_integrity A-C, F | pending | no | n/a |
+| §1 Golfer pins are private + a suggestion queue; admin accept/dismiss, audited | done | done | p12r_integrity D; admin Review tab | pending | no | pending |
+| §1 Per-hole guidance hold; verified maps carry conflict; states verified/plausible/incomplete/conflicting/unchecked | done | done | p12r_integrity E; app message per hole | pending | no | pending |
+| §1 Ambiguous builds (duplicate numbers: 27 holes, two 18s in one boundary) flagged, withheld, never banked | done | done | p12r_integrity H; p12_realcourse | pending | no | n/a |
+| §1 Routing continuity / per-hole boundary containment as evidence | — | — | NOT DONE | — | — | — |
+| §2 Official cards vs OSM: Merrill Hills, Brandybrook, Bristlecone, Bergamont (all ok; 12 cross pairs mismatch) | done | done | p12_realcourse 109/0 | pending | no | n/a |
+| §2 Greywalls, Heritage, Wanaki, Timber Ridge, 9-hole, 27-hole, 36-hole: OSM geometry only (official cards unreachable; never called verified). Timber Ridge identity = owner question | done | fixtures only | structural checks only | pending | no | n/a |
+| §2 Selecting one nine at a 27-hole facility from OSM; split-boundary stitching | — | — | NOT DONE | — | — | — |
+| §3 Sandbox isolation: card by id, hole map, round creation, round read/socket (expiring pass), revoked staff, look-alikes fail closed | done | done | p12_sandbox 52/0; p12_sandbox_app 14/0 | pending | no | pending |
+| §3 Test activity + test-round totals in the test club's Course Management | done | done | p12_sandbox_app | pending | no | pending |
+| §4 Rollback: hidden-record marker in `merged_into`; tested with the real Package 11 build on current data and back | done | done | p12r_rollback 20/0 (skips, asserting nothing, when the P11 commit is not in the checkout) | pending | no | n/a |
+| §5 OSM candidates by stable OSM id + geometry signature | done | done | p12_admin, p12r_integrity G | pending | no | n/a |
+| §5 On-map measuring tool; separate publish step; satellite tile rendering verified | — | — | NOT DONE / UNVERIFIED | — | — | pending |
+| §6 Deletion generations (stale / delayed / repeated restore, expiry on server clock, no window extension) | done | done | p12r_history 15/0; p12_history_app 43/0 | pending | no | pending |
+| §6 Course / tee correction of a live-played casual round | assessed | — | NOT DONE (needs §7 snapshots) | — | — | — |
+| §7 Course architecture (revisions, tee category in every format, 9/27 selections, canonical ids audited everywhere) | — | — | NOT STARTED | — | — | — |
+| §8 Legacy hard-delete endpoint retired (410); platform-admin account model proposed, not built | proposal | hard-delete done | p12_admin | pending | no | n/a |
+| §8 Onboarding, ownership verification, entitlements, billing architecture | — | — | NOT STARTED | — | — | — |
+| §9 Exactly-once proof under duplicate sends and cut sockets at 400 connections (local) | done | done | capacity400_bench 10/0 | pending | n/a | n/a |
+| §9 Mixed formats, spectators, displays, per-object failure injection, cost model | — | — | NOT DONE | — | — | — |
+| §10 League scheduling/makeups, league dashboard, Ryder Cup simplification, QR + branding, sponsors, live display, friends, subscriptions | — | — | NOT STARTED (Nassau three-point option untouched) | — | — | — |
+
 ## Top outstanding items (priority order) — updated 2026-12-19 (review package 9)
 1. Independent review (ChatGPT) of package 9 at 98809f1; deployed on the owner's "Deploy" as `2442a6d` (live: SW `gss-gs2-v3`, manifest `#142640`). Prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).
 2. On-device acceptance: `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md` Journey P (P1–P25).
@@ -456,3 +513,24 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 | Capacity 20 courses / 400 golfers / isolation / outage recovery (local measurement) | measured ✓ | capacity20_bench 12/0; docs/review/p11/CAPACITY20.md |
 | Regression coverage restored: cupstats, cupstats2, rshared2_invite, score_validity, par9 (guest refused, signed-in journeys complete) | running app ✓ | ux/run_app_gates.sh 27 gates, 4,399 checks |
 | P11 playable release candidate (owner: "deploy the last updates to live site so I can play") | release prepared | docs/review/p11/RELEASE_P11.md; saturated suite 8,603/0; rollback 2442a6d |
+| P11 playable candidate DEPLOYED as `20f054f` = dev `9591eba` (owner: "deploy the last updates to live site so I can play") | deployed ✓ | Deploy run 51210466618 success; live: stylesheet hash matches the build, search returns aliases, /api/admin/courses/mapview answers 401 without the key; rollback target 2442a6d; Brandybrook production correction NOT applied |
+
+### Package 12 — hardening round 3 (report `docs/review/p12/PACKAGE12R3_REPORT.md`; NOT deployed; production remains Package 11 `20f054f`)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Authoritative shared-map path (server-resolved identity, single banking gate, no migration on read, revision-bound validation) | automated ✓ | p12r3_integrity 81/0, p12r3_integration 29/0, p12r3_review 27/0 |
+| Verified-map conflicts: per-hole hold, evidence-based resolution, server-side stripping, kept-copy check | automated + running app ✓ | p12r3_integrity; ux p12r3_conflict_app 27/0 |
+| Universal OSM engine (naming conventions, 9/27/36 loops, split boundaries, metres/yards, structural holds, loop assignment) | automated ✓ (geometry-only for unseen courses) | p12r3_universal 325/0, p12r3_loops 46/0, p12r3_structhold 24/0, p12r3_cardunit 18/0, p12_realcourse 119/0 |
+| Mapping workspace (measure, edit, draft/preview/publish, history/restore, no-OSM courses) | automated + running app ✓; satellite imagery UNVERIFIED | p12r3_workspace 71/0; ux p12r3_workspace_app 107/0, p12r3_mapadmin_app 39/0 |
+| Course Data Admin Mapping Center (automatic tasks, dedup, priority, click-through, workflow, auto-resolve, outage retry, caps) | automated + running app ✓ | p12r3_mapcenter 123/0, p12r3_mcstore 32/0; ux p12r3_mapcenter_app 125/0 |
+| Golfer experience without geometry (one quiet line, no prompts, no fabricated distances; published fix reaches next golfer) | running app ✓ | ux p12r3_mapcenter_app |
+| Sandbox: account-bound 10-minute pass, socket tickets, immediate revocation, production routes closed to the test course, per-account pins | automated + running app ✓ | p12r3_sandbox 109/0; ux p12_sandbox_app 33/0 |
+| Platform administrator accounts (roles, short sessions, named audit, revocation) | built, INERT until `ADMIN_ACCOUNTS=on` (owner decision) | p12r3_adminauth 93/0; ux p12r3_adminauth_app 28/0 |
+| Golfer pin suggestions: plausibility, revision binding, abuse controls, visual review; no auto-acceptance | automated + running app ✓ | p12r3_pins 49/0; ux p12r3_pins_app 36/0 |
+| Administrator geometry far from the course refused without audited override | automated ✓ | p12r3_admingeo 42/0 |
+| Upgrade and rollback (Package 11 build on round-3 data; P11 and round-2 data on this build) | automated ✓ (executes, not skipped) | p12r_rollback 37/0, p12r3_upgrade 19/0 |
+| Corpus: Timber Ridge corrected to East Lansing, Michigan; official cards for Greywalls, Heritage, Wanaki, Timber Ridge | UNVERIFIED (no permitted official source obtained) | fixtures/corpus_p12 |
+| Release acceptance on `cb7434f` | ✓ | saturated suite 10,132/0 (197 suites); 37 app gates 4,933 checks; a11y 145/0; premium 3,905/0; capacity400 10/0 |
+| Memo section 8 product work (revision architecture, Course Management statistics, History corrections, league scheduling, Cup/tournament usability, QR/branding/sponsors, live display, friends, ownership/subscriptions, mixed-format capacity) | OUTSTANDING, not started in this round | — |
+| Owner decisions pending | — | see report section 9 |
