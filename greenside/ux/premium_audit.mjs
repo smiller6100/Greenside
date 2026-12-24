@@ -30,13 +30,14 @@ const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/w
 import { blockProduction } from "./p12_netguard.mjs";
 import { inPageAudit, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS, STRICT_KINDS, SAFE_INSETS } from "./premium_checks.mjs";
 import { seedPersonal, personalRoutes, OWNER as PERSONAL } from "./prem_personal_states.mjs";
+import { freePort } from "./free_port.mjs";
 
 const GATE = process.argv.includes("--gate");
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 // --area=personal: only the states of the personal area (History, Statistics, My Bag, handicap, Account and
 // Settings, Friends, sign-in, Add a past round); results go to PA_OUT instead of the tracked results files.
 const AREA = (process.argv.find((a) => a.startsWith("--area=")) || "").slice(7);
-const ROOT = process.cwd(), DIST = process.env.PA_DIST || join(ROOT, "dist"), PORT = Number(process.env.PA_PORT || 8931);
+const ROOT = process.cwd(), DIST = process.env.PA_DIST || join(ROOT, "dist"), PORT = await freePort(process.env.PA_PORT);
 const SHOTS = join(ROOT, "ux", "premium_shots"); const EVID = join(ROOT, "docs", "review", "premium"); const SHEETS = join(EVID, "sheets");
 for (const d of [SHOTS, EVID, SHEETS]) mkdirSync(d, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

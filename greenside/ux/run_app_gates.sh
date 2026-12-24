@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Maintained running-app regression gate (P11): every established core customer journey, run against the real SPA
 # build + worker in miniflare through Playwright. Run from greenside/ after `npx vite build` and the worker bundle:
-#   bash ux/run_app_gates.sh            (JOBS=n to run n at a time; default 1, which avoids fixed-port clashes)
+#   bash ux/run_app_gates.sh            (JOBS=n to run n at a time; default 1. Every gate takes a free port from
+#                                        ux/free_port.mjs, so gates no longer clash on a port; n is limited by CPU, since
+#                                        each gate drives its own Chromium and worker. GATES_ONLY="ux/a.mjs ..." = a subset.)
 # Screenshots are skipped (SHOTS=0). Logs: $GATE_LOG_DIR (default /tmp/gs2_app_gates). Exit 1 if any gate fails.
 # Add a journey's test here when it becomes established; never drop one because behaviour changed: update its setup.
 GATES="
@@ -74,7 +76,27 @@ ux/rv2_golfer_app_test.mjs
 ux/rv2_club_app_test.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"
-echo "$GATES" | grep -v '^$' | xargs -P "$JOBS" -I{} sh -c 'f={}; b=$(basename $f .mjs); SHOTS=0 timeout 1800 node $f > '"$LOGS"'/$b.log 2>&1; r=$?; s=$(grep -E "passed, [0-9]+ failed" '"$LOGS"'/$b.log | tail -1); [ $r -eq 0 ] && echo "  OK   $b  $s" || echo "  FAIL $b  ${s:-exit $r}"' | tee "$LOGS/summary.txt"
-P=$(grep -oE "[0-9]+ passed" "$LOGS/summary.txt" | awk '{s+=$1} END {print s+0}'); F=$(grep -c "^  FAIL" "$LOGS/summary.txt")
-echo "== running-app gates: $(grep -c '^  OK' "$LOGS/summary.txt") green, $F failing, $P checks passed =="
-[ "$F" -eq 0 ]
+LIST=$(echo "$GATES" | grep -v '^$')
+# GATES_ONLY="ux/a.mjs ux/b.mjs" runs a subset (run_changed_tests.sh). A name that is not registered above is an error.
+if [ -n "${GATES_ONLY:-}" ]; then
+  for g in $GATES_ONLY; do echo "$LIST" | grep -qxF "$g" || { echo "== running-app gates: FAIL - not a registered gate: $g =="; exit 1; }; done
+  LIST=$(echo "$LIST" | grep -xF -f <(printf '%s\n' $GATES_ONLY))
+fi
+WANT=$(echo "$LIST" | grep -c .)
+# One gate: OK only if it exits 0 AND its last summary line says N passed (N > 0), 0 failed. Exit 0 with no summary
+# line, or with nothing asserted, is a failure (it used to count as green). The seconds are printed for the next plan.
+one_gate() {
+  f="$1"; b=$(basename "$f" .mjs); t0=$(date +%s)
+  SHOTS=0 timeout 1800 node "$f" > "$LOGS/$b.log" 2>&1; r=$?
+  s=$(grep -E "[0-9]+ passed, [0-9]+ failed" "$LOGS/$b.log" | tail -1); d=$(( $(date +%s) - t0 ))
+  p=$(printf '%s' "$s" | grep -oE "[0-9]+ passed" | tail -1 | grep -oE "[0-9]+"); x=$(printf '%s' "$s" | grep -oE "[0-9]+ failed" | tail -1 | grep -oE "[0-9]+")
+  if [ $r -eq 0 ] && [ "${p:-0}" -gt 0 ] && [ "${x:-1}" -eq 0 ]; then echo "  OK   $b  $s (${d}s)"
+  elif [ $r -eq 0 ]; then echo "  FAIL $b  ${s:-no summary line} [exit 0 without a clean summary] (${d}s)"
+  else echo "  FAIL $b  ${s:-exit $r} (${d}s)"; fi
+}
+export -f one_gate; export LOGS
+echo "$LIST" | xargs -P "$JOBS" -I{} bash -c 'one_gate {}' | tee "$LOGS/summary.txt"
+P=$(grep -oE "[0-9]+ passed" "$LOGS/summary.txt" | awk '{s+=$1} END {print s+0}'); F=$(grep -c "^  FAIL" "$LOGS/summary.txt"); G=$(grep -c '^  OK' "$LOGS/summary.txt")
+echo "== running-app gates: $G green, $F failing, $P checks passed =="
+# every selected gate must have reported, and green means green: no gate may be missing from the summary
+[ "$F" -eq 0 ] && [ "$G" -eq "$WANT" ] && [ "$G" -gt 0 ]

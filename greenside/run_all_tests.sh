@@ -22,6 +22,22 @@
 #      RUNNER_LOG=<path> (STATS-CI) also writes the complete run to <path>: a header with the exact commit SHA (and
 #      whether the tree had uncommitted changes), node version and start time, every per-suite line with its counts,
 #      the TOTAL/RESULT lines and the runner's exit code. The runner's own exit status is unchanged.
+# CI plan (2026-12-24; docs/PROCESS_EFFICIENCY.md). With none of these set the runner runs every registered suite, as
+# before. The registered suites are queued first and then run, so the order and the selection can be decided once:
+#      order: suites measured at 2s or less (tools/ci_durations.tsv: the static and pure-unit suites) run first, then
+#        the rest in registration order, so a broken build fails in the first seconds. FAST_FIRST=0 keeps the
+#        registration order.
+#      SHARD=<i>/<n> runs only shard i of n. The assignment is deterministic and balanced by measured duration
+#        (node tools/ci_plan.mjs plan <n>); `node tools/ci_plan.mjs verify` proves afterwards that the shards together
+#        ran every registered suite exactly once. The merge-marker guard and the bundle build run in every shard.
+#      ONLY="<file> <file> ..." runs only those registered suite files (used by run_changed_tests.sh). A file that is
+#        not registered is an error, and a selection of zero suites is a failure, never a green run.
+#      LIST=1 prints the selected suite files in execution order and exits without building or running anything.
+#      FAIL_FAST=1 stops at the first failing suite (the result is FAIL; the suites not run are counted in the log).
+#      RUNNER_MANIFEST=<path> writes one tab-separated row per suite (status, file, passed, failed, seconds, name),
+#        a "# shard" header and a final "# exit <code>" line: the input of `ci_plan.mjs verify`.
+#      These variables are read once and removed from the environment, so a suite that runs a sandboxed copy of this
+#      runner (worker/runner_selftest.mjs) is never sharded, filtered or written into the real manifest.
 set -u -o pipefail
 cd "$(dirname "$0")"
 # ---- STATS-CI: exact run log (re-exec through tee; the child sees RUNNER_LOG empty, so nested sandbox runs never append) ----
@@ -36,6 +52,15 @@ if [ -n "${RUNNER_LOG:-}" ]; then
   RUNNER_LOG= bash "$0" "$@" 2>&1 | tee -a "$_log"; _rc=${PIPESTATUS[0]}
   echo "# runner exit code: $_rc · finished $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$_log"
   exit "$_rc"
+fi
+_SHARD="${SHARD:-}"; _ONLY="${ONLY:-}"; _LIST="${LIST:-}"; _FAIL_FAST="${FAIL_FAST:-}"; _FAST_FIRST="${FAST_FIRST:-1}"; _MANIFEST="${RUNNER_MANIFEST:-}"
+unset SHARD ONLY LIST FAIL_FAST FAST_FIRST RUNNER_MANIFEST
+if [ -n "$_SHARD" ] && [ -n "$_ONLY" ]; then echo "== RESULT: FAIL - SHARD and ONLY cannot be combined =="; exit 1; fi
+_finish() { [ -n "$_MANIFEST" ] && echo "# exit $1" >>"$_MANIFEST"; exit "$1"; }
+if [ -n "$_MANIFEST" ] && [ "$_LIST" != 1 ]; then
+  mkdir -p "$(dirname "$_MANIFEST")" 2>/dev/null
+  _msha=$(git rev-parse --verify -q HEAD 2>/dev/null) || _msha="unknown"
+  { echo "# shard ${_SHARD:-1/1}"; echo "# commit ${GITHUB_SHA:-$_msha}"; } >"$_MANIFEST"
 fi
 exec 3>&2   # RUNNER: original stderr, so fail-fast messages show even when a legacy line redirects to /dev/null
 F() { grep -v -E 'workerd@|io-context|jsg/util|sentry|async-io|DNS lookup|overpass|openstreetmap|arcgis|ExperimentalWarning|--import|Serialized' ; }
@@ -58,8 +83,9 @@ _esbuild_strict() { # <esbuild args...>  (must contain --outfile=<path>)
     exit 1
   fi
 }
-npx() { if [ "${1:-}" = "esbuild" ]; then shift; _esbuild_strict "$@"; else command npx "$@"; fi; }
+npx() { if [ "${1:-}" = "esbuild" ]; then [ "$_LIST" = 1 ] && return 0; shift; _esbuild_strict "$@"; else command npx "$@"; fi; }
 bundle() { # <entry> <out> [extra esbuild flags...]
+  [ "$_LIST" = 1 ] && return 0
   local entry="$1" out="$2"; shift 2
   _esbuild_strict "$entry" --bundle --format=esm "$@" --outfile="$out"
   echo "  ${out%.mjs} ok"
@@ -67,7 +93,51 @@ bundle() { # <entry> <out> [extra esbuild flags...]
 
 # ---- suite helper (RUNNER) ----
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0; BAD_LIST=""
-run() { # name runner file [env]
+_DEFER=0; Q_N=0; Q_NAME=(); Q_RUNNER=(); Q_FILE=(); Q_ENV=()
+run() { # name runner file [env]   (queued between the SUITES markers, run by _run_queue; run at once elsewhere)
+  if [ "$_DEFER" = 1 ]; then Q_NAME[$Q_N]="$1"; Q_RUNNER[$Q_N]="$2"; Q_FILE[$Q_N]="$3"; Q_ENV[$Q_N]="${4:-}"; Q_N=$((Q_N+1)); return 0; fi
+  _run_now "$@"
+}
+_in() { case "
+$1
+" in *"
+$2
+"*) return 0;; esac; return 1; }   # <newline-separated list> <item>
+_run_queue() {
+  local plan="tools/ci_plan.mjs" sel="" quick="" order="" i f n=0 all=""
+  for ((i=0; i<Q_N; i++)); do all="$all
+${Q_FILE[$i]}"; done
+  if [ -n "$_SHARD" ]; then
+    case "$_SHARD" in [1-9]*/[1-9]*) ;; *) echo "== RESULT: FAIL - SHARD must be <i>/<n> (got '$_SHARD') =="; _finish 1;; esac
+    sel=$(node "$plan" shard "${_SHARD%/*}" "${_SHARD#*/}") || { echo "== RESULT: FAIL - no shard plan for SHARD=$_SHARD =="; _finish 1; }
+  elif [ -n "$_ONLY" ]; then
+    sel=$(printf '%s\n' $_ONLY)
+    for f in $sel; do _in "$all" "$f" || { echo "== RESULT: FAIL - ONLY names a file that is not a registered suite: $f =="; _finish 1; }; done
+  fi
+  if [ "$_FAST_FIRST" = 1 ] && [ -f "$plan" ] && [ -f tools/ci_durations.tsv ]; then quick=$(node "$plan" quick 2>/dev/null) || quick=""; fi
+  local pass
+  for pass in quick rest; do
+    for ((i=0; i<Q_N; i++)); do
+      f="${Q_FILE[$i]}"
+      if [ -n "$_SHARD$_ONLY" ] && ! _in "$sel" "$f"; then continue; fi
+      if _in "$quick" "$f"; then [ $pass = quick ] || continue; else [ $pass = rest ] || continue; fi
+      order="$order $i"; n=$((n+1))
+    done
+  done
+  if [ "$_LIST" = 1 ]; then for i in $order; do echo "${Q_FILE[$i]}"; done; exit 0; fi
+  [ -n "$_SHARD$_ONLY" ] && echo "   selection: $n of $Q_N registered suites${_SHARD:+ (shard $_SHARD)}"
+  if [ "$n" -eq 0 ]; then echo "== RESULT: FAIL - no suite was selected; nothing was tested =="; _finish 1; fi
+  local done_n=0
+  for i in $order; do
+    _run_now "${Q_NAME[$i]}" "${Q_RUNNER[$i]}" "${Q_FILE[$i]}" "${Q_ENV[$i]}"; done_n=$((done_n+1))
+    if [ "$_FAIL_FAST" = 1 ] && [ "$SUITES_BAD" -ne 0 ]; then
+      [ "$done_n" -lt "$n" ] && { echo "   FAIL_FAST: stopped at the first failing suite; $((n-done_n)) selected suites were NOT run"; BAD_LIST="$BAD_LIST
+    - $((n-done_n)) suites not run (FAIL_FAST)"; }
+      break
+    fi
+  done
+}
+_run_now() { # name runner file [env]
   local name="$1" runner="$2" file="$3" envv="${4:-}"
   local raw rc t0=$SECONDS
   raw=$(mktemp "${TMPDIR:-/tmp}/gs_suite.XXXXXX")
@@ -89,7 +159,9 @@ run() { # name runner file [env]
   local line; line=$(printf '%s\n' "$out" | grep -iE '[0-9]+ passed, [0-9]+ failed' | tail -1 | sed -E 's/^[[:space:]]+//')
   if [ -z "$why" ]; then
     SUITES_OK=$((SUITES_OK+1)); printf "  OK   %-34s %s (%ss)\n" "$name" "$line" "$((SECONDS-t0))"
+    [ -n "$_MANIFEST" ] && [ "$_DEFER" = 2 ] && printf 'OK\t%s\t%s\t%s\t%s\t%s\n' "$file" "$p" "$f" "$((SECONDS-t0))" "$name" >>"$_MANIFEST"
   else
+    [ -n "$_MANIFEST" ] && [ "$_DEFER" = 2 ] && printf 'FAIL\t%s\t%s\t%s\t%s\t%s\n' "$file" "$p" "$f" "$((SECONDS-t0))" "$name" >>"$_MANIFEST"
     [ "$f" -gt 0 ] || f=1
     TOTAL_FAIL=$((TOTAL_FAIL+f)); SUITES_BAD=$((SUITES_BAD+1)); BAD_LIST="$BAD_LIST
     - $name ($file): $why"
@@ -98,11 +170,13 @@ run() { # name runner file [env]
   fi
 }
 
+if [ "$_LIST" != 1 ]; then
 echo "== merge-marker guard =="
 run "merge-marker guard (first)"    "bash" scripts/check_merge_markers.sh
-if [ "$SUITES_BAD" -ne 0 ]; then echo "== RESULT: FAIL - unresolved merge markers; nothing else was run =="; exit 1; fi
+if [ "$SUITES_BAD" -ne 0 ]; then echo "== RESULT: FAIL - unresolved merge markers; nothing else was run =="; _finish 1; fi
 
 echo "== building bundles =="
+fi
 # RUNNER:BUNDLES-BEGIN
 bundle worker/_reg_rt_entry.ts      reg_rt_bundle.mjs
 bundle worker/index.ts              worker_bundle.mjs
@@ -163,7 +237,8 @@ bundle worker/entitlements.ts         entitle_bundle.mjs  # P12 final (H) entitl
 bundle src/lib/teeCat.ts              teecat_bundle.mjs  # FINAL 2 tee categories (pure rules)
 # RUNNER:BUNDLES-END
 
-echo "== running suites =="
+[ "$_LIST" = 1 ] || echo "== running suites =="
+_DEFER=1   # the registrations below are queued; _run_queue (after the END marker) selects, orders and runs them
 # RUNNER:SUITES-BEGIN
 run "RUNNER self-test (sandboxed)"  "node" worker/runner_selftest.mjs   # RUNNER
 run "phase0 (org core)"            "npx tsx" worker/phase0_test.mts
@@ -396,11 +471,12 @@ run "RV1 units: league label, outing foursomes, map ends, loopback host" "node" 
 run "RV2 units: Cup team labels, test-round state, diagram credit, season dates" "node" worker/rv2_units_test.mjs
 run "RV2 league guard: a tournament round is not a league card; platform-owner flag" "node" worker/rv2_league_guard_test.mjs
 # RUNNER:SUITES-END
+_DEFER=2; _run_queue
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) in $((SECONDS-RUN_T0))s =="
 if [ "$SUITES_OK" -eq 0 ] || [ "$SUITES_BAD" -ne 0 ] || [ "$TOTAL_FAIL" -ne 0 ]; then
-  echo "== RESULT: FAIL ==${BAD_LIST}"; exit 1
+  echo "== RESULT: FAIL ==${BAD_LIST}"; _finish 1
 fi
 echo "== RESULT: PASS =="
-exit 0
+_finish 0

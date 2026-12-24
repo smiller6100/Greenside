@@ -13,8 +13,9 @@
 //   node ux/rv2_golfer_app_test.mjs     (after npx vite build and the worker bundle; RV2_ROOT for a comparison build)
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import { startApp, sleep, shooter, PARS } from "./wsf_harness.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.env.RV2_ROOT || process.cwd(), PORT = Number(process.env.RV2_PORT || 9017);
+const ROOT = process.env.RV2_ROOT || process.cwd(), PORT = await freePort(process.env.RV2_PORT);
 const A = await startApp(ROOT, PORT); const shot = shooter(process.cwd());
 console.log("RV2 golfer journeys (running app)");
 const until = async (fn, ms = 10000) => { const t = Date.now(); let v; while (Date.now() - t < ms) { v = await fn(); if (v) return v; await sleep(100); } return v; };

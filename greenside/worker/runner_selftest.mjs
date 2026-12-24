@@ -174,5 +174,77 @@ for (const [label, file, reason] of BAD) {
   }
 }
 
+// G. CI plan: selection (ONLY, SHARD), order (fast tier first), FAIL_FAST, LIST, the manifest and the shard check.
+//    The sandbox gets the REAL tools/ci_plan.mjs, so the shard assignment and the exactly-once check are the shipped ones.
+{
+  const PLAN_SRC = fs.readFileSync(path.join(ROOT, 'tools/ci_plan.mjs'), 'utf8');
+  const { verify, registry } = await import(path.join(ROOT, 'tools/ci_plan.mjs'));
+  const mark = (n) => `import fs from 'node:fs'; fs.writeFileSync(new URL('../ran_${n}.txt', import.meta.url), 'x'); console.log('${n}: 2 passed, 0 failed');`;
+  const extra = {
+    'tools/ci_plan.mjs': PLAN_SRC,
+    'tools/ci_durations.tsv': ['suite\tworker/s_a.mjs\t30\t2', 'suite\tworker/s_b.mjs\t20\t2', 'suite\tworker/s_c.mjs\t1\t2', 'suite\tworker/s_d.mjs\t9\t2'].join('\n'),
+    'worker/s_a.mjs': mark('a'), 'worker/s_b.mjs': mark('b'), 'worker/s_c.mjs': mark('c'), 'worker/s_d.mjs': mark('d'),
+    'worker/s_env.mjs': `const leak = ['SHARD', 'ONLY', 'LIST', 'FAIL_FAST', 'RUNNER_MANIFEST'].filter((k) => process.env[k]); console.log(leak.length ? 'env: 0 passed, 1 failed ' + leak.join(',') : 'env: 1 passed, 0 failed'); process.exit(leak.length ? 1 : 0);`,
+  };
+  const SUITES = ['a', 'b', 'c', 'd'].map((n) => `run "suite ${n}" "node" worker/s_${n}.mjs`);
+  const mk = (suites = SUITES) => sandbox([], suites, { extraFiles: extra });
+  const ran = (d) => ['a', 'b', 'c', 'd'].filter((n) => exists(d, `ran_${n}.txt`)).join('');
+  const order = (r) => (r.out.match(/^ {2}(?:OK|FAIL) +suite (\w)/gm) || []).map((l) => l.trim().slice(-1)).join('');
+
+  // order: the suite measured at <= 2s runs first, the rest keep the registration order; FAST_FIRST=0 keeps it all
+  { const d = mk(); const r = runIn(d); ok(r.code === 0 && order(r) === 'cabd' && ran(d) === 'abcd', `G: fast tier first, then registration order (got "${order(r)}")` + show(r)); cleanup(d); }
+  { const d = mk(); const r = runIn(d, { FAST_FIRST: '0' }); ok(r.code === 0 && order(r) === 'abcd', `G: FAST_FIRST=0 keeps the registration order (got "${order(r)}")`); cleanup(d); }
+  // ONLY
+  { const d = mk(); const r = runIn(d, { ONLY: 'worker/s_b.mjs worker/s_d.mjs' });
+    ok(r.code === 0 && ran(d) === 'bd' && /selection: 2 of 4 registered suites/.test(r.out), `G: ONLY runs exactly the named suites (ran "${ran(d)}")` + show(r)); cleanup(d); }
+  { const d = mk(); const r = runIn(d, { ONLY: 'worker/s_b.mjs worker/not_registered.mjs' });
+    ok(r.code === 1 && ran(d) === '' && /not a registered suite: worker\/not_registered\.mjs/.test(r.out), 'G: ONLY naming an unregistered file fails and runs nothing' + show(r)); cleanup(d); }
+  { const d = mk(); const r = runIn(d, { ONLY: 'worker/s_b.mjs', SHARD: '1/2' }); ok(r.code === 1 && ran(d) === '', 'G: SHARD with ONLY is refused'); cleanup(d); }
+  // LIST
+  { const d = mk(); const r = runIn(d, { LIST: '1', SHARD: '1/2' });
+    ok(r.code === 0 && ran(d) === '' && !/merge-marker|building bundles/.test(r.out) && /^worker\/s_\w\.mjs$/m.test(r.out), 'G: LIST=1 prints the selection and runs nothing' + show(r)); cleanup(d); }
+  // FAIL_FAST
+  { const d = mk(['run "failing suite" "node" worker/failing.mjs', ...SUITES]); const r = runIn(d, { FAIL_FAST: '1', FAST_FIRST: '0' });
+    ok(r.code === 1 && ran(d) === '' && /4 selected suites were NOT run/.test(r.out) && /== RESULT: FAIL ==/.test(r.out), 'G: FAIL_FAST stops at the first failure, says how many were not run, exits 1' + show(r)); cleanup(d); }
+  { const d = mk(['run "failing suite" "node" worker/failing.mjs', ...SUITES]); const r = runIn(d, { FAST_FIRST: '0' });
+    ok(r.code === 1 && ran(d) === 'abcd', 'G: without FAIL_FAST every suite still runs after a failure'); cleanup(d); }
+  // the selection variables never reach a suite (a suite that runs a nested runner must not be sharded or filtered)
+  { const d = mk(['run "env probe" "node" worker/s_env.mjs']); const mf = path.join(d, 'm', 'one.tsv');
+    const r = runIn(d, { ONLY: 'worker/s_env.mjs', FAIL_FAST: '1', RUNNER_MANIFEST: mf });
+    ok(r.code === 0 && /env: 1 passed, 0 failed/.test(r.out), 'G: SHARD/ONLY/LIST/FAIL_FAST/RUNNER_MANIFEST are not visible to suites' + show(r)); cleanup(d); }
+  // shards + manifests + the exactly-once check
+  {
+    const d = mk(); const reg = registry(d); const mfs = [1, 2].map((i) => path.join(d, 'm', `shard_${i}.tsv`)); const seen = [];
+    for (const i of [1, 2]) {
+      for (const n of ['a', 'b', 'c', 'd']) fs.rmSync(path.join(d, `ran_${n}.txt`), { force: true });
+      const r = runIn(d, { SHARD: `${i}/2`, RUNNER_MANIFEST: mfs[i - 1] }); seen.push(ran(d));
+      ok(r.code === 0 && new RegExp(`\\(shard ${i}/2\\)`).test(r.out), `G: shard ${i}/2 is green` + show(r));
+    }
+    ok(seen.join('|') === 'a|bcd', `G: deterministic duration-balanced split (30 | 20+9+1), got "${seen.join('|')}"`);
+    const m1 = fs.readFileSync(mfs[0], 'utf8');
+    ok(/^# shard 1\/2$/m.test(m1) && /^OK\tworker\/s_a\.mjs\t2\t0\t\d+\tsuite a$/m.test(m1) && /^# exit 0$/m.test(m1) && !/merge-marker/.test(m1), 'G: manifest has the shard label, one row per suite and the exit code');
+    const v = verify(2, mfs, reg);
+    ok(v.problems.length === 0 && v.ran === 4 && v.passed === 8, 'G: shard check passes when every suite ran exactly once' + '\n      ' + v.problems.join('\n      '));
+    ok(verify(2, [mfs[0]], reg).problems.some((p) => /shard 2\/2: no manifest/.test(p)) && verify(2, [mfs[0]], reg).problems.some((p) => /s_b\.mjs: ran 0 times/.test(p)), 'G: a missing shard is caught (suites that ran 0 times are named)');
+    ok(verify(2, [mfs[0], mfs[0]], reg).problems.some((p) => /s_a\.mjs: ran 2 times/.test(p)), 'G: a suite that ran twice is caught');
+    const dropped = path.join(d, 'm', 'dropped.tsv'); fs.writeFileSync(dropped, fs.readFileSync(mfs[1], 'utf8').split('\n').filter((l) => !/s_c\.mjs/.test(l)).join('\n'));
+    ok(verify(2, [mfs[0], dropped], reg).problems.some((p) => /s_c\.mjs: ran 0 times/.test(p)), 'G: a silently dropped suite is caught');
+    const noexit = path.join(d, 'm', 'noexit.tsv'); fs.writeFileSync(noexit, fs.readFileSync(mfs[1], 'utf8').replace(/^# exit 0$/m, ''));
+    ok(verify(2, [mfs[0], noexit], reg).problems.some((p) => /did not finish/.test(p)), 'G: a shard that never wrote its exit code is caught');
+    const zero = path.join(d, 'm', 'zero.tsv'); fs.writeFileSync(zero, fs.readFileSync(mfs[0], 'utf8').replace(/^OK\t(\S+)\t2\t0/m, 'OK\t$1\t0\t0'));
+    ok(verify(2, [zero, mfs[1]], reg).problems.some((p) => /OK with 0 passed/.test(p)), 'G: a suite recorded OK with zero assertions is caught');
+    const stray = path.join(d, 'm', 'stray.tsv'); fs.writeFileSync(stray, fs.readFileSync(mfs[1], 'utf8').replace(/^# exit 0$/m, 'OK\tworker/ghost.mjs\t1\t0\t0\tghost\n# exit 0'));
+    ok(verify(2, [mfs[0], stray], reg).problems.some((p) => /ghost\.mjs: ran but is not registered/.test(p)), 'G: an unregistered suite in a manifest is caught');
+    cleanup(d);
+  }
+  // a failing suite in a shard: manifest says FAIL and exit 1, and the shard check refuses it
+  { const d = mk(['run "failing suite" "node" worker/failing.mjs', ...SUITES]); const mf = path.join(d, 'm', 'all.tsv');
+    const r = runIn(d, { SHARD: '1/1', RUNNER_MANIFEST: mf }); const m = fs.readFileSync(mf, 'utf8');
+    const v = verify(1, [mf], registry(d));
+    ok(r.code === 1 && /^FAIL\tworker\/failing\.mjs\t2\t1\t/m.test(m) && /^# exit 1$/m.test(m) && v.problems.some((p) => /failing\.mjs is FAIL/.test(p)) && v.problems.some((p) => /runner exit 1/.test(p)), 'G: a red shard is red in its manifest and in the shard check' + show(r)); cleanup(d); }
+  // no selection can ever be green
+  { const d = sandbox([], [], { extraFiles: extra }); const r = runIn(d); ok(r.code === 1 && /no suite was selected/.test(r.out), 'G: zero selected suites is a failure, not a pass' + show(r)); cleanup(d); }
+}
+
 console.log(`runner self-test: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

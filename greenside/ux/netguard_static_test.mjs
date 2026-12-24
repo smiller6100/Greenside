@@ -27,6 +27,12 @@ function guarded(f, seen = new Set()) {
 }
 const open = gates.filter((g) => !existsSync(join(here, g)) || !guarded(g));
 ok("every registered gate guards its browser against the production host", open.length === 0, open.join(" "));
+// No gate (or harness a gate runs through) may carry a fixed default port: two gates with the same default cannot run
+// together, and a port left open by an interrupted run fails the next gate. ux/free_port.mjs hands out a free one.
+const FIXED_PORT = /\bPORT\w*\s*=\s*[1-9]\d{3,4}\b|\|\|\s*"?[1-9]\d{3,4}\b"?\s*[,;)]|PORT\s*\|\|\s*[1-9]\d{3,4}\)|\.listen\(\s*[1-9]\d{3,4}\b|startApp\([^)\n]*\b[1-9]\d{3,4}\)|\d{4,5}\s*\+\s*Math\.floor\(Math\.random/;
+const portFiles = [...new Set(gates.flatMap((g) => (existsSync(join(here, g)) ? [g, ...reaches(g)] : [])))];
+const fixed = portFiles.filter((f) => src(f).split("\n").some((l) => !/^\s*\/\//.test(l) && /port|listen|startApp/i.test(l) && FIXED_PORT.test(l)));
+ok("no registered gate has a fixed (or guessed-at-random) default port", fixed.length === 0, fixed.join(" "));
 const browser = await blockProductionAll(await chromium.launch());
 const ctx = await browser.newContext(); const pg = await ctx.newPage();
 await pg.goto("about:blank");

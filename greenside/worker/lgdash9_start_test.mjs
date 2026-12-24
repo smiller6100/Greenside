@@ -152,8 +152,13 @@ const cyS = await start(CY, { eventId: E1.id });
 ok(cyS.ok && cyS.resume && cyS.roundCode === s1.roundCode && cyS.playerId === "p2" && cyS.sk && cyS.sk !== s1.sk && !cyS.host && cyS.startedBy === "Amy Day", "partner: Start My Round resumes the group round in their own seat, without the host token");
 const twin = await Promise.all([start(BEN, { eventId: E1.id }), start(BEN, { eventId: E1.id })]);
 let codes = new Set(twin.filter((x) => x.ok).map((x) => x.roundCode));
-const waited = twin.find((x) => !x.ok);
-if (waited) { ok(waited.error === "starting" && waited.retry === true, "two phones: the second waits while the first sets up"); const again = await start(BEN, { eventId: E1.id }); ok(again.resume, "two phones: then resumes"); codes.add(again.roundCode); }
+// Both outcomes of the race are legal: the second tap either resumes the round the first one made, or is told to wait
+// ("starting", retry) while the first sets up. The two checks below run on EVERY run, so the count of assertions no
+// longer depends on which way the race went, and the retry waits for the set-up to finish instead of assuming it has.
+const waited = twin.filter((x) => !x.ok);
+ok(twin.some((x) => x.ok) && waited.length <= 1 && waited.every((w) => w.error === "starting" && w.retry === true), `two phones: one tap starts the round; the other resumes it or is told to wait and retry (${JSON.stringify(waited.map((w) => w.error))})`);
+const again = await until(() => start(BEN, { eventId: E1.id }), (v) => v.ok || v.error !== "starting");
+ok(!!again && again.ok && again.resume === true, `two phones: a tap after the set-up resumes (${again ? again.error || "ok" : "still starting"})`); if (again?.roundCode) codes.add(again.roundCode);
 ok(codes.size === 1, `two phones at once: ONE round (${[...codes].join(",")})`);
 const benCode = [...codes][0];
 const dPart = await start(DEE, { eventId: E1.id, partners: [AMY.id, BEN.id] });

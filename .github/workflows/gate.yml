@@ -1,0 +1,107 @@
+name: Regression gate (shards)
+
+# The full regression suite (greenside/run_all_tests.sh), split over parallel runners. Called by regression.yml (review
+# branches) and by deploy.yml (the live branch), so a deployed revision passes exactly the gate a review branch does.
+#
+# How the split stays honest:
+#   * greenside/tools/ci_plan.mjs assigns every registered suite to exactly one shard, deterministically for a checkout
+#     (longest measured suite first, to the shard with the least time so far). `node tools/ci_plan.mjs plan 4` shows it.
+#   * each shard runs on its own runner (its own ports, files and CPU) with SHARD=<i>/4 and writes a manifest row for
+#     every suite it ran;
+#   * the final job reads the four manifests and fails unless every registered suite ran exactly once, each passed with
+#     at least one assertion, every shard finished with exit 0, and the total number of assertions is not zero.
+# The number of shards appears in the matrix below, in SHARD=<i>/4 and in SHARDS: keep them equal. If they ever differ
+# the final job fails, because each manifest carries its own "i/n" label and all n labels must be present.
+# This workflow has no secret and deploys nothing.
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+env:
+  SHARDS: "4"
+
+jobs:
+  suites:
+    name: suites ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # every shard runs to the end even when another is red, so one run names every failing suite
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: greenside
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: greenside/package-lock.json
+
+      # Every tool the suites use is pinned in package.json + package-lock.json, so `npm ci` is the whole toolchain.
+      - name: Install dependencies (lockfile)
+        run: npm ci
+
+      # The runner runs the merge-marker guard first, rebuilds every bundle (any compile failure stops it), then runs
+      # this shard's suites: the static and pure-unit ones first, so a broken build is red within the first minute.
+      - name: Regression suites, shard ${{ matrix.shard }} of 4
+        run: bash run_all_tests.sh
+        timeout-minutes: 25
+        env:
+          SHARD: ${{ matrix.shard }}/4
+          RUN_TIMEOUT: "900"
+          RUNNER_LOG: ${{ github.workspace }}/greenside/ci-logs/suites_shard_${{ matrix.shard }}.txt
+          RUNNER_MANIFEST: ${{ github.workspace }}/greenside/ci-logs/manifest_shard_${{ matrix.shard }}.tsv
+
+      - name: Upload shard log and manifest
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-shard-${{ matrix.shard }}-${{ github.sha }}
+          path: greenside/ci-logs/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The verdict of the gate. It runs even when a shard failed or was cancelled, and is green only when all of them were.
+  complete:
+    name: every suite ran exactly once
+    needs: [suites]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download the shard manifests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: regression-shard-*-${{ github.sha }}
+          path: shard-logs
+          merge-multiple: true
+
+      - name: All shards green
+        run: |
+          echo "suites job result: ${{ needs.suites.result }}"
+          test "${{ needs.suites.result }}" = "success"
+
+      # tools/ci_plan.mjs uses only Node built-ins, so no install is needed here.
+      - name: Every registered suite ran exactly once and passed
+        working-directory: greenside
+        run: |
+          set -eu
+          node tools/ci_plan.mjs plan "$SHARDS"
+          node tools/ci_plan.mjs verify "$SHARDS" ../shard-logs/manifest_shard_*.tsv

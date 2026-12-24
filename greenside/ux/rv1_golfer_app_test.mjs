@@ -13,8 +13,9 @@
 import { join } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import { startApp, sleep, shooter } from "./wsf_harness.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.env.RV1_ROOT || process.cwd(), PORT = Number(process.env.RV1_PORT || 9011);
+const ROOT = process.env.RV1_ROOT || process.cwd(), PORT = await freePort(process.env.RV1_PORT);
 const A = await startApp(ROOT, PORT); const shot = shooter(process.cwd());
 console.log("RV1 golfer journeys (running app)");
 const until = async (fn, ms = 10000) => { const t = Date.now(); let v; while (Date.now() - t < ms) { v = await fn(); if (v) return v; await sleep(120); } return v; };

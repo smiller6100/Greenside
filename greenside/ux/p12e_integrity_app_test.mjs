@@ -20,11 +20,12 @@ import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketSe
 import { blockProduction } from "./p12_netguard.mjs";
 import { clipProbe, largeText } from "./_p12e_clip.mjs";
 import { seedRounds, course as W18 } from "./stats9_seed.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 process.on("unhandledRejection", (e) => { FAIL++; console.log("  FAIL: unhandled", String(e).slice(0, 300)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 12000) => { const t0 = Date.now(); for (;;) { let v = null; try { v = await fn(); } catch { v = null; } if (v || Date.now() - t0 > ms) return v; await sleep(150); } };
-const ROOT = process.cwd(), DIST = process.env.P12E_DIST || join(ROOT, "dist"), PORT = Number(process.env.P12E_PORT) || 8996, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = process.env.P12E_DIST || join(ROOT, "dist"), PORT = await freePort(process.env.P12E_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const ONLY = process.env.P12E_ONLY || "";   // "clip" runs part 3 alone (used to show the defects on an older build)
 const SHOTS = evidenceDir(ROOT, "p12", "final"); const SHOT = process.env.SHOTS !== "0" && !process.env.P12E_DIST; if (SHOT) mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",

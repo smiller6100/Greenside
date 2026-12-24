@@ -13,10 +13,11 @@
 //   node ux/rv2_club_app_test.mjs     (after npx vite build and the worker bundle)
 import { join } from "node:path";
 import { startApp, chromium, shotDir, until, T, text } from "./gap4_harness.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const SHOTS = shotDir(), SHOT = process.env.SHOTS !== "0";
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name), fullPage: false }); };
-const app = await startApp(Number(process.env.RV2C_PORT) || 9023);
+const app = await startApp(await freePort(process.env.RV2C_PORT));
 console.log("RV2 Course Management journeys (running app)");
 const OWNER = await app.signup("rv2owner", "Sam"); await app.makeOwner(OWNER);
 const TESTER = await app.signup("rv2tester", "Tess Tester");
