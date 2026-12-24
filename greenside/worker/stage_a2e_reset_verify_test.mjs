@@ -32,6 +32,14 @@ const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/ap
 const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// P13 — every event of the test club is open to its authorised testers only. The devices in this test belong to an
+// authorised tester (the platform owner's account): each socket opens with a single-use connect ticket and each plain
+// read carries the account-bound pass, exactly as the app does for a test round.
+let TESTER = null;
+const sbxMint = async (code) => J(await post(`/api/round/${code}/sandbox-pass`, TESTER, {}));
+const sbxConnect = async (code) => { const m = await sbxMint(code); return mf.dispatchFetch(`${base}/api/round/${code}/connect${m.ticket ? `?sbt=${m.ticket}` : ""}`, { headers: { Upgrade: "websocket" } }); };
+const sbxGet = async (path, code) => { const m = await sbxMint(code); return get(`${path}${m.pass ? `?sbx=${m.pass}` : ""}`, TESTER); };
+
 async function run() {
   console.log("A.2e — REAL-WORKER sandbox reset verification");
   const owner = await acct("Platform Owner");
@@ -41,13 +49,13 @@ async function run() {
   // create the permanent test club (env=test) via the admin route
   const ensure = await J(await post("/api/org/test-club", owner, { ownerAccountId: owner.id }, { "x-admin-key": "ADMINKEY" }));
   ok(ensure.ok && ensure.orgId === "gss-test-club", "test club ensured (env=test)");
-  const org = "gss-test-club";
+  const org = "gss-test-club"; TESTER = owner;
 
   // a test-org outing with registration + contact + scoring credential
   const code = (await J(await post(`/api/org/${org}/outing`, owner, { name: "Sandbox Outing", lat: 43, lng: -88 }))).code;
   const link = (await J(await post(`/api/org/${org}/outing/${code}/registration`, owner, { rotate: true, patch: { mode: "individual", capacity: 10, collectEmail: "optional" } }))).regLinkId;
-  const pub = (await J(await post("/api/reg/resolve", null, { regLinkId: link }))).event.pub;
-  await post("/api/reg/signup", null, { regLinkId: link, idemKey: rnd(16), mgmtSecret: rnd(16), kind: "individual", golfers: [{ name: "Tester", email: "tester@example.com", phone: "555-0100" }] });
+  const pub = (await J(await post("/api/reg/resolve", TESTER, { regLinkId: link }))).event.pub;
+  await post("/api/reg/signup", TESTER, { regLinkId: link, idemKey: rnd(16), mgmtSecret: rnd(16), kind: "individual", golfers: [{ name: "Tester", email: "tester@example.com", phone: "555-0100" }] });
   const before = await J(await get(`/api/org/${org}/outing/${code}/registrations?limit=10&status=registered`, owner));
   ok(before.counts.registered === 1, "a test-org registration with contact exists before reset");
   const gid = before.registrations[0].golfers[0].id;
@@ -55,10 +63,10 @@ async function run() {
   ok(before.registrations[0].golfers[0].email === "tester@example.com", "contact (email) present before reset");
   // assign + redeem → a bound scoring credential (sk) exists in KV
   const asg = await J(await post(`/api/org/${org}/outing/${code}/scoring/assign`, owner, { golferId: gid, group: "1" }));
-  const red = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gid, secret: asg.secret, recovery: "dev-reset-aaaaaaaa" }));
+  const red = await J(await post("/api/reg/claim", TESTER, { orgId: org, pub, golferId: gid, secret: asg.secret, recovery: "dev-reset-aaaaaaaa" }));
   ok(red.ok && red.sk, "a scoring credential (sk) was minted by redemption before reset");
   // score a hole so scoring KV state exists
-  const wsRes = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
+  const wsRes = await sbxConnect(code);
   const ws = wsRes.webSocket; ws.accept(); await sleep(15);
   ws.send(JSON.stringify({ type: "identify", pid: asg.pid, sk: red.sk })); await sleep(15);
   ws.send(JSON.stringify({ type: "score", playerId: asg.pid, hole: 1, strokes: 4 })); await sleep(40);
@@ -82,14 +90,14 @@ async function run() {
   // (golfer/registration/claim/idem SQLite rows all deleted, incl. email/phone). Independently corroborated:
   // the signup link no longer resolves to an open event (signup disabled + generation bumped).
   ok(reset.ok === true, "contact purge: reset.ok implies every outing reported 0 remaining rows (contact deleted)");
-  const reResolve = await J(await post("/api/reg/resolve", null, { regLinkId: link }));
+  const reResolve = await J(await post("/api/reg/resolve", TESTER, { regLinkId: link }));
   ok(!reResolve.ok || reResolve.event?.enabled === false || reResolve.s >= 400, "contact purge corroborated: the old signup link no longer opens registration after reset");
 
   // (c) credential handling — the claim/redemption PATH is destroyed (claim table purged, signup disabled)
-  const reReal = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gid, secret: asg.secret, recovery: "dev-reset2-bbbbbbbb" }));
+  const reReal = await J(await post("/api/reg/claim", TESTER, { orgId: org, pub, golferId: gid, secret: asg.secret, recovery: "dev-reset2-bbbbbbbb" }));
   ok(!reReal.ok, "credential revocation (claim path): the registration claim can no longer be redeemed after reset");
   // DESIGNED LIMITATION: an ALREADY-MINTED sk + scoring KV state are intentionally NOT cleared by reset-outing.
-  const skStillLive = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
+  const skStillLive = await sbxConnect(code);
   const ws2 = skStillLive.webSocket; ws2.accept(); let last = null;
   ws2.addEventListener("message", (e) => { if (typeof e.data === "string" && e.data.startsWith('{"type":"state"')) last = e.data; });
   await sleep(15); ws2.send(JSON.stringify({ type: "identify", pid: asg.pid, sk: red.sk })); await sleep(15);

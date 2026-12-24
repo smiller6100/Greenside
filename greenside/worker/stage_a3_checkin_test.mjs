@@ -35,8 +35,9 @@ async function run() {
   const d = await J(await mf.dispatchFetch("http://localhost/api/account/create", { method: "POST", body: JSON.stringify({ name: "Owner" }) }));
   const owner = { id: d.accountId, secret: d.secret };
   await mf.setOptions(mkOpts(owner.id));
-  await J(await post("/api/org/test-club", owner, { ownerAccountId: owner.id }, { "x-admin-key": "ADMINKEY" }));
-  const org = "gss-test-club";
+  // P13 — guest and non-member flows run on an ORDINARY club: every event of the GS2 Test Golf Club is closed to
+  // anyone but its authorised testers (worker/p13_sandbox_gate_test.mjs proves that side).
+  const org = (await J(await post("/api/org/create", owner, { name: "Ordinary Golf Club" }))).orgId;
 
   const code = await setup(owner, org);
   await J(await addGroup(owner, org, code, "Eagles", ["Ann", "Bo", "Cy", "Di"]));

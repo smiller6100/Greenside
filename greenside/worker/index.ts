@@ -1289,10 +1289,14 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   // readable and joinable only by an authorised tester account (the round object's account-bound gate). Decided here
   // from server facts (the event's organisation, the catalog's answer for the course id, the test course's own name and
   // ground), never from a client flag. A catalog that cannot answer is treated as "the test course" (fail closed). No
-  // other organisation's event is ever gated: its guest flow is unchanged. SANDBOX_EVENTS_GATE="all" gates every event
-  // of the sandbox organisation, whatever its course.
+  // other organisation's event is ever gated: its guest flow is unchanged.
+  // P13 (workstream D) — EVERY event of the sandbox organisation is gated by default, whatever ground it is held on (a
+  // test event on a real course's geometry is still test activity): the round object decides that from its own stored
+  // organisation on every request (GolfRound.sbxOn), so events created before this build are covered too. The flag
+  // written here stays "on the test course", so the recovery switch SANDBOX_EVENTS_GATE="course" restores exactly the
+  // Package 12 rule.
   let sbxEvent = false;
-  if (cfg.orgId === SANDBOX_ORG_ID) sbxEvent = (env as any).SANDBOX_EVENTS_GATE === "all" || (await sandboxCourseStrict(env, { courseId: cfg.courseId, courseName: cfg.courseName, lat, lng })) !== false;
+  if (cfg.orgId === SANDBOX_ORG_ID) sbxEvent = (await sandboxCourseStrict(env, { courseId: cfg.courseId, courseName: cfg.courseName, lat, lng })) !== false;
   const ir: any = await (await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...clean, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null, ...(fixed ? { lgTag: fixed.tag } : {}), ...(sbxEvent ? { sbxRound: true } : {}) }) })).json().catch(() => ({}));
   if (fixed && ir?.existed && ir?.lgTag !== fixed.tag) throw new Error("code-collision");
   if (fixed && ir?.existed) return { code, adminToken, lat, lng, existed: true }; // a retry: counters + catalog already done

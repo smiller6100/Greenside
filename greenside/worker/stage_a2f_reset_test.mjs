@@ -24,8 +24,16 @@ const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/ap
 const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 15)); } return !!(await fn()); };
+// P13 — every event of the test club is open to its authorised testers only. The devices in this test belong to an
+// authorised tester (the platform owner's account): each socket opens with a single-use connect ticket and each plain
+// read carries the account-bound pass, exactly as the app does for a test round. The retirement answers below (410,
+// "retired") are therefore the round's own, not the tester gate's.
+let TESTER = null;
+const sbxMint = async (code) => J(await post(`/api/round/${code}/sandbox-pass`, TESTER, {}));
+const sbxConnect = async (code) => { const m = await sbxMint(code); return mf.dispatchFetch(`${base}/api/round/${code}/connect${m.ticket ? `?sbt=${m.ticket}` : ""}`, { headers: { Upgrade: "websocket" } }); };
+const sbxGet = async (path, code) => { const m = await sbxMint(code); return get(`${path}${m.pass ? `?sbx=${m.pass}` : ""}`, TESTER); };
 async function openWS(code) {
-  const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
+  const res = await sbxConnect(code);
   const ws = res.webSocket; const inbox = []; ws.accept();
   ws.addEventListener("message", (e) => { try { inbox.push(JSON.parse(e.data)); } catch { /* */ } });
   return { ws, inbox, send: (o) => ws.send(JSON.stringify(o)), close: () => { try { ws.close(); } catch { /* */ } } };
@@ -36,20 +44,20 @@ async function run() {
   const owner = await acct("Owner");
   await mf.setOptions(mkOpts(owner.id));
   await J(await post("/api/org/test-club", owner, { ownerAccountId: owner.id }, { "x-admin-key": "ADMINKEY" }));
-  const org = "gss-test-club";
+  const org = "gss-test-club"; TESTER = owner;
 
   // ---- seed: outing + contact registration + assigned+redeemed credential + a scored hole + GPS share ----
   const code = (await J(await post(`/api/org/${org}/outing`, owner, { name: "Sandbox", lat: 43, lng: -88 }))).code;
   const link = (await J(await post(`/api/org/${org}/outing/${code}/registration`, owner, { rotate: true, patch: { mode: "individual", capacity: 10, collectEmail: "optional" } }))).regLinkId;
-  const pub = (await J(await post("/api/reg/resolve", null, { regLinkId: link }))).event.pub;
-  await post("/api/reg/signup", null, { regLinkId: link, idemKey: rnd(16), mgmtSecret: rnd(16), kind: "individual", golfers: [{ name: "A", email: "a@example.com", phone: "555-0100" }] });
-  await post("/api/reg/signup", null, { regLinkId: link, idemKey: rnd(16), mgmtSecret: rnd(16), kind: "individual", golfers: [{ name: "B", email: "b@example.com" }] });
+  const pub = (await J(await post("/api/reg/resolve", TESTER, { regLinkId: link }))).event.pub;
+  await post("/api/reg/signup", TESTER, { regLinkId: link, idemKey: rnd(16), mgmtSecret: rnd(16), kind: "individual", golfers: [{ name: "A", email: "a@example.com", phone: "555-0100" }] });
+  await post("/api/reg/signup", TESTER, { regLinkId: link, idemKey: rnd(16), mgmtSecret: rnd(16), kind: "individual", golfers: [{ name: "B", email: "b@example.com" }] });
   const regs = (await J(await get(`/api/org/${org}/outing/${code}/registrations?status=registered&limit=10`, owner))).registrations;
   const gA = regs[0].golfers[0].id, gB = regs[1].golfers[0].id;
   const asA = await J(await post(`/api/org/${org}/outing/${code}/scoring/assign`, owner, { golferId: gA, group: "1" }));
   const asB = await J(await post(`/api/org/${org}/outing/${code}/scoring/assign`, owner, { golferId: gB, group: "1" }));
-  const redA = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gA, secret: asA.secret, recovery: "dev-a-aaaaaaaaaaaa" }));
-  const redB = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gB, secret: asB.secret, recovery: "dev-b-bbbbbbbbbbbb" }));
+  const redA = await J(await post("/api/reg/claim", TESTER, { orgId: org, pub, golferId: gA, secret: asA.secret, recovery: "dev-a-aaaaaaaaaaaa" }));
+  const redB = await J(await post("/api/reg/claim", TESTER, { orgId: org, pub, golferId: gB, secret: asB.secret, recovery: "dev-b-bbbbbbbbbbbb" }));
   // A is a connected scoring device sharing GPS; B is a passive recipient in the same group
   const wsA = await openWS(code), wsB = await openWS(code);
   wsA.send({ type: "identify", pid: asA.pid, sk: redA.sk }); wsB.send({ type: "identify", pid: asB.pid, sk: redB.sk });
@@ -100,11 +108,11 @@ async function run() {
   wsB2.close(); wsC.close();
 
   // (5) public claim redemption via the old link is refused (410 retired) — also the claim table is purged
-  const reClaim = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gA, secret: asA.secret, recovery: "dev-a2-cccccccccccc" }));
+  const reClaim = await J(await post("/api/reg/claim", TESTER, { orgId: org, pub, golferId: gA, secret: asA.secret, recovery: "dev-a2-cccccccccccc" }));
   ok(!reClaim.ok, "F1: public claim redemption via the retired link is refused");
 
   // (6) registration contact purged; signup link no longer opens
-  const reResolve = await J(await post("/api/reg/resolve", null, { regLinkId: link }));
+  const reResolve = await J(await post("/api/reg/resolve", TESTER, { regLinkId: link }));
   ok(!reResolve.ok || reResolve.event?.enabled === false || reResolve.s >= 400, "F1: the old signup link no longer opens registration (contact purged, signup disabled)");
 
   // (7) event references removed after containment
@@ -136,11 +144,11 @@ async function run() {
   // (not an escape) — what must never survive is an outing that held data when the reset began.
   const seedCode = (await J(await post(`/api/org/${org}/outing`, owner, { name: "Race Seed", lat: 43, lng: -88 }))).code;
   const seedLink = (await J(await post(`/api/org/${org}/outing/${seedCode}/registration`, owner, { rotate: true, patch: { mode: "individual", capacity: 10, collectEmail: "off" } }))).regLinkId;
-  const seedPub = (await J(await post("/api/reg/resolve", null, { regLinkId: seedLink }))).event.pub;
-  await post("/api/reg/signup", null, { regLinkId: seedLink, idemKey: rnd(16), mgmtSecret: rnd(16), kind: "individual", golfers: [{ name: "S" }] });
+  const seedPub = (await J(await post("/api/reg/resolve", TESTER, { regLinkId: seedLink }))).event.pub;
+  await post("/api/reg/signup", TESTER, { regLinkId: seedLink, idemKey: rnd(16), mgmtSecret: rnd(16), kind: "individual", golfers: [{ name: "S" }] });
   const sg = (await J(await get(`/api/org/${org}/outing/${seedCode}/registrations?status=registered&limit=5`, owner))).registrations[0].golfers[0].id;
   const sAs = await J(await post(`/api/org/${org}/outing/${seedCode}/scoring/assign`, owner, { golferId: sg, group: "1" }));
-  const sRed = await J(await post("/api/reg/claim", null, { orgId: org, pub: seedPub, golferId: sg, secret: sAs.secret, recovery: "dev-seed-dddddddddddd" }));
+  const sRed = await J(await post("/api/reg/claim", TESTER, { orgId: org, pub: seedPub, golferId: sg, secret: sAs.secret, recovery: "dev-seed-dddddddddddd" }));
   // reset the sandbox WHILE new outings are being created
   await Promise.all([
     post(`/api/org/${org}/reset`, owner, {}),

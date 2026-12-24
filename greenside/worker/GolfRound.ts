@@ -1586,6 +1586,10 @@ export class GolfRound implements DurableObject {
     const st: any = await this.ctx.storage.get("state");
     if (!st) return false;                                   // not created yet: decided at /init
     if (st.orgId !== SANDBOX_ORG_ID) { this._sbxNever = true; return false; }
+    // P13 (workstream D) — every event of the sandbox organisation is test activity, whatever ground it is held on and
+    // whenever it was created (an event that predates this build is gated too). Decided from the round's own stored
+    // organisation; not written to storage, so the recovery switch SANDBOX_EVENTS_GATE="course" restores the earlier rule.
+    if ((this.env as any).SANDBOX_EVENTS_GATE !== "course") { this._sbx = true; return true; }
     const la = Number(st.lat), ln = Number(st.lng);
     if (namesSandbox(st.courseName) || (Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la - SANDBOX_ORIGIN[0]) < 0.004 && Math.abs(ln - SANDBOX_ORIGIN[1]) < 0.005)) { await this.ctx.storage.put("sbx", 1); this._sbx = true; }
     return this._sbx;
