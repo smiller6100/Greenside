@@ -7377,3 +7377,26 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .pz-accept { min-height: 44px; align-items: center; }
 .pz-accept input { margin-top: 0; }
 .cqa-tees label, .cqa-fixtees label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+
+/* ==== Scorecard direct entry ("Add a past round", editing a past round): every score box and hole button is a
+   44 x 44 pt control at every width. The card lays a nine out in bands (Scorecard.tsx entryBands): nine across where
+   the card is wide enough, otherwise holes 1-5 and then 6-9 with the nine total, so nothing is clipped or scrolled.
+   Held by ux/prem_personal_app_test.mjs (no tap-target exception) and ux/hist_entry_app_test.mjs. ==== */
+.scard[data-editable="1"] .scard-nine { overflow: hidden; }
+.scard[data-editable="1"] .scard-nine:not(.scard-totals) .scard-pl, .scard[data-editable="1"] .scard-nine:not(.scard-totals) .scard-pl-h { width: var(--scard-plw, 46px); }
+.scard[data-editable="1"] .scard-band + .scard-band { border-top: 1px solid var(--line); }
+.scard[data-editable="1"] .scard-band:not(:last-child) tr:last-child th, .scard[data-editable="1"] .scard-band:not(:last-child) tr:last-child td { border-bottom: none; }
+.scard[data-editable="1"] .scard-grid tbody td.scard-cell { height: 54px; padding: 0 1px; }
+.scard[data-editable="1"] .scard-cell input { width: calc(100% - 2px); max-width: 52px; min-width: 44px; height: 44px; font-size: 18px; border-radius: 10px; }
+.scard[data-editable="1"] .scard-cell.sc-bird input, .scard[data-editable="1"] .scard-cell.sc-eagle input { border-radius: 999px; border-width: 2px; }
+.scard[data-editable="1"] .scard-cell.sc-bog input, .scard[data-editable="1"] .scard-cell.sc-dbl input { border-width: 2px; }
+.scard[data-editable="1"] .scard-nine:not(.scard-totals) .scard-nm { min-height: 54px; line-height: 54px; padding-left: 6px; }
+.scard-grid .scard-pad { background: transparent; }
+.scard-grid thead .scard-pad { background: var(--card-2); }
+/* Hole number = the way into that hole's strokes / putts / fairway editor. */
+.scard[data-expand="1"] .scard-nine:not(.scard-totals) .scard-hrow th { height: 44px !important; padding: 0; }
+.scard-holebtn { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%; min-width: 44px; height: 44px; cursor: pointer; }
+.scard-holebtn span { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 28px; padding: 0 6px; box-sizing: border-box; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); background: var(--card); color: var(--pine); font-weight: 800; font-size: 13px; }
+.scard-holebtn:hover span { background: color-mix(in srgb, var(--ink) 7%, var(--card)); }
+.scard-holebtn:active span { background: color-mix(in srgb, var(--ink) 12%, var(--card)); }
+.scard-holebtn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 8px; }

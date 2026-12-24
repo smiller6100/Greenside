@@ -8,6 +8,9 @@
 // Two editing modes, chosen by the caller:
 //   • editable + onScore  → direct cell entry (historical entry): numeric keyboard, auto-advance, Enter = next,
 //                            final cell dismisses the keyboard, blank = unknown (never 0 / assumed par).
+//                            Every score box is a full 44 x 44 pt control: a nine is laid out in as many BANDS as the
+//                            card's width needs (nine across where there is room; holes 1-5 then 6-9 + the nine
+//                            total on a phone), so no hole or total is ever clipped or scrolled out of sight.
 //   • onCellActivate      → tap a cell to open the caller's existing correction editor (live rounds keep their
 //                            authoritative edit sheet, sync/ack status and conflict handling).
 // Per-player `canEdit` gates both modes (score ownership / managed-round permissions).
@@ -15,7 +18,7 @@
 // Totals honesty: a nine or gross total that is still accumulating is a RUNNING total — rendered in italics and
 // explained in words under the card (no unexplained glyphs, no hover-only tooltips). ±Par is shown only over the
 // holes actually played and only when every one of those holes has a reliable par.
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 export interface ScorecardPlayer {
   key?: string;
@@ -50,8 +53,9 @@ export interface ScorecardProps {
   rowLabel?: string;                       // what a row is ("golfer", "team") for a11y text
   notes?: ReactNode;                       // format-specific footnotes
   maxScore?: number;                       // entry clamp (historical 20)
-  // OWNER-3 — editable cards keep fast inline typing (keyboard / desktop), but a TOUCH tap on a cell opens the
-  // shared ScoreEditor instead of a 23px input + keyboard (strokes, putts, fairway in a full-size sheet).
+  // Editable cards type straight into the score boxes on every device (numeric keypad, auto-advance). When the
+  // caller also has a per-hole detail editor (strokes, putts, fairway), each HOLE NUMBER is a 44 pt button that opens
+  // it for that hole (for the viewer's own row, else the first golfer).
   onCellExpand?: (playerIdx: number, holeIdx: number) => void;
   partialNote?: ReactNode;                 // CUPSTATS2 — replaces the "still in progress" note (a finished record with no-score holes)
 }
@@ -101,6 +105,18 @@ export function scorecardTotals(holeNums: number[], parsIn: ScorecardProps["pars
   return { pars, scores, nines, gross: all.t, thru: all.c, complete: all.full, toPar, net, parTotal: parRange(0, n) };
 }
 
+// Editable cards: how many holes of a nine fit one band at `width`, with every column at least ENTRY_COL wide.
+// Candidates are the whole nine, five (1-5, then 6-9 + the nine total) and three. `cols` is the band's column count
+// (the nine total shares the last band when that band has room, otherwise it gets its own column).
+const ENTRY_COL = 46;
+export const entryNameCol = (width: number) => (width >= 640 ? 96 : width >= 430 ? 56 : 46);
+export function entryBands(len: number, width: number): { per: number; cols: number } {
+  const opts = [len, 5, 3, 2].filter((p, i, a) => p >= 1 && p <= len && a.indexOf(p) === i);
+  const colsOf = (per: number) => per + (len % per === 0 ? 1 : 0);
+  for (const per of opts) if ((width - 2 - entryNameCol(width)) / colsOf(per) >= ENTRY_COL) return { per, cols: colsOf(per) };
+  const per = opts[opts.length - 1]; return { per, cols: colsOf(per) };
+}
+
 export default function Scorecard(props: ScorecardProps) {
   const { holeNums, pars, yards, sis, players, nines, editable, onScore, onCellActivate, caption, extraRows, showNet, rowLabel = "golfer", notes, maxScore = 20, onCellExpand } = props;
   const groups = nines && nines.length ? nines : defaultNines(holeNums);
@@ -122,6 +138,17 @@ export default function Scorecard(props: ScorecardProps) {
   const showToPar = model.some((m) => m.toPar != null);
   const canEditP = (p: ScorecardPlayer) => p.canEdit !== false;
   const inputMode = !!editable && !!onScore;
+  // Editable cards measure their own width (before paint, then on resize) to choose the band layout.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [cardW, setCardW] = useState<number>(() => (typeof window === "undefined" ? 320 : Math.max(240, Math.min(window.innerWidth, 720) - 34)));
+  useLayoutEffect(() => {
+    if (!inputMode) return; const el = rootRef.current; if (!el) return;
+    const read = () => { const w = el.clientWidth; if (w > 0) setCardW((p) => (p === w ? p : w)); };
+    read();
+    if (typeof ResizeObserver === "undefined") { window.addEventListener("resize", read); return () => window.removeEventListener("resize", read); }
+    const ro = new ResizeObserver(read); ro.observe(el); return () => ro.disconnect();
+  }, [inputMode]);
+  const expandPi = Math.max(0, players.findIndex((p) => p.isMe && p.canEdit !== false));
 
   // Next editable input after (pi, hi), player-major (a golfer's card left→right, then the next golfer).
   const nextInput = (pi: number, hi: number) => { for (let k = flat(pi, hi) + 1; k < players.length * n; k++) { const el = inputs.current[k]; if (el) return el; } return null; };
@@ -168,7 +195,6 @@ export default function Scorecard(props: ScorecardProps) {
             enterKeyHint={nextInput(pi, hi) ? "next" : "done"} maxLength={2}
             value={validScore(raw) ? String(raw) : ""} onChange={(e) => commit(pi, hi, e.target.value)}
             onFocus={(e) => e.currentTarget.select()}
-            onPointerDown={onCellExpand ? (e) => { if (e.pointerType === "touch" || e.pointerType === "pen") { e.preventDefault(); onCellExpand(pi, hi); } } : undefined}
             onKeyDown={(e) => {
               if (e.key === "Enter") { e.preventDefault(); advance(pi, hi); }
               else if ((e.key === "Backspace" || e.key === "Delete") && !e.currentTarget.value) { e.preventDefault(); onScore?.(pi, hi, null); }
@@ -193,7 +219,8 @@ export default function Scorecard(props: ScorecardProps) {
   );
 
   return (
-    <div className="scard" data-editable={inputMode ? "1" : undefined} data-tap={onCellActivate ? "1" : undefined}>
+    <div className="scard" ref={rootRef} data-editable={inputMode ? "1" : undefined} data-expand={inputMode && onCellExpand ? "1" : undefined} data-tap={onCellActivate ? "1" : undefined}
+      style={inputMode ? ({ "--scard-plw": `${entryNameCol(cardW)}px` } as CSSProperties) : undefined}>
       {caption && <div className="scard-cap">{caption}</div>}
       <div id={revealId} className="scard-reveal" role="status" aria-live="polite" hidden={reveal == null}>
         {reveal != null && players[reveal] && (<>
@@ -202,35 +229,55 @@ export default function Scorecard(props: ScorecardProps) {
           <button type="button" className="scard-reveal-x" onClick={() => setReveal(null)} aria-label="Hide full name">Done</button>
         </>)}
       </div>
-      {groups.map((g, gi) => (
+      {groups.map((g, gi) => {
+        // Read-only and tap cards: the whole nine in one band. Editable cards: as many bands as the width needs.
+        const lay = inputMode ? entryBands(g.len, cardW) : { per: g.len, cols: g.len + 1 };
+        const bands: { start: number; len: number; tot: boolean; pad: number }[] = [];
+        for (let o = 0; o < g.len; o += lay.per) { const len = Math.min(lay.per, g.len - o); const last = o + len >= g.len; const tot = last && len + 1 <= lay.cols; bands.push({ start: g.start + o, len, tot, pad: lay.cols - len - (tot ? 1 : 0) }); }
+        if (!bands[bands.length - 1].tot) bands.push({ start: g.start + g.len, len: 0, tot: true, pad: lay.cols - 1 });
+        const pads = (b: { pad: number }, El: "td" | "th" = "td") => Array.from({ length: b.pad }, (_, k) => <El key={`pad${k}`} className="scard-pad" aria-hidden="true" />);
+        const nineSum = (vals: (number | null)[] | null) => { if (!vals) return "–"; let t = 0; for (let i = g.start; i < g.start + g.len; i++) { const v = vals[i]; if (v == null) return "–"; t += v; } return t; };
+        const yardVals = hasYards ? Array.from({ length: n }, (_, i) => (validYards(yards![i]) ? Math.round(yards![i] as number) : null)) : null;
+        return (
         <div className="scard-nine" key={`${g.label}-${gi}`}>
-          <table className="scard-grid">
-            <caption className="sr-only">{`${g.label}: holes ${holeNums[g.start]} to ${holeNums[g.start + g.len - 1]}`}</caption>
+          {bands.map((b, bi) => (
+          <table className={`scard-grid ${bands.length > 1 ? "scard-band" : ""}`} key={bi}>
+            <caption className="sr-only">{b.len ? `${g.label}: holes ${holeNums[b.start]} to ${holeNums[b.start + b.len - 1]}` : `${g.label} total`}</caption>
             <thead>
               <tr className="scard-hrow">
                 <th className="scard-pl-h" scope="col">Hole</th>
-                {Array.from({ length: g.len }, (_, k) => <th key={k} className="scard-hole" scope="col">{holeNums[g.start + k]}</th>)}
-                <th className="scard-tot-h" scope="col">{g.label}</th>
+                {Array.from({ length: b.len }, (_, k) => (
+                  <th key={k} className="scard-hole" scope="col">
+                    {inputMode && onCellExpand
+                      ? <button type="button" className="scard-holebtn" aria-label={`Hole ${holeNums[b.start + k]}: strokes, putts and fairway`} onClick={() => onCellExpand(expandPi, b.start + k)}><span>{holeNums[b.start + k]}</span></button>
+                      : holeNums[b.start + k]}
+                  </th>
+                ))}
+                {pads(b, "th")}
+                {b.tot && <th className="scard-tot-h" scope="col">{g.label}</th>}
               </tr>
               {hasYards && (
                 <tr className="scard-yrow">
                   <th className="scard-pl-h" scope="row">Yds</th>
-                  {Array.from({ length: g.len }, (_, k) => { const y = yards![g.start + k]; return <td key={k}>{validYards(y) ? Math.round(y) : "–"}</td>; })}
-                  <td className="scard-tot">{(() => { let t = 0; for (let i = g.start; i < g.start + g.len; i++) { const y = yards![i]; if (!validYards(y)) return "–"; t += Math.round(y); } return t; })()}</td>
+                  {Array.from({ length: b.len }, (_, k) => <td key={k}>{yardVals![b.start + k] ?? "–"}</td>)}
+                  {pads(b)}
+                  {b.tot && <td className="scard-tot">{nineSum(yardVals)}</td>}
                 </tr>
               )}
               {hasPar && (
                 <tr className="scard-parrow">
                   <th className="scard-pl-h" scope="row">Par</th>
-                  {Array.from({ length: g.len }, (_, k) => <td key={k} className="scard-par">{parRow[g.start + k] ?? "–"}</td>)}
-                  <td className="scard-par scard-tot">{(() => { let t = 0; for (let i = g.start; i < g.start + g.len; i++) { if (parRow[i] == null) return "–"; t += parRow[i] as number; } return t; })()}</td>
+                  {Array.from({ length: b.len }, (_, k) => <td key={k} className="scard-par">{parRow[b.start + k] ?? "–"}</td>)}
+                  {pads(b)}
+                  {b.tot && <td className="scard-par scard-tot">{nineSum(parRow)}</td>}
                 </tr>
               )}
               {hasSi && (
                 <tr className="scard-sirow">
                   <th className="scard-pl-h" scope="row">S.I.</th>
-                  {Array.from({ length: g.len }, (_, k) => { const s = sis![g.start + k]; return <td key={k}>{validSi(s) ? s : "–"}</td>; })}
-                  <td className="scard-tot" />
+                  {Array.from({ length: b.len }, (_, k) => { const s = sis![b.start + k]; return <td key={k}>{validSi(s) ? s : "–"}</td>; })}
+                  {pads(b)}
+                  {b.tot && <td className="scard-tot" />}
                 </tr>
               )}
             </thead>
@@ -240,22 +287,26 @@ export default function Scorecard(props: ScorecardProps) {
                 return (
                   <tr className={`scard-prow ${p.isMe ? "me" : ""}`} key={p.key ?? pi}>
                     {nameCell(p, pi)}
-                    {Array.from({ length: g.len }, (_, k) => cellFor(p, pi, g.start + k))}
-                    {totalCell(nm.t, nm.t != null && !nm.full)}
+                    {Array.from({ length: b.len }, (_, k) => cellFor(p, pi, b.start + k))}
+                    {pads(b)}
+                    {b.tot && totalCell(nm.t, nm.t != null && !nm.full)}
                   </tr>
                 );
               })}
               {extraRows?.map((r) => (
                 <tr className="scard-xrow" key={r.label}>
                   <th className="scard-pl-h" scope="row">{r.label}</th>
-                  {Array.from({ length: g.len }, (_, k) => <td key={k}>{r.cell(g.start + k)}</td>)}
-                  <td className="scard-tot" />
+                  {Array.from({ length: b.len }, (_, k) => <td key={k}>{r.cell(b.start + k)}</td>)}
+                  {pads(b)}
+                  {b.tot && <td className="scard-tot" />}
                 </tr>
               ))}
             </tbody>
           </table>
+          ))}
         </div>
-      ))}
+        );
+      })}
       <div className="scard-nine scard-totals">
         <table className="scard-grid">
           <caption className="sr-only">Totals</caption>
@@ -298,7 +349,7 @@ export default function Scorecard(props: ScorecardProps) {
             {anyPops && <span className="scl"><i className="scm popdot" />Handicap stroke</span>}
           </div>
         )}
-        {anyFix && <p className="scard-note sv-fix-note"><i className="sv-fix-dot" aria-hidden="true" /> Putts are more than strokes on a marked hole. Tap it to fix the strokes or the putts — that hole is left out of the stats until then.</p>}
+        {anyFix && <p className="scard-note sv-fix-note"><i className="sv-fix-dot" aria-hidden="true" /> Putts are more than strokes on a marked hole. {inputMode ? "Tap its hole number" : "Tap it"} to fix the strokes or the putts — that hole is left out of the stats until then.</p>}
         {anyPartial && <p className="scard-note">{props.partialNote ?? <>Totals in <em>italics</em> are running totals — the round is still in progress. Thru shows holes played; F means finished.</>}</p>}
         {showToPar && model.some((m) => m.thru > 0 && m.toPar == null) && <p className="scard-note">±Par is left blank when a played hole has no par on record.</p>}
         {players.some((p) => p.cardLabel) && <p className="scard-note" data-testid="scard-owncards">{players.filter((p) => p.cardLabel).map((p) => `${p.name}: ${p.cardLabel}`).join(" \u00b7 ")}. Par and handicap strokes for these golfers follow their own row of the card, which can differ from the rows shown above.</p>}

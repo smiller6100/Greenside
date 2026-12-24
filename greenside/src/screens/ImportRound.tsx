@@ -402,7 +402,7 @@ export default function ImportRound() {
                   <Scorecard editable holeNums={holeNums} pars={coursePick?.pars || undefined}
                     yards={coursePick?.yards || undefined} sis={coursePick?.si || undefined}
                     caption={<><b>{review.course || "Course not chosen yet"}</b>{coursePick?.teeName ? ` · ${coursePick.teeName} tees` : ""}{dateOk ? ` · ${new Date(isoToLocalTs(whenISO)).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : ""}</>}
-                    notes={<p className="scard-note">Tap a box and type the score — it moves to the next hole on its own. Leave a hole blank if you don’t know it; blanks are never counted as par.</p>}
+                    notes={<p className="scard-note">Tap a box and type the score — it moves to the next hole on its own. Tap a hole number to add putts and fairway. Leave a hole blank if you don’t know it; blanks are never counted as par.</p>}
                     players={scPlayers}
                     onScore={(pi, hi, v) => setCell(pi, holeNums[hi], v == null ? "" : String(v))}
                     onCellExpand={(pi, hi) => setHedit({ pi, hi, seq: true })} />
