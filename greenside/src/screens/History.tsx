@@ -55,6 +55,7 @@ type RowResult = {
   toPar?: string;                                            // only when par is reliable for the played holes
   status?: { label: string; tone: "live" | "done" | "team" | "pending" };
   holes?: number;                                            // holes recorded (progress for unfinished rounds)
+  of?: number;                                               // finished short of the card: "8 of 18 holes" beside the gross
 };
 function rowResult(r: RoundRecord): RowResult {
   // D-1 — a provisional managed round is the golfer's own captured copy, not an authoritative result.
@@ -81,7 +82,8 @@ function rowResult(r: RoundRecord): RowResult {
   const toParTxt = toPar == null ? undefined : toPar > 0 ? `+${toPar}` : toPar < 0 ? String(toPar) : "E";
 
   if (isFinalized(r)) {
-    if (played > 0) return { gross: String(gross), toPar: toParTxt };         // gross; to-par only when valid
+    // PREMIUM — a round ended early used to read "33 +1" beside "18 holes": a figure with nothing saying it covers 8 holes.
+    if (played > 0) return { gross: String(gross), toPar: toParTxt, ...(played < holes.length ? { holes: played, of: holes.length } : {}) };
     return { status: { label: "Finished", tone: "done" } };                    // finished with no recorded score
   }
   // Unfinished: show recorded progress (holes), not merely "In progress".
@@ -158,13 +160,17 @@ export default function History() {
   // P12 §5 — Delete (trash) asks first, then removes the round durably: the account's server tombstone means no
   // other device, stale cache or offline replay brings it back; it stays restorable for 30 days. A Ryder Cup record
   // is a server projection of the Cup, so it is hidden from this history (the Cup itself is untouched).
-  const [note, setNote] = useState("");
+  // PREMIUM — the confirmation used to be written under the whole list (20 cards down), so a golfer who deleted the
+  // round at the top never saw it, nor where to undo. It now sits above the list, and carries the undo itself.
+  const [note, setNoteText] = useState("");
+  const [undo, setUndo] = useState<{ code: string; title: string } | null>(null);
+  const setNote = (t: string, u: { code: string; title: string } | null = null) => { setNoteText(t); setUndo(u); };
   const remove = async (r: RoundRecord) => {
     const c = deleteCopy(r);
     if (!(await askConfirm(c.msg, { title: c.title, confirmLabel: c.confirm, danger: true }))) return;
     if (isCupRecord(r)) hideCupRecord(r); else deleteRound(r.code);
     if (detail && detail.code === r.code) setDetail(null);
-    setNote(isCupRecord(r) ? "Removed from your history." : `${rowTitle(r)} removed. Restore it from Recently deleted below.`);
+    setNote(isCupRecord(r) ? "Removed from your history." : `${rowTitle(r)} removed.`, isCupRecord(r) ? null : { code: r.code, title: rowTitle(r) });
     setRev((v) => v + 1);
   };
   const [trashOpen, setTrashOpen] = useState(false);
@@ -229,7 +235,7 @@ export default function History() {
       </label>
       {!Number.isFinite(editDateTs) && <p className="hint left" role="alert">Choose a date that is not in the future.</p>}
       <button className="primary" disabled={!Number.isFinite(editDateTs) || editDate === isoOf(playedAtOf(editing) || 0)} onClick={saveDate}>Save date</button>
-      <button className="ghostbtn" onClick={() => editScores(editing)}><Pencil size={15} /> Edit scores, putts and fairways</button>
+      <button className="pf-link hist-edit-go" onClick={() => editScores(editing)}><Pencil size={18} /><span>Edit scores, putts and fairways</span><ChevronRight size={16} /></button>
       <p className="hint left">Scores are corrected on the round's own scorecard{Array.isArray(editing.players) && editing.players.length > 1 ? ", so every player sees the correction" : ""}. Your stats and handicap estimate update as soon as you change one.</p>
       <section className="hist-fix" aria-labelledby="hist-fix-h" data-testid="hist-fix" aria-busy={cardBusy || !cardInfo || undefined}>
         <h3 id="hist-fix-h">Course and tee</h3>
@@ -367,14 +373,17 @@ export default function History() {
         <button className="hist-import" onClick={() => { location.hash = "#/import"; }}>
           <Plus size={16} /> Add a past round — scan your finished card or enter it
         </button>
-        <div className="hist-filters">
+        {/* PREMIUM — a lone "All" chip (no rounds), or "All 30 / Casual 30" (nothing but everyday rounds), filtered
+            nothing: the row appears once there is a second kind of round to pick out. */}
+        {all.length > 0 && counts.casual < all.length && <div className="hist-filters">
           {chips.map((f) => ((f === "all" || counts[f] > 0) && (
             <button key={f} className={"hist-chip " + (filter === f ? "on" : "")} aria-pressed={filter === f} onClick={() => setFilter(f)}>
               {f === "all" ? "All" : typeLabel(f)}{counts[f] ? <span className="hist-n">{counts[f]}</span> : null}
             </button>
           )))}
-        </div>
+        </div>}
 
+        {note && <p className="hist-note" role="status"><span>{note}</span>{undo && <button className="hist-undo" data-testid="hist-undo" onClick={() => restore(undo.code, undo.title)}><RotateCcw size={15} /> Undo</button>}</p>}
         {syncing && all.length === 0 ? (
           <p className="hint left">Loading your rounds…</p>
         ) : rounds.length === 0 ? (
@@ -401,7 +410,7 @@ export default function History() {
                       <span className="hist-result">
                         {res.gross ? <span className="hist-score"><b>{res.gross}</b>{res.toPar ? <em>{res.toPar}</em> : null}</span> : null}
                         {res.status ? <span className={"hist-status st-" + res.status.tone}>{res.status.label}</span> : null}
-                        {res.holes ? <span className="hist-holes">{res.holes} holes played</span> : null}
+                        {res.holes ? <span className="hist-holes">{res.of ? `${res.holes} of ${res.of} holes` : `${res.holes} holes played`}</span> : null}
                       </span>
                       <ChevronRight size={18} className="hist-chev" />
                     </span>
@@ -420,7 +429,6 @@ export default function History() {
             )}
           </div>
         )}
-        {note && <p className="hist-note" role="status">{note}</p>}
         {trash.length > 0 && (
           <section className="hist-trash" data-testid="hist-trash">
             <button className="hist-trash-h" aria-expanded={trashOpen} onClick={() => setTrashOpen((v) => !v)}><span>Recently deleted<em>{trash.length}</em></span><ChevronDown size={16} className={trashOpen ? "up" : ""} /></button>
@@ -434,7 +442,7 @@ export default function History() {
             </>}
           </section>
         )}
-        <p className="hint left" style={{ marginTop: 14 }}>Team and scramble rounds show as participation. Removing a competition round takes it out of your history only; it never changes the competition's official record.</p>
+        {all.length > 0 && <p className="hint left" style={{ marginTop: 14 }}>Team and scramble rounds show as participation. Removing a competition round takes it out of your history only; it never changes the competition's official record.</p>}
       </div>
       {wide && (
         <section className="hist-aside" aria-label="Round review">

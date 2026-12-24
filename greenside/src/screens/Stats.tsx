@@ -165,7 +165,7 @@ export default function Stats() {
                 ? <>{plural(inProgress, "round")} in progress. End a round when you finish and its scoring, fairways, greens and putts appear here.</>
                 : played > 0
                   ? <>Your rounds so far were team or scramble play, which count as participation but don't produce individual stats. Play an individual or best-ball round and your stats show up here.</>
-                  : <>Play a round and your stats show up here — scoring, fairways, greens and putts.{getAccount() ? " Sign-in keeps them on every device." : ""}</>}</p>
+                  : <>Play a round and your stats show up here — scoring, fairways, greens and putts.{getAccount() ? " They follow your account to every device." : ""}</>}</p>
             </div>
             {renderSeed()}
           </>

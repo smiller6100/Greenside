@@ -6962,3 +6962,108 @@ button.fr-who { cursor: pointer; }
 .clm-mine li { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .clm-mine li span { color: var(--mut); text-align: right; }
 [data-testid="cm-claim"] .cm-btn { min-height: 44px; }
+
+/* ==== PREMIUM (personal area: History, Statistics, My Bag, handicap, Account and Settings, Friends, sign-in, Add a
+   past round). Every rule here answers a defect recorded in docs/review/p12/final/PREMIUM_PREM_PERSONAL.md and is
+   held by ux/prem_personal_app_test.mjs (the premium audit run strictly over these screens). Tokens only. ==== */
+/* Safe areas. Popups and these screens read the --sa-* properties (which default to env(safe-area-inset-*)), so a
+   test can inject real iPhone insets that Chromium never reports. The bespoke My Bag sheet used a flat 20 px, which
+   is inside the 34 px home indicator. */
+.m9-backdrop { padding: max(12px, var(--sa-t)) max(12px, var(--sa-r)) max(12px, var(--sa-b)) max(12px, var(--sa-l)); }
+.modal.bagsheet-bg { padding: max(20px, var(--sa-t)) max(20px, var(--sa-r)) max(20px, var(--sa-b)) max(20px, var(--sa-l)); }
+/* The sheet is as tall as the space inside the scrim's padding and scrolls within it. (A viewport unit here is
+   wrong whenever the page is zoomed for larger text: the sheet outgrew the screen and Remove could not be reached.) */
+.bagsheet { box-sizing: border-box; max-height: 100%; padding-bottom: 18px; }
+.frame.home { padding-bottom: var(--sa-b); }
+.frame > .mybag.scr { padding-bottom: calc(40px + var(--sa-b)); }
+.s9-method { margin-bottom: 14px; }
+/* MODAL9 defect: a Dialog's BACKDROP carries the class m9-dialog as well as its panel, so ".m9-dialog { max-width:
+   400px }" also capped the scrim. On anything wider than a phone (landscape, tablet, desktop) every confirmation
+   dimmed a 400 px strip at the left, with the dialog off-centre and the page behind it bright and tappable. */
+.m9-backdrop.m9-dialog { max-width: none; }
+/* Touch targets: every control on these screens is at least 44 x 44. */
+.pf-seg button { min-height: 44px; }
+.hist-chip { min-height: 44px; padding: 0 14px; }
+.hist-filters { gap: 6px 8px; margin-bottom: 12px; }
+.hist-act { width: 44px; height: 44px; }
+.hist-acts { top: 6px; right: 6px; gap: 4px; }
+.hist-card-top { padding-right: 98px; }
+.hist-import { min-height: 48px; }
+.hist-more { min-height: 46px; font: inherit; font-weight: 700; }
+.hist-trash-row .ghostbtn, .hist-aside-h .ghostbtn { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.addp { min-height: 44px; }
+.mybag-unit button { min-height: 44px; min-width: 48px; font: inherit; font-size: 13.5px; font-weight: 700; }
+.pf-friend-x { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 11px; }
+.imp-holes button { min-height: 44px; }
+.imp-cancel { min-height: 44px; width: 100%; font: inherit; font-size: 14px; font-weight: 600; }
+/* Account and Settings / Friends: captions sit under left-aligned fields, so they are left-aligned too (they were
+   centred, which read as a second, unrelated column of text). */
+.pf-panel .hint, .pf-panel .err { text-align: left; }
+.pf-panel .pf-hero p { text-align: center; }
+.pf-err-left { margin: 8px 0 0; }
+/* The secondary button of a field row (Remove / Cancel / Keep) had no style at all: the browser's grey button. */
+.pf-codebtn { min-height: 48px; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.pf-codebtn:not(.primary) { border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.pf-codebtn:not(.primary):active { transform: translateY(1px); }
+.pf-coderow { align-items: center; flex-wrap: wrap; }
+.pf-coderow .dash-pw { min-width: 0; flex: 1 1 120px; }
+.pf-seed-err { color: var(--over-text); font-weight: 600; }
+/* The handicap estimate, as the figure it is. */
+.pf-est { display: flex; align-items: baseline; gap: 10px; min-height: 52px; margin-bottom: 4px; }
+.pf-est b { font-family: var(--font-display); font-size: 40px; font-weight: 700; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pf-est span { font-size: 15px; font-weight: 600; color: var(--mut); }
+.acct-nm { overflow-wrap: anywhere; line-height: 1.15; }
+.acct-un { overflow-wrap: anywhere; }
+.pf-mig-list { max-height: min(46vh, 420px); }
+/* History. The note (what just happened) sits above the list with its own Undo. */
+.hist-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; min-height: 48px; padding: 4px 6px 4px 12px; }
+.hist-note > span { overflow-wrap: anywhere; padding: 6px 0; }
+.hist-undo { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+/* Review actions: three buttons shared one row and each broke onto two lines. One per row on a phone; the wide
+   review pane keeps them side by side. */
+.hist-detail-acts { flex-direction: column; gap: 8px; }
+.hist-detail-acts button { justify-content: center; min-height: 48px; margin: 0; white-space: nowrap; }
+.hist-detail-acts .ghostbtn { border: 1px solid var(--line); border-radius: 13px; background: var(--card); color: var(--ink); }
+.hist-detail-acts .ghostbtn.hist-del { color: var(--over-text); }
+@media (min-width: 1024px) { .hist-detail-acts { flex-direction: row; flex-wrap: wrap; } .hist-detail-acts button { flex: 1 1 160px; width: auto; } }
+.hist-edit-go { margin: 4px 0 2px; }
+.hist-edit-go > span { flex: 1; text-align: left; }
+.hist-empty p { margin: 0; font-size: 15px; }
+/* Friends. A request row stacks (who, then the three answers) so the name is never cut to nine letters; names wrap. */
+.fr-who b, .fr-who small { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.fr-row-stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 0; }
+.fr-row-stack .fr-acts { gap: 8px; }
+.fr-row-stack .fr-btn { flex: 1 1 0; }
+.fr-fail { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.fr-fail p { margin: 0; font-size: 14px; color: var(--ink); }
+.fr-fail .fr-btn { flex: none; }
+.fr-rounds .pf-cr { align-items: center; gap: 12px; }
+.fr-rd { display: flex; flex-direction: column; min-width: 0; }
+.fr-rd > span { overflow-wrap: anywhere; color: var(--ink); font-weight: 600; }
+.fr-rounds .pf-cr .fr-rd em { padding-left: 0; }
+.fr-rounds .pf-cr b { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* An on / off setting is a switch, not a tick box (the input stays a native checkbox for assistive technology). */
+.gs-switch, .fr-toggle input.gs-switch { -webkit-appearance: none; appearance: none; flex: none; width: 52px; height: 32px; margin: 0; border-radius: 16px; border: 0; background: color-mix(in srgb, var(--ink) 26%, transparent); position: relative; cursor: pointer; transition: background .18s; }
+.gs-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s; }
+.gs-switch:checked { background: var(--primary); }
+.gs-switch:checked::after { transform: translateX(20px); }
+.gs-switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .gs-switch, .gs-switch::after { transition: none; } }
+/* My Bag. An empty bag offers its two ways to start as two full-width buttons; the sheet title wraps. */
+.mybag-empty { align-items: stretch; gap: 10px; margin-bottom: 10px; }
+.mybag-starter { min-height: 50px; border-radius: 13px; font: inherit; font-size: 15.5px; font-weight: 700; }
+.mybag-add.is-first { display: flex; width: auto; justify-content: center; min-height: 50px; border-radius: 13px; font: inherit; font-size: 15px; font-weight: 700; }
+/* Loft / carry / total sit three across: the number keeps its room (it was cut to "1(" beside the unit at a
+   larger text size) by giving the unit less. */
+.bagf-3 { gap: 6px; }
+.bagf-3 .bagf-suf input { padding-left: 9px; padding-right: 30px !important; }
+.bagf-3 .bagf-suf i { right: 7px; font-size: 12px; }
+.bagsheet-head { align-items: flex-start; }
+.bagsheet-head h3 { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; padding-top: 8px; }
+/* Statistics. Three tiles always: their captions start on one line whatever the label length, and the wide layout
+   no longer leaves an empty fourth column. Club distances use the brand colour (they were the only violet). */
+.s9-tiles .st-tile > span { min-height: 2.5em; display: flex; align-items: center; justify-content: center; }
+@media (min-width: 1024px) { .dk-on[data-dk-screen="stats"] .st-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.st-club-track { background: color-mix(in srgb, var(--pine) 12%, transparent); }
+.st-club-track span { background: var(--pine); }
+/* ==== end PREMIUM (personal area) ==== */

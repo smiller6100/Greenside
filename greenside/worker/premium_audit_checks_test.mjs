@@ -1,7 +1,7 @@
 // PREMIUM — unit tests for the premium audit's pure rules (ux/premium_checks.mjs): emoji detection, WCAG
 // contrast maths, small-text classification, P0 gate classes, console-noise filtering and finding grouping.
 // The running-app gate itself is ux/premium_audit.mjs --gate (needs a browser); this keeps its rules honest.
-import { hasEmoji, parseColor, contrast, isSmallText, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS, inPageAudit } from "../ux/premium_checks.mjs";
+import { hasEmoji, parseColor, contrast, isSmallText, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS, STRICT_KINDS, inPageAudit } from "../ux/premium_checks.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 
 // emoji: colour pictographs are caught; typographic symbols are not
@@ -27,6 +27,11 @@ ok(["overlap-interactive", "h-overflow", "console-error", "emoji", "page-error"]
 for (const k of ["overlap-interactive", "h-overflow", "console-error", "page-error", "emoji"]) ok(severityOf(k) === "P0", `${k} is P0`);
 for (const k of ["text-overlap", "clipped-text", "low-contrast"]) ok(severityOf(k) === "P1", `${k} is P1 (reported, never gate-failing)`);
 ok(severityOf("tap-target", { min: 20 }) === "P1" && severityOf("tap-target", { min: 40 }) === "P2", "tap targets: < 24 px P1, 24-43 px P2");
+// The strict kinds: gate-failing only for an area that audits itself strictly; never promoted to P0 for everyone.
+ok(["tap-target", "clipped-text", "text-overlap", "low-contrast", "low-contrast-number", "dialog-no-close", "dialog-scrim", "truncated-number", "safe-area", "dead-end", "layout-shift", "flow-step-failed"].every((k) => STRICT_KINDS.has(k)) && STRICT_KINDS.size === 12, "strict set = the twelve premium rules an audited area must hold");
+ok([...STRICT_KINDS].every((k) => !P0_KINDS.has(k)), "no strict kind is a P0 kind (other areas' gates are unchanged)");
+for (const k of ["dialog-no-close", "dialog-scrim", "truncated-number", "safe-area", "dead-end", "layout-shift", "low-contrast-number"]) ok(severityOf(k) === "P1", `${k} is reported as P1`);
+ok(severityOf("duplicate-control") !== "P0" && !STRICT_KINDS.has("duplicate-control"), "duplicate-control is a review prompt, not a gate (a tab and its submit button may share a label)");
 ok(severityOf("nested-action") === "P2" && severityOf("truncated") === "P2", "nested corner actions and ellipsis truncation are polish (P2)");
 
 // console noise: blocked third-party hosts and expected 4xx are not app defects; 5xx and app errors are
