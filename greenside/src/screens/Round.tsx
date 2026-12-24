@@ -1060,7 +1060,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
               // waiting-to-sync (online) > confirmed. Never alarming during normal play.
               const conflictN = syncInfo?.conflicts?.length || 0;
               const rejectN = syncInfo?.rejections?.length || 0;
-              const pend = syncInfo?.pending || 0;
+              const pend = (syncInfo?.pending || 0) + (syncInfo?.picks || 0);   // score changes + side-game picks not yet shown back by the round
               if (syncInfo?.storageError) return <div className="live sync err" title="Couldn't save on this device"><span className="dot" />Save error</div>;
               // Obligation 3 — a terminal rejection is unresolved work; never show LIVE while one is outstanding.
               if (rejectN > 0) return <div className="live sync err" title="Some scores were rejected by the server and need attention"><span className="dot" />Fix {rejectN}</div>;
