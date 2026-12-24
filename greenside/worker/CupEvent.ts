@@ -1,4 +1,5 @@
 import { courseGate } from "./compGate.ts"; // P11 (review 3)
+import { SANDBOX_ORG_ID } from "./sandboxCourse.ts"; // P13
 // A Ryder Cup event: two teams, a roster, sessions, and matches with live hole-by-hole scores.
 // Live-synced to every phone over a hibernatable WebSocket, mirroring GolfRound. The match-play
 // math lives client-side in src/lib/cup.ts; this object just holds and broadcasts the shared state.
@@ -281,6 +282,17 @@ export class CupEvent implements DurableObject {
     // COURSE-COMP — Worker-internal (hostname "do"; a forwarded public request never matches): owner marker + env +
     // a status summary for Course Management, the commissioner credential for AUTHORIZED facility staff, and its
     // rotation when a staff member loses access. A private Cup's credential is never returned or rotated here.
+    // P13 (workstream D) — Worker-internal: the audited reset of the GS2 Test Golf Club removes its own TEST Cups. The
+    // object checks for itself that it is a test-environment Cup owned by the test club; anything else is refused.
+    if (url.hostname === "do" && url.pathname.endsWith("/__sbx-purge") && request.method === "POST") {
+      const st: any = await this.ctx.storage.get("state");
+      if (!st) return Response.json({ ok: true, gone: true });
+      const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
+      if ((await this.ctx.storage.get("cupEnv")) !== "test" || owner.kind !== "facility" || owner.facilityId !== SANDBOX_ORG_ID) return Response.json({ ok: false, error: "not-sandbox" }, { status: 403 });
+      for (const ws of this.ctx.getWebSockets()) { try { ws.close(4410, "retired"); } catch { /* */ } }
+      await this.ctx.storage.deleteAll();
+      return Response.json({ ok: true, purged: true, name: String(st.name || "") });
+    }
     if (url.hostname === "do" && url.pathname.endsWith("/__owner") && request.method === "POST") {
       const st: any = await this.ctx.storage.get("state");
       if (!st) return Response.json({ ok: false, error: "not-found" }, { status: 404 });

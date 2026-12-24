@@ -27,8 +27,9 @@ async function run() {
   console.log("Stage A.3 Phase A — account-based scoring recovery (D4)");
   const owner = await mkAccount("Owner");
   await mf.setOptions(mkOpts(owner.id));
-  await J(await post("/api/org/test-club", owner, { ownerAccountId: owner.id }, { "x-admin-key": "ADMINKEY" }));
-  const org = "gss-test-club";
+  // P13 — guest and non-member flows run on an ORDINARY club: every event of the GS2 Test Golf Club is closed to
+  // anyone but its authorised testers (worker/p13_sandbox_gate_test.mjs proves that side).
+  const org = (await J(await post("/api/org/create", owner, { name: "Ordinary Golf Club" }))).orgId;
   const code = (await J(await post(`/api/org/${org}/outing`, owner, { name: "Rec", lat: 43, lng: -88 }))).code;
   await J(await post(`/api/org/${org}/outing/${code}/registration`, owner, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 60, collectEmail: "off" } }));
   await J(await post(`/api/org/${org}/outing/${code}/registrations`, owner, { action: "create", kind: "team", teamName: "Aces", golfers: ["Ann", "Bo", "Cy", "Di"].map((n) => ({ name: n })), opId: rnd(8) }));

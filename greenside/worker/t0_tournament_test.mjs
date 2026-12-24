@@ -321,13 +321,20 @@ ok(tc.ok && tc.orgId === "gss-test-club", "test club provisioned");
 const t3 = await J(await post(`/api/org/gss-test-club/tournament`, OWN, { cfg: { name: "Sandbox Open", startsAt, course: COURSE } }));
 ok(t3.ok && t3.env === "test", "test-club tournament is a TEST-env event");
 await post(`/api/org/gss-test-club/tournament/${t3.code}/admin`, OWN, { action: "publish" });
-ok((await J(await get(`/api/tournament/${t3.code}`, null))).ok, "pilot: test-env tournament is publicly reachable");
+// P13 — every event of the test club is open to its authorised testers only (a platform owner or a member of the
+// test club): the public and a signed-in non-member get "not found"; a member reads it and registers.
+ok((await J(await get(`/api/tournament/${t3.code}`, null))).s === 404, "pilot: the test club's tournament is not reachable by the public");
+const g3x = await J(await post(`/api/tournament/${t3.code}/register`, P1, { name: "Ava Reed", hcpIndex: 10 }));
+ok(g3x.s === 404 && !g3x.ok, "pilot: a golfer who is not a tester cannot register for the test club's event");
+{ const inv = await J(await post("/api/org/gss-test-club/invite", OWN, { role: "viewer" })); const acc = await J(await post("/api/org/gss-test-club/accept", P1, { code: inv.code })); ok(acc.ok === true, "pilot: the golfer joins the test club as a tester"); }
+const v3 = await J(await get(`/api/tournament/${t3.code}`, P1));
+ok(v3.ok === true && v3.s === 200, "pilot: an authorised tester reads the test club's tournament");
 const g3 = await J(await post(`/api/tournament/${t3.code}/register`, P1, { name: "Ava Reed", hcpIndex: 10 }));
-ok(g3.ok, "pilot: golfer registers for the test-env event");
+ok(g3.ok === true, "pilot: the tester registers for the test-env event");
 // sandbox reset retires the tournament too (no orphaned event, no unsupported type)
 const rs = await J(await post(`/api/org/gss-test-club/reset`, OWN, {}));
 ok(rs.ok && rs.retired.includes(t3.code), "test-club reset retires the tournament");
-ok((await J(await get(`/api/tournament/${t3.code}`, null))).s === 404, "retired tournament is gone from public view");
+ok((await J(await get(`/api/tournament/${t3.code}`, P1))).s === 404, "retired tournament is gone from the tester's view too");
 await mf.dispose();
 rmSync(PERSIST, { recursive: true, force: true });
 

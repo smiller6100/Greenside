@@ -119,11 +119,16 @@ export class GolfRound implements DurableObject {
     // CUP9 — one Worker-internal read for the clubhouse/pace boards: the round state, positions (when asked) and pace
     // progress in a single request instead of three. Each part is produced by the existing route, unchanged.
     if (url.hostname === "do" && url.pathname === "/pace-read" && request.method === "GET") {
-      const rr = await this.fetch(new Request("https://do/"));
+      // P13 (workstream D) — a tester-only round refuses the inner reads exactly like any other internal read: that
+      // refusal is passed on unchanged (so the Worker's one eligibility check decides), and the Worker's internal marker
+      // is carried to the inner reads. Before this, the test club's own board could never show its tester-only events.
+      const ih: Record<string, string> = request.headers.get("x-sbx-internal") === "1" ? { "x-sbx-internal": "1" } : {};
+      const rr = await this.fetch(new Request("https://do/", { headers: ih }));
+      if (rr.status === 403) return rr;
       if (!rr.ok) return Response.json({ ok: false, status: rr.status }, { status: rr.status });
       const state = await rr.json();
-      const pos: any = url.searchParams.get("pos") === "1" ? await (await this.fetch(new Request("https://do/positions"))).json().catch(() => ({})) : null;
-      const prog: any = url.searchParams.get("prog") === "0" ? null : await (await this.fetch(new Request("https://do/progress"))).json().catch(() => ({}));
+      const pos: any = url.searchParams.get("pos") === "1" ? await (await this.fetch(new Request("https://do/positions", { headers: ih }))).json().catch(() => ({})) : null;
+      const prog: any = url.searchParams.get("prog") === "0" ? null : await (await this.fetch(new Request("https://do/progress", { headers: ih }))).json().catch(() => ({}));
       return Response.json({ ok: true, state, positions: pos?.positions || {}, progress: prog });
     }
 
@@ -1586,6 +1591,10 @@ export class GolfRound implements DurableObject {
     const st: any = await this.ctx.storage.get("state");
     if (!st) return false;                                   // not created yet: decided at /init
     if (st.orgId !== SANDBOX_ORG_ID) { this._sbxNever = true; return false; }
+    // P13 (workstream D) — every event of the sandbox organisation is test activity, whatever ground it is held on and
+    // whenever it was created (an event that predates this build is gated too). Decided from the round's own stored
+    // organisation; not written to storage, so the recovery switch SANDBOX_EVENTS_GATE="course" restores the earlier rule.
+    if ((this.env as any).SANDBOX_EVENTS_GATE !== "course") { this._sbx = true; return true; }
     const la = Number(st.lat), ln = Number(st.lng);
     if (namesSandbox(st.courseName) || (Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la - SANDBOX_ORIGIN[0]) < 0.004 && Math.abs(ln - SANDBOX_ORIGIN[1]) < 0.005)) { await this.ctx.storage.put("sbx", 1); this._sbx = true; }
     return this._sbx;
