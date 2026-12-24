@@ -100,21 +100,31 @@ export function courseKey(c: { id?: string | null; name?: string; where?: string
 export function getCourses(): SavedCourse[] { return read(); }
 
 // Record that the golfer picked/played a course. Keeps the favorite flag; bumps the last-played time.
+// A remembered course either carries its catalog id or, for a course that had none when it was remembered (scanned,
+// typed, or recorded from a round), the "name::where" key. Only a catalog id can load a scorecard.
+export const hasCatalogId = (c: { id?: string | null }): boolean => !!c.id && !/::/.test(String(c.id));
+const nameKey = (c: { name?: string; where?: string }) => courseKey({ name: c.name, where: c.where });
 export function recordCourse(c: { id?: string | null; name?: string; where?: string; lat?: number | null; lng?: number | null }, opts?: { played?: boolean }): void {
   const name = (c.name || "").trim();
   if (!name) return;
-  const k = courseKey(c);
   const list = read();
-  const i = list.findIndex((x) => courseKey(x) === k);
-  const base: SavedCourse = i >= 0 ? list[i] : { id: k, name, where: c.where || "" };
+  // One entry per course. A course known by its catalog id keeps that id when it is recorded again without one
+  // (starting a round used to add a second, id-less entry that hid the first and could not load a scorecard); and a
+  // catalog id arriving for a course remembered without one takes the old entry over.
+  const nk = nameKey({ name, where: c.where });
+  const same = (x: SavedCourse) => (c.id ? courseKey(x) === String(c.id) || (!hasCatalogId(x) && nameKey(x) === nk) : nameKey(x) === nk);
+  const hits = list.filter(same);
+  const base: SavedCourse = hits.find(hasCatalogId) || hits[0] || { id: courseKey(c), name, where: c.where || "" };
+  const id = c.id ? String(c.id) : hasCatalogId(base) ? base.id : courseKey({ name, where: c.where });
+  const favAt = Math.max(0, ...hits.map((x) => x.favAt || 0));
   const next: SavedCourse = {
     ...base,
-    id: base.id || k, name, where: c.where ?? base.where,
+    id, name, where: c.where ?? base.where,
     lat: c.lat ?? base.lat ?? null, lng: c.lng ?? base.lng ?? null,
-    played: opts?.played ? Date.now() : (base.played || Date.now()),
+    played: opts?.played ? Date.now() : (Math.max(0, ...hits.map((x) => x.played || 0)) || Date.now()),
+    ...(hits.length > 1 ? { fav: (hits.find((x) => (x.favAt || 0) === favAt) || base).fav, favAt: favAt || undefined } : {}),
   };
-  const rest = list.filter((x) => courseKey(x) !== k);
-  write([next, ...rest]);
+  write([next, ...list.filter((x) => !same(x))]);
 }
 
 export function isFavorite(c: { id?: string | null; name?: string; where?: string }): boolean {
@@ -145,6 +155,12 @@ export function recentsNonFav(limit = 5): SavedCourse[] {
 export function recentlySearched(limit = 6): SavedCourse[] {
   const seen: SavedCourse[] = [];
   const sorted = read().filter((x) => x.played || x.fav).sort((a, b) => (b.played || b.favAt || 0) - (a.played || a.favAt || 0));
-  for (const c of sorted) { if (!seen.some((x) => sameForDisplay(x, c))) seen.push(c); if (seen.length >= limit) break; }
+  // The newest listing is the one shown; when it has no catalog id and an older listing of the same course does, the
+  // shown one borrows it, so tapping it loads the course's scorecard.
+  for (const c of sorted) {
+    const i = seen.findIndex((x) => sameForDisplay(x, c));
+    if (i < 0) { if (seen.length < limit) seen.push(c); }
+    else if (!hasCatalogId(seen[i]) && hasCatalogId(c)) seen[i] = { ...seen[i], id: c.id };
+  }
   return seen;
 }

@@ -557,3 +557,4 @@ No physical-device acceptance claimed.
 | Premium audit: golfer, personal, competition, operations | Done with fixes; ops low-contrast and clipped-text still report-only |
 | Independent review: 30 findings | 28 fixed, 1 partly (one-tee nines), 1 informational |
 | Shot Tracker / Swing Sim | Roadmap only, not built |
+| Owner-reported defects (blank admin map, Clubhouse/TV map, History edit and buttons, Stats chart, Recently searched) | All six reproduced on the production build `19749e4` in the running app; 1-5 already fixed, 6 fixed here; gate `ux/owner_defects_app_test.mjs`; table in `docs/review/p12/accept/OWNER_DEFECTS.md`. No iPhone verification |
