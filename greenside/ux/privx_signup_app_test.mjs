@@ -9,10 +9,11 @@
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/privx_signup_app_test.mjs
 import { startApp, chromium, shotDir, until } from "./wsg_harness.mjs";
 import { join } from "node:path";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 console.log("Privacy closure: username check at the limit (running app)");
 const SHOT = process.env.SHOTS !== "0", SHOTS = shotDir();
-const app = await startApp(Number(process.env.PRIVX_PORT) || 8761); const { base, mf } = app;
+const app = await startApp(await freePort(process.env.PRIVX_PORT)); const { base, mf } = app;
 await app.signup("taken_name", "Taken Golfer");
 const ADDR = "203.0.113.50";
 const check = (u) => mf.dispatchFetch(`${base}/api/account/username-available?u=${u}`, { headers: { "cf-connecting-ip": ADDR } });

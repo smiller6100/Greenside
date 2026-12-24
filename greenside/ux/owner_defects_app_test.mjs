@@ -28,10 +28,11 @@ import { extname, join, normalize } from "node:path";
 import { tmpdir } from "node:os";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { freePort } from "./free_port.mjs";
 
 const HERE = process.cwd(), BUILD = process.env.OWNER_BUILD || HERE, PHASE = process.env.OWNER_PHASE === "before" ? "before" : "after";
 const ONLY = (process.env.OWNER_ONLY || "1,2,3,4,5,6").split(",").map(Number);
-const PORT = Number(process.env.OWNER_PORT) || 9041, DIST = join(BUILD, "dist"), DO = (c) => ({ className: c, useSQLite: true });
+const PORT = await freePort(process.env.OWNER_PORT), DIST = join(BUILD, "dist"), DO = (c) => ({ className: c, useSQLite: true });
 const SHOT = process.env.SHOTS !== "0", SHOTS = evidenceDir(HERE, "p12", "accept"); mkdirSync(SHOTS, { recursive: true });
 let PASS = 0, FAIL = 0; const seen = {};
 // chk(n, held, what): "held" is the behaviour the owner asked for. After: an assertion. Before: an observation.

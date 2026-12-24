@@ -9,7 +9,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8897, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.HIST_ENTRY_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = shotsOff() ? null : evidenceDir(ROOT, "historical");
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
@@ -79,6 +79,7 @@ const rounds = (pg) => pg.evaluate(() => { try { return JSON.parse(localStorage.
 // replacement, clearing, final-cell keyboard dismissal, per-nine + gross totals, OCR uncertainty + correction,
 // duplicate detection, ownership, account sync, handicap eligibility (the real history.ts rule), date handling.
 import { build } from "esbuild";
+import { freePort } from "./free_port.mjs";
 const histJs = join(ROOT, "ux", "_hist_rule_bundle.mjs");
 await build({ entryPoints: [join(ROOT, "src", "lib", "history.ts")], bundle: true, format: "esm", outfile: histJs, logLevel: "silent" });
 const { eligibleForHandicap } = await import(histJs);

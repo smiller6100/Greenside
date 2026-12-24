@@ -16,8 +16,9 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import { join } from "node:path";
 import { startApp, sleep, PARS, SI } from "./wsf_harness.mjs";
 import { evidenceDir, shotsOff } from "./evidence_dir.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.env.XG_ROOT || process.cwd(), PORT = Number(process.env.XG_PORT || 9471);
+const ROOT = process.env.XG_ROOT || process.cwd(), PORT = await freePort(process.env.XG_PORT);
 const A = await startApp(ROOT, PORT); const SHOTS = evidenceDir(process.cwd(), "p12", "accept");
 const shot = async (pg, name) => { if (!shotsOff()) await pg.screenshot({ path: join(SHOTS, name + ".png"), fullPage: true }); };
 console.log("XG golfer poor-cellular journeys (running app)");
