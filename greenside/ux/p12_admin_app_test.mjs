@@ -149,7 +149,7 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     ok(/Does not match the scorecard/.test(await pg.locator('[data-testid="mw-assoc"]').textContent()), "the saved map is flagged: it does not match the scorecard");
     ok(/Does not fit/.test(await pg.locator('[data-testid="mw-table"] tbody tr').nth(6).textContent()), "hole 7's row says the mapped hole does not fit the card");
     await shot(pg, "admin_map_mismatch_390");
-    await pg.getByRole("button", { name: /Whole course/ }).click();
+    await pg.locator(".mw-hbtn.all").click(); // P12F: "All" on the hole strip is the whole-course view
     await pg.getByRole("button", { name: /OpenStreetMap courses here/ }).click();
     await pg.locator('[data-testid="mw-osm"] .mw-osmrow').first().waitFor({ timeout: 10000 });
     const rows = pg.locator('[data-testid="mw-osm"] .mw-osmrow');
@@ -192,7 +192,7 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await pg.getByRole("button", { name: "Preview" }).click();
     await pg.locator('[data-testid="mw-review"]').waitFor({ timeout: 8000 });
     ok(/Hole 7/.test(await pg.locator('[data-testid="mw-review"]').textContent()) && /hazards/.test(await pg.locator('[data-testid="mw-review"]').textContent()), "Review lists what will change before anything is saved");
-    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "traced hole 7 from imagery");
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "traced hole 7 from imagery"); await answer(pg, "checked against the club yardage book"); // P12F: imagery is blocked in this browser, so the publish asks what the positions were checked against
     await pg.locator(".mw-msg", { hasText: /Published/ }).waitFor({ timeout: 10000 });
     const v2 = await adm(`/api/admin/courses/mapview?id=${GW.id}`); const h7 = v2.saved.map.holes.find((h) => h.ref === 7);
     ok(v2.saved.version === v1.saved.version + 1 && h7.adminEdited && h7.hazards.some((z) => z.kind === "bunker") && JSON.stringify(h7.greenC) !== JSON.stringify(v1.saved.map.holes.find((h) => h.ref === 7).greenC), "the hole edit is saved as one new version");
@@ -224,10 +224,11 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     const before = await pg.locator(".mw-line").first().getAttribute("d");
     await pg.getByRole("button", { name: "Rotate right" }).click(); await pg.getByRole("button", { name: "Zoom in" }).click();
     ok(before !== await pg.locator(".mw-line").first().getAttribute("d"), `${tag}: rotate and zoom move the view`);
-    ok(/Esri/.test(await pg.locator(".mw-attr").textContent()) && /OpenStreetMap contributors/.test(await pg.locator(".mw-attr").textContent()), `${tag}: imagery and map data are attributed`);
+    // P12F: imagery is blocked in this browser: the editor says so and credits only what it shows (the map data). The imagery credit beside painted imagery is asserted in ux/p12f_workspace_journey_app_test.mjs.
+    ok(await pg.locator('.mw-canvas').getAttribute("data-img") === "unavailable" && await pg.locator('[data-testid="mw-imgbar"]').isVisible() && (await pg.locator(".mw-attr").textContent()).trim() === "Map data © OpenStreetMap contributors", `${tag}: with imagery blocked the editor says so; the map data is attributed and no imagery is credited`);
     ok(!(await overflowX(pg)), `${tag}: the mapping workspace has no sideways scroll`);
     await shot(pg, `admin_map_hole_${tag}`);
-    await pg.getByRole("button", { name: "Whole course" }).click(); await pg.waitForTimeout(250);
+    await pg.locator(".mw-hbtn.all").click(); await pg.waitForTimeout(250);
     await shot(pg, `admin_map_course_${tag}`);
     // review + activity + imports sections render
     await pg.locator(".cda-nav button", { hasText: "Review" }).click(); await pg.locator('[data-testid="cda-review"]').waitFor({ timeout: 5000 });

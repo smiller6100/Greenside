@@ -98,7 +98,7 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
     const bx = await pg.locator(".mw-svg").boundingBox(); await pg.mouse.click(bx.x + bx.width * 0.5, bx.y + bx.height * 0.45);
     ok(/1 unsaved hole/.test(await pg.locator('[data-testid="mw-dirty"]').textContent()), `${w}: a placed green is a pending change`);
     if (SHOT) await pg.screenshot({ path: join(SHOTS, `mapper_hole5_${w}.png`) });
-    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "green centre was on the fringe"); // P12R3: Save became Publish (the draft is autosaved)
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "green centre was on the fringe"); await answer(pg, "checked against the club yardage book"); /* P12F: imagery is blocked in this browser, so the publish asks what the position was checked against */ // P12R3: Save became Publish (the draft is autosaved)
     await pg.locator(".mw-msg", { hasText: "Published version 2" }).waitFor({ timeout: 8000 }).catch(() => {});
     const st2 = await pg.locator('[data-testid="mw-state"]').textContent(), m2 = (await pg.locator(".mw-msg").textContent().catch(() => "")) || "";
     ok(/Published version 2/.test(m2) && /version 2/.test(st2), `${w}: Publish writes version 2 with the reason (${m2} | ${st2})`);

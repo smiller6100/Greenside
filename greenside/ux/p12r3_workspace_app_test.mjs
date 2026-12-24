@@ -168,6 +168,9 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
 
   // ---- 8. publish with a reason
   await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "hole 3 green re-centred");
+  // P12F — imagery is blocked in this browser, so these positions were placed with no reference on screen: the publish
+  // asks what they were checked against (ux/p12f_workspace_journey_app_test.mjs covers that rule itself)
+  await answer(pg, "checked against the club yardage book");
   await pg.locator(".mw-msg", { hasText: /Published version 2/ }).waitFor({ timeout: 10000 });
   { const v = await adm(`/api/admin/courses/mapview?id=${C.c.id}`); const g = await golfer(C.c, C.name);
     ok(v.saved.version === 2 && v.draft === null && same(v.saved.map.holes.find((h) => h.ref === 3).greenC, moved) && !(await pg.locator('[data-testid="mw-dirty"]').count()), `${tag}: the draft is published as version 2 and the draft is gone`);
@@ -211,7 +214,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.waitForFunction((n) => document.querySelector(".cda-coursename h1")?.textContent === n, N.name, { timeout: 8000 });
   await pg.locator('[data-testid="mw-strip"]').waitFor({ timeout: 10000 });
   ok(/No map yet/.test(await pg.locator('[data-testid="mw-state"]').textContent()) && await pg.locator(".mw-num").count() === 0 && await pg.locator(".mw-hbtn.none").count() === 9 && await pg.locator('[data-testid="mw-table"] tbody tr').count() === 9, `${tag}: a course with no geometry opens with its scorecard, nine unmapped holes and an empty map`);
-  ok(await pg.locator('[data-testid="mw-scale"]').isVisible() && !(await pg.locator(".mw-tiles image").evaluateAll((els) => els.some((e) => e.getBoundingClientRect().width > 0 && e.complete))) , `${tag}: the empty map is usable without imagery (scale bar; ${tiles} imagery tile requests were blocked in this browser)`);
+  ok(await pg.locator('[data-testid="mw-scale"]').isVisible() && !(await pg.locator(".mw-tile").evaluateAll((els) => els.some((e) => e.naturalWidth > 0))) && await pg.locator('[data-testid="mw-grid"]').count() === 1 , `${tag}: the empty map is usable without imagery (scale bar; ${tiles} imagery tile requests were blocked in this browser)`);
   await shot(pg, `workspace_empty_${tag}`);
   await pg.getByRole("button", { name: /^Hole 1, not mapped/ }).click();
   ok(/Hole 1 map editor/.test(await label(pg)) && await pg.locator(".mw-tool.on").textContent().then((t) => /Tee/.test(t)), `${tag}: tapping hole 1 starts it, ready to place the tee`);
@@ -234,7 +237,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await draftSaved(pg);
   { const g = await golfer(N.c, N.name, 9, N.at); ok(!g.available, `${tag}: before publishing, golfers get no map for this course`); }
   await shot(pg, `workspace_handdrawn_${tag}`);
-  await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "hole 1 traced by hand");
+  await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "hole 1 traced by hand"); await answer(pg, "checked against the club yardage book");
   await pg.locator(".mw-msg", { hasText: /Published version 1/ }).waitFor({ timeout: 10000 });
   { const v = await adm(`/api/admin/courses/mapview?id=${N.c.id}`); const g = await golfer(N.c, N.name, 9, N.at);
     ok(v.saved && v.saved.version === 1 && v.saved.map.holes.length === 1 && v.saved.map.holes[0].marks?.[0]?.geom === "point" && v.saved.map.holes[0].teeSets?.Red?.src === "admin" && v.saved.map.holes[0].teeToGreenYds > 20, `${tag}: the hand-drawn hole is published as version 1 (${v.saved?.map?.holes?.[0]?.teeToGreenYds} yds)`);
@@ -246,7 +249,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     await pg.getByRole("button", { name: /^Bunker$/ }).waitFor({ timeout: 8000 }); sv = await canvas(pg);
     await pg.getByRole("button", { name: /^Bunker$/ }).click(); await pg.mouse.click(sv.x + sv.width * 0.42, sv.y + sv.height * 0.4); await pg.getByRole("button", { name: /Finish bunker/ }).click();
     await draftSaved(pg);
-    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "a second bunker");
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "a second bunker"); await answer(pg, "checked against the club yardage book");
     const fd = pg.locator('[data-testid="m9-ask-text"]', { hasText: /stored location/ }).last(); const asked = await fd.locator("textarea").waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
     const askedText = asked ? await fd.textContent() : "";
     const v1 = await adm(`/api/admin/courses/mapview?id=${N.c.id}`);

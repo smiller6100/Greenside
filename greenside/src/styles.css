@@ -6466,6 +6466,90 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .mw-issues li.bad { color: var(--error); }
 .mw-issue-ring { fill: none; stroke: #ff5a47; stroke-width: 3; stroke-dasharray: 5 4; pointer-events: none; }
 .mw-num.issue { stroke: #ff5a47; stroke-width: 3.2; }
+
+/* ---- P12F — Course Data Admin shell and the mapping workspace as a full-screen editor --------------------------
+   Header: nothing is clipped on a phone (the wordmark gives way to the title; the signed-in line keeps its room).
+   Navigation: every section visible at once on a phone (icon over a short label), an icon rail beside the map on
+   desktop. Map: tiles are ordinary images under a transparent vector layer; compact controls; the scale and the
+   attribution share one footer so they cannot overlap; a full-screen mode; explicit imagery / location states. */
+.cda-top { padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(12px + env(safe-area-inset-right)); }
+.cda-brand { flex: 0 1 auto; }
+.cda-who { flex: 1 1 auto; width: auto; min-width: 60px; }
+.cda-nav button .cda-nav-s { display: none; }
+@media (max-width: 959px) {
+  .cda-top { gap: 8px; padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }
+  .cda-brand > span { display: none; }
+  .cda-brand em { border-left: none; padding-left: 0; margin-left: 0; font-size: 15px; font-weight: 700; color: var(--ink); overflow: visible; }
+  .cda-who { font-size: 12px; }
+  .cda-nav { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 4px calc(6px + env(safe-area-inset-right)) 4px calc(6px + env(safe-area-inset-left)); overflow: visible; }
+  .cda-nav button { flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 48px; padding: 4px 0; border-radius: 10px; font-size: 10.5px; font-weight: 650; letter-spacing: -.01em; }
+  .cda-nav button .cda-nav-l { display: none; }
+  .cda-nav button .cda-nav-s { display: block; max-width: 100%; white-space: nowrap; }
+  .cda-main { padding: 12px calc(12px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+}
+@media (max-width: 380px) { .cda-nav button { font-size: 9.5px; } .cda-who { display: none; } }
+@media (min-width: 960px) {
+  .cda.cda-map { grid-template-columns: 64px 1fr; }
+  .cda.cda-map .cda-nav button { justify-content: center; padding: 0; }
+  .cda.cda-map .cda-nav button .cda-nav-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cda.cda-map .cda-nav button { position: relative; }
+  .cda.cda-map .cda-main { padding: 14px 20px 20px; }
+}
+/* the course header on the Map tab: one compact line; renaming and archiving live on the Scorecard tab */
+[data-testid="cda-course"][data-tab="map"] .cda-coursehead { margin-bottom: 6px; gap: 6px; }
+[data-testid="cda-course"][data-tab="map"] .cda-coursename { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+[data-testid="cda-course"][data-tab="map"] .cda-coursename h1 { font-size: 18px; }
+[data-testid="cda-course"][data-tab="map"] .cda-coursename p { margin: 0; font-size: 13px; }
+[data-testid="cda-course"][data-tab="map"] .cda-coursename .cda-chips, [data-testid="cda-course"][data-tab="map"] .cda-courseacts { display: none; }
+[data-testid="cda-course"][data-tab="map"] .cda-tabs { margin-bottom: 8px; }
+[data-testid="cda-course"][data-tab="map"] .cda-back { margin-bottom: -2px; }
+
+.mw { gap: 8px; }
+.mw-bar { gap: 6px 10px; }
+.mw-canvas { height: min(calc(100dvh - 250px), 640px); min-height: 300px; border-radius: 14px; background: #1f2f26; isolation: isolate; }
+@supports not (height: 100dvh) { .mw-canvas { height: min(calc(100vh - 250px), 640px); } }
+@media (max-height: 520px) { .mw-canvas { height: calc(100dvh - 24px); min-height: 220px; } }
+@media (min-width: 1100px) { .mw-side { max-height: calc(100vh - 210px); } }
+.mw-canvas[data-img="noloc"] { height: 200px; min-height: 200px; }
+@media (min-width: 1100px) { .mw-canvas { height: calc(100vh - 345px); min-height: 380px; } .mw-strip-nums { flex-wrap: nowrap; overflow-x: auto; } }
+@media (max-width: 700px) { .mw-acts { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .mw-acts > * { flex: 0 0 auto; } }
+.mw-tilebox { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; z-index: 0; }
+.mw-tile { position: absolute; display: block; max-width: none; max-height: none; border: 0; padding: 0; margin: 0; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none; pointer-events: none; }
+.mw-tile[data-st="err"] { visibility: hidden; }
+.mw-svg { position: absolute; left: 0; top: 0; z-index: 1; }
+.mw-gridl { fill: none; stroke: rgba(255, 255, 255, .17); stroke-width: 1; }
+.mw-cross circle { fill: none; stroke: #ff5a47; stroke-width: 2.5; } .mw-cross path { fill: none; stroke: #ff5a47; stroke-width: 2; }
+.mw-ctl { top: 8px; right: 8px; gap: 4px; z-index: 2; }
+.mw-ctl .cda-icon { width: 44px; height: 44px; border-radius: 11px; background: var(--map-overlay); color: var(--map-overlay-text); }
+.mw-ctl .cda-icon.on { background: #fff; color: #142640; }
+.mw-ctl-rot { top: auto; right: auto; left: 8px; bottom: 62px; }
+@media (max-height: 520px) { .mw-ctl { flex-direction: row; } .mw-ctl-rot { bottom: 46px; } }
+.mw-readout { position: absolute; z-index: 2; left: 8px; top: 8px; max-width: calc(100% - 68px); display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 10px; border-radius: 10px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.mw-readout b { font-size: 13.5px; } .mw-readout em { font-style: normal; font-weight: 750; }
+.mw-readout em.ok { color: #8ff0b4; } .mw-readout em.warn { color: #ffd98a; } .mw-readout em.bad { color: #ffb0a6; }
+.mw-tapeout { z-index: 2; left: 8px; top: 8px; max-width: calc(100% - 68px); }
+.mw-wait { z-index: 3; }
+.mw-imgnote { position: absolute; z-index: 2; left: 50%; bottom: 64px; transform: translateX(-50%); max-width: calc(100% - 130px); display: flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 12.5px; font-weight: 650; text-align: center; pointer-events: none; }
+.mw-empty { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: min(78%, 420px); padding: 12px 14px; border-radius: 12px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 14px; font-weight: 650; line-height: 1.35; text-align: center; pointer-events: none; }
+.mw-empty.sm { top: 64px; transform: translateX(-50%); max-width: calc(100% - 130px); font-size: 13px; padding: 8px 12px; }
+.mw-foot { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 10px; padding: 14px 8px 4px; background: linear-gradient(to top, rgba(12, 20, 34, .78), rgba(12, 20, 34, 0)); pointer-events: none; }
+.mw-foot .mw-scale { position: static; flex: 0 0 auto; }
+.mw-foot .mw-attr { position: static; flex: 1 1 0; min-width: 0; padding: 0; background: none; font-size: 10px; line-height: 1.25; text-align: right; text-shadow: 0 1px 2px #000; }
+.mw-noloc { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1.5px solid var(--warn); border-radius: 14px; background: color-mix(in srgb, var(--warn) 9%, var(--card)); color: var(--ink); font-size: 14px; }
+.mw-noloc-h { display: flex; align-items: center; gap: 8px; font-size: 15px; } .mw-noloc-h b { flex: 1 1 auto; } .mw-noloc-h .cda-icon { width: 44px; height: 44px; margin: -6px -6px -6px 0; }
+.mw-noloc p { margin: 0; line-height: 1.4; }
+.mw-noloc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mw-loc-in { flex: 1 1 170px; min-width: 0; min-height: 44px; padding: 0 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; }
+.mw-loc-in:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mw-noloc-msg { font-weight: 650; }
+.mw-imgbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px 6px 12px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 13%, var(--card)); color: var(--ink); font-size: 13.5px; font-weight: 650; }
+.mw-imgbar > svg { flex: 0 0 auto; color: var(--warn); } .mw-imgbar > span { flex: 1 1 200px; min-width: 0; }
+.mw-stage.mw-full { position: fixed; inset: 0; z-index: 70; gap: 6px; background: var(--cream); padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); }
+.mw-stage.mw-full .mw-canvas { flex: 1 1 auto; height: auto; min-height: 0; }
+.mw-stage.mw-full .mw-tools { flex-wrap: nowrap; overflow-x: auto; flex: 0 0 auto; }
+.mw-stage.mw-full .mw-hint { flex: 0 0 auto; white-space: nowrap; }
+.mw-stage.mw-full .mw-strip-nums { flex-wrap: nowrap; overflow-x: auto; }
+.mw-stage.mw-full .mw-osmlist { max-height: 40vh; overflow-y: auto; }
 @media (min-width: 1100px) { .mw-strip-nums { flex-wrap: wrap; overflow: visible; } }
 
 
