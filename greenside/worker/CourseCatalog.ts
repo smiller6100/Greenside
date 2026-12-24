@@ -2195,6 +2195,17 @@ export class CourseCatalog implements DurableObject {
           const al = !indep.has(inSrc) ? [] : cands.filter((r) => indep.has(String(r.coord_src || "")) && corroborated({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng }, c)
             && !Object.entries(inExt).some(([pv, pid]) => { const e = CourseCatalog.extOf(r.ext_ids)[pv]; return e && e !== pid; }));
           if (al.length === 1 && cands.length === 1) { existing = sql.exec(`${SEL} WHERE id = ?`, al[0].id).toArray(); aliasOf = al[0].id; matchedBy = "alias"; }
+          // P13 — a course entered by NAME ONLY (no town, e.g. typed when starting a round) carries no place to corroborate.
+          // It is the existing record, and not a second identity, only when that record is the single same-named
+          // candidate AND the card is strictly identical (every par and stroke index known and equal, same tees), with
+          // no conflicting coordinate or provider id. Anything less stays its own record (recoverable by reconciliation).
+          else if (!townKey(c.where) && cands.length === 1) {
+            const r = cands[0]; const full: any = sql.exec(`${SEL} WHERE id = ? AND COALESCE(sandbox,0)=0`, r.id).toArray()[0];
+            let fh: any[] = [], ft: any = null; try { fh = JSON.parse(full?.holes || "[]"); ft = full?.tees ? JSON.parse(full.tees) : null; } catch { /* */ }
+            const d = full ? kmApart({ lat: full.lat, lng: full.lng }, c) : null;
+            const extClash = Object.entries(inExt).some(([pv, pid]) => { const e = CourseCatalog.extOf(r.ext_ids)[pv]; return e && e !== pid; });
+            if (full && !(d != null && d > CORROBORATE_KM) && !extClash && CourseCatalog.cardIdentical(fh, ft, c.holes, Array.isArray(c.tees) ? c.tees : null)) { existing = [full]; aliasOf = r.id; matchedBy = "alias"; }
+          }
         }
       }
       if (existing.length) { const rid = this.resolveId(existing[0].id); if (rid !== existing[0].id) existing = sql.exec(`${SEL} WHERE id = ?`, rid).toArray() as any[]; } // P11-1
