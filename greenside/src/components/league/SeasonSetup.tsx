@@ -5,6 +5,7 @@
 // preview is computed with the SAME pure module the server applies (src/lib/leagueSchedule.ts), and for a season
 // that already has events it shows what regeneration will do (played / locked / past / edited events are kept).
 import { useMemo, useState } from "react";
+import { catLabel } from "../../lib/teeCat";
 import { CalendarDays, ChevronDown, ChevronRight, Copy, MapPin, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import LgSheet from "./LgSheet";
 import PointsEditor, { fmtP, type PointsValue } from "./PointsEditor";
@@ -112,7 +113,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
   const schedChanged = !season || !f.useSchedule ? f.useSchedule : JSON.stringify(cfg) !== JSON.stringify(season.schedule ? cleanSchedule(season.schedule, season) : null) || season.start !== f.start || season.end !== f.end;
 
   const toggleSkip = (key: string) => setS({ skip: (f.sch.skip || []).includes(key) ? (f.sch.skip || []).filter((k) => k !== key) : [...(f.sch.skip || []), key] });
-  const onPick = (p: CoursePick) => setS({ course: { id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null }, holes: p.holes === 9 ? 9 : 18 });
+  const onPick = (p: CoursePick) => setS({ course: { id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null, ...(p.teeCategory ? { teeCategory: p.teeCategory } : {}) }, holes: p.holes === 9 ? 9 : 18 });
 
   const save = async () => {
     setErr("");
@@ -216,7 +217,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
           <div className="lgx-f"><span className="lgs-lab">Default course and tees</span>
             <button type="button" className="lgx-pick" onClick={() => setPicker(true)}>
               <MapPin size={16} />
-              <span>{f.sch.course ? <>{f.sch.course.name}<em>{[f.sch.course.teeName && `${f.sch.course.teeName} tees`, `${f.sch.holes || 18} holes`].filter(Boolean).join(" · ")}</em></> : <>Choose course<em>{f.sch.holes || 18} holes · each event can differ</em></>}</span>
+              <span>{f.sch.course ? <>{f.sch.course.name}<em>{[f.sch.course.teeName && `${f.sch.course.teeName} tees${f.sch.course.teeCategory ? ` (${catLabel(f.sch.course.teeCategory)} card)` : ""}`, `${f.sch.holes || 18} holes`].filter(Boolean).join(" · ")}</em></> : <>Choose course<em>{f.sch.holes || 18} holes · each event can differ</em></>}</span>
               <ChevronRight size={16} />
             </button>
           </div>

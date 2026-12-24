@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { resolveTeeCard, printedCategories } from "../src/lib/teeCat"; // tee categories
 import { SANDBOX_NAME, SANDBOX_WHERE, SANDBOX_ORIGIN, sandboxCard, sandboxMap } from "./sandboxCourse";
 import { mergeHole } from "./holeMerge";
 import { sanitizeCard } from "./cardSanitize"; // P11
@@ -2202,11 +2203,17 @@ export class CourseCatalog implements DurableObject {
       // Scoring category: that tee's category par/SI row when the card prints one (rating categories without a row
       // never imply one — the tee's own row stays the authority).
       const cat = b.category ? String(b.category) : null;
+      // A category the tee's card does not print is reported (categoryUnknown), never mapped to another row.
+      const categoryUnknown = !!(cat && tee && !printedCategories(tee).includes(cat));
       if (cat && Array.isArray(teeHoles)) teeHoles = teeHoles.map((h: any) => {
         const bc = h && h.byCat && h.byCat[cat]; if (!bc) return h;
         return { ...h, par: Number(bc.par) || h.par, si: Number(bc.si) || h.si };
       });
-      return Response.json({ found: true, id: r.id, version: r.version || 1, verified: !!r.verified, needsReview: sc.structural || saved.length > 0, issues: [...new Set([...sc.issues.map((i) => i.code), ...saved])], teeHoles, cardHoles: holes });
+      // Tee categories — the card each asked-for (tee, category) is scored on, resolved from THIS record for the
+      // holes being played (par, stroke index, yardage, rating, slope). null = that tee or category is not on it.
+      const played = Array.isArray(b.played) ? b.played.slice(0, 36) : null;
+      const picked = Array.isArray(b.picks) ? b.picks.slice(0, 40).map((p: any) => resolveTeeCard(tees, p?.tee != null ? String(p.tee) : null, p?.category != null ? String(p.category) : null, played)) : undefined;
+      return Response.json({ found: true, id: r.id, version: r.version || 1, verified: !!r.verified, needsReview: sc.structural || saved.length > 0, issues: [...new Set([...sc.issues.map((i) => i.code), ...saved])], teeHoles, cardHoles: holes, ...(categoryUnknown ? { categoryUnknown: true } : {}), ...(picked ? { picked } : {}) });
     }
     if (url.pathname.endsWith("/flagcheck") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));

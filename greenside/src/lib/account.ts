@@ -356,7 +356,8 @@ export function setRoundPlayedDate(code: string, ts: number): boolean {
 // and refuses competition rounds. On success this device's history record takes the corrected card at once (stats and
 // the handicap estimate are derived from it) and is pushed to the account so the golfer's other devices follow.
 export type CardBrief = { courseName: string; courseId: string | null; teeName: string; par: number; yards: number; rating: number | null; slope: number | null };
-export type CardInfo = { ok: boolean; status: number; error?: string; reason?: string; current?: CardBrief; asPlayed?: CardBrief | null; corrected?: boolean; tees?: { name: string; total: number; par: number; rating: number | null; slope: number | null }[]; audit?: any[] };
+export type CardInfo = { ok: boolean; status: number; error?: string; reason?: string; current?: CardBrief; asPlayed?: CardBrief | null; corrected?: boolean; tees?: { name: string; total: number; par: number; rating: number | null; slope: number | null }[]; audit?: any[];
+  teeCats?: Record<string, { value: string; label: string }[]>; players?: { id: string; name: string; tee: string; category: string | null; own: boolean }[] };
 const roundToken = (code: string): string => { try { return localStorage.getItem(`gs:admin:${code}`) || ""; } catch { return ""; } };
 export async function roundCardInfo(code: string): Promise<CardInfo> {
   try {
@@ -366,7 +367,7 @@ export async function roundCardInfo(code: string): Promise<CardInfo> {
     return { ...d, ok: r.ok && d.ok === true, status: r.status };
   } catch { return { ok: false, status: 0, error: "offline" }; }
 }
-export async function correctRoundCard(code: string, change: { tee?: string; card?: any; revert?: boolean; reason?: string }): Promise<CardInfo & { unchanged?: boolean }> {
+export async function correctRoundCard(code: string, change: { tee?: string; card?: any; revert?: boolean; reason?: string; player?: string; category?: string | null }): Promise<CardInfo & { unchanged?: boolean }> {
   let d: any = {}; let status = 0;
   try {
     const r = await fetch(`/api/round/${code}/card-correction`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ ...change, token: roundToken(code) }) });
@@ -379,6 +380,8 @@ export async function correctRoundCard(code: string, change: { tee?: string; car
       const k = d.card; const next: any = { ...all[i], course: k.course, courseName: k.courseName || all[i].courseName, teeName: k.teeName || "", rating: k.rating ?? null, slope: k.slope ?? null, courseId: k.courseId ?? null,
         savedAt: Math.max(Date.now(), (Number(all[i].savedAt) || 0) + 1) };
       if (d.cardFix) next.cardFix = d.cardFix; else delete next.cardFix;
+      if (k.playerCards) next.playerCards = k.playerCards; else delete next.playerCards; // tee categories: each golfer's own card
+      if (k.teeCategory) next.teeCategory = k.teeCategory; else delete next.teeCategory;
       // The composed name leads with the course ("Course · date · type"): keep the rest, replace the course.
       if (typeof next.name === "string" && all[i].courseName && next.name.startsWith(all[i].courseName)) next.name = next.courseName + next.name.slice(String(all[i].courseName).length);
       all[i] = next;

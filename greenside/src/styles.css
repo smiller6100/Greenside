@@ -6850,3 +6850,13 @@ button.fr-who { cursor: pointer; }
 .spm-item button { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; margin: -8px -8px -8px 0; }
 .spm-row .addp, .spm-row .linkbtn { min-height: 44px; }
 .fr-view .ghostbtn { min-height: 48px; }
+
+/* Tee categories — the per-golfer scorecard choice (shown only when the tee's card prints rows that differ) */
+.catsel { min-height: 44px; min-width: 96px; max-width: 132px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; padding: 0 8px; }
+.selp-cat { cursor: default; }
+.selp-cat .selp-nm em { display: block; font-style: normal; font-size: 12px; font-weight: 500; color: var(--mut); }
+.hist-fix-players h4 { margin: 14px 0 2px; font-size: 14px; font-weight: 700; color: var(--ink); }
+.hist-fix-prow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line); }
+.hist-fix-prow .hist-fix-pn { flex: 1 1 96px; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-fix-prow select { min-height: 44px; max-width: 128px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; padding: 0 8px; }
+.hist-fix-prow .ghostbtn { min-height: 44px; width: auto; margin: 0; padding: 0 14px; }

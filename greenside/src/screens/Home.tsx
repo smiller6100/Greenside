@@ -1,4 +1,5 @@
 import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
+import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
 import { useState, useEffect, useRef, useMemo } from "react";
 import { NavDrawer } from "../components/NavDrawer";
 import { GolferNavItems } from "../components/intelnav/GolferNav"; // [INTEL-NAV]
@@ -82,7 +83,10 @@ export default function Home() {
   const [nameTouched, setNameTouched] = useState(false);
   // `players` now holds ONLY the ADDED partners — the signed-in golfer is included implicitly from their
   // account identity at round creation, so they never type their own name (and a solo round needs no entry).
-  const [players, setPlayers] = useState<{ name: string; hcp: string; group: string; acctId?: string }[]>([]);
+  const [players, setPlayers] = useState<{ name: string; hcp: string; group: string; acctId?: string; cat?: string }[]>([]);
+  // Tee categories — asked only when the chosen tee's card prints rows that differ. null = the tee's own default.
+  const [selfCat, setSelfCat] = useState<string | null>(null);
+  const [roundCat, setRoundCat] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selfHcp, setSelfHcp] = useState("");        // self round handicap; blank = none (never fabricated)
   const [selfNameGuest, setSelfNameGuest] = useState(""); // guests only (no account): their own name
@@ -261,7 +265,9 @@ export default function Home() {
     const siUnknown = holes.length > 0 && !holes.every((h) => Number(h.si) >= 1) ;
     const estSi: Record<number, number> = {};
     if (siUnknown && holes.some((h) => Number(h.yards) > 0)) [...holes].sort((x, y) => (Number(y.yards) || 0) - (Number(x.yards) || 0)).forEach((h, i) => { h.si = i + 1; estSi[h.num] = i + 1; });
-    const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: Number(h.si) >= 1 ? h.si : (estSi[h.num] || 0) })) }));
+    // Tee categories — a tee's printed category rows (women's par / stroke index, per-category rating) travel with it.
+    const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, ...(t.gender ? { gender: t.gender } : {}), ...(t.ratings && typeof t.ratings === "object" ? { ratings: t.ratings } : {}),
+      holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: Number(h.si) >= 1 ? h.si : (estSi[h.num] || 0), ...(h.byCat && typeof h.byCat === "object" ? { byCat: h.byCat } : {}) })) }));
     const tfinal = tlist.length ? tlist : [{ name: "Tees", total: holes.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes }];
     setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
     setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || ""); setCourseId(cid);
@@ -391,6 +397,9 @@ export default function Home() {
   };
   const parTotal = course.reduce((s, h) => s + h.par, 0);
   const selTee = tees.find((t) => t.name === teeName) || tees[0];
+  const catOpts = loaded && selTee && !(ninesRaw && ninesRaw.length) ? categoryOptions(selTee) : [];
+  const catDef = catOpts.length ? (defaultCategory(selTee) || "") : "";
+  const catOf = (v: string | null | undefined) => (catOpts.length ? (v != null && catOpts.some((o) => o.value === v) ? v : catDef) : "");
 
   function onCreatePress() {
     setErr("");
@@ -417,7 +426,7 @@ export default function Home() {
   }
   async function doCreate() {
     setConfirmNew(false); setBusy(true);
-    const named = buildRoster().map((p) => ({ name: p.name.trim(), hcp: p.hcp, group: p.group })).filter((p) => p.name);
+    const named = buildRoster().map((p, i) => ({ name: p.name.trim(), hcp: p.hcp, group: p.group, cat: catOf(i === 0 ? selfCat : (p as any).cat) })).filter((p) => p.name);
     // For a three-nines course, save ALL nines to the catalog (raw, per-nine SI) so it stays a
     // 27-hole course on future searches — the round itself still uses the composed selection.
     let catalogHoles: any = null, catalogTees: any = null;
@@ -443,12 +452,16 @@ export default function Home() {
     const nineLabel = range ? (playNine === "front" ? " · Front 9" : " · Back 9") : "";
     const autoName = `${loaded && courseName.trim() ? courseName.trim() : "Round"}${nineLabel} · ${dateStr} · ${typeLabel}`;
     const g9 = gsel ? payloadFromGames(outing ? { main: gsel.main, sides: [] } : gsel) : null; // GAMES9
+    // Tee categories. An OUTING is scored on one category's row for the whole round (the server checks it against the
+    // course database); an everyday round sends each golfer's choice and the server resolves their rows.
+    const rc = outing && catOpts.length ? catOf(roundCat) : "";
+    const rcCard = rc ? resolveTeeCard(playedTees || [], teeName, rc, playedCourse) : null;
     const payload = {
       name: autoName, formats: g9 ? g9.formats : formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : (g9 ? g9.games : games),
       ...(g9 && !outing ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}), // GAMES9
       outing, roundType, groupCount, handicapMode: hcpMode,
-      course: playedCourse, lat: loc.lat, lng: loc.lng,
-      courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "",
+      course: rcCard ? playedCourse.map((h, i) => ({ ...h, par: rcCard.holes[i].par, si: rcCard.holes[i].si })) : playedCourse, lat: loc.lat, lng: loc.lng,
+      courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "", ...(rcCard ? { teeCategory: rc } : {}),
       // R-SHARED-3 — the stable catalog id of the course picked through the shared CoursePicker (null for a
       // scanned/custom card or the demo course), plus the played layout, so the round snapshot is traceable.
       courseId: loaded && !scanned ? courseId : null,
@@ -458,11 +471,11 @@ export default function Home() {
       // B3 — the selected tee's published COURSE RATING / SLOPE travel with the round (for a future
       // rating-based handicap). NEVER attach the full-18 rating/slope to a front/back-9 round — a 9-hole
       // course rating is a separate published value we don't have, so a 9-hole round carries none.
-      rating: range ? null : (selTee?.rating ?? null), slope: range ? null : (selTee?.slope ?? null), holesPlayed: playedCourse.length,
+      rating: range ? null : rcCard ? rcCard.rating : (selTee?.rating ?? null), slope: range ? null : rcCard ? rcCard.slope : (selTee?.slope ?? null), holesPlayed: playedCourse.length,
       catalogHoles, catalogTees,
       // P11-A — an estimated stroke index is for THIS round only: the worker banks it as unknown in the shared catalog.
       siEstimated: !!siEstimated,
-      players: named.map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim(), hcp: Math.max(0, Math.min(54, parseInt(p.hcp) || 0)), ...(outing ? { group: p.group } : {}) })),
+      players: named.map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim(), hcp: Math.max(0, Math.min(54, parseInt(p.hcp) || 0)), ...(outing ? { group: p.group } : {}), ...(!outing && catOpts.length ? { cat: p.cat } : {}) })),
     };
     return submitPayload(payload);
   }
@@ -779,6 +792,15 @@ export default function Home() {
               )}
             </div>
 
+            {outing && catOpts.length > 0 && (
+              <div className="field" data-testid="round-cat-row">
+                <span>Scorecard for</span>
+                <div className="cp-seg" role="group" aria-label="Scorecard category">
+                  {catOpts.map((o) => <button type="button" key={o.value || "base"} className={catOf(roundCat) === o.value ? "on" : ""} aria-pressed={catOf(roundCat) === o.value} onClick={() => setRoundCat(o.value)}>{o.label}</button>)}
+                </div>
+                <p className="hint left">The {teeName} tees print more than one row. The whole outing is scored on the one you choose.</p>
+              </div>
+            )}
             {!outing && (
             <div className="field">
               <span>Playing partners</span>
@@ -791,10 +813,17 @@ export default function Home() {
                   <input className="sc-inp" value={selfNameGuest} onChange={(e) => setSelfNameGuest(e.target.value.slice(0, 40))} placeholder="Your name" aria-label="your name" />
                 </div>
               )}
+              {catOpts.length > 0 && (
+                <label className="selp selp-cat" data-testid="self-cat-row">
+                  <span className="selp-nm">Your scorecard<em>{teeName} tees print more than one row</em></span>
+                  <select className="catsel" data-testid="self-cat" aria-label="Your scorecard category" value={catOf(selfCat)} onChange={(e) => setSelfCat(e.target.value)}>{catOpts.map((o) => <option key={o.value || "base"} value={o.value}>{o.label}</option>)}</select>
+                </label>
+              )}
               {players.map((p, i) => (
                 <div className="selp" key={i}>
                   <span className="ag-av sm">{(p.name || "?").slice(0, 1).toUpperCase()}</span>
                   <span className="selp-nm">{p.name}</span>
+                  {catOpts.length > 0 && <select className="catsel" data-testid={`p-cat-${i}`} aria-label={`${p.name} scorecard category`} value={catOf(p.cat)} onChange={(e) => setPlayers(players.map((x, k) => (k === i ? { ...x, cat: e.target.value } : x)))}>{catOpts.map((o) => <option key={o.value || "base"} value={o.value}>{o.label}</option>)}</select>}
                   <div className="hcpbox"><input className="phcp" inputMode="numeric" value={p.hcp} onChange={(e) => setP(i, "hcp", e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="—" aria-label={`${p.name} handicap`} /><em>hcp</em></div>
                   <button className="rm" onClick={() => rmP(i)} aria-label={`remove ${p.name}`}><X size={15} /></button>
                 </div>

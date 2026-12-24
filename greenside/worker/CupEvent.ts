@@ -612,7 +612,9 @@ export class CupEvent implements DurableObject {
     if (!c || !Array.isArray(c.holes) || !c.holes.length) return false; // structural checks run separately
     const env = (await this.ctx.storage.get("cupEnv").catch(() => null)) === "test" ? "test" : "prod";
     const g = await courseGate(this.env, { roundType: "tournament", course: c.holes, teeName: c.teeName || null, courseName: c.name || "", courseWhere: c.where || "",
-      courseId: c.catalogCourseId || null, customCard: c.customCard, formats: { net: true, gross: true }, env });
+      courseId: c.catalogCourseId || null, customCard: c.customCard, formats: { net: true, gross: true }, env,
+      // Tee categories: the snapshot's par / SI rows and its rating / slope must be the catalog's for that tee and category.
+      ...(typeof c.teeCategory === "string" && c.teeCategory ? { teeCategory: c.teeCategory.slice(0, 12), rating: c.rating ?? null, slope: c.slope ?? null } : {}) });
     return !!g;
   }
 

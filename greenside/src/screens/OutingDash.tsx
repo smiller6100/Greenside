@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
 import { ChevronLeft, RotateCcw, Shield, Search, Copy, Check } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { computeStandings, fmtToPar } from "../lib/golf";
@@ -31,6 +32,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
   const [cQuery, setCQuery] = useState("");
   const [cResults, setCResults] = useState<any[]>([]);
   const [cCourse, setCCourse] = useState<PickedCourse | null>(null);
+  const [cCatPick, setCCatPick] = useState<string | null>(null);
   const [cTitle, setCTitle] = useState("");
   const [cDate, setCDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [cGroups, setCGroups] = useState(4);
@@ -84,23 +86,31 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
       const data = await r.json();
       const holes: Hole[] = (data.holes || []).filter((h: any) => h.num >= 1 && h.num <= 18).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
       if (!holes.length) { setCMsg("That course has no scorecard data — scan it from the main screen first."); return; }
-      const tees: Tee[] = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, holes: (t.holes || []).filter((h: any) => h.num <= 18).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
+      // Tee categories — a tee's printed category rows (women's par / stroke index, per-category rating) travel with it.
+      const tees: Tee[] = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, ...(t.rating != null ? { rating: t.rating, slope: t.slope } : {}), ...(t.gender ? { gender: t.gender } : {}), ...(t.ratings && typeof t.ratings === "object" ? { ratings: t.ratings } : {}),
+        holes: (t.holes || []).filter((h: any) => h.num <= 18).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si, ...(h.byCat && typeof h.byCat === "object" ? { byCat: h.byCat } : {}) })) }));
       const tfinal = tees.length ? tees : [{ name: "Tees", total: holes.reduce((s, h) => s + (h.yards || 0), 0), holes }];
       setCCourse({ id: (data as any).id || hit.id || null, name: data.name || hit.name, where: data.where || hit.where || "", lat: data.lat ?? hit.lat ?? null, lng: data.lng ?? hit.lng ?? null, holes, tees: tfinal, defaultTee: data.defaultTee || tfinal[0]?.name || "" });
       setCQuery(data.name || hit.name);
     } catch { setCMsg("Couldn't load that course."); }
   };
 
+  // Tee categories — asked only when the outing tee's card prints rows that differ; one category for the whole outing.
+  const cTee = cCourse ? (cCourse.tees as any[]).find((t) => t.name === cCourse.defaultTee) : null;
+  const catOpts = cTee ? categoryOptions(cTee) : [];
+  const cCat = catOpts.length ? (cCatPick != null && catOpts.some((o) => o.value === cCatPick) ? cCatPick : (defaultCategory(cTee) || "")) : "";
   const createOuting = async () => {
     if (!cCourse) { setCMsg("Pick a course first."); return; }
     setCreating(true); setCMsg("");
+    const tc = cCat ? resolveTeeCard(cCourse.tees as any[], cCourse.defaultTee, cCat, cCourse.holes) : null;
     const payload = {
       name: cTitle.trim() || `${cCourse.name} Outing`,
       date: cDate,
       formats: cFormats,
       games: { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false },
       outing: true, roundType: "outing", groupCount: cGroups, handicapMode: "perhole",
-      course: cCourse.holes, lat: cCourse.lat, lng: cCourse.lng,
+      course: tc ? cCourse.holes.map((h, i) => ({ ...h, par: tc.holes[i].par, si: tc.holes[i].si })) : cCourse.holes, lat: cCourse.lat, lng: cCourse.lng,
+      ...(tc ? { teeCategory: tc.category, rating: tc.rating, slope: tc.slope } : {}),
       courseName: cCourse.name, courseWhere: cCourse.where, teeName: cCourse.defaultTee, courseId: cCourse.id || null, // P11: the course the organizer picked, by id
       tees: cCourse.tees, defaultTee: cCourse.defaultTee,
       catalogHoles: cCourse.holes, catalogTees: cCourse.tees, players: [],
@@ -212,6 +222,14 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                     </>
                   ) : (
                     <div className="picked"><div><b>{cCourse.name}</b>{cCourse.where ? <em>{cCourse.where}</em> : null}</div><button className="linkbtn" onClick={() => { setCCourse(null); setCQuery(""); }}>Change</button></div>
+                  )}
+                  {catOpts.length > 0 && (
+                    <div data-testid="od-cat">
+                      <div className="cp-seg" role="group" aria-label="Scorecard category">
+                        {catOpts.map((o) => <button type="button" key={o.value || "base"} className={cCat === o.value ? "on" : ""} aria-pressed={cCat === o.value} onClick={() => setCCatPick(o.value)}>{o.label}</button>)}
+                      </div>
+                      <p className="hint left">The {cCourse!.defaultTee} tees print more than one row. The whole outing is scored on the one you choose.</p>
+                    </div>
                   )}
                   {cMsg && <p className="err">{cMsg}</p>}
                 </div>

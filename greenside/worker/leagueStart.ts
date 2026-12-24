@@ -249,6 +249,7 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
   if (deps.courseGate) {
     const own = !plan.courseId;
     const gcfg: any = { roundType: "league", formats: plan.formats, handicapMode: plan.handicapMode, course: plan.course, tees: plan.tees, teeName: plan.teeName, courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, env: prov.env,
+      ...(plan.teeCategory ? { teeCategory: plan.teeCategory, rating: plan.rating ?? null, slope: plan.slope ?? null } : {}),
       ...(own ? { customCard: { reason: "the league's own scorecard (course not picked from the course database)" } } : {}) };
     let g: any = null; try { g = await deps.courseGate(env, gcfg); } catch { g = { error: "course-check-unavailable", status: 503, message: "The course database couldn't be checked just now, so the round wasn't started. Try again in a moment." }; }
     if (g && own && g.error === "course-ambiguous") { g = null; gcfg.courseSource = "custom"; } // the name is only a label on the league's own card
@@ -266,7 +267,7 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
       course: plan.course, tees: plan.tees, defaultTee: plan.teeName, teeName: plan.teeName,
       courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, courseLayout: plan.courseLayout,
       lat: ll ? ll.lat : undefined, lng: ll ? ll.lng : undefined, // unknown: createRound geocodes the course by name (as for any round)
-      rating: plan.rating, slope: plan.slope, holesPlayed: plan.holesPlayed,
+      rating: plan.rating, slope: plan.slope, holesPlayed: plan.holesPlayed, ...(plan.teeCategory ? { teeCategory: plan.teeCategory } : {}),
       players: plan.players, seatKeys: d.seatKeys, lgStart: d.lgStart,
       ...stamp, ...(courseCheck ? { courseCheck } : {}), // P12F: what the course gate accepted (catalog id + revision, or the league's own card)
       env: prov.env === "test" ? "test" : "prod", orgId: prov.orgId || null, owner: prov.owner || null, // P10-B: the league's own provenance

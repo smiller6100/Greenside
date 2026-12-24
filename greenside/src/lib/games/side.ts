@@ -11,7 +11,7 @@
 //   ctp / long  The outing field contests (GolfRound "contest"): the shortest closest-to-the-pin / longest drive
 //               posted on a hole wins that hole.
 import { computeGames, type RoundState } from "../golf.ts";
-import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, rankRows, failed, nameOf } from "./core.ts";
+import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, holesOf, rankRows, failed, nameOf } from "./core.ts";
 
 export function scoreSkins(gameId: string, cfg: any, cards: GameCards, hcps: Handicaps, net: boolean): GameResult {
   const holes = cards.holes, P = cards.players.map((p) => p.id);
@@ -19,7 +19,7 @@ export function scoreSkins(gameId: string, cfg: any, cards: GameCards, hcps: Han
   const pct = Array.isArray(cfg.allowance) && cfg.allowance.length ? Number(cfg.allowance[0]) : 100;
   const carryover = cfg.carryover !== false, validate = cfg.validate === true;
   const ph: Record<string, number> = {}, sm: Record<string, Record<number, number>> = {};
-  for (const p of P) { ph[p] = net ? playingHcp(hcps[p], pct) : 0; sm[p] = strokeMap(ph[p], holes); }
+  for (const p of P) { ph[p] = net ? playingHcp(hcps[p], pct) : 0; sm[p] = strokeMap(ph[p], holesOf(cards, p)); }
   const won: Record<string, number> = Object.fromEntries(P.map((p) => [p, 0]));
   const notes: { num: number; note: string; winner: string | null }[] = [];
   const ordered = carryover || validate;

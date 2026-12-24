@@ -1,3 +1,4 @@
+import { holesFor } from "../lib/teeCat";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, Flag, Users, Trophy, ChevronRight, Pencil, Trash2, RotateCcw, Play, Share2, Plus, MapPin, ChevronDown } from "lucide-react";
 import { getAccount, syncDown, deleteRound, restoreRound, listDeletedRounds, setRoundPlayedDate, roundCardInfo, correctRoundCard, type CardInfo } from "../lib/account";
@@ -62,7 +63,7 @@ function rowResult(r: RoundRecord): RowResult {
   if (!isIndividualEligible(r)) return { status: { label: "Team round", tone: "team" } };
 
   const sc = (r.scores || {})[String(r.me)] || {};
-  const holes: any[] = Array.isArray(r.course) ? r.course : [];
+  const holes: any[] = Array.isArray(r.course) ? holesFor<any>(r as any, String(r.me)) : []; // tee categories: the golfer's own par row
   // Validate every value: ignore blanks AND invalid entries (never silently coerce an invalid score to 0).
   let gross = 0, par = 0, played = 0, parHoles = 0;
   for (const h of holes) {
@@ -179,18 +180,20 @@ export default function History() {
   // server would refuse.
   const [cardInfo, setCardInfo] = useState<CardInfo | null>(null);
   const [teeSel, setTeeSel] = useState("");
+  // Tee categories — one golfer's tee / scorecard category, corrected on its own (an everyday round only).
+  const [pSel, setPSel] = useState<Record<string, { tee: string; cat: string }>>({});
   const [cardBusy, setCardBusy] = useState(false);
   const [cardErr, setCardErr] = useState("");
   const [pickCourse, setPickCourse] = useState(false);
   const edit = (r: RoundRecord) => {
     if ((r as any).imported) { location.hash = "#/import/edit/" + r.code; return; }
     setEditDate(isoOf(playedAtOf(r) || Date.now())); setEditing(r);
-    setCardInfo(null); setCardErr(""); setTeeSel("");
+    setCardInfo(null); setCardErr(""); setTeeSel(""); setPSel({});
     roundCardInfo(r.code).then((ci) => { if (!mounted.current) return; setCardInfo(ci); setTeeSel(ci.current?.teeName || ""); });
   };
   const CARD_WHY: Record<string, string> = { "hole-count": "That card has a different number of holes than you played.", "hole-numbers": "That layout is not the holes you played.", "par-range": "That course's card is missing a par.",
     "si-duplicate": "That course's card has a repeated stroke index.", "si-partial": "That course's card has an incomplete stroke index row.", "yards-range": "That course's card has a yardage that cannot be right.", "course-name": "That course has no name." };
-  const applyCard = async (change: { tee?: string; card?: any; revert?: boolean }, done: string) => {
+  const applyCard = async (change: { tee?: string; card?: any; revert?: boolean; player?: string; category?: string | null }, done: string) => {
     if (!editing || cardBusy) return;
     setCardBusy(true); setCardErr("");
     const r = await correctRoundCard(editing.code, change);
@@ -243,6 +246,36 @@ export default function History() {
                   </select>
                 </label>
                 <button className="primary" data-testid="hist-fix-save" disabled={cardBusy || !teeSel || teeSel === cardInfo.current!.teeName} onClick={() => applyCard({ tee: teeSel }, `Tee changed to ${teeSel}. Net scores, stats and your handicap estimate are updated.`)}>Save tee</button>
+              </div>
+            )}
+            {(cardInfo.players || []).length > 0 && ((cardInfo.tees || []).length > 1 || Object.keys(cardInfo.teeCats || {}).length > 0) && (
+              <div className="hist-fix-players" data-testid="hist-fix-players">
+                <h4>Each golfer's tee</h4>
+                <p className="hint left">A golfer who played another tee, or another row of the same tee's card, is scored on it. The others are not changed.</p>
+                {(cardInfo.players || []).map((pl) => {
+                  const sel = pSel[pl.id] || { tee: pl.tee, cat: pl.category || "" };
+                  const opts = (cardInfo.teeCats || {})[sel.tee] || [];
+                  const cat = opts.some((o) => o.value === sel.cat) ? sel.cat : "";
+                  const changed = sel.tee !== pl.tee || cat !== (pl.category || "");
+                  const label = [sel.tee ? `${sel.tee} tees` : null, cat ? opts.find((o) => o.value === cat)?.label : null].filter(Boolean).join(", ");
+                  return (
+                    <div className="hist-fix-prow" key={pl.id} data-testid={`hist-fix-p-${pl.id}`}>
+                      <span className="hist-fix-pn">{pl.name}</span>
+                      {(cardInfo.tees || []).length > 1 && (
+                        <select aria-label={`${pl.name} tee`} data-testid={`hist-fix-ptee-${pl.id}`} value={sel.tee} disabled={cardBusy} onChange={(e) => setPSel({ ...pSel, [pl.id]: { tee: e.target.value, cat: "" } })}>
+                          {!(cardInfo.tees || []).some((t) => t.name === sel.tee) && <option value={sel.tee}>{sel.tee || "Tee"}</option>}
+                          {(cardInfo.tees || []).map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+                        </select>
+                      )}
+                      {opts.length > 0 && (
+                        <select aria-label={`${pl.name} scorecard category`} data-testid={`hist-fix-pcat-${pl.id}`} value={cat} disabled={cardBusy} onChange={(e) => setPSel({ ...pSel, [pl.id]: { tee: sel.tee, cat: e.target.value } })}>
+                          {opts.map((o) => <option key={o.value || "base"} value={o.value}>{o.label}</option>)}
+                        </select>
+                      )}
+                      <button className="ghostbtn" data-testid={`hist-fix-psave-${pl.id}`} disabled={cardBusy || !changed} onClick={() => applyCard({ player: pl.id, tee: sel.tee, category: cat || null }, `${pl.name} is now scored on the ${label || "round's"} card. Net scores and stats are updated.`)}>Save</button>
+                    </div>
+                  );
+                })}
               </div>
             )}
             <button className="ghostbtn" data-testid="hist-fix-course" disabled={cardBusy} onClick={() => { setCardErr(""); setPickCourse(true); }}><MapPin size={15} /> Change course</button>

@@ -3,6 +3,7 @@
 // tie-breaks, foursomes 10 minutes apart, registration open until the first tee. Everything else sits under
 // "More options". The same form edits a draft/registration event; once play starts the rules are locked.
 import { useState, type ReactNode } from "react";
+import { catLabel } from "../../lib/teeCat";
 import { MapPin, ChevronDown, Plus, Trash2, Flag, Users, Scale, CalendarDays, UserCheck, Coins, LayoutTemplate } from "lucide-react";
 import CoursePicker, { type CoursePick } from "../CoursePicker";
 import { DEFAULT_CONFIG, publishProblems, cleanConfig, cutText, type TourConfig, type FlightBand, type CutRule } from "../../lib/tournament";
@@ -33,7 +34,7 @@ const fromLocal = (s: string) => { if (!s) return null; const t = new Date(s).ge
 function defaultStart(): number { const d = new Date(Date.now() + 7 * 86400000); d.setHours(8, 0, 0, 0); return d.getTime(); }
 
 export function pickToCourse(p: CoursePick): TourConfig["course"] {
-  return { id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null };
+  return { id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null, ...(p.teeCategory ? { teeCategory: p.teeCategory } : {}) };
 }
 
 export default function TourSetup({ initial, locked, submitLabel, draftLabel, onSubmit, onCancel, templates, extraStart }: {
@@ -90,7 +91,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
           <button type="button" className={"tn-course" + (course ? " set" : "")} aria-describedby="tn-course-l" disabled={locked} onClick={() => setPicker(1)}>
             <MapPin size={18} />
             {course ? (
-              <span><b>{course.name}</b><small>{[course.teeName ? `${course.teeName} tees` : null, `${course.holeNums.length} holes`, course.pars?.every((x) => x != null) ? `Par ${course.pars!.reduce((a, b) => a + (b || 0), 0)}` : null, course.rating && course.slope ? `${course.rating} / ${course.slope}` : null].filter(Boolean).join(" · ")}</small></span>
+              <span><b>{course.name}</b><small>{[course.teeName ? `${course.teeName} tees${course.teeCategory ? ` (${catLabel(course.teeCategory)} card)` : ""}` : null, `${course.holeNums.length} holes`, course.pars?.every((x) => x != null) ? `Par ${course.pars!.reduce((a, b) => a + (b || 0), 0)}` : null, course.rating && course.slope ? `${course.rating} / ${course.slope}` : null].filter(Boolean).join(" · ")}</small></span>
             ) : <span><b>Choose course</b><small>Search, favorites or nearby</small></span>}
             <ChevronDown size={16} className="tn-course-chev" />
           </button>

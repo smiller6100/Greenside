@@ -9,7 +9,7 @@
 // Handicaps: each golfer's Playing Handicap = round(CH x allowance) (Appendix C: four-ball 85%, best 1 of 4 75%,
 // best 2 of 4 85%, best 3 of 4 100%, all four 100%; two-person aggregate 95% is a GS2 committee default).
 import { teamHandicapU, roundWHS } from "../whs.ts";
-import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, rankRows, fmtToPar, fmtPts, failed, teamLabel, teamsOf, pctText } from "./core.ts";
+import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, holesOf, rankRows, fmtToPar, fmtPts, failed, teamLabel, teamsOf, pctText } from "./core.ts";
 
 export function scoreBestN(gameId: string, cfg: any, cards: GameCards, hcps: Handicaps, size: number, count: number, metric: "strokes" | "stableford"): GameResult {
   const holes = cards.holes;
@@ -21,12 +21,12 @@ export function scoreBestN(gameId: string, cfg: any, cards: GameCards, hcps: Han
   const net = cfg.competition !== "gross";
   const pct = Array.isArray(cfg.allowance) && cfg.allowance.length ? Number(cfg.allowance[0]) : 100;
   const ph: Record<string, number> = {}, sm: Record<string, Record<number, number>> = {};
-  for (const p of cards.players) { ph[p.id] = net ? playingHcp(hcps[p.id], pct) : 0; sm[p.id] = strokeMap(ph[p.id], holes); }
+  for (const p of cards.players) { ph[p.id] = net ? playingHcp(hcps[p.id], pct) : 0; sm[p.id] = strokeMap(ph[p.id], holesOf(cards, p.id)); }
   let complete = true;
   const rows: ResultRow[] = teams.map((t, k) => {
     let thru = 0, total = 0, par = 0;
     for (const h of holes) {
-      const vals = t.map((p) => { const g = holeVal(cards, p, h.num); if (g == null) return null; const n = g - (net ? sm[p][h.num] || 0 : 0); return metric === "stableford" ? Math.max(0, 2 + h.par - n) : n; }).filter((v): v is number => v != null);
+      const vals = t.map((p) => { const g = holeVal(cards, p, h.num); if (g == null) return null; const n = g - (net ? sm[p][h.num] || 0 : 0); return metric === "stableford" ? Math.max(0, 2 + (holesOf(cards, p).find((x) => x.num === h.num)?.par ?? h.par) - n) : n; }).filter((v): v is number => v != null);
       if (vals.length < Math.min(count, t.length) || vals.length < t.length) complete = false;
       if (vals.length < count) continue;
       vals.sort((x, y) => (metric === "stableford" ? y - x : x - y));

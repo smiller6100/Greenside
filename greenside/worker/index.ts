@@ -6,6 +6,7 @@ import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
 import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCards"; // P11-A/B
+import { applyTeeCards } from "./teeCards"; // tee categories
 import { courseGate, sandboxGate, namesSandbox } from "./compGate"; // P11-4 (review 3): one fail-closed gate
 import { handleFriends, endFriendship } from "./friendRoutes"; // Workstream G
 import { friendIdOk } from "./friends";
@@ -1346,7 +1347,7 @@ async function competitionCourseGate(env: Env, cfg: any, opts?: { requireCourse?
   if (sbGate)
     return { error: "sandbox-course", message: `${SANDBOX_NAME} is a test course. It can only be used for test rounds and the test club's own events.`, status: 422 };
   const c = { ...cfg, env: normEnv(cfg.env) }; const g = await courseGate(env, c, opts);
-  if (!g) for (const k of ["courseId", "courseRev", "courseSource"]) if (c[k] != null) cfg[k] = c[k];
+  if (!g) for (const k of ["courseId", "courseRev", "courseSource", "teeCard"]) if (c[k] != null) cfg[k] = c[k];
   return g;
 }
 
@@ -1361,6 +1362,8 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
     try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); const vg = gg ? validLatLng(gg.lat, gg.lng) : null; if (vg) { lat = vg.lat; lng = vg.lng; geocoded = true; } } catch { /* non-fatal */ }
   }
   const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
+  // Tee categories — the card each golfer is scored on is resolved here (worker/teeCards.ts), never taken from the client.
+  if (cfg && typeof cfg === "object") await applyTeeCards(cfg, isTest ? null : (body: any) => catalog(env).fetch("https://do/compcheck", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => (r.ok ? r.json() : null)));
   const { lgTag: _dropTag, creatorAcct: _dropCreator, ...clean } = cfg || {}; // a client can never plant a tag (or a creator account: P12E)
   // P12R3 (review, SB5) — an event of the SANDBOX organisation on the test course is a test-course round like any other:
   // readable and joinable only by an authorised tester account (the round object's account-bound gate). Decided here
@@ -1387,7 +1390,9 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   // A test/sandbox round never writes to the SHARED course catalog — it selects existing layouts only,
   // so sandbox play can't create or overwrite real course geometry (or feed AutoMapper datasets).
   // P11 — an explicit custom competition card is the event's own card: it never writes to the shared catalog.
-  if (!isTest && cfg.courseSource !== "custom" && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
+  // Tee categories — a round scored on a CATEGORY's row (women's par / stroke index on a shared tee) never banks that
+  // row as the tee's own: nothing is written to the shared record from it (the category row came FROM that record).
+  if (!isTest && !cfg.teeCategory && cfg.courseSource !== "custom" && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
     try {
       let catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
       let catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
