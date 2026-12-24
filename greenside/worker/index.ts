@@ -2793,6 +2793,13 @@ const app = {
     if (path === "/api/account/username-available" && request.method === "GET") {
       const uname = normUser(url.searchParams.get("u"));
       if (!USERNAME_RE.test(uname)) return Response.json({ valid: false, available: false });
+      // Privacy closure — this check needs no sign-in (it runs while a new golfer types), so it is the one place a
+      // username's existence can be asked anonymously. 300 checks in ten minutes per address covers a whole outing
+      // signing up on one network; a sweep of the username space is cut off. Fails open, and a limited reply never
+      // blocks a sign-up: it carries `limited` (the current app then shows no verdict) and reads as "available" to an
+      // older cached app, whose Create button would otherwise lock. Sign-up itself re-checks the name and is limited
+      // separately, and the limited reply is the same for a taken and a free name, so it tells a sweep nothing.
+      if (ipKnown(request) && (await softLimited(env, [{ key: "uavail:ip:" + clientIp(request), windowMs: 600000, max: 300 }]))) return Response.json({ valid: true, available: true, limited: true }, { status: 429, headers: { "cache-control": "no-store" } });
       const r = await credStub(env, uname).fetch("https://do/record");
       const d: any = await r.json();
       return Response.json({ valid: true, available: !d.exists });

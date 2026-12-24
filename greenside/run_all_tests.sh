@@ -378,6 +378,8 @@ run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_
 run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
 run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
 run "WSG friends with consent (security)" "node" worker/wsg_friends_test.mjs
+run "Privacy closure: who can read another account (route matrix)" "node" worker/privx_matrix_test.mjs
+run "Privacy closure: live-build data, patched rollback, roll-forward" "node" worker/privx_recovery_test.mjs
 run "WSG event branding validation (sponsors)" "node" worker/wsg_sponsors_test.mjs
 run "WSG registration links stay in their event" "node" worker/wsg_links_test.mjs
 run "WSG GS2 link rules for the scanner (pure)" "node" worker/wsg_gs2link_test.mjs
