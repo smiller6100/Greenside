@@ -299,8 +299,14 @@ async function fillCheck(label, pg, { minMap = 280 } = {}) {
   if (!m.extra) ok(Math.abs(m.attrib.bottom - bottomEdge) <= 1 && Math.abs(m.canvas.bottom - bottomEdge) <= 1, `${label}: map + attribution reach the ${m.cup ? "screen bottom" : "bottom nav"} — no dead band (${Math.round(m.attrib.bottom)} vs ${Math.round(bottomEdge)})`);
   if (m.nav) ok(Math.abs(m.nav.bottom - m.vh) <= 1, `${label}: bottom nav sits on the screen bottom`);
   if (m.dock) ok(m.dock.bottom <= m.attrib.top + 1, `${label}: dock sits above the attribution band`);
-  if (m.header && m.tabs) ok(m.tabs.top - m.header.bottom >= -0.5 && m.tabs.top - m.header.bottom <= 4.5, `${label}: header -> tabs gap <= 4px (${Math.round(m.tabs.top - m.header.bottom)})`);
-  if (m.tabs && !m.extra) ok(m.canvas.top - m.tabs.bottom >= -0.5 && m.canvas.top - m.tabs.bottom <= 4.5, `${label}: tabs -> map gap <= 4px (${Math.round(m.canvas.top - m.tabs.bottom)})`);
+  // PREM-GOLFER — on a phone on its side (Round) the Hole | Scorecard switch sits IN the brand row, so the map gets
+  // that row's height back: there the switch lies inside the header band and the map follows the header. Everywhere
+  // else the switch is its own row under the header, as before.
+  const merged = !m.cup && m.header && m.tabs && m.vh <= 500 && m.tabs.top >= m.header.top - 0.5 && m.tabs.bottom <= m.header.bottom + 0.5;
+  if (m.header && m.tabs && !m.cup && m.vh <= 500) ok(merged, `${label}: landscape phone: the Hole | Scorecard switch sits inside the brand row (switch ${Math.round(m.tabs.top)}-${Math.round(m.tabs.bottom)}, header ${Math.round(m.header.top)}-${Math.round(m.header.bottom)})`);
+  else if (m.header && m.tabs) ok(m.tabs.top - m.header.bottom >= -0.5 && m.tabs.top - m.header.bottom <= 4.5, `${label}: header -> tabs gap <= 4px (${Math.round(m.tabs.top - m.header.bottom)})`);
+  const above = merged ? m.header : m.tabs;
+  if (above && !m.extra) ok(m.canvas.top - above.bottom >= -0.5 && m.canvas.top - above.bottom <= 4.5, `${label}: ${merged ? "header" : "tabs"} -> map gap <= 4px (${Math.round(m.canvas.top - above.bottom)})`);
   ok(m.canvas.h >= minMap, `${label}: the map takes the remaining height (${Math.round(m.canvas.h)}px)`);
   const rims = await rimsClipped(pg);
   ok(rims.length === 0, `${label}: no ring/outline cut off by the screen edge or a clipping container (${rims.slice(0, 4).join(" | ")})`);
@@ -331,12 +337,15 @@ async function rimsClipped(pg) {
       const r = el.getBoundingClientRect(); if (!r.width || !r.height || getComputedStyle(el).visibility === "hidden") return;
       const R = { l: r.left - ext, t: r.top - ext, r: r.right + ext, b: r.bottom + ext };
       if (R.l < -0.5 || R.t < -0.5 || R.r > vw + 0.5 || R.b > vh + 0.5) { bad.push(`${why}${name(el)} beyond viewport`); return; }
+      // a position:fixed box is laid out against the viewport: an overflow ancestor does not clip it
+      let fixed = getComputedStyle(el).position === "fixed";
       for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
         const cs = getComputedStyle(a);
-        if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        if (!fixed && (cs.overflowX !== "visible" || cs.overflowY !== "visible")) {
           const ar = a.getBoundingClientRect();
           if (R.l < ar.left - 0.5 || R.t < ar.top - 0.5 || R.r > ar.right + 0.5 || R.b > ar.bottom + 0.5) { bad.push(`${why}${name(el)} clipped by ${name(a)}`); return; }
         }
+        if (cs.position === "fixed") fixed = true;
       }
     };
     const scope = document.querySelectorAll(".frame .hx-mstat *, .frame .hx-mstat, .frame .seg, .frame .seg *, .frame .hx *, .frame > .topbar *");

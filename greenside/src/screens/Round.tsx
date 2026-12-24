@@ -1360,7 +1360,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                     );
                   })}
                 </div>
-                <p className="foot">{totalThru === 0 ? (me ? "No scores yet. Tap Play to start scoring." : "No scores yet.") : "Updates the instant anyone logs a score"}</p>
+                <p className="foot">{totalThru === 0 ? (me ? "No scores yet. Tap Play to start scoring." : "No scores yet.") : standings.length > 0 && standings.every((r) => r.thru >= (state.course?.length || 18)) ? "Final: every hole is scored" : "Updates the instant anyone logs a score"}</p>
                 {view !== "gross" && state.handicapMode !== "gross" && standings.some((r) => !r.hcpSet) && (
                   <p className="foot prov-note">Net is provisional for players marked PROVISIONAL — their handicap isn't set yet.</p>
                 )}

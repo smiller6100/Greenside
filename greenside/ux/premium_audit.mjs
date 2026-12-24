@@ -19,6 +19,7 @@
 // Needs dist/ + worker_bundle.mjs (npx vite build; npx esbuild worker/index.ts --bundle --format=esm
 // --outfile=worker_bundle.mjs). Port: PA_PORT (default 8931). Raw shots: ux/premium_shots/ (gitignored);
 // contact sheets: docs/review/premium/sheets/ (full mode only).
+import { blockProduction } from "./p12_netguard.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
@@ -244,6 +245,7 @@ const OBS = () => {
 async function openState(route, [vk, ap, zoom], { timing = false } = {}) {
   const [w, h] = V[vk]; const id = IDS[route.who];
   const ctx = await browser.newContext({ colorScheme: ap === "system" ? "dark" : "light", viewport: { width: w, height: h }, deviceScaleFactor: timing ? 1 : (w >= 1000 ? 1 : 2), hasTouch: w < 1000, isMobile: false, serviceWorkers: route.offline != null ? "allow" : "block" });
+  await blockProduction(ctx); // the app falls back to its production socket host: never contacted from a test
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/weather|\/api\/holemap/, (r) => r.abort());
   await ctx.addInitScript(([seed, apx, z]) => {
     if (sessionStorage.getItem("__pa_seeded")) return; sessionStorage.setItem("__pa_seeded", "1");
@@ -313,6 +315,12 @@ async function auditOne(route, combo) {
       for (const o of a.small) addF(route, cn, "tap-target", o.sig, { ...o, min: Math.min(o.w, o.h) });
       for (const o of a.contrast) addF(route, cn, "low-contrast", o.sig, o);
       for (const o of a.emoji) addF(route, cn, "emoji", o.sig, o);
+      // PREM — premium rules (reported app-wide; gate-failing in the area gates that have cleared them)
+      for (const o of a.popups || []) addF(route, cn, "popup-no-close", o.sig, o);
+      if (a.deadEnd) addF(route, cn, "dead-end", "screen", { text: "no control in view" });
+      for (const o of a.numHidden || []) addF(route, cn, "number-hidden", o.sig, o);
+      for (const o of a.outdoor || []) addF(route, cn, "outdoor-number", o.sig, o);
+      for (const o of a.dupes || []) addF(route, cn, "duplicate-control", o.sig, o);
       if (cn === "390-coastal") for (const k of ["fonts", "weights", "radii"]) for (const [v, n] of Object.entries(a[k])) { tallies[k][v] = tallies[k][v] || { n: 0, routes: new Set() }; tallies[k][v].n += n; tallies[k][v].routes.add(route.id); }
     }
     for (const e of errs) addF(route, cn, e.kind, e.text.slice(0, 60), e);
@@ -375,7 +383,7 @@ const pwa = {};
 
 // ---------------- contact sheets (full mode) ----------------
 if (!GATE) {
-  const sheetCtx = await browser.newContext({ viewport: { width: 1600, height: 900 } }); const sp = await sheetCtx.newPage();
+  const sheetCtx = await browser.newContext({ viewport: { width: 1600, height: 900 } }); await blockProduction(sheetCtx); const sp = await sheetCtx.newPage();
   for (const r of ROUTES) {
     const cells = COMBOS.map((c) => { const f = join(SHOTS, `${r.id}__${comboName(c)}.png`); return existsSync(f) ? `<figure><img src="data:image/png;base64,${readFileSync(f).toString("base64")}" style="height:${V[c[0]][1] > V[c[0]][0] ? 420 : 230}px"><figcaption>${comboName(c)}</figcaption></figure>` : ""; }).join("");
     await sp.setContent(`<html><body style="margin:0;background:#1d1f1e;font:13px system-ui;color:#eee"><h3 style="margin:8px 12px">${r.id} — ${r.group} — ${fill(r.hash).replace(/[A-Za-z0-9]{16,}/g, "<key>")} (owner ${r.owner})</h3><div style="display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 12px;align-items:flex-start">${cells}</div><style>figure{margin:0}img{display:block;border:1px solid #444}figcaption{padding:2px 0}</style></body></html>`);

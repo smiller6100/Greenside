@@ -51,10 +51,13 @@ const mapBox = await pg.locator(".hole-map-col").first().boundingBox().catch(() 
 const cardBox = await pg.locator(".pcard.self").first().boundingBox().catch(() => null);
 ok(!!mapBox && !!cardBox, "C: both the map column and the scoring card are present on desktop");
 if (mapBox && cardBox) {
-  const sideBySide = cardBox.x > mapBox.x + mapBox.width * 0.4 && Math.abs(cardBox.y - mapBox.y) < 240;
-  ok(sideBySide, `C: desktop lays the map and scoring in two columns (map.x=${Math.round(mapBox.x)}, card.x=${Math.round(cardBox.x)}, dy=${Math.round(Math.abs(cardBox.y - mapBox.y))})`);
-  // Guard against a cramped/overlapping layout: the map column must have real width and not overlap the card.
-  ok(mapBox.width > 320 && cardBox.x >= mapBox.x + mapBox.width - 2, `C: the map column has real width and does not overlap the scoring card (map.w=${Math.round(mapBox.width)})`);
+  // PREM-GOLFER — this round has NO hole map (?nomap=1). The assertion used to require two columns here, which left
+  // the left half of a desktop screen holding one line of text beside the cards: the defect. With nothing to draw,
+  // scoring is one centred column and the notice sits above it. (Two columns with a map present are covered by
+  // ux/prem_golfer_app_test.mjs and ux/hole_parity_test.mjs.)
+  const mid = 1280 / 2, cardMid = cardBox.x + cardBox.width / 2;
+  ok(Math.abs(cardMid - mid) <= 140 && cardBox.width >= 360 && cardBox.width <= 560, `C: with no map, desktop scoring is one centred column (card centre ${Math.round(cardMid)}, width ${Math.round(cardBox.width)})`);
+  ok(mapBox.y + mapBox.height <= cardBox.y + 1 && Math.abs(mapBox.x - cardBox.x) <= 2, `C: the no-map notice sits above the scoring card, same column (notice bottom ${Math.round(mapBox.y + mapBox.height)}, card top ${Math.round(cardBox.y)})`);
 }
 
 // (2) Keyboard hint visible on desktop.
