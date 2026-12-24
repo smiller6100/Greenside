@@ -1396,7 +1396,9 @@ const app = {
     // who is a tester RIGHT NOW (asked once per request, and only when a round actually refuses). Every route that
     // relays round data (card, geometry, history, spectator, registration, leaderboards) is covered without knowing them.
     let sbxCaller: Promise<boolean> | null = null;
-    let env: Env = env0.GOLF_ROUND ? { ...env0, GOLF_ROUND: sbxScopedNs(env0.GOLF_ROUND, () => (sbxCaller ||= sandboxEligible(env0, request).then((x) => !!x, () => false))) as any } : env0;
+    const sbxAsk = () => (sbxCaller ||= sandboxEligible(env0, request).then((x) => !!x, () => false));
+    // GAP-4a: the same one-retry rule for test-club leagues and Cups (their objects refuse golfer-facing reads the same way).
+    let env: Env = env0.GOLF_ROUND ? { ...env0, GOLF_ROUND: sbxScopedNs(env0.GOLF_ROUND, sbxAsk) as any, ...(env0.LEAGUE ? { LEAGUE: sbxScopedNs(env0.LEAGUE, sbxAsk) as any } : {}), ...(env0.CUP_EVENT ? { CUP_EVENT: sbxScopedNs(env0.CUP_EVENT, sbxAsk) as any } : {}) } : env0;
     // P12R3 (review) — internal marker headers are the Worker's own: one sent from outside is removed before any route
     // can forward the request to a Durable Object (defence in depth; the round object also keys on its internal host).
     if (request.headers.has("x-sbx-internal")) { const h = new Headers(request.headers); h.delete("x-sbx-internal"); request = new Request(request, { headers: h }); }
@@ -4705,7 +4707,16 @@ const app = {
     const cupM = path.match(/^\/api\/cup\/([A-Za-z0-9]+)(?:\/connect|\/invite)?$/); // /invite: R-SHARED-2 invite-link check
     if (cupM) {
       const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(cupM[1].toUpperCase()));
-      return stub.fetch(request);
+      if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") return stub.fetch(request); // a test-club Cup's socket proves its account itself (sbxHello)
+      // GAP-4a — a test-club Cup refuses the forwarded read (403 sandbox-auth, before anything is processed). If the
+      // caller's own account is an eligible tester the same request is forwarded once more with the internal marker.
+      const again = request.clone();
+      const r1 = await stub.fetch(request);
+      if (r1.status !== 403) return r1;
+      const j1: any = await r1.clone().json().catch(() => null);
+      if (!j1 || j1.error !== "sandbox-auth" || j1.sandbox !== true || !(await sbxAsk())) return r1;
+      const h2 = new Headers(again.headers); h2.set("x-sbx-internal", "1");
+      return stub.fetch(new Request(again, { headers: h2 }));
     }
 
     // P12R §3 — a pass for a test-course round: only for an account the server confirms as eligible right now.

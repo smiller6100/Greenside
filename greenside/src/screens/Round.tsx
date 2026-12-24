@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
+import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode, Lock } from "lucide-react";
 import { Flag as R8Flag, LogOut as R8LogOut } from "lucide-react"; // ROUND8 (#11) tab icons
 import { QRCodeSVG } from "qrcode.react";
@@ -90,7 +91,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
+  const { state, connected, missing, testOnly, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
   // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
   const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) { sessionStorage.removeItem(`gs:openScore:${code}`); return "score"; } } catch { /* */ } return "board"; });
   // LOAD9 — the hole map's code and the imagery connection start now (after this first render), overlapping the socket
@@ -591,6 +592,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return { byGame, net, tx };
   }, [state]);
 
+  if (missing && testOnly) return <TestClubOnly what="round" />; // GAP-4a
   if (missing) {
     return (
       <Shell>

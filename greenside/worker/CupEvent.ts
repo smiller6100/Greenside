@@ -1,5 +1,6 @@
 import { courseGate } from "./compGate.ts"; // P11 (review 3)
 import { SANDBOX_ORG_ID } from "./sandboxCourse.ts"; // P13
+import { sandboxEligibleId } from "./sandboxAccess.ts"; // GAP-4a
 // A Ryder Cup event: two teams, a roster, sessions, and matches with live hole-by-hole scores.
 // Live-synced to every phone over a hibernatable WebSocket, mirroring GolfRound. The match-play
 // math lives client-side in src/lib/cup.ts; this object just holds and broadcasts the shared state.
@@ -221,6 +222,7 @@ function normalize(s: any): CupState {
 
 // FACSEC8 — the organizer message types recorded in the actor-specific staff audit (score/chat traffic is not).
 const CUP_STAFF_AUDIT = new Set(["meta", "rosterAdd", "rosterRemove", "team", "captain", "session", "sessionRemove", "match", "matchRemove", "draft", "cupFinalize", "seatCode", "seatRotate", "course", "courseAdd", "score", "stat"]);
+const SBX_RECHECK_MS = 60_000; // GAP-4a
 export class CupEvent implements DurableObject {
   ctx: DurableObjectState;
   env: Env;
@@ -279,6 +281,14 @@ export class CupEvent implements DurableObject {
       return Response.json({ ok: true });
     }
 
+    // GAP-4a — a Cup of the GS2 Test Golf Club (test environment, owned by the test club) is tester-only. Golfer-facing
+    // requests (anything the Worker forwards from the public route, and its /commish, /acct and /history-export hops)
+    // are refused unless the Worker confirmed the caller as an eligible tester on THIS request (x-sbx-internal, which
+    // the Worker strips from client requests). A socket may open, but it is told nothing until it proves an eligible
+    // account (see webSocketMessage "sbxHello"). Ordinary Cups never enter here.
+    if ((url.hostname !== "do" || /\/(commish|acct|history-export)$/.test(url.pathname)) && request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
+      && request.headers.get("x-sbx-internal") !== "1" && (await this.sbxCup()))
+      return Response.json({ ok: false, error: "sandbox-auth", env: "test", sandbox: true }, { status: 403, headers: { "cache-control": "no-store" } });
     // COURSE-COMP — Worker-internal (hostname "do"; a forwarded public request never matches): owner marker + env +
     // a status summary for Course Management, the commissioner credential for AUTHORIZED facility staff, and its
     // rotation when a staff member loses access. A private Cup's credential is never returned or rotated here.
@@ -290,7 +300,7 @@ export class CupEvent implements DurableObject {
       const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
       if ((await this.ctx.storage.get("cupEnv")) !== "test" || owner.kind !== "facility" || owner.facilityId !== SANDBOX_ORG_ID) return Response.json({ ok: false, error: "not-sandbox" }, { status: 403 });
       for (const ws of this.ctx.getWebSockets()) { try { ws.close(4410, "retired"); } catch { /* */ } }
-      await this.ctx.storage.deleteAll();
+      await this.ctx.storage.deleteAll(); this._sbx = null;
       return Response.json({ ok: true, purged: true, name: String(st.name || "") });
     }
     if (url.hostname === "do" && url.pathname.endsWith("/__owner") && request.method === "POST") {
@@ -422,7 +432,8 @@ export class CupEvent implements DurableObject {
       if (!state) return new Response("Cup not found", { status: 404 });
       const pair = new WebSocketPair();
       this.ctx.acceptWebSocket(pair[1]);
-      pair[1].send(JSON.stringify({ type: "state", state: publicCup(normalize(state)) })); // CUP9: unidentified socket = public shape
+      if (await this.sbxCup()) pair[1].send(JSON.stringify({ type: "sbxAuth" })); // GAP-4a: nothing about a test-club Cup before an eligible account is proved
+      else pair[1].send(JSON.stringify({ type: "state", state: publicCup(normalize(state)) })); // CUP9: unidentified socket = public shape
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
@@ -625,6 +636,26 @@ export class CupEvent implements DurableObject {
     // account's UserProfile (same check as the Worker's accountAuth) and kept on the socket. A grant is then honoured only
     // when presented by ITS account (facsec8.presenterMatches). Runs before the state read, like preStaff.
     let att9: any = null; try { att9 = ws.deserializeAttachment(); } catch { /* */ }
+    // GAP-4a — test-club Cup: the socket proves an ELIGIBLE tester account before anything else is processed or sent.
+    // The proof is the account's own id + secret (as staffHello), checked at the account's object, then eligibility is
+    // asked fresh (fail closed) and re-asked at least once a minute while the socket lives.
+    if (await this.sbxCup()) {
+      if (data?.type === "sbxHello") {
+        const id = typeof data.acctId === "string" ? data.acctId : "", sec = typeof data.acctSecret === "string" ? data.acctSecret : "";
+        const okNow = !!id && ACCT_RE.test(id) && !!sec && (await this.acctProof(id, sec)) && (await sandboxEligibleId(this.env as any, id));
+        if (!okNow) { try { ws.send(JSON.stringify({ type: "sbxDenied" })); ws.close(4403, "sandbox-auth"); } catch { /* */ } return; }
+        att9 = { ...(att9 || {}), sbxA: id, sbxAt: Date.now() };
+        try { ws.serializeAttachment(att9); } catch { /* */ }
+        const st0 = await this.ctx.storage.get<CupState>("state");
+        if (st0) { try { ws.send(JSON.stringify({ type: "state", state: att9.cupStaff ? normalize(st0) : publicCup(normalize(st0)) })); } catch { /* */ } }
+        return;
+      }
+      if (!(att9 && typeof att9.sbxA === "string" && att9.sbxA)) { try { ws.send(JSON.stringify({ type: "sbxAuth" })); } catch { /* */ } return; }
+      if (Date.now() - (Number(att9.sbxAt) || 0) > SBX_RECHECK_MS) {
+        if (!(await sandboxEligibleId(this.env as any, att9.sbxA))) { try { ws.send(JSON.stringify({ type: "sbxDenied" })); ws.close(4403, "sandbox-auth"); } catch { /* */ } return; }
+        att9 = { ...att9, sbxAt: Date.now() }; try { ws.serializeAttachment(att9); } catch { /* */ }
+      }
+    }
     if (data?.type === "staffHello" && typeof data.acctId === "string") {
       const id = data.acctId, sec = typeof data.acctSecret === "string" ? data.acctSecret : "";
       const verified = !!id && ACCT_RE.test(id) && !!sec && (await this.acctProof(id, sec));
@@ -1352,12 +1383,32 @@ export class CupEvent implements DurableObject {
     }
   }
 
+  // GAP-4a — is this a test-club Cup? Owner marker and environment are written once at creation (Worker-set).
+  _sbx: boolean | null = null;
+  async sbxCup(): Promise<boolean> {
+    if (this._sbx !== null) return this._sbx;
+    const env = await this.ctx.storage.get("cupEnv"); if (env === undefined && !(await this.ctx.storage.get("state"))) return false; // not created yet: decide later
+    const o = normOwner(await this.ctx.storage.get("owner"));
+    return (this._sbx = env === "test" && o.kind === "facility" && o.facilityId === SANDBOX_ORG_ID);
+  }
+  async sbxResend(ws: WebSocket, att: any, obj: any) {
+    let okNow = false; try { okNow = await sandboxEligibleId(this.env as any, att.sbxA); } catch { okNow = false; }
+    if (!okNow) { try { ws.send(JSON.stringify({ type: "sbxDenied" })); ws.close(4403, "sandbox-auth"); } catch { /* */ } return; }
+    try { ws.serializeAttachment({ ...att, sbxAt: Date.now() }); } catch { /* */ }
+    try { ws.send(JSON.stringify(obj && obj.type === "state" && obj.state && !att.cupStaff ? { ...obj, state: publicCup(obj.state) } : obj)); } catch { /* */ }
+  }
+
   broadcast(obj: any) {
     const msg = JSON.stringify(obj);
     // CUP9 — state frames: the allowlisted public shape for every socket that has not proved commissioner/staff authority.
     let pub: string | null = null;
     for (const ws of this.ctx.getWebSockets()) {
       let out = msg;
+      if (this._sbx) { // GAP-4a: a test-club Cup tells only proved testers; a proof older than a minute is re-asked first
+        let sa: any = null; try { sa = ws.deserializeAttachment(); } catch { /* */ }
+        if (!(sa && typeof sa.sbxA === "string" && sa.sbxA)) continue;
+        if (Date.now() - (Number(sa.sbxAt) || 0) > SBX_RECHECK_MS) { void this.sbxResend(ws, sa, obj); continue; }
+      }
       if (obj && obj.type === "state" && obj.state) {
         let att: any = null; try { att = ws.deserializeAttachment(); } catch { /* */ }
         if (!(att && att.cupStaff)) out = pub ??= JSON.stringify({ ...obj, state: publicCup(obj.state) });

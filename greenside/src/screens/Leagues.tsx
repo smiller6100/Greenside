@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { Sheet as M9Sheet } from "../components/ui/Sheet"; // MODAL9
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords, ShieldCheck } from "lucide-react";
@@ -10,7 +11,7 @@ import { useHandicap } from "../lib/handicap";
 import { fmtIndex } from "../lib/golf";
 import { useMediaQuery } from "../lib/useScrollLock";
 import {
-  leagueHeaders, rememberLeague, attachLeague, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
+  leagueHeaders, rememberLeague, attachLeague, leagueTestOnly, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
 } from "../lib/leagues";
 import { backToCourseMgmt, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
 import { mgmtGrant, staffRec, leaveMgmt, dropStaffGrant } from "../lib/compContext"; // CTX9
@@ -131,6 +132,9 @@ export default function Leagues() {
     attachLeague(c).then((l) => { if (!live) return; setAttaching(""); if (l && hashCode() === c) { setLeagues(getLeagues()); setSel(resolveLeague(c)); } else if (!l) setJoinCode((j) => j || c.slice(0, 5)); });
     return () => { live = false; };
   }, [sel, acctKey, hcode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // GAP-4a — a code that belongs to a GS2 Test Golf Club league this caller may not open: say so plainly.
+  const [testOnly, setTestOnly] = useState("");
+  useEffect(() => { const c = hashCode(); if (!c || sel) { setTestOnly(""); return; } let live = true; leagueTestOnly(c).then((y) => { if (live) setTestOnly(y ? c : ""); }); return () => { live = false; }; }, [sel, acctKey, hcode]);
   // Invite link: #/leagues/claim/CODE/KEY (admin-issued; opens one roster spot on this device).
   const claimM = location.hash.match(/^#\/leagues\/claim\/([A-Za-z0-9]+)\/([A-Za-z0-9-]+)/);
   const [newName, setNewName] = useState("");
@@ -154,12 +158,14 @@ export default function Leagues() {
     const l = await joinLeagueByCode(c, myName(), myIndex); setBusy(false);
     if (l && "code" in l) { setLeagues(getLeagues()); setJoinCode(""); open(l); }
     else if (l && "error" in l) setMsg(joinError(l.error, myName()));
+    else if (await leagueTestOnly(c)) setMsg("That code belongs to a GS2 Test Golf Club league. It is open to the club's testers only.");
     else setMsg("No league found for that code.");
   };
 
   const cmM = location.hash.match(/^#\/leagues\/commish\/([A-Za-z0-9]+)\/([0-9a-f]{32})/); // [COMMISH]
   if (cmM) return <CommishAcceptView code={cmM[1].toUpperCase()} invite={cmM[2]} onDone={(l) => { setLeagues(getLeagues()); open(l); }} onCancel={() => { location.hash = "#/leagues"; }} />;
   if (claimM) return <ClaimView code={claimM[1].toUpperCase()} claim={claimM[2]} hcp={myIndex} onDone={(l) => { setLeagues(getLeagues()); open(l); }} onCancel={() => { location.hash = "#/leagues"; }} />;
+  if (!sel && testOnly && testOnly === hashCode()) return <TestClubOnly what="league" />;
   if (!sel && attaching && attaching === hashCode()) return <div className="gs"><div className="frame home lgx"><header className="dash-head"><button className="backbtn" onClick={() => { location.hash = "#/leagues"; }} aria-label="Back"><ChevronLeft size={20} /></button><h2>Leagues</h2><span /></header><div className="panel"><GsLoading label="Opening league" home /></div></div></div>;
   if (sel) return <LeagueView key={sel.code + "|" + acctKey + "|" + (sel._mgmt ? "m" : "g")} l={sel} onBack={close} onLeave={() => { if (sel._mgmt) { dropStaffGrant("league", sel.code); leaveMgmt("league", sel.code); } else forgetLeague(sel.code); close(); }} />;
 
@@ -254,6 +260,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     const d = await leagueState(cred);
     if (d === null) { setLoadErr("offline"); return; }
     if (!d.ok && FACSEC8_ERRS.has(d.error)) { setLoadErr("staff:" + d.error); setStaffMsg(d.message || ""); return; } // FACSEC8
+    if (!d.ok && d.error === "sandbox-auth") { setLoadErr("testonly"); return; } // GAP-4a
     if (!d.ok && d.error === "account_mismatch") { setLoadErr("account"); return; } // P10-D
     if (!d.ok) { setLoadErr("denied"); return; }
     setLoadErr(""); setData(d);
@@ -319,6 +326,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       <div className="gs"><div className="frame home lgx">{head}
         <div className="panel">
           {loadErr === "" && <GsLoading label="Opening league" home onRetry={() => load()} />}{/* LOAD9 */}
+          {loadErr === "testonly" && <TestClubOnly what="league" bare />}
           {loadErr === "offline" && <div className="lgx-card"><p className="lgx-empty">Couldn't reach the league. Check your connection.</p>
             {cachedSeats(me).slice(0, 1).map((c) => <button key={c.roundCode} className="lg9-cta" onClick={() => openRound(c.roundCode)} data-testid="lg9-offline-resume">Resume My Round</button>)/* LGDASH9: the round works offline */}
             <button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button></div>}

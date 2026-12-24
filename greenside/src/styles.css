@@ -6833,3 +6833,12 @@ button.fr-who { cursor: pointer; }
 .spm-item button { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; margin: -8px -8px -8px 0; }
 .spm-row .addp, .spm-row .linkbtn { min-height: 44px; }
 .fr-view .ghostbtn { min-height: 48px; }
+
+/* GAP-4a — "this is a GS2 test event" (testers only): calm, informational, never an error colour. */
+.tco { margin: 24px 16px; padding: 24px 18px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; color: var(--ink); }
+.tco > svg { color: var(--mut); }
+.tco h2 { margin: 0; font-size: 19px; font-weight: 800; }
+.tco p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--ink); max-width: 34em; }
+.tco p.tco-sub { color: var(--mut); font-size: 14px; }
+.tco-acts { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 320px; margin-top: 8px; }
+.tco-acts button { min-height: 44px; }

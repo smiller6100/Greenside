@@ -236,6 +236,14 @@ export class League implements DurableObject {
     const meta = await this.ctx.storage.get<any>("meta");
     if (!meta) return new Response("No league", { status: 404 });
 
+    // GAP-4a — a league of the GS2 Test Golf Club (test environment, owned by the test club) is tester-only. Every
+    // golfer-facing route is refused unless the Worker has confirmed the caller as an eligible tester on THIS request
+    // (x-sbx-internal, which the Worker strips from anything a client sends). Worker-internal maintenance routes
+    // (/__*, /create, /commish-recover) are not golfer-facing and stay reachable. Ordinary leagues never enter here.
+    if (meta.env === "test" && request.headers.get("x-sbx-internal") !== "1" && !/\/(__[A-Za-z0-9_-]+|create|commish-recover)$/.test(path)) {
+      const so = normOwner(meta.owner);
+      if (so.kind === "facility" && so.facilityId === SANDBOX_ORG_ID) return J({ ok: false, error: "sandbox-auth", env: "test", sandbox: true }, 403);
+    }
     // Public: league name + member count only (no roster names — minimal disclosure).
     if (path.endsWith("/info")) {
       const members = await this.members();
