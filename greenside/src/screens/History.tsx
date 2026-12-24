@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, Flag, Users, Trophy, ChevronRight, Pencil, Trash2, RotateCcw, Play, Share2, Plus, MapPin, ChevronDown } from "lucide-react";
-import { getAccount, syncDown, deleteRound, restoreRound, listDeletedRounds, setRoundPlayedDate } from "../lib/account";
+import { getAccount, syncDown, deleteRound, restoreRound, listDeletedRounds, setRoundPlayedDate, roundCardInfo, correctRoundCard, type CardInfo } from "../lib/account";
+import CoursePicker, { type CoursePick } from "../components/CoursePicker";
 import { askConfirm } from "../components/ui/ask9";
 import { Sheet } from "../components/ui/Sheet";
 import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, playedAtOf, revisionOf, type RoundRecord } from "../lib/history";
@@ -173,15 +174,52 @@ export default function History() {
   // (every player sees the correction) and its play date is corrected here.
   const [editing, setEditing] = useState<RoundRecord | null>(null);
   const [editDate, setEditDate] = useState("");
+  // P12E — course / tee of a round played live: corrected on the round's own card by the server (see
+  // lib/account.correctRoundCard). The sheet asks the server what this golfer may change; nothing is offered that the
+  // server would refuse.
+  const [cardInfo, setCardInfo] = useState<CardInfo | null>(null);
+  const [teeSel, setTeeSel] = useState("");
+  const [cardBusy, setCardBusy] = useState(false);
+  const [cardErr, setCardErr] = useState("");
+  const [pickCourse, setPickCourse] = useState(false);
   const edit = (r: RoundRecord) => {
     if ((r as any).imported) { location.hash = "#/import/edit/" + r.code; return; }
     setEditDate(isoOf(playedAtOf(r) || Date.now())); setEditing(r);
+    setCardInfo(null); setCardErr(""); setTeeSel("");
+    roundCardInfo(r.code).then((ci) => { if (!mounted.current) return; setCardInfo(ci); setTeeSel(ci.current?.teeName || ""); });
   };
+  const CARD_WHY: Record<string, string> = { "hole-count": "That card has a different number of holes than you played.", "hole-numbers": "That layout is not the holes you played.", "par-range": "That course's card is missing a par.",
+    "si-duplicate": "That course's card has a repeated stroke index.", "si-partial": "That course's card has an incomplete stroke index row.", "yards-range": "That course's card has a yardage that cannot be right.", "course-name": "That course has no name." };
+  const applyCard = async (change: { tee?: string; card?: any; revert?: boolean }, done: string) => {
+    if (!editing || cardBusy) return;
+    setCardBusy(true); setCardErr("");
+    const r = await correctRoundCard(editing.code, change);
+    if (!mounted.current) return;
+    setCardBusy(false);
+    if (!r.ok) { setCardErr(r.status === 0 ? "You're offline. Connect and try again." : r.status === 403 ? "Only the golfer who started this round can change its course or tee." : r.status === 409 && r.error === "protected" ? "This round is part of a competition. Its organizer corrects the card." : (CARD_WHY[String(r.reason)] || "That change could not be saved. Nothing was changed.")); return; }
+    const fresh = loadRounds().find((x) => x.code === editing.code) || null;
+    if (detail && detail.code === editing.code && fresh) setDetail(fresh);
+    setNote(r.unchanged ? "That is already the course and tee on this round." : done); setRev((v) => v + 1); setEditing(null);
+  };
+  const onCoursePick = (pick: CoursePick) => {
+    setPickCourse(false);
+    if (!editing) return;
+    const nums = (Array.isArray(editing.course) ? editing.course : []).map((h: any) => Number(h.num));
+    if (pick.holeNums.length !== nums.length || pick.holeNums.some((n, i) => n !== nums[i])) { setCardErr(pick.holeNums.length !== nums.length ? CARD_WHY["hole-count"] : CARD_WHY["hole-numbers"]); return; }
+    if (!pick.pars || !pick.parsComplete) { setCardErr("That course has no complete scorecard yet, so the round cannot be moved to it."); return; }
+    const siOk = !!pick.si && pick.si.every((v) => Number.isInteger(v) && (v as number) >= 1);
+    const course = nums.map((num, i) => ({ num, par: Number(pick.pars![i]), si: siOk ? Number(pick.si![i]) : 0, yards: pick.yards && pick.yards[i] != null ? Number(pick.yards[i]) : 0 }));
+    const tee = pick.teeName || "";
+    void applyCard({ card: { courseName: pick.name, courseWhere: pick.where || "", courseId: pick.id, course, teeName: tee, rating: pick.rating ?? null, slope: pick.slope ?? null, lat: pick.lat ?? null, lng: pick.lng ?? null,
+      tees: tee ? [{ name: tee, holes: course, rating: pick.rating ?? null, slope: pick.slope ?? null }] : null } }, `Course changed to ${pick.name}. Net scores, stats and your handicap estimate are updated.`);
+  };
+  const cardLine = (c: { courseName: string; teeName: string; par: number }) => [c.courseName || "Course", c.teeName ? `${c.teeName} tees` : null, c.par ? `par ${c.par}` : null].filter(Boolean).join(" \u00b7 ");
   const today = isoOf(Date.now());
   const editDateTs = /^\d{4}-\d{2}-\d{2}$/.test(editDate) && editDate <= today ? new Date(editDate + "T12:00:00").getTime() : NaN;
   const saveDate = () => { if (!editing || !Number.isFinite(editDateTs)) return; if (setRoundPlayedDate(editing.code, editDateTs)) { setNote("Date updated."); setRev((v) => v + 1); if (detail && detail.code === editing.code) setDetail({ ...detail, playedAt: editDateTs } as any); } setEditing(null); };
   const editScores = (r: RoundRecord) => { try { sessionStorage.setItem(`gs:openScore:${r.code}`, "1"); } catch { /* */ } location.hash = `#/r/${r.code}`; };
   const editSheet = editing && (
+    <>
     <Sheet title="Edit round" subtitle={rowTitle(editing)} onClose={() => setEditing(null)} testId="hist-edit">
       <label className="hist-edit-f"><span>Date played</span>
         <input type="date" value={editDate} max={today} onChange={(e) => setEditDate(e.target.value)} />
@@ -190,7 +228,37 @@ export default function History() {
       <button className="primary" disabled={!Number.isFinite(editDateTs) || editDate === isoOf(playedAtOf(editing) || 0)} onClick={saveDate}>Save date</button>
       <button className="ghostbtn" onClick={() => editScores(editing)}><Pencil size={15} /> Edit scores, putts and fairways</button>
       <p className="hint left">Scores are corrected on the round's own scorecard{Array.isArray(editing.players) && editing.players.length > 1 ? ", so every player sees the correction" : ""}. Your stats and handicap estimate update as soon as you change one.</p>
+      <section className="hist-fix" aria-labelledby="hist-fix-h" data-testid="hist-fix" aria-busy={cardBusy || !cardInfo || undefined}>
+        <h3 id="hist-fix-h">Course and tee</h3>
+        {!cardInfo ? <p className="hint left" role="status">Checking this round…</p>
+          : !cardInfo.ok ? <p className="hint left" data-testid="hist-fix-na">{cardInfo.status === 0 ? "Connect to change the course or tee." : cardInfo.status === 403 ? (getAccount() ? "The course and tee can be changed by the golfer who started this round." : "Sign in as the golfer who started this round to change its course or tee.") : cardInfo.status === 409 ? "This round is part of a competition. Its organizer corrects the card." : "The course and tee of this round cannot be changed here."}</p>
+          : <>
+            <p className="hist-fix-cur" data-testid="hist-fix-cur">{cardLine(cardInfo.current!)}</p>
+            {(cardInfo.tees || []).length > 1 && (
+              <div className="hist-fix-row">
+                <label className="hist-edit-f"><span>Tee played</span>
+                  <select data-testid="hist-fix-tee" value={teeSel} onChange={(e) => setTeeSel(e.target.value)} disabled={cardBusy}>
+                    {!(cardInfo.tees || []).some((t) => t.name === teeSel) && <option value={teeSel}>{teeSel || "Choose a tee"}</option>}
+                    {(cardInfo.tees || []).map((t) => <option key={t.name} value={t.name}>{t.name}{t.total ? ` \u00b7 ${t.total} yds` : ""}{t.par ? ` \u00b7 par ${t.par}` : ""}</option>)}
+                  </select>
+                </label>
+                <button className="primary" data-testid="hist-fix-save" disabled={cardBusy || !teeSel || teeSel === cardInfo.current!.teeName} onClick={() => applyCard({ tee: teeSel }, `Tee changed to ${teeSel}. Net scores, stats and your handicap estimate are updated.`)}>Save tee</button>
+              </div>
+            )}
+            <button className="ghostbtn" data-testid="hist-fix-course" disabled={cardBusy} onClick={() => { setCardErr(""); setPickCourse(true); }}><MapPin size={15} /> Change course</button>
+            {cardInfo.corrected && cardInfo.asPlayed && (
+              <p className="hint left" data-testid="hist-fix-orig">First recorded as {cardLine(cardInfo.asPlayed)}.</p>
+            )}
+            {cardInfo.corrected && cardInfo.asPlayed && (
+              <button className="ghostbtn" data-testid="hist-fix-revert" disabled={cardBusy} onClick={() => applyCard({ revert: true }, "The round is back on the course and tee it was first recorded with.")}><RotateCcw size={15} /> Restore the first recorded course and tee</button>
+            )}
+            <p className="hint left">Your scores stay exactly as entered. Strokes received, net scores and stats are worked out again from the corrected card{Array.isArray(editing.players) && editing.players.length > 1 ? ", for every player in the round" : ""}.</p>
+          </>}
+        {cardErr && <p className="hint left hist-fix-err" role="alert">{cardErr}</p>}
+      </section>
     </Sheet>
+    {pickCourse && <CoursePicker open onClose={() => setPickCourse(false)} onPick={onCoursePick} defaultHoles={Array.isArray(editing.course) ? editing.course.length : 18} initialQuery="" />}
+    </>
   );
   // A-01 — open the OFFLINE snapshot for review (no live session needed). An in-progress round offers a
   // live "Resume"; a completed round is reviewed from its saved scorecard and can still be reopened live.
@@ -226,7 +294,7 @@ export default function History() {
         <div className="panel">
           {/* PREMIUM (PA-14) — titled like its History row (a synced round's internal name, e.g. "Finished Round",
               no longer replaces the course); the course is not repeated when it already is the title. */}
-          <p className="hint left">{[rowTitle(detail) !== detail.courseName ? (detail.courseName || null) : null, fmtPlayedDate(detail, "long") || null, finished ? null : "in progress"].filter(Boolean).join(" · ")}</p>
+          <p className="hint left">{[rowTitle(detail) !== detail.courseName ? (detail.courseName || null) : null, (detail as any).teeName ? `${(detail as any).teeName} tees` : null, fmtPlayedDate(detail, "long") || null, finished ? null : "in progress", (detail as any).cardFix ? "course or tee corrected" : null].filter(Boolean).join(" · ")}</p>
           {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : <RoundSnapshot snap={detail} />}
           {kindOf(detail) === "competition" && !isCupRecord(detail) && <p className="hint left">Scores in a competition are corrected by its organizer.</p>}
           <div className="hist-detail-acts">

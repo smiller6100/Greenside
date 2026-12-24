@@ -154,6 +154,7 @@ bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement
 bundle worker/sharedMap.ts            sharedmap_bundle.mjs  # P12R3 shared-map identity / load / bank path (fail-closed tests)
 bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Center store (module-level test on node:sqlite)
 bundle worker/sandboxSim.ts sandboxsim_bundle.mjs   # P13 (workstream D)
+bundle worker/cardCorrect.ts          cardcorrect_bundle.mjs  # P12E round course / tee correction (pure validators)
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -310,6 +311,7 @@ run "P12R real-course corpus (official Legend cards vs OSM)" "node" worker/p12_r
 run "P12R3 shared-map integrity + verified-map conflicts (real OSM fixtures)" "node" worker/p12r3_integrity_test.mjs
 run "P12R3 universal OSM engine + worldwide corpus (geometry only)" "node" worker/p12r3_universal_test.mjs
 run "P12R history: deletion generations" "node" worker/p12r_history_test.mjs
+run "P12E round course / tee correction + history integrity" "node" worker/p12e_correct_test.mjs
 run "P12R rollback safety (Package 11 build on current data)" "node" worker/p12r_rollback_test.mjs
 run "P12R3 sandbox and account security" "node" worker/p12r3_sandbox_test.mjs
 run "P12R3 review: map authority (rename, cache, partial card, layout publish, admin pin)" "node" worker/p12r3_review_test.mjs

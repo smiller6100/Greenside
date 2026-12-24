@@ -349,6 +349,45 @@ export function setRoundPlayedDate(code: string, ts: number): boolean {
   pushRound(all[i]);
   return true;
 }
+// P12E — correcting the course / tee of an everyday round played live in GS2. The round's own card is the one source
+// of truth (every player and every device reads it), so the correction is made THERE by the server
+// (POST /api/round/:code/card-correction: the coordinator token on the device that started the round, or the signed-in
+// account that started it on any device). The server validates the card, keeps the card as played, audits the change
+// and refuses competition rounds. On success this device's history record takes the corrected card at once (stats and
+// the handicap estimate are derived from it) and is pushed to the account so the golfer's other devices follow.
+export type CardBrief = { courseName: string; courseId: string | null; teeName: string; par: number; yards: number; rating: number | null; slope: number | null };
+export type CardInfo = { ok: boolean; status: number; error?: string; reason?: string; current?: CardBrief; asPlayed?: CardBrief | null; corrected?: boolean; tees?: { name: string; total: number; par: number; rating: number | null; slope: number | null }[]; audit?: any[] };
+const roundToken = (code: string): string => { try { return localStorage.getItem(`gs:admin:${code}`) || ""; } catch { return ""; } };
+export async function roundCardInfo(code: string): Promise<CardInfo> {
+  try {
+    const tk = roundToken(code);
+    const r = await fetch(`/api/round/${code}/card-correction`, { headers: { ...authHeaders(), ...(tk ? { "x-round-token": tk } : {}) } });
+    const d: any = await r.json().catch(() => ({}));
+    return { ...d, ok: r.ok && d.ok === true, status: r.status };
+  } catch { return { ok: false, status: 0, error: "offline" }; }
+}
+export async function correctRoundCard(code: string, change: { tee?: string; card?: any; revert?: boolean; reason?: string }): Promise<CardInfo & { unchanged?: boolean }> {
+  let d: any = {}; let status = 0;
+  try {
+    const r = await fetch(`/api/round/${code}/card-correction`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ ...change, token: roundToken(code) }) });
+    status = r.status; d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok !== true) return { ...d, ok: false, status };
+  } catch { return { ok: false, status: 0, error: "offline" }; }
+  if (d.card && Array.isArray(d.card.course)) {
+    const all = loadLocalRounds(); const i = all.findIndex((r) => r && r.code === code);
+    if (i >= 0) {
+      const k = d.card; const next: any = { ...all[i], course: k.course, courseName: k.courseName || all[i].courseName, teeName: k.teeName || "", rating: k.rating ?? null, slope: k.slope ?? null, courseId: k.courseId ?? null,
+        savedAt: Math.max(Date.now(), (Number(all[i].savedAt) || 0) + 1) };
+      if (d.cardFix) next.cardFix = d.cardFix; else delete next.cardFix;
+      // The composed name leads with the course ("Course · date · type"): keep the rest, replace the course.
+      if (typeof next.name === "string" && all[i].courseName && next.name.startsWith(all[i].courseName)) next.name = next.courseName + next.name.slice(String(all[i].courseName).length);
+      all[i] = next;
+      if (saveLocalRoundsSafe(all)) pushRound(next);
+      try { window.dispatchEvent(new Event("gs:rounds")); } catch { /* */ }
+    }
+  }
+  return { ...d, ok: true, status };
+}
 export function deleteRound(code: string) {
   const ctx = opCtx();
   const all = loadLocalRounds();

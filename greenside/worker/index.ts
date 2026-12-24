@@ -1275,7 +1275,7 @@ async function competitionCourseGate(env: Env, cfg: any, opts?: { requireCourse?
   return g;
 }
 
-async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { code: string; adminToken: string; tag: string }): Promise<{ code: string; adminToken: string; lat?: number; lng?: number; existed?: boolean }> {
+async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { code: string; adminToken: string; tag: string }, creatorAcct?: string | null): Promise<{ code: string; adminToken: string; lat?: number; lng?: number; existed?: boolean }> {
   const code = fixed?.code || genCode();
   const adminToken = fixed?.adminToken || genCode(20);
   const isTest = normEnv(cfg.env) === "test";
@@ -1286,7 +1286,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
     try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); const vg = gg ? validLatLng(gg.lat, gg.lng) : null; if (vg) { lat = vg.lat; lng = vg.lng; geocoded = true; } } catch { /* non-fatal */ }
   }
   const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
-  const { lgTag: _dropTag, ...clean } = cfg || {}; // a client can never plant a tag
+  const { lgTag: _dropTag, creatorAcct: _dropCreator, ...clean } = cfg || {}; // a client can never plant a tag (or a creator account: P12E)
   // P12R3 (review, SB5) — an event of the SANDBOX organisation on the test course is a test-course round like any other:
   // readable and joinable only by an authorised tester account (the round object's account-bound gate). Decided here
   // from server facts (the event's organisation, the catalog's answer for the course id, the test course's own name and
@@ -1299,7 +1299,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   // Package 12 rule.
   let sbxEvent = false;
   if (cfg.orgId === SANDBOX_ORG_ID) sbxEvent = (await sandboxCourseStrict(env, { courseId: cfg.courseId, courseName: cfg.courseName, lat, lng })) !== false;
-  const ir: any = await (await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...clean, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null, ...(fixed ? { lgTag: fixed.tag } : {}), ...(sbxEvent ? { sbxRound: true } : {}) }) })).json().catch(() => ({}));
+  const ir: any = await (await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...clean, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null, ...(fixed ? { lgTag: fixed.tag } : {}), ...(creatorAcct ? { creatorAcct } : {}), ...(sbxEvent ? { sbxRound: true } : {}) }) })).json().catch(() => ({}));
   if (fixed && ir?.existed && ir?.lgTag !== fixed.tag) throw new Error("code-collision");
   if (fixed && ir?.existed) return { code, adminToken, lat, lng, existed: true }; // a retry: counters + catalog already done
   // Usage counters (fire-and-forget) — skipped for test/sandbox activity so analytics stay clean.
@@ -2524,7 +2524,10 @@ export default {
       const sbxBy = sandboxRound ? await sandboxEligible(env, request) : null;
       if (sandboxRound && (cfg.outing || cfg.league || cfg.tournament || cfg.roundType === "league" || cfg.roundType === "tournament" || !sbxBy)) return Response.json({ ok: false, error: "sandbox-auth", message: `${SANDBOX_NAME} is only available to its testers.` }, { status: 403 });
       delete cfg.sbxRound;
-      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: sandboxRound ? "test" : "prod", owner: null, ...(sandboxRound ? { sbxRound: true } : {}) }); // COURSE-COMP: never a client-declared owner
+      // P12E — the VERIFIED account that started an everyday round is remembered privately by the round (never in its
+      // public state), so the same golfer can correct the round's course / tee from any of their devices.
+      const creator = await accountAuth(env, request);
+      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: sandboxRound ? "test" : "prod", owner: null, ...(sandboxRound ? { sbxRound: true } : {}) }, undefined, creator ? creator.id : null); // COURSE-COMP: never a client-declared owner
       let sbx: string | undefined;
       if (sandboxRound) ctx.waitUntil(catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ note: { code, by: sbxBy!.id } }) }).catch(() => {}));
       let sbt: string | undefined, sbxExp: number | undefined;
@@ -4519,6 +4522,19 @@ export default {
       if (cSave.status === 409) return new Response(await cSave.text(), { status: 409, headers: { "content-type": "application/json" } });
       if (!cIdent && cmk.key !== cmk.legacy) await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.legacy, name: exp.course || "", map, ifAbsent: true, admin: true, by: cby, reason: creason }) }).catch(() => {});
       return Response.json({ ok: true, holes: map.holes.length });
+    }
+
+    // ---- P12E: correct the course / tee of an everyday round after it was played (worker/GolfRound.ts cardCorrect).
+    // The round object decides everything: competition rounds are refused, the caller must hold the round's
+    // coordinator token or be the verified account that started it, the card is validated, the change is audited and
+    // the as-played card is kept. The account header is verified HERE; the object never trusts a client account id.
+    const ccm = path.match(/^\/api\/round\/([A-Za-z0-9]+)\/card-correction$/);
+    if (ccm && (request.method === "POST" || request.method === "GET")) {
+      const a = await accountAuth(env, request);
+      const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(ccm[1].toUpperCase()));
+      const tok = request.method === "GET" ? (request.headers.get("x-round-token") || "") : "";
+      const r = await stub.fetch("https://do/card-correct", { method: request.method, headers: { "content-type": "application/json", ...(a ? { "x-account": a.id } : {}), ...(tok ? { "x-round-token": tok } : {}) }, body: request.method === "POST" ? await request.text() : undefined });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
 
     // ---- Sponsor logos for a round (read public, set by admin token) ----

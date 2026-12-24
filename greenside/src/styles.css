@@ -6733,3 +6733,34 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
   .pz-tv.dsp .dsp-boardcol { overflow:visible; }
 }
 .dsp-coursepanel .cm-btn { margin-top:8px; width:auto; }
+/* P12E — no clipped chart values or statistics labels (390 px, larger text, long names, three-digit values).
+   Names wrap instead of being cut with an ellipsis; values keep their own column and never shrink. */
+.hist-name { display: block; -webkit-line-clamp: unset; overflow: visible; overflow-wrap: anywhere; }
+.bagrow-nm, .bagrow-meta { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.st-clubs .st-club { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n v" "t v"; column-gap: 11px; row-gap: 4px; align-items: center; }
+.st-clubs .st-club-n { grid-area: n; overflow-wrap: anywhere; }
+.st-clubs .st-club-track { grid-area: t; flex: none; }
+.st-clubs .st-club-v { grid-area: v; white-space: nowrap; }
+@media (max-width: 520px) {
+  .st-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-filters .st-fsel:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+.st-fsel select { text-overflow: ellipsis; }
+.st-tile b, .st-par b, .st-pb b, .st-hcp-v, .st-fw-c, .st-fw-p, .st-club-v, .hist-gross, .bagrow-d b { overflow-wrap: normal; white-space: nowrap; }
+/* P12E — History: course / tee correction inside the Edit round sheet */
+.hist-fix { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.hist-fix h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); }
+.hist-fix-cur { margin: 0; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.hist-fix-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.hist-fix-row .hist-edit-f { flex: 1 1 180px; min-width: 0; margin-bottom: 0; }
+.hist-fix-row .primary { flex: 0 0 auto; min-height: 46px; }
+.hist-edit-f select { min-height: 46px; width: 100%; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
+.hist-fix .ghostbtn { min-height: 44px; white-space: normal; text-align: left; }
+.hist-fix .hint { margin: 0; }
+.hist-fix-err { color: var(--over, #b3372a); font-weight: 600; }
+/* P12E — scorecard review: a long golfer name wraps in its own column; the result keeps one line and never leaves the card */
+.rd-name { min-width: 0; overflow-wrap: anywhere; }
+.rd-score { flex: 0 0 auto; white-space: nowrap; }
+/* The scorecard grid keeps its designed name column (ellipsis + the tap-to-reveal full name above the tables). With
+   larger text a nine scrolls sideways instead of cutting its totals column. */
+.scard-nine { overflow-x: auto; overflow-y: hidden; }
