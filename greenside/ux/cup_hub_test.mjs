@@ -11,14 +11,16 @@
 //     rendered small-text contrast >= 4.5:1
 // Screenshots -> docs/review/cup/ (deviceScaleFactor 1, JPEG). Needs: npx vite build + worker_bundle.mjs.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8941, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "cup"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "cup"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -107,7 +109,7 @@ await sleep(1500);
 st = await cupState(C);
 ok(st.matches[0].scores[JANE]?.[15] === 3 || st.matches[0].scores[JANE]?.[15] === 4, "seed: scores persisted");
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const newCtx = async (w, h, { acc = null, admin = false, mode = "coastal", reduced = false } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, reducedMotion: reduced ? "reduce" : "no-preference" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler/, (r) => r.abort());

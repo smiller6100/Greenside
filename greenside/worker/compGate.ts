@@ -19,6 +19,7 @@
 // A casual round is never gated (honest raw scoring stays available). Sandbox ("test" env) events are judged on
 // structure only: they never read or write the shared catalog.
 import { competitionIssues } from "./cardValidate.ts";
+import { printedCategories } from "../src/lib/teeCat.ts"; // tee categories
 import { SANDBOX_NAME } from "./sandboxCourse.ts";
 
 // P12R3 (review) — the synthetic test course never hosts a production competition, WHICHEVER way the card names it
@@ -63,7 +64,10 @@ export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boo
   // The snapshot must be the named tee's own card in the event's own tee list too (unknown tee / missing hole refused).
   if (cfg.teeName && Array.isArray(cfg.tees) && cfg.tees.length) {
     const tee = cfg.tees.find((t: any) => t && t.name === cfg.teeName);
-    const th: any[] = tee && Array.isArray(tee.holes) ? tee.holes : [];
+    // With a scoring category the tee's row is that category's row (par / SI the tee's card prints for it).
+    const catRow = (h: any) => { const bc = cfg.teeCategory ? h?.byCat?.[String(cfg.teeCategory)] : null; return bc ? { ...h, par: Number(bc.par) || h.par, si: Number(bc.si) || h.si } : h; };
+    if (cfg.teeCategory && tee && printedCategories(tee).length && !printedCategories(tee).includes(String(cfg.teeCategory))) return { error: "tee-category-unknown", message: `The ${cfg.teeName} card has no separate row for that category. Pick the tee again.` };
+    const th: any[] = tee && Array.isArray(tee.holes) ? tee.holes.map(catRow) : [];
     if (!th.length) return { error: "tee-unknown", message: `The ${cfg.teeName} tee isn't on this scorecard. Pick one of its tees.` };
     const mism = holes.some((h: any) => { const t = th.find((x: any) => Number(x.num) === Number(h.num) && String(x.nine || "") === String(h.nine || "")); return !t || (Number(t.par) || 0) !== (Number(h.par) || 0) || (netPossible && (Number(t.si) || 0) !== (Number(h.si) || 0)); });
     if (mism) return { error: "tee-card-mismatch", message: `The scorecard doesn't match the ${cfg.teeName} tee's par and stroke index. Pick the tee again so its own card is used.` };
@@ -80,7 +84,8 @@ export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boo
   let r: any = null;
   try {
     r = cat ? await cat.get(cat.idFromName("global")).fetch("https://do/compcheck", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ courseId: cfg.courseId || null, name: cfg.courseName || "", where: cfg.courseWhere || "", teeName: cfg.teeName || null, category: cfg.teeCategory || null }) })
+      body: JSON.stringify({ courseId: cfg.courseId || null, name: cfg.courseName || "", where: cfg.courseWhere || "", teeName: cfg.teeName || null, category: cfg.teeCategory || null,
+        ...(cfg.teeName ? { picks: [{ tee: cfg.teeName, category: cfg.teeCategory || null }], played: holes.map((h: any) => ({ num: Number(h.num), nine: h.nine || null })) } : {}) }) })
       .then(async (res: Response) => (res.ok ? res.json() : null)) : null;
   } catch { r = null; }
   if (!compcheckShapeOk(r)) return { error: "course-check-unavailable", status: 503, message: "The course database couldn't be checked just now, so the event wasn't created. Try again in a moment." };
@@ -96,12 +101,24 @@ export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boo
   // Compare with the SERVER's tee card.
   const ref: any[] | null = r.teeHoles;
   if (cfg.teeName && !ref) return { error: "tee-unknown", message: `The ${cfg.teeName} tee isn't on this course's scorecard. Pick one of its tees.` };
+  // Tee categories: the category must be one this tee's card prints. Never scored on another category's row.
+  if (cfg.teeCategory && (r.categoryUnknown || !cfg.teeName)) return { error: "tee-category-unknown", message: `The ${cfg.teeName || "course"} card has no separate row for that category. Pick the tee again.` };
   const card: any[] = ref || r.cardHoles || [];
   const key = (h: any) => `${h.nine || ""}#${Number(h.num)}`;
   const byKey = new Map(card.map((h: any) => [key(h), h]));
   const bad = holes.filter((h: any) => { const t: any = byKey.get(key(h)); return !t || (Number(t.par) || 0) !== (Number(h.par) || 0) || (netPossible && (Number(t.si) || 0) !== (Number(h.si) || 0)); });
   if (bad.length) return { error: "tee-card-mismatch", issues: bad.map((h: any) => ({ code: "hole", hole: h.num })), message: `The scorecard doesn't match the ${cfg.teeName || "course"} card on hole${bad.length > 1 ? "s" : ""} ${bad.map((h: any) => h.num).join(", ")}. Pick the tee again so its own card is used.` };
   cfg.courseId = r.id; cfg.courseRev = r.version; cfg.courseSource = "catalog";
+  // The authoritative card for this tee and category (par, stroke index, yardage, rating, slope), for the caller's
+  // snapshot: rating and slope are the SERVER's values for the category, never the client's.
+  const tc = Array.isArray(r.picked) ? r.picked[0] : null;
+  if (tc && Array.isArray(tc.holes) && tc.holes.length === holes.length) {
+    // A category's rating and slope decide course handicaps: with a category chosen, the event's values must be the
+    // catalog's own for that tee and category (both unknown is fine; a borrowed or stale value is refused).
+    if (cfg.teeCategory && ("rating" in cfg || "slope" in cfg) && ((cfg.rating ?? null) !== (tc.rating ?? null) || (cfg.slope ?? null) !== (tc.slope ?? null)))
+      return { error: "tee-card-mismatch", message: `The rating and slope don't match the ${cfg.teeName} tee's card for that category. Pick the tee again so its own card is used.` };
+    cfg.teeCard = tc;
+  }
   return null;
 }
 

@@ -10,6 +10,7 @@
 //   5. signing out of the account ends the admin session in the page and on the server (review)
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/p12r3_adminauth_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -19,7 +20,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const until = async (fn, ms = 10000, step = 100) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) return null; await new Promise((r) => setTimeout(r, step)); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P12R3A_PORT) || 8993, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "p12"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
+const SHOTS = evidenceDir(ROOT, "p12"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 const PERSIST = mkdtempSync(join(tmpdir(), "p12r3app-"));
 const mk = (extra = {}) => new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", ...extra }, outboundService: async () => new Response("no network in test", { status: 599 }),

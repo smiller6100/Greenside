@@ -23,16 +23,18 @@
 // Screenshots (390x844, signature + daylight) -> docs/review/scoreops/.
 // Run (after `npx vite build` + the worker bundle): node ux/score_ops_integrity_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
 const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _t0) / 1000).toFixed(1) + "s]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8947, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs/review/scoreops"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "scoreops"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -103,7 +105,7 @@ const cupScore = async (h) => (await get(`/api/cup/${C}`)).matches[0].scores[ME]
 const cupStat = async (h) => (await get(`/api/cup/${C}`)).matches[0].stats?.[ME]?.[h - 1] || {};
 log("seeded cup", C);
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 async function openCup(acc = accOf(SAM, "Sam Miller", "opssam")) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());

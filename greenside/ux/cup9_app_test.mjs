@@ -11,15 +11,17 @@
 //   + 390x844 / 320x700 / 1280x860, signature / daylight / battery; no horizontal overflow; contrast; no page errors
 // Screenshots -> docs/review/cup9/. Build first: npx vite build; npx esbuild worker/index.ts ... worker_bundle.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = process.env.CUP9_SHOTS === "0" ? null : join(ROOT, "docs", "review", "cup9"); if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const SHOTS = process.env.CUP9_SHOTS === "0" ? null : evidenceDir(ROOT, "cup9"); if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1", SPECT_GAP_MS: "300" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -127,7 +129,7 @@ const SAMPLE = (sels) => {
 };
 const contrast = async (pg, sels, tag) => { for (const s of await pg.evaluate(SAMPLE, sels)) { if (s.missing) { ok(false, `contrast ${tag}: ${s.sel} missing`); continue; } ok(s.r >= 4.5, `contrast ${tag} ${s.sel} ${s.r.toFixed(2)}:1`); } };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const MODES = ["coastal", "apex", "lowpower"];
 const SIZES = [[390, 844], [320, 700], [1280, 860]];
 

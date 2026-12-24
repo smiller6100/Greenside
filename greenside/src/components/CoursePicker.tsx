@@ -6,6 +6,7 @@ import { recordCourse, recentlySearched, guestCourseCandidates, confirmGuestCour
 import { composeNines, ninesFromHoles, type Hole } from "../lib/golf";
 import { validateCard, geometryVsCard, type CardReport, type GeoReport } from "../lib/courseQA";
 import { assessCard } from "../lib/scorecardTrust"; // PAR9
+import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
 
 // R-SHARED-3 — ONE shared course picker for every place a golfer chooses a course:
 //   * everyday play (Home → Start): `variant="inline"` renders the discovery list in place on the setup
@@ -33,6 +34,7 @@ export type CoursePick = {
   si: (number | null)[] | null;       // stroke index aligned to holeNums, when the catalog has it
   yards: (number | null)[] | null;    // selected-tee yardages aligned to holeNums, when available
   teeName?: string;
+  teeCategory?: string | null;        // the tee card's scoring category (men / women / ...) when its rows differ; pars / si / rating / slope are then that category's
   rating?: number | null;
   slope?: number | null;
   layout: "18" | "front9" | "back9" | "9" | "nines";
@@ -165,6 +167,9 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [tee, setTee] = useState("");
+  // Tee categories — asked only when the selected tee's card prints rows that differ (women's par / stroke index or
+  // rating on a shared tee). null = follow the tee's own default.
+  const [catPick, setCatPick] = useState<string | null>(null);
   const [layout, setLayout] = useState<"18" | "front9" | "back9" | "9">("18");
   const [ninePick, setNinePick] = useState<number[]>([]);
   const [err, setErr] = useState("");
@@ -298,7 +303,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       const qa = validateCard({ holes: data.holes || [], tees: data.tees || [], defaultTee: data.defaultTee || null });
       setDetail({ id: String(data.id || hit.id), version: data.version != null ? String(data.version) : (data.rev != null ? String(data.rev) : null), name: String(data.name || hit.name), where: String(data.where || hit.where || ""), holes, tees, defaultTee, nines, lat, lng, raw: data, qa });
       setNinePick(pick);
-      setTee(defaultTee);
+      setTee(defaultTee); setCatPick(null);
       { const dt = tees.find((t) => t.name === defaultTee); const n = (dt?.holes || holes).length;
         setLayout(n === 9 ? "9" : pre?.layout === "front9" || pre?.layout === "back9" ? pre.layout : "18"); }
       // Competition: load the hole map (same GET the hole view uses — saved map first) for the card-vs-map check.
@@ -367,6 +372,9 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     return { yds, par, rs: rated && t.rating != null && t.slope != null ? `${t.rating}/${t.slope}` : null };
   };
 
+  const rawTee = detail && !detail.nines ? (detail.raw?.tees || []).find((t: any) => t && String(t.name) === tee) : null;
+  const catOpts = rawTee ? categoryOptions(rawTee) : [];
+  const cat = catOpts.length ? (catPick != null && catOpts.some((o) => o.value === catPick) ? catPick : (defaultCategory(rawTee) || "")) : "";
   function confirm() {
     if (!detail || !sheet) return;
     if (detail.nines && ninePick.length) {
@@ -408,6 +416,16 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     // nine, but NOT for a front/back nine carved out of an 18-hole course — don't present an 18-hole
     // rating/slope as a nine-hole rating/slope.
     const ratingValid = layoutFinal === "18" || ordered.length === 9;
+    // A chosen category brings ITS par, stroke index, rating and slope (the server checks them against the catalog).
+    const tc = cat ? resolveTeeCard(detail.raw?.tees || [], tee, cat, slice.map((h) => ({ num: h.num, nine: h.nine || null }))) : null;
+    if (tc) { sheet.onPick({
+      id: detail.id, version: detail.version, name: detail.name, where: detail.where,
+      holeNums, pars: tc.holes.map((h) => h.par || null), parsComplete: tc.holes.every((h) => h.par > 0), si: tc.holes.some((h) => h.si > 0) ? tc.holes.map((h) => h.si || null) : null, yards: anyYd ? yards : null,
+      teeName: tc.tee, teeCategory: tc.category, rating: tc.rating, slope: tc.slope,
+      layout: layoutFinal, holes: slice.length,
+      lat: detail.lat, lng: detail.lng, teeTotal: yards.every((y) => typeof y === "number") ? yards.reduce((a: number, y) => a + (y || 0), 0) : null,
+      catalogTees: detail.raw?.tees || null, qa: qaSummary(),
+    }); sheet.onClose(); return; }
     sheet.onPick({
       id: detail.id, version: detail.version, name: detail.name, where: detail.where,
       holeNums, pars: anyPar ? pars : null, parsComplete, si: anySi ? si : null, yards: anyYd ? yards : null,
@@ -593,11 +611,20 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                 <div className="ag-lbl">Tees</div>
                 <div className="cp-tees">
                   {teeList.map((t) => { const f = teeFacts(t); const meta = [f.yds ? `${f.yds.toLocaleString()} yds` : null, f.par ? `Par ${f.par}` : null, f.rs].filter(Boolean).join(" · "); return (
-                    <button key={t.name} className={tee === t.name ? "on" : ""} aria-pressed={tee === t.name} onClick={() => setTee(t.name)}>
+                    <button key={t.name} className={tee === t.name ? "on" : ""} aria-pressed={tee === t.name} onClick={() => { setTee(t.name); setCatPick(null); }}>
                       {tee === t.name ? <Check size={14} /> : null}{t.name}{meta ? <em className="cp-tee-meta">{meta}</em> : null}
                     </button>
                   ); })}
                 </div>
+              </div>
+            )}
+            {catOpts.length > 0 && (
+              <div className="cp-group">
+                <div className="ag-lbl">Scorecard for</div>
+                <div className="cp-seg" role="group" aria-label="Scorecard category" data-testid="cp-cat">
+                  {catOpts.map((o) => <button key={o.value || "base"} className={cat === o.value ? "on" : ""} aria-pressed={cat === o.value} onClick={() => setCatPick(o.value)}>{o.label}</button>)}
+                </div>
+                <div className="cp-note">This tee's card prints a separate row. Par, stroke index and rating follow the one you choose.</div>
               </div>
             )}
             {/* P3 — data checks. Import: a quiet note on structural problems. Competition: the same plus the

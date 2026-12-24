@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import QrShare from "../components/qr/QrShare"; // Workstream G
 import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ChevronDown, ArrowUpCircle, UserCheck, Eye, AlertTriangle } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import { askConfirm } from "../components/ui/ask9"; // WSF: no native confirm()
 
 // Stage A.2c/A.2d — staff registration management panel (A.2d-review hardening F4/F5/F6). Rendered in
 // the outing detail, bound to the deep-link orgId/code. Responsive for phone/tablet/desktop.
@@ -178,12 +180,13 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
       ) : (
         <div className="rm-linkcard">
           <div className="rm-linkrow">
-            <div className="rm-qr">{signupUrl ? <QRCodeSVG value={signupUrl} size={92} level="M" /> : <button className="rm-qr-ph" onClick={showLink} title="Show signup link"><Eye size={22} /></button>}</div>
+            <div className="rm-qr">{signupUrl ? <QRCodeSVG title="Signup link QR code" value={signupUrl} size={92} level="M" /> : <button className="rm-qr-ph" onClick={showLink} title="Show signup link"><Eye size={22} /></button>}</div>
             <div className="rm-linkmeta">
               <div className="rm-badge-open"><span className="dot" /> Signup QR — registration open</div>
               {signupUrl ? (
                 <><div className="rm-link" title={signupUrl}>{signupUrl}</div>
-                <button className="rm-ghost sm" onClick={() => { navigator.clipboard?.writeText(signupUrl); setCopied(true); setTimeout(() => setCopied(false), 1600); }}><Link2 size={13} /> {copied ? "Copied" : "Copy link"}</button></>
+                <button className="rm-ghost sm" onClick={() => { navigator.clipboard?.writeText(signupUrl); setCopied(true); setTimeout(() => setCopied(false), 1600); }}><Link2 size={13} /> {copied ? "Copied" : "Copy link"}</button>
+                <QrShare value={signupUrl} title="Outing registration" /></>
               ) : canManage ? <button className="rm-ghost sm" onClick={showLink}><Eye size={13} /> Show signup link &amp; QR</button> : <div className="rm-muted">Registration is open.</div>}
             </div>
           </div>
@@ -229,7 +232,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
               <div className="rm-regactions">
                 {canBoard && r.kind === "team" && r.status === "registered" && r.golfers.length > 1 && r.golfers.some((g: any) => g.checkin !== "checkedin") && <button className="rm-ghost sm" disabled={busy} aria-label={`Check in all of ${r.teamName || "group"}`} title="Check in the whole group" onClick={() => checkInTeam(r)}><UserCheck size={14} /> Check in all</button>}
                 {canManage && (<>
-                  {r.status === "waitlisted" && <button className="rm-ic" aria-label="Promote from waitlist" title="Promote" onClick={async () => { const d = await act({ action: "promote", regId: r.id }); if (d && d.error === "fifo" && confirm("An earlier waitlisted entry is ahead in line. Promote this one anyway? This override is recorded.")) act({ action: "promote", regId: r.id, override: true }); }}><ArrowUpCircle size={16} /></button>}
+                  {r.status === "waitlisted" && <button className="rm-ic" aria-label="Promote from waitlist" title="Promote" onClick={async () => { const d = await act({ action: "promote", regId: r.id }); if (d && d.error === "fifo" && (await askConfirm("An earlier waitlisted entry is ahead in line. This override is recorded.", { title: "Promote this entry anyway?", confirmLabel: "Promote anyway" }))) act({ action: "promote", regId: r.id, override: true }); }}><ArrowUpCircle size={16} /></button>}
                   {r.status !== "cancelled" && <button className="rm-ic" aria-label="Cancel registration" title="Cancel" onClick={() => act({ action: "cancel", regId: r.id })}><X size={16} /></button>}
                   <button className={"rm-ic danger" + (confirmId === r.id ? " on" : "")} aria-label={confirmId === r.id ? "Confirm delete" : "Delete registration"} title="Delete" onClick={() => { if (confirmId === r.id) { act({ action: "delete", regId: r.id }); setConfirmId(null); } else { setConfirmId(r.id); setTimeout(() => { if (mountedRef.current) setConfirmId((c) => c === r.id ? null : c); }, 3000); } }}><Trash2 size={16} />{confirmId === r.id && <span className="rm-confirm">Confirm</span>}</button>
                 </>)}
@@ -258,7 +261,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
         </div>
       )}
 
-      {canManage && counts.total > 0 && <button className="rm-purge" onClick={async () => { if (confirm("Remove all stored email/phone for this outing? Names and history stay.")) { const d = await act({ action: "purgeContact" }); if (d.ok) flash("Contact data purged."); } }}>Purge contact data</button>}
+      {canManage && counts.total > 0 && <button className="rm-purge" onClick={async () => { if (await askConfirm("Names and history stay.", { title: "Remove all stored email and phone for this outing?", confirmLabel: "Remove contact data", danger: true })) { const d = await act({ action: "purgeContact" }); if (d.ok) flash("Contact data purged."); } }}>Purge contact data</button>}
       </>)}
 
       <WalkinPicker open={showWalkin} cfg={cfg} onClose={() => setShowWalkin(false)} onSave={async (body) => { const d = await act({ ...body, opId: "walk_" + Date.now() }); if (d.ok) { flash(d.status === "waitlisted" ? "Added to the waitlist (event is full)." : "Walk-in added."); return true; } return labelErr(d.error || d.reason || ""); }} />

@@ -55,10 +55,17 @@ function resolveRoute(): { code: string; group: string | null } | null {
   if (r && localStorage.getItem(`gs:ended:${r.code}`) === "1") return null;
   return r;
 }
+// ...but a golfer who opens the round's own link or QR again is told why the round did not open, and can reopen it
+// in one tap, instead of landing on the Start screen with no explanation.
+function endedInHash(): { code: string; group: string | null } | null {
+  const r = parseHash();
+  return r && localStorage.getItem(`gs:ended:${r.code}`) === "1" ? r : null;
+}
 
 export default function App() {
   fixLegacyHash(); // [INTEL-NAV] idempotent; must run before the route flags below read the hash
   const [route, setRoute] = useState(resolveRoute);
+  const [endedLink, setEndedLink] = useState(endedInHash);
   const [stats, setStats] = useState(() => location.hash.startsWith("#/stats"));
   const [profile, setProfile] = useState(() => location.hash.startsWith("#/profile"));
   const [leagues, setLeagues] = useState(() => location.hash.startsWith("#/leagues"));
@@ -75,7 +82,7 @@ export default function App() {
   const [signup, setSignup] = useState(() => location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim"));
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const on = () => { fixLegacyHash(); setHash(location.hash); setRoute(resolveRoute()); setStats(location.hash.startsWith("#/stats")); setProfile(location.hash.startsWith("#/profile")); setLeagues(location.hash.startsWith("#/leagues")); setCup(location.hash.startsWith("#/cup")); setOrg(location.hash.startsWith("#/org")); setGci(location.hash.startsWith("#/gci")); setJoin(location.hash.startsWith("#/join")); setHist(location.hash.startsWith("#/history")); setImp(location.hash.startsWith("#/import")); setBag(location.hash.startsWith("#/bag")); setFriends(location.hash.startsWith("#/friends")); setTour(isTour()); setSignup(location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim")); };
+    const on = () => { fixLegacyHash(); setHash(location.hash); setRoute(resolveRoute()); { const e = endedInHash(); if (e) setEndedLink(e); else if (location.hash.length > 2) setEndedLink(null); } setStats(location.hash.startsWith("#/stats")); setProfile(location.hash.startsWith("#/profile")); setLeagues(location.hash.startsWith("#/leagues")); setCup(location.hash.startsWith("#/cup")); setOrg(location.hash.startsWith("#/org")); setGci(location.hash.startsWith("#/gci")); setJoin(location.hash.startsWith("#/join")); setHist(location.hash.startsWith("#/history")); setImp(location.hash.startsWith("#/import")); setBag(location.hash.startsWith("#/bag")); setFriends(location.hash.startsWith("#/friends")); setTour(isTour()); setSignup(location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim")); };
     window.addEventListener("hashchange", on);
     window.addEventListener("pageshow", on); // re-check when iOS restores the tab
     // The address may have changed between the first render and this (deferred) effect, with its hashchange delivered
@@ -89,8 +96,9 @@ export default function App() {
     // render's own `route` was still empty, and the golfer landed on Home instead of the round.
     if (!route && !stats && !profile && !leagues && location.hash.includes("/r/") && !resolveRoute()) {
       try { history.replaceState(null, "", location.pathname + location.search); } catch { /* */ }
+      setHash(location.hash); // keep the app's own idea of the address in step, or the same link opened again would look unchanged
     }
-  }, [route, stats, profile, leagues]);
+  }, [route, stats, profile, leagues, hash]); // `hash`: an ended round's link opened a second time is cleared again, so a third opening is still a navigation
   let onHome = false; // PERF8
   const screen = (() => {
     if (hash.startsWith("#/watch/")) return <TourWatch key={hash} />; // WS-T5 — tournament spectator link (no sign-in)
@@ -111,7 +119,7 @@ export default function App() {
     if (leagues) return <Leagues />;
     if (stats) return <Stats />;
     onHome = !route;
-    return route ? <Round key={route.code + (route.group || "")} code={route.code} joinGroup={route.group} /> : <Home />;
+    return route ? <Round key={route.code + (route.group || "")} code={route.code} joinGroup={route.group} /> : <Home endedLink={endedLink} onEndedLinkDone={() => setEndedLink(null)} />;
   })();
   // PERF8 — from Home only, and only when the browser is idle: warm the everyday round chunk (the next tap is
   // usually Start / Resume). Nothing else is prefetched.

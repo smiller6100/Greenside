@@ -10,6 +10,7 @@
 //   390x844 in Signature / Daylight / Battery Saver, 1280 desktop sheet. Screenshots -> docs/review/par9/.
 // Needs: npx vite build + worker_bundle.mjs.  Run: node ux/par9_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { build } from "esbuild";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
@@ -17,9 +18,10 @@ import { extname, join, normalize } from "node:path";
 import { tmpdir } from "node:os";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.PAR9_PORT || 8983), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "par9"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "par9"); mkdirSync(SHOTS, { recursive: true });
 const OLD = join(ROOT, "_par9_appgate_bundle.mjs");
 await build({ entryPoints: [join(ROOT, "worker/index.ts")], bundle: true, format: "esm", outfile: OLD, logLevel: "silent",
   plugins: [{ name: "prodgate", setup(b) { b.onLoad({ filter: /worker[\\/]competition\.ts$/ }, (a) => ({ contents: readFileSync(a.path, "utf8").replace(/\/\/ PAR9-GATE-START[\s\S]*?\/\/ PAR9-GATE-END/, ""), loader: "ts" })); } }] });
@@ -104,7 +106,7 @@ ok(st.matches[0].scores[JANE]?.[7] != null, "holes 1-8 scored (all square), hole
 const frozen = JSON.stringify(st.courses[SNAP]);
 try { adm.ws.close(); } catch {}
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const JACC = { id: jane.accountId, secret: jane.secret, name: "Jane Whitfield", username: "janepar9" };
 const DACC = { id: dana.accountId, secret: dana.secret, name: "Dana Commish", username: "danapar9" };
 const newCtx = async (w, h, { acc, admin = false, mode = "coastal" }) => {

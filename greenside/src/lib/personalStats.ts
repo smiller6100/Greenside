@@ -17,8 +17,9 @@
 //     The most-common-miss line uses its own, stated denominator: misses WITH a recorded side (left + right), and is
 //     shown only from MISS_SIDE_MIN of them.
 import { fairwayOf } from "./fairway";
+import { holesFor } from "./teeCat.ts"; // tee categories: a golfer's own card
 import { validHoleStat } from "./statValidity";
-import { sourceOf, playedAtOf, type RoundRecord, type Source } from "./history";
+import { sourceOf, playedAsOf, playedAtOf, type RoundRecord, type Source } from "./history";
 
 // STATS-CI — `invalid` counts par 4/5 fairway entries that cannot be trusted and are left out of every figure:
 // a result on a hole with no recorded score (nothing to attach the tee shot to), an unrecognised stored value, or a
@@ -80,7 +81,7 @@ export const EXCLUSION_TEXT: Record<ExclusionReason, string> = {
 };
 
 export function roundMetrics(r: RoundRecord): RM | null {
-  const course: any[] = (r as any).course || []; const sc = ((r as any).scores || {})[String(r.me)] || {}; const st = ((r as any).stats || {})[String(r.me)] || {};
+  const course: any[] = holesFor<any>(r as any, String(r.me)); const sc = ((r as any).scores || {})[String(r.me)] || {}; const st = ((r as any).stats || {})[String(r.me)] || {};
   let gross = 0, par = 0, hp = 0, girC = 0, girElig = 0, putts = 0, puttsN = 0;
   let putt1 = 0, putt3 = 0, scrTries = 0, scrMade = 0, statExcluded = 0;
   const byPar: Record<number, { d: number; n: number }> = { 3: { d: 0, n: 0 }, 4: { d: 0, n: 0 }, 5: { d: 0, n: 0 } };
@@ -114,7 +115,7 @@ export function roundMetrics(r: RoundRecord): RM | null {
     if (fairwayOf(cell) === null) excl.push({ ...base, reason: "fairway-unreadable" });
     else if (strokes == null) excl.push({ ...base, reason: "fairway-unscored" });
   }
-  return { id: `${r.code}:${r.me}`, date: playedAtOf(r) || 0, name: (r as any).name || r.code, code: r.code, courseName: (r as any).courseName || "", source: sourceOf(r), courseKey: courseKeyOf(r),
+  return { id: `${r.code}:${r.me}`, date: playedAtOf(r) || 0, name: (r as any).name || r.code, code: r.code, courseName: (r as any).courseName || "", source: playedAsOf(r), courseKey: courseKeyOf(r),
     hp, gross, par, toPar: gross - par, toPar18: (gross - par) * norm, fw: fairwayTally(course, sc, st), girC, girElig, putts, puttsN, byPar, ended: !!r.endedAt,
     dist, putt1, putt3, scrTries, scrMade, statExcluded, holes: course.length, kind: roundKindOf(hp), excl };
 }

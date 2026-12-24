@@ -11,15 +11,17 @@
 //   + render time, horizontal overflow, contrast of the live chip, screenshots (signature / daylight / battery)
 // Build first: npx vite build; npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.SPECT_PORT) || 30000 + Math.floor(Math.random() * 5000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "spectator"); mkdirSync(EVID, { recursive: true });
+const EVID = evidenceDir(ROOT, "spectator"); mkdirSync(EVID, { recursive: true });
 const SHOTS = process.env.SPECT_SHOTS !== "0";
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1", SPECT_GAP_MS: "500" },
@@ -102,7 +104,7 @@ async function score(pid, hole, value) {
 // warm-up scores so the board has an order
 for (let k = 0; k < 4; k++) await score(pids[k], 1, PARS[0] + (k % 2));
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 async function ctxFor(w, h, appearance = "coastal", acctX = null) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|nominatim|\/api\/weather/, (x) => x.abort());

@@ -1,5 +1,6 @@
 // Renders a vector hole diagram from OSM geometry (lat/lng) projected to SVG.
 // `hole` shape comes from the worker /api/holemap response.
+import { diagramHazards } from "../lib/diagramHazards";
 import { useState, useEffect } from "react";
 
 const ctr = (ring: number[][]) => {
@@ -39,6 +40,7 @@ type Hole = {
 const BOXW = 300, BOXH = 380, PAD = 8;
 
 export default function HoleMap({ hole, me, others, weather, shots }: { hole: Hole; me?: { lat: number; lng: number; acc?: number } | null; others?: { lat: number; lng: number; name: string; color: string }[]; weather?: { tempF: number; windMph: number; windDir: number; gustMph?: number } | null; shots?: { club: string; lat: number; lng: number }[] }) {
+  const hazards = diagramHazards(hole.hazards);
   const fairways = hole.fairways || [];
   const rough = hole.rough || [];
   const tees = hole.tees || [];
@@ -63,7 +65,7 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
   if (hole.green) all.push(...hole.green);
   fairways.forEach((f) => all.push(...f));
   tees.forEach((t) => all.push(...t));
-  hole.hazards.forEach((h) => all.push(...h.poly));
+  hazards.forEach((h) => all.push(...h.poly));
   if (all.length < 2) return null;
 
   const lats = all.map((p) => p[0]);
@@ -96,7 +98,7 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
   const refPt = me && isFinite(me.lat) && isFinite(me.lng) ? [me.lat, me.lng] : teePoint;
   const placed: { x: number; y: number }[] = [{ x: grX, y: grY - 10 }]; // reserve the green-distance spot
   const hazLabels: { x: number; y: number; text: number; kind: string }[] = [];
-  hole.hazards
+  hazards
     .map((h) => ({ x: X(h.c[1]), y: Y(h.c[0]) + 3, text: yds(hav(refPt, h.c)), kind: h.kind }))
     .sort((a, b) => a.text - b.text)
     .forEach((L) => {
@@ -105,12 +107,13 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
       hazLabels.push(L);
     });
 
-  let meInfo: { x: number; y: number; center: number; front: number; back: number } | null = null;
+  // front / back only where a green outline is mapped (never the centre repeated, never a synthetic patch)
+  let meInfo: { x: number; y: number; center: number; front: number | null; back: number | null } | null = null;
   if (me && isFinite(me.lat) && isFinite(me.lng)) {
     const p = [me.lat, me.lng];
     const center = yds(hav(p, hole.greenC));
-    let front = center, back = center;
-    if (hole.green && hole.green.length) {
+    let front: number | null = null, back: number | null = null;
+    if (hole.green && hole.green.length && !(hole as any).derived) {
       const ds = hole.green.map((g) => hav(p, g));
       front = yds(Math.min(...ds)); back = yds(Math.max(...ds));
     }
@@ -159,10 +162,10 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
       {fairways.map((f, i) => (
         <polygon key={"f" + i} className="hm-fairway" points={poly(f)} />
       ))}
-      {hole.hazards.filter((h) => h.kind === "water").map((h, i) => (
+      {hazards.filter((h) => h.kind === "water").map((h, i) => (
         <polygon key={"w" + i} className="hm-water" points={poly(h.poly)} />
       ))}
-      {hole.hazards.filter((h) => h.kind === "bunker").map((h, i) => (
+      {hazards.filter((h) => h.kind === "bunker").map((h, i) => (
         <polygon key={"b" + i} className="hm-bunker" points={poly(h.poly)} />
       ))}
       {hole.green && <polygon className="hm-green" points={poly(hole.green)} />}
@@ -254,9 +257,9 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
       {meInfo && (
         <div className="hm-range">
           <span className="hm-range-lbl">To green</span>
-          <span className="hm-range-v"><b>{meInfo.front}</b><i>front</i></span>
+          {meInfo.front != null && <span className="hm-range-v"><b>{meInfo.front}</b><i>front</i></span>}
           <span className="hm-range-v big"><b>{meInfo.center}</b><i>center</i></span>
-          <span className="hm-range-v"><b>{meInfo.back}</b><i>back</i></span>
+          {meInfo.back != null && <span className="hm-range-v"><b>{meInfo.back}</b><i>back</i></span>}
           {playsLike != null && <span className="hm-range-v plays"><b>{playsLike}</b><i>plays like</i></span>}
         </div>
       )}

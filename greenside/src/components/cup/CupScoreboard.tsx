@@ -7,6 +7,7 @@ import { formatPoints as fp } from "../../lib/matchStatus";
 import type { CupStanding, SessionSummary } from "../../lib/cupState";
 import { cupSpectStatus } from "../../lib/spectStatus"; // [DESK8] #23
 
+const ptWord = (n: number) => (n === 1 ? "pt" : "pts");
 export default function CupScoreboard({ state, st, current }: { state: any; st: CupStanding; current: SessionSummary | null }) {
   const A = state.teams.A, B = state.teams.B;
   const total = st.totalPoints;
@@ -24,12 +25,12 @@ export default function CupScoreboard({ state, st, current }: { state: any; st: 
       </div>
     );
   } else if (st.liveMatches > 0) {
-    center = <div className="cupsb-mid"><LiveStatus phase="live" /><span className="cupsb-of">{fp(total)} pts</span></div>;
+    center = <div className="cupsb-mid"><LiveStatus phase="live" /><span className="cupsb-of">{fp(total)} {ptWord(total)}</span></div>;
   } else {
     // [DESK8] #23 — the shared public status: a Cup the commissioner locked early reads "Final" (it used to show a bare
     // "vs"), and a Cup with nothing played reads "Upcoming", exactly as on the session chips.
     const ss = cupSpectStatus(st.banked.A + st.banked.B > 0 ? ["final", "upcoming"] : ["upcoming"], !!state.finalizedAt);
-    center = <div className="cupsb-mid">{ss.key === "finalized" ? <LiveStatus phase="final" label={ss.label} /> : <span className="cupsb-vs">vs</span>}{ss.key === "upcoming" && total > 0 ? <span className="cupsb-of">{ss.label} · {fp(total)} pts</span> : total > 0 && <span className="cupsb-of">{fp(total)} pts</span>}</div>;
+    center = <div className="cupsb-mid">{ss.key === "finalized" ? <LiveStatus phase="final" label={ss.label} /> : <span className="cupsb-vs">vs</span>}{ss.key === "upcoming" && total > 0 ? <span className="cupsb-of">{ss.label} · {fp(total)} {ptWord(total)}</span> : total > 0 && <span className="cupsb-of">{fp(total)} {ptWord(total)}</span>}</div>;
   }
 
   const headline = (() => {
@@ -76,11 +77,15 @@ export default function CupScoreboard({ state, st, current }: { state: any; st: 
               <span className="cupsb-line" style={{ left: pct(st.holder === "A" ? st.toRetain : st.toWin) }} />
               <span className="cupsb-line" style={{ left: pct(total - (st.holder === "B" ? st.toRetain : st.toWin)) }} />
             </div>
-            <div className="cupsb-legend">
-              <span className="cupsb-key"><i className="is-solid" />Confirmed</span>
-              {projDiff ? <span className="cupsb-key"><i className="is-hatch" />Projected <b>{fp(st.projected.A)}–{fp(st.projected.B)}</b></span> : <span className="cupsb-key"><i className="is-hatch" />Projected</span>}
-              <span className="cupsb-key"><Trophy size={11} aria-hidden="true" />{fp(st.toWin)} to win{holderName ? ` · ${fp(st.toRetain)} retains` : ""}</span>
-            </div>
+            {state.finalizedAt ? ( /* WSF: a finalized Cup has no projection and nothing left to win */
+              <div className="cupsb-legend" data-testid="cup-final-legend"><span className="cupsb-key"><Trophy size={11} aria-hidden="true" />Final · {fp(st.banked.A + st.banked.B)} of {fp(total)} points awarded</span></div>
+            ) : (
+              <div className="cupsb-legend">
+                <span className="cupsb-key"><i className="is-solid" />Confirmed</span>
+                {projDiff ? <span className="cupsb-key"><i className="is-hatch" />Projected <b>{fp(st.projected.A)}–{fp(st.projected.B)}</b></span> : <span className="cupsb-key"><i className="is-hatch" />Projected</span>}
+                <span className="cupsb-key"><Trophy size={11} aria-hidden="true" />{fp(st.toWin)} to win{holderName ? ` · ${fp(st.toRetain)} retains` : ""}</span>
+              </div>
+            )}
             {needLine && <div className="cupsb-need">{needLine}</div>}
           </>
         ) : <div className="cupsb-need"><span>No matches yet — the board fills in as pairings are set.</span></div>}

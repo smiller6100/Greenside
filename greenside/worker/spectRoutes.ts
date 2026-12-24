@@ -17,16 +17,17 @@
 // Revocation: a socket is closed as soon as the organizer rotates or revokes the link (the object checks the key hash
 // on every flush and on the share change itself). A legacy poller sees the change within the cache TTL (5 s).
 import type { Env } from "./GolfRound";
+import { clientAddr } from "./security";
 import { rateLimited, rateOver } from "./ratelimit";
 import { sha256Hex } from "./registration";
 import { hash53 } from "../src/lib/spectDelta.ts";
 import { SPECT_PROTO } from "./spectHub.ts";
-import { tvTourBoards, tvCodes, tvSid } from "./tourShareRoutes.ts"; // CUP9 — clubhouse display boards + live sockets
+import { tvTourBoards, tvCodes, tvSid, sbxDisplayKey } from "./tourShareRoutes.ts"; // CUP9 — clubhouse display boards + live sockets
 import { publicTvTour } from "./publicSchemas.ts"; // CUP9
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
-const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
+const ip = (r: Request) => clientAddr(r); // /64 for IPv6: see security.ts rateAddr
 type Deps = { accountAuth: (env: Env, request: Request) => Promise<{ id: string } | null> };
 
 // ---------------------------------------------------------------- tickets
@@ -216,7 +217,7 @@ export async function spectFront(request: Request, env: Env, ctx: ExecutionConte
     if (!d.ok) return next();
     // CUP9 — the key is verified above, so the boards are built here (the original route would rate-limit through the
     // RateLimit object and check the key a second time: 6 DO requests per read become 1 + one per displayed event).
-    return cachedPublic(request, ctx, `tv/${mTv[1]}/${h}`, 0, async () => J(publicTvTour({ ok: true, club: d.club || "", boards: await tvTourBoards(env, mTv[1], { env: String(d.env || "prod"), events: d.events || [] }) })));
+    return cachedPublic(request, ctx, `tv/${mTv[1]}/${h}`, 0, async () => J(publicTvTour({ ok: true, club: d.club || "", boards: await tvTourBoards(env, mTv[1], { env: String(d.env || "prod"), events: d.events || [] }, { sbxKey: sbxDisplayKey(mTv[1], d) }) })));
   }
   if (mEvent && mEvent[1].toLowerCase() !== "watch") {
     // Not cached, even for anonymous readers: organiser actions (DQ, penalties, hidden names, status) must show on the

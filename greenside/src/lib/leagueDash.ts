@@ -149,7 +149,7 @@ export interface PlanGolfer { memberId?: string | null; subFor?: string | null; 
 export interface RoundPlan {
   name: string; courseName: string; courseWhere: string; courseId: string | null; courseLayout: string | null; teeName: string;
   course: { num: number; par: number; si: number; yards: number }[]; tees: { name: string; total: number; holes: { num: number; par: number; si: number; yards: number }[] }[];
-  rating: number | null; slope: number | null; holesPlayed: number;
+  rating: number | null; slope: number | null; holesPlayed: number; teeCategory?: string | null;
   formats: Record<string, boolean>; handicapMode: "perHole"; roundType: "league"; outing: false;
   players: { id: string; name: string; hcp: number }[];
   seats: { playerId: string; memberId: string | null; subFor: string | null; name: string }[];
@@ -169,7 +169,7 @@ export function roundPlan(ev: LeagueEvent, season: Season, leagueName: string, g
     name: `${(ev.name || leagueName).slice(0, 40)} · ${c.name}${nine}`.slice(0, 80),
     courseName: c.name, courseWhere: c.where || "", courseId: c.id || null, courseLayout: c.layout || (rows.length === 9 ? "9" : "18"), teeName: tee,
     course: rows, tees: [{ name: tee || "Tees", total: rows.reduce((s, r) => s + r.yards, 0), holes: rows }],
-    rating: rated ? c.rating ?? null : null, slope: rated ? c.slope ?? null : null, holesPlayed: rows.length,
+    rating: rated ? c.rating ?? null : null, slope: rated ? c.slope ?? null : null, holesPlayed: rows.length, ...(c.teeCategory ? { teeCategory: c.teeCategory } : {}),
     // the event's locked / own / season rules (eventRulesOf)
     formats: FORMATS[eventFormatOf(ev, season)] || FORMATS.net, handicapMode: "perHole", roundType: "league", outing: false,
     players,

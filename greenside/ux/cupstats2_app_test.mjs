@@ -7,14 +7,16 @@
 //   - the Cup final's Top points credits per match ([CUP9] a pairs result counts in full for each partner).
 // Screenshots (SHOTS=1) -> docs/review/cupstats2/. Needs: npx vite build && the worker bundle.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = process.env.SHOTS ? join(ROOT, "docs", "review", "cupstats2") : null; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const SHOTS = process.env.SHOTS ? evidenceDir(ROOT, "cupstats2") : null; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", CUP_HISTORY: "on" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -97,7 +99,7 @@ for (let h = 0; h < 10; h++) { if (h !== 2 && h !== 6) score(MF, ANN, h, PARS[h]
 score(MX, ANN, 0, 4); score(MX, GIL, 0, 5); score(MX, ANN, 1, 4); score(MX, GIL, 1, 4);
 await sleep(900);
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const newCtx = async (w, h, { mode = "coastal", seat = false, adminTok = false } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler|virtualearth|google/, (r) => r.abort());

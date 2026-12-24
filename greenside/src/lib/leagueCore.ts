@@ -66,6 +66,7 @@ export interface EventCourse {
   id: string | null; name: string; where?: string; teeName?: string | null; layout?: string;
   holeNums: number[]; pars: (number | null)[] | null; si: (number | null)[] | null; yards: (number | null)[] | null;
   rating?: number | null; slope?: number | null;
+  teeCategory?: string | null;      // the scoring category of the tee's card (men / women / ...) when its rows differ
 }
 // A substitute plays for one member this week. `id` is the substitute's OWN golfer identity (separate from the
 // member who receives the points); absent on substitutes saved before identities existed.
@@ -200,6 +201,7 @@ export function cleanCourse(c: any): EventCourse | null {
     // Only plausible USGA/WHS values are kept (rating 25-85 covers 9- and 18-hole ratings; slope 55-155).
     rating: c.rating != null && Number.isFinite(Number(c.rating)) && Number(c.rating) >= 25 && Number(c.rating) <= 85 ? Number(c.rating) : null,
     slope: c.slope != null && Number.isFinite(Number(c.slope)) && Number(c.slope) >= 55 && Number(c.slope) <= 155 ? Number(c.slope) : null,
+    ...(typeof c.teeCategory === "string" && c.teeCategory.trim() && c.teeName ? { teeCategory: c.teeCategory.trim().slice(0, 12) } : {}),
   };
 }
 

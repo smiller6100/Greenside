@@ -3,6 +3,7 @@
 // Each group can be locked so a redraw keeps it and nobody is moved in or out. Every change is a server action
 // (swap / move / lockGroup) that the server validates (locks, scores already entered, permissions) and records in
 // the event history. In team events the board shows the teams each group forms (first seats = team A).
+import { plural } from "../../lib/spectStatus";
 import { useState } from "react";
 import { Lock, Unlock, ArrowRightLeft, MoveRight, Plus, Clock, GripVertical, X } from "lucide-react";
 import type { TourView } from "../../lib/tournamentApi";
@@ -40,7 +41,7 @@ export default function PairingBoard({ v, act, busy, startText }: { v: TourView;
 
   return (
     <section className="tn-card t5-pair" aria-label="Pairings">
-      <div className="tn-card-head"><h3>Pairings <small>{v.groups.length} groups</small></h3>
+      <div className="tn-card-head"><h3>Pairings <small>{plural(v.groups.length, "group")}</small></h3>
         {sel && <button className="tn-btn ghost sm" onClick={() => setSel(null)}><X size={14} /> Cancel</button>}</div>
       <p className="tn-muted small t5-pair-help" role="status" aria-live="polite">
         {sel ? <><b>{nameOf(sel)}</b> selected — tap a golfer in another group to swap, or <b>Move here</b> on a group.</> : editable ? "Tap a golfer to move or swap them (or drag on a computer). Lock a group to keep it as it is when you redraw." : "Pairings are final."}

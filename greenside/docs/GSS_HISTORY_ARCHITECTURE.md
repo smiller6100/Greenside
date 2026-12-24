@@ -86,3 +86,26 @@ Define the **score acknowledgment, revision and completion contracts now** so Pa
 ## Consolidated review package (to accompany Package A implementation, when authorized)
 
 Exact remote SHA · this shared architecture + data contracts · complete journeys · mobile + desktop screenshots · regression/integration/security/concurrency tests · **two-account and two-device sync evidence** · guest-migration / account-switching / corrections / deletion / sandbox tests · competitive benchmark evidence · remaining limitations + physical-device acceptance requirements.
+
+## P12E — course / tee correction of an everyday round, and the round as played
+
+- **One source of truth.** A round played live in GS2 is corrected on the round's own card, by the server
+  (`POST /api/round/:code/card-correction`, `worker/cardCorrect.ts`). Scores, putts and fairways are never touched;
+  strokes received, net scores, greens in regulation and every Stats figure are derived from the card and handicaps,
+  so they recalculate on every device from the corrected card.
+- **Who.** The round's coordinator token, or the Worker-verified account that started the round (kept privately in
+  the round object as `creatorAcct`, never in public state). Rounds started before this change, or while signed out,
+  can only be corrected on the device that started them.
+- **Which.** Everyday rounds only. Outing, league, tournament, Ryder Cup, organisation and facility rounds answer
+  `409 protected` whatever credential is presented: their card is corrected by the organizer.
+- **What.** Another tee the round already carries, a replacement card for exactly the same holes (validated: par 3..6,
+  distinct stroke indexes or none, plausible yardages; nothing is repaired), or back to the card as played. The shared
+  catalog is never written.
+- **History.** The card as played is kept (`cardOrig`), every change is audited (`cardAudit`: who, when, from, to,
+  reason, capped at 50) and the public state carries a short marker (`state.cardFix`).
+- **The record as played.** The personal history record now also carries `teeName`, `rating`, `slope`, `courseId`,
+  `courseLayout`, `cardFix` and `played` (games, format, side games, stakes, teams, presses), beside the embedded
+  card, players' handicaps, formats and handicap mode it already carried. A device that reopens a synced round from
+  History keeps the record's golfer (`me`), so the round is never written back as a second, scoreless record.
+- **Not covered.** Course Management statistics are not recalculated (no per-course statistics store exists yet);
+  an entered / scanned round changes course through its own editor (`#/import/edit/:code`).

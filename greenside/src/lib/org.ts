@@ -16,6 +16,8 @@ export type OrgView = {
   ranger?: Record<string, { at: number; by: string }>;   // P5 — ranger contact marks
   seen?: Record<string, { hole: number; at: number; by?: string }>; // WS-F — ranger sightings (observed)
   tvDisplay?: { enabled: boolean; at?: number };         // F-D — public clubhouse display link state (never the key)
+  sim?: TestSim | null;                                  // P13 — test club only: simulated course activity
+  testAudit?: TestAudit[];                               // P13 — test club only: who reset / simulated what, and when
   paceLinks?: { type: "round" | "cup"; code: string; at: number }[]; // F2 — rounds shared with the club for pace
   paceOpen?: boolean;                                    // F2 — whether the club accepts shared rounds
   staffRev?: { status: "complete" | "pending"; pending: { type: string; code: string; tries: number }[] }; // FACSEC8 — staff revocation clean-up
@@ -29,7 +31,7 @@ export async function resetTestCourse(reason: string): Promise<{ ok: boolean; er
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 // P12R §3 — the sandbox dashboard: the test rounds played on the test course (testers only, server-checked).
-export async function testClubActivity(): Promise<{ ok: boolean; rounds?: { code: string; at: number; course: string; tee: string | null; format: string; ended: boolean; players: { name: string; thru: number; total: number }[] }[] }> {
+export async function testClubActivity(): Promise<{ ok: boolean; rounds?: { code: string; at: number; course: string; tee: string | null; format: string; ended: boolean; holes?: number | null; players: { name: string; thru: number; total: number }[] }[] }> {
   try { return await (await fetch("/api/org/test-club/activity", { headers: hj() })).json(); } catch { return { ok: false }; }
 }
 export async function ensureTestClub(): Promise<{ ok: boolean; orgId?: string; created?: boolean; error?: string; course?: any }> {
@@ -76,6 +78,13 @@ export async function transferAccept(orgId: string): Promise<any> {
 export async function transferApply(orgId: string): Promise<any> {
   try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-apply`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }
   catch { return { ok: false }; }
+}
+// P13 (workstream D) — simulated course activity on the GS2 Test Golf Club (server-authorised; test club only).
+export type TestSim = { on: boolean; running: boolean; startedAt: number; by: string; groups: number; speed: number; stoppedAt?: number; stoppedBy?: string };
+export type TestAudit = { at: number; by: string; action: "reset" | "sim-start" | "sim-stop" | string; detail: any };
+export async function testSim(orgId: string, body: { action: "start"; groups: number; speed: number } | { action: "stop" }): Promise<{ ok: boolean; sim?: TestSim | null; error?: string }> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/sim`, { method: "POST", headers: hj(), body: JSON.stringify(body) })).json(); }
+  catch { return { ok: false, error: "offline" }; }
 }
 export async function resetTestOrg(orgId: string): Promise<any> {
   try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/reset`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }

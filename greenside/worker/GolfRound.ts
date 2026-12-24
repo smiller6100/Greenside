@@ -1,9 +1,11 @@
 /// <reference types="@cloudflare/workers-types" />
 
+import { sanitizeSponsors } from "./sponsorSanitize.ts"; // Workstream G
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { shotgunSlots } from "../src/lib/shotgun.ts"; // P11
+import { outingGroupLimit } from "../src/lib/outingGroups.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catalog format + side games
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
@@ -15,6 +17,7 @@ import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
 import { TourLive } from "./tourLive.ts"; // TOUR7 — tournament live-round privacy
 
 import { accountVerified, sandboxEligibleId, sbxScopedNs } from "./sandboxAccess.ts"; // P12R3
+import { cardCorrect } from "./cardCorrect.ts"; // P12E
 import { SANDBOX_ORG_ID, SANDBOX_ORIGIN } from "./sandboxCourse.ts"; import { namesSandbox } from "./compGate.ts"; // P12R3 (review, SB5)
 const SBX_TAG = "sbxa:", SBX_PASS_MS = 10 * 60_000, SBX_TICKET_MS = 60_000, SBX_RECHECK_MS = 5_000; // P12R3
 
@@ -83,10 +86,12 @@ export class GolfRound implements DurableObject {
   rstore!: RoundStore;
   // SPECT — spectator board sockets (tag "spect"), created on first use; invisible to every round broadcast.
   _spect: SpectHub | null = null;
+  _rawCtx: DurableObjectState | null = null; // unwrapped state, for the TEST_MODE /__abort seam only
   get spect(): SpectHub { return this._spect || (this._spect = new SpectHub(this)); }
 
   constructor(ctx: DurableObjectState, env: Env) {
     const test = (env as any)?.TEST_MODE === "1";   // STORE
+    this._rawCtx = ctx;
     // STORE2 — journal layout only when STORE_JOURNAL="on" AND the round is in the release registry; default = legacy layout.
     this.rstore = new RoundStore(ctx.storage, { ledgerCap: () => this._pruneCapTest || 1000, journal: journalEnabled(env as any), register: (code: string) => storeRegister(env as any, code), idleMs: test ? Number((env as any)?.STORE_IDLE_MS) || undefined : undefined, crashAfter: test && (env as any)?.STORE_CRASH_AFTER != null ? Number((env as any).STORE_CRASH_AFTER) : undefined, bytes: test && (env as any)?.STORE_STATS === "1", passthrough: test && (env as any)?.STORE_PASSTHROUGH === "1", test });
     this.ctx = spectCtx(this.rstore.wrapCtx(ctx));   // STORE; SPECT: untagged getWebSockets() excludes spectator sockets
@@ -113,17 +118,39 @@ export class GolfRound implements DurableObject {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    // CAPACITY bench seam (TEST_MODE only; production never binds it): kill THIS object mid-request, the way the platform
+    // does when it evicts or resets one object, so benches can prove recovery from an individual object failure.
+    if (url.hostname === "do" && url.pathname.endsWith("/__abort") && (this.env as any).TEST_MODE === "1") { (this._rawCtx as any).abort("capacity bench: simulated object failure"); return new Response("aborted"); }
     if (url.hostname === "do" && url.pathname.endsWith("/__store") && (this.env as any).TEST_MODE === "1") return this.rstore.testRoute(await request.json<any>().catch(() => ({}))); // STORE
     if (url.hostname === "do" && url.pathname.endsWith("/__store-release") && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return Response.json(b?.action === "fold" ? await this.rstore.drainFold() : { ok: true, status: await this.rstore.layoutStatus() }); } // STORE2 — worker-internal (admin drain)
 
     // CUP9 — one Worker-internal read for the clubhouse/pace boards: the round state, positions (when asked) and pace
     // progress in a single request instead of three. Each part is produced by the existing route, unchanged.
+    // GAP1(d) — Worker-internal (no public route reaches the "do" host): the scorecard revision and map geometry
+    // signature the catalog held for this round's course when the round was created. Hashes only. Written once; a
+    // later call never replaces it, and a round whose course id differs (corrected since) ignores it.
+    if (url.hostname === "do" && url.pathname === "/mapref" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const txt = (v: any) => (typeof v === "string" && /^[A-Za-z0-9~_.:+-]{1,64}$/.test(v) ? v : null);
+      if (!b || typeof b.cid !== "string") return Response.json({ ok: false, error: "bad-request" }, { status: 400 });
+      const r = await this.mutateState((s) => {
+        if (s.mapRef || (s.courseId && s.courseId !== b.cid)) return false;
+        s.mapRef = { cid: String(b.cid).slice(0, 80), layout: typeof b.layout === "string" ? b.layout.slice(0, 60) : null, cardRev: txt(b.cardRev), geoSig: txt(b.geoSig), source: ["saved", "live", "fallback", "earlier", "none"].includes(b.source) ? b.source : "none", verified: b.verified === true, at: Date.now() };
+        return true;
+      });
+      return Response.json({ ok: !!r, recorded: !!(r && r.result && r.persisted) });
+    }
     if (url.hostname === "do" && url.pathname === "/pace-read" && request.method === "GET") {
-      const rr = await this.fetch(new Request("https://do/"));
+      // P13 (workstream D) — a tester-only round refuses the inner reads exactly like any other internal read: that
+      // refusal is passed on unchanged (so the Worker's one eligibility check decides), and the Worker's internal marker
+      // is carried to the inner reads. Before this, the test club's own board could never show its tester-only events.
+      const ih: Record<string, string> = request.headers.get("x-sbx-internal") === "1" ? { "x-sbx-internal": "1" } : {};
+      const rr = await this.fetch(new Request("https://do/", { headers: ih }));
+      if (rr.status === 403) return rr;
       if (!rr.ok) return Response.json({ ok: false, status: rr.status }, { status: rr.status });
       const state = await rr.json();
-      const pos: any = url.searchParams.get("pos") === "1" ? await (await this.fetch(new Request("https://do/positions"))).json().catch(() => ({})) : null;
-      const prog: any = url.searchParams.get("prog") === "0" ? null : await (await this.fetch(new Request("https://do/progress"))).json().catch(() => ({}));
+      const pos: any = url.searchParams.get("pos") === "1" ? await (await this.fetch(new Request("https://do/positions", { headers: ih }))).json().catch(() => ({})) : null;
+      const prog: any = url.searchParams.get("prog") === "0" ? null : await (await this.fetch(new Request("https://do/progress", { headers: ih }))).json().catch(() => ({}));
       return Response.json({ ok: true, state, positions: pos?.positions || {}, progress: prog });
     }
 
@@ -184,8 +211,9 @@ export class GolfRound implements DurableObject {
       if (!existing && cfg && cfg.sbxRound === true) { await this.ctx.storage.put("sbx", 1); this._sbx = true; }
       if (cfg) delete cfg.sbxRound;
       if (!existing) {
-        const { adminToken, seatKeys, lgTag, ...rest } = cfg;
+        const { adminToken, seatKeys, lgTag, creatorAcct, ...rest } = cfg;
         if (adminToken) await this.ctx.storage.put("adminToken", adminToken);
+        if (typeof creatorAcct === "string" && creatorAcct) await this.ctx.storage.put("creatorAcct", creatorAcct.slice(0, 64)); // P12E (private; Worker-verified)
         if (typeof lgTag === "string" && lgTag) await this.ctx.storage.put("lgTag", lgTag.slice(0, 64)); // P10-C (private)
         // LGDASH9 — a league start pre-mints each golfer's per-player key (the League DO hands each one only to that
         // golfer). Only the Worker's league start sends these (the public /api/round strips them); never in `state`.
@@ -1542,9 +1570,11 @@ export class GolfRound implements DurableObject {
       return Response.json({ ok: true, inRound, player, host, account, conflicts, devicePending, devices }, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname.endsWith("/getsponsors")) {
-      const s = await this.ctx.storage.get("sponsors");
-      return Response.json(s || { banner: null, holes: {} });
+      // Read through the same validation: a record stored by an earlier build is never served unchecked.
+      const s = sanitizeSponsors(await this.ctx.storage.get("sponsors"));
+      return Response.json(s.ok ? s.sponsors : { title: "", banner: null, holes: {} });
     }
+    if (url.pathname.endsWith("/card-correct")) return cardCorrect(this, request); // P12E (worker/cardCorrect.ts)
     if (url.pathname.endsWith("/setsponsors") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       if (!b) return Response.json({ ok: false });
@@ -1553,10 +1583,21 @@ export class GolfRound implements DurableObject {
       if (st0?.retired) return Response.json({ ok: false, error: "retired" }, { status: 410 }); // A.2f-F1 — no mutation of a retired outing
       // Org-owned rounds fail CLOSED (a valid coordinator token is required); independent/casual keep
       // legacy behavior (the token gates only when one exists).
-      const okCoord = st0 && st0.orgId ? (!!stored && b.token === stored) : (!stored || b.token === stored);
+      // GAP3 — club staff who may manage this event (checked by the Worker's /api/org/<org>/event-brand route against the
+      // club's live roles and this round's owning club) set the title and leaderboard sponsor without the round token.
+      // The header is set only by that route: the public sponsors route forwards a body and no headers. Hole sponsors
+      // are kept as stored on this path.
+      const staffOrg = request.headers.get("x-brand-org") || "";
+      const byStaff = !!staffOrg && !!st0 && String(st0.orgId || "") === staffOrg;
+      const okCoord = byStaff || (st0 && st0.orgId ? (!!stored && b.token === stored) : (!stored || b.token === stored));
       if (!okCoord) return new Response("Unauthorized", { status: 401 });
-      await this.ctx.storage.put("sponsors", b.sponsors || { banner: null, holes: {} });
-      return Response.json({ ok: true });
+      if (byStaff) { const cur = sanitizeSponsors(await this.ctx.storage.get("sponsors")); b.sponsors = { title: b.sponsors?.title, banner: b.sponsors?.banner ?? null, holes: cur.ok ? cur.sponsors.holes : {} }; }
+      // Workstream G — branding is validated before it is stored (logo type by content, sizes, plain text, hole range).
+      const nHoles = Array.isArray(st0?.course) && st0.course.length ? Math.max(...st0.course.map((h: any) => Number(h?.num) || 0)) : 0;
+      const clean = sanitizeSponsors(b.sponsors, nHoles >= 1 ? nHoles : undefined);
+      if (!clean.ok) return Response.json({ ok: false, error: clean.error, detail: clean.detail }, { status: 400 });
+      await this.ctx.storage.put("sponsors", clean.sponsors);
+      return Response.json({ ok: true, sponsors: clean.sponsors });
     }
 
     // Plain state fetch (used to check a round exists before connecting).
@@ -1586,6 +1627,10 @@ export class GolfRound implements DurableObject {
     const st: any = await this.ctx.storage.get("state");
     if (!st) return false;                                   // not created yet: decided at /init
     if (st.orgId !== SANDBOX_ORG_ID) { this._sbxNever = true; return false; }
+    // P13 (workstream D) — every event of the sandbox organisation is test activity, whatever ground it is held on and
+    // whenever it was created (an event that predates this build is gated too). Decided from the round's own stored
+    // organisation; not written to storage, so the recovery switch SANDBOX_EVENTS_GATE="course" restores the earlier rule.
+    if ((this.env as any).SANDBOX_EVENTS_GATE !== "course") { this._sbx = true; return true; }
     const la = Number(st.lat), ln = Number(st.lng);
     if (namesSandbox(st.courseName) || (Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la - SANDBOX_ORIGIN[0]) < 0.004 && Math.abs(ln - SANDBOX_ORIGIN[1]) < 0.005)) { await this.ctx.storage.put("sbx", 1); this._sbx = true; }
     return this._sbx;
@@ -1962,6 +2007,9 @@ export class GolfRound implements DurableObject {
       // check-in-to-credential bypass was the group-checkin "enter" action, removed in Contract E above.)
       if (state.regManaged && !coordOK) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "managed-outing" })); } catch { /* */ } return; }
       if (state.players.length >= MAX_PLAYERS) return; // roster ceiling (36 foursomes + headroom)
+      // An outing offers the foursomes its organizer set (groupCount): a golfer cannot put themselves in a numbered
+      // group beyond them. The organizer still can (and such a group is then open to join).
+      { const gN = grp != null && /^\d+$/.test(grp) ? parseInt(grp, 10) : NaN; if (state.outing && !coordOK && Number.isInteger(gN) && gN > outingGroupLimit(state)) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "no-such-group", groups: outingGroupLimit(state) })); } catch { /* */ } return; } }
       const hcp = Math.max(0, Math.min(54, parseInt(data.hcp) || 0));
       if (!state.players.some((p: any) => p.id === id)) {
         state.players.push({ id, name, hcp, ...(grp ? { group: grp } : {}) });
@@ -2625,6 +2673,19 @@ export class GolfRound implements DurableObject {
   // [WS-CID consent] `guard` is re-evaluated UNDER the progression lock, immediately before the write: a stamp whose
   // consent was withdrawn while it waited (score-time: attachment gone or a newer withdrawal epoch; GPS: sharing
   // turned off or a newer sharing generation) is dropped, so a stale operation can never recreate purged stamps.
+  _dispWakeAt = 0;
+  displayWake(): void {
+    try {
+      const now = Date.now(); if (now - this._dispWakeAt < 3000) return; this._dispWakeAt = now;
+      const env: any = this.env; if (!env || !env.ORG) return;
+      void (async () => {
+        const st: any = await this.ctx.storage.get("state");
+        const org = st && typeof st.orgId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(st.orgId) ? st.orgId : "";
+        if (!org) return;
+        await env.ORG.get(env.ORG.idFromName(org)).fetch("https://do/display-wake", { method: "POST" });
+      })().catch(() => {});
+    } catch { /* a display nudge never affects scoring */ }
+  }
   progWrite(group: string, fn: (rec: any) => boolean, guard?: () => Promise<boolean>): Promise<void> {
     if (!group || group.length > 24) return Promise.resolve();
     const run = this._plock.then(async () => {
@@ -2633,7 +2694,14 @@ export class GolfRound implements DurableObject {
       const k = "prog:" + group;
       const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
       if (!rec.h || typeof rec.h !== "object") rec.h = {};
-      if (fn(rec)) { rec.upd = Date.now(); await this.ctx.storage.put(k, rec); }
+      const gpsIn = (r: any) => Object.values<any>(r.h || {}).some((h) => h && h.gf);
+      const was = { first: !!rec.first, gps: gpsIn(rec) };
+      if (fn(rec)) {
+        rec.upd = Date.now(); await this.ctx.storage.put(k, rec);
+        // GAP3 — this group just went out (first progress), or its first shared-location fix arrived: tell the club's
+        // displays to re-read now. At most twice per group per round; never awaited; nothing about the group is sent.
+        if ((!was.first && rec.first) || (!was.gps && gpsIn(rec))) this.displayWake();
+      }
     }).catch(() => {});
     this._plock = run;
     return run;

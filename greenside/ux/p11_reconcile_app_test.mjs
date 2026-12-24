@@ -4,13 +4,15 @@
 // shows it, undo restores it; an identity conflict is resolved with a note. Phone (390) and desktop (1280).
 // Screenshots -> docs/review/p11/. Needs: npx vite build + worker_bundle.mjs.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P11R_PORT || 8971), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "p11"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "p11"); mkdirSync(SHOTS, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" }, outboundService: () => new Response("no network in test", { status: 599 }),
@@ -43,7 +45,7 @@ await up({ name: "Elm Hollow", where: "Elmdale, WI", lat: 43.5, lng: -88.5, ext:
 const acc = await api("/api/account/signup", { username: "p11admin", password: "secret123", name: "Robin" });
 await mf.dispatchFetch(base + "/api/org/create", { method: "POST", headers: { "x-account-id": acc.accountId, "x-account-secret": acc.secret, "content-type": "application/json" }, body: JSON.stringify({ name: "P11 Admin Club" }) });
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 async function page(w, h) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|nominatim/, (r) => r.abort());

@@ -57,3 +57,13 @@ export function askConfirm(message: string, o: ConfirmOpts = {}): Promise<boolea
     </Dialog>
   ));
 }
+
+/** in-app alert(): one message, one "OK"; X / Escape / Back close it too. Resolves when it is closed. (WSF) */
+export function askNotice(message: string, o: { title?: string; okLabel?: string } = {}): Promise<void> {
+  return mount<void>((done) => (
+    <Dialog title={o.title || "Couldn't do that"} onClose={() => done()} role="alertdialog" testId="m9-ask-notice">
+      <p className="m9-msg" style={{ whiteSpace: "pre-line" }}>{message}</p>
+      <button type="button" className="primary" onClick={() => done()}>{o.okLabel || "OK"}</button>
+    </Dialog>
+  ));
+}

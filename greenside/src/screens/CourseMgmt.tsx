@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, lazy, Suspense } from "react";
+import { testRoundState } from "../lib/testRound";
+import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { useMediaQuery } from "../lib/useScrollLock";
 import { NavDrawer } from "../components/NavDrawer";
 import {
@@ -6,12 +7,12 @@ import {
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
   AlertTriangle, Tv, Timer, Medal, Swords, X as M9X,
 } from "lucide-react";
-import { askText } from "../components/ui/ask9"; // P12 §4
+import { askText, askConfirm } from "../components/ui/ask9"; // P12 §4
 import { useOverlay } from "../lib/overlay9"; // MODAL9
-import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
+import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret, deleteRound } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
-  transferInitiate, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
+  transferInitiate, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, testSim, type TestSim, type TestAudit, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
   type OrgView, type OrgRole,
 } from "../lib/org";
 import { computeStandings, fmtToPar } from "../lib/golf";
@@ -23,6 +24,12 @@ import {
 } from "../lib/pace";
 import { fieldGroupRows, resolveFacilities } from "../lib/paceField";
 import PaceTvBoard from "../components/PaceTvBoard";
+import CourseBoardMap from "../components/tv/CourseBoardMap"; // DISPLAY-B
+import DisplayLayoutDialog from "../components/tv/DisplayLayoutDialog";
+import DisplayCourseDialog from "../components/tv/DisplayCourseDialog";
+import { validCourseId } from "../lib/courseMapIdentity";
+import { DEFAULT_LAYOUT, fetchDisplay, rememberCourse, rememberLayout, setDisplayCourse, storedCourse, storedLayout, tvLink as buildTvLink, useCourseDisplay, type TvLayout } from "../lib/courseDisplay";
+import { courseMapIdent, idMapKey } from "../lib/courseMapIdentity";
 import OrgTournaments from "../components/tournament/OrgTournaments"; // WS-T5 — the club's tournaments for staff
 import { ClubLeagues, ClubCups, CompSwitch, ScopeNote, useClubComps, compCounts, type CompSection } from "../components/facility/ClubCompetitions"; // COURSE-COMP
 import { privateToursAvailable, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
@@ -39,6 +46,7 @@ function parseDetailHash(): { orgId: string; code: string } | null {
 import type { Green, GroupDot } from "../components/CourseMap";
 import { EventRow } from "../components/desk8/EventRow"; // [DESK8] one event row for every CM list
 import { plural } from "../lib/spectStatus"; // [DESK8] pluralization
+import ClaimCourse, { myClaims, CLAIM_STATUS, type MyClaim } from "../components/ClaimCourse"; // GAP-4i
 import GsLoading from "../components/GsLoading"; // LOAD9 — the shared branded loader
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
@@ -166,6 +174,12 @@ function TestActivity() {
     fetch("/api/account/me", { headers: authHeaders() }).then((r) => r.json()).then((d: any) => { if (live) setMine(Array.isArray(d?.testRounds) ? d.testRounds : []); }).catch(() => { if (live) setMine([]); });
     return () => { live = false; };
   }, []);
+  // P13 — a tester's own test rounds can be opened (to correct a score) and deleted. Deleting removes only that test
+  // round from this account (same recoverable delete as History); real rounds are never listed here.
+  const delMine = async (r: any) => {
+    if (!(await askConfirm(`Delete the test round "${r.name || r.courseName || r.code}" from your account? Your real rounds are not affected.`, { title: "Delete test round", confirmLabel: "Delete test round", danger: true }))) return;
+    deleteRound(String(r.code)); setMine((m) => (m || []).filter((x) => x.code !== r.code));
+  };
   const tot = (r: any) => { const sc = (r.scores && r.me && r.scores[r.me]) || {}; const v = Object.values(sc).map((x: any) => Number(x && typeof x === "object" ? x.s ?? x.strokes : x)).filter((n) => Number.isFinite(n) && n > 0); return { holes: v.length, total: v.reduce((a, b) => a + b, 0) }; };
   const done = (mine || []).map(tot).filter((t) => t.holes >= 18);
   return (
@@ -175,12 +189,19 @@ function TestActivity() {
       {!rounds ? <p className="cm-help"><span className="spin xs" /> Loading…</p> : !rounds.length ? <p className="cm-help">No test rounds yet. Search "GS2 Test" when starting a round.</p> : (
         <div data-testid="cm-testrounds">{rounds.map((r) => (
           <div className="cm-roster" key={r.code}><div style={{ flex: 1, minWidth: 0 }}>
-            <div className="nm">{r.players.map((p: any) => p.name).join(", ") || "Round"} <span className="cm-help">· {r.ended ? "finished" : "in progress"}</span></div>
+            <div className="nm">{r.players.map((p: any) => p.name).join(", ") || "Round"} <span className="cm-help" data-testid="cm-testround-state">· {testRoundState(r)}</span></div>
             <div className="sub">{[new Date(r.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), r.tee ? `${r.tee} tees` : "", r.players.map((p: any) => `${p.name.split(" ")[0]} ${p.total || 0} thru ${p.thru}`).join(" · ")].filter(Boolean).join(" · ")}</div>
           </div></div>
         ))}</div>
       )}
       <div className="cm-dl" data-testid="cm-teststats" style={{ marginTop: 10 }}><span className="k">Your test rounds</span><span className="v">{mine == null ? "…" : `${mine.length} saved${done.length ? ` · ${done.length} complete · average ${(done.reduce((a, b) => a + b.total, 0) / done.length).toFixed(1)}` : ""}`}</span></div>
+      {!!(mine && mine.length) && <div data-testid="cm-mytestrounds">{[...mine].sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0)).slice(0, 20).map((r: any) => { const t = tot(r); return (
+        <div className="cm-roster" key={r.code} data-testid="cm-mytestround"><div style={{ flex: 1, minWidth: 0 }}>
+          <div className="nm">{r.name || r.courseName || "Test round"}</div>
+          <div className="sub">{[r.savedAt ? new Date(Number(r.endedAt || r.savedAt)).toLocaleDateString([], { month: "short", day: "numeric" }) : "", t.holes ? `${t.total} thru ${t.holes}` : "no scores yet"].filter(Boolean).join(" · ")}</div></div>
+          <button className="cm-btn ghost sm" style={{ minHeight: 44 }} onClick={() => { location.hash = `#/r/${r.code}`; }} aria-label={`Open test round ${r.name || r.code}`}>Open</button>
+          <button className="cm-btn ghost sm" style={{ minHeight: 44, color: "var(--over)" }} onClick={() => delMine(r)} aria-label={`Delete test round ${r.name || r.code}`}>Delete</button>
+        </div>); })}</div>}
     </div>
   );
 }
@@ -196,12 +217,18 @@ export default function CourseMgmt() {
   const [intel, setIntel] = useState<any>(null);                          // [INTEL-NAV] unified board summary
   // At >=720px the nav is a persistent sidebar; below, it's the shared NavDrawer overlay. Reacting to this
   // live also handles responsive transitions while the drawer is open (rotate/resize swaps the presentation).
-  const isDesktop = useMediaQuery("(min-width: 720px)");
+  const isDesktop = useMediaQuery("(min-width: 720px) and (min-height: 500px)"); // PREMIUM: a phone on its side keeps the phone layout
   const [myOrgs, setMyOrgs] = useState<any[]>([]);
+  const [sbxTick, setSbxTick] = useState(0); // bumped by a reset, so the test-activity panel reads the list again
+  const [platformOwner, setPlatformOwner] = useState(false); // told by the server about this account only; the test-club route re-checks it
   const [orgId, setOrgId] = useState<string>("");
   const orgRef = useRef("");
   const [view, setView] = useState<OrgView | null>(null);
   const [msg, setMsg] = useState("");
+  // P13 (workstream D) — simulated course activity controls (test club only)
+  const [simGroups, setSimGroups] = useState(4);
+  const [simSpeed, setSimSpeed] = useState(10);
+  const [simBusy, setSimBusy] = useState(false);
 
   // board / live-course state
   const [rounds, setRounds] = useState<any[]>([]);
@@ -222,6 +249,11 @@ export default function CourseMgmt() {
   const [seenPick, setSeenPick] = useState<Record<string, number>>({});
   const [paceForm, setPaceForm] = useState<PaceSettings | null>(null);
   const [tvFull, setTvFull] = useState(false);
+  // DISPLAY-B — the club's course is loaded by itself (never through a round) for Live Course and the clubhouse board
+  const [tvLayout, setTvLayout] = useState<TvLayout>(DEFAULT_LAYOUT);
+  const [tvOpts, setTvOpts] = useState(false);
+  const [dcOpen, setDcOpen] = useState<null | "default" | "add">(null);
+  const [tvCourse, setTvCourse] = useState<string | null>(null); // GAP3: which listed course this console previews / sends to a display
   const [tvMap, setTvMap] = useState<Record<string, number>>({});              // F-D — server tracking numbers (staff "TV #")
   const [tvData, setTvData] = useState<any>(null);                              // F-D — public TV payload (staff preview)
   const [tvErr, setTvErr] = useState("");
@@ -247,6 +279,10 @@ export default function CourseMgmt() {
   // forms
   const [newName, setNewName] = useState("");
   const [joinStr, setJoinStr] = useState("");
+  // GAP-4i — "Claim this course" (onboarding): the form lives in a shared Sheet; this account's own claims and their status.
+  const [claimOpen, setClaimOpen] = useState(false);
+  const [claims, setClaims] = useState<MyClaim[]>([]);
+  const loadClaims = () => { void myClaims().then(setClaims); };
   const [inviteRole, setInviteRole] = useState<OrgRole>("manager");
   const [inviteOut, setInviteOut] = useState("");
   const [brandName, setBrandName] = useState("");
@@ -275,12 +311,14 @@ export default function CourseMgmt() {
   // parallel with the membership read, and the org and its board are read in parallel. The membership answer still
   // decides: a club this account no longer belongs to is dropped (and its data cleared) before anything else opens.
   // The server checks every read (FACSEC8 live grants), so a speculative open can never show more than it allows.
+  const [orgsErr, setOrgsErr] = useState(false);       // PREMIUM — the membership read failed (never shown as "you are not in a club")
   const [orgsReady, setOrgsReady] = useState(false);   // LOAD9 — membership known (until then: the branded loader, never the "no club" forms)
+  useEffect(() => { if (orgsReady && !orgId) loadClaims(); /* eslint-disable-next-line */ }, [orgsReady, orgId]); // GAP-4i: only the onboarding screen shows them
   const [viewFor, setViewFor] = useState("");          // LOAD9 — the org whose read has answered
   const lastOrgKey = acct ? `gs:cm:lastOrg:${acct.id}` : "";
   const loadOrgs = async () => {
     try {
-      const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []);
+      const r = await fetch("/api/account/me", { headers: authHeaders() }); if (!r.ok && r.status !== 401 && r.status !== 403) throw new Error("unreachable"); const d: any = await r.json(); setMyOrgs(d.orgs || []); setPlatformOwner(d.platformOwner === true); setOrgsErr(false);
       // LOAD9 — the speculatively opened club must be one this account belongs to; otherwise drop it and its data.
       if (orgRef.current && !(d.orgs || []).some((o: any) => o.orgId === orgRef.current)) { orgRef.current = ""; setOrgId(""); setView(null); setViewFor(""); clearSensitive(); try { if (lastOrgKey) localStorage.removeItem(lastOrgKey); } catch { /* */ } }
       // If the page was opened on an outing deep link, open THAT org; otherwise the first one.
@@ -289,7 +327,7 @@ export default function CourseMgmt() {
         if (want && (d.orgs || []).some((o: any) => o.orgId === want)) openOrg(want);
         else if ((d.orgs || []).length) openOrg(d.orgs[0].orgId);
       }
-    } catch { /* */ }
+    } catch { setOrgsErr(true); }
     setOrgsReady(true);   // LOAD9
   };
   // Clear all sensitive/derived GPS state (on org/account change, auth failure, or a prolonged outage).
@@ -337,10 +375,11 @@ export default function CourseMgmt() {
       if (lastOkRef.current && Date.now() - lastOkRef.current > DROP_MS) clearSensitive();
     }
   };
-  const fetchGreens = async (lat: number, lng: number, forOrg: string) => {
+  const fetchGreens = async (lat: number, lng: number, forOrg: string, cid?: string | null) => {
     const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
     try {
-      const r = await fetch(`/api/holemap?lat=${lat}&lng=${lng}`); const d: any = await r.json();
+      // DISPLAY-B: by the round's catalog identity when it has one (the same shared map its golfers are served)
+      const r = await fetch(`/api/holemap?lat=${lat}&lng=${lng}${cid ? `&cid=${encodeURIComponent(cid)}` : ""}`, cid ? { headers: authHeaders() } : undefined); const d: any = await r.json();
       // P1 — discard a late geometry response if the org or the selected course changed meanwhile, so
       // one course's geometry is never applied to another.
       if (orgRef.current !== forOrg || greensFor.current !== key) return;
@@ -359,16 +398,29 @@ export default function CourseMgmt() {
     if (pre && !orgRef.current) openOrg(pre);
     loadOrgs();
     /* eslint-disable-next-line */ }, []);
-  useEffect(() => { if (!orgId) return; const t = setInterval(poll, 20000); return () => clearInterval(t); /* eslint-disable-next-line */ }, [orgId]);
+  // FINAL §J — poll only while the page can be seen. A console left open in a background tab or on a locked tablet used
+  // to re-read the board every 20 s all day for nobody; now it waits, and re-reads at once when it is shown again (so a
+  // revoked role or a changed board is applied before anyone can act on the old one).
+  useEffect(() => {
+    if (!orgId) return;
+    const seen = () => document.visibilityState !== "hidden";
+    const t = setInterval(() => { if (seen()) poll(); }, 20000);
+    const onVis = () => { if (seen()) poll(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
+    /* eslint-disable-next-line */ }, [orgId]);
   // F-D — the clubhouse board reads the PUBLIC minimal TV endpoint (the same payload a clubhouse display
   // gets), so the staff preview can never show more than the TV does.
   useEffect(() => {
     if (!orgId || section !== "clubhouse") return;
     let live = true; const forOrg = orgId;
-    const load = async () => { const r = await fetchTv(forOrg); if (!live || orgRef.current !== forOrg) return; if (r.ok) { setTvData(r.data); setTvErr(""); } else setTvErr(r.status === 403 ? "Your role cannot view this board." : "Couldn't refresh the board. Retrying."); };
-    setTvData(null); load(); const t = setInterval(load, 20000);
-    return () => { live = false; clearInterval(t); };
-  }, [orgId, section]);
+    const load = async () => { let r = await fetchDisplay(forOrg, undefined, tvCourse); if (!r.ok && r.status === 404) r = await fetchTv(forOrg); /* an older server: the pace payload alone */ if (!live || orgRef.current !== forOrg) return; if (r.ok) { setTvData(r.data); setTvErr(""); } else setTvErr(r.status === 403 ? "Your role cannot view this board." : "Couldn't refresh the board. Retrying."); };
+    const seen = () => document.visibilityState !== "hidden";   // FINAL §J — as above: no preview polling while hidden
+    const onVis = () => { if (seen()) load(); };
+    setTvData(null); load(); const t = setInterval(() => { if (seen()) load(); }, 20000);
+    document.addEventListener("visibilitychange", onVis);
+    return () => { live = false; clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
+  }, [orgId, section, tvCourse]);
   // Keep the outing-detail deep link in sync with the URL (navigation, back/forward, refresh).
   useEffect(() => {
     const sync = () => {
@@ -384,21 +436,34 @@ export default function CourseMgmt() {
   // P1 — load geometry for the SELECTED physical course only (never the first round's), re-running when
   // the course set or selection changes; late responses are discarded by fetchGreens.
   useEffect(() => {
-    const cs = Array.from(new Map(resolveFacilities(rounds).filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility as string, { lat: r.state.lat, lng: r.state.lng }])).entries());
+    const cs = Array.from(new Map(resolveFacilities(rounds).filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility as string, { lat: r.state.lat, lng: r.state.lng, cid: validCourseId(r.state.courseId) && !r.state.courseLayout && !(Array.isArray(r.state.nines) && r.state.nines.length) ? r.state.courseId as string : null }])).entries());
     const eff = cs.find(([k]) => k === selCourse) || cs[0];
     if (!eff) { if (greensFor.current) { setCourse(null); setGreens([]); setHolePos({}); setHolesGeo([]); greensFor.current = ""; } return; }
     const [, c] = eff; const key = `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
     setCourse({ lat: c.lat, lng: c.lng });
-    if (greensFor.current !== key) { greensFor.current = key; fetchGreens(c.lat, c.lng, orgRef.current); }
+    if (greensFor.current !== key) { greensFor.current = key; fetchGreens(c.lat, c.lng, orgRef.current, c.cid); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selCourse, rounds]);
 
+  const courseDisp = useCourseDisplay(orgId, undefined, !!orgId && !!acct, tvCourse);
+  // GAP3 — Live Course draws the SAME permanent course drawing with rounds present: the course of the rounds being
+  // viewed (its catalog identity, composed nines included), or the club's display course when nobody is out.
+  const liveKey = useMemo(() => {
+    const fr = resolveFacilities(rounds).filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng));
+    const first = fr.find((r: any) => r.facility === selCourse) || fr[0];
+    const fac = first ? first.facility : null;
+    for (const r of fr as any[]) { if (r.facility !== fac) continue; const id = courseMapIdent({ courseId: r.state.courseId, layout: r.state.courseLayout, nines: r.state.nines }); if (id) return idMapKey(id).slice(4); }
+    return null;
+  }, [rounds, selCourse]);
+  const liveOwn = useCourseDisplay(orgId, undefined, !!orgId && !!acct && !!liveKey, liveKey);
+  const liveDisp = liveKey ? liveOwn : courseDisp;
+  useEffect(() => { setTvLayout(storedLayout(orgId) || DEFAULT_LAYOUT); setTvCourse(storedCourse(orgId)); setTvFull(false); setTvOpts(false); setDcOpen(null); }, [orgId]);
   const comps = useClubComps(orgId, compsTick); // COURSE-COMP — the club's leagues + Ryder Cups (status lines)
   if (!acct) {
     return (
       <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goGolf}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
-        <div className="panel"><p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your Greenside account. Sign in or create one first.</p>
+        <header className="dash-head dash-head-top"><button className="backbtn" aria-label="Back" onClick={goGolf}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
+        <div className="panel"><p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your GS2 account. Sign in or create one first.</p>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button></div>
       </div></div>
     );
@@ -414,7 +479,10 @@ export default function CourseMgmt() {
   // course name share one), so a Cup snapshot or a shared round on the same course lands with the outings.
   const facRounds = resolveFacilities(rounds);
   const courses = Array.from(new Map(facRounds.filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility, { key: r.facility as string, name: r.state.courseName || r.name || "Course", lat: r.state.lat, lng: r.state.lng }])).values());
-  const effCourseKey = (courses.find((c) => c.key === selCourse) || courses[0])?.key || "";
+  // PREMIUM — with several courses on the board the one opened first is the one with golfers on it (it used to be whichever
+  // event the server listed first, so twelve groups could be out while the map said "no groups out").
+  const busy = (k: string) => facRounds.filter((r: any) => r.facility === k).reduce((n: number, r: any) => n + (Array.isArray(r.state?.players) ? r.state.players.length : 0), 0);
+  const effCourseKey = (courses.find((c) => c.key === selCourse) || [...courses].sort((a, b) => busy(b.key) - busy(a.key))[0])?.key || "";
   const courseRounds = effCourseKey ? facRounds.filter((r: any) => r.facility === effCourseKey) : facRounds;
   const nowB = Date.now();
   const board = buildBoard(courseRounds, holePos, paceCfg, nowB, tvMap, seenMap);
@@ -458,7 +526,14 @@ export default function CourseMgmt() {
   // FACSEC8 — say what a revocation actually did: admin access ends at once; open event sessions close per event.
   const revNote = (d: any) => { const rv = d?.revocation; if (!d?.ok || !rv) return; const n = (rv.pending || []).length; setMsg(rv.cleanup === "complete" ? "Access removed. Their club event access ended immediately and their open event sessions are closed." : `Access removed. Their club event access ended immediately; closing their open sessions in ${n} event${n === 1 ? "" : "s"} is still in progress and retries automatically.`); };
   const doRole = async (id: string, r: OrgRole) => { if (!orgId) return; const d = await setRole(orgId, id, r); await openOrg(orgId); revNote(d); };
-  const doRevoke = async (id: string) => { if (!orgId) return; const d = await revokeStaff(orgId, id); await openOrg(orgId); revNote(d); };
+  // PREMIUM — a staff member is shown by name (the server adds it for owners and administrators); never by account id.
+  const staffName = (id: string) => { const n = (view as any)?.memberNames?.[id]; return typeof n === "string" && n.trim() ? n.trim() : "Staff member"; };
+  const doRevoke = async (id: string) => {
+    if (!orgId) return;
+    // PREMIUM — removing someone's access is immediate, so it is confirmed first (one tap used to do it).
+    if (!(await askConfirm(`Remove ${staffName(id)} from this club? They lose access to its events, Live Course and settings straight away. You can invite them again later.`, { title: "Remove staff member", confirmLabel: "Remove", danger: true }))) return;
+    const d = await revokeStaff(orgId, id); await openOrg(orgId); revNote(d);
+  };
   const doBrand = async () => { if (!orgId) return; await setBranding(orgId, { displayName: brandName.trim() }); openOrg(orgId); setMsg("Branding saved."); };
   const doTransferStart = async (id: string) => { if (!orgId) return; await transferInitiate(orgId, id); setMsg("Transfer offered — it applies once they accept and you confirm."); };
   const doTransferApply = async () => { if (!orgId) return; const r = await transferApply(orgId); setMsg(r.ok ? "Ownership transferred." : (r.error || "They haven't accepted yet.")); openOrg(orgId); };
@@ -468,7 +543,69 @@ export default function CourseMgmt() {
     if (!reason || !reason.trim()) return;
     const r = await resetTestCourse(reason.trim()); setMsg(r.ok ? "Test course reset to its original layout." : (r.error === "reason-required" ? "A reason is needed." : r.error || "Only a platform owner can reset the test course."));
   };
-  const doReset = async () => { if (!orgId) return; const r = await resetTestOrg(orgId); setMsg(r.ok ? "Event list cleared (join codes still work)." : "Reset is only available on the test club."); openOrg(orgId); };
+  // P13 (workstream D) — reset test activity: confirmed first, audited on the server (who, when, what was removed).
+  const doReset = async () => {
+    if (!orgId) return;
+    const n = (view?.events || []).length;
+    if (!(await askConfirm(`This removes the test club's ${n === 1 ? "1 test event" : `${n} test events`} (outings, tournaments, leagues and Ryder Cups), clears the test activity list and stops the simulation. Their join codes stop working. Only test data is removed: no real course, round or golfer is touched. The reset is recorded in the log below.`, { title: "Reset test activity", confirmLabel: "Reset test activity", danger: true }))) return;
+    const r = await resetTestOrg(orgId);
+    setMsg(r.ok ? `Test activity reset: ${(r.retired || []).length} ${(r.retired || []).length === 1 ? "event" : "events"} removed.` : r.error === "partial" ? "Some test events could not be removed. Nothing was dropped from the list; try again." : "Reset is only available to the test club's managers.");
+    setSbxTick((n) => n + 1); // the removed rounds leave the Test activity panel now, not on the next visit
+    openOrg(orgId);
+  };
+  const doSim = async (start: boolean) => {
+    if (!orgId || simBusy) return; setSimBusy(true);
+    const r = await testSim(orgId, start ? { action: "start", groups: simGroups, speed: simSpeed } : { action: "stop" });
+    setSimBusy(false);
+    setMsg(r.ok ? (start ? `Simulation started: ${simGroups} simulated groups. See Live and Clubhouse.` : "Simulation stopped.") : r.error === "forbidden" ? "Only staff who run the board can start or stop the simulation." : "The simulation could not be changed. Try again.");
+    openOrg(orgId);
+  };
+  const whoTest = (id: string) => (id === acct?.id ? "you" : view?.members?.[id] ? roleLabel[view.members[id]].toLowerCase() : "former staff");
+  const whenTest = (at: number) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const SimPanel = () => {
+    const sim: TestSim | null = view?.sim || null; const on = !!(sim && sim.running);
+    const speedLabel = (x: number) => (x === 1 ? "real time" : `${x}x speed`);
+    return (
+      <div className="cm-panel" data-testid="cm-sim" style={{ marginBottom: 12 }}>
+        <h3>Simulated course activity</h3>
+        <p className="cm-help" style={{ marginTop: 0 }}>Puts made-up groups on this test club's Live board, clubhouse display and pace report so they can be tried without golfers on a course. Every group is labelled "Simulated". Nothing is saved as a round, and no real course, golfer or statistic is affected.</p>
+        <div className="cm-dl" data-testid="cm-sim-status"><span className="k">Status</span><span className="v">{on ? `Running · ${sim!.groups} simulated groups · ${speedLabel(sim!.speed)} · started ${whenTest(sim!.startedAt)} by ${whoTest(sim!.by)}` : sim && sim.stoppedAt ? `Off · last stopped ${whenTest(sim.stoppedAt)} by ${whoTest(sim.stoppedBy || "")}` : "Off"}</span></div>
+        {canBoard && !on && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 }}>
+          <label className="cm-help" style={{ display: "grid", gap: 4 }}>Groups
+            <select data-testid="cm-sim-groups" value={simGroups} onChange={(e) => setSimGroups(Number(e.target.value))} style={{ minHeight: 44, minWidth: 84 }}>{[2, 4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+          <label className="cm-help" style={{ display: "grid", gap: 4 }}>Speed
+            <select data-testid="cm-sim-speed" value={simSpeed} onChange={(e) => setSimSpeed(Number(e.target.value))} style={{ minHeight: 44, minWidth: 132 }}><option value={1}>Real time</option><option value={10}>10x faster</option><option value={60}>60x faster</option></select></label>
+          <button className="cm-btn primary sm" data-testid="cm-sim-start" style={{ minHeight: 44 }} disabled={simBusy} onClick={() => doSim(true)}>Start simulation</button>
+        </div>}
+        {canBoard && on && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
+          <button className="cm-btn ghost sm" data-testid="cm-sim-stop" style={{ minHeight: 44 }} disabled={simBusy} onClick={() => doSim(false)}>Stop simulation</button>
+          <button className="cm-btn ghost sm" style={{ minHeight: 44 }} onClick={() => go("live")}>View on Live</button>
+        </div>}
+      </div>
+    );
+  };
+  const TestLog = () => {
+    const log: TestAudit[] = view?.testAudit || [];
+    const what = (e: TestAudit) => {
+      if (e.action === "sim-start") return `Started the simulation (${e.detail?.groups} groups, ${e.detail?.speed === 1 ? "real time" : `${e.detail?.speed}x`})`;
+      if (e.action === "sim-stop") return "Stopped the simulation";
+      const ev: any[] = Array.isArray(e.detail?.events) ? e.detail.events : [];
+      const kinds = ["outing", "tournament", "league", "cup"].map((k) => { const n = ev.filter((x) => x.type === k).length; return n ? `${n} ${k === "cup" ? (n === 1 ? "Ryder Cup" : "Ryder Cups") : n === 1 ? k : k + "s"}` : ""; }).filter(Boolean);
+      const extra = [e.detail?.testRounds ? `${e.detail.testRounds} listed test ${e.detail.testRounds === 1 ? "round" : "rounds"}` : "", e.detail?.simulationStopped ? "the running simulation" : ""].filter(Boolean);
+      const all = [...kinds, ...extra];
+      return all.length ? `Reset test activity: removed ${all.join(", ")}${ev.length ? ` (${ev.map((x) => x.name || x.code).slice(0, 6).join(", ")}${ev.length > 6 ? ", ..." : ""})` : ""}` : "Reset test activity: nothing to remove";
+    };
+    return (
+      <div className="cm-panel" data-testid="cm-testlog">
+        <h3>Reset and simulation log</h3>
+        {!log.length ? <p className="cm-help" style={{ marginTop: 0 }}>Nothing yet. Resets and simulation starts and stops are recorded here.</p> : log.slice(0, 12).map((e, i) => (
+          <div className="cm-roster" key={`${e.at}-${i}`} data-testid="cm-testlog-row"><div style={{ flex: 1, minWidth: 0 }}>
+            <div className="nm" style={{ whiteSpace: "normal" }}>{what(e)}</div>
+            <div className="sub">{whenTest(e.at)} · by {whoTest(e.by)}</div></div></div>
+        ))}
+      </div>
+    );
+  };
   const doRecovery = async () => { const r = await generateRecoveryCodes(); if (r.ok && r.codes) setRecovery(r.codes); else setMsg(r.error || "Set a username + password in your profile first."); };
   const doSignout = async () => { const r = await rotateSecret(); setMsg(r.ok ? "Signed out of all other devices." : (r.error || "Couldn't sign out other devices.")); };
 
@@ -509,6 +646,26 @@ export default function CourseMgmt() {
   const compTotal = (counts.tournaments || 0) + (counts.leagues || 0) + (counts.cups || 0);
   const [t, sub] = detail ? ["Outing", "Event detail & management"] : builder ? ["New outing", "A live-scored event owned by this club"] : titleOf[section]; // [INTEL-NAV]
 
+  // The sandbox tools of the test club. Administrators find them in Settings; test-club staff below administrator
+  // have no Settings entry, so the same block is on their Overview (their own test rounds and the shared test
+  // activity; the simulation and its log for staff who run the board; the reset for managers).
+  const SandboxBlock = () => (
+    <div className="cm-sec" data-testid="cm-sandbox"><div className="sh">Sandbox</div>
+        <div className="cm-panel" data-testid="cm-testcourse" style={{ marginBottom: 12 }}>
+          <h3>Test course</h3>
+          <p className="cm-help" style={{ marginTop: 0 }}><strong>GS2 Test Golf Club</strong> · 18 holes · par 72 · Blue, White and Red tees. A made-up course with a full hole map, so every format, the hole view and distances can be tried without being at a course. Staff of this club find it by searching "GS2 Test" when choosing a course; other golfers never see it. Rounds played on it are test rounds and never count in anyone's stats or handicap estimate.</p>
+          {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 10 }} onClick={doResetCourse}>Reset test course</button>}
+        </div>
+        {canBoard && SimPanel()}
+        <TestActivity key={sbxTick} />
+        {canEvents && <div className="cm-panel" data-testid="cm-testreset" style={{ marginBottom: 12, borderColor: "rgba(216,63,47,.3)" }}>
+          <h3>Reset test activity</h3>
+          <p className="cm-help" style={{ marginTop: 0 }}>Removes this test club's events (outings, tournaments, leagues and Ryder Cups), clears the test activity list and stops the simulation. Only test data is removed. Each reset is recorded below with who did it, when, and what was removed.</p>
+          <button className="cm-btn ghost sm" data-testid="cm-testreset-btn" style={{ marginTop: 10, minHeight: 44, color: "var(--over)", borderColor: "rgba(216,63,47,.35)" }} onClick={doReset}>Reset test activity</button>
+        </div>}
+        {canBoard && TestLog()}
+      </div>
+  );
   // ---------- section renderers ----------
   const Empty = ({ icon: Ic, title, sub2 }: any) => (
     <div className="cm-empty"><div className="eic"><Ic size={22} /></div><p>{title}</p><p className="s">{sub2}</p></div>
@@ -527,6 +684,11 @@ export default function CourseMgmt() {
           <div className="cm-panel"><h3>Join with an invite</h3>
             <input className="cm-input" value={joinStr} onChange={(e) => setJoinStr(e.target.value)} placeholder="Paste the invite (organization~code)" onKeyDown={(e) => e.key === "Enter" && doJoin()} />
             <button className="cm-btn ghost sm" style={{ marginTop: 9 }} onClick={doJoin}>Join</button></div>
+          {/* GAP-4i — a representative of a real course asks GS2 to confirm them. Recorded for review; grants nothing. */}
+          <div className="cm-panel" data-testid="cm-claim"><h3>Represent a course?</h3>
+            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Ask GS2 to confirm you speak for a course. A person reviews every claim; sending one does not change your access.</p>
+            {claims.length > 0 && <ul className="clm-mine" data-testid="cm-claim-list">{claims.map((c) => <li key={c.id} data-status={c.status}><b>{c.course}</b><span>{CLAIM_STATUS[c.status] || c.status}</span></li>)}</ul>}
+            <button className="cm-btn ghost sm" data-testid="cm-claim-open" onClick={() => setClaimOpen(true)}>Claim this course</button></div>
           <div className="cm-panel"><h3>Platform owner</h3>
             <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GS2 Test Golf Club — a sandbox that uses the real system but never live data.</p>
             <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>
@@ -535,7 +697,7 @@ export default function CourseMgmt() {
         <>
           <div className="cm-hero">
             <div className="crest"><Flag size={24} /></div>
-            <div><h2>{view?.org.name || orgId}</h2>
+            <div><h2>{view?.org.name || "Your club"}</h2>
               <div className="cm-tags"><span className="cm-tag role">{role ? roleLabel[role] : ""}</span>{isTest && <span className="cm-tag env">Sandbox (test)</span>}</div></div>
             {/* [INTEL-NAV] PREMIUM_AUDIT redundancy #2: "Invite staff" / "View Live Course" header buttons removed; the action cards below are the one place */}
           </div>
@@ -566,6 +728,11 @@ export default function CourseMgmt() {
               {canStaff && <div className="cm-roster"><span className="av">4</span><div style={{ flex: 1 }}><div className="nm">Set club branding</div><div className="sub">Name golfers see</div></div><button className="cm-btn ghost sm" onClick={() => go("settings")}>Go</button></div>}
             </div>
           </div>
+          {isTest && !canStaff && SandboxBlock()}
+          {/* A platform owner who already belongs to a club had no way to reach the test club for the first time. */}
+          {platformOwner && !myOrgs.some((o) => o.orgId === "gss-test-club") && <div className="cm-panel" data-testid="cm-open-testclub" style={{ marginTop: 14 }}><h3>Platform owner</h3>
+            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GS2 Test Golf Club: a sandbox that uses the real system but never live data. It is added to your clubs.</p>
+            <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>}
         </>
       )}
     </>
@@ -686,7 +853,7 @@ export default function CourseMgmt() {
         <div className="fl"><label>Group</label><select aria-label="Group" value={fGroup} onChange={(e) => setFGroup(e.target.value)}><option value="all">All groups</option>{[...new Set(board.groups.map((g) => g.groupId))].map((g) => <option key={g} value={g}>{g === "—" ? "Ungrouped" : `Group ${g}`}</option>)}</select></div>
         <div className="fl"><label>Location sharing</label><select aria-label="Location sharing" value={fShare} onChange={(e) => setFShare(e.target.value)}><option value="all">All</option><option value="sharing">Sharing GPS</option><option value="off">Not sharing</option></select></div>
         <div className="fl"><label>Markers</label><select aria-label="Markers" value={markerMode} onChange={(e) => setMarkerMode(e.target.value as any)}><option value="group">By group</option><option value="individual">Individual golfers</option></select></div>
-        <div className="cm-share"><MapPin size={13} /> <b>{sharingGroups}</b>&nbsp;of&nbsp;{board.groups.length} groups sharing GPS</div>
+        <div className="cm-share"><MapPin size={13} /> <b>{sharingGroups}</b>&nbsp;of&nbsp;{plural(board.groups.length, "group")} sharing GPS</div>
       </div>
 
       {lcTab === "map" && (
@@ -697,18 +864,30 @@ export default function CourseMgmt() {
                 <button title={fs ? "Close full screen" : "Full screen"} aria-label={fs ? "Close" : "Full screen"} className={fs ? "m9-x" : undefined} onClick={() => setFs(!fs)}>{fs ? <M9X size={20} /> : <Maximize2 size={16} />}</button>
                 {selG && selG.lat != null && <button title="Center on selected group" onClick={() => setFocus({ lat: selG.lat, lng: selG.lng, key: selG.key })}><Crosshair size={16} /></button>}
               </div>
-              {course ? (
+              {liveDisp.data?.state === "mapped" && liveDisp.data.map ? (
+                <div className="dsp-staffmap" data-testid="lc-course" data-groups={fDots.length} data-course-id={liveDisp.data.course?.id || ""}>{/* DISPLAY-B / GAP3: one drawing, with or without groups */}
+                  <CourseBoardMap holes={liveDisp.data.map.holes} markers={[]} dots={fDots} selected={sel} label={`${liveDisp.data.course?.name || "Course"} map with ${fDots.length} ${fDots.length === 1 ? "marker" : "markers"}`} />
+                  <span className="dsp-staffmap-tag">{liveDisp.data.course?.name}{liveDisp.data.course?.layout ? ` · ${liveDisp.data.course.layout}` : ""}{liveDisp.data.course?.test ? " · test geometry, not a real course" : ""}{board.groups.length === 0 ? " · no groups out" : ""}</span>
+                </div>
+              ) : course ? (
+                // Only when this course has no drawing GS2 can serve (unmapped, being checked, or a round on a card typed
+                // by hand): the earlier satellite view, so staff still see where consenting groups are.
                 <Suspense fallback={<div className="cm-gl-load"><GsLoading inline label="Loading course map" timeoutMs={0} /></div>}>
-                  <CourseMapGL center={course} greens={greens} groups={fDots} holes={holesGeo} focus={focus} />
+                  <div data-testid="lc-satellite" style={{ position: "absolute", inset: 0 }}><CourseMapGL center={course} greens={greens} groups={fDots} holes={holesGeo} focus={focus} /></div>
                 </Suspense>
-              ) : <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dbe3f0", textAlign: "center", padding: 20 }}>No live event with coordinates yet. The map appears once a group is out and sharing, or an outing's course has a saved hole map.</div>}
+              ) : <div data-testid="lc-nocourse" style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dbe3f0", textAlign: "center", padding: 20 }}>{
+                !courseDisp.data ? "Loading the course…"
+                : courseDisp.data.state === "unset" ? "No course is set for this club yet. Choose it in Clubhouse and it stays here whether or not groups are out."
+                : courseDisp.data.state === "unmapped" ? `${courseDisp.data.course?.name || "This course"} has not been mapped yet. It has been sent to GS2 course data for mapping; nothing is needed from you.`
+                : courseDisp.data.state === "checking" ? `The map for ${courseDisp.data.course?.name || "this course"} is being checked, so it is not shown for now.`
+                : "The course map could not be loaded just now. It will appear by itself."}</div>}
             </div>
             <div className="cm-legend">
               <span><span className="cm-lg1" /> Measured GPS (sharing)</span>
               <span><span className="cm-lg2" /> Estimated from scoring hole</span>
               <span><span className="cm-lg3" /> Stale / stopped sharing</span>
             </div>
-            {course && fDots.length === 0 && <p className="cm-help" style={{ textAlign: "center" }}>{greens.length === 0 ? "This course has no saved hole map yet, so groups can't be placed. Open a round here once to build it." : "No groups match the current filters."}</p>}
+            {course && fDots.length === 0 && <p className="cm-help" style={{ textAlign: "center" }}>{greens.length === 0 ? "This course has no saved hole map yet, so groups can't be placed. It is queued for GS2 course data; nothing is needed from you." : "No groups match the current filters."}</p>}
           </div>
           <div className="cm-detail">
             {selG ? (
@@ -780,20 +959,20 @@ export default function CourseMgmt() {
   );
 
   const Staff = () => (
-    <>
+    <div className="cm-measure">
       {!canStaff ? <Empty icon={Users} title="Staff management is limited to owners and admins." sub2="Your current role can view events but not change staff." /> : (
         <>
           <div className="cm-panel"><h3><Users size={15} /> Staff roster</h3>
-            {Object.entries(view?.members || {}).map(([id, r]) => (
-              <div className="cm-roster" key={id}><span className="av">{id === acct.id ? "You"[0] : (id[0] || "?").toUpperCase()}</span>
-                <div style={{ flex: 1 }}><div className="nm">{id === acct.id ? "You" : id.slice(0, 10) + "…"}</div><div className="sub">{roleLabel[r]}</div></div>
-                {canStaff && id !== acct.id && r !== "owner" && (<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <select className="cm-input" aria-label={`Role for ${id === acct.id ? "you" : id.slice(0, 10)}`} /* STATS-CI a11y */ style={{ width: "auto", padding: "6px 8px" }} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(role === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
-                  <button className="cm-btn ghost sm" onClick={() => doRevoke(id)}>Remove</button>
-                  {role === "owner" && <button className="cm-btn ghost sm" onClick={() => doTransferStart(id)}>Make owner…</button>}
+            {Object.entries(view?.members || {}).map(([id, r]) => { const nm = id === acct.id ? (acct.name || "You") : staffName(id); return (
+              <div className="cm-roster cm-staffrow" key={id} data-testid="cm-staffrow"><span className="av" aria-hidden="true">{(nm[0] || "?").toUpperCase()}</span>
+                <div className="who"><div className="nm">{nm}{id === acct.id ? " (you)" : ""}</div><div className="sub">{roleLabel[r]}</div></div>
+                {canStaff && id !== acct.id && r !== "owner" && (<div className="acts">
+                  <select className="cm-input" aria-label={`Role for ${nm}`} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(role === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
+                  <button className="cm-btn ghost sm" aria-label={`Remove ${nm}`} onClick={() => doRevoke(id)}>Remove</button>
+                  {role === "owner" && <button className="cm-btn ghost sm" aria-label={`Make ${nm} the owner`} onClick={() => doTransferStart(id)}>Make owner…</button>}
                 </div>)}
               </div>
-            ))}
+            ); })}
             {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={doTransferApply}>Apply a pending ownership transfer</button>}
             {view?.staffRev?.status === "pending" && <p className="cm-help" role="status" data-fs8="pending">Removed staff can no longer run club events. Closing their open sessions in {view.staffRev.pending.length} event{view.staffRev.pending.length === 1 ? "" : "s"} is in progress and retries automatically.</p>}{/* FACSEC8 */}
           </div>
@@ -801,15 +980,15 @@ export default function CourseMgmt() {
             <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "flex-end" }}>
               <div style={{ flex: 1, minWidth: 150 }}><label style={{ fontSize: 12, fontWeight: 700, display: "block", marginBottom: 6 }}>Role</label>
                 <select className="cm-input" aria-label="Role" /* STATS-CI a11y */ value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRole)}>{ROLES.map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select></div>
-              <button className="cm-btn primary" onClick={doInvite}>Create invite link</button></div>
-            {inviteOut && <div style={{ marginTop: 10 }}><p className="cm-help" style={{ marginTop: 0 }}>Share this one-time invite (expires in 7 days).</p>
+              <button className="cm-btn primary" onClick={doInvite}>Create invite code</button></div>
+            {inviteOut && <div style={{ marginTop: 10 }}><p className="cm-help" style={{ marginTop: 0 }}>Share this one-time invite code (expires in 7 days). They sign in, open Course management and paste it under "Join with an invite".</p>
               <code style={{ wordBreak: "break-all", fontSize: 12 }}>{inviteOut}</code>
-              <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(inviteOut, "inv")}>{copied === "inv" ? <Check size={13} /> : <Copy size={13} />} Copy invite</button></div>}
+              <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(inviteOut, "inv")}>{copied === "inv" ? <Check size={13} /> : <Copy size={13} />} Copy invite code</button></div>}
             <p className="cm-help">Revoking a member instantly removes their access.</p>
           </div>
         </>
       )}
-    </>
+    </div>
   );
 
   // F-D — clubhouse pace board. Renders the server-built public payload only (tracking number, hole, thru,
@@ -819,15 +998,41 @@ export default function CourseMgmt() {
     if (!orgId) return;
     const r = await setTvKey(orgId, action);
     if (!r.ok) { setMsg(r.status === 403 ? "Only pro-shop staff and above can manage the display link." : (r.error || "Couldn't update the display link.")); return; }
-    if (action === "create" && r.key) { setTvLink(`${location.origin}${location.pathname}#/tv/${orgId}/${r.key}`); setTvDisplay({ enabled: true, at: Date.now() }); }
+    if (action === "create" && r.key) { setTvLink(buildTvLink(`${location.origin}${location.pathname}`, orgId, r.key, tvLayout, tvCourse)); setTvDisplay({ enabled: true, at: Date.now() }); }
     else { setTvLink(""); setTvDisplay({ enabled: false }); }
   };
   const PaceBoard = () => (
     <>
-      <PaceTvBoard data={tvData} error={tvErr} full={tvFull} onToggleFull={() => setTvFull(!tvFull)} />
+      <PaceTvBoard data={tvData} error={tvErr} full={tvFull} course={courseDisp.data} layout={tvLayout} onChooseCourse={canBoard ? () => setDcOpen("default") : undefined}
+        onToggleFull={() => { if (tvFull) { setTvFull(false); try { if (document.fullscreenElement) void document.exitFullscreen().catch(() => { /* */ }); } catch { /* */ } } else setTvOpts(true); }} />
+      {tvOpts && <DisplayLayoutDialog value={tvLayout} mapped={courseDisp.data?.state === "mapped"} startLabel="Start TV mode" onClose={() => setTvOpts(false)}
+        courses={courseDisp.data?.courses} course={courseDisp.data?.course?.id || null}
+        onStart={(l, c) => { setTvLayout(l); rememberLayout(orgId, l); if (c !== undefined) { setTvCourse(c); rememberCourse(orgId, c); } setTvOpts(false); setTvFull(true); try { const el: any = document.documentElement; if (el.requestFullscreen) void el.requestFullscreen().catch(() => { /* the board still fills the window */ }); } catch { /* */ } }} />}
+      {dcOpen && <DisplayCourseDialog orgId={orgId} add={dcOpen === "add"} onClose={() => setDcOpen(null)} onSaved={() => { setDcOpen(null); courseDisp.reload(); }} />}
+      {!tvFull && courseDisp.data && <div className="cm-panel dsp-coursepanel" data-testid="dsp-coursepanel">
+        <h3><MapPin size={15} /> Course on your displays</h3>
+        <p className="cm-help" style={{ marginTop: 0 }}>{courseDisp.data.course
+          ? <><b>{courseDisp.data.course.name}{courseDisp.data.course.layout ? ` (${courseDisp.data.course.layout})` : ""}</b>{courseDisp.data.course.test ? " (test geometry: a synthetic course, not a real golf course)" : courseDisp.data.course.auto ? " (taken from your latest event)" : ""}. {courseDisp.data.state === "mapped" ? "It stays on Live Course and your clubhouse screens whether or not groups are out." : "Its map is not available yet, so screens show the leaderboard and pace list."}</>
+          : "No course is set yet. Choose it once and it stays on Live Course and your clubhouse screens."}</p>
+        {/* GAP3 — more than one course, or a facility played as two of its nines: each display shows the one chosen for it */}
+        {(courseDisp.data.courses || []).length > 1 && <ul className="dsp-courselist" data-testid="dsp-courselist" aria-label="Courses your displays can show">
+          {(courseDisp.data.courses || []).map((c, i) => (
+            <li key={c.id} data-course={c.id} className={courseDisp.data!.course?.id === c.id ? "on" : ""}>
+              <button className="dsp-courserow" aria-pressed={courseDisp.data!.course?.id === c.id} onClick={() => { const v = i === 0 ? null : c.id; setTvCourse(v); rememberCourse(orgId, v); }}>
+                <b>{c.name}{c.layout ? ` (${c.layout})` : ""}</b><small>{i === 0 ? "Default for every display" : "Shown on displays set to it"}{courseDisp.data!.course?.id === c.id ? " · previewed here" : ""}</small>
+              </button>
+              {canBoard && <button className="cm-btn ghost sm dsp-courserm" aria-label={`Remove ${c.name}${c.layout ? ` (${c.layout})` : ""}`} onClick={async () => { const [cid, lay] = c.id.split("/"); const r = await setDisplayCourse(orgId, { action: "remove", courseId: cid, layout: lay || null }); if (!r.ok) { setMsg(r.error || "Couldn't remove the course."); return; } if (tvCourse === c.id) { setTvCourse(null); rememberCourse(orgId, null); } courseDisp.reload(); }}>Remove</button>}
+            </li>
+          ))}
+        </ul>}
+        {canBoard && !courseDisp.data.course?.test && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="cm-btn ghost sm" onClick={() => setDcOpen("default")}>{courseDisp.data.course ? "Change course" : "Choose course"}</button>
+          {courseDisp.data.course && <button className="cm-btn ghost sm" data-testid="dsp-addcourse" onClick={() => setDcOpen("add")}>Add another course or nines</button>}
+        </div>}
+      </div>}
       {canBoard && !tvFull && <div className="cm-panel pz-tvlink">
         <h3><Tv size={15} /> Clubhouse display link</h3>
-        <p className="cm-help" style={{ marginTop: 0 }}>Open this board on a clubhouse TV without signing in as staff. The link shows exactly what you see above and nothing else.{tvDisplay.enabled ? ` A link is active${tvDisplay.at ? ` (created ${new Date(tvDisplay.at).toLocaleDateString([], { month: "short", day: "numeric" })})` : ""}.` : " No link is active."}</p>
+        <p className="cm-help" style={{ marginTop: 0 }}>Open this board on a clubhouse TV without signing in as staff. The link shows exactly what you see above and nothing else, and opens in the layout you last chose in TV mode (the screen can change it).{tvDisplay.enabled ? ` A link is active${tvDisplay.at ? ` (created ${new Date(tvDisplay.at).toLocaleDateString([], { month: "short", day: "numeric" })})` : ""}.` : " No link is active."}</p>
         {tvLink && <div className="pz-tvlink-out"><code>{tvLink}</code><button className="cm-btn ghost sm" onClick={() => copy(tvLink, "tv")}>{copied === "tv" ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}</button></div>}
         {tvLink && <p className="cm-help">Copy it now; for security it is not shown again. Creating a new link turns off the old one.</p>}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -839,7 +1044,7 @@ export default function CourseMgmt() {
   );
 
   const SettingsSec = () => (
-    <>
+    <div className="cm-measure">
       {/* [DESK8] the "Back to GS2 Golf" row that lived here was a third exit; the shell has exactly one per layout */}
       {canStaff && <div className="cm-sec"><div className="sh">Branding</div>
         <div className="cm-field"><label>Display name shown to golfers</label>
@@ -879,19 +1084,8 @@ export default function CourseMgmt() {
           <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(recovery.join("\n"), "rec")}>{copied === "rec" ? <Check size={13} /> : <Copy size={13} />} Copy all</button></div>}
         <div className="cm-roster"><span className="av"><LogOut size={15} /></span><div style={{ flex: 1 }}><div className="nm">Sign out other devices</div><div className="sub">Keeps this device signed in</div></div><button className="cm-btn ghost sm" onClick={doSignout}>Sign out others</button></div>
       </div>
-      {isTest && canEvents && <div className="cm-sec"><div className="sh">Sandbox</div>
-        <div className="cm-panel" data-testid="cm-testcourse" style={{ marginBottom: 12 }}>
-          <h3>Test course</h3>
-          <p className="cm-help" style={{ marginTop: 0 }}><strong>GS2 Test Golf Club</strong> · 18 holes · par 72 · Blue, White and Red tees. A made-up course with a full hole map, so every format, the hole view and distances can be tried without being at a course. Staff of this club find it by searching "GS2 Test" when choosing a course; other golfers never see it. Rounds played on it are test rounds and never count in anyone's stats or handicap estimate.</p>
-          {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 10 }} onClick={doResetCourse}>Reset test course</button>}
-        </div>
-        <TestActivity />
-        <div style={{ border: "1px solid rgba(216,63,47,.3)", background: "rgba(216,63,47,.04)", borderRadius: 12, padding: 14 }}>
-          <div style={{ fontWeight: 700, color: "var(--over)", fontSize: 13, marginBottom: 5 }}>Clear event list</div>
-          <p className="cm-help" style={{ marginTop: 0 }}>Removes this club's outings from its <strong>event list</strong>. It does <strong>not</strong> delete the outings or invalidate their join codes — existing outings keep working and keep their codes; they're just no longer listed here. Test club only.</p>
-          <button className="cm-btn ghost sm" style={{ marginTop: 10, color: "var(--over)", borderColor: "rgba(216,63,47,.35)" }} onClick={doReset}>Clear event list</button>
-        </div></div>}
-    </>
+      {isTest && canStaff && SandboxBlock()}
+    </div>
   );
 
 
@@ -901,6 +1095,8 @@ export default function CourseMgmt() {
     <>
       <div className="cm-brand"><div className="mk"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6l-8-4Z" /></svg></div>
         <div style={{ minWidth: 0 }}><div className="bn">{view?.org.name || "Course management"}</div><div className="bm">Course Mgmt</div></div></div>
+      {/* PREMIUM — on a phone the club switcher lives in the menu (in the top bar it pushed the title and the exit off the screen) */}
+      {!isDesktop && myOrgs.length > 1 && <label className="cm-clubpick"><span>Club</span><select aria-label="Club" value={orgId} onChange={(e) => { setDrawer(false); openOrg(e.target.value); }}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select></label>}
       <div className="cm-nav">
         {NAV.map((n) => (n.admin && !canStaff && orgId) ? null : (
           <div key={n.id} style={{ display: "contents" }}>{n.group && <div className="cm-navlbl">{n.group}</div>}
@@ -925,17 +1121,29 @@ export default function CourseMgmt() {
           <div className="cm-top">
             <button className="cm-hamb" onClick={() => setDrawer(true)} aria-label="Open course management menu" /* STATS-CI a11y */><Menu size={22} aria-hidden="true" /></button>
             <div><h1>{t}</h1><div className="sub">{sub}</div></div>
-            <div className="right">{myOrgs.length > 1 && <select className="cm-input" aria-label="Club" /* STATS-CI a11y */ style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}
+            <div className="right">{isDesktop && myOrgs.length > 1 && <select className="cm-input" aria-label="Club" /* STATS-CI a11y */ style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}
               {!isDesktop && <button className="cm-btn ghost sm cm-exit" onClick={goGolf} aria-label="Back to GS2 Golf" style={{ whiteSpace: "nowrap" }}><ChevronLeft size={14} /> GS2 Golf</button>}</div>{/* [DESK8] one exit per layout: mobile top bar (the desktop sidebar has its own) */}
           </div>
           {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}
           <div className="cm-content">
             {msg && <div className="cm-msg">{msg}</div>}
+            {/* P13 (workstream D) — simulated groups are never mistaken for golfers: labelled wherever the field shows. */}
+            {isTest && (section === "live" || section === "reports" || section === "overview") && rounds.some((r: any) => r && r.simulated) && (
+              <div className="cm-simnote" data-testid="cm-sim-ribbon" role="status">Simulated groups are showing. They are made up for testing and are not real golfers.{canBoard && <button className="cm-btn ghost sm" style={{ minHeight: 44 }} onClick={() => doSim(false)} disabled={simBusy}>Stop simulation</button>}</div>)}
             {/* LOAD9 — the branded loader while the club (essential) is read: never the "you're not in a club" forms
                 before membership is known, never an empty hero. Course Management's shell and nav stay put. */}
             {!detail && !builder && ((!orgsReady && !orgId) || (!!orgId && (viewFor !== orgId || (!view && !orgsReady)))) ? <GsLoading label="Opening Course Management" onRetry={() => { loadOrgs(); if (orgRef.current) openOrg(orgRef.current); }} /> :
+            /* PREMIUM — the club (or the membership list) could not be read: say so and offer the retry. Never a dashboard of
+               zeros under the club's internal id, and never the "you are not in a club" forms. */
+            (!!orgId && viewFor === orgId && !view) || (!orgId && orgsErr) ? (
+              <div className="cm-fail" role="alert" data-testid="cm-fail"><div className="ic"><Building2 size={24} aria-hidden="true" /></div>
+                <h2>Course Management could not be loaded</h2>
+                <p>GS2 could not reach your club just now. Nothing has been lost, and scoring on the course is not affected.</p>
+                <div className="acts"><button className="cm-btn primary" onClick={() => { setOrgsErr(false); setOrgsReady(false); loadOrgs(); if (orgRef.current) openOrg(orgRef.current); }}><RotateCcw size={15} aria-hidden="true" /> Try again</button></div>
+              </div>) :
             detail ? <OutingDetailView orgId={detail.orgId} code={detail.code} onBack={backToOutings} onOpenLive={openOutingLive} /> : builder ? <CmOutingBuilder orgId={orgId} canEvents={canEvents} onBack={() => { go("outings"); if (orgId) openOrg(orgId); }} /> /* [INTEL-NAV] */ : <>
             {section === "overview" && <Overview />}
+            {claimOpen && <ClaimCourse onClose={() => setClaimOpen(false)} onSent={loadClaims} />}
             {section === "outings" && (noOrg ? <Empty icon={Flag} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Outings />)}
             {/* COURSE-COMP — the three competition sections share one switch, one boundary note and one row/create pattern */}
             {COMP_SECTIONS.includes(section) && (noOrg ? <Empty icon={Medal} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <>
@@ -945,8 +1153,8 @@ export default function CourseMgmt() {
               {section === "cups" && <ClubCups orgId={orgId} canEvents={canEvents} />}
               <ScopeNote />
             </>)}
-            {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Live />)}
-            {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : <PaceBoard />)}
+            {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : Live())}
+            {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : PaceBoard())}
             {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <PaceReports orgId={orgId} />)}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}
             {section === "settings" && (noOrg ? <Empty icon={SettingsIcon} title="Select or create a club first." sub2="Head to Overview." /> : SettingsSec())}

@@ -3,6 +3,7 @@
 //     itself stays in the existing "N golfers left without a full pairing" line), so nobody has to work it out.
 //   PairingRow — a pairing with team colours, each golfer's handicap and the match's live status; the remove
 //     button stays only while nothing is scored (the server refuses it after that anyway).
+import { teamPairLabels } from "../../lib/teamLabels";
 import { X } from "lucide-react";
 import { matchResultFor, matchPointCapacity, isTeamBall } from "../../lib/cupState";
 import { matchStatus, formatPoints as fp } from "../../lib/matchStatus";
@@ -35,7 +36,7 @@ export function PairingRow({ state, m, byId, onRemove }: { state: any; m: any; b
       {ids.map((id, k) => <span key={id}>{k > 0 ? " & " : ""}{byId[id]?.name?.split(" ")[0] || "—"} <em>{m.lockedHcps?.[id] ?? byId[id]?.hcp ?? 0}</em></span>)}
     </span>
   );
-  const short = (x: "A" | "B") => String(state.teams[x].name || x).split(" ")[0];
+  const short = (x: "A" | "B") => teamPairLabels(String(state.teams.A.name || "A"), String(state.teams.B.name || "B"))[x];
   const status = ms.phase === "upcoming" ? "Not started"
     : ms.phase === "final" ? (ms.outcome === "halved" || !ms.outcome ? "Halved" : `${short(ms.outcome)} won ${ms.score}`)
     : `${ms.leader ? `${short(ms.leader)} ${ms.score}` : ms.score} · ${ms.detail}`;

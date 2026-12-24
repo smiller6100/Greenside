@@ -8,13 +8,15 @@
 // one record per played round in Stats, History AND the handicap estimate, working filters with n= counts,
 // and readable (>= 4.5:1) History titles in all three appearances.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = process.env.SHOTS ? (process.env.SHOTS === "1" ? join(ROOT, "docs", "review", "stats") : process.env.SHOTS) : null; // STATS-CI: SHOTS=<dir> writes elsewhere if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const SHOTS = process.env.SHOTS && process.env.SHOTS !== "0" /* SHOTS=0 means none: it used to be taken as a folder named "0" */ ? (process.env.SHOTS === "1" ? evidenceDir(ROOT, "stats") : process.env.SHOTS) : null; // STATS-CI: SHOTS=<dir> writes elsewhere if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -63,7 +65,7 @@ const ROUNDS = [everydayLocal, imported, tour, old, scramble, prov, testEnv, eve
 const EXP = { hit: 3 + 2 + 6 + 1, left: 1 + 3 + 0 + 0, right: 1 + 2 + 0 + 1, miss: 1 + 0 + 1 + 0 };
 EXP.opps = EXP.hit + EXP.left + EXP.right + EXP.miss;
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 async function open(hash, { w = 390, h = 844, appearance = "coastal" } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());

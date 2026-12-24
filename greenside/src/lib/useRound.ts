@@ -5,6 +5,8 @@ import { applyFirWire, validFirWire } from "./fairway";
 import { DeltaTracker } from "./roundDelta"; // WS-DELTA
 import { sbxKnown, sbxTicket, sbxMint, sbxHeaders } from "./sandboxPass"; // P12R §3 / P12R3
 import { getAccount } from "./account";
+/** localhost / 127.x / [::1]: a locally served copy of the app (never the live site). */
+export const isLoopbackHost = (hostname: string): boolean => /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/i.test(String(hostname || ""));
 
 // A stable per-device authorship id for deterministic conflict resolution (two devices on one hole are
 // distinct authors). Separate from the authorization identity (account+player), which scopes replay.
@@ -19,6 +21,7 @@ export type CellStatus = "empty" | "pending" | "confirmed" | "conflict" | "rejec
 // Package B B-1/C06 — cache the last round state SCOPED BY IDENTITY (gs:rstate:<code>:<authId>) so an offline
 // reload renders the round WITHOUT exposing another account's cached round data after a switch. The durable
 // outbox's pending ops are overlaid so unsynced offline scores show.
+const HELD_REPORT_DELAY_MS = 1500; // FINAL §J: a held score is reported to the round only if it is still held after this long
 const RSTATE = (code: string, authId: string) => `gs:rstate:${code}:${authId}`;
 function loadCachedState(code: string, authId: string): RoundState | null { try { return JSON.parse(localStorage.getItem(RSTATE(code, authId)) || "null"); } catch { return null; } }
 const guestAuthId = () => `${(() => { try { return (JSON.parse(localStorage.getItem("gs:account") || "null")?.id) || "guest"; } catch { return "guest"; } })()}`;
@@ -75,6 +78,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     try { const ck = outbox.cellKeyFor(kind, player, hole, key, group); return Number(ackedRevRef.current[ck]) || 0; } catch { return 0; }
   };
   const [missing, setMissing] = useState(false);
+  const [testOnly, setTestOnly] = useState(false); // GAP-4a: refused as a GS2 Test Golf Club round (testers only)
   const [positions, setPositions] = useState<Record<string, { lat: number; lng: number; acc?: number; ts: number }>>({});
   const wsRef = useRef<WebSocket | null>(null);
   // Latest identity, read inside onopen so a reconnect re-identifies with current values.
@@ -140,7 +144,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // is briefly not carrying WebSockets after a deploy), fall back to the worker's
     // always-on address so the round never hangs on "Connecting…".
     const FALLBACK_HOST = "greenside.smiller6100.workers.dev";
-    const hosts = location.host === FALLBACK_HOST ? [location.host] : [location.host, FALLBACK_HOST];
+    // A copy of the app served from this machine (development, the test suites) is not the live site and never
+    // reaches for it: the fallback exists for the public domain only.
+    const hosts = location.host === FALLBACK_HOST || isLoopbackHost(location.hostname) ? [location.host] : [location.host, FALLBACK_HOST];
     let hostIdx = 0;
     let fails = 0;
     let opened = false, probed = false;   // LOAD9 — the one-time existence check for a server without 4404
@@ -149,7 +155,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // it was opened for is remembered so a sign-out / switch on this device closes it at once (see onAcct below).
     let sbxAcct: string | null = null;
     // Refused for good: stop, show "Round not found", and drop every copy of this test round's state kept on the device.
-    const gone = () => { alive = false; clearTimeout(retry); setConnected(false); setMissing(true); try { for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key && key.startsWith(`gs:rstate:${code}:`)) localStorage.removeItem(key); } } catch { /* */ } };
+    const gone = () => { alive = false; clearTimeout(retry); setConnected(false); setTestOnly(true); setMissing(true); try { for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key && key.startsWith(`gs:rstate:${code}:`)) localStorage.removeItem(key); } } catch { /* */ } };
     // LOAD9 — connect() is SYNCHRONOUS for an ordinary round: the socket is created in the same task as the mount, with
     // no request of any kind in front of it. Only a round this device already knows (for the signed-in account) to be
     // a test-course round asks for its ticket first, because that socket cannot open without one.
@@ -183,7 +189,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
             if (req && req.sock === sock && d.rid === req.rid && String(d.pid || "") === req.pid && authIdOf() === req.authId && sessionGen() === req.gen) {
               readyRef.current = { sock, authId: authIdOf(), gen: sessionGen(), verified: !!d.verified };
               replayOutbox(sock);
-              reportRef.current = null; reportSyncRef.current(); // WS-LG
+              reportRef.current = null; reportSyncRef.current(true); // WS-LG (at once: scores held while offline are announced before they are acknowledged)
             }
           }
           else if (d.type === "state") {
@@ -520,21 +526,38 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // WS-LG — tell the round how many score changes this phone still holds per player that the round hasn't accepted
   // (queued, refused or in conflict here). The league refuses to file a golfer whose scores another phone still holds
   // (worker/roundSync.ts). Sent once per change, and again on every (re)identify; an empty report clears it.
+  // FINAL §J — a score entered online is queued and acknowledged within a moment. Reporting it as "held" in between told
+  // the round nothing (the score itself arrives on the same socket first) and doubled the reports: a socket message,
+  // two storage reads and a write in the round object for every score. So a change that leaves scores held is
+  // reported only if they are STILL held after HELD_REPORT_DELAY_MS (stuck, refused or in conflict); the clean check-in
+  // once the outbox is empty goes at once, and so does the report on every (re)identify and the 4-minute heartbeat
+  // (`now`), which is how scores entered offline are announced before they are acknowledged.
   const reportRef = useRef<{ sock: WebSocket; key: string } | null>(null);
-  const reportSync = () => {
+  const heldTimerRef = useRef<any>(null);
+  const heldUnreportedRef = useRef(false); // the outbox held scores since the last report (so the next clean check-in must be sent)
+  const reportSync = (now = false) => {
     const sock = wsRef.current; if (!sock || !isReady(sock)) return;
     const pend: Record<string, number> = {};
     for (const e of [...syncInfo.pendingList, ...syncInfo.conflicts, ...syncInfo.rejections]) if (e && (e.kind === "score" || e.kind === "clear") && e.player) pend[e.player] = (pend[e.player] || 0) + 1;
     const key = JSON.stringify(pend);
-    if (reportRef.current && reportRef.current.sock === sock && reportRef.current.key === key) return;
-    try { sock.send(JSON.stringify({ type: "syncReport", dev: devRef.current, pend })); reportRef.current = { sock, key }; } catch { /* */ }
+    const same = !!reportRef.current && reportRef.current.sock === sock && reportRef.current.key === key;
+    if (key !== "{}" && !now) {
+      if (same) { if (heldTimerRef.current) { clearTimeout(heldTimerRef.current); heldTimerRef.current = null; } return; }
+      heldUnreportedRef.current = true;
+      if (!heldTimerRef.current) heldTimerRef.current = setTimeout(() => { heldTimerRef.current = null; reportSyncRef.current(true); }, HELD_REPORT_DELAY_MS);
+      return;
+    }
+    if (heldTimerRef.current) { clearTimeout(heldTimerRef.current); heldTimerRef.current = null; }
+    if (same && !heldUnreportedRef.current) return;
+    try { sock.send(JSON.stringify({ type: "syncReport", dev: devRef.current, pend })); reportRef.current = { sock, key }; heldUnreportedRef.current = false; } catch { /* */ }
   };
   const reportSyncRef = useRef(reportSync); reportSyncRef.current = reportSync;
   useEffect(() => { reportSyncRef.current(); }, [syncInfo]);
+  useEffect(() => () => { if (heldTimerRef.current) clearTimeout(heldTimerRef.current); }, []);
   // LGCID — heartbeat: while connected, re-send the report every 4 minutes so the round knows this phone's status is
   // current (a report older than 10 minutes counts as "unknown", never as clean).
   useEffect(() => {
-    const t = setInterval(() => { reportRef.current = null; reportSyncRef.current(); }, 4 * 60 * 1000);
+    const t = setInterval(() => { reportRef.current = null; reportSyncRef.current(true); }, 4 * 60 * 1000);
     return () => clearInterval(t);
   }, []);
 
@@ -553,5 +576,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
-  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
+  return { state, connected, missing, testOnly, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
 }

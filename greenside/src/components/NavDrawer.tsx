@@ -35,7 +35,7 @@ export function NavDrawer({ open, onClose, label, children, panelClassName, show
         ref={panelRef}
         onClick={(e) => e.stopPropagation()}
       >
-        {showClose && <button type="button" className="m9-x m9-drawer-x" aria-label="Close menu" onClick={onClose}><X size={22} aria-hidden="true" /></button>}
+        {showClose && <button type="button" className="m9-x m9-drawer-x" aria-label="Close" onClick={onClose}><X size={22} aria-hidden="true" /></button>}
         {children}
       </div>
     </div>

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { computeStandings, fmtToPar, strokesOn, sisOf } from "../lib/golf";
+import { computeStandings, fmtToPar, popsOn, playerHole } from "../lib/golf";
+import { playerCardLabel } from "../lib/teeCat";
 import Scorecard, { ScorecardStats } from "./Scorecard";
 import { validHoleStat, statIssueOf } from "../lib/statValidity";
 
@@ -44,8 +45,9 @@ export default function RoundSnapshot({ snap, board = true, partialNote }: { sna
     const st = rstats[pid] || {}; let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, pt = 0, ph = 0;
     for (const h of course) { const sc = (scores[pid] || {})[h.num];
       const vh = validHoleStat(sc, st[h.num]); if (vh.excluded) continue; const cl = vh.cell || {}; // WS-SV — unresolved hole: no stats
-      if (h.par >= 4 && (cl.fir === true || cl.fir === false)) { fwAtt++; if (cl.fir === true) fwHit++; }
-      if (sc != null && cl.putts != null) { girElig++; if (sc - cl.putts <= h.par - 2) girC++; }
+      const hp = playerHole({ ...snap, course }, pid, h).par;
+      if (hp >= 4 && (cl.fir === true || cl.fir === false)) { fwAtt++; if (cl.fir === true) fwHit++; }
+      if (sc != null && cl.putts != null) { girElig++; if (sc - cl.putts <= hp - 2) girC++; }
       if (cl.putts != null) { pt += cl.putts; ph++; } }
     return { fwHit, fwAtt, girC, girElig, pt, ph };
   };
@@ -73,7 +75,10 @@ export default function RoundSnapshot({ snap, board = true, partialNote }: { sna
           key: p.id, name: String(p.name || ""), isMe: !!snap.me && p.id === snap.me,
           scores: course.map((h: any) => (scores[p.id] || {})[h.num] ?? null),
           cellStatus: (hi: number) => (statIssueOf((scores[p.id] || {})[course[hi]?.num], (rstats[p.id] || {})[course[hi]?.num]) ? "fix" as const : undefined),   // WS-SV
-          pops: useHcp ? course.map((h: any) => strokesOn(p.hcp, h.si, sisOf(course))) : undefined,
+          sub: playerCardLabel(snap, p.id) || undefined,
+          cardLabel: playerCardLabel(snap, p.id) || undefined,
+            pars: snap.playerCards?.[p.id] ? course.map((h: any) => playerHole({ ...snap, course }, p.id, h).par) : undefined,
+          pops: useHcp ? course.map((h: any) => popsOn({ ...snap, course }, p, h)) : undefined,
         }))}
       />
       {anyStats && (

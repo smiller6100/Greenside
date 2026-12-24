@@ -7,6 +7,7 @@
 let osmDown = false;
 const OSM_PATH = "worker/fixtures/osm_brandybrook_api.json";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -14,7 +15,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import { blockProduction } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P11M_PORT || 8973), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "p11"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "p11"); mkdirSync(SHOTS, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
@@ -98,7 +99,7 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
     const bx = await pg.locator(".mw-svg").boundingBox(); await pg.mouse.click(bx.x + bx.width * 0.5, bx.y + bx.height * 0.45);
     ok(/1 unsaved hole/.test(await pg.locator('[data-testid="mw-dirty"]').textContent()), `${w}: a placed green is a pending change`);
     if (SHOT) await pg.screenshot({ path: join(SHOTS, `mapper_hole5_${w}.png`) });
-    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "green centre was on the fringe"); // P12R3: Save became Publish (the draft is autosaved)
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "green centre was on the fringe"); await answer(pg, "checked against the club yardage book"); /* P12F: imagery is blocked in this browser, so the publish asks what the position was checked against */ // P12R3: Save became Publish (the draft is autosaved)
     await pg.locator(".mw-msg", { hasText: "Published version 2" }).waitFor({ timeout: 8000 }).catch(() => {});
     const st2 = await pg.locator('[data-testid="mw-state"]').textContent(), m2 = (await pg.locator(".mw-msg").textContent().catch(() => "")) || "";
     ok(/Published version 2/.test(m2) && /version 2/.test(st2), `${w}: Publish writes version 2 with the reason (${m2} | ${st2})`);

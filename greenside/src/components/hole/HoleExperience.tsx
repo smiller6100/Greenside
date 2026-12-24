@@ -5,6 +5,7 @@
 // center/back distances, the dragged target, the club recommendation from My Bag (shared eligibility rule),
 // shot tracking, the score + putts/fairway dock, the gear menu, units, offline geometry, map attribution and
 // the yardage diagnostics (gear menu "About these yardages" — never a persistent disclaimer). A format plugs in ONLY through its HoleFormatAdapter (rules + permissions).
+import { diagramCredit } from "../../lib/diagramCredit";
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useOverlay } from "../../lib/overlay9"; // MODAL9
 import { MapPin, Target, X, RefreshCw, Info } from "lucide-react";
@@ -247,7 +248,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
         {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
       </>)}
       {capture && gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
-      {!satView && (capture || hasHole) && <div className="hm-note">{capture ? "Satellite © Esri · course features © OpenStreetMap" : `Diagram from OpenStreetMap · straight-line yards${gps ? " · live GPS, ±accuracy varies" : ""}`}</div>}
+      {!satView && (capture || hasHole) && <div className="hm-note">{capture ? "Satellite © Esri · course features © OpenStreetMap" : `${diagramCredit((holeMap as any)?.provenance)} · straight-line yards${gps ? " · live GPS, ±accuracy varies" : ""}`}</div>}
       {a.readOnlyNote && !a.canScore && <p className="hint hx-ro">{a.readOnlyNote}</p>}
     </div>
   );

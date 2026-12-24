@@ -3,6 +3,7 @@
 // rounds; edit scores / putts / fairways / date; stats recalculate; a deletion follows the account and is never
 // resurrected by a stale device or an offline replay; deletion is recoverable (30 days).
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -10,7 +11,7 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P11R_PORT || 8971), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "p11"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "p11"); mkdirSync(SHOTS, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" }, outboundService: () => new Response("no network in test", { status: 599 }),
@@ -32,7 +33,7 @@ const base = `http://127.0.0.1:${PORT}`;
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return {}; } };
 const api = (p, b, h = {}) => mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.90", ...h }, body: b ? JSON.stringify(b) : undefined }).then(J);
 const until = async (fn, ms = 12000) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) return v; await new Promise((r) => setTimeout(r, 150)); } };
-const SHOTS12 = join(ROOT, "docs", "review", "p12"); try { mkdirSync(SHOTS12, { recursive: true }); } catch { /* */ }
+const SHOTS12 = evidenceDir(ROOT, "p12"); try { mkdirSync(SHOTS12, { recursive: true }); } catch { /* */ }
 const acc = await api("/api/account/signup", { username: "p12hist", password: "secret123", name: "Robin" });
 const AH = { "x-account-id": acc.accountId, "x-account-secret": acc.secret };
 const me = () => api("/api/account/me", null, AH);

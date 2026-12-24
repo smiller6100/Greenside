@@ -115,6 +115,10 @@ async function run() {
   await mf.setOptions(mkOpts(owner.id));
   await J(await post("/api/org/test-club", owner, { ownerAccountId: owner.id }, { "x-admin-key": "ADMINKEY" }));
   const org = "gss-test-club";
+  // P13 — every event of the test club is open to its authorised testers only, so the golfers in this section are
+  // members of the test club; an account that is not one is refused before any ownership rule is consulted.
+  const tester = async (acc) => { const inv = await J(await post(`/api/org/${org}/invite`, owner, { role: "viewer" })); const r = await J(await post(`/api/org/${org}/accept`, acc, { code: inv.code })); if (!r.ok) throw new Error("tester join failed: " + JSON.stringify(r)); return acc; };
+  await tester(A);
   const code = (await J(await post(`/api/org/${org}/outing`, owner, { name: "Sandbox", lat: 43, lng: -88 }))).code;
   await J(await post(`/api/org/${org}/outing/${code}/registration`, owner, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 60, collectEmail: "off" } }));
   await J(await post(`/api/org/${org}/outing/${code}/registrations`, owner, { action: "create", kind: "team", teamName: "Aces", golfers: ["Ann Rivera", "Bo Kim", "Cy Patel", "Di Brooks"].map((n) => ({ name: n })), opId: rnd(8) }));
@@ -143,7 +147,10 @@ async function run() {
   ok(tr && tr.participant === String(g0) && tr.participant !== "someone-elses-golfer", "C-2: the stored managed participant is the SERVER-VERIFIED slot, not the client-claimed id");
 
   // B-03 — a DIFFERENT account that does NOT own a slot is still refused for the same managed code.
-  const C = await mkAccount("Cal");
+  const C = await tester(await mkAccount("Cal"));
+  const X = await mkAccount("Not a tester");
+  const refusedX = await J(await pushRound(X, { code, me: "p1", savedAt: 3100, name: "Outsider", env: "prod" }));
+  ok(refusedX.s === 403 && refusedX.error === "sandbox-auth" && !((await me(X)).testRounds || []).length && !((await me(X)).rounds || []).length, "sandbox: an account that is not a tester cannot attach a test-club round at all (403, nothing stored)");
   const refusedC = await J(await pushRound(C, { code, me: "p1", savedAt: 3100, name: "Interloper", env: "prod" }));
   ok(refusedC.ok === false && refusedC.error === "unverified-managed", "B-03: a non-owner account cannot attach the same managed round");
 

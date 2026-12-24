@@ -165,7 +165,7 @@ export default function Stats() {
                 ? <>{plural(inProgress, "round")} in progress. End a round when you finish and its scoring, fairways, greens and putts appear here.</>
                 : played > 0
                   ? <>Your rounds so far were team or scramble play, which count as participation but don't produce individual stats. Play an individual or best-ball round and your stats show up here.</>
-                  : <>Play a round and your stats show up here — scoring, fairways, greens and putts.{getAccount() ? " Sign-in keeps them on every device." : ""}</>}</p>
+                  : <>Play a round and your stats show up here — scoring, fairways, greens and putts.{getAccount() ? " They follow your account to every device." : ""}</>}</p>
             </div>
             {renderSeed()}
           </>
@@ -368,14 +368,17 @@ function Distribution({ dist, total }: { dist: Record<string, number>; total: nu
 }
 
 function Trend({ rounds, mode }: { rounds: RM[]; mode: "18" | "hole" }) {
-  const W = 320, H = 110, PL = 34, PR = 10, PT = 12, PB = 20;
   const val = (r: RM) => (mode === "18" ? r.toPar : r.toPar / r.hp);
+  const fmt = (v: number) => (mode === "18" ? fmtPar(v) : fmtParF(v, 2));
   const vals = rounds.map(val);
   const lo = Math.min(...vals, 0), hi = Math.max(...vals, 0);
   const span = Math.max(hi - lo, mode === "18" ? 1 : 0.1);
+  // P12E — the axis gutter is sized from the widest label it has to hold ("+108", "+1.25"), and the top / bottom
+  // margins leave room for the latest round's value above or below its point, so no value is ever cut by the chart.
+  const axisChars = Math.max(1, ...[hi, lo].map((v) => fmt(v).length));
+  const W = 320, H = 122, PL = Math.max(34, 12 + axisChars * 6.4), PR = 12, PT = 24, PB = 26;
   const x = (i: number) => PL + (i * (W - PL - PR)) / Math.max(1, rounds.length - 1);
   const y = (v: number) => PT + ((hi - v) / span) * (H - PT - PB);
-  const fmt = (v: number) => (mode === "18" ? fmtPar(v) : fmtParF(v, 2));
   const pts = rounds.map((r, i) => `${x(i).toFixed(1)},${y(val(r)).toFixed(1)}`).join(" ");
   const label = (r: RM) => `${fmtDay(r.date)} · ${r.name} · ${r.hp} holes · ${r.gross} (${fmtPar(r.toPar)})${mode === "hole" ? ` · ${fmtParF(r.toPar / r.hp, 2)} per hole` : ""}`;
   return (
@@ -392,7 +395,13 @@ function Trend({ rounds, mode }: { rounds: RM[]; mode: "18" | "hole" }) {
             <circle cx={x(i)} cy={y(val(r))} r="12" className="s9-hit"><title>{label(r)}</title></circle>
           </g>
         ))}
-        <text x={x(rounds.length - 1)} y={y(val(rounds[rounds.length - 1])) - 9} className="s9-axis s9-last" textAnchor="end">{fmt(val(rounds[rounds.length - 1]))}</text>
+        {(() => {
+          // The latest value sits on the side of its point the line does not arrive from (the line used to run
+          // through it), and inside the chart at either extreme.
+          const n = rounds.length - 1, ly = y(val(rounds[n]));
+          const fromAbove = n > 0 && y(val(rounds[n - 1])) < ly;
+          return <text x={n > 0 ? x(n) + 4 : x(n) + 10} y={fromAbove ? ly + 18 : ly - 10} className="s9-axis s9-last" textAnchor={n > 0 ? "end" : "start"}>{fmt(val(rounds[n]))}</text>;
+        })()}
       </svg>
       <div className="sr-only"><table><caption>Recent rounds</caption><thead><tr><th>Date</th><th>Course</th><th>Holes</th><th>Score</th><th>Vs par</th></tr></thead>
         <tbody>{rounds.map((r, i) => <tr key={i}><td>{fmtDay(r.date)}</td><td>{r.name}</td><td>{r.hp}</td><td>{r.gross}</td><td>{fmtPar(r.toPar)}</td></tr>)}</tbody></table></div>

@@ -1640,6 +1640,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cu-btns { display: flex; gap: 5px; }
 .cu-btns button { border: none; color: #fff; border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .cu-btns .cu-x { background: rgba(0,0,0,.12); color: var(--mut); padding: 5px 7px; }
+/* WSF: assigning a team and removing a golfer are thumb targets (44px), never 26px chips */
+.cu-btns button { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.cu-btns { gap: 8px; }
 .cup-addsess { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px; margin-top: 8px; }
 .cup-sess-ed { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px; margin-bottom: 8px; }
 .cse-del { border: none; background: transparent; color: var(--mut); cursor: pointer; padding: 0; margin-left: 2px; display: inline-flex; }
@@ -1910,6 +1913,8 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cm-top h1 { font-family:var(--font-display); font-weight:600; font-size:18px; color:var(--pine); }
 .cm-top .sub { font-size:11.5px; color:var(--mut); margin-top:1px; }
 .cm-top .right { margin-left:auto; display:flex; gap:9px; align-items:center; }
+/* P13 (workstream D) — "these groups are simulated" note on the test club's field views (light + dark) */
+.cm-simnote { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:0 0 12px; padding:8px 14px; border-radius:12px; border:1px solid rgba(176,125,12,.35); background:rgba(231,181,58,.14); color:var(--ink, inherit); font-size:13px; font-weight:600; }
 .cm-ribbon { background:rgba(231,181,58,.14); border-bottom:1px solid rgba(176,125,12,.25); color:#7a5600; font-size:11.5px; font-weight:600; padding:5px 20px; display:flex; align-items:center; gap:8px; }
 .cm-content { padding:20px; overflow:auto; flex:1; }
 .cm-btn { border:0; border-radius:10px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:7px; padding:9px 15px; transition:.15s; white-space:nowrap; }
@@ -4006,7 +4011,7 @@ div.cx-match { cursor: default; }
 .cqa-row { padding: 2px 0; }
 .cqa-err { color: #b4432e; } .cqa-warn { color: #8a4b2b; } .cqa-info { color: var(--mut); } .cqa-ok { color: var(--pine); display: inline-flex; gap: 3px; align-items: center; }
 .cqa-tees { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; color: var(--mut); }
-.cqa-tees button { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font: inherit; color: var(--pine); cursor: pointer; }
+.cqa-tees button { min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font: inherit; color: var(--pine); cursor: pointer; }
 .cqa-tees button.on { border-color: var(--pine); font-weight: 700; }
 .cqa-tbl { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 12px; }
 .cqa-tbl th, .cqa-tbl td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -5686,8 +5691,13 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 /* the hole map's framing cover: the same mark, on the map's own surface */
 .glmap-framing.gsl-mapcover { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: var(--gsl-map-bg); color: var(--ink); }
 /* satellite imagery slow / unavailable: a small chip above the attribution band; the hole stays usable */
-.gsl-imgchip { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--gm-dock-t, 70vh) - 54px); z-index: 4; display: inline-flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 999px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 13px; font-weight: 600; box-shadow: var(--elev-1); white-space: nowrap; pointer-events: auto; }
+.gsl-imgchip { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--gm-dock-t, 70vh) - 64px); z-index: 4; display: inline-flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 999px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 13px; font-weight: 600; box-shadow: var(--elev-1); white-space: nowrap; pointer-events: auto; }
 .gsl-imgchip:not(.bad) { padding-right: 14px; }
+/* GAP1 — the map cannot draw: the hole as a plain outline on the map's own surface, under the panels and the dock */
+.glmap-fail { position: absolute; inset: 0; z-index: 2; background: var(--gsl-map-bg); color: var(--ink); border-radius: inherit; }
+.glmap-fail .glmap-plain { position: absolute; left: 0; width: 100%; top: var(--gm-top-b, 70px); height: calc(var(--gm-dock-t, 70vh) - var(--gm-top-b, 70px) - 62px); display: block; }
+.glmap-fail .glmap-fail-none { position: absolute; left: 20px; right: 20px; top: 40%; text-align: center; font-weight: 600; }
+.glmap-fail .gsl-imgchip { max-width: calc(100% - 16px); font-size: 12px; padding-left: 12px; gap: 6px; }
 .gsl-imgchip button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--map-overlay-line); background: transparent; color: inherit; font-weight: 700; }
 /* round-open stability: the sync pill keeps one width while "···" becomes "LIVE" (PERF8 measured CLS ~0.08 from it) */
 .topbar-right .live { min-width: 62px; justify-content: center; box-sizing: border-box; }
@@ -6222,7 +6232,7 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 .cda-nav::-webkit-scrollbar { display: none; }
 .cda-nav button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border: none; border-radius: 11px; background: transparent; color: var(--mut); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
 .cda-nav button.on { background: var(--sky-soft); color: var(--ink); }
-.cda-main { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 16px calc(28px + env(safe-area-inset-bottom)); width: 100%; max-width: 1080px; margin: 0 auto; }
+.cda-main { overflow-y: auto; padding: 16px 16px calc(28px + env(safe-area-inset-bottom)); width: 100%; max-width: 1080px; margin: 0 auto; }
 .cda-main.wide { max-width: 1680px; }
 .cda-main h1 { margin: 0; font-size: var(--fs-t2); font-weight: 750; letter-spacing: -.01em; }
 .cda-main h2 { margin: 22px 0 10px; font-size: var(--fs-body); font-weight: 700; color: var(--mut); }
@@ -6458,6 +6468,14 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .mc-hist { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--mut); }
 .mc-hist b { color: var(--ink); font-weight: 650; }
 .mc-hist span { overflow-wrap: anywhere; }
+.mc-extra { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.mc-extra > .hint { margin: 0; max-width: 78ch; }
+.mc-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.mc-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.mc-rows li > div { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mc-rows b { font-size: 15px; overflow-wrap: anywhere; } .mc-rows span { font-size: 13px; color: var(--mut); overflow-wrap: anywhere; }
+.mc-rows .ghostbtn { width: auto; min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 7px; margin: 0; background: var(--card-2); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
+.mc-audit-sum { margin: 0; font-size: 14px; color: var(--ink); }
 @media (max-width: 560px) { .mc-hole { grid-template-columns: 1fr; } .mc-hole-h { padding: 10px 10px 0; } .mc-facts > div { grid-template-columns: 1fr; gap: 0; } }
 .mw-issues { padding: 12px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
 .mw-issues ul { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
@@ -6466,6 +6484,102 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .mw-issues li.bad { color: var(--error); }
 .mw-issue-ring { fill: none; stroke: #ff5a47; stroke-width: 3; stroke-dasharray: 5 4; pointer-events: none; }
 .mw-num.issue { stroke: #ff5a47; stroke-width: 3.2; }
+
+/* ---- P12F — Course Data Admin shell and the mapping workspace as a full-screen editor --------------------------
+   Header: nothing is clipped on a phone (the wordmark gives way to the title; the signed-in line keeps its room).
+   Navigation: every section visible at once on a phone (icon over a short label), an icon rail beside the map on
+   desktop. Map: tiles are ordinary images under a transparent vector layer; compact controls; the scale and the
+   attribution share one footer so they cannot overlap; a full-screen mode; explicit imagery / location states. */
+.cda-top { padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(12px + env(safe-area-inset-right)); }
+.cda-brand { flex: 0 1 auto; }
+.cda-who { flex: 1 1 auto; width: auto; min-width: 60px; }
+.cda-nav button .cda-nav-s { display: none; }
+@media (max-width: 959px) {
+  .cda-top { gap: 8px; padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }
+  .cda-brand > span { display: none; }
+  .cda-brand em { border-left: none; padding-left: 0; margin-left: 0; font-size: 15px; font-weight: 700; color: var(--ink); overflow: visible; }
+  .cda-who { font-size: 12px; }
+  .cda-nav { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 4px calc(6px + env(safe-area-inset-right)) 4px calc(6px + env(safe-area-inset-left)); overflow: visible; }
+  .cda-nav button { flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 48px; padding: 4px 0; border-radius: 10px; font-size: 10.5px; font-weight: 650; letter-spacing: -.01em; }
+  .cda-nav button .cda-nav-l { display: none; }
+  .cda-nav button .cda-nav-s { display: block; max-width: 100%; white-space: nowrap; }
+  .cda-main { padding: 12px calc(12px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+}
+@media (max-width: 380px) { .cda-nav button { font-size: 9.5px; } .cda-who { display: none; } }
+@media (min-width: 960px) {
+  .cda.cda-map { grid-template-columns: 64px 1fr; }
+  .cda.cda-map .cda-nav button { justify-content: center; padding: 0; }
+  .cda.cda-map .cda-nav button .cda-nav-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cda.cda-map .cda-nav button { position: relative; }
+  .cda.cda-map .cda-main { padding: 14px 20px 20px; }
+}
+/* the course header on the Map tab: one compact line; renaming and archiving live on the Scorecard tab */
+[data-testid="cda-course"][data-tab="map"] .cda-coursehead { margin-bottom: 6px; gap: 6px; }
+[data-testid="cda-course"][data-tab="map"] .cda-coursename { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+[data-testid="cda-course"][data-tab="map"] .cda-coursename h1 { font-size: 18px; }
+[data-testid="cda-course"][data-tab="map"] .cda-coursename p { margin: 0; font-size: 13px; }
+[data-testid="cda-course"][data-tab="map"] .cda-coursename .cda-chips, [data-testid="cda-course"][data-tab="map"] .cda-courseacts { display: none; }
+[data-testid="cda-course"][data-tab="map"] .cda-tabs { margin-bottom: 8px; }
+[data-testid="cda-course"][data-tab="map"] .cda-back { margin-bottom: -2px; }
+
+.mw { gap: 8px; }
+.mw-bar { gap: 6px 10px; }
+.mw-canvas { height: min(calc(100dvh - 250px), 640px); min-height: 300px; border-radius: 14px; background: #1f2f26; isolation: isolate; }
+@supports not (height: 100dvh) { .mw-canvas { height: min(calc(100vh - 250px), 640px); } }
+@media (max-height: 520px) { .mw-canvas { height: calc(100dvh - 24px); min-height: 220px; } }
+@media (min-width: 1100px) { .mw-side { max-height: calc(100vh - 210px); } }
+.mw-canvas[data-img="noloc"] { height: 200px; min-height: 200px; }
+@media (min-width: 1100px) { .mw-canvas { height: calc(100vh - 345px); height: calc(100dvh - 345px); min-height: 380px; } .mw-strip-nums { flex-wrap: nowrap; overflow-x: auto; } }
+/* GAP1(b) — Map diagnostics: the entry under the map, and the report */
+.mw-diagrow { display: flex; justify-content: flex-end; }
+.mw-diagbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; }
+.mw-diagbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mw-stage.mw-full .mw-diagrow { display: none; }
+.m9-dialog.mw-diag { max-width: 560px; }
+.mw-diag-text { display: block; width: 100%; min-height: 240px; padding: 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--card-2); color: var(--ink); font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; resize: vertical; -webkit-user-select: text; user-select: text; }
+.mw-diag-note { margin: 8px 0 0; font-size: 13.5px; color: var(--mut); }
+.mw-diag-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.mw-diag-foot button { width: auto; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; border-radius: 12px; }
+@media (max-width: 700px) { .mw-acts { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .mw-acts > * { flex: 0 0 auto; } }
+/* GAP1(b) — the tile layer is an ordinary full-size box (it was a 0 x 0 box at the centre whose tiles all overflowed it,
+   always under a transform): tiles are placed from its top-left corner and it is transformed only while rotated. */
+.mw-tilebox { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 50%; pointer-events: none; z-index: 0; }
+.mw-tile { position: absolute; display: block; max-width: none; max-height: none; border: 0; padding: 0; margin: 0; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none; pointer-events: none; }
+.mw-tile[data-st="err"] { visibility: hidden; }
+.mw-svg { position: absolute; left: 0; top: 0; z-index: 1; }
+.mw-gridl { fill: none; stroke: rgba(255, 255, 255, .17); stroke-width: 1; }
+.mw-cross circle { fill: none; stroke: #ff5a47; stroke-width: 2.5; } .mw-cross path { fill: none; stroke: #ff5a47; stroke-width: 2; }
+.mw-ctl { top: 8px; right: 8px; gap: 4px; z-index: 2; }
+.mw-ctl .cda-icon { width: 44px; height: 44px; border-radius: 11px; background: var(--map-overlay); color: var(--map-overlay-text); }
+.mw-ctl .cda-icon.on { background: #fff; color: #142640; }
+.mw-ctl-rot { top: auto; right: auto; left: 8px; bottom: 62px; }
+@media (max-height: 520px) { .mw-ctl { flex-direction: row; } .mw-ctl-rot { bottom: 46px; } }
+.mw-readout { position: absolute; z-index: 2; left: 8px; top: 8px; max-width: calc(100% - 68px); display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 10px; border-radius: 10px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.mw-readout b { font-size: 13.5px; } .mw-readout em { font-style: normal; font-weight: 750; }
+.mw-readout em.ok { color: #8ff0b4; } .mw-readout em.warn { color: #ffd98a; } .mw-readout em.bad { color: #ffb0a6; }
+.mw-tapeout { z-index: 2; left: 8px; top: 8px; max-width: calc(100% - 68px); }
+.mw-wait { z-index: 3; }
+.mw-imgnote { position: absolute; z-index: 2; left: 50%; bottom: 64px; transform: translateX(-50%); max-width: calc(100% - 130px); display: flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 12.5px; font-weight: 650; text-align: center; pointer-events: none; }
+.mw-empty { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: min(78%, 420px); padding: 12px 14px; border-radius: 12px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 14px; font-weight: 650; line-height: 1.35; text-align: center; pointer-events: none; }
+.mw-empty.sm { top: 64px; transform: translateX(-50%); max-width: calc(100% - 130px); font-size: 13px; padding: 8px 12px; }
+.mw-foot { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 10px; padding: 14px 8px 4px; background: linear-gradient(to top, rgba(12, 20, 34, .78), rgba(12, 20, 34, 0)); pointer-events: none; }
+.mw-foot .mw-scale { position: static; flex: 0 0 auto; }
+.mw-foot .mw-attr { position: static; flex: 1 1 0; min-width: 0; padding: 0; background: none; font-size: 10px; line-height: 1.25; text-align: right; text-shadow: 0 1px 2px #000; }
+.mw-noloc { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1.5px solid var(--warn); border-radius: 14px; background: color-mix(in srgb, var(--warn) 9%, var(--card)); color: var(--ink); font-size: 14px; }
+.mw-noloc-h { display: flex; align-items: center; gap: 8px; font-size: 15px; } .mw-noloc-h b { flex: 1 1 auto; } .mw-noloc-h .cda-icon { width: 44px; height: 44px; margin: -6px -6px -6px 0; }
+.mw-noloc p { margin: 0; line-height: 1.4; }
+.mw-noloc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mw-loc-in { flex: 1 1 170px; min-width: 0; min-height: 44px; padding: 0 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; }
+.mw-loc-in:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mw-noloc-msg { font-weight: 650; }
+.mw-imgbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px 6px 12px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 13%, var(--card)); color: var(--ink); font-size: 13.5px; font-weight: 650; }
+.mw-imgbar > svg { flex: 0 0 auto; color: var(--warn); } .mw-imgbar > span { flex: 1 1 200px; min-width: 0; }
+.mw-stage.mw-full { position: fixed; inset: 0; z-index: 70; gap: 6px; background: var(--cream); padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); }
+.mw-stage.mw-full .mw-canvas { flex: 1 1 auto; height: auto; min-height: 0; }
+.mw-stage.mw-full .mw-tools { flex-wrap: nowrap; overflow-x: auto; flex: 0 0 auto; }
+.mw-stage.mw-full .mw-hint { flex: 0 0 auto; white-space: nowrap; }
+.mw-stage.mw-full .mw-strip-nums { flex-wrap: nowrap; overflow-x: auto; }
+.mw-stage.mw-full .mw-osmlist { max-height: 40vh; overflow-y: auto; }
 @media (min-width: 1100px) { .mw-strip-nums { flex-wrap: wrap; overflow: visible; } }
 
 
@@ -6492,7 +6606,7 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 /* P12 §4 — test round strip (sandbox rounds only) and the test course's search label */
 .sim-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, var(--warn) 60%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--warn) 9%, var(--card)); color: var(--ink); font-size: 13px; }
 .sim-bar-b { display: inline-flex; gap: 4px; }
-.sim-bar-b button { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.sim-bar-b button { min-height: 44px; min-width: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .sim-bar-b button.on { background: var(--ink); color: var(--card); border-color: var(--ink); }
 .ag-nm em.ag-test { color: var(--warn); }
 /* P12R — a review-queue row that is not itself a button (it carries its own actions). */
@@ -6541,3 +6655,725 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .lpa .cfr-row select { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
 .lpa .cfr-row .ghostbtn { margin-left: 0; min-height: 44px; }
 .lpa .cfr-row b { flex: 0 0 auto; min-width: 64px; }
+
+/* ===== DISPLAY-B — the clubhouse board: the course is permanent, live groups are an overlay ===== */
+.pz-tv.dsp { display:flex; flex-direction:column; min-width:0; }
+.dsp-body { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); min-height:0; flex:1 1 auto; }
+.dsp-mapcol, .dsp-boardcol { min-width:0; min-height:0; display:flex; flex-direction:column; gap:8px; }
+.dsp-boardcol { overflow:hidden auto; }
+.dsp-mapbox { position:relative; flex:1 1 auto; min-height:320px; aspect-ratio:16 / 10; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:color-mix(in srgb, #3f8a4f 16%, var(--card)); }
+.dsp-map { position:absolute; inset:0; }
+.dsp-map svg { display:block; }
+.dsp-water path { fill:color-mix(in srgb, #3d8fd1 62%, var(--card)); stroke:color-mix(in srgb, #2a6ea8 70%, var(--card)); stroke-width:1; }
+.dsp-fw path { fill:color-mix(in srgb, #3f8a4f 44%, var(--card)); }
+.dsp-bunker path { fill:color-mix(in srgb, #e2cf8a 82%, var(--card)); stroke:color-mix(in srgb, #9c8440 60%, var(--card)); stroke-width:.8; }
+.dsp-tee path { fill:color-mix(in srgb, #3f8a4f 70%, var(--ink)); }
+.dsp-green path, .dsp-green circle { fill:color-mix(in srgb, #39b25a 78%, var(--card)); stroke:color-mix(in srgb, #1d6b33 80%, var(--ink)); stroke-width:1.2; }
+.dsp-green circle.dsp-pin { fill:var(--card); stroke:var(--ink); stroke-width:1; }
+.dsp-line { fill:none; stroke:color-mix(in srgb, var(--ink) 42%, transparent); stroke-linecap:round; stroke-linejoin:round; }
+.dsp-hn circle { fill:var(--card); stroke:var(--ink); stroke-width:1.6; }
+.dsp-hn text { fill:var(--ink); font-weight:800; font-variant-numeric:tabular-nums; font-family:inherit; }
+.dsp-north path { fill:color-mix(in srgb, var(--ink) 55%, transparent); }
+.dsp-mk { color:var(--pz-neutral); }
+.dsp-mk.pz-onpace, .dsp-mk.pz-ahead, .dsp-lg.pz-onpace .dsp-mk { color:var(--pz-ok); }
+.dsp-mk.pz-behind, .dsp-lg.pz-behind .dsp-mk { color:var(--pz-warn); }
+.dsp-mk.pz-wellbehind, .dsp-lg.pz-wellbehind .dsp-mk { color:var(--pz-bad); }
+.dsp-mk-body { fill:currentColor; stroke:var(--card); stroke-width:2.5; paint-order:stroke; }
+.dsp-mk-body.dsp-mk-hollow { fill:var(--card); stroke:currentColor; stroke-dasharray:4 3; }
+.dsp-mk-halo { fill:none; stroke:currentColor; stroke-width:2.5; }
+.dsp-mk text { fill:var(--card); font-weight:800; font-variant-numeric:tabular-nums; font-family:inherit; }
+.dsp-mk[data-shape="ring"] text { fill:var(--ink); }
+.dsp-legend { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; font-size:12.5px; font-weight:600; color:var(--ink); }
+.dsp-lg { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+.dsp-lg-note { color:var(--mut); font-weight:500; }
+.dsp-test { position:absolute; left:10px; top:10px; z-index:2; display:inline-flex; align-items:center; gap:7px; max-width:calc(100% - 20px); padding:6px 11px; border-radius:999px; font-size:12.5px; font-weight:700; line-height:1.25; color:var(--ink); background:color-mix(in srgb, var(--pz-warn) 22%, var(--card)); border:1px solid color-mix(in srgb, var(--pz-warn) 60%, var(--line)); }
+.dsp-boardcol > .dsp-test { position:static; align-self:flex-start; }
+.dsp-why { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:11px 14px; border-radius:12px; font-size:14px; font-weight:500; line-height:1.4; color:var(--ink); background:var(--cream); border:1px solid var(--line); border-left:4px solid var(--pz-neutral); }
+.dsp-why svg { flex:none; color:var(--mut); } .dsp-why span { flex:1 1 240px; min-width:0; }
+.dsp-opt { flex:none; width:44px; height:44px; display:inline-flex; align-items:center; justify-content:center; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+.dsp-opt:hover { background:var(--cream); }
+.dsp-slide.t5-tvslide { min-height:0; }
+.dsp-slide .t5-pub.tv { min-height:0; padding:0; }
+@media (min-width: 900px) {
+  .pz-tv.dsp[data-layout="left"] .dsp-body { grid-template-columns:minmax(320px, 31%) minmax(0,1fr); }
+  .pz-tv.dsp[data-layout="left"] .dsp-boardcol { order:-1; }
+  .pz-tv.dsp[data-layout="right"] .dsp-body { grid-template-columns:minmax(0,1fr) minmax(320px, 31%); }
+  .pz-tv.dsp:not(.full) .dsp-mapbox { aspect-ratio:auto; min-height:440px; }
+}
+/* TV mode / the standalone display: the board is the screen. Sizes follow the viewport so 1080p and 4K read alike. */
+.pz-tv.dsp.full { padding:clamp(8px, 1vw, 40px) clamp(10px, 1.3vw, 52px); padding-top:max(clamp(8px, 1vw, 40px), env(safe-area-inset-top)); padding-bottom:max(clamp(8px, 1vw, 40px), env(safe-area-inset-bottom)); padding-left:max(clamp(10px, 1.3vw, 52px), env(safe-area-inset-left)); padding-right:max(clamp(10px, 1.3vw, 52px), env(safe-area-inset-right)); font-size:1em; }
+.pz-tv.dsp.full .pz-tv-head { margin-bottom:clamp(6px, .7vw, 26px); gap:clamp(10px, 1.2vw, 44px); }
+.pz-tv.dsp.full .pz-tv-org { font-size:clamp(22px, 2vw, 80px); }
+.pz-tv.dsp.full .pz-tv-sub, .pz-tv.dsp.full .pz-tv-foot { font-size:clamp(12.5px, .95vw, 36px); }
+.pz-tv.dsp.full .pz-tv-foot { margin-top:clamp(6px, .6vw, 22px); }
+.pz-tv.dsp.full .pz-tv-sum { font-size:clamp(14px, 1.25vw, 48px); gap:clamp(14px, 1.6vw, 60px); } .pz-tv.dsp.full .pz-tv-sum b { font-size:1.7em; }
+.pz-tv.dsp.full .pz-tv-note { font-size:clamp(14px, 1.15vw, 44px); }
+.pz-tv.dsp.full .pz-tv-table { font-size:clamp(16px, 1.45vw, 56px); }
+.pz-tv.dsp.full .pz-tv-table th { font-size:clamp(11.5px, .8vw, 30px); padding:.5em .45em; }
+.pz-tv.dsp.full .pz-tv-table td { padding:.5em .45em; }
+.pz-tv.dsp.full[data-layout="board"] .pz-tv-table { font-size:clamp(18px, 2vw, 78px); }
+.pz-tv.dsp.full .pz-tv-empty { font-size:clamp(15px, 1.3vw, 50px); }
+.pz-tv.dsp.full .dsp-legend { font-size:clamp(12.5px, .95vw, 36px); gap:.4em 1.3em; } .pz-tv.dsp.full .dsp-lg svg { width:1.7em; height:1.7em; }
+.pz-tv.dsp.full .dsp-test, .pz-tv.dsp.full .dsp-why { font-size:clamp(13px, 1vw, 38px); }
+.pz-tv.dsp.full .dsp-slide .t5-pub.tv .t5-pub-h h2 { font-size:clamp(20px, 1.7vw, 64px); }
+.pz-tv.dsp.full .dsp-slide .t5-pub.tv .t5-pub-row { font-size:clamp(15px, 1.25vw, 48px); min-height:clamp(40px, 4.4vh, 96px); }
+.pz-tv.dsp.full .dsp-slide .t5-pub.tv .t5-pub-ms { font-size:clamp(14px, 1.05vw, 40px); }
+@media (min-width: 900px) and (min-height: 520px) {
+  .pz-tv.dsp.full { height:100vh; height:100dvh; overflow:hidden; }
+  .pz-tv.dsp.full .dsp-mapbox { aspect-ratio:auto; min-height:0; }
+}
+@media (max-width: 899px) { .pz-tv.dsp.full .dsp-mapbox { aspect-ratio:auto; height:min(64vh, 118vw); min-height:300px; flex:none; } }
+/* layout chooser + course chooser (shared Dialog) */
+.dsp-dialog { max-width:460px; }
+.dsp-choices { display:grid; gap:8px; }
+.dsp-choice { display:flex; align-items:center; gap:12px; width:100%; min-height:60px; padding:9px 12px; text-align:left; border-radius:12px; border:1.5px solid var(--line); background:var(--card); color:var(--ink); font:inherit; cursor:pointer; }
+.dsp-choice.on { border-color:var(--primary); background:color-mix(in srgb, var(--primary) 9%, var(--card)); box-shadow:inset 0 0 0 1px var(--primary); }
+.dsp-choice-t { display:flex; flex-direction:column; gap:2px; min-width:0; } .dsp-choice-t b { font-size:14.5px; font-weight:700; } .dsp-choice-t small { font-size:12.5px; color:var(--mut); }
+.dsp-pic { flex:none; width:58px; height:36px; display:grid; gap:3px; padding:3px; border-radius:6px; border:1.5px solid var(--ink); grid-template-columns:1fr; }
+.dsp-pic i { border-radius:2px; } .dsp-pic .m { background:color-mix(in srgb, #3f8a4f 60%, var(--card)); } .dsp-pic .b { background:color-mix(in srgb, var(--ink) 45%, var(--card)); }
+.dsp-pic-map .b, .dsp-pic-board .m { display:none; }
+.dsp-pic-left { grid-template-columns:1fr 2fr; } .dsp-pic-left .b { order:-1; }
+.dsp-pic-right { grid-template-columns:2fr 1fr; }
+.dsp-start { width:100%; min-height:46px; justify-content:center; font-size:15px; }
+.dsp-dialog-note { font-size:13px; color:var(--mut); margin:10px 0 0; line-height:1.4; }
+.dsp-search { display:flex; align-items:center; gap:8px; margin:10px 0; color:var(--mut); } .dsp-search input { flex:1; min-height:44px; }
+.dsp-hits { display:grid; gap:6px; max-height:46vh; overflow:auto; }
+.dsp-hit { display:flex; align-items:center; gap:10px; width:100%; min-height:52px; padding:8px 12px; text-align:left; border-radius:11px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; cursor:pointer; }
+.dsp-hit:hover { background:var(--cream); } .dsp-hit span { display:flex; flex-direction:column; min-width:0; } .dsp-hit small { color:var(--mut); font-size:12.5px; }
+.dsp-coursepanel { margin-top:14px; } .dsp-coursepanel h3 { display:flex; align-items:center; gap:7px; }
+.dsp-coursepanel .cm-btn { min-height:44px; }
+/* Course Management, Live Course with nobody out */
+.cm-mapwrap > .dsp-staffmap { position:relative; height:100%; min-height:300px; background:color-mix(in srgb, #3f8a4f 16%, var(--card)); }
+.dsp-staffmap-tag { position:absolute; left:10px; bottom:10px; max-width:calc(100% - 20px); padding:5px 10px; border-radius:999px; font-size:12px; font-weight:700; color:var(--ink); background:color-mix(in srgb, var(--card) 88%, transparent); border:1px solid var(--line); }
+.m9-backdrop.dsp-modal, .modal.dsp-modal { z-index:120; } /* above the full-screen board (z 90) */
+@media (max-width: 899px) {
+  .pz-tv.dsp.full .dsp-body { flex:none; }
+  .pz-tv.dsp .pz-tv-head > div:first-child { flex:1 1 0; }
+  .pz-tv.dsp .pz-tv-sum { order:3; margin-left:0; width:100%; }
+  .pz-tv.dsp .dsp-boardcol { overflow:visible; }
+}
+.dsp-coursepanel .cm-btn { margin-top:8px; width:auto; }
+/* P12E — no clipped chart values or statistics labels (390 px, larger text, long names, three-digit values).
+   Names wrap instead of being cut with an ellipsis; values keep their own column and never shrink. */
+.hist-name { display: block; -webkit-line-clamp: unset; overflow: visible; overflow-wrap: anywhere; }
+.bagrow-nm, .bagrow-meta { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.st-clubs .st-club { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n v" "t v"; column-gap: 11px; row-gap: 4px; align-items: center; }
+.st-clubs .st-club-n { grid-area: n; overflow-wrap: anywhere; }
+.st-clubs .st-club-track { grid-area: t; flex: none; }
+.st-clubs .st-club-v { grid-area: v; white-space: nowrap; }
+@media (max-width: 520px) {
+  .st-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-filters .st-fsel:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+.st-fsel select { text-overflow: ellipsis; }
+.st-tile b, .st-par b, .st-pb b, .st-hcp-v, .st-fw-c, .st-fw-p, .st-club-v, .hist-gross, .bagrow-d b { overflow-wrap: normal; white-space: nowrap; }
+/* P12E — History: course / tee correction inside the Edit round sheet */
+.hist-fix { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.hist-fix h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); }
+.hist-fix-cur { margin: 0; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.hist-fix-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.hist-fix-row .hist-edit-f { flex: 1 1 180px; min-width: 0; margin-bottom: 0; }
+.hist-fix-row .primary { flex: 0 0 auto; min-height: 46px; }
+.hist-edit-f select { min-height: 46px; width: 100%; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
+.hist-fix .ghostbtn { min-height: 44px; white-space: normal; text-align: left; }
+.hist-fix .hint { margin: 0; }
+.hist-fix-err { color: var(--over, #b3372a); font-weight: 600; }
+/* P12E — scorecard review: a long golfer name wraps in its own column; the result keeps one line and never leaves the card */
+.rd-name { min-width: 0; overflow-wrap: anywhere; }
+.rd-score { flex: 0 0 auto; white-space: nowrap; }
+/* The scorecard grid keeps its designed name column (ellipsis + the tap-to-reveal full name above the tables). With
+   larger text a nine scrolls sideways instead of cutting its totals column. */
+.scard-nine { overflow-x: auto; overflow-y: hidden; }
+/* WSF: the Cup final card says how stopped matches were settled */
+.cupfin-pol { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--mut); }
+/* WSF: the commissioner's "Waiting for you" line names the golfers in full (wraps, never clipped) */
+.lg9-todorow .lg9-evm em { white-space: normal; overflow: visible; text-overflow: clip; }
+/* ---- Workstream G: QR actions, in-app scanner, friends, event branding ---- */
+.qrs { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
+.qrs-src { position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.qrs-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.qrs-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 76px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.qrs-btn:hover { border-color: var(--mut); }
+.qrs-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.qrs-note { min-height: 16px; margin: 0; font-size: 12.5px; color: var(--mut); text-align: center; }
+.qrs-compact { margin-top: 6px; }
+.qrs-compact .qrs-btn { min-width: 64px; padding: 0 10px; }
+.tn-share-qr { flex-basis: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 6px; }
+.hm-scan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; color: var(--ink); }
+.qrx-sheet { text-align: left; }
+.qrx-view { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 46vh; border-radius: 14px; overflow: hidden; background: #0B1220; display: flex; align-items: center; justify-content: center; }
+.qrx-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.qrx-view:not(.qrx-live) .qrx-video { visibility: hidden; position: absolute; }
+.qrx-frame { position: absolute; inset: 14% 22%; border: 3px solid rgba(255,255,255,.92); border-radius: 16px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.28); pointer-events: none; }
+.qrx-msg { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 22px; color: #FFFFFF; text-align: center; }
+.qrx-msg p { margin: 0; font-size: 14.5px; line-height: 1.45; }
+.qrx-hint { margin: 10px 0 0; font-size: 13.5px; color: var(--mut); text-align: center; }
+.qrx-sheet p.qrx-refusal, .qrx-sheet p.qrx-manual-err { margin: 8px 0 0; min-height: 18px; font-size: 13.5px; line-height: 1.4; color: var(--error); font-weight: 600; }
+.qrx-sheet p.qrx-refusal:empty, .qrx-sheet p.qrx-manual-err:empty { margin: 0; min-height: 0; }
+.qrx-manual { display: block; margin-top: 14px; }
+.qrx-manual > span { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--mut); }
+.qrx-row { display: flex; gap: 8px; align-items: stretch; }
+.qrx-in.code-in { flex: 1; min-width: 0; min-height: 48px; font-size: 17px; letter-spacing: .04em; text-transform: none; text-align: left; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); }
+.qrx-go { width: 52px; min-width: 52px; min-height: 48px; padding: 0; display: inline-flex; align-items: center; justify-content: center; margin: 0; }
+
+.fr-sec { margin-top: 18px; }
+.fr-sec > h3 { margin: 0 0 8px; font-size: 13px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--mut); }
+.fr-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.fr-row:last-child { border-bottom: none; }
+.fr-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: none; padding: 0; font: inherit; color: var(--ink); text-align: left; min-height: 44px; }
+button.fr-who { cursor: pointer; }
+.fr-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-who small { display: block; color: var(--mut); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-who > span:last-child { min-width: 0; }
+.fr-acts { display: flex; gap: 6px; flex-shrink: 0; }
+.fr-btn { min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.fr-btn.go { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.fr-btn:disabled { opacity: .55; cursor: default; }
+.fr-empty { margin: 0; padding: 10px 0; color: var(--mut); font-size: 14px; }
+.fr-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 4px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.fr-toggle:last-of-type { border-bottom: none; }
+.fr-toggle span { font-size: 15px; font-weight: 600; color: var(--ink); }
+.fr-toggle input { width: 24px; height: 24px; flex-shrink: 0; accent-color: var(--pine); }
+.fr-msg { margin: 8px 0 0; font-size: 13.5px; color: var(--mut); min-height: 18px; }
+.fr-msg.err { color: var(--error); font-weight: 600; }
+.fr-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+.fr-stat { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--card); }
+.fr-stat em { display: block; font-style: normal; font-size: 12px; color: var(--mut); font-weight: 700; }
+.fr-stat b { font-size: 20px; color: var(--ink); }
+.fr-view h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--mut); }
+.fr-rounds .pf-cr b { margin-left: auto; padding-left: 10px; color: var(--ink); }
+.fr-rounds .pf-cr em { padding-left: 10px; }
+
+.event-title-banner { display: block; text-align: center; font-family: var(--font-display); font-size: 20px; font-weight: 700; line-height: 1.25; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.spm-err { margin: 6px 0 0; font-size: 13.5px; font-weight: 600; color: var(--error); min-height: 18px; }
+.spm-err:empty { min-height: 0; margin: 0; }
+.spm-item button { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; margin: -8px -8px -8px 0; }
+.spm-row .addp, .spm-row .linkbtn { min-height: 44px; }
+.fr-view .ghostbtn { min-height: 48px; }
+
+/* Tee categories — the per-golfer scorecard choice (shown only when the tee's card prints rows that differ) */
+.catsel { min-height: 44px; min-width: 96px; max-width: 132px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; padding: 0 8px; }
+.selp-cat { cursor: default; }
+.selp-cat .selp-nm em { display: block; font-style: normal; font-size: 12px; font-weight: 500; color: var(--mut); }
+.hist-fix-players h4 { margin: 14px 0 2px; font-size: 14px; font-weight: 700; color: var(--ink); }
+.hist-fix-prow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line); }
+.hist-fix-prow .hist-fix-pn { flex: 1 1 96px; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-fix-prow select { min-height: 44px; max-width: 128px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; padding: 0 8px; }
+.hist-fix-prow .ghostbtn { min-height: 44px; width: auto; margin: 0; padding: 0 14px; }
+
+/* ===== GAP3 — course display completion ===== */
+/* staff Live Course: precise positions (staff only) over the same course drawing */
+.dsp-dot circle { stroke: var(--card); stroke-width: 2.5; paint-order: stroke; }
+.dsp-dot text { fill: #fff; font-weight: 800; font-family: inherit; font-variant-numeric: tabular-nums; pointer-events: none; }
+.dsp-dot-est circle { stroke-dasharray: 4 3; opacity: .82; }
+.dsp-dot-stale circle { opacity: .45; }
+.dsp-dot .dsp-dot-ring { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: none; opacity: 1; }
+/* several courses / nines */
+.dsp-courselist { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dsp-courselist li { display: flex; align-items: stretch; gap: 8px; }
+.dsp-courserow { flex: 1 1 auto; min-width: 0; min-height: 48px; display: flex; flex-direction: column; justify-content: center; gap: 2px; text-align: left; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+.dsp-courselist li.on .dsp-courserow { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); }
+.dsp-courserow small { color: var(--mut); font-size: 12.5px; }
+.dsp-courserm { min-height: 48px; }
+.dsp-coursepick { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.dsp-coursepick select { min-height: 44px; }
+.dsp-nines { display: flex; flex-direction: column; gap: 6px; }
+/* event branding where people watch: a block of its own, in normal flow */
+.evb { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 0 12px; min-width: 0; }
+.evb-title { width: 100%; box-sizing: border-box; text-align: center; font-family: var(--font-display); font-size: 20px; font-weight: 700; line-height: 1.25; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; overflow-wrap: anywhere; }
+.evb-sponsor { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 100%; font-weight: 700; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; }
+.evb-sponsor img { height: 34px; max-width: 120px; object-fit: contain; }
+.evb-sponsor span { overflow-wrap: anywhere; }
+.evb.tv { flex-direction: row; justify-content: center; flex-wrap: wrap; gap: clamp(8px, 1vw, 24px); margin-bottom: clamp(8px, 1vh, 24px); }
+.evb.tv .evb-title { width: auto; flex: 0 1 auto; font-size: clamp(20px, 2.1vw, 64px); padding: clamp(8px, .7vw, 22px) clamp(14px, 1.4vw, 44px); }
+.evb.tv .evb-sponsor { font-size: clamp(15px, 1.3vw, 40px); padding: clamp(6px, .6vw, 20px) clamp(12px, 1.2vw, 40px); }
+.evb.tv .evb-sponsor img { height: clamp(34px, 3.4vw, 110px); max-width: clamp(120px, 12vw, 400px); }
+/* spectator page with the course */
+.t5-watch-opt { margin-left: auto; }
+.t5-watch-body { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.t5-watch-map, .t5-watch-board { min-width: 0; }
+.t5-watch.t5-watch-wide { max-width: 1500px; }
+@media (min-width: 900px) {
+  .t5-watch[data-layout="right"] .t5-watch-body { grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); }
+  .t5-watch[data-layout="left"] .t5-watch-body { grid-template-columns: minmax(320px, 1fr) minmax(0, 1.5fr); }
+  .t5-watch[data-layout="left"] .t5-watch-board { order: -1; }
+}
+.t5-watch-map .dsp-mapbox { width: 100%; min-height: 0; aspect-ratio: 4 / 3; box-sizing: border-box; }
+.t5-watch[data-layout="map"] .t5-watch-map .dsp-mapbox { aspect-ratio: auto; height: min(74vh, 74dvh); min-height: 280px; }
+
+/* GAP-4a — "this is a GS2 test event" (testers only): calm, informational, never an error colour. */
+.tco { margin: 24px 16px; padding: 24px 18px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; color: var(--ink); }
+.tco > svg { color: var(--mut); }
+.tco h2 { margin: 0; font-size: 19px; font-weight: 800; }
+.tco p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--ink); max-width: 34em; }
+.tco p.tco-sub { color: var(--mut); font-size: 14px; }
+.tco-acts { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 320px; margin-top: 8px; }
+.tco-acts button { min-height: 44px; }
+
+/* GAP-4c — coordinator panel (delete group / remove golfer): 44px touch targets without changing the chips' look. */
+.admingroup .ag-del { min-height: 44px; min-width: 44px; }
+.admingroup .ag-chip button { position: relative; }
+.admingroup .ag-chip button::after { content: ""; position: absolute; inset: -13px; }
+
+/* GAP-4e — friend requests waiting: a small count on the existing Friends row (Settings). */
+.pf-link .pf-count { flex: none; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--pine); color: var(--cream); font-style: normal; font-size: 12.5px; font-weight: 800; line-height: 22px; text-align: center; margin-right: 2px; }
+/* GAP-4g — Settings > Privacy & data: export and deletion request. */
+.acd-btn { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+.acd-del { color: var(--over); }
+.acd-line { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 6px; font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.acd-line svg { flex: none; margin-top: 2px; }
+.acd-msg { margin: 4px 0 16px; text-align: left; }
+.acd .hint { text-align: left; }
+
+/* GAP-4h — Course Data Admin > Dashboard > System (collapsed by default; read-only readiness + health, owner review lists). */
+.sys-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0; border: none; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sys-head h2 { margin: 0; }
+.sys-head .sys-sub { margin-left: auto; font-size: 13px; color: var(--mut); text-align: right; }
+.sys-body h3 { margin: 18px 0 8px; font-size: 15px; }
+.sys-body .cda-h h3 { margin: 0; }
+.sys-body .cda-h { margin: 10px 0 8px; }
+.sys-list, .sys-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sys-list li { display: grid; grid-template-columns: 76px 1fr; gap: 10px; align-items: start; font-size: 13.5px; line-height: 1.4; }
+.sys-list .cda-chip { justify-content: center; }
+.sys-kv { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 16px; }
+.sys-kv div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.sys-kv dt { color: var(--mut); } .sys-kv dd { margin: 0; font-weight: 650; text-align: right; }
+.sys-reqs { display: grid; gap: 10px; }
+.sys-req { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.sys-req-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sys-meta { margin: 4px 0 0; font-size: 13px; color: var(--mut); overflow-wrap: anywhere; }
+.sys-evidence { margin: 8px 0 0; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sys-prev { margin-top: 8px; font-size: 13.5px; }
+.sys-prev summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
+.sys-prev h4 { margin: 8px 0 4px; font-size: 13px; } .sys-prev ul { margin: 0; padding-left: 18px; }
+.sys-acts { display: flex; gap: 8px; margin-top: 10px; }
+.sys-acts .ghostbtn { width: auto; min-height: 44px; padding: 0 16px; background: var(--card-2); color: var(--ink); }
+.sys-log li { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sys-log li span { color: var(--mut); text-align: right; }
+
+/* GAP-4i — "Claim this course" (Course Management onboarding): the request form (shared Sheet) and the sender's own claims. */
+.clm { display: grid; gap: 12px; }
+.clm-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--mut); }
+.clm-ok { margin: 0; font-size: 17px; font-weight: 700; color: var(--ink); }
+.clm-f { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.clm-f input, .clm-f textarea { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; font-weight: 500; background: var(--card); color: var(--ink); }
+.clm-f textarea { resize: vertical; line-height: 1.4; }
+.clm-mine { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.clm-mine li { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.clm-mine li span { color: var(--mut); text-align: right; }
+[data-testid="cm-claim"] .cm-btn { min-height: 44px; }
+
+/* ==== PREM-GOLFER — premium audit of the everyday golfer's journey (Home, course search, round setup, hole views,
+   score entry, scorecards, leaderboard). Each rule below removes a defect the running-app audit recorded
+   (docs/review/p12/final/PREMIUM_PREM_GOLFER.md) and is held by ux/prem_golfer_app_test.mjs. ================= */
+
+/* 1. Touch targets: every control a golfer taps is at least 44 x 44 pt (a gloved thumb, in sunlight, walking). */
+.seg-btn { min-height: 44px; }
+.addp, .invitebtn, .hm-maplink, .cpi-scannow, .codepill.sheetcode, .conflict-acts button, .scanchoose-x, .gs2home .panel > .linkbtn { min-height: 44px; }
+.rm { width: 44px; height: 44px; }
+.ag-clr { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; margin-right: -8px; }
+.cg input { min-height: 44px; }
+.cg th.cg-rl.tee { cursor: pointer; }
+.scard-tap { height: 44px; }
+.scard-nm { min-height: 44px; }
+
+/* 2. The score dock on the map. Its eight controls were 28-32 pt wide so that they fit one line on a phone; they
+   are now 44 pt. Where the map is narrower than 470 pt (every portrait phone) the dock is two lines: score and
+   putts, then fairway beside the caption. Wider maps (landscape, tablet split, desktop) keep the single line. */
+.glmap { container: glmap / inline-size; }
+.gdk-score button, .gdk-putts button, .gdk-fir button { width: 44px; height: 44px; border-radius: 11px; }
+.gdk-score button::after, .gdk-putts button::after, .gdk-fir button::after { content: none; }
+.gdk-num, button.gdk-num { min-width: 48px; height: 44px; }
+.gdk-score, .gdk-putts, .gdk-fir { gap: 3px; }
+.gdk-pn { min-width: 20px; }
+.gdk-lbl { font-size: 10px; color: rgba(255,255,255,.78); }
+.gdk-cap { font-size: 11px; line-height: 1.25; color: rgba(255,255,255,.82); }
+.glmap-dock { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "score cap"; column-gap: 10px; row-gap: 6px; align-items: center; padding: 8px 10px; }
+.glmap-dock > .gdk-row { display: contents; }
+.glmap-dock .gdk-grp { flex-direction: row; align-items: center; gap: 6px; min-width: 0; }
+.glmap-dock .gdk-scoregrp { grid-area: score; }
+.glmap-dock .gdk-scoregrp:has(.gdk-who) { flex-direction: column; align-items: flex-start; gap: 3px; }
+.glmap-dock .gdk-grp:has(.gdk-putts) { grid-area: putts; justify-self: end; }
+.glmap-dock .gdk-grp:has(.gdk-fir) { grid-area: fir; justify-self: start; }
+.glmap-dock > .gdk-cap { grid-area: cap; text-align: right; min-width: 0; }
+.glmap-dock:has(.gdk-putts) { grid-template-areas: "score putts" "cap cap"; grid-template-columns: auto auto; justify-content: space-between; }
+.glmap-dock:has(.gdk-putts) > .gdk-cap { text-align: center; }
+.glmap-dock:has(.gdk-fir) { grid-template-areas: "score putts" "fir cap"; grid-template-columns: auto minmax(0, 1fr); }
+.glmap-dock:has(.gdk-fir) > .gdk-cap { text-align: right; }
+.glmap-dock:has(.gdk-fir) .gdk-grp:has(.gdk-putts) { justify-self: end; }
+@media (max-width: 374px) {   /* small phones: the score needs no label (the number sits between its own - and +) */
+  .glmap-dock .gdk-scoregrp > .gdk-lbl:not(.gdk-who) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .glmap-dock { padding: 8px 6px; column-gap: 6px; }
+  .glmap-dock .gdk-grp { gap: 4px; }
+  .gdk-score, .gdk-putts, .gdk-fir { gap: 2px; }
+}
+@container glmap (min-width: 470px) {
+  .glmap-dock, .glmap-dock:has(.gdk-putts), .glmap-dock:has(.gdk-fir) { grid-template-columns: auto auto auto; grid-template-areas: "score fir putts" "cap cap cap"; justify-content: space-between; row-gap: 4px; }
+  .glmap-dock:not(:has(.gdk-putts)) { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "score cap"; }
+  .glmap-dock .gdk-grp, .glmap-dock .gdk-scoregrp { flex-direction: column; align-items: center; gap: 3px; }
+  .glmap-dock .gdk-scoregrp { align-items: flex-start; }
+  .glmap-dock:has(.gdk-putts) > .gdk-cap, .glmap-dock:has(.gdk-fir) > .gdk-cap { text-align: center; }
+  .glmap-dock .gdk-grp:has(.gdk-fir) { justify-self: center; }
+}
+
+/* 3. Numbers a golfer reads outdoors. A suggested (not yet recorded) score was drawn at 32-40% opacity: 2.1:1 on
+   the card, 2.9:1 on the dock. It now reads at full contrast and is told apart by its dashed frame and lighter
+   weight, not by being faint. The yardage panel's labels and origin caption were 8.5-9.5 px. */
+.sp-num.sp-ghost .sp-val, .num span.ghost { opacity: 1; color: var(--mut); font-weight: 600; }
+.sp-num.sp-ghost, .num:has(span.ghost) { border-style: dashed; border-color: var(--mut); box-shadow: none; }
+.gdk-num > b.ghost { color: rgba(255,255,255,.86); font-weight: 600; }
+.gdk-num:has(b.ghost) { outline: 1.5px dashed rgba(255,255,255,.55); outline-offset: -1.5px; }
+.dist-row > span { font-size: 11px; color: rgba(255,255,255,.8); }
+.dist-cap { font-size: 10px; color: rgba(255,255,255,.8); }
+.kbd-hint-lbl { color: var(--mut); }
+/* the leader's row is a filled band: its score takes the band's own ink (red on the Apex blue was 2.2:1) */
+.row.lead .val.over, .row.lead .val.under, .row.lead .val.even { color: var(--lead-text); }
+
+/* 4. Scoring cards: every golfer's card has the same shape (a short name used to pull the stepper up beside it),
+   and the putts stepper matches the fairway buttons it sits next to. */
+.pcard > .pinfo { flex: 1 0 100%; }
+.pcard .pbtn { border: 1.5px solid var(--line); background: var(--card); }
+
+/* 5. A hole with no map on a wide screen: one centred scoring column. (The two-column split kept an empty left
+   half holding a single line of text.) While the map is still loading the map column keeps its place. */
+@media (min-width: 1080px) {
+  .hole-body:not(:has(.glmap, .holemap, .cm-gl, .gsl-holewait)) { display: flex; flex-direction: column; max-width: 560px; margin-left: auto; margin-right: auto; }
+  .hole-body:not(:has(.glmap, .holemap, .cm-gl, .gsl-holewait)) > .hole-map-col { position: static; order: -1; }
+  /* the satellite view scores in its own dock: with no cards beside it the map takes the whole frame */
+  .frame:has(.hx .glmap) .hole-body:not(:has(> .cards)) { display: flex; flex-direction: column; }
+  .frame:has(.hx .glmap) .hole-body:not(:has(> .cards)) > .hole-map-col { position: static; }
+  /* the keyboard legend moves up into the brand row (the map then reaches the bottom navigation: no band under it) */
+  .frame:has(.hx .glmap) .hole-body:not(:has(> .cards)) > .kbd-hint { position: absolute; top: 20px; left: 124px; margin: 0; flex-wrap: nowrap; white-space: nowrap; max-width: calc(100% - 430px); overflow: hidden; }
+}
+
+/* 6. Low power: the round's tab bar is opaque (blur is off in this appearance, so rows showed through it). */
+:root[data-appearance="apex-low"] .tabs { background: var(--cream); }
+
+/* 7. Home clears the home indicator at the end of its scroll: held by the one ".frame.home" rule in the personal
+   block below, which reserves the inset on every flowing screen (Home, History, Statistics, the Cup and league lists). */
+
+/* 8. Course search: when nothing matched, the message carries the one "scan the scorecard" action; the standing
+   scan button and its hint (the same action, twice more) step aside. */
+.cpi:has(.cpi-scannow) .scanbtn, .cpi:has(.cpi-scannow) .scanbtn ~ .hint { display: none; }
+
+/* 9. The course name in round setup wraps instead of being cut off in a one-line field. */
+textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-height: 1.3; font-family: inherit; min-height: 44px; box-sizing: border-box; padding-top: 12px; padding-bottom: 12px; }
+.gm-navmid .gm-hn b { margin-top: 5px; }   /* the HOLE label and its number no longer touch */
+
+/* 10. A phone on its side: the brand row and the Hole | Scorecard switch share one line, so the map gets the height
+   back (the hole was a 55 pt strip between its header and the dock). */
+@media (orientation: landscape) and (max-height: 500px) {
+  .frame:has(.hx .glmap) > main.body > .seg { position: fixed; z-index: 6; top: calc(2px + var(--sa-t)); left: calc(104px + var(--sa-l)); right: calc(268px + var(--sa-r)); margin: 0; }
+  .frame:has(.hx .glmap) > main.body > .seg .seg-btn { min-height: 44px; padding-top: 0; padding-bottom: 0; }
+  .frame:has(.hx .glmap) > .topbar { padding-bottom: 4px; }
+  /* no WebGL / imagery notice: beside the hole (left column, under the yardages), never over the header */
+  .glmap .gsl-imgchip { left: calc(10px + var(--sa-l)); right: auto; transform: none; top: auto; bottom: 30px; width: 128px; max-width: 128px; flex-direction: column; align-items: stretch; text-align: center; white-space: normal; border-radius: 14px; padding: 8px; gap: 6px; }
+  .glmap-fail .glmap-plain { top: var(--gm-top-b, 60px); height: calc(var(--gm-dock-t, 60vh) - var(--gm-top-b, 60px) - 6px); }
+}
+/* 11. A full-screen wait is never a dead end: Home is offered once the wait is noticeable (3 s), well before the
+   "taking longer than usual" state at 12 s. An installed iPhone app has no browser Back to fall on. */
+.gsl-early { margin-top: 6px; }
+.gsl-early .ghostbtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 120px; color: var(--ink); }
+/* ==== end PREM-GOLFER ==== */
+/* ==== PREMIUM (personal area: History, Statistics, My Bag, handicap, Account and Settings, Friends, sign-in, Add a
+   past round). Every rule here answers a defect recorded in docs/review/p12/final/PREMIUM_PREM_PERSONAL.md and is
+   held by ux/prem_personal_app_test.mjs (the premium audit run strictly over these screens). Tokens only. ==== */
+/* Safe areas. Popups and these screens read the --sa-* properties (which default to env(safe-area-inset-*)), so a
+   test can inject real iPhone insets that Chromium never reports. The bespoke My Bag sheet used a flat 20 px, which
+   is inside the 34 px home indicator. */
+.m9-backdrop { padding: max(12px, var(--sa-t)) max(12px, var(--sa-r)) max(12px, var(--sa-b)) max(12px, var(--sa-l)); }
+.modal.bagsheet-bg { padding: max(20px, var(--sa-t)) max(20px, var(--sa-r)) max(20px, var(--sa-b)) max(20px, var(--sa-l)); }
+/* The sheet is as tall as the space inside the scrim's padding and scrolls within it. (A viewport unit here is
+   wrong whenever the page is zoomed for larger text: the sheet outgrew the screen and Remove could not be reached.) */
+.bagsheet { box-sizing: border-box; max-height: 100%; padding-bottom: 18px; }
+/* Every flowing screen ends clear of the home indicator. The Cup's hole view is full-bleed: its map runs to the
+   screen bottom and its own controls pad the inset (WS-A2), so it is not padded twice. */
+.frame.home:not(.hx-cup) { padding-bottom: var(--sa-b); }
+.frame > .mybag.scr { padding-bottom: calc(40px + var(--sa-b)); }
+.s9-method { margin-bottom: 14px; }
+/* MODAL9 defect: a Dialog's scrim was capped at 400 px (every confirmation dimmed a strip at the left on anything
+   wider than a phone). Fixed once, for dialogs and sheets, in the operations block below (.m9-backdrop.m9-dialog). */
+/* Touch targets: every control on these screens is at least 44 x 44. */
+.pf-seg button { min-height: 44px; }
+.hist-chip { min-height: 44px; padding: 0 14px; }
+.hist-filters { gap: 6px 8px; margin-bottom: 12px; }
+.hist-act { width: 44px; height: 44px; }
+.hist-acts { top: 6px; right: 6px; gap: 4px; }
+.hist-card-top { padding-right: 98px; }
+.hist-import { min-height: 48px; }
+.hist-more { min-height: 46px; font: inherit; font-weight: 700; }
+.hist-trash-row .ghostbtn, .hist-aside-h .ghostbtn { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.addp { min-height: 44px; }
+.mybag-unit button { min-height: 44px; min-width: 48px; font: inherit; font-size: 13.5px; font-weight: 700; }
+.pf-friend-x { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 11px; }
+.imp-holes button { min-height: 44px; }
+.imp-cancel { min-height: 44px; width: 100%; font: inherit; font-size: 14px; font-weight: 600; }
+/* Account and Settings / Friends: captions sit under left-aligned fields, so they are left-aligned too (they were
+   centred, which read as a second, unrelated column of text). */
+.pf-panel .hint, .pf-panel .err { text-align: left; }
+.pf-panel .pf-hero p { text-align: center; }
+.pf-err-left { margin: 8px 0 0; }
+/* The secondary button of a field row (Remove / Cancel / Keep) had no style at all: the browser's grey button. */
+.pf-codebtn { min-height: 48px; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.pf-codebtn:not(.primary) { border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.pf-codebtn:not(.primary):active { transform: translateY(1px); }
+.pf-coderow { align-items: center; flex-wrap: wrap; }
+.pf-coderow .dash-pw { min-width: 0; flex: 1 1 120px; }
+.pf-seed-err { color: var(--over-text); font-weight: 600; }
+/* The handicap estimate, as the figure it is. */
+.pf-est { display: flex; align-items: baseline; gap: 10px; min-height: 52px; margin-bottom: 4px; }
+.pf-est b { font-family: var(--font-display); font-size: 40px; font-weight: 700; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pf-est span { font-size: 15px; font-weight: 600; color: var(--mut); }
+.acct-nm { overflow-wrap: anywhere; line-height: 1.15; }
+.acct-un { overflow-wrap: anywhere; }
+.pf-mig-list { max-height: min(46vh, 420px); }
+/* History. The note (what just happened) sits above the list with its own Undo. */
+.hist-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; min-height: 48px; padding: 4px 6px 4px 12px; }
+.hist-note > span { overflow-wrap: anywhere; padding: 6px 0; }
+.hist-undo { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+/* Review actions: three buttons shared one row and each broke onto two lines. One per row on a phone; the wide
+   review pane keeps them side by side. */
+.hist-detail-acts { flex-direction: column; gap: 8px; }
+.hist-detail-acts button { justify-content: center; min-height: 48px; margin: 0; white-space: nowrap; }
+.hist-detail-acts .ghostbtn { border: 1px solid var(--line); border-radius: 13px; background: var(--card); color: var(--ink); }
+.hist-detail-acts .ghostbtn.hist-del { color: var(--over-text); }
+@media (min-width: 1024px) { .hist-detail-acts { flex-direction: row; flex-wrap: wrap; } .hist-detail-acts button { flex: 1 1 160px; width: auto; } }
+.hist-edit-go { margin: 4px 0 2px; }
+.hist-edit-go > span { flex: 1; text-align: left; }
+.hist-empty p { margin: 0; font-size: 15px; }
+/* Friends. A request row stacks (who, then the three answers) so the name is never cut to nine letters; names wrap. */
+.fr-who b, .fr-who small { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.fr-row-stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 0; }
+.fr-row-stack .fr-acts { gap: 8px; }
+.fr-row-stack .fr-btn { flex: 1 1 0; }
+.fr-fail { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.fr-fail p { margin: 0; font-size: 14px; color: var(--ink); }
+.fr-fail .fr-btn { flex: none; }
+.fr-rounds .pf-cr { align-items: center; gap: 12px; }
+.fr-rd { display: flex; flex-direction: column; min-width: 0; }
+.fr-rd > span { overflow-wrap: anywhere; color: var(--ink); font-weight: 600; }
+.fr-rounds .pf-cr .fr-rd em { padding-left: 0; }
+.fr-rounds .pf-cr b { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* An on / off setting is a switch, not a tick box (the input stays a native checkbox for assistive technology). */
+.gs-switch, .fr-toggle input.gs-switch { -webkit-appearance: none; appearance: none; flex: none; width: 52px; height: 32px; margin: 0; border-radius: 16px; border: 0; background: color-mix(in srgb, var(--ink) 26%, transparent); position: relative; cursor: pointer; transition: background .18s; }
+.gs-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s; }
+.gs-switch:checked { background: var(--primary); }
+.gs-switch:checked::after { transform: translateX(20px); }
+.gs-switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .gs-switch, .gs-switch::after { transition: none; } }
+/* My Bag. An empty bag offers its two ways to start as two full-width buttons; the sheet title wraps. */
+.mybag-empty { align-items: stretch; gap: 10px; margin-bottom: 10px; }
+.mybag-starter { min-height: 50px; border-radius: 13px; font: inherit; font-size: 15.5px; font-weight: 700; }
+.mybag-add.is-first { display: flex; width: auto; justify-content: center; min-height: 50px; border-radius: 13px; font: inherit; font-size: 15px; font-weight: 700; }
+/* Loft / carry / total sit three across: the number keeps its room (it was cut to "1(" beside the unit at a
+   larger text size) by giving the unit less. */
+.bagf-3 { gap: 6px; }
+.bagf-3 .bagf-suf input { padding-left: 9px; padding-right: 30px !important; }
+.bagf-3 .bagf-suf i { right: 7px; font-size: 12px; }
+/* The sheet scrolls when it is taller than the screen (a phone on its side, larger text): its title and its Close
+   stay in view while it does, so the golfer never has to scroll back up to leave. */
+.bagsheet-head { align-items: flex-start; position: sticky; top: -18px; z-index: 2; margin: -18px -18px 2px; padding: 18px 18px 10px; background: var(--sheet-bg); }
+.bagsheet-head h3 { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; padding-top: 8px; }
+/* Statistics. Three tiles always: their captions start on one line whatever the label length, and the wide layout
+   no longer leaves an empty fourth column. Club distances use the brand colour (they were the only violet). */
+.s9-tiles .st-tile > span { min-height: 2.5em; display: flex; align-items: center; justify-content: center; }
+@media (min-width: 1024px) { .dk-on[data-dk-screen="stats"] .st-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.st-club-track { background: color-mix(in srgb, var(--pine) 12%, transparent); }
+.st-club-track span { background: var(--pine); }
+/* ==== end PREMIUM (personal area) ==== */
+/* ============================================================================================
+   PREM-COMPETE — premium audit of the competition surfaces (leagues, Ryder Cups, tournaments, registration,
+   spectator and public boards). Each rule below fixes a defect found in the running app and is held by
+   ux/prem_compete_app_test.mjs (docs/review/p12/final/PREMIUM_PREM_COMPETE.md lists them).
+   ============================================================================================ */
+/* 1 — touch targets: every shared tab strip, segmented control, compact button and text action is 44px
+   (.seg-btn itself is set once, in the PREM-GOLFER block above, and holds on the hole views too). */
+.cuph-tabs button, .tn-tabs button, .tn-seg button, .tn-seg.sm button, .lgx-seg button, .ps-kind button { min-height: 44px; }
+.tn-btn.sm, .lgx-btn.sm, .ps-add, .hm-maplink { min-height: 44px; }
+.tn-link, .tn-gate .tn-link, .ci-foot .linkbtn, .cupl-corr > .linkbtn, .wsb-pairacts .linkbtn { min-height: 44px; }
+.cupl-corr > .linkbtn, .ci-foot .linkbtn { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; }
+.tn-link.subtle { margin-top: 0; }
+.tn-check { min-height: 44px; align-items: center; margin: 2px 0; }
+.stepper > button:not(.num) { width: 44px; height: 44px; }
+/* Team colour: a 44px target around a 26px swatch; the row of eight sits under the team name and wraps on a
+   narrow phone instead of shrinking the targets. */
+.cup-team-row { flex-wrap: wrap; row-gap: 0; }
+.cup-team-row .cup-tname { flex: 1 1 100%; }
+.cup-swatches { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 0; }
+.cup-sw { width: auto; height: 44px; min-width: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
+.cup-sw i { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
+.cup-sw.on { border-color: transparent; box-shadow: none; }
+.cup-sw.on i { box-shadow: 0 0 0 3px var(--cream), 0 0 0 5px var(--ink); }
+.cup-sw:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+/* 2 — nothing a golfer needs is cut off: long team, golfer and course names wrap instead of losing letters or
+   the numbers beside them. */
+.cx-sbname { white-space: normal; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; letter-spacing: .06em; }
+.cuph-pn { overflow: visible; white-space: normal; flex-wrap: wrap; row-gap: 0; }
+.cuph-pnm { min-width: 0; overflow-wrap: break-word; line-height: 1.25; }
+@media (max-width: 519px) { .cuph-teams { grid-template-columns: 1fr; } }
+.cuph-team li { align-items: center; }
+.cuph-ph { flex: none; min-width: 20px; text-align: right; }
+/* My Cups row: the score never hides behind an ellipsis; the two team names share what is left. */
+.chi-sub.chi-score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; white-space: normal; overflow: visible; line-height: 1.35; }
+.chi-sub.chi-score > span { min-width: 0; flex: 0 1 auto; overflow-wrap: anywhere; }
+.chi-sub.chi-score > b { flex: none; color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chi-sub.chi-score > em { flex: none; font-style: normal; }
+.chi-main b { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.25; }
+.chi-badge { max-width: 46%; text-align: center; line-height: 1.2; }
+/* Cup setup steps: the status under a long course name wraps to a second line. */
+.cuc-status { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.3; min-width: 0; }
+/* League week rows and tee sheets: course line and "time · hole" wrap rather than drop "18 holes" / the hole. */
+.lg9-evm em, .lg9-evr em { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.3; }
+.t5-pg-meta { overflow: visible; white-space: nowrap; flex: 0 0 auto; }
+/* Standings near me: a tied position ("T17") has room, and the highlighted row keeps its gutter. */
+.lg9-strow { grid-template-columns: 44px minmax(0, 1fr) 48px; column-gap: 4px; }
+.lg9-nm { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.25; padding: 4px 0; }
+/* Tournament tabs: the icon keeps its size when three tabs share a phone's width. */
+.tn-tabs button svg, .cuph-tabs button svg { flex: none; }
+
+/* 3 — contrast: the empty Cup chat line reads at 4.5:1 in every appearance. */
+.chatempty { color: var(--mut); }
+
+/* 4 — safe areas: on a phone held sideways no screen runs under the notch (the hole view's satellite map stays
+   full-bleed and insets its own controls); the Course management tab bar and side rail clear the home indicator. */
+.gs:not(:has(.glmap)) { padding-left: var(--sa-l); padding-right: var(--sa-r); }
+.gs-sheet { max-height: calc(100dvh - max(12px, var(--sa-t)) - max(12px, var(--sa-b))); }
+
+/* 5 — no dead ends: a public link that no longer works offers one way on. */
+.gs-homelink { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; margin-top: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14.5px; font-weight: 700; text-decoration: none; }
+.gs-homelink:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.gci-note > span { display: flex; flex-direction: column; align-items: flex-start; }
+.gci-note:has(.gs-homelink) { align-items: flex-start; }
+.pz-tv-gone { display: flex; justify-content: center; }
+.mv-step button { height: 44px; }
+/* The Cup's score pad without a map: an unscored cell carried the class "empty" and inherited the app-wide
+   empty-state layout (40px/80px padding), so it rendered as a 62x122 blank column. It is a score cell again, the
+   "tap" cue is legible, and the hole arrows are real 44px controls instead of unstyled browser buttons. */
+.mv-step .mv-num.empty { flex: none; flex-direction: row; padding: 0; gap: 0; text-align: center; }
+.mv-step .mv-num { width: 60px; height: 52px; font-variant-numeric: tabular-nums; }
+.mv-step .mv-num em { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; bottom: 3px; }
+.mv-step .mv-num.empty { align-items: flex-start; padding-top: 6px; }
+.hx-nomap-nav .backbtn { width: 48px; height: 48px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); cursor: pointer; }
+.hx-nomap-nav .backbtn:disabled { opacity: .4; cursor: default; }
+.hx-nomap-nav .mv-holemid b { font-size: 19px; }
+.hx-nomap-nav .mv-holemid span { font-size: 13px; }
+.cupcel-x { min-width: 44px; min-height: 44px; flex: none; }
+.lgx-btn.sm.more { min-width: 44px; flex: none; }
+.stepper > button:not(.num) { flex: none; }
+.tn-draw-row select { min-height: 44px; }
+.t5-watch-msg .gs-homelink { margin-top: 6px; }
+/* 6 — a Cup's name reads in full in its header (two lines, like a league's) instead of "Kestrel Ridge M…". */
+.cupx > .dash-head > h2 { white-space: normal; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; }
+@media (max-width: 519px) { .cupx > .dash-head:has(.cup-head-btns) > h2 { font-size: 17px; } }
+/* 7 — a tournament sheet's two actions sit on one row (Back, then the primary filling the rest), as every other
+   sheet's do; they used to stack with the secondary above the primary. */
+.tn-sheet-acts:has(> :nth-child(2):last-child) { flex-wrap: nowrap; }
+.tn-sheet-acts:has(> :nth-child(2):last-child) > .tn-btn.primary, .tn-sheet-acts:has(> :nth-child(2):last-child) > .tn-btn.danger { flex: 1 1 0; width: auto; min-width: 0; margin-top: 0; }
+.tn-sheet-acts:has(> :nth-child(2):last-child) > .tn-btn.ghost { flex: none; }
+/* ===================== PREMIUM (operations) — Course Management, displays, Course Data Admin =====================
+   Found by ux/prem_ops_app_test.mjs with the phone emulated WITH its notch and home indicator; each rule below has
+   an assertion there (docs/review/p12/final/PREMIUM_PREM_OPS.md lists the defect it closes). */
+/* Shared Dialog (every confirmation in the app): the width cap belongs to the PANEL. The backdrop carries the same
+   variant class, so `.m9-dialog { max-width }` also shrank the scrim to a 400px column pinned to the left edge on a
+   tablet or desktop: half the screen stayed undimmed and the dialog was never centred. */
+.m9-backdrop.m9-dialog, .m9-backdrop.m9-sheet { max-width: none; }
+/* Course Management shell: iPhone safe areas (it had none: the menu button sat under the notch, the tab bar under
+   the home indicator, and in landscape both edges ran under the side insets). */
+.cm { --cm-il: var(--sa-l); --cm-ir: var(--sa-r); }
+.cm-side + .cm-main { --cm-il: 0px; } /* the side menu already clears the left inset */
+.cm-top { padding-top: calc(12px + var(--sa-t)); padding-left: calc(20px + var(--cm-il)); padding-right: calc(20px + var(--cm-ir)); }
+.cm-ribbon { padding-left: calc(20px + var(--cm-il)); padding-right: calc(20px + var(--cm-ir)); }
+.cm-content { padding-left: calc(20px + var(--cm-il)); padding-right: calc(20px + var(--cm-ir)); padding-bottom: calc(20px + var(--sa-b)); }
+.cm-botnav { padding-bottom: calc(8px + var(--sa-b)); padding-left: calc(4px + var(--cm-il)); padding-right: calc(4px + var(--cm-ir)); }
+.cm-side { padding-top: calc(14px + var(--sa-t)); padding-bottom: calc(14px + var(--sa-b)); padding-left: calc(11px + var(--sa-l)); width: calc(var(--cm-side) + var(--sa-l)); flex-basis: calc(var(--cm-side) + var(--sa-l)); }
+.pz-tv.full { padding: max(3vw, calc(8px + var(--sa-t))) max(4vw, calc(8px + var(--sa-r))) max(3vw, calc(8px + var(--sa-b))) max(4vw, calc(8px + var(--sa-l))); }
+.cm-mapwrap.fsmap { top: max(12px, var(--sa-t)) !important; bottom: max(12px, var(--sa-b)) !important; left: max(12px, var(--sa-l)) !important; right: max(12px, var(--sa-r)) !important; }
+/* A phone on its side is still a phone: the menu drawer and tab bar, not a 230px side menu that cannot show its own
+   rows in 390px of height (CourseMgmt's isDesktop asks for the same height). */
+@media (max-width:720px), (max-height:499px) {
+  .cm-hamb { display:inline-flex; } .cm-botnav { display:flex; } .cm-content { padding-top:14px; padding-left:calc(14px + var(--cm-il)); padding-right:calc(14px + var(--cm-ir)); padding-bottom:24px; }
+  .cm-top { padding-left: calc(12px + var(--cm-il)); padding-right: calc(12px + var(--cm-ir)); gap: 8px; }
+  .cm-top h1 { font-size:16px; } .cm-top > div:not(.right) { min-width:0; flex:1 1 auto; } .cm-top .sub { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cm-lctabs { width:100%; } .cm-lctabs button { flex:1; justify-content:center; padding:8px 4px; } .cm-share { margin-left:0; width:100%; justify-content:center; margin-top:4px; }
+}
+@media (max-height:499px) { .cm-botnav button { flex-direction:row; gap:7px; font-size:11.5px; justify-content:center; } .cm-botnav { padding-top:2px; padding-bottom: calc(2px + var(--sa-b)); } }
+/* The top bar never pushes the page sideways: the title keeps its room and the club switcher gives way. */
+.cm-top h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-top > div:not(.right) { min-width: 0; }
+.cm-top .right { min-width: 0; flex: 0 0 auto; max-width: 62%; }
+.cm-top .right select.cm-input { min-width: 0; max-width: min(38vw, 340px); text-overflow: ellipsis; }
+.cm-clubpick { display:block; margin: 0 7px 10px; } .cm-clubpick span { display:block; font-size: var(--drawer-sep); letter-spacing:.12em; text-transform:uppercase; color: var(--drawer-sep-color); font-weight:800; margin-bottom:5px; }
+.cm-clubpick select { width:100%; min-height:44px; border-radius: var(--drawer-radius); border:1px solid color-mix(in srgb, var(--drawer-ink) 22%, transparent); background: var(--drawer-press); color: var(--drawer-ink); font: inherit; font-size:14px; font-weight:600; padding: 0 10px; text-overflow: ellipsis; }
+.cm-clubpick select option { color: #10203a; }
+/* Touch targets: every control in the console is at least 44px tall (selects were 34, small buttons 31). */
+.cm-btn, .cm-btn.sm { min-height: 44px; }
+.cm .cm-input, .cm-filters select, .dsp-dialog .cm-input, .cm .pr-srcbtn, .cm .od-navbtn { min-height: 44px; }
+.cm-lctabs button { min-height: 44px; }
+.cm-maptools button { width: 44px; height: 44px; border-radius: 11px; background: var(--card); color: var(--ink); } /* the icon was light-on-white in Apex */
+.cm-panel h3 .r { min-width: 44px; }
+.cm label.cm-check { display:flex; align-items:flex-start; gap:10px; min-height:44px; cursor:pointer; } .cm label.cm-check input { width:22px; height:22px; flex:none; margin:1px 0 0; }
+/* Buttons take the width of their label; a form's one primary action fills the row only on a phone. */
+.cm .cm-btn { width: auto; }
+@media (max-width:720px) { .cm .cm-sec > .cm-btn.primary, .cm .cm-panel > .cm-btn.primary, .cm .cm-formrow > .cm-btn.primary { width: 100%; justify-content: center; } }
+/* Forms and rosters keep a readable measure on a wide monitor instead of 1,500px inputs. */
+.cm-measure { max-width: 820px; }
+.cm-sec .sh + .cm-help { margin-top: 0; } .cm-sec .cm-help + label, .cm-sec .cm-help + div { margin-top: 12px; }
+/* Staff roster: the person's name; controls wrap under it on a phone instead of running off the screen. */
+.cm-roster.cm-staffrow { flex-wrap: wrap; row-gap: 10px; }
+.cm-roster.cm-staffrow .who { flex: 1 1 160px; min-width: 0; } .cm-roster.cm-staffrow .who .nm { overflow-wrap: anywhere; }
+.cm-roster.cm-staffrow .acts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+@media (max-width:720px) { .cm-roster.cm-staffrow .acts { flex: 1 1 100%; } }
+.cm-roster.cm-staffrow .acts select.cm-input { width:auto; padding:6px 8px; }
+/* Event rows: a long event name wraps to a second line; it is never cut mid-word behind an ellipsis. */
+.cm-content .cm-roster .nm { overflow-wrap: anywhere; }
+.cm-content .cc-row .nm, .cm-content .cm-evrow .nm { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Sandbox ribbon: readable in the dark appearances (was dark brown on navy, 2.1:1). */
+:root[data-appearance^="apex"] .cm-ribbon { color: #f3d27a; border-bottom-color: rgba(243,210,122,.28); }
+/* Could-not-load state of the console (never a dashboard of zeros under a raw club id). */
+.cm-fail { max-width: 520px; margin: 8vh auto 0; text-align: center; padding: 28px 22px; } .cm-fail h2 { font-family: var(--font-display); font-size: 20px; font-weight: 600; color: var(--ink); margin: 12px 0 6px; } .cm-fail p { color: var(--mut); font-size: 14px; line-height: 1.45; margin: 0 0 18px; }
+.cm-fail .ic { width: 52px; height: 52px; border-radius: 14px; margin: 0 auto; display:flex; align-items:center; justify-content:center; background: var(--sky-soft); color: var(--pine); }
+.cm-fail .acts { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+/* Display layout chooser on a short screen (phone on its side): the choices scroll, two to a row. */
+@media (max-height:499px) { .dsp-choices { grid-template-columns: 1fr 1fr; } .dsp-choice { min-height: 52px; } .m9-panel.dsp-dialog { max-width: 640px; } }
+/* Course Data Admin on a phone held sideways: content clears the side insets (the header already did). */
+.cda-nav { padding-left: calc(10px + var(--sa-l)); padding-right: calc(10px + var(--sa-r)); }
+.cda-main { padding-left: calc(16px + var(--sa-l)); padding-right: calc(16px + var(--sa-r)); }
+/* Live Course filters: a long course or event name never widens the page; the select gives way. */
+.cm-filters .fl { min-width: 0; max-width: 100%; } .cm-filters select { text-overflow: ellipsis; }
+/* A screen with no app bar above it (signed out of Course Management, the pace share page): its own header clears the notch. */
+.dash-head.dash-head-top { padding-top: calc(14px + var(--sa-t)); padding-left: calc(18px + var(--sa-l)); padding-right: calc(18px + var(--sa-r)); }
+/* Course Data Admin and the event console: every control at least 44px (small buttons were 32, fields 36). */
+.cda button, .cda select, .cda input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .cm .rm-primary, .cm .rm-ghost { min-height: 44px; }
+.cda .cda-icon.sm { width: 44px; height: 44px; } .cda .cda-link { display: inline-flex; align-items: center; }
+.cda-nav button { min-width: 44px; } .cm-btn { min-width: 44px; justify-content: center; }
+/* Contrast in the dark appearances (measured below 4.5:1): the back link, scorecard warnings, the count on a selected filter. */
+:root[data-appearance^="apex"] .cda-back, :root[data-appearance^="apex"] .cda-link { color: #a9c1ff; }
+:root[data-appearance^="apex"] .cqa-warn { color: #f2b98f; } :root[data-appearance^="apex"] .cqa-err { color: #ff9f8f; }
+.cda-filters button.on i { opacity: 1; }
+/* The side menu shows the whole club name (two lines), and a phone's top bar is the screen title alone. */
+.cm-brand .bn { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.15; overflow-wrap: anywhere; }
+@media (max-width:720px), (max-height:499px) { .cm-top .sub { display: none; } }
+.cm-content .cc-row .sub { white-space: normal; overflow-wrap: anywhere; }
+/* With the side menu on screen its Tournaments / Leagues / Ryder Cup rows ARE the switch: the second copy above the
+   list is shown only where the menu is a drawer (phone). */
+.cm-side + .cm-main .cc-switch { display: none; }
+/* Live Course filters on a phone: two to a row, so the map is not pushed a full screen down by five stacked selects. */
+@media (max-width:720px) { .cm-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: end; } .cm-filters .fl select { width: 100%; } .cm-filters > :not(.fl) { grid-column: 1 / -1; margin-left: 0; } }
+/* Outing page header on a phone: the name gets the full width and the join code sits under it. Beside the QR a long
+   event name was squeezed to one word a line and ran underneath the code. */
+.od-top h2 { overflow-wrap: anywhere; font-size: 20px; line-height: 1.2; }
+@media (max-width:720px) { .od-top { flex-wrap: wrap; align-items: flex-start; } .od-top > div:not(.od-flag):not(.od-qr) { flex: 1 1 0; } .od-top .od-qr { flex: 1 1 100%; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } }
+.cm-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .cm-content button { min-height: 44px; }
+.cm-content button { min-width: 44px; } .cda .cqa-re { min-width: 44px; justify-content: center; }
+/* Review batch 2 */
+.endedlink-h { display: flex; gap: 8px; align-items: flex-start; }
+.endedlink-h .migbanner-t { flex: 1; align-self: center; }
+.endedlink .xbtn { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: none; background: none; color: var(--ink); opacity: .7; cursor: pointer; }
+.endedlink .migbanner-b button { min-height: 44px; font-size: 15px; }
+.leaguesubmit.lg-cardready { min-height: 44px; width: 100%; justify-content: center; border-radius: 12px; font-size: 14px; }
+.sharebig:disabled { opacity: .6; cursor: default; }
+/* Checkbox rows are tapped by their label: the whole row is a 44 px target on every viewport. */
+.pz-accept { min-height: 44px; align-items: center; }
+.pz-accept input { margin-top: 0; }
+.cqa-tees label, .cqa-fixtees label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }

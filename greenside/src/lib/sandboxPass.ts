@@ -53,3 +53,30 @@ export async function sbxTicket(code: string): Promise<{ ticket: string; acct: s
   const m = await sbxMint(code); if (m !== "ok") return m;
   return take() || "error";
 }
+
+// ---- GAP-4a — leagues and Ryder Cups of the GS2 Test Golf Club ----
+// Their server objects refuse every golfer-facing request that the Worker has not tied, on that very request, to an
+// eligible tester's own account credentials (403 sandbox-auth). An ordinary league or Cup is never asked for anything:
+// compFetch sends exactly what the caller passed. Only after the server itself says "this is a test-club competition"
+// does this device attach the signed-in account's credentials, and it remembers that under the account's id
+// (gs:sbx:<account>:comp:<CODE>, erased with every other test credential on sign-out / switch).
+const ck = (acct: string, code: string) => `gs:sbx:${acct}:comp:${up(code)}`;
+const compCode = (url: string): string | null => { const m = /\/api\/(?:league|cup)\/([A-Za-z0-9]+)/.exec(url); return m && m[1] !== "create" ? m[1] : null; };
+/** This device, for the signed-in account, knows this league / Cup as a test-club competition. */
+export function sbxCompKnown(code: string): boolean { const a = getAccount(); if (!a) return false; try { return localStorage.getItem(ck(a.id, code)) === "1"; } catch { return false; } }
+export function sbxCompMark(code: string, on: boolean) { const a = getAccount(); if (!a) return; try { if (on) localStorage.setItem(ck(a.id, code), "1"); else localStorage.removeItem(ck(a.id, code)); } catch { /* */ } }
+/** The server's "testers only" answer (league, Cup, round, tournament or registration). */
+export const isSbxRefusal = (status: number, body: any): boolean => status === 403 && !!body && body.error === "sandbox-auth";
+/** fetch for /api/league/<code>/... and /api/cup/<code>...: see above. Any other URL is a plain fetch. */
+export async function compFetch(url: string, init?: RequestInit): Promise<Response> {
+  const code = compCode(url);
+  if (!code) return fetch(url, init);
+  const withAcct = () => fetch(url, { ...(init || {}), headers: { ...((init?.headers as Record<string, string>) || {}), ...authHeaders() }, cache: "no-store" });
+  const refused = async (r: Response) => { if (r.status !== 403) return false; const j: any = await r.clone().json().catch(() => null); return !!j && j.error === "sandbox-auth" && j.sandbox === true; };
+  if (getAccount() && sbxCompKnown(code)) { const r = await withAcct(); if (await refused(r)) sbxCompMark(code, false); return r; }
+  const r = await fetch(url, init);
+  if (!(await refused(r)) || !getAccount()) return r;
+  const r2 = await withAcct();
+  if (!(await refused(r2))) sbxCompMark(code, true);
+  return r2;
+}

@@ -144,6 +144,7 @@ bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
 bundle worker/_stats9_entry.ts       stats9_bundle.mjs   # STATS9
 bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
 bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
+bundle src/lib/gs2Link.ts           gs2link_bundle.mjs   # Workstream G
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
@@ -151,8 +152,15 @@ bundle worker/_games9_entry.ts        games9_bundle.mjs   # GAMES9
 bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
 bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement + hole association
+bundle worker/_rv1_entry.ts           rv1_bundle.mjs --alias:react=./worker/_mock_react.mjs   # RV1
+bundle worker/_rv2_entry.ts           rv2_bundle.mjs   # RV2
 bundle worker/sharedMap.ts            sharedmap_bundle.mjs  # P12R3 shared-map identity / load / bank path (fail-closed tests)
 bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Center store (module-level test on node:sqlite)
+bundle worker/sandboxSim.ts sandboxsim_bundle.mjs   # P13 (workstream D)
+bundle worker/displayCourse.ts displaycourse_bundle.mjs   # GAP3
+bundle worker/cardCorrect.ts          cardcorrect_bundle.mjs  # P12E round course / tee correction (pure validators)
+bundle worker/entitlements.ts         entitle_bundle.mjs  # P12 final (H) entitlement decision (pure)
+bundle src/lib/teeCat.ts              teecat_bundle.mjs  # FINAL 2 tee categories (pure rules)
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -309,13 +317,21 @@ run "P12R real-course corpus (official Legend cards vs OSM)" "node" worker/p12_r
 run "P12R3 shared-map integrity + verified-map conflicts (real OSM fixtures)" "node" worker/p12r3_integrity_test.mjs
 run "P12R3 universal OSM engine + worldwide corpus (geometry only)" "node" worker/p12r3_universal_test.mjs
 run "P12R history: deletion generations" "node" worker/p12r_history_test.mjs
+run "P12E round course / tee correction + history integrity" "node" worker/p12e_correct_test.mjs
 run "P12R rollback safety (Package 11 build on current data)" "node" worker/p12r_rollback_test.mjs
 run "P12R3 sandbox and account security" "node" worker/p12r3_sandbox_test.mjs
 run "P12R3 review: map authority (rename, cache, partial card, layout publish, admin pin)" "node" worker/p12r3_review_test.mjs
 run "P12R3 account-based platform administration" "node" worker/p12r3_adminauth_test.mjs
+run "P12 final commercial readiness (entitlements, admin recovery, health, export)" "node" worker/p12f_commercial_test.mjs
+run "P12 final cross-tenant access matrix" "node" worker/p12f_tenant_matrix_test.mjs
 run "P12R3 integration (admin gate x shared map x workspace x sandbox x engine)" "node" worker/p12r3_integration_test.mjs
 run "P12R3 mapping workspace workflow (draft, preview, publish, revisions)" "node" worker/p12r3_workspace_test.mjs
 run "P12R3 Mapping Center (automatic review tasks, dedup, caps, outage, revalidation)" "node" worker/p12r3_mapcenter_test.mjs
+run "DISPLAY-B course displays (course independent of live activity, markers, privacy, tenants, holds, fallbacks)" "node" worker/display_course_test.mjs
+run "GAP3 course display completion (several courses, composed nines, push socket, provider recovery, branding on displays)" "node" worker/display_gap3_test.mjs
+run "P12F tee distances along the centreline + selected-tee validation (own tees kept, wrong courses rejected)" "node" worker/p12f_teefit_test.mjs
+run "P12F stored-map audit (read-only, paged) + Mapping Center capture (missing courses, card conflicts, duplicates, provider failures)" "node" worker/p12f_mapaudit_test.mjs
+run "P12F league start course validation (catalogued validated, custom card unvalidated)" "node" worker/p12f_league_gate_test.mjs
 run "P12R3 golfer pin suggestions (plausibility, binding, abuse controls, review)" "node" worker/p12r3_pins_test.mjs
 run "P12R3 nine-to-loop assignment (27/36-hole fixtures, banking, admin apply with a loop)" "node" worker/p12r3_loops_test.mjs
 run "P12R3 card unit (recorded per course; metric card end to end)" "node" worker/p12r3_cardunit_test.mjs
@@ -324,6 +340,9 @@ run "P12R3 integration 2 (Mapping Center x pins x structural holds x loop assign
 run "P12R3 Mapping Center store (large queue order and totals, met again, golfer-driven outage re-check, no-location task)" "node" worker/p12r3_mcstore_test.mjs
 run "P12R3 upgrade paths (Package 11 banked map that fails the card; round-2 pin suggestions)" "node" worker/p12r3_upgrade_test.mjs
 run "P12R3 administrator geometry (far-from-course rule, audited override)" "node" worker/p12r3_admingeo_test.mjs
+run "P12F publish without imagery (audited acknowledgement) + course location from the workspace" "node" worker/p12f_noref_test.mjs
+run "P13 sandbox experience (simulation, audited reset, every test-club event isolated)" "node" worker/p13_sandbox_test.mjs
+run "P13 canonical course identity across entry points; no admin access by selecting a course" "node" worker/p13_identity_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs
@@ -341,6 +360,7 @@ run "DESK8 public status + desktop shell routing" "node" worker/desk8_status_tes
 run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
+run "PREMIUM ops staff roster names" "node" worker/prem_ops_staffnames_test.mjs
 run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
 run "MODAL9 popup dismissal contract (static)" "node" worker/modal9_static_test.mjs
@@ -349,11 +369,32 @@ run "GAMES9 game catalog fixtures (pure)" "node" worker/games9_test.mjs
 run "LGSCHED9 schedule + event rules (pure)" "node" worker/lgsched9_core_test.mjs
 run "LGSCHED9 league scheduling (DO)" "node" worker/lgsched9_league_test.mjs
 run "CUP9 Ryder Cup WHS/concessions/stop policy/privacy" "node" worker/cup9_test.mjs
+run "WSF shotgun allocation (pure + tournament engine)" "node" worker/wsf_shotgun_test.mjs
+run "WSF league season: schedules, make-up, commissioner, account attach" "node" worker/wsf_league_season_test.mjs
+run "WSF Ryder Cup team points, halves, concessions, early finishes, finalize" "node" worker/wsf_cup_points_test.mjs
 run "CUP9 clubhouse display sockets + revocation" "node" worker/cup9_tv_test.mjs
 run "CUP9 private tournament child rounds (intel)" "node" worker/cup9_intel_test.mjs
 run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_intel_eval_test.mjs
 run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
 run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
+run "WSG friends with consent (security)" "node" worker/wsg_friends_test.mjs
+run "WSG event branding validation (sponsors)" "node" worker/wsg_sponsors_test.mjs
+run "WSG registration links stay in their event" "node" worker/wsg_links_test.mjs
+run "WSG GS2 link rules for the scanner (pure)" "node" worker/wsg_gs2link_test.mjs
+run "GAP4 sandbox competitions tester-only, account league list, rate limits + audit, deletion request, course claims" "node" worker/gap4_test.mjs
+run "P12F cross-stream integration (displays x sandbox, Mapping Center one path, league gate x corrections, friends x sandbox, entitlements)" "node" worker/p12f_integration_test.mjs
+run "FINAL 2 tee categories (lib, everyday per-golfer cards, outing, league, tournament, Ryder Cup, history per-golfer correction)" "node" worker/final2_teecat_test.mjs
+run "FINAL geocode miss memo (provider demand)" "node" worker/final_geocode_miss_test.mjs
+run "GAP1 map warm-up during a provider outage (provider memo)" "node" worker/gap1_warm_outage_test.mjs
+run "GAP1 identity model: revisions on rounds, tasks and pins" "node" worker/gap1_identity_test.mjs
+run "GAP1 numbering inference (decisive margin) + wrong nine pairs" "node" worker/gap1_numbering_test.mjs
+run "FINAL capacity: mixed scenario, 3 courses / 60 golfers (local simulation)" "node" worker/capacity_mixed_bench.mjs "CAPM_COURSES=3"
+run "RV1 security: IPv6 /64 rate-limit keys, friend-request inbox" "node" worker/rv1_security_test.mjs
+run "RV1 upgrade from the live build: admin resolutions and pin bindings survive" "node" worker/rv1_upgrade_test.mjs
+run "RV1 mapping: numbering needs ground routing, card-numbered maps unbanked, one-tee nines" "node" worker/rv1_mapping_test.mjs
+run "RV1 units: league label, outing foursomes, map ends, loopback host" "node" worker/rv1_units_test.mjs
+run "RV2 units: Cup team labels, test-round state, diagram credit, season dates" "node" worker/rv2_units_test.mjs
+run "RV2 league guard: a tournament round is not a league card; platform-owner flag" "node" worker/rv2_league_guard_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

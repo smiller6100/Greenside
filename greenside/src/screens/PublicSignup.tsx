@@ -1,4 +1,6 @@
+import HomeLink from "../components/ui/HomeLink";
 import { useEffect, useState, useCallback, useMemo } from "react";
+import { EventBrandBar } from "../components/EventBrand";
 import { authHeaders } from "../lib/account";
 
 // Stage A.2b — public, NO-LOGIN registration + self-management (A.2b-review hardening F1/F2/F4).
@@ -224,7 +226,7 @@ export default function PublicSignup() {
   const copyLink = useCallback(() => { if (!stored) return; try { navigator.clipboard?.writeText(manageUrl(stored)); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* */ } }, [stored, manageUrl]);
 
   if (loading) return <div className="ps-wrap"><div className="ps-card"><div className="ps-muted" style={{ padding: 24 }}>Loading…</div></div></div>;
-  if (err) return <div className="ps-wrap"><div className="ps-card"><div className="ps-head"><h1 className="ps-title">Registration</h1></div><p className="ps-muted" style={{ padding: 20 }}>{err}</p></div></div>;
+  if (err) return <div className="ps-wrap"><div className="ps-card"><div className="ps-head"><h1 className="ps-title">Registration</h1></div><div className="ps-muted" style={{ padding: 20 }}><p style={{ margin: 0 }}>{err}</p><HomeLink /></div></div></div>;
 
   // ---- claim mode render ----
   if (route.mode === "claim") {
@@ -237,7 +239,7 @@ export default function PublicSignup() {
       </div>
       <div className="ps-manage" style={{ textAlign: "center" }}>
         {claim.phase === "error" ? (
-          <p className="ps-muted" style={{ padding: "8px 4px 16px" }}>{claim.msg}</p>
+          <div className="ps-muted" style={{ padding: "8px 4px 16px" }}><p style={{ margin: 0 }}>{claim.msg}</p><HomeLink /></div>
         ) : (<>
           <div className="ps-claim-name">{claim.name}</div>
           {claim.group && <div className="ps-chip" style={{ margin: "0 auto 4px" }}><IconUsers /> Group {claim.group}</div>}
@@ -252,6 +254,7 @@ export default function PublicSignup() {
   const header = (name: string, env?: string, sched?: EventInfo["schedule"], c?: PublicConfig) => (
     <div className="ps-head">
       <div className="ps-badge">{env === "test" ? "SANDBOX" : "REGISTRATION"}</div>
+      <EventBrandBar brand={(event as any)?.brand} />{/* GAP3: the event's title banner and sponsor, in normal flow */}
       <h1 className="ps-title">{name}</h1>
       {c?.courseName && <div className="ps-sub">{c.courseName}</div>}
       <div className="ps-meta">

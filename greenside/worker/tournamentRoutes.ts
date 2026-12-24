@@ -13,6 +13,7 @@
 
 import { validLatLng } from "./geoValid"; // P10-F
 import type { Env } from "./GolfRound";
+import { clientAddr } from "./security";
 import { can } from "./org";
 import { rateLimited } from "./ratelimit";
 import { duplicateSource, seriesStandingsFor } from "./tourSeries";
@@ -32,7 +33,7 @@ const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
 export const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "putts" /* WS-SV */, "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n", "override", "seed", "pos", "mode", "gate", /* WS-T5 */ "with", "matchId", "winner", "how", "seeds", "names", "display", /* P0-TOUR */ "correctionId", /* WHS8 */ "side", "value"] as const; // mode/gate: TEST_MODE failure injection only
 const pick = (src: any, allow: readonly string[]) => { const o: any = {}; if (src && typeof src === "object") for (const k of allow) if (k in src) o[k] = src[k]; return o; };
 export const pickFields = pick; // COURSE-COMP — the private organizer route forwards the same whitelist
-const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
+const ip = (r: Request) => clientAddr(r); // /64 for IPv6: see security.ts rateAddr
 
 // Write each account-owned golfer's OFFICIAL record into their own personal history (one record per round —
 // identity env:code:participant, so the provisional copy the Round screen saved is superseded, never duplicated).
@@ -84,10 +85,10 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
     const c = cfg.course && Array.isArray(cfg.course.holeNums) ? cfg.course : null;
     // P11 — never invent card data: an unknown par / stroke index stays unknown (0) and is refused by the course gate.
     const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 0, si: Number(c.si?.[i]) || 0, yards: Number(c.yards?.[i]) || 0 })) : undefined;
-    if (course && deps.courseGate) { const g = await deps.courseGate(env, { outing: true, course, tees: c?.tees, teeName: c?.teeName, courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: c?.customCard || cfg?.customCard, formats: { net: true, gross: true }, env: meta.env }); if (g) return J({ ok: false, ...g }, g.status || 422); } // P11-4
+    if (course && deps.courseGate) { const g = await deps.courseGate(env, { outing: true, course, tees: c?.tees, teeName: c?.teeName, courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: c?.customCard || cfg?.customCard, ...(typeof c?.teeCategory === "string" && c.teeCategory ? { teeCategory: c.teeCategory, rating: c.rating ?? null, slope: c.slope ?? null } : {}), formats: { net: true, gross: true }, env: meta.env }); if (g) return J({ ok: false, ...g }, g.status || 422); } // P11-4
     const { code } = await deps.createRound(env, ctx, {
       name, outing: true, tournament: true, regManaged: true, teamMode: null, orgId, env: meta.env,
-      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F
+      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, ...(typeof c?.teeCategory === "string" && c.teeCategory ? { teeCategory: c.teeCategory } : {}), course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F
       formats: { net: true, gross: true }, players: [],
     });
     const ea: any = await (await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: "tournament", code, name }) })).json().catch(() => ({}));

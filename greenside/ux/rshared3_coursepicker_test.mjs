@@ -6,13 +6,15 @@
 // favorites/recents/nearby/guest-migration/no-scorecard paths, import through the same component, WCAG
 // contrast of small text in Signature/Daylight/Battery, and screenshots at 390/820/1280 (DPR 2).
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8913, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "coursepicker"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
+const SHOTS = evidenceDir(ROOT, "coursepicker"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -66,7 +68,7 @@ const base = `http://127.0.0.1:${PORT}`;
 const acc = await (await mf.dispatchFetch(`${base}/api/account/signup`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "pickertest", password: "secret123", name: "Pat" }) })).json();
 const ACCOUNT = { id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 async function newPage({ w = 390, h = 844, appearance = "coastal", seed = null, geo = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2,
     ...(geo ? { permissions: ["geolocation"], geolocation: { latitude: 43.10, longitude: -88.34, accuracy: 10 } } : {}) });
@@ -199,7 +201,10 @@ console.log("R-SHARED-3 shared CoursePicker — Home + import on the running app
   const msg = await pg.locator(".cpi .cpi-msg").innerText().catch(() => "");
   ok(/No scorecard on file for "Nocard Links"/.test(msg), `E no-scorecard course explains itself (${msg.slice(0, 60)})`);
   ok(await pg.locator(".cpi .cpi-scannow").isVisible(), "E offers 'Scan the scorecard now' as the next action");
-  ok(await pg.locator(".cpi .scanbtn").isVisible(), "E scanned/custom course entry stays available in the picker");
+  // PREM-GOLFER — this used to require the standing "Scan course scorecard" button to stay visible BESIDE the
+  // message's own scan button: two controls (and a hint) for one action, which is the defect. Scanning stays
+  // available through exactly one visible control here; the standing button returns when the message goes.
+  ok(!(await pg.locator(".cpi .scanbtn").isVisible()) && await pg.locator(".cpi button:visible", { hasText: /scan/i }).count() === 1, "E scanning stays available through exactly one visible scan control (no duplicate)");
   await pg.locator(".cpi .cpi-scannow").click(); await pg.waitForTimeout(150);
   ok(await pg.locator(".cpi .scanchoose").isVisible(), "E scan entry opens the 9/18/27 card chooser");
   const { state } = await startRound(pg);

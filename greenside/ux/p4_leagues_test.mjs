@@ -19,6 +19,7 @@
 //   • rendered contrast >= 4.5:1 for small text in Signature / Daylight / Battery
 //   • screenshots (deviceScaleFactor 2) at 390 / 820 / 1280 → docs/review/leagues/
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -26,11 +27,12 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { createRequire } from "node:module"; const qreq = createRequire("/tmp/qrtools/");
 import { autoAnswerAsk } from "./m9_ask.mjs";
+import { blockProductionAll } from "./p12_netguard.mjs";
 const jsQR = qreq("jsqr"); const { PNG } = qreq("pngjs");
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P4_PORT) || 8899, DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "leagues"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
+const EVID = evidenceDir(ROOT, "leagues"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -89,7 +91,7 @@ const sam = await api("/api/account/signup", { username: "p4sam", password: "sec
 const bo = await api("/api/account/signup", { username: "p4bo", password: "secret123", name: "Bo Lee" });
 // P10-D: an account-bound league spot acts only together with its account (as the app sends); token-only = refused.
 const AH = (x) => ({ "x-account-id": x.id ?? x.accountId, "x-account-secret": x.secret });
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 async function ctxFor(acct, { w = 390, h = 900, ap = "coastal", leagues = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
@@ -101,8 +103,8 @@ async function ctxFor(acct, { w = 390, h = 900, ap = "coastal", leagues = null }
   return { ctx, pg, errs };
 }
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EVID, name + ".png"), fullPage: true }); };
-const EVID2 = join(ROOT, "docs", "review", "integrity2"); if (SHOT) mkdirSync(EVID2, { recursive: true });
-const EVID3 = join(ROOT, "docs", "review", "leagues3"); mkdirSync(EVID3, { recursive: true });
+const EVID2 = evidenceDir(ROOT, "integrity2"); if (SHOT) mkdirSync(EVID2, { recursive: true });
+const EVID3 = evidenceDir(ROOT, "leagues3"); mkdirSync(EVID3, { recursive: true });
 const shot2 = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EVID2, name + ".png"), fullPage: true }); };
 const rowsOf = (pg, sel) => pg.locator(sel).evaluateAll((els) => els.map((e) => [...e.children].map((c) => c.innerText.replace(/\s+/g, " ").trim())));
 

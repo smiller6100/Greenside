@@ -45,6 +45,7 @@ export function adminRouteRole(path: string, method: string): AdminRole {
   if (path.startsWith("/api/admin/courses")) return "data-admin";
   if (path === "/api/admin/osm-import" || path === "/api/admin/coverage") return "data-admin";
   if (path === "/api/admin/stats" && method === "GET") return "data-admin";
+  if (path === "/api/admin/health" && method === "GET") return "data-admin"; // P12 final: read-only counts
   if (path === "/api/admin/session" || path === "/api/admin/session/end") return "data-admin";
   if (path === "/api/clubhouse") return "owner"; // P12R3 (review): live rounds, players and scores are not course data
   return "owner";
@@ -98,6 +99,14 @@ export async function adminAuthDO(sql: any, env: any, b: any): Promise<Response>
   // The generic write record (routes whose own audit row does not carry an actor). Always available to the Worker.
   if (op === "audit") { audit(String(b.auditOp || "admin-action").slice(0, 40), String(b.key || "platform:admin").slice(0, 120), String(b.by || ""), b.detail || {}); return Response.json({ ok: true }); }
 
+  // P12 final — the activation preflight. Read-only, and answered whether or not account administration is on, so it
+  // can be read BEFORE any switch is changed. The Worker adds which bootstrap owner ids are real accounts.
+  if (op === "readiness") {
+    const rows = sql.exec("SELECT account, role, active FROM platform_admins").toArray() as any[];
+    const stored = rows.filter((r) => Number(r.active) === 1 && !cfg.owners.includes(String(r.account)));
+    return Response.json({ ok: true, accounts: cfg.accounts, keyMode: cfg.keyMode, bootstrapOwners: cfg.owners, storedOwners: stored.filter((r) => r.role === "owner").length, storedDataAdmins: stored.filter((r) => r.role === "data-admin").length, sessionTtlS: cfg.ttlMs / 1000 });
+  }
+
   if (!cfg.accounts) return Response.json({ ok: false, error: "accounts-off" });
 
   if (op === "role") return Response.json({ ok: true, role: roleOf(String(b.account || "")) });
@@ -144,15 +153,25 @@ export async function adminAuthDO(sql: any, env: any, b: any): Promise<Response>
     if (!by) return Response.json({ ok: false, error: "actor-required" }, { status: 400 });
     if (cfg.owners.includes(account)) return Response.json({ ok: false, error: "bootstrap-owner", message: "This account is a bootstrap owner (PLATFORM_OWNERS). It is changed in the deployment's configuration, not here." }, { status: 409 });
     const cur = rowOf(account);
+    // P12 final — LOCK-OUT GUARD. The last account that can administer the platform cannot be removed or demoted
+    // while the shared key is not accepted either (no key, or ADMIN_KEY_MODE=off): that change would leave nobody able
+    // to open administration from the app. With the key accepted (primary / recovery) the change is allowed, because
+    // the key holder can grant an owner again.
+    const keyWorks = cfg.keyMode === "primary" || cfg.keyMode === "recovery";
+    const lastOwner = !!cur && Number(cur.active) === 1 && cur.role === "owner" && cfg.owners.length === 0
+      && Number((sql.exec("SELECT COUNT(*) AS c FROM platform_admins WHERE active = 1 AND role = 'owner' AND account != ?", account).toArray()[0] as any).c) === 0;
+    const lastOwnerRefusal = () => Response.json({ ok: false, error: "last-owner", message: "This is the only platform owner and the shared password is switched off. Add another owner first, or set ADMIN_KEY_MODE=recovery." }, { status: 409 });
     if (op === "grant") {
       const role = String(b.role || "") as AdminRole;
       if (!ADMIN_ROLES.includes(role)) return Response.json({ ok: false, error: "bad-role" }, { status: 400 });
+      if (lastOwner && !keyWorks && role !== "owner") return lastOwnerRefusal();
       if (cur) sql.exec("UPDATE platform_admins SET role = ?, label = ?, active = 1, granted_by = ?, granted_at = ?, reason = ?, revoked_by = NULL, revoked_at = NULL WHERE account = ?", role, label || cur.label || "", by, now, reason, account);
       else sql.exec("INSERT INTO platform_admins (account, role, label, active, epoch, granted_by, granted_at, reason) VALUES (?,?,?,1,0,?,?,?)", account, role, label, by, now, reason);
       audit("admin-grant", ADMIN_AUDIT_KEY, by, { account, label: label || cur?.label || "", role, reason });
       return Response.json({ ok: true, account, role });
     }
     if (!cur || Number(cur.active) !== 1) return Response.json({ ok: false, error: "not-an-admin" }, { status: 404 });
+    if (lastOwner && !keyWorks) return lastOwnerRefusal();
     sql.exec("UPDATE platform_admins SET active = 0, epoch = epoch + 1, revoked_by = ?, revoked_at = ? WHERE account = ?", by, now, account);
     audit("admin-revoke", ADMIN_AUDIT_KEY, by, { account, label: cur.label || "", role: cur.role, reason });
     return Response.json({ ok: true, account, revoked: true });

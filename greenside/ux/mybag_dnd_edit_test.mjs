@@ -6,6 +6,7 @@
 // club id, validation, unit preference, delete-in-edit confirmation (cancel keeps the club), live re-render of
 // downstream consumers (club rec + shot selector), WCAG contrast in all three appearances, 44px targets.
 // Screenshots (deviceScaleFactor 2) -> docs/review/mybag/.
+import { blockProduction } from "./p12_netguard.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, unlinkSync } from "node:fs";
@@ -56,6 +57,7 @@ const NAMES12 = STD.map((r) => r[2]);
 const browser = await chromium.launch();
 async function mkCtx(viewport, opts = {}) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, serviceWorkers: "block", ...opts });
+  await blockProduction(ctx); // the app falls back to its production socket host: never contacted from a test
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
   return ctx;
 }

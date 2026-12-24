@@ -13,17 +13,19 @@
 //    sheet has a visible 44x44 X ("Close"), Escape closes it and focus returns to the info control; every Stats
 //    control is >= 44 px; no horizontal overflow at 320 / 390 / 1280.
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { seedRounds } from "./stats9_seed.mjs";
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 process.on("unhandledRejection", (e) => { FAIL++; console.log("  FAIL: unhandled", String(e).slice(0, 300)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.S9_PORT) || 8981, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = process.env.SHOTS ? join(ROOT, "docs/review/stats9") : null; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const SHOTS = process.env.SHOTS ? evidenceDir(ROOT, "stats9") : null; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -51,7 +53,7 @@ const acc = { id: SAM.accountId, secret: SAM.secret, name: "Sam Rivera", usernam
 const R = await post("/api/round", null, { name: "Wanaki Golf Course", courseName: "Wanaki Golf Course", lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Rivera", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
 const code = R.code;
 ok(!!code && SAM.ok, "setup: account + everyday round");
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const mapMode = { on: false };
 async function device({ round = true, w = 390, h = 844, appearance = "coastal", rounds = null, signedIn = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, permissions: ["geolocation"], geolocation: { latitude: LAT0, longitude: LNG0, accuracy: 5 } });

@@ -24,6 +24,8 @@ export interface ScorecardPlayer {
   scores: (number | null | undefined)[];   // aligned to holeNums; null/undefined = unknown
   uncertain?: boolean[];                   // OCR-uncertain cells (historical import)
   pops?: number[];                         // handicap strokes received per hole (dots)
+  pars?: (number | null | undefined)[];    // tee categories: this golfer's own par row when it differs from the card's
+  cardLabel?: string;                      // tee categories: what that own card is ("Women", "Blue tees"), named under the card
   canEdit?: boolean;                       // default true when the card is editable/activatable
   cellStatus?: (holeIdx: number) => "pending" | "attn" | "fix" | undefined; // live sync state; WS-SV "fix" = putts exceed strokes
   emphasis?: boolean[];                    // e.g. four-ball: this ball counted for the side
@@ -107,7 +109,7 @@ export default function Scorecard(props: ScorecardProps) {
   const revealId = useId();
   const n = holeNums.length;
   const flat = (pi: number, hi: number) => pi * n + hi;
-  const model = players.map((p) => scorecardTotals(holeNums, pars, p.scores, groups, p.pops));
+  const model = players.map((p) => scorecardTotals(holeNums, p.pars && p.pars.length === n ? p.pars : pars, p.scores, groups, p.pops));
   const parRow = Array.from({ length: n }, (_, i) => (validPar(pars?.[i]) ? (pars![i] as number) : null));
   const hasPar = parRow.some((p) => p != null);
   const hasYards = !!yards && yards.some(validYards);
@@ -221,7 +223,7 @@ export default function Scorecard(props: ScorecardProps) {
                 <tr className="scard-parrow">
                   <th className="scard-pl-h" scope="row">Par</th>
                   {Array.from({ length: g.len }, (_, k) => <td key={k} className="scard-par">{parRow[g.start + k] ?? "–"}</td>)}
-                  <td className="scard-par scard-tot">{model[0]?.nines[gi]?.par ?? (() => { let t = 0; for (let i = g.start; i < g.start + g.len; i++) { if (parRow[i] == null) return "–"; t += parRow[i] as number; } return t; })()}</td>
+                  <td className="scard-par scard-tot">{(() => { let t = 0; for (let i = g.start; i < g.start + g.len; i++) { if (parRow[i] == null) return "–"; t += parRow[i] as number; } return t; })()}</td>
                 </tr>
               )}
               {hasSi && (
@@ -299,6 +301,7 @@ export default function Scorecard(props: ScorecardProps) {
         {anyFix && <p className="scard-note sv-fix-note"><i className="sv-fix-dot" aria-hidden="true" /> Putts are more than strokes on a marked hole. Tap it to fix the strokes or the putts — that hole is left out of the stats until then.</p>}
         {anyPartial && <p className="scard-note">{props.partialNote ?? <>Totals in <em>italics</em> are running totals — the round is still in progress. Thru shows holes played; F means finished.</>}</p>}
         {showToPar && model.some((m) => m.thru > 0 && m.toPar == null) && <p className="scard-note">±Par is left blank when a played hole has no par on record.</p>}
+        {players.some((p) => p.cardLabel) && <p className="scard-note" data-testid="scard-owncards">{players.filter((p) => p.cardLabel).map((p) => `${p.name}: ${p.cardLabel}`).join(" \u00b7 ")}. Par and handicap strokes for these golfers follow their own row of the card, which can differ from the rows shown above.</p>}
         {notes}
       </div>
     </div>

@@ -1,15 +1,21 @@
+import { teamPairLabels } from "../lib/teamLabels";
 import { useState, useEffect, useRef, useMemo } from "react";
+import { catLabel } from "../lib/teeCat";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import { askConfirm } from "../components/ui/ask9"; // WSF: removing a golfer asks first
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode, Play, Lock, Shield, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import QrShare from "../components/qr/QrShare"; // Workstream G
 import { cupTotals, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
 import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../lib/golfStats";
 
 const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup, authHeaders, getHcpSeed } from "../lib/account";
+import { compFetch, sbxCompKnown, sbxCompMark } from "../lib/sandboxPass"; // GAP-4a
+import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { AccountRequired } from "../components/AccountRequired";
 import { mgmtGrant, isGrant, dropStaffGrant, keepStaffGrant, leaveMgmt } from "../lib/compContext"; // CTX9
 import HoleExperience from "../components/hole/HoleExperience";
@@ -167,7 +173,7 @@ function CupHome() {
       if (!alive) return;
       if (!mine.length) { setCups([]); return; }
       const loaded = await Promise.all(mine.map(async (c) => {
-        try { const r = await fetch("/api/cup/" + c.code); if (!r.ok) return { code: c.code, name: c.name, gone: true }; const s = await r.json(); if (migrateClubCup(c.code, s)) return null; return { code: c.code, name: s.name, teams: s.teams, score: scoreCup(s) }; }
+        try { const r = await compFetch("/api/cup/" + c.code); if (!r.ok) return { code: c.code, name: c.name, gone: true }; const s = await r.json(); if (migrateClubCup(c.code, s)) return null; return { code: c.code, name: s.name, teams: s.teams, score: scoreCup(s) }; }
         catch { return { code: c.code, name: c.name, offline: true }; }
       }));
       if (alive) setCups(loaded.filter(Boolean));
@@ -184,8 +190,8 @@ function CupHome() {
       <div className="panel">
         <button className="primary" onClick={() => setCreating(true)}><Trophy size={16} style={{ marginRight: 6, verticalAlign: "-3px" }} /> Create a new Cup</button>
         <div className="pf-coderow" style={{ marginTop: 10 }}>
-          <input className="dash-pw" style={{ margin: 0 }} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="Join with a Cup code" maxLength={6} />
-          <button className="primary pf-codebtn" disabled={joinCode.length < 4} onClick={() => { leaveMgmt("cup", joinCode); location.hash = "#/cup/" + joinCode; }}><ChevronRight size={16} /></button>
+          <input className="dash-pw" style={{ margin: 0 }} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="Join with a Cup code" aria-label="Cup code" maxLength={6} enterKeyHint="go" onKeyDown={(e) => { if (e.key === "Enter" && joinCode.length >= 4) { leaveMgmt("cup", joinCode); location.hash = "#/cup/" + joinCode; } }} />
+          <button className="primary pf-codebtn" aria-label="Join the Cup" disabled={joinCode.length < 4} onClick={() => { leaveMgmt("cup", joinCode); location.hash = "#/cup/" + joinCode; }}><ChevronRight size={16} aria-hidden="true" /></button>
         </div>
 
         {cups === null ? <p className="hint" style={{ textAlign: "center", marginTop: 18 }}><span className="spin sm" /> Loading your cups…</p> : cups.length === 0 ? (
@@ -200,7 +206,7 @@ function CupHome() {
                   {c.gone ? <span className="chi-sub">no longer available</span>
                     : c.offline ? <span className="chi-sub">offline — tap to open</span>
                     : c.score.matches === 0 ? <span className="chi-sub">setup · {c.code}</span>
-                    : <span className="chi-sub">{c.teams.A.name} {fmtPts(c.score.a)} – {fmtPts(c.score.b)} {c.teams.B.name}{c.score.allDone ? " · final" : ""}</span>}
+                    : <span className="chi-sub chi-score"><span>{c.teams.A.name}</span><b>{fmtPts(c.score.a)} – {fmtPts(c.score.b)}</b><span>{c.teams.B.name}</span>{c.score.allDone ? <em>final</em> : null}</span>}
                 </div>
                 {!c.gone && !c.offline && c.score.matches > 0 && (
                   <span className="chi-badge" style={{ background: c.score.allDone ? (c.score.a > c.score.b ? c.teams.A.color : c.score.b > c.score.a ? c.teams.B.color : "#6b7280") : "#fff4d6", color: c.score.allDone ? "#fff" : "#7a5a00" }}>
@@ -253,7 +259,7 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
         // The commissioner's own account seat, bound through the authenticated route (their admin token
         // stands in for the invite). If this fails (offline) the hub's join card still offers it.
         try {
-          const jr = await fetch(`/api/cup/${d.code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action: "join", name: acct.name || acct.username || "Commissioner", hcp: seed ? Math.max(0, Math.round(seed.index * 10) / 10) : 0, token: d.adminToken }) });
+          const jr = await compFetch(`/api/cup/${d.code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action: "join", name: acct.name || acct.username || "Commissioner", hcp: seed ? Math.max(0, Math.round(seed.index * 10) / 10) : 0, token: d.adminToken }) });
           const jd: any = await jr.json().catch(() => ({}));
           if (jr.ok && jd.token) { localStorage.setItem("gs:cup:" + d.code + ":ptoken", jd.token); localStorage.setItem("gs:cup:" + d.code + ":me", jd.id); markCupBinding(d.code, "seat"); }   // CUP3 tag
         } catch { /* */ }
@@ -282,11 +288,11 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
         <div className="field"><span>Teams</span>
           <div className="cup-team-row">
             <input className="dash-pw cup-tname" style={{ borderLeft: `5px solid ${colorA}` }} value={teamA} onChange={(e) => setTeamA(e.target.value)} aria-label="First team name" />
-            <div className="cup-swatches">{COLORS.map((c) => <button key={c} className={`cup-sw ${colorA === c ? "on" : ""}`} style={{ background: c }} onClick={() => setColorA(c)} aria-label={`First team colour ${c}`} />)}</div>
+            <div className="cup-swatches">{COLORS.map((c) => <button type="button" key={c} className={`cup-sw ${colorA === c ? "on" : ""}`} onClick={() => setColorA(c)} aria-pressed={colorA === c} aria-label={`First team colour ${c}`}><i style={{ background: c }} /></button>)}</div>
           </div>
           <div className="cup-team-row">
             <input className="dash-pw cup-tname" style={{ borderLeft: `5px solid ${colorB}` }} value={teamB} onChange={(e) => setTeamB(e.target.value)} aria-label="Second team name" />
-            <div className="cup-swatches">{COLORS.map((c) => <button key={c} className={`cup-sw ${colorB === c ? "on" : ""}`} style={{ background: c }} onClick={() => setColorB(c)} aria-label={`Second team colour ${c}`} />)}</div>
+            <div className="cup-swatches">{COLORS.map((c) => <button type="button" key={c} className={`cup-sw ${colorB === c ? "on" : ""}`} onClick={() => setColorB(c)} aria-pressed={colorB === c} aria-label={`Second team colour ${c}`}><i style={{ background: c }} /></button>)}</div>
           </div>
         </div>
 
@@ -353,7 +359,7 @@ function CupBoard({ code }: { code: string }) {
   const [conn, setConn] = useState<"connecting" | "online" | "offline">("connecting");
   // OWNER5-HOLE — before the first state arrives, a closed socket is either an unknown code (the Cup answers 404:
   // stop retrying, say so, offer a way out) or no connection (keep retrying, say so after a few tries).
-  const [missing, setMissing] = useState<"" | "notfound" | "unreachable">("");
+  const [missing, setMissing] = useState<"" | "notfound" | "unreachable" | "testonly">("");
   const [retryKey, setRetryKey] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   const token = useRef<string>("");
@@ -411,7 +417,7 @@ function CupBoard({ code }: { code: string }) {
   useEffect(() => {
     if (!invite) { setInviteState("none"); return; }
     let alive = true; setInviteState("checking");
-    fetch(`/api/cup/${code}/invite?i=${encodeURIComponent(invite)}`).then(async (r) => {
+    compFetch(`/api/cup/${code}/invite?i=${encodeURIComponent(invite)}`).then(async (r) => {
       if (!alive) return;
       if (r.ok) { setInviteState("valid"); setInviteErr(""); return; }
       const d: any = await r.json().catch(() => ({}));
@@ -432,7 +438,7 @@ function CupBoard({ code }: { code: string }) {
   const storePtoken = (t: string) => { ptoken.current = t; setIdDenied(false); try { localStorage.setItem("gs:cup:" + code + ":ptoken", t); markCupBinding(code, "seat"); } catch { /* */ } setTimeout(() => opsRef.current?.replay(), 0); };   // CUP3 tag
   const bindAccount = async (action: "claim" | "join", extra: Record<string, unknown> = {}): Promise<{ ok: boolean; status: number; error?: string }> => {
     try {
-      const r = await fetch(`/api/cup/${code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action, ...extra, token: token.current || undefined }) });
+      const r = await compFetch(`/api/cup/${code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action, ...extra, token: token.current || undefined }) });
       const d: any = await r.json().catch(() => ({}));
       if (r.ok && d.token) { storePtoken(d.token); return { ok: true, status: r.status }; }
       if (r.status === 401) setIdDenied(true);
@@ -454,13 +460,25 @@ function CupBoard({ code }: { code: string }) {
   useEffect(() => { const ws = wsRef.current; if (ws && ws.readyState === WebSocket.OPEN && (isGrant(token.current) || stateRef.current?.clubRun)) staffHello(ws); /* eslint-disable-next-line */ }, [acctKey]);
   useEffect(() => {
     let alive = true; let ws: WebSocket; let gotState = false, misses = 0;   // OWNER5-HOLE
+    let refused = false; // GAP-4a: a test-club Cup this account may not open — stop, explain, never retry
     setMissing("");
     const connect = () => {
       setConn((c) => (c === "online" ? c : "connecting"));
       ws = new WebSocket(wsUrl(code)); wsRef.current = ws;
+      // GAP-4a — a test-club Cup tells a socket nothing until it proves an eligible tester account. A Cup this device
+      // already knows as one proves it first thing; otherwise the server asks ("sbxAuth") and the proof follows.
+      // The identity steps (seat reclaim, staff proof, queued-score replay) follow the Cup's first state after the proof:
+      // the server handles messages concurrently, so anything sent alongside the proof could be dropped.
+      let helloSent = false, identifyOnState = false;
+      const sbxHello = (): boolean => { const a = getAccount(); if (!a) return false; helloSent = true; identifyOnState = true; try { ws.send(JSON.stringify({ type: "sbxHello", acctId: a.id, acctSecret: a.secret })); } catch { /* */ } return true; };
+      const sbxStop = () => { refused = true; setMissing("testonly"); sbxCompMark(code, false); try { ws.close(); } catch { /* */ } };
       ws.onopen = () => {
         if (!alive) return;
         setConn("online");
+        if (sbxCompKnown(code) && sbxHello()) return;
+        identify();
+      };
+      const identify = () => {
         // Reclaim my identity token on (re)connect if I'm a known player but don't hold one yet.
         reclaim(ws);
         // FACSEC8 — a club Cup organizer's socket is bound to their verified staff account at once (so a revocation closes it
@@ -472,6 +490,9 @@ function CupBoard({ code }: { code: string }) {
       ws.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
+          if (d.type === "sbxAuth") { if (helloSent) return; if (sbxHello()) sbxCompMark(code, true); else sbxStop(); return; }
+          if (d.type === "sbxDenied") { sbxStop(); return; }
+          if (d.type === "state" && identifyOnState) { identifyOnState = false; identify(); }
           if (d.type === "state") { gotState = true; setMissing(""); setState(d.state); if (seatsOpenRef.current && token.current) try { ws.send(JSON.stringify({ type: "seatList", token: token.current })); } catch { /* */ } }
           else if (d.type === "ack") { setLastAck({ reqId: d.reqId, ok: !!d.ok, reason: d.reason, ts: Date.now() }); void opsRef.current?.onAck(d); }
           else if (d.type === "youare" && d.token) { storePtoken(d.token); seatClaim.current = null; }
@@ -493,12 +514,12 @@ function CupBoard({ code }: { code: string }) {
         } catch { /* */ }
       };
       ws.onclose = () => {
-        if (!alive) return;
+        if (!alive || refused) return;
         setConn("offline");
         if (gotState) { setTimeout(connect, 1500); return; }
         // OWNER5-HOLE — never had the Cup: ask whether it exists before retrying forever.
         misses++;
-        fetch("/api/cup/" + encodeURIComponent(code)).then((r) => {
+        compFetch("/api/cup/" + encodeURIComponent(code)).then((r) => {
           if (!alive) return;
           if (r.status === 404) { setMissing("notfound"); return; }   // unknown code: stop
           if (misses >= 3) setMissing("unreachable");
@@ -605,6 +626,7 @@ function CupBoard({ code }: { code: string }) {
 
   if (!state) {
     // OWNER5-HOLE — honest not-found / unreachable states with a way back (was an endless "Loading the Cup…").
+    if (missing === "testonly") return <TestClubOnly what="Ryder Cup" />;
     if (missing) return (
       <div className="gs"><div className="frame home cupx">
         <header className="dash-head">
@@ -961,9 +983,9 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
               <div key={p.id} className="cu-p">
                 <span>{p.name} <em>{p.hcp}</em></span>
                 <div className="cu-btns">
-                  {canManualAssign && <button style={{ background: state.teams.A.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "A" })}>{state.teams.A.name.split(" ")[0]}</button>}
-                  {canManualAssign && <button style={{ background: state.teams.B.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "B" })}>{state.teams.B.name.split(" ")[0]}</button>}
-                  <button className="cu-x" onClick={() => send({ type: "rosterRemove", id: p.id })}><X size={13} /></button>
+                  {canManualAssign && <button style={{ background: state.teams.A.color }} aria-label={`Assign ${p.name} to ${state.teams.A.name}`} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "A" })}>{teamPairLabels(state.teams.A.name, state.teams.B.name).A}</button>}
+                  {canManualAssign && <button style={{ background: state.teams.B.color }} aria-label={`Assign ${p.name} to ${state.teams.B.name}`} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "B" })}>{teamPairLabels(state.teams.A.name, state.teams.B.name).B}</button>}
+                  <button className="cu-x" aria-label={`Remove ${p.name} from the Cup`} onClick={async () => { if (await askConfirm(`Remove ${p.name} from this Cup? They can be invited again later.`, { title: "Remove golfer", confirmLabel: "Remove", danger: true })) send({ type: "rosterRemove", id: p.id }); }}><X size={16} /></button>
                 </div>
               </div>
             ))}
@@ -1086,8 +1108,9 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
               : (
                 <>
                   <div className="ci-qr">
-                    <div className="qrwrap ci-qrbox" aria-label="Invite QR code" role="img"><QRCodeSVG value={url} size={168} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
+                    <div className="qrwrap ci-qrbox" aria-label="Invite QR code" role="img"><QRCodeSVG title="Invite QR code" value={url} size={168} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
                     <span className="ci-qrcap"><QrCode size={14} /> Scan to join — great on the first tee</span>
+                    <QrShare value={url} title={`Join ${state.name}`} />
                   </div>
                   <div className={`ci-acts ${canShare ? "four" : ""}`}>
                     <a className="ci-act ci-sms" href={smsHref}><MessageSquare size={18} /><span>Text</span></a>
@@ -1151,7 +1174,7 @@ function cupCourseFromPick(p: CoursePick): any {
   const holes = p.holeNums.map((num, i) => ({ num, par: p.pars ? p.pars[i] : null, si: p.si ? p.si[i] : null, yards: p.yards && typeof p.yards[i] === "number" ? p.yards[i] : undefined }));
   return {
     catalogCourseId: p.id, catalogVersion: p.version, name: p.name, where: p.where || "", lat: p.lat ?? null, lng: p.lng ?? null,
-    holes, teeName: p.teeName || null, layout: p.layout, nines: p.nines || null, rating: p.rating ?? null, slope: p.slope ?? null, qa: p.qa || null,
+    holes, teeName: p.teeName || null, layout: p.layout, nines: p.nines || null, rating: p.rating ?? null, slope: p.slope ?? null, qa: p.qa || null, ...(p.teeCategory ? { teeCategory: p.teeCategory } : {}),
   };
 }
 // One line describing a snapshot's selection: "Blue tees · 6,486 yds · Par 72 · 71.2/129 · 18 holes".
@@ -1161,7 +1184,7 @@ function cupCourseLine(c: any): string {
   const par = hs.length && hs.every((h: any) => Number.isInteger(h.par)) ? hs.reduce((a: number, h: any) => a + h.par, 0) : null;
   const yds = c.teeTotal || (hs.length && hs.every((h: any) => Number(h.yards) > 0) ? hs.reduce((a: number, h: any) => a + Number(h.yards), 0) : null);
   const lay = c.layout === "front9" ? "Front 9" : c.layout === "back9" ? "Back 9" : c.layout === "nines" && Array.isArray(c.nines) ? c.nines.join(" + ") : `${hs.length} holes`;
-  return [c.teeName ? `${c.teeName} tees` : "tee not recorded", yds ? `${Number(yds).toLocaleString()} yds` : null, par ? `Par ${par}` : null, c.rating != null && c.slope != null ? `${c.rating}/${c.slope}` : null, lay].filter(Boolean).join(" · ");
+  return [c.teeName ? `${c.teeName} tees${c.teeCategory ? ` (${catLabel(c.teeCategory)} card)` : ""}` : "tee not recorded", yds ? `${Number(yds).toLocaleString()} yds` : null, par ? `Par ${par}` : null, c.rating != null && c.slope != null ? `${c.rating}/${c.slope}` : null, lay].filter(Boolean).join(" · ");
 }
 function CourseSearchBox({ onPicked, onCancel, title }: any) {
   return <SharedCoursePicker open purpose="competition" title={title || "Choose course & tees"} onClose={onCancel} onPick={(p: CoursePick) => onPicked(cupCourseFromPick(p))} />;

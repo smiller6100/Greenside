@@ -25,6 +25,8 @@ export interface GameCards {
   players: CardPlayer[];
   scores: Record<string, Record<string, number>>;
   teams?: string[][] | null;
+  // Tee categories — pid -> that golfer's own rows (their tee / category), aligned to `holes`. Absent = `holes`.
+  playerHoles?: Record<string, CardHole[]> | null;
   extra?: {
     wolf?: Record<string, string>;                                             // holeNum -> partner pid | "lone"
     bbb?: Record<string, { bingo?: string; bango?: string; bongo?: string }>;  // holeNum -> winners
@@ -73,6 +75,11 @@ export function strokeMap(strokes: number, holes: CardHole[]): Record<number, nu
   const out: Record<number, number> = {};
   holes.forEach((h, i) => { out[h.num] = arr[i] || 0; });
   return out;
+}
+/** The rows THIS golfer is scored on (their tee / category), else the card's own. Always aligned to cards.holes. */
+export function holesOf(cards: GameCards, pid: string): CardHole[] {
+  const hs = cards.playerHoles?.[pid], base = cards.holes || [];
+  return Array.isArray(hs) && hs.length === base.length && hs.every((h, i) => h && h.num === base[i].num) ? hs : base;
 }
 export const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `\u2212${-n}`);
 export const fmtPts = (n: number): string => {

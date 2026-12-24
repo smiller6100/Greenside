@@ -124,7 +124,8 @@ const LEG = ["legend_merrill_hills", "legend_brandybrook", "legend_bristlecone",
     if (a === g) { if (af.status === "mismatch") ownBad++; continue; }
     total++; if (b.status !== "mismatch") missedBefore++; if (af.status !== "mismatch") missedAfter++; }
   console.log(`   nine-hole wrong-course comparisons (${total}): the all-tee range alone missed ${missedBefore}; with per-tee association ${missedAfter} are missed; own nines wrongly rejected: ${ownBad}`);
-  ok(missedBefore === 4 && missedAfter === 2 && ownBad === 0, `per-tee association catches wrong nines the range alone let through (${missedBefore} -> ${missedAfter} missed of ${total}) without rejecting a course's own nine; on nine holes two wrong pairs still pass (reported, not solved)`);
+  // GAP1(c): the last two were accepted on rank correlation alone; a multi-tee card none of whose tees is followed (or anchored by a tee box) is now a mismatch.
+  ok(missedBefore === 4 && missedAfter === 0 && ownBad === 0, `per-tee association catches every wrong nine the range alone let through (${missedBefore} -> ${missedAfter} missed of ${total}) without rejecting a course's own nine`);
   // A card that prints ONE tee (what a golfer's device sends: the tee being played). A forward tee of the right course
   // misses the back-tee offsets, so offsets alone would reject the golfer's own course; the shape (rank correlation)
   // must fail too. Every single tee of every Legend card, on its own course and on each other course:
@@ -589,7 +590,7 @@ console.log("\n== I. review fixes: hole number from a name, one-letter loops, co
     const exact = assocReport(g.holes, t.holes.map((h) => ({ num: h.num, par: h.par, yardsMin: h.yards, yardsMax: h.yards })));
     if (a === g) { n++; if (exact.status !== "ok") exactBad++; if (rep.status === "mismatch") ownBad.push(`${a.short} ${t.name}`); } else if (rep.status !== "mismatch") crossOk.push(`${a.short} ${t.name} on ${g.short}`); });
   console.log(`   one-tee cards as the device sends them (${n} official tees on their own course): rejected ${ownBad.length} (${ownBad.join(", ") || "none"}); read as an exact length instead, ${exactBad} would not be "ok"; wrong-course pairs accepted: ${crossOk.length}`);
-  ok(typeof selectedTeeRows === "function" && typeof holeFit === "function" && ownBad.length <= 2 && ownBad.every((x) => /Teal|Green/.test(x)) && exactBad > ownBad.length + 4, `I6: forward tees of a course's own official card are no longer rejected by the one-tee check (${ownBad.length} of ${n} still are: ${ownBad.join(", ") || "none"}; ${exactBad} were not ok as exact lengths)`);
+  ok(typeof selectedTeeRows === "function" && typeof holeFit === "function" && ownBad.length === 0 && exactBad > 4, `I6: no tee of a course's own official card is rejected by the one-tee check (P12F: the two far-forward tees that still were are now judged on par) (${ownBad.length} of ${n} are: ${ownBad.join(", ") || "none"}; ${exactBad} were not ok as exact lengths)`);
   ok(crossOk.length === 0, `I6: every tee of a WRONG course's card is still a mismatch under the same reading (${crossOk.length} accepted)`);
 }
 { // I7. a boundary drawn round the first nine only: the second nine is rescued by numbering + routing and then NOT held

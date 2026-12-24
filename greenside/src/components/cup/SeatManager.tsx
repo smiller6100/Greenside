@@ -74,7 +74,7 @@ export default function SeatManager({ open, onClose, state, code, conn, send, se
         <div className="csm-rh"><Link2 size={18} aria-hidden="true" /><b>{first}'s seat link</b></div>
         <p>{rotated.wasLinked ? `${first}'s old device was signed out. ` : ""}Works once{rotated.expiresAt ? `, until ${when(rotated.expiresAt)}` : ""}. Any earlier link for {first} no longer works. This link is shown only now.</p>
         <div className="ci-qr">
-          <div className="qrwrap ci-qrbox" aria-label={`Seat link QR code for ${nm}`} role="img"><QRCodeSVG value={url} size={156} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
+          <div className="qrwrap ci-qrbox" aria-label={`Seat link QR code for ${nm}`} role="img"><QRCodeSVG title={`Seat link QR code for ${nm}`} value={url} size={156} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
           <span className="ci-qrcap"><QrCode size={14} aria-hidden="true" /> {first} scans this with their phone camera</span>
         </div>
         <div className={`ci-acts ${canShare ? "four" : ""}`}>

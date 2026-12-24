@@ -8,6 +8,7 @@
 // Satellite tiles are blocked in this browser: everything here runs on the non-satellite fallback.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/p12r3_workspace_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -15,7 +16,7 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P12R3_PORT) || 8974, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "p12"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
+const SHOTS = evidenceDir(ROOT, "p12"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 const OSM = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/osm/marquette_gc.json"), "utf8"));
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
@@ -168,6 +169,9 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
 
   // ---- 8. publish with a reason
   await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "hole 3 green re-centred");
+  // P12F — imagery is blocked in this browser, so these positions were placed with no reference on screen: the publish
+  // asks what they were checked against (ux/p12f_workspace_journey_app_test.mjs covers that rule itself)
+  await answer(pg, "checked against the club yardage book");
   await pg.locator(".mw-msg", { hasText: /Published version 2/ }).waitFor({ timeout: 10000 });
   { const v = await adm(`/api/admin/courses/mapview?id=${C.c.id}`); const g = await golfer(C.c, C.name);
     ok(v.saved.version === 2 && v.draft === null && same(v.saved.map.holes.find((h) => h.ref === 3).greenC, moved) && !(await pg.locator('[data-testid="mw-dirty"]').count()), `${tag}: the draft is published as version 2 and the draft is gone`);
@@ -211,7 +215,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.waitForFunction((n) => document.querySelector(".cda-coursename h1")?.textContent === n, N.name, { timeout: 8000 });
   await pg.locator('[data-testid="mw-strip"]').waitFor({ timeout: 10000 });
   ok(/No map yet/.test(await pg.locator('[data-testid="mw-state"]').textContent()) && await pg.locator(".mw-num").count() === 0 && await pg.locator(".mw-hbtn.none").count() === 9 && await pg.locator('[data-testid="mw-table"] tbody tr').count() === 9, `${tag}: a course with no geometry opens with its scorecard, nine unmapped holes and an empty map`);
-  ok(await pg.locator('[data-testid="mw-scale"]').isVisible() && !(await pg.locator(".mw-tiles image").evaluateAll((els) => els.some((e) => e.getBoundingClientRect().width > 0 && e.complete))) , `${tag}: the empty map is usable without imagery (scale bar; ${tiles} imagery tile requests were blocked in this browser)`);
+  ok(await pg.locator('[data-testid="mw-scale"]').isVisible() && !(await pg.locator(".mw-tile").evaluateAll((els) => els.some((e) => e.naturalWidth > 0))) && await pg.locator('[data-testid="mw-grid"]').count() === 1 , `${tag}: the empty map is usable without imagery (scale bar; ${tiles} imagery tile requests were blocked in this browser)`);
   await shot(pg, `workspace_empty_${tag}`);
   await pg.getByRole("button", { name: /^Hole 1, not mapped/ }).click();
   ok(/Hole 1 map editor/.test(await label(pg)) && await pg.locator(".mw-tool.on").textContent().then((t) => /Tee/.test(t)), `${tag}: tapping hole 1 starts it, ready to place the tee`);
@@ -220,6 +224,20 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   { const hc = await pg.locator('[data-testid="mw-holecard"]').textContent(); const yd = Number(/Mapped: (\d+) yds/.exec(hc)?.[1]);
     ok(yd > 20 && /Par 3/.test(hc) && /Red/.test(hc) && /150 yds/.test(hc), `${tag}: tee then green are placed; the mapped length (${yd} yds) sits beside the card's 150`);
     ok(yd >= 100 && yd <= 220 ? /Fits the card|Loose fit/.test(hc) : await pg.locator('[data-testid="mw-hc-warn"]').count() === 1, `${tag}: the hole is judged against its card row (${yd} yds vs 150: ${/Fits the card/.test(hc) ? "fits" : /Does not fit/.test(hc) ? "does not fit, with a warning" : "loose / warned"})`); }
+  // the centreline stays attached to the tee and the green when either is moved (it used to stay at the old point)
+  { const ends = () => pg.evaluate(() => { const d = document.querySelector("path.mw-line").getAttribute("d"); const pts = [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]); const c = (q) => { const e = document.querySelector(q); return [Number(e.getAttribute("cx")), Number(e.getAttribute("cy"))]; }; return { n: pts.length, a: pts[0], b: pts[pts.length - 1], tee: c(".mw-handle.tee"), pin: c(".mw-handle.pin") }; });
+    const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.2;
+    const e0 = await ends(); ok(e0.n === 2 && near(e0.a, e0.tee) && near(e0.b, e0.pin), `${tag}: the centreline is drawn from the tee to the green (${JSON.stringify(e0)})`);
+    await pg.locator(".mw-tool.mw-t-tee").click(); await pg.mouse.click(sv.x + sv.width * 0.42, sv.y + sv.height * 0.8);
+    const e1 = await ends(); ok(!near(e1.tee, e0.tee) && e1.n === 2 && near(e1.a, e1.tee) && near(e1.b, e1.pin), `${tag}: placing the tee again moves the start of the centreline with it (${JSON.stringify(e1)})`);
+    ok(await pg.locator(".mw-tool.on").textContent().then((t) => /Move points/.test(t)), `${tag}: after the tee is re-placed the tool returns to Move points`);
+    { const pb = await pg.locator(".mw-handle.pin").boundingBox(); const x = pb.x + pb.width / 2, y = pb.y + pb.height / 2; await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + 12, y - 8, { steps: 4 }); await pg.mouse.move(x + 24, y - 16, { steps: 4 }); await pg.mouse.up(); }
+    const e2 = await ends(); ok(!near(e2.pin, e1.pin) && near(e2.b, e2.pin) && near(e2.a, e2.tee), `${tag}: dragging the flag moves the end of the centreline with it (${JSON.stringify(e2)})`);
+    { const tb = await pg.locator(".mw-handle.tee").boundingBox(); const x = tb.x + tb.width / 2, y = tb.y + tb.height / 2; await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + 10, y - 6, { steps: 4 }); await pg.mouse.move(x + 20, y - 12, { steps: 4 }); await pg.mouse.up(); }
+    const e3 = await ends(); ok(!near(e3.tee, e2.tee) && near(e3.a, e3.tee) && near(e3.b, e3.pin), `${tag}: dragging the tee moves the start of the centreline with it (${JSON.stringify(e3)})`);
+    await draftSaved(pg);
+    const dh = (await adm(`/api/admin/courses/mapview?id=${N.c.id}`)).draft?.holes?.[0];
+    ok(dh && dh.line.length === 2 && same(dh.line[0], dh.tee) && same(dh.line[1], dh.greenC), `${tag}: the saved draft's centreline starts at its tee and ends at its green (${JSON.stringify(dh && { tee: dh.tee, greenC: dh.greenC, line: dh.line })})`); }
   // a bunker marked as a single point (the optional point form)
   await pg.getByRole("button", { name: /^Bunker$/ }).click(); await pg.mouse.click(sv.x + sv.width * 0.58, sv.y + sv.height * 0.33); await pg.getByRole("button", { name: /Finish bunker/ }).click();
   ok(await pg.locator("circle.mw-mk-bunker").count() === 1, `${tag}: a bunker is marked with one tap`);
@@ -234,7 +252,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await draftSaved(pg);
   { const g = await golfer(N.c, N.name, 9, N.at); ok(!g.available, `${tag}: before publishing, golfers get no map for this course`); }
   await shot(pg, `workspace_handdrawn_${tag}`);
-  await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "hole 1 traced by hand");
+  await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "hole 1 traced by hand"); await answer(pg, "checked against the club yardage book");
   await pg.locator(".mw-msg", { hasText: /Published version 1/ }).waitFor({ timeout: 10000 });
   { const v = await adm(`/api/admin/courses/mapview?id=${N.c.id}`); const g = await golfer(N.c, N.name, 9, N.at);
     ok(v.saved && v.saved.version === 1 && v.saved.map.holes.length === 1 && v.saved.map.holes[0].marks?.[0]?.geom === "point" && v.saved.map.holes[0].teeSets?.Red?.src === "admin" && v.saved.map.holes[0].teeToGreenYds > 20, `${tag}: the hand-drawn hole is published as version 1 (${v.saved?.map?.holes?.[0]?.teeToGreenYds} yds)`);
@@ -246,7 +264,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     await pg.getByRole("button", { name: /^Bunker$/ }).waitFor({ timeout: 8000 }); sv = await canvas(pg);
     await pg.getByRole("button", { name: /^Bunker$/ }).click(); await pg.mouse.click(sv.x + sv.width * 0.42, sv.y + sv.height * 0.4); await pg.getByRole("button", { name: /Finish bunker/ }).click();
     await draftSaved(pg);
-    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "a second bunker");
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "a second bunker"); await answer(pg, "checked against the club yardage book");
     const fd = pg.locator('[data-testid="m9-ask-text"]', { hasText: /stored location/ }).last(); const asked = await fd.locator("textarea").waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
     const askedText = asked ? await fd.textContent() : "";
     const v1 = await adm(`/api/admin/courses/mapview?id=${N.c.id}`);

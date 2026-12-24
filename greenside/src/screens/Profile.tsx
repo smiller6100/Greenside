@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette, Users } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, peekReturnTo, takeReturnTo } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
+import { friendList } from "../lib/friendsApi"; // GAP-4e
+import AccountData from "../components/AccountData"; // GAP-4g
 import { useHandicap } from "../lib/handicap";
 import { APP_VERSION, buildId } from "../lib/appVersion"; // [CLEAN8]
 import { getDistUnit, setDistUnit, getAppearance, setAppearance, type Appearance } from "../lib/prefs";
@@ -20,6 +22,9 @@ export default function Profile() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [section, setSection] = useState<Section>("");
+  // GAP-4e — friend requests waiting: a discreet count on the existing Friends entry (read when Settings opens; no push).
+  const [frReq, setFrReq] = useState(0);
+  useEffect(() => { if (!acc) { setFrReq(0); return; } let live = true; friendList().then((r) => { if (live) setFrReq(r.ok ? r.incoming.length : 0); }); return () => { live = false; }; }, [acc?.id]);
   // Handicap destination — reads the ONE authoritative shared service (same estimate as Stats / everyday
   // golf) and the account-synced entered seed. No independent recompute, no raw-storage seed writes.
   const { hcp, ready: hcpReady, status: hcpStatus, seed, saveSeed: saveSeedGuarded, removeSeed } = useHandicap("prod");
@@ -66,6 +71,8 @@ export default function Profile() {
   const [showLink, setShowLink] = useState(false);
   const [u, setU] = useState(""); const [pw, setPw] = useState(""); const [dispName, setDispName] = useState("");
   const [authErr, setAuthErr] = useState("");
+  // PREMIUM — a refused link code was reported above the Sign in button, two fields away from the code it was about.
+  const [codeErr, setCodeErr] = useState("");
   const [uState, setUState] = useState<"" | "checking" | "free" | "taken" | "bad">("");
 
   // Secure-your-account (migration) form, shown when signed in without a username
@@ -123,7 +130,7 @@ export default function Profile() {
     if (r.ok) { setAcc(getAccount()); setMsg("Account secured"); setTimeout(() => setMsg(""), 1400); }
     else setSecErr(r.error || "Couldn't set that username.");
   };
-  const doClaim = async () => { setBusy(true); setAuthErr(""); const ok = await claimAccount(enterCode.trim()); setBusy(false); if (ok) { setAcc(getAccount()); const d = await syncDown(); if (d) setName(d.name || ""); afterAuth(); } else setAuthErr("That code didn't work — it may have expired."); };
+  const doClaim = async () => { setBusy(true); setAuthErr(""); setCodeErr(""); const ok = await claimAccount(enterCode.trim()); setBusy(false); if (ok) { setAcc(getAccount()); const d = await syncDown(); if (d) setName(d.name || ""); afterAuth(); } else setCodeErr("That code didn't work — it may have expired."); };
   const doLink = async () => { setLinkCode(""); const c = await mintLinkCode(); if (c) setLinkCode(c); };
   const saveName = async () => { await setAccountName(name.trim()); setAcc(getAccount()); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); };
   const signOut = () => { clearAccount(); setAcc(null); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); setSection(""); };
@@ -163,7 +170,7 @@ export default function Profile() {
         <h2>{!acc ? "Sign in" : section === "personal" ? "Personal info" : section === "handicap" ? "Handicap" : section === "prefs" ? "Golf preferences" : section === "appearance" ? "Appearance" : section === "security" ? "Security & devices" : section === "data" ? "Privacy & data" : "Account"}</h2><span />
       </header>
 
-      <div className="panel">
+      <div className="panel pf-panel">
         {!acc ? (
           <>
             <div className="pf-hero"><User size={28} /><p>Sign in so your rounds, stats, leagues and Ryder Cups follow you to any device.</p></div>
@@ -184,11 +191,11 @@ export default function Profile() {
             </div>
             {authMode === "create" && (
               <div className="field"><span>Display name <em className="opt">shown to friends</em></span>
-                <input className="dash-pw" style={{ margin: 0 }} value={dispName} onChange={(e) => setDispName(e.target.value)} placeholder="e.g. Sam" />
+                <input className="dash-pw" style={{ margin: 0 }} value={dispName} maxLength={40} onChange={(e) => setDispName(e.target.value)} placeholder="e.g. Sam" />
               </div>
             )}
 
-            {authErr && <p className="err">{authErr}</p>}
+            {authErr && <p className="err" role="alert">{authErr}</p>}
             {authMode === "in"
               ? <button className="primary" disabled={busy || !u.trim() || !pw} onClick={doLogin}>{busy ? "Signing in…" : "Sign in"}</button>
               : <button className="primary" disabled={busy || uState === "taken" || uState === "bad" || !u.trim() || pw.length < 6} onClick={doSignup}>{busy ? "Creating…" : "Create account"}</button>}
@@ -200,6 +207,7 @@ export default function Profile() {
                   <input className="dash-pw" style={{ margin: 0 }} value={enterCode} onChange={(e) => setEnterCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="6-character code" maxLength={6} />
                   <button className="primary pf-codebtn" disabled={busy || enterCode.length < 4} onClick={doClaim}>Link</button>
                 </div>
+                {codeErr && <p className="err pf-err-left" role="alert">{codeErr}</p>}
               </div>
             ) : (
               <button className="linkbtn pa-tap" onClick={() => setShowLink(true)}><Link2 size={14} /> Link with a code instead</button>
@@ -224,7 +232,7 @@ export default function Profile() {
             <div className="acct-list">
               <button className="pf-link" onClick={() => setSection("personal")}><User size={18} /><span>Personal information</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("handicap")}><Flag size={18} /><span>Handicap</span><ChevronRight size={16} /></button>
-              <button className="pf-link" onClick={() => { location.hash = "#/friends"; }}><Users size={18} /><span>Friends</span><ChevronRight size={16} /></button>{/* [INTEL-NAV] moved from the main menu */}
+              <button className="pf-link" data-testid="pf-friends" onClick={() => { location.hash = "#/friends"; }}><Users size={18} /><span>Friends</span>{frReq > 0 && <em className="pf-count" data-testid="pf-friend-requests" aria-label={`${frReq} friend request${frReq === 1 ? "" : "s"} waiting`}>{frReq > 9 ? "9+" : frReq}</em>}<ChevronRight size={16} /></button>{/* [INTEL-NAV] moved from the main menu */}
               <button className="pf-link" onClick={() => setSection("prefs")}><SlidersHorizontal size={18} /><span>Golf preferences</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("appearance")}><Palette size={18} /><span>Appearance</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("security")}><ShieldIcon size={18} /><span>Security &amp; devices</span><ChevronRight size={16} /></button>
@@ -239,7 +247,7 @@ export default function Profile() {
             )}
             {section === "personal" && (<>
               <div className="field"><span>Golf display name</span>
-                <div className="pf-coderow"><input className="dash-pw" style={{ margin: 0 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" /><button className="primary pf-codebtn" onClick={saveName}>Save</button></div>
+                <div className="pf-coderow"><input className="dash-pw" style={{ margin: 0 }} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" /><button className="primary pf-codebtn" onClick={saveName}>Save</button></div>
                 <p className="hint" style={{ margin: "6px 0 0" }}>Shown on scorecards, leaderboards and events{acc.username ? <> — your login stays <b>@{acc.username}</b></> : ""}. Changing it won’t affect your login, history, handicap or friends.</p>
                 {msg && <p className="hint" style={{ margin: "4px 0 0" }}>{msg}</p>}
               </div>
@@ -248,7 +256,8 @@ export default function Profile() {
 
             {section === "handicap" && (<>
               <div className="field"><span>Estimated handicap index</span>
-                <div className="pf-signedin"><Flag size={16} /> {hcpStatus === "unavailable" ? "Unavailable — retrying" : !hcpReady ? "Calculating…" : estIndex != null ? fmtIndex(estIndex) : "Not enough rounds yet"}</div>
+                {/* PREMIUM — the index is the figure this screen exists for; it was 14 px text in a greyed field. */}
+                <div className="pf-est" data-testid="pf-est">{estIndex != null && hcpReady && hcpStatus !== "unavailable" ? <b>{fmtIndex(estIndex)}</b> : <span>{hcpStatus === "unavailable" ? "Unavailable — retrying" : !hcpReady ? "Calculating…" : "Not enough rounds yet"}</span>}</div>
                 <p className="hint" style={{ margin: "6px 0 0" }}>Estimated from your finished rounds that have full par. Plays unofficially — not a certified WHS index.</p>
               </div>
               <div className="field"><span>Starting index <em className="opt">optional</em></span>
@@ -274,7 +283,7 @@ export default function Profile() {
                   </div>
                 )}
                 <p className="hint" style={{ margin: "6px 0 0" }}>Seeds net scoring until you’ve logged enough rounds. Supports plus handicaps (e.g. +2.1).</p>
-                {seedErr && <p className="hint" style={{ margin: "4px 0 0", color: "var(--danger, #b00020)" }}>{seedErr}</p>}
+                {seedErr && <p className="hint pf-seed-err" role="alert" style={{ margin: "4px 0 0" }}>{seedErr}</p>}
               </div>
             </>)}
 
@@ -319,8 +328,11 @@ export default function Profile() {
                     {migMsg && <p className="hint" style={{ margin: "6px 0 0" }}>{migMsg}</p>}
                   </div>
                 : <div className="field"><span>Device rounds</span><div className="pf-signedin"><Check size={16} /> No unassociated device rounds.</div></div>}
+              <AccountData />{/* GAP-4g */}
               <div className="field"><span>Privacy</span>
-                <p className="hint" style={{ margin: 0 }}>Your rounds and data stay private to your account. Your friend code (for others to add you) lives on the <button className="linkbtn" style={{ padding: 0, font: "inherit" }} onClick={() => { location.hash = "#/friends"; }}>Friends</button> page.</p>
+                <p className="hint" style={{ margin: "0 0 8px" }}>Your rounds and data stay private to your account.</p>
+                {/* PREMIUM — was a 17 px word inside a sentence ("lives on the Friends page"); now the row itself. */}
+                <button className="pf-link" data-testid="pf-privacy-friends" onClick={() => { location.hash = "#/friends"; }}><Users size={18} /><span>Friend code and what friends see</span><ChevronRight size={16} /></button>
               </div>
             </>)}
           </>

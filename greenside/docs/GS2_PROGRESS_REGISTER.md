@@ -534,3 +534,26 @@ Checkpoint 2026-12-23 (hardening): local full suite saturated 8,946 / 0 (181 sui
 | Release acceptance on `cb7434f` | ✓ | saturated suite 10,132/0 (197 suites); 37 app gates 4,933 checks; a11y 145/0; premium 3,905/0; capacity400 10/0 |
 | Memo section 8 product work (revision architecture, Course Management statistics, History corrections, league scheduling, Cup/tournament usability, QR/branding/sponsors, live display, friends, ownership/subscriptions, mixed-format capacity) | OUTSTANDING, not started in this round | — |
 | Owner decisions pending | — | see report section 9 |
+| Package 12 (hardening round 3) DEPLOYED as `19749e4` = dev `1f352d2` (owner: "Deploy to live") | deployed ✓ | CI run 51466370042 success; Deploy run 51470932867 success (regression gate, build, deploy); live: stylesheet and map-engine chunk hashes match the build, /api/admin/courses/mapcenter answers 401 without a credential; rollback target `20f054f` (Package 11); admin accounts, STORE_JOURNAL, CUP_HISTORY remain off; Brandybrook production correction NOT applied |
+
+### Package 12 — final completion and production QA/QC (report `docs/review/p12/final/PACKAGE12_FINAL_REPORT.md`; NOT deployed; production remains `19749e4` = Package 12 round 3)
+
+Accepted revision `526a96f`: full regression CPU-saturated 12,275 / 0 (230 suites); running-app gates 66 green,
+29,835 checks; a11y 145 / 0; capacity 400 10 / 0 and mixed 39 / 0 (local simulations); real imagery check 12 / 0
+(Chromium). Premium audit 16,786 passed with the quick-entry grid recorded as a known exception (owner decision).
+No physical-device acceptance claimed.
+
+| Area | State |
+|---|---|
+| P0 mapping workspace: imagery independent of geometry, location panel, states, diagnostics, full journey | Done, verified in Chromium; iPhone cause unconfirmed, awaiting device |
+| P0 clubhouse / TV: course always shown, four layouts, up to 8 display courses | Done for club, staff, tournament and spectator displays |
+| League, Ryder Cup and outing-specific displays | Outstanding |
+| Universal mapping: forward tees, numbering inference with evidence, revision identity, saved-map audit | Done; one-tee nine residual (8-10 of 378 reach "review") open |
+| Test club: tester-only events, leagues and Cups; simulation; audited reset | Done |
+| Scoring / history: tee categories, casual-round corrections, league rounds in History, scramble team score | Done |
+| Competitions: confirmations, Cup labels, playing-commissioner submit, league attach | Done |
+| Registration / social: QR share and scan, sponsor logos, consent-based friends | Done (friends privacy defect still live in production until deploy) |
+| Commercial: entitlements (billing off), readiness, last-owner guard, export, deletion request, claims, IPv6 rate limits | Done; deletion automation and ownership verification method are owner decisions |
+| Premium audit: golfer, personal, competition, operations | Done with fixes; ops low-contrast and clipped-text still report-only |
+| Independent review: 30 findings | 28 fixed, 1 partly (one-tee nines), 1 informational |
+| Shot Tracker / Swing Sim | Roadmap only, not built |

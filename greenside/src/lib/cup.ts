@@ -19,7 +19,7 @@ export type HcpMethod = "low" | "full" | "gross";
 export type Format = "singles" | "fourball" | "foursomes" | "scramble";
 export type Side = "A" | "B";
 
-export interface CupCourse { pars: number[]; sis: number[]; } // parallel arrays, 9 or 18 holes
+export interface CupCourse { pars: number[]; sis: number[]; sisBy?: Record<string, number[]> | null; } // sisBy: a golfer's own stroke indexes (tee category) when they differ // parallel arrays, 9 or 18 holes
 
 // Allocate `S` handicap strokes across holes by Stroke Index. Positive gives strokes on the hardest
 // holes first (SI 1,2,…); negative (a plus handicap) gives strokes back on the easiest (SI 18,17,…).
@@ -72,8 +72,10 @@ export interface MatchInput {
 
 // CUP9 — handicap strokes per score entity (team-ball formats: "A"/"B"; others: player ids) across the holes. The ONE
 // allocation the engine, the scorecard and the hole view all use.
-export function entityStrokes(m: Pick<MatchInput, "format" | "method" | "sideA" | "sideB" | "calc">, sis: number[]): Record<string, number[]> {
+export function entityStrokes(m: Pick<MatchInput, "format" | "method" | "sideA" | "sideB" | "calc">, sis: number[], sisBy?: Record<string, number[]> | null): Record<string, number[]> {
   const out: Record<string, number[]> = {};
+  // Own-ball formats: a golfer whose card prints another stroke-index row (tee category) is allocated on that row.
+  const so = (id: string) => { const v = sisBy?.[id]; return Array.isArray(v) && v.length === sis.length ? v : sis; };
   const teamBall = m.format === "foursomes" || m.format === "scramble";
   const zero = () => sis.map(() => 0);
   if (m.calc === HCP_CALC) {
@@ -99,12 +101,12 @@ export function entityStrokes(m: Pick<MatchInput, "format" | "method" | "sideA" 
     if (m.format === "fourball") {
       const adj = everyone.map((p) => chOf(p) * 0.9);
       const lo = Math.min(...adj);
-      everyone.forEach((p, i) => { out[p.id] = allocateStrokes(m.method === "low" ? roundWHS(adj[i] - lo) : roundWHS(adj[i]), sis); });
+      everyone.forEach((p, i) => { out[p.id] = allocateStrokes(m.method === "low" ? roundWHS(adj[i] - lo) : roundWHS(adj[i]), so(p.id)); });
       return out;
     }
     const ph = everyone.map((p) => roundWHS(chOf(p)));
     const lo = Math.min(...ph);
-    everyone.forEach((p, i) => { out[p.id] = allocateStrokes(m.method === "low" ? ph[i] - lo : ph[i], sis); });
+    everyone.forEach((p, i) => { out[p.id] = allocateStrokes(m.method === "low" ? ph[i] - lo : ph[i], so(p.id)); });
     return out;
   }
   // legacy arithmetic (matches locked before CUP9) — unchanged
@@ -120,7 +122,7 @@ export function entityStrokes(m: Pick<MatchInput, "format" | "method" | "sideA" 
   }
   const everyone = [...m.sideA, ...m.sideB];
   const minHcp = Math.min(...everyone.map((p) => p.hcp));
-  for (const p of everyone) out[p.id] = allocateStrokes(m.method === "gross" ? 0 : m.method === "low" ? p.hcp - minHcp : p.hcp, sis);
+  for (const p of everyone) out[p.id] = allocateStrokes(m.method === "gross" ? 0 : m.method === "low" ? p.hcp - minHcp : p.hcp, so(p.id));
   return out;
 }
 
@@ -171,7 +173,7 @@ function sideNets(m: MatchInput): { A: (number | null)[]; B: (number | null)[] }
   const { sis } = m.course;
   const n = sis.length;
   const teamBall = m.format === "foursomes" || m.format === "scramble";
-  const st = entityStrokes(m, sis);
+  const st = entityStrokes(m, sis, m.course.sisBy);
   const net = (g: (number | null)[], s: number[]) =>
     Array.from({ length: n }, (_, h) => (g[h] == null ? null : (g[h] as number) - (s[h] || 0)));
   if (teamBall) return { A: net(m.gross["A"] || [], st.A), B: net(m.gross["B"] || [], st.B) };

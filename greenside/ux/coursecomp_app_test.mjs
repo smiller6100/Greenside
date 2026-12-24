@@ -17,6 +17,8 @@
 //      tap targets >= 44 px, small text >= 4.5:1 in Signature / Daylight / Battery, screenshots 390 + 1280
 // Run from greenside/ after building: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node ux/coursecomp_app_test.mjs        (CC_PORT to pin the port; SHOTS=0 to skip screenshots)
+import { blockProduction } from "./p12_netguard.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -27,7 +29,7 @@ import { autoAnswerAsk } from "./m9_ask.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.CC_PORT) || 31000 + Math.floor(Math.random() * 4000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "coursecomp"); const SHOT = process.env.SHOTS !== "0"; mkdirSync(EVID, { recursive: true });
+const EVID = evidenceDir(ROOT, "coursecomp"); const SHOT = process.env.SHOTS !== "0"; mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -91,6 +93,7 @@ const CONTRAST_FN = (root) => {
 const browser = await chromium.launch();
 async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 720 });
+  await blockProduction(ctx); // the production site is never contacted from a test (this gate had no guard)
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([ac, apx, ini]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); if (ac) localStorage.setItem("gs:account", JSON.stringify(ac)); localStorage.setItem("gs:appearance", apx); for (const [k, v] of Object.entries(ini)) localStorage.setItem(k, v); } },
     [a ? { id: a.id, secret: a.secret, name: a.name, username: "u" + a.id.slice(0, 6) } : null, ap, init]);
@@ -101,7 +104,7 @@ async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
   return { ctx, pg, errs };
 }
 const shot = async (pg, name, full = true) => { if (SHOT) await pg.screenshot({ path: join(name.startsWith("facsec8_") ? EVID8 : EVID, name + ".png"), fullPage: full }); };
-const EVID8 = join(ROOT, "docs", "review", "facsec8"); mkdirSync(EVID8, { recursive: true }); // FACSEC8 evidence
+const EVID8 = evidenceDir(ROOT, "facsec8"); mkdirSync(EVID8, { recursive: true }); // FACSEC8 evidence
 const timeTo = async (pg, url, sel) => { const t0 = Date.now(); await pg.goto(url, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(sel); return Date.now() - t0; };
 const navTo = async (pg, label) => {
   if (await pg.locator(".cm-side").count()) { await pg.locator(".cm-side .cm-nav button", { hasText: label }).first().click(); return; }
@@ -408,9 +411,12 @@ try {
     const O = await ctxFor(OWN);
     await O.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await O.pg.waitForSelector(".cm-hero");
     await navTo(O.pg, "Staff"); await O.pg.waitForSelector(".cm-roster");
-    const row = O.pg.locator(".cm-roster", { hasText: R.id.slice(0, 10) });
+    // PREMIUM (operations): the roster shows the person's NAME (it showed the first ten characters of the account id,
+    // which this test used to pin), and removing someone is confirmed first (this gate answers confirmations through ux/m9_ask.mjs).
+    ok((await O.pg.locator(".cm-roster", { hasText: R.id.slice(0, 10) }).count()) === 0, "staff roster: no account id is shown");
+    const row = O.pg.locator(".cm-roster", { hasText: "Rae Revoked" });
     const t0 = Date.now();
-    await row.getByRole("button", { name: "Remove" }).click();
+    await row.getByRole("button", { name: "Remove Rae Revoked" }).click();
     await O.pg.waitForSelector(".cm-msg:has-text('Access removed')");
     PERF.revokeToMsg = Date.now() - t0;
     const msgTxt = await O.pg.locator(".cm-msg").innerText();
@@ -449,7 +455,7 @@ try {
       const OC = await ctxFor(OWN, { w, h: w > 800 ? 860 : 844, ap });
       await OC.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await OC.pg.waitForSelector(".cm-hero");
       await navTo(OC.pg, "Staff"); await OC.pg.waitForSelector(".cm-roster");
-      await OC.pg.locator(".cm-roster", { hasText: X.id.slice(0, 10) }).getByRole("button", { name: "Remove" }).click();
+      await OC.pg.locator(".cm-roster", { hasText: "Xan Extra" }).getByRole("button", { name: "Remove Xan Extra" }).click();
       await OC.pg.waitForSelector(".cm-msg:has-text('Access removed')");
       const cr = await OC.pg.evaluate(CONTRAST_FN, ".cm-msg");
       ok(cr.bad.length === 0, `FACSEC8 app ${ap} ${w}: revocation message >= 4.5:1 ${cr.bad.join(" | ")}`);

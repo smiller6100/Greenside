@@ -21,6 +21,7 @@
 // golfer there (worker/index.ts), so a client can never declare a facility owner.
 import { validLatLng } from "./geoValid"; // P10-F
 import type { Env } from "./GolfRound";
+import { clientAddr } from "./security";
 import { can } from "./org.ts";
 import { rateLimited } from "./ratelimit";
 import { facilityOwner, facilityStaffDecision, golferOwner, golferOrganizer, organizerKey, ownerOf, normOwner, type CompOwner } from "./facilityAuth.ts";
@@ -33,7 +34,7 @@ type Deps = {
   courseGate?: (env: Env, cfg: any) => Promise<{ error: string; message: string; issues?: any[] } | null>; // P11-4
 };
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
-const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
+const ip = (r: Request) => clientAddr(r); // /64 for IPv6: see security.ts rateAddr
 const B32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function rnd(n: number): string { const b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map((x) => B32[x % 32]).join(""); }
 
@@ -167,10 +168,10 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
     // P11 — never invent card data: an unknown par / stroke index stays unknown (0) and is refused by the course gate.
     const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 0, si: Number(c.si?.[i]) || 0, yards: Number(c.yards?.[i]) || 0 })) : undefined;
     // The course is only WHERE it is played: no orgId, no facility marker — the course's staff gain nothing.
-    if (course && deps.courseGate) { const g = await deps.courseGate(env, { outing: true, course, tees: c?.tees, teeName: c?.teeName, courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: c?.customCard || cfg?.customCard, formats: { net: true, gross: true }, env: "prod" }); if (g) return J({ ok: false, ...g }, g.status || 422); } // P11-4
+    if (course && deps.courseGate) { const g = await deps.courseGate(env, { outing: true, course, tees: c?.tees, teeName: c?.teeName, courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: c?.customCard || cfg?.customCard, ...(typeof c?.teeCategory === "string" && c.teeCategory ? { teeCategory: c.teeCategory, rating: c.rating ?? null, slope: c.slope ?? null } : {}), formats: { net: true, gross: true }, env: "prod" }); if (g) return J({ ok: false, ...g }, g.status || 422); } // P11-4
     const { code } = await deps.createRound(env, ctx, {
       name, outing: true, tournament: true, regManaged: true, teamMode: null, orgId: null, env: "prod", owner: golferOwner(await organizerKey(a.id)),
-      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F
+      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, ...(typeof c?.teeCategory === "string" && c.teeCategory ? { teeCategory: c.teeCategory } : {}), course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F
       formats: { net: true, gross: true }, players: [],
     });
     const init: any = await (await tour(code, "create", { orgId: "", actorId: a.id, cfg })).json();

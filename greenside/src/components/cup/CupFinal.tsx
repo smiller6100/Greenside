@@ -52,6 +52,10 @@ export function CupFinalSummary({ code, state, st, resOf, meId }: { code: string
           {/* [CLEAN8] the result and score are on the board above; this card is the details (top points, History) */}
           <span>{state.finalizedAt ? "Locked by the commissioner" : "Awaiting the commissioner's final lock"}</span></div>
       </div>
+      {/* WSF — how matches stopped by the finish were settled, for everyone (it was only in the commissioner's setup) */}
+      {state.finalizedAt && state.unfinished && [...resOf.values()].some((r) => r.how === "stopped-halved" || r.how === "stopped-asis") && (
+        <p className="cupfin-pol" data-testid="cup-final-policy">{state.unfinished === "asis" ? "Matches still under way at the finish went to the side ahead (all square was halved)." : "Matches still under way at the finish were halved, ½ point each."}</p>
+      )}
       {/* [CLEAN8] per-session results are on the session strip, not repeated here */}
       {top.length > 0 && (
         <div className="cupfin-top">
@@ -70,6 +74,7 @@ export function CupFinalSummary({ code, state, st, resOf, meId }: { code: string
   );
 }
 
+export const MATCH_SETTLE_MS = 2000;
 const seenKey = (code: string, id: string) => `gs:cup:${code}:matchdone:${id}`;
 export function MatchComplete({ code, state, mt, result, meId, hold, onScorecard, onBack }: { code: string; state: any; mt: any; result: MatchResult; meId: string; hold?: boolean; onScorecard: () => void; onBack: () => void }) {
   const iAmIn = mt.sideA.includes(meId) || mt.sideB.includes(meId);
@@ -82,13 +87,21 @@ export function MatchComplete({ code, state, mt, result, meId, hold, onScorecard
   const [inHist, setInHist] = useState(cupHistoryEnabled());
   const ref = useRef<HTMLDivElement>(null);
   // `hold`: the score editor is open (e.g. "Save & next" on the clinching hole) — wait until it closes.
+  // ...and wait until the scores have stopped changing. Each stepper tap commits a score, so on the deciding hole a
+  // value passed on the way to the intended one can close the match for a moment: the sheet used to cover the stepper
+  // there, showing a margin the next tap changed. It opens once the card has been still for MATCH_SETTLE_MS, on
+  // the result as it then stands; a tap in between starts the wait again, or cancels it if the match is open again.
+  const scoresKey = JSON.stringify(mt.scores || {});
   useEffect(() => {
     if (!show0 || hold) return;
-    try { localStorage.setItem(seenKey(code, mt.id), String(Date.now())); } catch { /* */ }
-    // The finished match goes into personal History / Stats now (where the server exports Cup matches).
-    refreshCupRecords().then(() => setInHist(cupHistoryEnabled())).catch(() => {});
-    setOpen(true); setTimeout(() => ref.current?.querySelector<HTMLElement>(".mcomp-primary")?.focus(), 40);
-  }, [show0, hold]); // eslint-disable-line react-hooks/exhaustive-deps
+    const id = setTimeout(() => {
+      try { localStorage.setItem(seenKey(code, mt.id), String(Date.now())); } catch { /* */ }
+      // The finished match goes into personal History / Stats now (where the server exports Cup matches).
+      refreshCupRecords().then(() => setInHist(cupHistoryEnabled())).catch(() => {});
+      setOpen(true); setTimeout(() => ref.current?.querySelector<HTMLElement>(".mcomp-primary")?.focus(), 40);
+    }, MATCH_SETTLE_MS);
+    return () => clearTimeout(id);
+  }, [show0, hold, scoresKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // MODAL9 — shared overlay contract (Back closes, Escape for the topmost overlay only, focus returns to the opener).
   useOverlay({ open: open && !hold, onClose: () => setOpen(false), panel: ref, trapFocus: false });
   if (!open || hold) return null;

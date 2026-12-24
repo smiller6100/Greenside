@@ -14,6 +14,7 @@
 //      next load; nobody reported anything.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/p12r3_mapcenter_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -22,7 +23,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P12R3_PORT) || 8971, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "p12"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
+const SHOTS = evidenceDir(ROOT, "p12"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 const OSM = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/osm/legend_bristlecone.json"), "utf8"));
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
@@ -248,7 +249,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     ok(new RegExp(`Hole ${K}: tee moved`).test(tx) && /Nothing is published yet/.test(tx) && st === "plausible" && await ap.locator(".mw-pv-hole.held").count() === 0 && await ap.locator('[data-testid="mw-pv-holes"] .mw-pv-hole').count() === 18, `${tag}: the preview shows the change and that golfers would get a distance on all 18 holes (${st})`); }
   await ap.locator('[data-testid="mw-review"]').scrollIntoViewIfNeeded(); await shot(ap, `mapcenter_preview_${tag}`);
   await ap.getByRole("button", { name: "Close preview" }).click();
-  await ap.getByRole("button", { name: /^Publish$/ }).click(); await answer(ap, `hole ${K} tee point moved back to the tee`);
+  await ap.getByRole("button", { name: /^Publish$/ }).click(); await answer(ap, `hole ${K} tee point moved back to the tee`); await ap.waitForTimeout(200); await answer(ap, "checked against the club yardage book"); // P12F: imagery is blocked in this browser, so the publish asks what the position was checked against
   await ap.locator(".mw-msg", { hasText: /Published version 2/ }).waitFor({ timeout: 10000 });
 
   // ---- 6. the task resolved by itself
