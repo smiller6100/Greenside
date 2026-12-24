@@ -168,7 +168,8 @@ ok(prov.ok && prov.course?.id, "setup: the platform owner has provisioned the te
 
 const hdr = (a) => ({ "content-type": "application/json", "x-account-id": a.id, "x-account-secret": a.secret });
 const sbxKeys = (pg) => pg.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("gs:sbx:")));
-const notFound = (pg, ms = 20000) => pg.getByRole("heading", { name: "Round not found" }).waitFor({ timeout: ms }).then(() => true).catch(() => false);
+// GAP-4a: a refused test round reads "This is a GS2 test round" (testers only, nothing wrong with the golfer's account)
+const notFound = (pg, ms = 20000) => pg.getByRole("heading", { name: "This is a GS2 test round", exact: true }).waitFor({ timeout: ms }).then(() => true).catch(() => false);
 const opened101 = (from) => upgrades.slice(from).filter((u) => u.status === 101 && u.url.includes(`/api/round/${OWNER_ROUND}/`)).length;
 // "The round is open": its live state reached the screen (the leaderboard with the player in it; neither the loader nor "not found").
 const roundOpen = async (pg, from = 0) => { const shown = await pg.waitForFunction(() => { const t = document.body.innerText; return !/Round not found|Opening round/.test(t) && /Join this round|Leaderboard/.test(t) && /Sam/.test(t); }, null, { timeout: 25000 }).then(() => true).catch(() => false);
@@ -183,7 +184,7 @@ const signInUi = async (pg, user) => { if (!/#\/profile/.test(pg.url())) await p
   const denied = await mf.dispatchFetch(`${base}/api/round/${OWNER_ROUND}/sandbox-pass`, { method: "POST", headers: hdr(GOLFER) });
   await pg.goto(`${base}/#/r/${OWNER_ROUND}`, { waitUntil: "load" });
   const nf = await notFound(pg);
-  ok(OWNER_ROUND && denied.status === 403 && nf && (await sbxKeys(pg)).length === 0 && opened101(n0) === 0 && !/GS2 Test/.test(await holeText(pg)), `an ordinary golfer given the round's link gets no pass, no socket and "Round not found" (${denied.status}, sockets opened ${opened101(n0)})`);
+  ok(OWNER_ROUND && denied.status === 403 && nf && (await sbxKeys(pg)).length === 0 && opened101(n0) === 0 && !/Sam|Leaderboard|Join this round/.test(await holeText(pg)) && /open to the club's testers only/.test(await holeText(pg)), `an ordinary golfer given the round's link gets no pass, no socket, nothing of the round, and "This is a GS2 test round" (${denied.status}, sockets opened ${opened101(n0)})`);
   // the tester's pass copied onto this golfer's device: under the golfer's own account, and under the earlier build's key
   await pg.evaluate(([c, a, p]) => { localStorage.setItem(`gs:sbx:${a}:${c}`, JSON.stringify({ p, e: Date.now() + 600000 })); localStorage.setItem(`gs:sbx:${c}`, p); }, [OWNER_ROUND, GOLFER.id, OWNER_PASS]);
   const n1 = upgrades.length; await pg.reload({ waitUntil: "load" });
@@ -201,7 +202,7 @@ const signInUi = async (pg, user) => { if (!/#\/profile/.test(pg.url())) await p
   await pb.waitForLoadState("load"); await pb.getByRole("button", { name: /Sign out of this device/ }).first().click(); await pb.getByPlaceholder("username").waitFor({ timeout: 8000 });
   const nf = await notFound(pg);
   for (let i = 0; i < 80 && liveSocks(OWNER_ROUND) > 0; i++) await pg.waitForTimeout(100);
-  ok(live0 >= 1 && nf && liveSocks(OWNER_ROUND) === 0, `signing out in another tab closes the open test round here: "Round not found", socket closed (${live0} -> ${liveSocks(OWNER_ROUND)})`);
+  ok(live0 >= 1 && nf && liveSocks(OWNER_ROUND) === 0, `signing out in another tab closes the open test round here: "This is a GS2 test round", socket closed (${live0} -> ${liveSocks(OWNER_ROUND)})`);
   const left0 = await pg.evaluate(() => ({ sbx: Object.keys(localStorage).filter((k) => k.startsWith("gs:sbx:")), last: localStorage.getItem("gs:lastRound"), acct: localStorage.getItem("gs:account") }));
   const left = { ...left0, rstate: await pg.evaluate((c) => Object.keys(localStorage).filter((k) => k.startsWith(`gs:rstate:${c}:`)), OWNER_ROUND) };
   ok(left.sbx.length === 0 && !left.last && !left.acct && left.rstate.length === 0, `sign-out erased the test-course pass, the cached copy of the test round and the "resume" pointer to it (${JSON.stringify(left)})`);
@@ -232,7 +233,7 @@ const signInUi = async (pg, user) => { if (!/#\/profile/.test(pg.url())) await p
   const nf = await notFound(pg);
   for (let i = 0; i < 80 && liveSocks(OWNER_ROUND) > 0; i++) await pg.waitForTimeout(100);
   const after = await readAs();
-  ok(rv.ok && rv.sandboxRevocation?.sockets >= 1 && nf && liveSocks(OWNER_ROUND) === 0 && after === 403 && (await sbxKeys(pg)).length === 0 && (await pg.evaluate((c) => Object.keys(localStorage).filter((k) => k.startsWith(`gs:rstate:${c}:`)).length, OWNER_ROUND)) === 0, `removed from the test club: the open round closes on their phone ("Round not found"), the same pass is refused, and it is erased from the device (read ${after}, sockets ${live0} -> ${liveSocks(OWNER_ROUND)})`);
+  ok(rv.ok && rv.sandboxRevocation?.sockets >= 1 && nf && liveSocks(OWNER_ROUND) === 0 && after === 403 && (await sbxKeys(pg)).length === 0 && (await pg.evaluate((c) => Object.keys(localStorage).filter((k) => k.startsWith(`gs:rstate:${c}:`)).length, OWNER_ROUND)) === 0, `removed from the test club: the open round closes on their phone ("This is a GS2 test round"), the same pass is refused, and it is erased from the device (read ${after}, sockets ${live0} -> ${liveSocks(OWNER_ROUND)})`);
   if (SHOT) await pg.screenshot({ path: join(SHOTS, "sandbox_revoked_390.png") });
   await ctx.close(); }
 
