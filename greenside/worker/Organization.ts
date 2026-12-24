@@ -5,6 +5,8 @@ import {
   type OrgRole, type OrgMembership, type EnvClass,
 } from "./org";
 import { normPaceSettings, assignTracking, type TvRegistry } from "../src/lib/pace";
+import { normSim, simRunning, SIM_MAX_GROUPS, SIM_SPEEDS, type SimCfg } from "./sandboxSim.ts"; // P13 (workstream D)
+import { SANDBOX_ORG_ID } from "./sandboxCourse.ts";
 import { pruneTombs, consentedKeys, withdrawnSince, type WdMap } from "../src/lib/paceConsent"; // WS-CID consent
 import { losesManagement, runIntent, intentStatus, revBackoff, staffRef, type RevIntent } from "./facsec8"; // FACSEC8
 
@@ -280,7 +282,7 @@ export class Organization implements DurableObject {
       const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
       const paceWdEpoch = (await this.ctx.storage.get<number>("paceWdEpoch")) || 0; // WS-CID — in-flight re-check baseline
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, staffRev: intentStatus(await this.staffRevIntents()) }); // FACSEC8
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, staffRev: intentStatus(await this.staffRevIntents()), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P13: test club only
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -377,7 +379,7 @@ export class Organization implements DurableObject {
       const rs = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
       const seen: Record<string, { hole: number; at: number }> = {};
       for (const [k, v] of Object.entries(rs)) if (v) seen[k] = { hole: v.hole, at: v.at };
-      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen, paceWdEpoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0 });
+      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen, paceWdEpoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, ...(await this.sbxExtras(meta, false)) });
     }
 
     // WS-CID consent — in-flight re-check (worker-internal): codes withdrawn after `epoch`. A board / TV / report
@@ -725,11 +727,59 @@ export class Organization implements DurableObject {
       if (meta.env !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
       // A.2f-F1 — finalize: remove event references and lower the lock. Called by the Worker ONLY after every
       // listed outing has been successfully retired at its Durable Object boundary (containment first).
+      const hadEvents = (await this.ctx.storage.get<EventRef[]>("events")) || [];
       await this.ctx.storage.put("events", []);
       await this.ctx.storage.delete("resetting");
-      return Response.json({ ok: true });
+      // P13 (workstream D) — the reset is AUDITED: who, when and exactly what was removed (the Worker reports what it
+      // retired; the event references cleared here are listed too). A running simulation is stopped with it.
+      const rb = await request.clone().json<any>().catch(() => ({}));
+      const simWas = normSim(await this.ctx.storage.get("sbxSim"));
+      if (simWas && simWas.on) await this.ctx.storage.put("sbxSim", { ...simWas, on: false, stoppedAt: Date.now(), stoppedBy: this.actor(request) });
+      const removed = { events: hadEvents.map((e) => ({ type: String(e.type), code: String(e.code), name: String(e.name || "").slice(0, 60) })).slice(0, 200), retired: Array.isArray(rb?.retired) ? rb.retired.map((c: any) => String(c).slice(0, 12)).slice(0, 200) : [], dropped: Array.isArray(rb?.dropped) ? rb.dropped.length : 0, testRounds: Math.max(0, Math.round(Number(rb?.testRounds) || 0)), simulationStopped: !!(simWas && simWas.on) };
+      const entry = await this.sbxAudit(this.actor(request), "reset", removed);
+      return Response.json({ ok: true, audit: entry });
+    }
+
+    // P13 (workstream D) — simulated course activity: the GS2 Test Golf Club only (never another club, whatever its
+    // environment). Started and stopped by the test club's staff who may run the board; every change is audited.
+    if (path.endsWith("/sim") && request.method === "POST") {
+      if (meta.env !== "test" || meta.orgId !== SANDBOX_ORG_ID) return Response.json({ ok: false, error: "test-club-only" }, { status: 403 });
+      if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({})); const now = Date.now();
+      const cur = normSim(await this.ctx.storage.get("sbxSim"));
+      if (b?.action === "start") {
+        const groups = Math.round(Number(b.groups)), speed = Number(b.speed);
+        if (!Number.isInteger(groups) || groups < 1 || groups > SIM_MAX_GROUPS || !SIM_SPEEDS.includes(speed)) return Response.json({ ok: false, error: "bad-settings", maxGroups: SIM_MAX_GROUPS, speeds: SIM_SPEEDS }, { status: 400 });
+        const sim: SimCfg = { on: true, startedAt: now, by: this.actor(request), groups, speed };
+        await this.ctx.storage.put("sbxSim", sim);
+        await this.sbxAudit(sim.by, "sim-start", { groups, speed });
+        return Response.json({ ok: true, sim: { ...sim, running: true } });
+      }
+      if (b?.action === "stop") {
+        if (!cur || !cur.on) return Response.json({ ok: true, sim: cur ? { ...cur, running: false } : null, already: true });
+        const sim: SimCfg = { ...cur, on: false, stoppedAt: now, stoppedBy: this.actor(request) };
+        await this.ctx.storage.put("sbxSim", sim);
+        await this.sbxAudit(this.actor(request), "sim-stop", { groups: cur.groups, speed: cur.speed, ranMs: now - cur.startedAt });
+        return Response.json({ ok: true, sim: { ...sim, running: false } });
+      }
+      return Response.json({ ok: false, error: "bad-action" }, { status: 400 });
     }
 
     return new Response("Not found", { status: 404 });
+  }
+
+  // P13 (workstream D) — the test club's audit trail (who, when, what) for resets and the simulation. Newest first, capped.
+  async sbxAudit(by: string, action: string, detail: any): Promise<{ at: number; by: string; action: string; detail: any }> {
+    const entry = { at: Date.now(), by: String(by || "").slice(0, 80), action, detail };
+    const l = (await this.ctx.storage.get<any[]>("sbxAudit")) || []; l.unshift(entry);
+    await this.ctx.storage.put("sbxAudit", l.slice(0, 200));
+    return entry;
+  }
+  // What only the test club's own views carry: the simulation and (for a signed-in member) the audit trail. Every other
+  // organisation gets nothing here.
+  async sbxExtras(meta: any, withAudit: boolean): Promise<Record<string, any>> {
+    if (!meta || meta.env !== "test" || meta.orgId !== SANDBOX_ORG_ID) return {};
+    const sim = normSim(await this.ctx.storage.get("sbxSim"));
+    return { sim: sim ? { ...sim, running: simRunning(sim, Date.now()) } : null, ...(withAudit ? { testAudit: ((await this.ctx.storage.get<any[]>("sbxAudit")) || []).slice(0, 50) } : {}) };
   }
 }

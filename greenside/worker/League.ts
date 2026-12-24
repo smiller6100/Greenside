@@ -6,6 +6,7 @@ import {
   type Season, type Member, type LeagueEvent, type EventSub, type EventResult, type PendingResult, type EventOp, type EligOverride, type AuditEntry,
 } from "../src/lib/leagueCore.ts";
 import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.ts";
+import { SANDBOX_ORG_ID } from "./sandboxCourse.ts"; // P13
 import { svCardIssues } from "./svRecord.ts"; // WS-SV
 import { accountsGovern, isCommissioner as isCommishAcct, seedLead } from "./commissioners"; // [COMMISH]
 import { leagueCommishAction, leagueCommishRecover, leagueCommishView } from "./leagueCommish"; // [COMMISH]
@@ -243,6 +244,15 @@ export class League implements DurableObject {
     // COURSE-COMP — Worker-internal (only worker/facilityRoutes.ts builds these URLs; no public route reaches them).
     // /owner: the owner marker, env and a short status summary for Course Management, plus the admin credential the
     // Worker hands to AUTHORIZED facility staff. /owner-rotate: replace that credential (staff revoked/demoted).
+    // P13 (workstream D) — Worker-internal: the audited reset of the GS2 Test Golf Club removes its own TEST leagues.
+    // The object checks for itself that it is a test-environment league owned by the test club.
+    if (url.hostname === "do" && path.endsWith("/__sbx-purge") && request.method === "POST") {
+      const o = normOwner(meta.owner);
+      if (meta.env !== "test" || o.kind !== "facility" || o.facilityId !== SANDBOX_ORG_ID) return J({ ok: false, error: "not-sandbox" }, 403);
+      for (const ws of this.ctx.getWebSockets()) { try { ws.close(4410, "retired"); } catch { /* */ } }
+      await this.ctx.storage.deleteAll();
+      return J({ ok: true, purged: true, name: String(meta.name || "") });
+    }
     if (path.endsWith("/__owner") && request.method === "POST") {
       await this.retireLegacy(meta); // FACSEC8: any Course Management list view retires a club league's P7 shared secret
       const members = (await this.members()).filter((m) => !m.removedAt);

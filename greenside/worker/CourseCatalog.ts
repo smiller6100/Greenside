@@ -1233,6 +1233,9 @@ export class CourseCatalog implements DurableObject {
         // P12R3 (review) — revocation is pushed to EVERY test round on record, not only the 40 the activity feed shows.
         const all = ((await this.ctx.storage.get<string[]>("sbxCodes")) || []).filter((x) => x !== b.note.code.slice(0, 12)); all.unshift(b.note.code.slice(0, 12)); await this.ctx.storage.put("sbxCodes", all.slice(0, 5000));
         return Response.json({ ok: true }); }
+      // P13 (workstream D) — the audited test-club reset clears the activity feed (the feed only; test rounds keep their
+      // revocation list, so a removed tester still loses every round).
+      if (b.clearActivity) { const n = ((await this.ctx.storage.get<any[]>("sbxRounds")) || []).length; await this.ctx.storage.put("sbxRounds", []); return Response.json({ ok: true, cleared: n }); }
       if (b.activity) { const rounds = (await this.ctx.storage.get<any[]>("sbxRounds")) || []; return Response.json({ ok: true, rounds, ...(b.all ? { codes: [...new Set([...((await this.ctx.storage.get<string[]>("sbxCodes")) || []), ...rounds.map((x: any) => String(x?.code || ""))])] } : {}) }); }
       const hit = () => { const id = sql.exec("SELECT id FROM courses WHERE sandbox = 1 LIMIT 1").toArray()[0]?.id as string | undefined; return id || null; };
       let id = hit(); const fresh = !id;

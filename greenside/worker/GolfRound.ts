@@ -119,11 +119,16 @@ export class GolfRound implements DurableObject {
     // CUP9 — one Worker-internal read for the clubhouse/pace boards: the round state, positions (when asked) and pace
     // progress in a single request instead of three. Each part is produced by the existing route, unchanged.
     if (url.hostname === "do" && url.pathname === "/pace-read" && request.method === "GET") {
-      const rr = await this.fetch(new Request("https://do/"));
+      // P13 (workstream D) — a tester-only round refuses the inner reads exactly like any other internal read: that
+      // refusal is passed on unchanged (so the Worker's one eligibility check decides), and the Worker's internal marker
+      // is carried to the inner reads. Before this, the test club's own board could never show its tester-only events.
+      const ih: Record<string, string> = request.headers.get("x-sbx-internal") === "1" ? { "x-sbx-internal": "1" } : {};
+      const rr = await this.fetch(new Request("https://do/", { headers: ih }));
+      if (rr.status === 403) return rr;
       if (!rr.ok) return Response.json({ ok: false, status: rr.status }, { status: rr.status });
       const state = await rr.json();
-      const pos: any = url.searchParams.get("pos") === "1" ? await (await this.fetch(new Request("https://do/positions"))).json().catch(() => ({})) : null;
-      const prog: any = url.searchParams.get("prog") === "0" ? null : await (await this.fetch(new Request("https://do/progress"))).json().catch(() => ({}));
+      const pos: any = url.searchParams.get("pos") === "1" ? await (await this.fetch(new Request("https://do/positions", { headers: ih }))).json().catch(() => ({})) : null;
+      const prog: any = url.searchParams.get("prog") === "0" ? null : await (await this.fetch(new Request("https://do/progress", { headers: ih }))).json().catch(() => ({}));
       return Response.json({ ok: true, state, positions: pos?.positions || {}, progress: prog });
     }
 
