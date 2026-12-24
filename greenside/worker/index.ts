@@ -339,6 +339,26 @@ const mapDeps = (env: any, ctx: any): MapDeps => ({
   metric: (map, type) => mapMetric(env, ctx, map, type),
 });
 
+// The map PROVIDER negative cache, shared by every caller that is not a golfer waiting on a hole view (clubhouse
+// displays, the round-creation warm-up): a course the provider had nothing for is not asked about again for 15 minutes,
+// and a provider that could not be reached is not asked again for 2 minutes. The catalog is still read every time, so a
+// published or banked map is served at once; a golfer's own hole-map request never reads this memo, so recovery for
+// the person on the course is never delayed by it. One entry per catalog identity (course id, plus its layout if any).
+const PROV_NEG_TTL_S = { "no-geometry": 900, "provider-unavailable": 120 } as const;
+const provNegKey = (ident: { cid: string; layout?: string | null }) => new Request(`https://cache/displaymap/v1/${encodeURIComponent(ident.cid)}${ident.layout ? "/" + encodeURIComponent(ident.layout) : ""}`);
+async function provNegRead(ident: { cid: string; layout?: string | null }): Promise<string | null> {
+  const j: any = await (caches as any).default.match(provNegKey(ident)).then((r: any) => (r ? r.json() : null)).catch(() => null);
+  return j && typeof j.reason === "string" && j.reason in PROV_NEG_TTL_S ? j.reason : null;
+}
+/** Remember a provider miss from a load that actually asked the provider. Returns the write (for waitUntil) or null. */
+function provNegWrite(ident: { cid: string; layout?: string | null }, L: MapLoad): Promise<any> | null {
+  const reason = L.source !== "saved" && L.map && !L.map.available ? L.map.reason : null;
+  if (reason !== "no-geometry" && reason !== "provider-unavailable") return null;
+  return (caches as any).default.put(provNegKey(ident), new Response(JSON.stringify({ reason }), { headers: { "content-type": "application/json", "cache-control": `max-age=${PROV_NEG_TTL_S[reason as keyof typeof PROV_NEG_TTL_S]}` } })).catch(() => null);
+}
+/** MapDeps whose provider call answers from the memo instead of the network. */
+const depsWithoutProvider = (deps: MapDeps, reason: string): MapDeps => ({ ...deps, live: async () => Response.json({ available: false, reason }), metric: undefined });
+
 // P12R3 — MAPPING CENTER (./mapCenter.ts). Wherever the server has just computed the facts about a catalog course's map
 // (a golfer's hole-map load, the round-creation warm-up, an automatic re-ask after an outage), it files what is wrong
 // as a review task for the administrators. Rules kept here:
@@ -351,7 +371,7 @@ function mcObserve(env: any, ctx: any, ident: IdentAt | null, L: MapLoad, src: "
   if (!ident || ident.sandbox !== false || !validCourseId(ident.cid) || !L.catalogOk || !L.cardState) return null;
   const p = (async () => {
     if (!wait) await new Promise((r) => setTimeout(r, 0)); // after the response is on its way
-    const rep = buildReport({ cid: ident.cid, layout: ident.layout || null, src, map: L.map, card: L.card, cardState: L.cardState, verified: L.verified, resolved: Array.isArray(L.integ?.resolved) ? L.integ.resolved : [], stamp: L.integ?.stamp });
+    const rep = buildReport({ cid: ident.cid, layout: ident.layout || null, src, map: L.map, card: L.card, cardRev: L.cardRev, cardState: L.cardState, verified: L.verified, resolved: Array.isArray(L.integ?.resolved) ? L.integ.resolved : [], stamp: L.integ?.stamp });
     if (!rep.issues.length && !(L.tasks && L.tasks > 0)) return null;
     return await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "report", report: rep }) })).json();
   })().catch(() => null);
@@ -1367,9 +1387,23 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
       const idn = ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null));
       // P12 round 3 — only a course whose shared map could be banked at all is warmed; the name, coordinate, hole count
       // and scorecard all come from the catalog inside loadCourseMap (the round's values are not passed on).
-      if (!idn || !idn.auth || !idn.at || idn.sandbox) return;
-      const Lw = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles: 0, course: null, ident: idn });
-      await mcObserve(env, ctx, idn, Lw, "warm", true); // P12R3 — Mapping Center: file what this load found (already off the request path)
+      // GAP1(d) — identity model: the round records which scorecard revision and which map geometry the catalog held for
+      // its course when it was created (`mapRef` on the round state; hashes only). Written once, off the request path,
+      // for every production round at a course the catalog holds an authoritative record of (a golfer-typed course records
+      // nothing); geoSig is null when no map could be had.
+      const noteRef = (L: MapLoad | null) => { if (!idn || !idn.auth || idn.sandbox !== false || !validCourseId(idn.cid)) return Promise.resolve(null);
+        let geoSig: string | null = null; try { geoSig = L && L.map && L.map.available && Array.isArray(L.map.holes) && L.map.holes.length ? geoSigOf(L.map.holes) : null; } catch { geoSig = null; }
+        return stub.fetch("https://do/mapref", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cid: idn.cid, layout: idn.layout || null, cardRev: (L && L.cardRev) || idn.cardRev || null, geoSig, source: L ? L.source : "none", verified: !!(L && L.verified) }) }).catch(() => null); };
+      if (!idn || !idn.auth || !idn.at || idn.sandbox) { await noteRef(null); return; }
+      // GAP1(e) — during a provider outage every round start at the course used to re-ask all five provider endpoints
+      // (three Overpass mirrors, then the OSM API twice). The warm-up now honours the provider memo above: one ask per
+      // window per course, the catalog still read every time. Nothing new was learned from a memo answer, so nothing
+      // is filed for it (the first, real answer already was).
+      const neg = await provNegRead(idn);
+      const Lw = await loadCourseMap(neg ? depsWithoutProvider(mapDeps(env, ctx), neg) : mapDeps(env, ctx), { lat, lng, wantHoles: 0, course: null, ident: idn });
+      if (!neg) await provNegWrite(idn, Lw);
+      await noteRef(Lw);
+      if (!neg || Lw.map?.available) await mcObserve(env, ctx, idn, Lw, "warm", true); // P12R3 — Mapping Center: file what this load found (already off the request path)
     })().catch(() => {}));
   }
   return { code, adminToken, lat, lng }; // LGDASH9 — lat/lng let a league start remember where its course is
@@ -3978,13 +4012,11 @@ const app = {
       }
       // A display re-reads its course for as long as it is on. The catalog is asked every time (a published map shows
       // at once); the map PROVIDER is asked at most once per window for a course it had nothing for / could not serve.
-      const negKey = new Request(`https://cache/displaymap/v1/${encodeURIComponent(ident.cid)}`);
-      const neg: any = await (caches as any).default.match(negKey).then((r: any) => (r ? r.json() : null)).catch(() => null);
+      const neg = await provNegRead({ cid: ident.cid });
       const deps = mapDeps(env, ctx);
-      const L = await loadCourseMap(neg && typeof neg.reason === "string" ? { ...deps, live: async () => Response.json({ available: false, reason: neg.reason }), metric: undefined } : deps, { lat: ident.at[0], lng: ident.at[1], wantHoles: ident.holes || 0, course: null, ident });
+      const L = await loadCourseMap(neg ? depsWithoutProvider(deps, neg) : deps, { lat: ident.at[0], lng: ident.at[1], wantHoles: ident.holes || 0, course: null, ident });
       if (!neg || L.map?.available) mcObserve(env, ctx, ident, L, "display"); // Mapping Center: what this display met (deduplicated there; no request of its own)
-      if (!neg && L.source !== "saved" && L.map && !L.map.available && (L.map.reason === "no-geometry" || L.map.reason === "provider-unavailable"))
-        ctx.waitUntil((caches as any).default.put(negKey, new Response(JSON.stringify({ reason: L.map.reason }), { headers: { "content-type": "application/json", "cache-control": `max-age=${L.map.reason === "no-geometry" ? 900 : 120}` } })).catch(() => null));
+      if (!neg) { const w = provNegWrite({ cid: ident.cid }, L); if (w) ctx.waitUntil(w); }
       let served: any = L.map ? JSON.parse(JSON.stringify(L.map)) : null;
       if (served && served.available) {
         stampAssoc(served, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked });

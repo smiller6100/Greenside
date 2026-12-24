@@ -22,11 +22,11 @@ proposal. File references are to `greenside/`.
 | Shared map (`holemaps`) | `cid:<id>` or `cid:<id>/n:<layout>` | yes | yes | no, by design (see 3) | in its stamp | in its stamp |
 | Map revisions and drafts (`maprev`, `mapdraft`) | the same map key + version | yes | yes | no | stamp stored with the revision | yes |
 | Validation stamp (`holemaps.validation`) | stored on the map row | via the row | via the row | covers every tee (the card revision hashes all tees) | yes | yes, plus the engine revision |
-| Mapping Center task (`mc_task`) | `UNIQUE (cid, layout, hole, code)` | yes | yes | no | not stored; re-derived on every check | not stored; re-derived |
-| Golfer pin suggestion | course id + layout + hole | yes | yes | no | checked against the current card when reviewed | checked when reviewed |
+| Mapping Center task (`mc_task`) | `UNIQUE (cid, layout, hole, code)` | yes | yes | no | `card_rev` (raised), `last_card_rev`, `resolved_card_rev`; every history entry (`mc_log`) too | `geo_sig`, `last_geo_sig`, `resolved_geo_sig`; every history entry too |
+| Golfer pin suggestion (`mapsuggest`) | course id + layout + hole | yes | yes | no | `card_rev` when filed; `decided_card_rev` when accepted or dismissed | `geo_sig` and the hole's own `hole_sig` when filed; `decided_geo_sig` when decided |
 | Demand for a catalogued course (`mc_demand`) | `(cid, day)` | yes | no | no | - | - |
 | Demand for an uncatalogued course (`mc_missing`, new) | normalised name + ~5 km cell | only the golfer-entered record, when one exists | no | no | - | - |
-| Round snapshot (round state) | round code | `courseId` | the hole rows the round plays | `teeName` | `courseRev` (the catalog record version the gate accepted) | not stored |
+| Round snapshot (round state) | round code | `courseId` | the hole rows the round plays | `teeName` | `courseRev` (the catalog record version the gate accepted) and `mapRef.cardRev` (the scorecard revision hash) | `mapRef.geoSig` (the map the catalog held when the round was created) |
 
 Earlier maps stored under a coordinate or a name (`<lat>,<lng>|<name>`) are still readable as "earlier, unassigned"
 maps. They are never served as a course's map until an administrator assigns them, and the stored-map check reports
@@ -78,12 +78,16 @@ A task closes itself only when a later check positively finds the problem gone. 
 
 ## 7. Gaps that remain
 
-1. A round snapshot stores the catalog record version (`courseRev`), not the card-revision hash or the geometry
-   signature. A finished round can be traced to the card it was validated against through the catalog's correction
-   history, but not to the exact map geometry it was shown.
-2. Tasks and pin suggestions do not store the card revision or geometry signature they were raised against. They are
-   re-derived against the current card and map each time, which is what lets them close themselves, but a closed
-   task does not record which revision it was about.
+1. Closed in the gap wave. A production round at a course with an authoritative catalog record stores `mapRef`:
+   `{ cid, layout, cardRev, geoSig, source, verified, at }`, written once by the round-creation warm-up (off the
+   request path) and never rewritten. What it does not say: the map a golfer was actually shown on a later hole if an
+   administrator republished the map mid-round (the round keeps the creation-time pair only), and nothing is stored
+   for a golfer-typed course or the test course. Rounds created before this build have no `mapRef`.
+2. Closed in the gap wave. A task stores the pair it was raised (or re-raised) against, the pair it was last seen
+   against and the pair it was closed against; every history entry stores its pair. A golfer pin already stored what
+   it was made against (`card_rev`, `geo_sig`, `hole_sig`, since round 3; the earlier text here was wrong about that)
+   and now also stores what the scorecard and map were when the decision was taken. Tasks and history written by an
+   earlier build read as "not recorded" (null), never as a guessed revision.
 3. The scoring category (`teeCategory`) is honoured by the course gate, but no screen of the app sends it. Category
    rows (men / women / senior) reach a round only when the organiser's chosen tee already carries them as its own
    rows. See the workstream report.

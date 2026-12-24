@@ -5691,8 +5691,13 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 /* the hole map's framing cover: the same mark, on the map's own surface */
 .glmap-framing.gsl-mapcover { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: var(--gsl-map-bg); color: var(--ink); }
 /* satellite imagery slow / unavailable: a small chip above the attribution band; the hole stays usable */
-.gsl-imgchip { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--gm-dock-t, 70vh) - 54px); z-index: 4; display: inline-flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 999px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 13px; font-weight: 600; box-shadow: var(--elev-1); white-space: nowrap; pointer-events: auto; }
+.gsl-imgchip { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--gm-dock-t, 70vh) - 64px); z-index: 4; display: inline-flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 999px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 13px; font-weight: 600; box-shadow: var(--elev-1); white-space: nowrap; pointer-events: auto; }
 .gsl-imgchip:not(.bad) { padding-right: 14px; }
+/* GAP1 — the map cannot draw: the hole as a plain outline on the map's own surface, under the panels and the dock */
+.glmap-fail { position: absolute; inset: 0; z-index: 2; background: var(--gsl-map-bg); color: var(--ink); border-radius: inherit; }
+.glmap-fail .glmap-plain { position: absolute; left: 0; width: 100%; top: var(--gm-top-b, 70px); height: calc(var(--gm-dock-t, 70vh) - var(--gm-top-b, 70px) - 62px); display: block; }
+.glmap-fail .glmap-fail-none { position: absolute; left: 20px; right: 20px; top: 40%; text-align: center; font-weight: 600; }
+.glmap-fail .gsl-imgchip { max-width: calc(100% - 16px); font-size: 12px; padding-left: 12px; gap: 6px; }
 .gsl-imgchip button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--map-overlay-line); background: transparent; color: inherit; font-weight: 700; }
 /* round-open stability: the sync pill keeps one width while "···" becomes "LIVE" (PERF8 measured CLS ~0.08 from it) */
 .topbar-right .live { min-width: 62px; justify-content: center; box-sizing: border-box; }

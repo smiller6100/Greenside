@@ -26,7 +26,7 @@
 //      count cap for resolved tasks, and a bounded history per task. A cap that is hit is recorded and shown.
 //   6. Every state change is written to the task's history with actor, time and reason; an administrator's change is
 //      also written to the catalog's audit trail (mapaudit).
-import { mapIssues, structuralEvidence, structSummary, structuralHolds, type CardHole } from "../src/lib/holeAssoc";
+import { mapIssues, structuralEvidence, structSummary, structuralHolds, geoSigOf, type CardHole } from "../src/lib/holeAssoc";
 
 export type McSeverity = "block" | "review" | "info";
 export type McIssue = { code: string; severity: McSeverity; hole: number; detail: string };
@@ -38,7 +38,10 @@ export type McBasis = {
   cardState: string | null; verified: boolean;
   /** hole numbers present in the map (repeats kept) */ refs: number[];
 };
-export type McReport = { cid: string; layout: string | null; src: "golfer" | "warm" | "admin" | "system" | "display"; basis: McBasis; issues: McIssue[] };
+/** GAP1(d) — what a report (and so a task) was judged against: the scorecard revision (`cardRevOf`, every tee's rows) and
+ *  the geometry signature (`geoSigOf`) of the map in hand. null = there was none (no scorecard / no map). */
+export type McRev = { cardRev: string | null; geoSig: string | null };
+export type McReport = { cid: string; layout: string | null; src: "golfer" | "warm" | "admin" | "system" | "display"; basis: McBasis; issues: McIssue[]; rev?: McRev };
 
 /** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
  *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make
@@ -60,7 +63,14 @@ const SEV_W: Record<string, number> = { block: 3, review: 2, info: 1 };
 
 /** PURE: what is wrong with this course's map, from facts already computed. `map` is the hole-map answer (or the saved
  *  map); `card` the catalog's authoritative scorecard rows or null. */
-export function buildReport(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any }): McReport {
+export function buildReport(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any; cardRev?: string | null }): McReport {
+  const r = buildReport0(i); const m = i.map;
+  let geoSig: string | null = null; try { geoSig = m && m.available && Array.isArray(m.holes) && m.holes.length ? geoSigOf(m.holes) : null; } catch { geoSig = null; }
+  r.rev = { cardRev: revTxt(i.cardRev), geoSig: revTxt(geoSig) };
+  return r;
+}
+const revTxt = (v: any): string | null => (typeof v === "string" && /^[A-Za-z0-9~_.:+-]{1,64}$/.test(v) ? v : null);
+function buildReport0(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any }): McReport {
   const m = i.map, avail = !!(m && m.available && Array.isArray(m.holes) && m.holes.length);
   const outage = !avail && !!m && m.reason === "provider-unavailable";
   const none = !avail && !!m && m.reason === "no-geometry";
@@ -141,6 +151,8 @@ export type McHost = {
   located?: (cid: string) => boolean;
   /** P12F — whether the catalog holds an AUTHORITATIVE scorecard record for this id (absent = not asked) */
   authoritative?: (cid: string) => boolean;
+  /** GAP1(d) — the scorecard revision and stored-map geometry signature the catalog holds NOW for a course + layout */
+  rev?: (cid: string, layout: string) => McRev;
   env: any;
 };
 const DAY = 86400000;
@@ -162,6 +174,10 @@ export function mcInit(sql: Sql) {
     resolved_at INTEGER, resolved_by TEXT, resolution TEXT, reopened INTEGER DEFAULT 0, retry_n INTEGER DEFAULT 0, retry_at INTEGER, src TEXT, UNIQUE (cid, layout, hole, code))`);
   try { sql.exec("CREATE INDEX IF NOT EXISTS mc_task_status ON mc_task (status, cid)"); } catch { /* */ }
   sql.exec("CREATE TABLE IF NOT EXISTS mc_log (id INTEGER PRIMARY KEY AUTOINCREMENT, task INTEGER NOT NULL, at INTEGER, by_txt TEXT, op TEXT, reason TEXT)");
+  // GAP1(d) — identity model: what each task was raised against, last seen against and closed against, and the same
+  // pair on every history entry (add-column-if-missing; rows written by an earlier build keep NULL = "not recorded").
+  for (const c of ["card_rev TEXT", "geo_sig TEXT", "last_card_rev TEXT", "last_geo_sig TEXT", "resolved_card_rev TEXT", "resolved_geo_sig TEXT", "rev_at INTEGER"]) { try { sql.exec(`ALTER TABLE mc_task ADD COLUMN ${c}`); } catch { /* present */ } }
+  for (const c of ["card_rev TEXT", "geo_sig TEXT", "rev INTEGER DEFAULT 0"]) { try { sql.exec(`ALTER TABLE mc_log ADD COLUMN ${c}`); } catch { /* present */ } }
   try { sql.exec("CREATE INDEX IF NOT EXISTS mc_log_task ON mc_log (task, id)"); } catch { /* */ }
   sql.exec("CREATE TABLE IF NOT EXISTS mc_demand (cid TEXT NOT NULL, day TEXT NOT NULL, n INTEGER DEFAULT 0, PRIMARY KEY (cid, day))");
   sql.exec("CREATE TABLE IF NOT EXISTS mc_meta (k TEXT PRIMARY KEY, v TEXT)");
@@ -219,8 +235,18 @@ const cnt = (sql: Sql, q: string, ...a: any[]): number => Number(one(sql, q, ...
 const metaGet = (sql: Sql, k: string): any => { try { const r = one(sql, "SELECT v FROM mc_meta WHERE k = ?", k); return r ? JSON.parse(r.v) : null; } catch { return null; } };
 const metaSet = (sql: Sql, k: string, v: any) => { sql.exec("INSERT INTO mc_meta (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, JSON.stringify(v)); };
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
+// GAP1(d) — the revision context of the operation in progress. Every Mapping Center write is synchronous inside one
+// Durable Object call, so the operation sets the lookup once (withRev) and every history entry written under it records
+// the pair; the task row itself takes it when it is raised / re-raised (card_rev, geo_sig) or closed (resolved_*).
+let REV_OF: ((cid: string, layout: string) => McRev | null) | null = null;
+function withRev<T>(of: (cid: string, layout: string) => McRev | null, fn: () => T): T { const prev = REV_OF; REV_OF = of; try { return fn(); } finally { REV_OF = prev; } }
+const RAISES = new Set(["detected", "reopened"]), CLOSES = new Set(["auto-resolved", "resolved", "dismissed"]);
 function log(sql: Sql, task: number, at: number, by: string, op: string, reason: string) {
-  sql.exec("INSERT INTO mc_log (task,at,by_txt,op,reason) VALUES (?,?,?,?,?)", task, at, String(by).slice(0, 60), op, String(reason || "").slice(0, 300));
+  let rev: McRev | null = null;
+  if (REV_OF) { try { const t = one(sql, "SELECT cid, layout FROM mc_task WHERE id = ?", task); if (t) { const r = REV_OF(String(t.cid), String(t.layout || "")); if (r) rev = { cardRev: revTxt(r.cardRev), geoSig: revTxt(r.geoSig) }; } } catch { rev = null; } }
+  sql.exec("INSERT INTO mc_log (task,at,by_txt,op,reason,card_rev,geo_sig,rev) VALUES (?,?,?,?,?,?,?,?)", task, at, String(by).slice(0, 60), op, String(reason || "").slice(0, 300), rev ? rev.cardRev : null, rev ? rev.geoSig : null, rev ? 1 : 0);
+  if (rev && RAISES.has(op)) sql.exec("UPDATE mc_task SET card_rev = ?, geo_sig = ?, last_card_rev = ?, last_geo_sig = ?, resolved_card_rev = NULL, resolved_geo_sig = NULL, rev_at = ? WHERE id = ?", rev.cardRev, rev.geoSig, rev.cardRev, rev.geoSig, at, task);
+  else if (rev && CLOSES.has(op)) sql.exec("UPDATE mc_task SET resolved_card_rev = ?, resolved_geo_sig = ? WHERE id = ?", rev.cardRev, rev.geoSig, task);
   if (cnt(sql, "SELECT COUNT(*) AS c FROM mc_log WHERE task = ?", task) > HIST_KEEP + 10) sql.exec("DELETE FROM mc_log WHERE task = ? AND id NOT IN (SELECT id FROM mc_log WHERE task = ? ORDER BY id DESC LIMIT ?) AND op != 'detected'", task, task, HIST_KEEP);
 }
 function capHit(sql: Sql, kind: string, now: number, cid: string) { const c = metaGet(sql, "cap") || { dropped: 0 }; metaSet(sql, "cap", { kind, at: now, cid, dropped: (Number(c.dropped) || 0) + 1 }); }
@@ -243,6 +269,18 @@ const backoffMs = (env: any, n: number) => Math.min(6 * 3600000, mcLimits(env).r
 
 /** File one report. Returns what happened (for tests and for the admin "check again" answer). */
 export function mcApply(sql: Sql, host: McHost, rep: McReport, now = Date.now()): any {
+  // The pair this report was judged against: its own (the map in hand, which may be a live build the catalog does not
+  // hold) for its layout; what the catalog holds for anything else. An outage saw no map: the catalog's stored pair.
+  const own: McRev | null = rep && rep.rev && typeof rep.rev === "object" && !(rep.basis && rep.basis.outage) ? { cardRev: revTxt(rep.rev.cardRev), geoSig: revTxt(rep.rev.geoSig) } : null;
+  const of = (cid: string, layout: string): McRev | null => (own && layout === (rep.layout || "") ? own : host.rev ? host.rev(cid, layout) : null);
+  return withRev(of, () => {
+    const res = mcApply0(sql, host, rep, now);
+    // every active task of this course + layout was looked at again against this pair
+    if (res && res.ok && own) { try { const c = host.course(rep.cid); if (c) sql.exec(`UPDATE mc_task SET last_card_rev = ?, last_geo_sig = ? WHERE cid = ? AND layout = ? AND ${ACTIVE} AND code IN (${[...MC_CODES].filter((x) => !MC_DIRECT.has(x)).map((x) => `'${x}'`).join(",")})`, own.cardRev, own.geoSig, c.id, rep.layout || ""); } catch { /* */ } }
+    return res;
+  });
+}
+function mcApply0(sql: Sql, host: McHost, rep: McReport, now = Date.now()): any {
   const c = rep && typeof rep.cid === "string" ? host.course(rep.cid) : null;
   if (!c || !c.ok) return { ok: false, error: "not-a-catalog-course" };
   const cid = c.id, layout = rep.layout || "", b = rep.basis, day = dayOf(now), golfer = rep.src === "golfer";
@@ -306,6 +344,11 @@ export function mcApply(sql: Sql, host: McHost, rep: McReport, now = Date.now())
  *  layout + hole that has it now. A missing task is filed (same caps), a resolved one re-opens, a dismissed one stays
  *  dismissed, and an active one no longer wanted is resolved with `why`. Never counts golfer demand. */
 export function mcDirect(sql: Sql, host: McHost, cidIn: string, code: string, want: { layout: string | null; hole: number; severity: McSeverity; detail: string }[], why: string, now = Date.now()): any {
+  return withRev((cid, layout) => (host.rev ? host.rev(cid, layout) : null), () => mcDirect0(sql, host, cidIn, code, want, why, now));
+}
+/** One history entry written by the catalog object itself, with the same revision stamping as every other entry. */
+export function mcLog(sql: Sql, host: McHost, task: number, at: number, by: string, op: string, reason: string) { withRev((cid, layout) => (host.rev ? host.rev(cid, layout) : null), () => log(sql, task, at, by, op, reason)); }
+function mcDirect0(sql: Sql, host: McHost, cidIn: string, code: string, want: { layout: string | null; hole: number; severity: McSeverity; detail: string }[], why: string, now = Date.now()): any {
   const c = host.course(cidIn); if (!c || !c.ok || !MC_DIRECT.has(code)) return { ok: false, error: "not-a-catalog-course" };
   const cid = c.id, L = mcLimits(host.env), res = { ok: true, created: 0, updated: 0, resolved: 0, reopened: 0, capped: 0 };
   const rows = sql.exec("SELECT * FROM mc_task WHERE cid = ? AND code = ?", cid, code).toArray() as any[];
@@ -340,11 +383,17 @@ export function mcDirect(sql: Sql, host: McHost, cidIn: string, code: string, wa
 
 const taskOut = (r: any) => ({ id: Number(r.id), cid: r.cid, layout: r.layout || null, hole: Number(r.hole) || null, code: r.code, severity: r.severity, detail: r.detail || "", status: r.status, assignee: r.assignee || null,
   firstAt: Number(r.first_at) || null, lastAt: Number(r.last_at) || null, n: Number(r.n) || 0, days: Number(r.days) || 0, reopened: Number(r.reopened) || 0,
-  resolvedAt: Number(r.resolved_at) || null, resolvedBy: r.resolved_by || null, resolution: r.resolution || null, retryN: Number(r.retry_n) || 0, retryAt: Number(r.retry_at) || null });
+  resolvedAt: Number(r.resolved_at) || null, resolvedBy: r.resolved_by || null, resolution: r.resolution || null, retryN: Number(r.retry_n) || 0, retryAt: Number(r.retry_at) || null,
+  // GAP1(d) — null on a task filed by an earlier build ("not recorded"); `raised` is the pair it was (re-)raised against
+  against: r.rev_at == null ? null : { raised: { cardRev: r.card_rev || null, geoSig: r.geo_sig || null }, last: { cardRev: r.last_card_rev || null, geoSig: r.last_geo_sig || null },
+    closed: r.status === "resolved" || r.status === "dismissed" ? { cardRev: r.resolved_card_rev || null, geoSig: r.resolved_geo_sig || null } : null } });
 
 /** The storage-side router. `b.op`: report | prune | list | count | get | act | due (and `revalidate`, handled by the catalog object) */
 export const mcMetaSet = (sql: Sql, k: string, v: any) => metaSet(sql, k, v);
 export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, key: string, by: string, detail: any) => void): Response {
+  return withRev((cid, layout) => (host.rev ? host.rev(cid, layout) : null), () => mapCenterDO0(sql, host, b, audit));
+}
+function mapCenterDO0(sql: Sql, host: McHost, b: any, audit: (op: string, key: string, by: string, detail: any) => void): Response {
   const now = Date.now(), L = mcLimits(host.env);
   const op = String(b?.op || "");
   if (op === "report") return Response.json(mcApply(sql, host, b.report as McReport, now));
@@ -425,7 +474,7 @@ export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, 
   if (op === "get") {
     const r = one(sql, "SELECT * FROM mc_task WHERE id = ?", Number(b.id)); if (!r) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
     const c = host.course(String(r.cid));
-    const history = (sql.exec("SELECT at,by_txt,op,reason FROM mc_log WHERE task = ? ORDER BY id DESC LIMIT 60", r.id).toArray() as any[]).map((h) => ({ at: Number(h.at), by: h.by_txt, op: h.op, reason: h.reason || "" }));
+    const history = (sql.exec("SELECT at,by_txt,op,reason,card_rev,geo_sig,rev FROM mc_log WHERE task = ? ORDER BY id DESC LIMIT 60", r.id).toArray() as any[]).map((h) => ({ at: Number(h.at), by: h.by_txt, op: h.op, reason: h.reason || "", against: Number(h.rev) ? { cardRev: h.card_rev || null, geoSig: h.geo_sig || null } : null }));
     return Response.json({ ok: true, task: { ...taskOut(r), course: c?.name || "", where: c?.where || "" }, history });
   }
   if (op === "act") {
