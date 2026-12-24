@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet as M9Sheet } from "../components/ui/Sheet"; // MODAL9
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords, ShieldCheck } from "lucide-react";
@@ -9,7 +9,7 @@ import { useHandicap } from "../lib/handicap";
 import { fmtIndex } from "../lib/golf";
 import { useMediaQuery } from "../lib/useScrollLock";
 import {
-  leagueHeaders, rememberLeague, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
+  leagueHeaders, rememberLeague, attachLeague, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
 } from "../lib/leagues";
 import { backToCourseMgmt, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
 import { mgmtGrant, staffRec, leaveMgmt, dropStaffGrant } from "../lib/compContext"; // CTX9
@@ -28,7 +28,7 @@ import { cachedSeats, openRound } from "../lib/leagueStart"; // LGDASH9
 import SeasonSetup from "../components/league/SeasonSetup"; // LGSCHED9
 import EventEditor from "../components/league/EventEditor"; // LGSCHED9
 import { EventPlayLine, TimingTag, eventWhen, eventBadges } from "../components/league/EventMeta"; // LGSCHED9
-import { askConfirm, askText } from "../components/ui/ask9";
+import { askConfirm, askText, askNotice } from "../components/ui/ask9";
 
 // P4 leagues — one screen for the whole league journey: list/create/join, then a league home with season
 // standings, the weekly schedule (event leaderboards per flight + each member's read-only card), and the roster.
@@ -118,6 +118,18 @@ export default function Leagues() {
   const [leagues, setLeagues] = useState<MyLeague[]>(getLeagues());
   const [sel, setSel] = useState<MyLeague | null>(() => { const c = hashCode(); return c ? resolveLeague(c) : null; });
   useEffect(() => { migrateStaffLeagues(); setLeagues(getLeagues()); const c = hashCode(); setSel(c ? resolveLeague(c) : null); migrateLegacyClubLeagues().then((n) => { if (n) setLeagues(getLeagues()); }); }, [acctKey]); // CTX9
+  // WSF — #/leagues/CODE on a device that doesn't hold this league yet: re-attach the signed-in account to its own
+  // roster spot / commissioner role (never creates one). Tried once per code and account.
+  const [attaching, setAttaching] = useState("");
+  const tried = useRef<Set<string>>(new Set());
+  const [hcode, setHcode] = useState(hashCode);
+  useEffect(() => { const on = () => setHcode(hashCode()); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  useEffect(() => {
+    const c = hashCode(); if (!c || sel || !getAccount() || tried.current.has(acctKey + c)) return;
+    tried.current.add(acctKey + c); setAttaching(c); let live = true;
+    attachLeague(c).then((l) => { if (!live) return; setAttaching(""); if (l && hashCode() === c) { setLeagues(getLeagues()); setSel(resolveLeague(c)); } else if (!l) setJoinCode((j) => j || c.slice(0, 5)); });
+    return () => { live = false; };
+  }, [sel, acctKey, hcode]); // eslint-disable-line react-hooks/exhaustive-deps
   // Invite link: #/leagues/claim/CODE/KEY (admin-issued; opens one roster spot on this device).
   const claimM = location.hash.match(/^#\/leagues\/claim\/([A-Za-z0-9]+)\/([A-Za-z0-9-]+)/);
   const [newName, setNewName] = useState("");
@@ -147,6 +159,7 @@ export default function Leagues() {
   const cmM = location.hash.match(/^#\/leagues\/commish\/([A-Za-z0-9]+)\/([0-9a-f]{32})/); // [COMMISH]
   if (cmM) return <CommishAcceptView code={cmM[1].toUpperCase()} invite={cmM[2]} onDone={(l) => { setLeagues(getLeagues()); open(l); }} onCancel={() => { location.hash = "#/leagues"; }} />;
   if (claimM) return <ClaimView code={claimM[1].toUpperCase()} claim={claimM[2]} hcp={myIndex} onDone={(l) => { setLeagues(getLeagues()); open(l); }} onCancel={() => { location.hash = "#/leagues"; }} />;
+  if (!sel && attaching && attaching === hashCode()) return <div className="gs"><div className="frame home lgx"><header className="dash-head"><button className="backbtn" onClick={() => { location.hash = "#/leagues"; }} aria-label="Back"><ChevronLeft size={20} /></button><h2>Leagues</h2><span /></header><div className="panel"><GsLoading label="Opening league" home /></div></div></div>;
   if (sel) return <LeagueView key={sel.code + "|" + acctKey + "|" + (sel._mgmt ? "m" : "g")} l={sel} onBack={close} onLeave={() => { if (sel._mgmt) { dropStaffGrant("league", sel.code); leaveMgmt("league", sel.code); } else forgetLeague(sel.code); close(); }} />;
 
   return (
@@ -270,7 +283,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   const actFull = async (op: string, body: Record<string, any>): Promise<any> => { const r = await leagueAdmin(me, op, body); if (r?.ok) setData(r); return r; };
   const relink = async () => {
     const j = await joinLeague(l.code, myName());
-    if (!j.ok) { setLoadErr("denied"); alert(j.error === "name_taken" || j.error === "claim_required" ? `${myName()} is already on this league's roster. Ask the league admin for your invite link.` : joinError(j.error, myName())); return; }
+    if (!j.ok) { setLoadErr("denied"); void askNotice(j.error === "name_taken" || j.error === "claim_required" ? `${myName()} is already on this league's roster. Ask the league admin for your invite link.` : joinError(j.error, myName())); return; }
     const next = { ...me, memberId: j.memberId, memberToken: j.memberToken };
     rememberLeague(next); setMe(next); load(next); // CTX9: remember() keeps participation only (a grant is never written to the personal list)
   };
@@ -281,7 +294,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     setJoining(true);
     const j = await joinLeague(l.code, myName());
     setJoining(false);
-    if (!j.ok) { alert(joinError(j.error, myName())); return; }
+    if (!j.ok) { void askNotice(joinError(j.error, myName())); return; }
     const next = { ...me, memberId: j.memberId, memberToken: j.memberToken };
     rememberLeague({ code: l.code, name: data?.league?.name || l.name, memberId: j.memberId, memberToken: j.memberToken }); setMe(next); load(next);
   };
@@ -365,7 +378,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   const confirmMine = async (e: LeagueEvent, accept: boolean) => {
     const p = data.me ? e.pending?.[data.me] : null;
     const r = await confirmCard(me, e.id, accept, e.rev ?? 0, p ? { roundCode: p.roundCode, playerId: p.playerId } : undefined);
-    if (!r.ok) alert(r.message || "Couldn't update your card. Try again.");
+    if (!r.ok) void askNotice(r.message || "Couldn't update your card. Try again.");
     load();
   };
   const pendingBanner = myPending.length > 0 ? (
@@ -397,7 +410,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     onOpenWeek={(id) => setEventId(id)} onTab={(t) => setTab(t === "schedule" && wide ? "standings" : t)} onReload={() => load()} onJoin={relink}
     admin={admin ? { addEvent: () => setSheet({ kind: "event" }), editEvent: (e) => setSheet({ kind: "event", ev: e }), season: () => setSheet({ kind: "season", season }), invite: () => setSheet({ kind: "share" }), file: (e) => setSheet({ kind: "file", ev: e }) } : null} /> : null;
   const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={data.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
-    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) alert(e); }} />{commishCol}{membershipCol}</>;
+    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) void askNotice(e); }} />{commishCol}{membershipCol}</>;
 
   return (
     <div className="gs"><div className="frame home lgx">{head}
@@ -406,17 +419,17 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
           <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={data.me} nameOf={nameOf}
             head={<WeekCard compact l={me} ev={ev} season={season} data={data} board={(comp?.boards?.[ev.id] || []).flatMap((b: any) => b.rows)} onReload={() => load()} onJoin={relink} onEditWeek={admin ? () => setSheet({ kind: "event", ev }) : undefined} />}
             onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })} onPairings={() => setSheet({ kind: "pairings", ev })} onFile={() => setSheet({ kind: "file", ev })}
-            onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; let reason = ""; if (cards) { reason = ((await askText(`Its ${cards} card${cards === 1 ? "" : "s"} are deleted too. Give the reason (kept in the league's history).`, { required: true, danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm("This can't be undone.", { danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" }))) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (!e) setEventId(null); else alert(e); }}
-            onRemoveResult={async (mid) => { const reason = ((await askText("Give the reason (kept in the week's history).", { required: true, danger: true, title: `Remove ${nameOf(mid)}'s result?`, confirmLabel: "Remove result" })) || "").trim(); if (!reason) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0, reason }); if (e) alert(e); }}
-            onRelock={async () => { const msg = "Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored."; let reason = ""; if (Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length) { reason = ((await askText(msg + " Give the reason (kept in the week's history).", { required: true, title: "Re-lock this week?", confirmLabel: "Re-lock" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm(msg, { title: "Re-lock this week?", confirmLabel: "Re-lock" }))) return; const e = await act("event.relock", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (e) alert(e); }}
+            onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; let reason = ""; if (cards) { reason = ((await askText(`Its ${cards} card${cards === 1 ? "" : "s"} are deleted too. Give the reason (kept in the league's history).`, { required: true, danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm("This can't be undone.", { danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" }))) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (!e) setEventId(null); else void askNotice(e); }}
+            onRemoveResult={async (mid) => { const reason = ((await askText("Give the reason (kept in the week's history).", { required: true, danger: true, title: `Remove ${nameOf(mid)}'s result?`, confirmLabel: "Remove result" })) || "").trim(); if (!reason) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0, reason }); if (e) void askNotice(e); }}
+            onRelock={async () => { const msg = "Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored."; let reason = ""; if (Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length) { reason = ((await askText(msg + " Give the reason (kept in the week's history).", { required: true, title: "Re-lock this week?", confirmLabel: "Re-lock" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm(msg, { title: "Re-lock this week?", confirmLabel: "Re-lock" }))) return; const e = await act("event.relock", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (e) void askNotice(e); }}
             onFinalize={async (fin) => {
-              if (fin) { if (!(await askConfirm("Results, handicaps, flights and scoring rules are frozen. Changes after this need the week reopened.", { title: "Finalize this week?", confirmLabel: "Finalize week" }))) return; const e = await act("event.finalize", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) alert(e); return; }
+              if (fin) { if (!(await askConfirm("Results, handicaps, flights and scoring rules are frozen. Changes after this need the week reopened.", { title: "Finalize this week?", confirmLabel: "Finalize week" }))) return; const e = await act("event.finalize", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) void askNotice(e); return; }
               const reason = ((await askText("Why are you reopening this week? (kept in the week's history)", { required: true, title: "Reopen this week?", confirmLabel: "Reopen week" })) || "").trim(); if (!reason) return;
-              const e = await act("event.reopen", { eventId: ev.id, reason, ifRev: ev.rev ?? 0 }); if (e) alert(e);
+              const e = await act("event.reopen", { eventId: ev.id, reason, ifRev: ev.rev ?? 0 }); if (e) void askNotice(e);
             }}
-            onPending={async (mid, accept) => { const e = await act(accept ? "result.confirm" : "result.reject", mid === "*" ? { eventId: ev.id, all: true, ifRev: ev.rev ?? 0 } : { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0 }); if (e) alert(e); }}
+            onPending={async (mid, accept) => { const e = await act(accept ? "result.confirm" : "result.reject", mid === "*" ? { eventId: ev.id, all: true, ifRev: ev.rev ?? 0 } : { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0 }); if (e) void askNotice(e); }}
             onMine={(accept) => confirmMine(ev, accept)}
-            onAutoPair={async () => { const e = await act("pairings.auto", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) alert(e); }} />
+            onAutoPair={async () => { const e = await act("pairings.auto", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) void askNotice(e); }} />
         ) : (
           <>
             {seasonBar}
@@ -677,7 +690,7 @@ function EventPanel({ head, ev, season, comp, admin, meId, nameOf, onEdit, onSub
         </div>
       )}
       {boards.length === 0 ? (
-        <p className="lgx-empty">No cards in yet.</p>
+        <p className="lgx-empty">{pending.length > 0 ? "No cards count yet. The ones above are waiting to be confirmed." : "No cards in yet."}</p>
       ) : boards.map((b: any) => (
         <div className="lgx-board" key={b.flight || "all"} data-flight={b.flight}>
           <div className="lgx-flight">{b.flight ? `${flightName(b.flight)} — weekly leaderboard` : "Weekly leaderboard"}</div>
@@ -892,7 +905,7 @@ function AddMembers({ members, onClose, act }: { members: any[]; onClose: () => 
   const onConfirm = async (picks: PickedGolfer[]) => {
     const errs: string[] = [];
     for (const p of picks) { const h = p.hcp != null && String(p.hcp).trim() !== "" ? Number(p.hcp) : null; const e = await act("member.save", { member: { name: p.name, hcp: Number.isFinite(h as number) ? h : null } }); if (e) errs.push(e); }
-    if (errs.length) alert(errs.join("\n"));
+    if (errs.length) void askNotice(errs.join("\n"));
     onClose();
   };
   return <AddGolfers open onClose={onClose} onConfirm={onConfirm} friends={friends} recent={recent} existingKeys={existing} maxAdd={60} signedIn={!!getAccount()} />;

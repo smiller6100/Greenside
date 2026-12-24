@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import { askConfirm } from "../components/ui/ask9"; // WSF: removing a golfer asks first
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode, Play, Lock, Shield, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -963,7 +964,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
                 <div className="cu-btns">
                   {canManualAssign && <button style={{ background: state.teams.A.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "A" })}>{state.teams.A.name.split(" ")[0]}</button>}
                   {canManualAssign && <button style={{ background: state.teams.B.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "B" })}>{state.teams.B.name.split(" ")[0]}</button>}
-                  <button className="cu-x" onClick={() => send({ type: "rosterRemove", id: p.id })}><X size={13} /></button>
+                  <button className="cu-x" aria-label={`Remove ${p.name} from the Cup`} onClick={async () => { if (await askConfirm(`Remove ${p.name} from this Cup? They can be invited again later.`, { title: "Remove golfer", confirmLabel: "Remove", danger: true })) send({ type: "rosterRemove", id: p.id }); }}><X size={16} /></button>
                 </div>
               </div>
             ))}

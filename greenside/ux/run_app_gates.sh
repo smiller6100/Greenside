@@ -39,6 +39,9 @@ ux/rshared2_addgolfers_test.mjs
 ux/par9_app_test.mjs
 ux/tournament_t5_test.mjs
 ux/tournament_t6_test.mjs
+ux/wsf_shotgun_app_test.mjs
+ux/wsf_league_season_app_test.mjs
+ux/wsf_cup_final_app_test.mjs
 ux/spect_app_test.mjs
 ux/p11_reconcile_app_test.mjs
 ux/p11_mapper_app_test.mjs

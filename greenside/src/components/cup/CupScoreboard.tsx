@@ -76,11 +76,15 @@ export default function CupScoreboard({ state, st, current }: { state: any; st: 
               <span className="cupsb-line" style={{ left: pct(st.holder === "A" ? st.toRetain : st.toWin) }} />
               <span className="cupsb-line" style={{ left: pct(total - (st.holder === "B" ? st.toRetain : st.toWin)) }} />
             </div>
-            <div className="cupsb-legend">
-              <span className="cupsb-key"><i className="is-solid" />Confirmed</span>
-              {projDiff ? <span className="cupsb-key"><i className="is-hatch" />Projected <b>{fp(st.projected.A)}–{fp(st.projected.B)}</b></span> : <span className="cupsb-key"><i className="is-hatch" />Projected</span>}
-              <span className="cupsb-key"><Trophy size={11} aria-hidden="true" />{fp(st.toWin)} to win{holderName ? ` · ${fp(st.toRetain)} retains` : ""}</span>
-            </div>
+            {state.finalizedAt ? ( /* WSF: a finalized Cup has no projection and nothing left to win */
+              <div className="cupsb-legend" data-testid="cup-final-legend"><span className="cupsb-key"><Trophy size={11} aria-hidden="true" />Final · {fp(st.banked.A + st.banked.B)} of {fp(total)} points awarded</span></div>
+            ) : (
+              <div className="cupsb-legend">
+                <span className="cupsb-key"><i className="is-solid" />Confirmed</span>
+                {projDiff ? <span className="cupsb-key"><i className="is-hatch" />Projected <b>{fp(st.projected.A)}–{fp(st.projected.B)}</b></span> : <span className="cupsb-key"><i className="is-hatch" />Projected</span>}
+                <span className="cupsb-key"><Trophy size={11} aria-hidden="true" />{fp(st.toWin)} to win{holderName ? ` · ${fp(st.toRetain)} retains` : ""}</span>
+              </div>
+            )}
             {needLine && <div className="cupsb-need">{needLine}</div>}
           </>
         ) : <div className="cupsb-need"><span>No matches yet — the board fills in as pairings are set.</span></div>}

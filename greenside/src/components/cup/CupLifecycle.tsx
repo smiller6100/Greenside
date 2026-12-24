@@ -92,13 +92,13 @@ export function FinalizeCup({ state, send, lastAck, ops }: { state: any; send: (
           <button className="linkbtn" onClick={() => send({ type: "cupFinalize", reopen: true, reason: "Reopened by commissioner" })}><Unlock size={13} aria-hidden="true" /> Reopen</button></div>
       ) : confirm ? (
         <div className="cupl-state">
-          <div><b>{st.complete ? "Lock the results?" : `${(state.matches || []).length - (state.matches || []).filter((m: any) => matchResultFor(state, m, byId).final).length} match(es) aren't final`}</b>
+          <div><b>{st.complete ? "Lock the results?" : ((n: number) => `${n} match${n === 1 ? " isn't" : "es aren't"} final`)((state.matches || []).length - (state.matches || []).filter((m: any) => matchResultFor(state, m, byId).final).length)}</b>
             <span>{st.complete ? "Everyone's board shows the final result; scores lock." : "Say why you're finalizing early (e.g. weather) — it's recorded."}</span></div>
           {!st.complete && <input className="dash-pw" style={{ margin: "8px 0 0" }} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" maxLength={140} />}
           {stoppedN > 0 && ( /* CUP9 — the Terms of Competition decision for matches under way, made explicit and recorded */
             <div className="cup9-pol" role="radiogroup" aria-label={`${stoppedN} match${stoppedN === 1 ? "" : "es"} under way`}>
               <span className="cup9-pol-h">{stoppedN} match{stoppedN === 1 ? " is" : "es are"} under way</span>
-              {([["halve", "Halve them", "½ point each"], ["asis", "Leader wins", "All square is halved"]] as const).map(([id, l, sub]) => (
+              {([["halve", "Halve them", "½ point each"], ["asis", "Leader wins", "The side ahead takes the point; all square is halved"]] as const).map(([id, l, sub]) => (
                 <button key={id} type="button" role="radio" aria-checked={pol === id} className={`cup9-pol-opt ${pol === id ? "on" : ""}`} onClick={() => setPol(id)}><b>{l}</b><em>{sub}</em></button>
               ))}
             </div>

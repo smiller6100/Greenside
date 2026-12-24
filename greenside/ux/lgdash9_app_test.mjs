@@ -301,7 +301,12 @@ try {
   const cm = await ctxFor(390, 844, [{ code: L.code, name: "Wanaki League", memberId: "", adminSecret: L.adminSecret }], { id: sam.id, secret: sam.secret, name: "Sam Commish" });
   await openLeague(cm.pg);
   ok(await cm.pg.locator("[data-testid=lg9-block]").getAttribute("data-code") === "not_member" && await cm.pg.locator("[data-testid=lg9-join]").count() === 1 && await cm.pg.locator("[data-testid=lg9-tools]").count() === 1, "commissioner (not playing): no Start; 'Add me to the roster'; commissioner tools at the end");
-  ok(/On the course this week: .*Amy Day/.test(await cm.pg.locator("[data-testid=lg9-tools]").innerText()), "commissioner: sees who is on the course this week");
+  { // WSF: a golfer whose card is in is no longer listed as "on the course"; only rounds still being played are
+    const tools = (await cm.pg.locator("[data-testid=lg9-tools]").innerText()).replace(/\s+/g, " ");
+    const S9 = await api(`/api/league/${L.code}/state`, null, A); const cur9 = S9.events.find((e) => e.id === W5.id);
+    const still = Object.keys(S9.starts?.[W5.id] || {}).filter((id) => !cur9.results?.[id] && !cur9.pending?.[id]).map((id) => S9.members.find((m) => m.id === id)?.name);
+    ok(!!cur9.results[amy.memberId] && !/On the course this week:[^.]*Amy Day/.test(tools) && (still.length ? tools.includes(`On the course this week: ${still.join(", ")}`) : !/On the course/.test(tools)), `commissioner: sees who is still on the course this week; Amy's card is in so she is not listed (still out: ${still.join(", ") || "nobody"} | ${tools.slice(-90)})`);
+  }
   await shot(cm.pg, "commish_notplaying", ["coastal", "apex"]);
   await cm.pg.locator("[data-testid=lg9-join]").click();
   await cm.pg.waitForSelector("[data-testid=lg9-start]", { timeout: 10000 }).catch(() => {});

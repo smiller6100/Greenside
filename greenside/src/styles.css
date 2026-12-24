@@ -1640,6 +1640,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cu-btns { display: flex; gap: 5px; }
 .cu-btns button { border: none; color: #fff; border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .cu-btns .cu-x { background: rgba(0,0,0,.12); color: var(--mut); padding: 5px 7px; }
+/* WSF: assigning a team and removing a golfer are thumb targets (44px), never 26px chips */
+.cu-btns button { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.cu-btns { gap: 8px; }
 .cup-addsess { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px; margin-top: 8px; }
 .cup-sess-ed { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px; margin-bottom: 8px; }
 .cse-del { border: none; background: transparent; color: var(--mut); cursor: pointer; padding: 0; margin-left: 2px; display: inline-flex; }
@@ -6541,3 +6544,8 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .lpa .cfr-row select { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
 .lpa .cfr-row .ghostbtn { margin-left: 0; min-height: 44px; }
 .lpa .cfr-row b { flex: 0 0 auto; min-width: 64px; }
+
+/* WSF: the Cup final card says how stopped matches were settled */
+.cupfin-pol { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--mut); }
+/* WSF: the commissioner's "Waiting for you" line names the golfers in full (wraps, never clipped) */
+.lg9-todorow .lg9-evm em { white-space: normal; overflow: visible; text-overflow: clip; }

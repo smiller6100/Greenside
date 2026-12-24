@@ -66,6 +66,26 @@ export async function joinLeagueByCode(code: string, name: string, hcp?: number 
   return l;
 }
 
+// WSF — leagues follow the account: a signed-in golfer who opens their league on a device that does not have it yet
+// (a link, a second phone, a desktop) is re-attached to the roster spot their account already holds, and a
+// commissioner account gets its league back. It never creates a roster spot and never takes one by name; an account
+// with no place in the league gets nothing (the screen then offers the ordinary join).
+export async function attachLeague(code: string): Promise<MyLeague | null> {
+  if (!getAccount() || !/^[A-Z0-9]{4,6}$/.test(code)) return null;
+  try {
+    const info = await leagueInfo(code); if (!info || !info.ok) return null;
+    const r = await fetch(`/api/league/${code}/join`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ attachOnly: true }) });
+    const j: any = await r.json().catch(() => ({}));
+    let l: MyLeague | null = j && j.ok && j.memberId ? { code, name: info.name || code, memberId: j.memberId, memberToken: j.memberToken } : null;
+    if (!l) { // no roster spot: a commissioner is recognised by the account alone (verified on every request)
+      const s: any = await (await fetch(`/api/league/${code}/state`, { headers: lhead({}) })).json().catch(() => ({}));
+      if (s && s.ok && s.role === "admin") l = { code, name: info.name || code, memberId: "" };
+    }
+    if (l) remember(l);
+    return l;
+  } catch { return null; }
+}
+
 // Take a roster position with an admin-issued invite (link / QR / code).
 export async function claimInfo(code: string, claim: string): Promise<{ ok: boolean; league?: string; name?: string; error?: string } | null> {
   try { const r = await fetch(`/api/league/${code}/claim-info`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ claim }) }); return (await r.json().catch(() => ({ ok: false }))) as any; } catch { return null; }
@@ -160,11 +180,26 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 // WS-LG: golfers the league didn't file because their card isn't ready on the round (server's per-golfer reasons).
 export const notReadyText = (list: { message: string }[]) => `Not filed yet: ${list.map((g) => g.message).join(" ")}`;
 export type FileOverride = "date" | "tee" | "incomplete" | "unsynced" | "unverified";
+// WSF — how a filed card's event reads to the golfer: "Week 2 (Dec 14 – 20)", never a raw ISO date.
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dShort = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8)}` : d);
+export function submitWhen(d: any): string {
+  const a = String(d.windowStart || d.eventDate || ""), b = String(d.windowEnd || d.eventDate || "");
+  const range = !a ? "" : a === b ? dShort(a) : a.slice(0, 7) === b.slice(0, 7) ? `${dShort(a)} – ${+b.slice(8)}` : `${dShort(a)} – ${dShort(b)}`;
+  return d.eventName ? (range ? `${d.eventName} (${range})` : String(d.eventName)) : range;
+}
 export function submitMessage(d: any): string {
   const parts: string[] = [];
-  const own = d.matched || 0;
-  parts.push(own ? `Submitted — ${own} card${own === 1 ? "" : "s"} recorded for ${d.eventDate}.` : `Submitted for ${d.eventDate}.`);
-  if (d.pending?.length) parts.push(`${d.pending.join(", ")} ${plural(d.pending.length, "needs", "need")} to confirm ${plural(d.pending.length, "their card", "their cards")} in Leagues (or the admin confirms).`);
+  const own = d.matched || 0; const when = submitWhen(d);
+  parts.push(own ? `Submitted — ${own} card${own === 1 ? "" : "s"} recorded for ${when}.` : `Submitted for ${when}.`);
+  // WSF — an off-date card (makeup / playing ahead / another day) waits for the COMMISSIONER, not for its golfer.
+  const off: string[] = Array.isArray(d.offdate) ? d.offdate : [];
+  const others: string[] = (d.pending || []).filter((n: string) => !off.includes(n));
+  if (off.length) {
+    const kind = d.timing === "makeup" ? "Makeup round" : d.timing === "advance" ? "Played ahead" : "Played on another day";
+    parts.push(`${kind}: the commissioner approves ${off.length === 1 ? `${off[0]}'s card` : `the cards of ${off.join(", ")}`} before ${plural(off.length, "it counts", "they count")}.`);
+  }
+  if (others.length) parts.push(`${others.join(", ")} ${plural(others.length, "needs", "need")} to confirm ${plural(others.length, "their card", "their cards")} in Leagues (or the admin confirms).`);
   if (d.incomplete?.length) parts.push(`${d.incomplete.length} card${d.incomplete.length === 1 ? " is" : "s are"} not finished yet.`);
   if (d.kept?.length) parts.push(`${d.kept.join(", ")} already ${plural(d.kept.length, "has", "have")} a card from another round this week.`);
   if (d.conflicts?.length) parts.push(`${d.conflicts.join(", ")} ${plural(d.conflicts.length, "is", "are")} already matched to another member.`);

@@ -4,7 +4,7 @@
 //   3 the standings around me (leader + my neighbours), one tap to the full table
 //   4 recent results and the next weeks
 //   5 commissioner tools, last and compact, only for commissioners
-import { ChevronRight, Trophy, Calendar, Plus, Settings2, UserPlus, FileUp } from "lucide-react";
+import { ChevronRight, Trophy, Calendar, Plus, Settings2, UserPlus, FileUp, Clock } from "lucide-react";
 import type { LeagueEvent, Season } from "../../../lib/leagueCore";
 import type { MyLeague } from "../../../lib/leagues";
 import { dashModel, ordinal } from "../../../lib/leagueDash";
@@ -34,6 +34,28 @@ export default function LeagueOverview({ l, data, season, comp, events, wide, on
       {admin && <button className="lg9-cta" onClick={admin.addEvent}><Plus size={20} aria-hidden="true" /><span>Add a week</span></button>}
     </section>
   );
+
+  // WSF — a commissioner sees at once which weeks hold cards waiting for them (makeup / ahead / unverified), one tap
+  // from the week. Shown only when there is something to do.
+  const waiting = admin ? events.filter((e) => !e.finalizedAt && e.status !== "cancelled" && Object.keys(e.pending || {}).length > 0) : [];
+  const todo = waiting.length ? (
+    <section className="lg9-block" aria-labelledby="lg9-todo-h" data-testid="lg9-todo">
+      <div className="lg9-blockhead static" id="lg9-todo-h"><Clock size={16} aria-hidden="true" /><span>Waiting for you</span></div>
+      {waiting.map((e) => {
+        const ps = Object.entries(e.pending || {}) as [string, any][]; const off = ps.filter(([, p]) => p.reason === "offdate");
+        const who = ps.map(([id, p]) => (p.isSub ? p.playedBy : nameOf(id))).join(", ");
+        const kind = off.length === ps.length ? (off.every(([, p]) => p.timing === "makeup") ? "makeup" : off.every(([, p]) => p.timing === "advance") ? "played ahead" : "off-date") : "";
+        return (
+          <button key={e.id} className="lg9-evrow lg9-todorow" onClick={() => onOpenWeek(e.id)} data-testid="lg9-todo-row">
+            <span className="lg9-evd">{dayShort(e.date)}</span>
+            <span className="lg9-evm"><b>{e.name || "League week"}</b><em>{ps.length} {kind ? `${kind} ` : ""}card{ps.length === 1 ? "" : "s"} to approve · {who}</em></span>
+            <span className="lg9-evr" />
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        );
+      })}
+    </section>
+  ) : null;
 
   const tied = !!m.me && /^T/.test(m.me.pos);
   const mine = m.me && m.me.played === 0 ? <p className="lg9-quiet" data-testid="lg9-season">No weeks played yet this season{m.me.of ? ` · ${m.me.of} golfers in the standings` : ""}.</p> : m.me ? (
@@ -91,18 +113,19 @@ export default function LeagueOverview({ l, data, season, comp, events, wide, on
         <button className="lgx-btn sm" onClick={admin.invite}><UserPlus size={15} aria-hidden="true" /> Invite</button>
         <button className="lgx-btn sm" onClick={admin.season}><Settings2 size={15} aria-hidden="true" /> Season</button>
       </div>
-      {cur && data.starts?.[cur.id] && Object.keys(data.starts[cur.id]).length > 0 && (
-        <p className="lg9-quiet">On the course this week: {Object.keys(data.starts[cur.id]).map(nameOf).join(", ")}</p>
-      )}
+      {(() => { // WSF: a golfer whose card is already in (or waiting for approval) is no longer "on the course"
+        const out = cur ? Object.keys(data.starts?.[cur.id] || {}).filter((id) => !cur.results?.[id] && !cur.pending?.[id]) : [];
+        return out.length > 0 ? <p className="lg9-quiet">On the course this week: {out.map(nameOf).join(", ")}</p> : null;
+      })()}
     </section>
   ) : null;
 
   return wide ? (
     <div className="lg9-grid" data-testid="lg9-overview">
-      <div>{hero}{mine}{tools}</div>
+      <div>{hero}{todo}{mine}{tools}</div>
       <div>{standings}{recent}{upcoming}</div>
     </div>
   ) : (
-    <div data-testid="lg9-overview">{hero}{mine}{standings}{recent}{upcoming}{tools}</div>
+    <div data-testid="lg9-overview">{hero}{todo}{mine}{standings}{recent}{upcoming}{tools}</div>
   );
 }
