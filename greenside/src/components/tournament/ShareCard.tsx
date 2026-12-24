@@ -5,12 +5,14 @@
 //   clubhouse display        show this event on the club's display link (the pace TV), on/off
 // Every change is a server action recorded in the event history.
 import { useState } from "react";
+import { EventBrandSheet } from "../EventBrand";
 import { Eye, EyeOff, RefreshCw, Copy, Check, Tv, Link2, ShieldCheck } from "lucide-react";
 import type { TourView, NamesMode } from "../../lib/tournamentApi";
 import { tourShare, errText, fmtWhen } from "../../lib/tournamentApi";
 import { Seg } from "./TourPrimitives";
 
 export default function ShareCard({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
+  const [brandOpen, setBrandOpen] = useState(false); // GAP3
   const sh = v.share || { names: "consent" as NamesMode };
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
@@ -29,6 +31,7 @@ export default function ShareCard({ v, reload }: { v: TourView; reload: () => Pr
   if (v.status === "cancelled") return null;
   return (
     <section className="tn-card t5-share" aria-label="Sharing and privacy">
+      {brandOpen && <EventBrandSheet orgId={v.orgId || ""} code={v.code} onClose={() => setBrandOpen(false)} />}
       <h3><ShieldCheck size={16} /> Sharing and privacy</h3>
       <div className="tn-field"><span>Names on public boards</span>
         <Seg small label="Names on public boards" value={sh.names} onChange={(n) => can && run({ action: "settings", names: n }, "names")} options={[{ id: "consent", label: "With consent", hint: "initials otherwise" }, { id: "initials", label: "Initials only" }, { id: "full", label: "Full names" }]} />
@@ -49,6 +52,10 @@ export default function ShareCard({ v, reload }: { v: TourView; reload: () => Pr
         <div className="t5-share-acts"><button className={"tn-btn sm " + (sh.display ? "ghost" : "primary")} aria-pressed={!!sh.display} disabled={!can || !!busy} onClick={() => run({ action: "settings", display: !sh.display }, "display")}>{sh.display ? "Take off display" : "Show on display"}</button></div>
       </div>
       {msg && <p className="tn-err" role="alert">{msg}</p>}
+      <div className="tn-field"><span>Event branding</span>
+        <button className="ghostbtn" data-testid="evb-open" style={{ minHeight: 44, width: "auto", padding: "0 14px" }} onClick={() => setBrandOpen(true)}>Title banner and sponsor</button>
+        <small className="tn-help">Shown above the leaderboard on the clubhouse display, the spectator link and the registration page.</small>
+      </div>
     </section>
   );
 }

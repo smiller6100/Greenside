@@ -89,6 +89,10 @@ const COVER = {
   [`^${E("/api/org/")}${ORG}${E("/tournament/")}${TC}${E("/share")}$`]: ["tournament-share"],
   [`^${E("/api/org/")}${ORG}${E("/tv-tour")}$`]: ["tv-tour-member", "tv-tour-foreign-key"],
   [`^${E("/api/org/")}${ORG}${E("/tv-live")}$`]: ["tv-live-foreign-key"],
+  [`^${E("/api/org/")}${ORG}${E("/display-live")}$`]: ["display-live-foreign-key"],
+  [`^${E("/api/org/")}${ORG}${E("/tv-brand")}$`]: ["tv-brand-member", "tv-brand-foreign-key"],
+  [`^${E("/api/org/")}${ORG}${E("/watch-extras")}$`]: ["watch-extras-foreign-key"],
+  [`^${E("/api/org/")}${ORG}${E("/event-brand/")}${TC}$`]: ["event-brand-get", "event-brand-post"],
   // Routes added by the other final workstreams (course displays: B; the test club's simulation: D).
   [`^${E("/api/org/")}${ORG}${E("/display")}$`]: ["display-member", "display-foreign-key", "display-anon"],
   [`^${E("/api/org/")}${ORG}${E("/course-map")}$`]: ["course-map-member", "course-map-foreign-key", "course-map-anon"],
@@ -190,6 +194,12 @@ const ROWS = [
   { id: "display-course-clear", m: "POST", p: (o) => `/api/org/${o}/display-course`, body: { action: "clear" } },
   { id: "sim-start", m: "POST", p: (o) => `/api/org/${o}/sim`, body: { action: "start", groups: 4, speed: 60 }, ownerSkip: "simulated activity exists for the test club only: an ordinary club's own owner is refused the same way (asserted below)" },
   { id: "sim-stop", m: "POST", p: (o) => `/api/org/${o}/sim`, body: { action: "stop" }, ownerSkip: "as sim-start" },
+  { id: "tv-brand-member", m: "GET", p: (o) => `/api/org/${o}/tv-brand` },
+  { id: "tv-brand-foreign-key", m: "GET", p: (o) => `/api/org/${o}/tv-brand`, h: { "x-tv-key": BKEY }, anon: true, ownerH: { "x-tv-key": AKEY } },
+  { id: "watch-extras-foreign-key", m: "GET", p: (o) => `/api/org/${o}/watch-extras`, h: { "x-watch-key": BKEY }, anon: true, ownerSkip: "a spectator link's own extras are covered by display_gap3_test" },
+  { id: "event-brand-get", m: "GET", p: (o, c) => `/api/org/${o}/event-brand/${c.o}`, swap: true },
+  { id: "event-brand-post", m: "POST", p: (o, c) => `/api/org/${o}/event-brand/${c.o}`, body: { title: "Injected banner", banner: null }, swap: true, ownerSkip: "would change the fixture's branding; the owner path is covered by display_gap3_test" },
+  { id: "display-live-foreign-key", m: "GET", p: (o) => `/api/org/${o}/display-live`, h: WS(BKEY), anon: true, ownerSkip: "the display's own push socket is covered by display_gap3_test" },
   { id: "tv-live-foreign-key", m: "GET", p: (o) => `/api/org/${o}/tv-live`, h: WS(BKEY), anon: true, ownerSkip: "the display's own socket is covered by cup9_tv_test" },
 ];
 // every matrix id named in COVER has a row, and every row is named by a pattern

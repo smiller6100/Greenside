@@ -58,12 +58,23 @@ type PaceLink = { type: "round" | "cup"; code: string; at: number; epoch?: numbe
 const PACE_LINK_CAP = 300;
 // DISPLAY-B — the club's course for its displays: a CATALOG identity (canonical id), never geometry. `at` is the
 // catalog's coordinate, kept only so a group is drawn on this course when its round is played here.
-type DisplayCourse = { cid: string; name: string; at: [number, number] | null; setAt: number; by: string; auto: boolean };
+type DisplayCourse = { cid: string; name: string; at: [number, number] | null; setAt: number; by: string; auto: boolean; layout?: string | null };
 function normDisplayCourse(b: any, by: string, auto: boolean): DisplayCourse | null {
   const cid = String(b?.cid || ""); if (!/^[A-Za-z0-9_:.-]{1,80}$/.test(cid)) return null;
   const la = Number(b?.at?.[0]), ln = Number(b?.at?.[1]);
-  return { cid, name: String(b?.name || "Course").slice(0, 120), at: Array.isArray(b?.at) && Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180 ? [la, ln] : null, setAt: Date.now(), by: String(by || "").slice(0, 80), auto };
+  // GAP3 — composed nines ("n:red+white"): the played combination of a facility with named nines; the Worker has
+  // already had the catalog confirm it. Anything else is the course's own numbering.
+  const layout = typeof b?.layout === "string" && /^n:[a-z0-9]{1,16}(\+[a-z0-9]{1,16}){0,3}$/.test(b.layout) ? b.layout : null;
+  return { cid, name: String(b?.name || "Course").slice(0, 120), at: Array.isArray(b?.at) && Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180 ? [la, ln] : null, setAt: Date.now(), by: String(by || "").slice(0, 80), auto, ...(layout ? { layout } : {}) };
 }
+// GAP3 — a club with more than one course (or a facility of composed nines): the FIRST is the default every display
+// draws; the others can be chosen per display. Stored as `displayCourse` (default, unchanged key) + `displayCoursesMore`.
+const DISPLAY_COURSES_MAX = 8;
+const sameDc = (a: { cid: string; layout?: string | null }, b: { cid: string; layout?: string | null }) => a.cid === b.cid && (a.layout || null) === (b.layout || null);
+// GAP3 — clubhouse displays hold ONE hibernating socket on the club's own object (tag "disp"): the club is told when
+// a group first goes out, so a quiet display re-reads at once instead of waiting for its quiet timer. Nothing is sent
+// on it but that nudge; it costs nothing while idle.
+const DISP_TAG = "disp", DISP_MAX = 60;
 // Constant-time string compare (display-key hash check): no early exit on the first differing character.
 function sameHash(a: string, b: string): boolean {
   if (typeof a !== "string" || typeof b !== "string" || !a || a.length !== b.length) return false;
@@ -291,7 +302,7 @@ export class Organization implements DurableObject {
       const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
       const paceWdEpoch = (await this.ctx.storage.get<number>("paceWdEpoch")) || 0; // WS-CID — in-flight re-check baseline
       const displayCourse = (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null; // DISPLAY-B
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, staffRev: intentStatus(await this.staffRevIntents()), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P13: test club only
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, displayCourses: await this.displayCourses(), staffRev: intentStatus(await this.staffRevIntents()), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P13: test club only
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -375,6 +386,28 @@ export class Organization implements DurableObject {
       return Response.json({ ok: true, map: r.map });
     }
 
+    // GAP3 — a clubhouse display's push socket (worker-internal: the Worker has checked the display key and passes its
+    // hash). Hibernating; "ping" is answered by the runtime without waking the object.
+    if (path.endsWith("/display-connect") && request.method === "GET") {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return Response.json({ ok: false, error: "upgrade-required" }, { status: 426 });
+      const hash = request.headers.get("x-disp-hash") || "";
+      const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
+      if (!tvk || !sameHash(hash, tvk.hash)) return Response.json({ ok: false }, { status: 403 });
+      if (this.ctx.getWebSockets(DISP_TAG).length >= DISP_MAX) return Response.json({ ok: false, error: "busy" }, { status: 503 });
+      const pair = new WebSocketPair();
+      try { this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); } catch { /* */ }
+      this.ctx.acceptWebSocket(pair[1], [DISP_TAG]);
+      pair[1].serializeAttachment({ h: hash, n: 0 });
+      pair[1].send(JSON.stringify({ t: "snap", v: 1, d: { n: 0 } }));
+      const proto = (request.headers.get("sec-websocket-protocol") || "").split(",")[0].trim();
+      return new Response(null, { status: 101, webSocket: pair[0], headers: proto ? { "sec-websocket-protocol": proto } : {} });
+    }
+    // GAP3 — worker-internal nudge: a group of one of this club's rounds just went out (or the test club's simulation
+    // started). Tells every display to re-read now. Carries nothing about the group.
+    if (path.endsWith("/display-wake") && request.method === "POST") {
+      return Response.json({ ok: true, sent: this.dispWake() });
+    }
+
     // F-D — public display key check (worker-internal). The Worker sends the SHA-256 of the presented key;
     // returns only what the public TV route needs to build its minimal payload.
     if (path.endsWith("/tv-key-check") && request.method === "POST") {
@@ -388,7 +421,7 @@ export class Organization implements DurableObject {
       const rs = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
       const seen: Record<string, { hole: number; at: number }> = {};
       for (const [k, v] of Object.entries(rs)) if (v) seen[k] = { hole: v.hole, at: v.at };
-      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen, displayCourse: (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null, paceWdEpoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, ...(await this.sbxExtras(meta, false)) });
+      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen, displayCourse: (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null, displayCourses: await this.displayCourses(), paceWdEpoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, ...(await this.sbxExtras(meta, false)) });
     }
 
     // DISPLAY-B — worker-internal: remember the course this club's displays draw when staff have not chosen one. The
@@ -546,10 +579,11 @@ export class Organization implements DurableObject {
     if (path.endsWith("/tv-key") && request.method === "POST") {
       if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
-      if (b?.action === "disable") { await this.ctx.storage.delete("tvkey"); return Response.json({ ok: true, enabled: false }); }
+      if (b?.action === "disable") { await this.ctx.storage.delete("tvkey"); this.dispRevoke(null); return Response.json({ ok: true, enabled: false }); }
       const hash = String(b?.hash || "");
       if (!/^[0-9a-f]{64}$/.test(hash)) return this.bad("missing");
       await this.ctx.storage.put("tvkey", { hash, at: Date.now(), by: actor });
+      this.dispRevoke(hash); // GAP3: every display socket holding an earlier key is closed at once
       return Response.json({ ok: true, enabled: true });
     }
 
@@ -558,10 +592,24 @@ export class Organization implements DurableObject {
     if (path.endsWith("/display-course") && request.method === "POST") {
       if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
-      if (b?.action === "clear") { await this.ctx.storage.delete("displayCourse"); return Response.json({ ok: true, displayCourse: null }); }
+      if (b?.action === "clear") { await this.ctx.storage.delete(["displayCourse", "displayCoursesMore"]); return Response.json({ ok: true, displayCourse: null, displayCourses: [] }); }
+      const all = await this.displayCourses();
+      if (b?.action === "remove") { // GAP3: take one course off the list; the next one becomes the default
+        const left = all.filter((x) => !sameDc(x, { cid: String(b.cid || ""), layout: b.layout || null }));
+        if (left.length === all.length) return Response.json({ ok: false, error: "not-listed" }, { status: 404 });
+        await this.putDisplayCourses(left);
+        return Response.json({ ok: true, displayCourse: left[0] || null, displayCourses: left });
+      }
       const dc = normDisplayCourse(b, actor, false); if (!dc) return this.bad("missing");
-      await this.ctx.storage.put("displayCourse", dc);
-      return Response.json({ ok: true, displayCourse: dc });
+      if (b?.add === true) { // GAP3: a further course / layout a display may be pointed at (the default stays)
+        if (all.some((x) => sameDc(x, dc))) return Response.json({ ok: true, displayCourse: all[0], displayCourses: all, already: true });
+        if (all.length >= DISPLAY_COURSES_MAX) return Response.json({ ok: false, error: "A club can list up to 8 courses for its displays." }, { status: 409 });
+        const next = [...all, dc]; await this.putDisplayCourses(next);
+        return Response.json({ ok: true, displayCourse: next[0], displayCourses: next });
+      }
+      const next = [dc, ...all.filter((x) => !sameDc(x, dc))].slice(0, DISPLAY_COURSES_MAX); // the default; the others stay listed
+      await this.putDisplayCourses(next);
+      return Response.json({ ok: true, displayCourse: dc, displayCourses: next });
     }
 
     // F2 — staff remove a shared round from the club's board (runBoard). The round keeps its own consent
@@ -785,6 +833,7 @@ export class Organization implements DurableObject {
         const sim: SimCfg = { on: true, startedAt: now, by: this.actor(request), groups, speed };
         await this.ctx.storage.put("sbxSim", sim);
         await this.sbxAudit(sim.by, "sim-start", { groups, speed });
+        this.dispWake(); // GAP3: the test club's displays show the simulated groups at once
         return Response.json({ ok: true, sim: { ...sim, running: true } });
       }
       if (b?.action === "stop") {
@@ -799,6 +848,38 @@ export class Organization implements DurableObject {
 
     return new Response("Not found", { status: 404 });
   }
+
+  // ---- GAP3: display courses + display push ----
+  async displayCourses(): Promise<DisplayCourse[]> {
+    const first = await this.ctx.storage.get<DisplayCourse>("displayCourse");
+    const more = (await this.ctx.storage.get<DisplayCourse[]>("displayCoursesMore")) || [];
+    const out: DisplayCourse[] = [];
+    for (const x of [first, ...(Array.isArray(more) ? more : [])]) if (x && x.cid && !out.some((y) => sameDc(x, y))) out.push(x);
+    return out.slice(0, DISPLAY_COURSES_MAX);
+  }
+  async putDisplayCourses(l: DisplayCourse[]): Promise<void> {
+    if (!l.length) { await this.ctx.storage.delete(["displayCourse", "displayCoursesMore"]); return; }
+    await this.ctx.storage.put({ displayCourse: l[0], displayCoursesMore: l.slice(1) });
+  }
+  dispWake(): number {
+    let n = 0;
+    for (const ws of this.ctx.getWebSockets(DISP_TAG)) {
+      try { const a: any = ws.deserializeAttachment() || {}; a.n = (Number(a.n) || 0) + 1; ws.serializeAttachment(a); ws.send(JSON.stringify({ t: "snap", v: a.n + 1, d: { n: a.n } })); n++; } catch { /* closed */ }
+    }
+    return n;
+  }
+  dispRevoke(keep: string | null): void {
+    for (const ws of this.ctx.getWebSockets(DISP_TAG)) {
+      let h = ""; try { h = String((ws.deserializeAttachment() as any)?.h || ""); } catch { /* */ }
+      if (keep && h === keep) continue;
+      try { ws.send(JSON.stringify({ t: "bye", why: "revoked" })); } catch { /* */ }
+      try { ws.close(4403, "revoked"); } catch { /* */ }
+    }
+  }
+  // A display says nothing on this socket but "ping" (answered by the runtime). Anything else ends it.
+  async webSocketMessage(ws: WebSocket, _m: string | ArrayBuffer) { try { ws.close(4400, "no-input"); } catch { /* */ } }
+  async webSocketClose(ws: WebSocket) { try { ws.close(); } catch { /* */ } }
+  async webSocketError(ws: WebSocket) { try { ws.close(); } catch { /* */ } }
 
   // P13 (workstream D) — the test club's audit trail (who, when, what) for resets and the simulation. Newest first, capped.
   async sbxAudit(by: string, action: string, detail: any): Promise<{ at: number; by: string; action: string; detail: any }> {

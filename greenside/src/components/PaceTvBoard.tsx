@@ -12,7 +12,7 @@ import { DEFAULT_LAYOUT, type CourseDisplay, type TvLayout } from "../lib/course
 // groups, pace and competition boards are overlays that come and go. Four layouts (course only / leaderboard left /
 // leaderboard right / leaderboard only). When the course cannot be drawn the board says why and the leaderboard and
 // pace list take the whole screen.
-type Data = (TvPayload & { groups?: number; markers?: number[] }) | null;
+type Data = (TvPayload & { groups?: number; markers?: number[]; markerHoles?: number[] }) | null;
 const WHY = (c: CourseDisplay | null | undefined, staff: boolean): string | null => {
   if (!c) return null;
   const n = c.course?.name || "This course";
@@ -47,7 +47,10 @@ export default function PaceTvBoard({ data, error, full, onToggleFull, course, l
   const showMap = eff !== "board", showBoard = eff !== "map";
   const why = layout !== "board" || course?.state === "unset" ? WHY(course, !!onChooseCourse) : null;
   const byNo = new Map((data?.rows || []).map((r) => [r.no, r]));
-  const markers: MapMarker[] = mapped ? (data?.markers || []).map((no) => byNo.get(no)).filter((r): r is NonNullable<typeof r> => !!r && r.hole != null).map((r) => ({ no: r.no, hole: r.hole as number, status: r.status, pace: r.pace })) : [];
+  // GAP3 — the server says which hole each marker is drawn on (on composed nines the display's hole number is not the
+  // group's own hole number); an older server sends none and the group's hole is used.
+  const markers: MapMarker[] = [];
+  if (mapped) (data?.markers || []).forEach((no, i) => { const r = byNo.get(no); const hole = Number.isInteger(data?.markerHoles?.[i]) ? (data!.markerHoles![i] as number) : r?.hole; if (r && r.hole != null && hole != null) markers.push({ no: r.no, hole, status: r.status, pace: r.pace }); });
   const out = data ? (data.groups ?? data.rows.filter((r) => r.hole != null).length) : 0;
   const held = mapped ? (course!.map!.held || []) : [];
   const notes = data?.notes.map((n, i) => <div className="pz-tv-note" key={i}><Timer size={18} aria-hidden="true" /> {n}</div>);
@@ -57,7 +60,7 @@ export default function PaceTvBoard({ data, error, full, onToggleFull, course, l
     <div ref={ref} className={"pz-tv dsp" + (full ? " full" : "")} role="region" aria-label="Clubhouse board" data-layout={eff} data-layout-chosen={layout} data-course-state={course ? course.state : "loading"}>
       <div className="pz-tv-head">
         <div style={{ minWidth: 0 }}><div className="pz-tv-org">{data?.club || "Clubhouse"}</div>
-          <div className="pz-tv-sub">{mapped && course?.course ? `${course.course.name} · ` : ""}Pace of play{t ? ` · updated ${t}` : ""}</div></div>
+          <div className="pz-tv-sub">{mapped && course?.course ? `${course.course.name}${course.course.layout ? ` (${course.course.layout})` : ""} · ` : ""}Pace of play{t ? ` · updated ${t}` : ""}</div></div>
         {data && <div className="pz-tv-sum" data-testid="dsp-totals"><span data-total="groups"><b>{out}</b> {out === 1 ? "group out" : "groups out"}</span><span data-total="onpace"><b>{data.onPace}</b> on pace</span><span data-total="behind" className={data.behind ? "warn" : ""}><b>{data.behind}</b> behind</span></div>}
         {onOptions && <button className="dsp-opt" onClick={onOptions} aria-label="Display layout" title="Display layout"><SlidersHorizontal size={20} aria-hidden="true" /></button>}
         {onToggleFull && (full

@@ -155,6 +155,7 @@ bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement
 bundle worker/sharedMap.ts            sharedmap_bundle.mjs  # P12R3 shared-map identity / load / bank path (fail-closed tests)
 bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Center store (module-level test on node:sqlite)
 bundle worker/sandboxSim.ts sandboxsim_bundle.mjs   # P13 (workstream D)
+bundle worker/displayCourse.ts displaycourse_bundle.mjs   # GAP3
 bundle worker/cardCorrect.ts          cardcorrect_bundle.mjs  # P12E round course / tee correction (pure validators)
 bundle worker/entitlements.ts         entitle_bundle.mjs  # P12 final (H) entitlement decision (pure)
 bundle src/lib/teeCat.ts              teecat_bundle.mjs  # FINAL 2 tee categories (pure rules)
@@ -325,6 +326,7 @@ run "P12R3 integration (admin gate x shared map x workspace x sandbox x engine)"
 run "P12R3 mapping workspace workflow (draft, preview, publish, revisions)" "node" worker/p12r3_workspace_test.mjs
 run "P12R3 Mapping Center (automatic review tasks, dedup, caps, outage, revalidation)" "node" worker/p12r3_mapcenter_test.mjs
 run "DISPLAY-B course displays (course independent of live activity, markers, privacy, tenants, holds, fallbacks)" "node" worker/display_course_test.mjs
+run "GAP3 course display completion (several courses, composed nines, push socket, provider recovery, branding on displays)" "node" worker/display_gap3_test.mjs
 run "P12F tee distances along the centreline + selected-tee validation (own tees kept, wrong courses rejected)" "node" worker/p12f_teefit_test.mjs
 run "P12F stored-map audit (read-only, paged) + Mapping Center capture (missing courses, card conflicts, duplicates, provider failures)" "node" worker/p12f_mapaudit_test.mjs
 run "P12F league start course validation (catalogued validated, custom card unvalidated)" "node" worker/p12f_league_gate_test.mjs

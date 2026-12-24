@@ -141,7 +141,7 @@ ok(d.rows.length === 3 && d.markers.length === 1 && d.markers[0] === amyRow.no, 
 const tvB = await get(`/api/org/${org}/tv`, null, { "x-tv-key": key });
 ok(JSON.stringify(Object.keys(tvB).filter((k) => k !== "s").sort()) === JSON.stringify(["behind", "club", "notes", "ok", "onPace", "rows", "targetMin18", "updatedAt"]), "F: the public /tv payload is unchanged");
 const dk = await disp(org, null, { "x-tv-key": key });
-ok(JSON.stringify(Object.keys(dk).filter((k) => k !== "s").sort()) === JSON.stringify(["behind", "club", "groups", "markers", "notes", "ok", "onPace", "rows", "targetMin18", "updatedAt"]), `F: /display adds only groups + markers (${Object.keys(dk)})`);
+ok(JSON.stringify(Object.keys(dk).filter((k) => k !== "s").sort()) === JSON.stringify(["behind", "club", "groups", "markerHoles", "markers", "notes", "ok", "onPace", "rows", "targetMin18", "updatedAt"]) && dk.markerHoles.length === dk.markers.length && dk.markerHoles.every((n) => Number.isInteger(n)), `F: /display adds only groups + markers + the hole each marker is drawn on (${Object.keys(dk)})`);
 ok(dk.rows.every((r) => Object.keys(r).sort().join() === "est,hole,kind,no,pace,status,thru") && dk.markers.every((n) => Number.isInteger(n)), "F: rows are the public rows; markers are tracking numbers only");
 const dTxt = (await raw(`/api/org/${org}/display`, null, { "x-tv-key": key })).replace(/"club":"[^"]*"/, "");
 ok(!/Amy|Bo Park|Cy Young|pAmy|pBo|pCy|Member Day|Away Day|43\.11|-88\.32|"lat"|"lng"/.test(dTxt) && !dTxt.includes(o1.code) && !dTxt.includes(o2.code), "F: ADVERSARIAL: no name, player id, event name, round code or coordinate in the display payload");

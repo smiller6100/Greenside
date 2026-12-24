@@ -3,6 +3,7 @@
 // status, positions, display names (per the organizer's privacy setting and golfer consent), to-par and thru.
 // No codes, ids, handicaps, groups or cards ever reach it.
 import { useEffect, useState } from "react";
+import { EventBrandBar, type EventBrandData } from "../EventBrand";
 import { Trophy, Radio, ShieldCheck, Check, Medal } from "lucide-react";
 import { Seg } from "./TourPrimitives";
 import { LiveDot } from "./LiveDot"; import type { LiveStatus } from "../../lib/useSpectLive"; // SPECT
@@ -18,7 +19,7 @@ export interface PublicPayload {
   bracket?: { names: string[]; champion: string | null; matches: { a: string | null; b: string | null; winner: "a" | "b" | null; leader: "a" | "b" | null; bye: boolean; label: string }[][] } | null;
 }
 
-export default function PublicBoard({ d, tv, max, conn }: { d: PublicPayload; tv?: boolean; max?: number; conn?: LiveStatus }) { // SPECT: conn = live socket state, shown inside the Live pill
+export default function PublicBoard({ d, tv, max, conn, brand }: { d: PublicPayload; tv?: boolean; max?: number; conn?: LiveStatus; /** GAP3: event title banner + leaderboard sponsor */ brand?: EventBrandData | null }) { // SPECT: conn = live socket state, shown inside the Live pill
   const boards = d.format === "team" ? (d.team?.boards || []).map((b) => ({ ...b, flight: null as string | null })) : (d.boards || []);
   const keys = boards.map((b, i) => ({ id: String(i), label: `${b.competition === "net" ? "Net" : "Gross"}${b.flight ? ` · ${b.flight}` : ""}` }));
   const [k, setK] = useState("0");
@@ -30,6 +31,7 @@ export default function PublicBoard({ d, tv, max, conn }: { d: PublicPayload; tv
   const live = ss.key === "live" || ss.key === "suspended";
   return (
     <section className={"t5-pub" + (tv ? " tv" : "")} aria-label={`${d.name} leaderboard`}>
+      <EventBrandBar brand={brand} tv={tv} />
       <header className="t5-pub-h">
         <div><h2>{d.name}</h2><p>{[d.course, d.round.of > 1 ? `Round ${d.round.n} of ${d.round.of}` : null, d.format === "match" ? "Match play" : d.format === "team" ? d.team?.label : null].filter(Boolean).join(" · ")}</p></div>
         <span className={"t5-pub-st" + (ss.key === "finalized" ? " off" : live ? " live" : "") + " st-" + ss.key} data-status={ss.key}>{ss.key === "finalized" ? <ShieldCheck size={15} /> : live ? <Radio size={15} /> : null}{ss.label}{live && conn && <LiveDot status={conn} inline />}</span>

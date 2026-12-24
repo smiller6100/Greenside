@@ -203,6 +203,15 @@ export async function fetchWatch(orgId: string, key: string): Promise<{ ok: bool
   try { const r = await fetch(`/api/tournament/watch/${encodeURIComponent(orgId)}`, { headers: { "x-watch-key": key }, cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ok: r.ok && d.ok, status: r.status, data: d }; }
   catch { return { ok: false, status: 0 }; }
 }
+/** GAP3 — the spectator page's extras: event branding and the course drawing (same key as the board). */
+export async function fetchWatchExtras(orgId: string, key: string): Promise<{ ok: boolean; status: number; data?: any }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/watch-extras`, { headers: { "x-watch-key": key }, cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ok: r.ok && d.ok, status: r.status, data: d }; }
+  catch { return { ok: false, status: 0 }; }
+}
+/** GAP3 — branding of the tournaments a clubhouse display shows, by board id. */
+export async function fetchTvBrand(orgId: string, key: string): Promise<Record<string, any>> {
+  try { const d: any = await (await fetch(`/api/org/${encodeURIComponent(orgId)}/tv-brand`, { headers: { "x-tv-key": key }, cache: "no-store" })).json(); return d && d.ok && d.brands ? d.brands : {}; } catch { return {}; }
+}
 export async function fetchTvTour(orgId: string, key: string | null): Promise<{ ok: boolean; status: number; data?: any }> {
   try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/tv-tour`, { headers: key ? { "x-tv-key": key } : authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ok: r.ok && d.ok, status: r.status, data: d }; }
   catch { return { ok: false, status: 0 }; }

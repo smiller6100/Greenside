@@ -85,7 +85,7 @@ if (dsp) {
   const tv = await get(`/api/org/${SBO}/tv`, null, { "x-tv-key": skey });
   ok(dsp.simulated === true && dsp.notes[0] === SIM_NOTE && tv.simulated === true && tv.notes[0] === SIM_NOTE, "1: both the pace display and the course display say on screen that the groups are simulated");
   const extra = Object.keys(dsp).filter((k) => !(k in tv) && k !== "s" && k !== "_text").sort().join(",");
-  ok(extra === "groups,markers", `1: the course display is the pace display's payload plus only groups and markers (${extra})`);
+  ok(extra === "groups,markerHoles,markers", `1: the course display is the pace display's payload plus only groups, markers and the hole each marker is drawn on (${extra})`);
   const nos = dsp.rows.map((r) => r.no);
   ok(dsp.groups >= 1 && dsp.groups <= 4 && dsp.rows.length === dsp.groups && dsp.markers.every((m) => nos.includes(m)) && new Set(dsp.markers).size === dsp.markers.length, `1: every marker is the tracking number of a group on the list, once (${JSON.stringify(dsp.markers)} of ${JSON.stringify(nos)})`);
   const drawn = new Map(cmS.map.holes.map((h) => [h.n, h]));

@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
+import { EventBrandBar } from "../components/EventBrand";
 import { authHeaders } from "../lib/account";
 
 // Stage A.2b — public, NO-LOGIN registration + self-management (A.2b-review hardening F1/F2/F4).
@@ -252,6 +253,7 @@ export default function PublicSignup() {
   const header = (name: string, env?: string, sched?: EventInfo["schedule"], c?: PublicConfig) => (
     <div className="ps-head">
       <div className="ps-badge">{env === "test" ? "SANDBOX" : "REGISTRATION"}</div>
+      <EventBrandBar brand={(event as any)?.brand} />{/* GAP3: the event's title banner and sponsor, in normal flow */}
       <h1 className="ps-title">{name}</h1>
       {c?.courseName && <div className="ps-sub">{c.courseName}</div>}
       <div className="ps-meta">
