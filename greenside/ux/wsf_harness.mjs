@@ -45,7 +45,7 @@ export async function startApp(ROOT, PORT) {
       try {
         const h = { Upgrade: "websocket", Connection: "Upgrade" }; if (req.headers["sec-websocket-protocol"]) h["Sec-WebSocket-Protocol"] = req.headers["sec-websocket-protocol"];
         const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: h }); mws = r.webSocket; if (!mws) { client.close(); return; }
-        mws.accept(); mws.addEventListener("message", (e) => { try { client.send(e.data); } catch { /* */ } }); mws.addEventListener("close", () => { try { client.close(); } catch { /* */ } });
+        mws.accept(); mws.addEventListener("message", (e) => { try { client.send(e.data); } catch { /* */ } }); mws.addEventListener("close", (e) => { try { if (e && e.code >= 3000 && e.code < 5000) client.close(e.code, String(e.reason || "").slice(0, 60)); else client.close(); } catch { /* */ } }); // app close codes (4404 round not found) reach the browser as they do in production
         for (const s of early.splice(0)) { try { mws.send(s); } catch { /* */ } }
         client.on("close", () => { try { mws.close(); } catch { /* */ } });
       } catch { try { client.close(); } catch { /* */ } }

@@ -5,6 +5,7 @@
 // carries the key as a subprotocol: updates arrive only when the board changes, nothing is sent while the page is
 // hidden, and rotating or revoking the link closes the socket at once. Finished events make no requests at all.
 // When sockets are unavailable it falls back to the previous 30 s refresh (served from a short public cache).
+import HomeLink from "../components/ui/HomeLink";
 import { useCallback, useEffect, useState } from "react";
 import { EyeOff } from "lucide-react";
 import PublicBoard, { type PublicPayload } from "../components/tournament/PublicBoard";
@@ -58,7 +59,7 @@ export default function TourWatch() {
             <p className="tn-muted small">{extras.course?.name}{extras.course?.layout ? ` (${extras.course.layout})` : ""}. The course only: golfers are not shown on this page.</p></div>}
           {eff !== "map" && <div className="t5-watch-board"><PublicBoard d={d} conn={finished ? undefined : live.status} brand={revoked ? null : extras?.brand} /></div>}
         </div>
-      ) : <div className="tn-card t5-watch-msg">{err ? <><EyeOff size={22} /><p>{err}</p></> : <p>Loading…</p>}</div>}
+      ) : <div className="tn-card t5-watch-msg">{err ? <><EyeOff size={22} /><p>{err}</p><HomeLink /></> : <p>Loading…</p>}</div>}
       {opts && <DisplayLayoutDialog value={layout} mapped={mapped} startLabel="Show" onClose={() => setOpts(false)} onStart={(l) => { setLayout(l); try { localStorage.setItem(lkey, l); } catch { /* */ } setOpts(false); }} />}
       {d && err && <p className="tn-muted small" role="status">{err}</p>}
     </div></div>

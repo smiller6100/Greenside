@@ -1,3 +1,4 @@
+import HomeLink from "../components/ui/HomeLink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PaceTvBoard from "../components/PaceTvBoard";
 import PublicBoard, { type PublicPayload } from "../components/tournament/PublicBoard";
@@ -109,7 +110,7 @@ export default function ClubTv() {
     <div className="cm pz-tvscreen" data-push={push.status}>
       {shown.map((b) => b.sid ? <TvTourLive key={b.sid} orgId={orgId} dkey={key} sid={b.sid} stop={dead || !!(b as any).official} onData={onBoard} onGone={onGone} refresh={loadTours} /> : null)}
       {tour && !beside ? <div className="t5-tvslide"><PublicBoard d={tour} tv max={14} brand={brandOf(tour)} /></div>
-        : <PaceTvBoard data={data} error={err} full course={dead ? null : course.data} layout={layout} onOptions={dead ? undefined : () => setOpts(true)}
+        : <PaceTvBoard data={data} error={err} errorAction={dead ? <HomeLink /> : undefined} full course={dead ? null : course.data} layout={layout} onOptions={dead ? undefined : () => setOpts(true)}
             slide={tour ? <div className="t5-tvslide dsp-slide"><PublicBoard d={tour} tv max={12} brand={brandOf(tour)} /></div> : undefined} />}
       {slides > 1 && <div className="t5-tvdots" aria-hidden="true">{Array.from({ length: slides }, (_, i) => <span key={i} className={i === slide ? "on" : ""} />)}</div>}
       {opts && <DisplayLayoutDialog value={layout} mapped={!!mapped} startLabel="Show full screen" onClose={() => setOpts(false)}

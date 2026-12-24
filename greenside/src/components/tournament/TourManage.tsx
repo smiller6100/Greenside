@@ -166,7 +166,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
             <span>{v.start?.summary || `Groups of ${v.cfg.groupSize}, ${v.cfg.teeInterval} min apart`}{v.start?.type === "shotgun" ? ` at ${fmtWhen(v.cfg.startsAt, { date: false })}` : ` from ${fmtWhen(v.cfg.startsAt, { date: false })}`}</span>
             <div className="tn-draw-row">
               <select aria-label="Pairings" value={pairing} onChange={(e) => setPairing(e.target.value as PairingMode)}>{(Object.keys(PAIRING_LABEL) as PairingMode[]).filter((m) => m !== "flight" || v.cfg.flights.length > 0).map((m) => <option key={m} value={m}>{PAIRING_LABEL[m]}</option>)}</select>
-              <button className="tn-btn ghost sm" disabled={!!busy} onClick={() => act({ action: "drawGroups", order: pairing }, "drawGroups")}><Shuffle size={15} /> {busy === "drawGroups" ? "Drawing…" : grouped ? "Redraw" : "Draw groups"}</button>
+              <button className={`tn-btn ${!grouped && active.length ? "primary" : "ghost"} sm`} disabled={!!busy} onClick={() => act({ action: "drawGroups", order: pairing }, "drawGroups")}><Shuffle size={15} /> {busy === "drawGroups" ? "Drawing…" : grouped ? "Redraw" : "Draw groups"}</button>
             </div>
           </div>
         )}

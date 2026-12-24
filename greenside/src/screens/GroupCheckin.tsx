@@ -1,3 +1,4 @@
+import HomeLink from "../components/ui/HomeLink";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Flag, MapPin, Check, AlertTriangle, ChevronRight, User, RotateCcw } from "lucide-react";
 import { getAccount, authHeaders } from "../lib/account";
@@ -117,7 +118,7 @@ export default function GroupCheckin() {
     } catch { /* */ } finally { if (mounted.current) setBusy(null); }
   };
 
-  if (!p || state === "notfound") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> This check-in link isn't active. Please ask the starter or pro shop for help.</div></div>;
+  if (!p || state === "notfound") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> <span>This check-in link isn't active. Please ask the starter or pro shop for help.<HomeLink /></span></div></div>;
   if (state === "loading") return <div className="gci-wrap"><div className="gci-card gci-note">Loading your group…</div></div>;
   if (state === "error") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> Couldn't load right now. <button className="gci-retry" onClick={load}>Try again</button></div></div>;
 

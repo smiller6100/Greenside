@@ -23,8 +23,8 @@ const WHY = (c: CourseDisplay | null | undefined, staff: boolean): string | null
   return null;
 };
 
-export default function PaceTvBoard({ data, error, full, onToggleFull, course, layout = DEFAULT_LAYOUT, slide, onOptions, onChooseCourse }: {
-  data: Data; error?: string; full?: boolean; onToggleFull?: () => void;
+export default function PaceTvBoard({ data, error, errorAction, full, onToggleFull, course, layout = DEFAULT_LAYOUT, slide, onOptions, onChooseCourse }: {
+  data: Data; error?: string; /** PREM-COMPETE: the way on when the link is dead (never a dead end) */ errorAction?: ReactNode; full?: boolean; onToggleFull?: () => void;
   /** the club's course (null while loading / when this surface has none) */
   course?: CourseDisplay | null; layout?: TvLayout;
   /** a competition board shown in place of the pace list (the course stays) */
@@ -67,7 +67,7 @@ export default function PaceTvBoard({ data, error, full, onToggleFull, course, l
           ? <button className="m9-x pz-tv-btn" onClick={onToggleFull} aria-label="Close" title="Exit TV mode"><X size={22} aria-hidden="true" /></button>
           : <button className="cm-btn ghost sm pz-tv-btn" onClick={onToggleFull}><Tv size={14} /> TV mode</button>)}
       </div>
-      {error && <div className="pz-tv-empty" role="alert">{error}</div>}
+      {error && <div className="pz-tv-empty" role="alert">{error}{errorAction && <div className="pz-tv-gone">{errorAction}</div>}</div>}
       <div className="dsp-body">
         {showMap && <div className="dsp-mapcol">
           {!showBoard && notes}

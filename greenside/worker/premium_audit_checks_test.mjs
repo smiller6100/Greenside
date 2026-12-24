@@ -34,6 +34,9 @@ for (const k of ["popup-no-close", "dialog-scrim", "truncated-number", "safe-are
 ok(severityOf("duplicate-control") !== "P0" && !STRICT_KINDS.has("duplicate-control"), "duplicate-control is a review prompt, not a gate (a tab and its submit button may share a label)");
 ok(severityOf("nested-action") === "P2" && severityOf("truncated") === "P2", "nested corner actions and ellipsis truncation are polish (P2)");
 
+// PREM-COMPETE rules: reported as P1 (never added to the P0 gate set here; ux/prem_compete_app_test.mjs asserts each at zero)
+for (const k of ["popup-no-close", "dead-end", "safe-area", "truncated-number"]) ok(severityOf(k) === "P1" && !P0_KINDS.has(k), `${k} is P1`);
+
 // console noise: blocked third-party hosts and expected 4xx are not app defects; 5xx and app errors are
 ok(isConsoleNoise("Failed to load resource: net::ERR_FAILED", "https://fonts.gstatic.com/x.woff2", false), "blocked font host is noise");
 ok(isConsoleNoise("Failed to load resource: the server responded with a status of 404 (Not Found)", "/api/cup/ZZZZZZ", true), "404 on a not-found state is expected");
@@ -60,6 +63,8 @@ ok([...PREM_KINDS].every((k) => STRICT_KINDS.has(k)), "one definition: a strict 
 for (const k of PREM_KINDS) ok(severityOf(k) === "P1" && !P0_KINDS.has(k), `${k} is P1 in the app-wide audit`);
 ok(SAFE_INSETS.portrait.top === 0 && SAFE_INSETS.portrait.bottom === 34 && SAFE_INSETS.landscape.left === 47 && SAFE_INSETS.landscape.right === 47 && SAFE_INSETS.landscape.bottom === 21, "emulated iPhone insets: no top inset under a non-translucent status bar; home indicator and landscape sides are real");
 ok(/role=dialog/.test(src) && /=== "Close"/.test(src) && /out\.noClose/.test(src) && /num: /.test(src) && /opts\.safe/.test(src) && /out\.safeArea/.test(src) && /number \}/.test(src) && /out\.deadEnd/.test(src) && /out\.scrim/.test(src), "inPageAudit carries the popup-Close (named exactly Close), scrim, hidden-number, safe-area, outdoor-number and dead-end checks");
+ok(/out\.noClose/.test(src) && /out\.deadEnd/.test(src) && /out\.safeArea/.test(src) && /num: /.test(src), "inPageAudit carries the popup-Close, dead-end, safe-area and hidden-number checks");
+ok(/=== "Close"/.test(src), "a popup's dismiss control must be named exactly Close");
 
 console.log(`\nPremium audit rules: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

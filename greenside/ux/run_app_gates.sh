@@ -30,6 +30,7 @@ ux/p12r3_adminauth_app_test.mjs
 ux/p12r3_workspace_app_test.mjs
 ux/p12r3_mapcenter_app_test.mjs
 ux/p12f_mapaudit_app_test.mjs
+
 ux/p12r3_pins_app_test.mjs
 ux/p12r3_mapadmin_app_test.mjs
 ux/p12f_workspace_journey_app_test.mjs
@@ -63,6 +64,7 @@ ux/gap1_mapdiag_app_test.mjs
 ux/gap4_sandbox_app_test.mjs
 ux/gap4_account_app_test.mjs
 ux/prem_golfer_app_test.mjs
+ux/prem_compete_app_test.mjs
 ux/prem_personal_app_test.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"

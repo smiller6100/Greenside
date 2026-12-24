@@ -7181,3 +7181,98 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .st-club-track { background: color-mix(in srgb, var(--pine) 12%, transparent); }
 .st-club-track span { background: var(--pine); }
 /* ==== end PREMIUM (personal area) ==== */
+/* ============================================================================================
+   PREM-COMPETE — premium audit of the competition surfaces (leagues, Ryder Cups, tournaments, registration,
+   spectator and public boards). Each rule below fixes a defect found in the running app and is held by
+   ux/prem_compete_app_test.mjs (docs/review/p12/final/PREMIUM_PREM_COMPETE.md lists them).
+   ============================================================================================ */
+/* 1 — touch targets: every shared tab strip, segmented control, compact button and text action is 44px.
+   The everyday hole view keeps its own compact strip over the satellite map (owned by the hole experience). */
+.seg-btn { min-height: 44px; }
+.frame:has(.hx .glmap) > main.body > .seg .seg-btn, .holeseg .seg-btn { min-height: 0; }
+.frame.hx-cup:has(.hx .glmap) > .hx-seg .seg-btn { min-height: 0; }
+.cuph-tabs button, .tn-tabs button, .tn-seg button, .tn-seg.sm button, .lgx-seg button, .ps-kind button { min-height: 44px; }
+.tn-btn.sm, .lgx-btn.sm, .ps-add, .hm-maplink { min-height: 44px; }
+.tn-link, .tn-gate .tn-link, .ci-foot .linkbtn, .cupl-corr > .linkbtn, .wsb-pairacts .linkbtn { min-height: 44px; }
+.cupl-corr > .linkbtn, .ci-foot .linkbtn { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; }
+.tn-link.subtle { margin-top: 0; }
+.tn-check { min-height: 44px; align-items: center; margin: 2px 0; }
+.stepper > button:not(.num) { width: 44px; height: 44px; }
+/* Team colour: a 44px target around a 26px swatch; the row of eight sits under the team name and wraps on a
+   narrow phone instead of shrinking the targets. */
+.cup-team-row { flex-wrap: wrap; row-gap: 0; }
+.cup-team-row .cup-tname { flex: 1 1 100%; }
+.cup-swatches { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 0; }
+.cup-sw { width: auto; height: 44px; min-width: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
+.cup-sw i { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
+.cup-sw.on { border-color: transparent; box-shadow: none; }
+.cup-sw.on i { box-shadow: 0 0 0 3px var(--cream), 0 0 0 5px var(--ink); }
+.cup-sw:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+/* 2 — nothing a golfer needs is cut off: long team, golfer and course names wrap instead of losing letters or
+   the numbers beside them. */
+.cx-sbname { white-space: normal; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; letter-spacing: .06em; }
+.cuph-pn { overflow: visible; white-space: normal; flex-wrap: wrap; row-gap: 0; }
+.cuph-pnm { min-width: 0; overflow-wrap: break-word; line-height: 1.25; }
+@media (max-width: 519px) { .cuph-teams { grid-template-columns: 1fr; } }
+.cuph-team li { align-items: center; }
+.cuph-ph { flex: none; min-width: 20px; text-align: right; }
+/* My Cups row: the score never hides behind an ellipsis; the two team names share what is left. */
+.chi-sub.chi-score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; white-space: normal; overflow: visible; line-height: 1.35; }
+.chi-sub.chi-score > span { min-width: 0; flex: 0 1 auto; overflow-wrap: anywhere; }
+.chi-sub.chi-score > b { flex: none; color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chi-sub.chi-score > em { flex: none; font-style: normal; }
+.chi-main b { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.25; }
+.chi-badge { max-width: 46%; text-align: center; line-height: 1.2; }
+/* Cup setup steps: the status under a long course name wraps to a second line. */
+.cuc-status { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.3; min-width: 0; }
+/* League week rows and tee sheets: course line and "time · hole" wrap rather than drop "18 holes" / the hole. */
+.lg9-evm em, .lg9-evr em { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.3; }
+.t5-pg-meta { overflow: visible; white-space: nowrap; flex: 0 0 auto; }
+/* Standings near me: a tied position ("T17") has room, and the highlighted row keeps its gutter. */
+.lg9-strow { grid-template-columns: 44px minmax(0, 1fr) 48px; column-gap: 4px; }
+.lg9-nm { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.25; padding: 4px 0; }
+/* Tournament tabs: the icon keeps its size when three tabs share a phone's width. */
+.tn-tabs button svg, .cuph-tabs button svg { flex: none; }
+
+/* 3 — contrast: the empty Cup chat line reads at 4.5:1 in every appearance. */
+.chatempty { color: var(--mut); }
+
+/* 4 — safe areas: on a phone held sideways no screen runs under the notch (the hole view's satellite map stays
+   full-bleed and insets its own controls); the Course management tab bar and side rail clear the home indicator. */
+.gs:not(:has(.glmap)) { padding-left: var(--sa-l); padding-right: var(--sa-r); }
+.cm-botnav { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+.cm-side { padding-left: max(11px, env(safe-area-inset-left)); padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+.gs-sheet { max-height: calc(100dvh - max(12px, env(safe-area-inset-top, 0px)) - max(12px, env(safe-area-inset-bottom, 0px))); }
+
+/* 5 — no dead ends: a public link that no longer works offers one way on. */
+.gs-homelink { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; margin-top: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14.5px; font-weight: 700; text-decoration: none; }
+.gs-homelink:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.gci-note > span { display: flex; flex-direction: column; align-items: flex-start; }
+.gci-note:has(.gs-homelink) { align-items: flex-start; }
+.pz-tv-gone { display: flex; justify-content: center; }
+.mv-step button { height: 44px; }
+/* The Cup's score pad without a map: an unscored cell carried the class "empty" and inherited the app-wide
+   empty-state layout (40px/80px padding), so it rendered as a 62x122 blank column. It is a score cell again, the
+   "tap" cue is legible, and the hole arrows are real 44px controls instead of unstyled browser buttons. */
+.mv-step .mv-num.empty { flex: none; flex-direction: row; padding: 0; gap: 0; text-align: center; }
+.mv-step .mv-num { width: 60px; height: 52px; font-variant-numeric: tabular-nums; }
+.mv-step .mv-num em { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; bottom: 3px; }
+.mv-step .mv-num.empty { align-items: flex-start; padding-top: 6px; }
+.hx-nomap-nav .backbtn { width: 48px; height: 48px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); cursor: pointer; }
+.hx-nomap-nav .backbtn:disabled { opacity: .4; cursor: default; }
+.hx-nomap-nav .mv-holemid b { font-size: 19px; }
+.hx-nomap-nav .mv-holemid span { font-size: 13px; }
+.cupcel-x { min-width: 44px; min-height: 44px; flex: none; }
+.lgx-btn.sm.more { min-width: 44px; flex: none; }
+.stepper > button:not(.num) { flex: none; }
+.tn-draw-row select { min-height: 44px; }
+.t5-watch-msg .gs-homelink { margin-top: 6px; }
+/* 6 — a Cup's name reads in full in its header (two lines, like a league's) instead of "Kestrel Ridge M…". */
+.cupx > .dash-head > h2 { white-space: normal; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; }
+@media (max-width: 519px) { .cupx > .dash-head:has(.cup-head-btns) > h2 { font-size: 17px; } }
+/* 7 — a tournament sheet's two actions sit on one row (Back, then the primary filling the rest), as every other
+   sheet's do; they used to stack with the secondary above the primary. */
+.tn-sheet-acts:has(> :nth-child(2):last-child) { flex-wrap: nowrap; }
+.tn-sheet-acts:has(> :nth-child(2):last-child) > .tn-btn.primary, .tn-sheet-acts:has(> :nth-child(2):last-child) > .tn-btn.danger { flex: 1 1 0; width: auto; min-width: 0; margin-top: 0; }
+.tn-sheet-acts:has(> :nth-child(2):last-child) > .tn-btn.ghost { flex: none; }

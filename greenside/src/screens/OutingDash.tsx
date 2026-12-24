@@ -240,9 +240,9 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
 
                 <div className="field"><span>Foursomes</span>
                   <div className="stepper">
-                    <button onClick={() => setCGroups((n) => Math.max(2, n - 1))}>−</button>
+                    <button type="button" aria-label="Fewer foursomes" onClick={() => setCGroups((n) => Math.max(2, n - 1))}>−</button>
                     <b>{cGroups}</b>
-                    <button onClick={() => setCGroups((n) => Math.min(16, n + 1))}>+</button>
+                    <button type="button" aria-label="More foursomes" onClick={() => setCGroups((n) => Math.min(16, n + 1))}>+</button>
                     <span className="stepnote">players pick theirs at sign-up · up to {cGroups * 4}</span>
                   </div>
                 </div>
