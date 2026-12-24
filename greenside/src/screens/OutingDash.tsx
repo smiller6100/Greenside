@@ -273,7 +273,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
 
             <div className="field"><span>Registration</span>
               <div className="regcard">
-                <div className="qrwrap"><QRCodeSVG value={joinBase} size={132} bgColor="#ffffff" fgColor="#142640" level="M" /></div>
+                <div className="qrwrap"><QRCodeSVG title="Scan to join this outing" value={joinBase} size={132} bgColor="#ffffff" fgColor="#142640" level="M" /></div>
                 <div className="regmeta">
                   <b>{registered} registered</b><span>of {gc * 4} spots</span>
                   <button className="copybtn" onClick={() => copy("reg", joinBase)}>{copied === "reg" ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy sign-up link</>}</button>
@@ -287,7 +287,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                     const n = i + 1; const url = `${joinBase}-${n}`; const k = `g${n}`;
                     return (
                       <div className="joincard" key={n}>
-                        <div className="qrwrap"><QRCodeSVG value={url} size={92} bgColor="#ffffff" fgColor="#142640" level="M" /></div>
+                        <div className="qrwrap"><QRCodeSVG title="Scan to join this group" value={url} size={92} bgColor="#ffffff" fgColor="#142640" level="M" /></div>
                         <div className="joinmeta"><b>Group {n}</b><span className="joincode">{codeRef.current}-{n}</span>
                           <button className="copybtn" onClick={() => copy(k, url)}>{copied === k ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}</button>
                         </div>

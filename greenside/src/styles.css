@@ -7186,11 +7186,8 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
    spectator and public boards). Each rule below fixes a defect found in the running app and is held by
    ux/prem_compete_app_test.mjs (docs/review/p12/final/PREMIUM_PREM_COMPETE.md lists them).
    ============================================================================================ */
-/* 1 — touch targets: every shared tab strip, segmented control, compact button and text action is 44px.
-   The everyday hole view keeps its own compact strip over the satellite map (owned by the hole experience). */
-.seg-btn { min-height: 44px; }
-.frame:has(.hx .glmap) > main.body > .seg .seg-btn, .holeseg .seg-btn { min-height: 0; }
-.frame.hx-cup:has(.hx .glmap) > .hx-seg .seg-btn { min-height: 0; }
+/* 1 — touch targets: every shared tab strip, segmented control, compact button and text action is 44px
+   (.seg-btn itself is set once, in the PREM-GOLFER block above, and holds on the hole views too). */
 .cuph-tabs button, .tn-tabs button, .tn-seg button, .tn-seg.sm button, .lgx-seg button, .ps-kind button { min-height: 44px; }
 .tn-btn.sm, .lgx-btn.sm, .ps-add, .hm-maplink { min-height: 44px; }
 .tn-link, .tn-gate .tn-link, .ci-foot .linkbtn, .cupl-corr > .linkbtn, .wsb-pairacts .linkbtn { min-height: 44px; }

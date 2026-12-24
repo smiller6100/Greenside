@@ -401,7 +401,10 @@ async function auditView(label, pg, errs, { expectHole = 8, wantPutts = true, ca
   const at = await box(pg, ".glmap-attrib");
   ok(!!at && at.height >= 10, `${label}: map attribution visible`);
   const txt = (await pg.locator(".glmap-attrib").innerText().catch(() => ""));
-  ok(/Esri/.test(txt) && /OpenStreetMap/.test(txt), `${label}: attribution credits Esri imagery + OpenStreetMap`);
+  // This harness aborts the satellite tile host, so no imagery is on screen: the strip credits the map data and
+  // nothing it is not showing. (The Esri credit with imagery drawn is asserted in ux/prem_golfer_app_test.mjs
+  // "hole_mapped" and ux/gap1_holeview_app_test.mjs.)
+  ok(txt.trim() === "© OpenStreetMap", `${label}: attribution credits OpenStreetMap and no imagery that is not shown ("${txt.trim()}")`);
   for (const sel of [".glmap-dock", ".glmap-panel", ".glmap-tot", ".glmap-top", ".glmap-gear", ".holenav-suggest", ".shots-sheet"]) {
     const b = await box(pg, sel); if (b) ok(!inter(at, b), `${label}: ${sel} does not overlap the attribution`);
   }

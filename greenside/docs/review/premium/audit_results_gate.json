@@ -1,320 +1,173 @@
 {
  "mode": "gate",
- "at": "2026-12-17T16:08:59.912Z",
+ "at": "2026-12-24T13:29:44.725Z",
  "seed": {
+  "personal": {
+   "friends": 1,
+   "incoming": 1,
+   "outgoing": 1,
+   "blocked": 1,
+   "rounds": 33,
+   "bag": 14
+  },
   "org": true,
-  "outing": "6CT3",
-  "regLink": "b19KWEdaUThGSFVBVEY.AqUCJaVJBFb5Xu29XQKBEFqzqryvuRsQVc0HiMLnHQw",
+  "outing": "TMMF",
+  "regLink": "b19IVU4yNUs0UEFHRFc.tDHEksj1B4eO0h_d8bS7ZQTGU7kvJog_tL4c_LtoLsY",
   "regPub": true,
   "tv": true,
-  "live": "TB5R",
-  "done": "7XFB",
-  "cup": "TXCJ",
-  "league": "YP2D3",
-  "tour": "284T",
+  "live": "S4RW",
+  "done": "J4PG",
+  "cup": "QY5F",
+  "league": "MA3Z9",
+  "tour": "NUWS",
   "watch": true
  },
  "combos": [
-  "390-signature",
-  "390-daylight",
-  "390-battery",
-  "320-signature",
-  "1280-signature"
+  "390-coastal",
+  "390-apex",
+  "390-lowpower",
+  "320-coastal",
+  "1280-coastal",
+  "1280-apex"
  ],
- "states": 355,
+ "states": 840,
  "findings": [
   {
-   "route": "clubhouse_in",
-   "group": "Clubhouse",
-   "owner": "SPECT",
-   "combo": "390-signature",
+   "route": "err_cup",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "combo": "1280-apex",
    "kind": "low-contrast",
-   "sig": "span.badge",
+   "sig": "button.primary",
    "sev": "P1",
    "detail": {
-    "sig": "span.badge",
-    "text": "owner",
-    "ratio": 1.8,
-    "px": 10,
-    "color": "rgb(255, 255, 255)"
+    "sig": "button.primary",
+    "text": "Back to Home",
+    "ratio": 4.01,
+    "px": 16,
+    "color": "rgb(255, 255, 255)",
+    "need": 4.5,
+    "number": false
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "390-battery",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "cup_home_in",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
-   "kind": "low-contrast",
-   "sig": "div.cup-sub",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.cup-sub",
-    "text": "My cups",
-    "ratio": 2.9,
-    "px": 11,
-    "color": "rgb(184, 134, 11)"
-   },
-   "combos": [
-    "390-daylight"
+    "1280-apex"
    ],
    "count": 1
   },
   {
-   "route": "cup_invite_bad",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-battery",
-   "kind": "tap-target",
-   "sig": "button.backbtn.chatbtn",
+   "route": "err_join",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "combo": "390-coastal",
+   "kind": "dead-end",
+   "sig": "screen",
    "sev": "P1",
    "detail": {
-    "sig": "button.backbtn.chatbtn",
-    "label": "Group chat",
-    "w": 18,
-    "h": 18,
-    "min": 18
+    "text": "GS2 Opening round"
    },
    "combos": [
-    "390-battery",
-    "390-daylight",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 6
   },
   {
-   "route": "cup_invite_bad",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-battery",
-   "kind": "tap-target",
-   "sig": "button.backbtn",
-   "sev": "P1",
-   "detail": {
-    "sig": "button.backbtn",
-    "label": "share",
-    "w": 18,
-    "h": 18,
-    "min": 18
-   },
-   "combos": [
-    "390-battery",
-    "390-daylight",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "cup_invite_bad",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "route": "err_join",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "combo": "320-coastal",
    "kind": "low-contrast",
-   "sig": "span.cx-mdetail",
+   "sig": "div.gsl-label",
    "sev": "P1",
    "detail": {
-    "sig": "span.cx-mdetail",
-    "text": "Not started",
-    "ratio": 4.39,
-    "px": 11.5,
-    "color": "rgb(195, 216, 203)"
+    "sig": "div.gsl-label",
+    "text": "Opening",
+    "ratio": 3.87,
+    "px": 14,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
    },
    "combos": [
-    "390-signature",
-    "1280-signature"
+    "320-coastal"
+   ],
+   "count": 1
+  },
+  {
+   "route": "league_detail",
+   "group": "Leagues",
+   "owner": "COMMISH",
+   "combo": "390-coastal",
+   "kind": "dead-end",
+   "sig": "screen",
+   "sev": "P1",
+   "detail": {
+    "text": "Tuesday Night League 2026 Season Net stroke · Jan 1 – Dec 31"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex"
    ],
    "count": 2
   },
   {
-   "route": "cup_live",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.backbtn",
+   "route": "menu_in",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-coastal",
+   "kind": "popup-no-close",
+   "sig": "div.drawer",
    "sev": "P1",
    "detail": {
-    "sig": "button.backbtn",
-    "label": "Setup",
-    "w": 18,
-    "h": 18,
-    "min": 18
+    "sig": "div.drawer",
+    "label": "Menu"
    },
    "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-lowpower",
+    "390-apex",
+    "320-coastal"
    ],
-   "count": 10
-  },
-  {
-   "route": "cup_live",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.backbtn.chatbtn",
-   "sev": "P1",
-   "detail": {
-    "sig": "button.backbtn.chatbtn",
-    "label": "Group chat",
-    "w": 18,
-    "h": 18,
-    "min": 18
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "cup_live",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "span.cx-live.is-live",
-   "sev": "P1",
-   "detail": {
-    "sig": "span.cx-live.is-live",
-    "text": "Your match · live",
-    "ratio": 4.27,
-    "px": 11,
-    "color": "rgb(244, 242, 232)"
-   },
-   "combos": [
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 3
-  },
-  {
-   "route": "cup_live",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "span.cuph-next-sub",
-   "sev": "P1",
-   "detail": {
-    "sig": "span.cuph-next-sub",
-    "text": "thru 6",
-    "ratio": 4.45,
-    "px": 13.5,
-    "color": "rgb(195, 216, 203)"
-   },
-   "combos": [
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 3
-  },
-  {
-   "route": "cup_live",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "1280-signature",
-   "kind": "low-contrast",
-   "sig": "span.cx-mdetail",
-   "sev": "P1",
-   "detail": {
-    "sig": "span.cx-mdetail",
-    "text": "Not started",
-    "ratio": 4.39,
-    "px": 11.5,
-    "color": "rgb(195, 216, 203)"
-   },
-   "combos": [
-    "1280-signature"
-   ],
-   "count": 1
+   "count": 4
   },
   {
    "route": "menu_in",
    "group": "Home & menu",
    "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.xbtn",
+   "combo": "1280-coastal",
+   "kind": "flow-step-failed",
+   "sig": "act",
    "sev": "P1",
    "detail": {
-    "sig": "button.xbtn",
-    "label": "",
-    "w": 18,
-    "h": 18,
-    "min": 18
+    "text": "locator.click: Timeout 6000ms exceeded."
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 2
   },
   {
-   "route": "menu_in",
+   "route": "menu_out",
    "group": "Home & menu",
    "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.drawer-sep",
+   "combo": "390-coastal",
+   "kind": "popup-no-close",
+   "sig": "div.drawer",
    "sev": "P1",
    "detail": {
-    "sig": "div.drawer-sep",
-    "text": "My golf",
-    "ratio": 3.73,
-    "px": 10.5,
-    "color": "rgb(143, 183, 161)"
+    "sig": "div.drawer",
+    "label": "Menu"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 12
-  },
-  {
-   "route": "menu_in",
-   "group": "Home & menu",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.drawer-ver",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.drawer-ver",
-    "text": "GS2 · Green Side Strokes",
-    "ratio": 3.73,
-    "px": 12,
-    "color": "rgb(143, 183, 161)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal"
    ],
    "count": 4
   },
@@ -322,1032 +175,628 @@
    "route": "menu_out",
    "group": "Home & menu",
    "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.xbtn",
+   "combo": "1280-coastal",
+   "kind": "flow-step-failed",
+   "sig": "act",
    "sev": "P1",
    "detail": {
-    "sig": "button.xbtn",
-    "label": "",
-    "w": 18,
-    "h": 18,
-    "min": 18
+    "text": "locator.click: Timeout 6000ms exceeded."
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "1280-signature",
-    "320-signature"
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 2
   },
   {
-   "route": "menu_out",
-   "group": "Home & menu",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.drawer-sep",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.drawer-sep",
-    "text": "My golf",
-    "ratio": 3.73,
-    "px": 10.5,
-    "color": "rgb(143, 183, 161)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "1280-signature",
-    "320-signature"
-   ],
-   "count": 12
-  },
-  {
-   "route": "menu_out",
-   "group": "Home & menu",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "button.locked",
-   "sev": "P1",
-   "detail": {
-    "sig": "button.locked",
-    "text": "My stats",
-    "ratio": 3.38,
-    "px": 15,
-    "color": "color(srgb 0.917647 0.952941 0.92549 / 0.55)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "1280-signature",
-    "320-signature"
-   ],
-   "count": 30
-  },
-  {
-   "route": "menu_out",
-   "group": "Home & menu",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.drawer-ver",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.drawer-ver",
-    "text": "GS2 · Green Side Strokes",
-    "ratio": 3.73,
-    "px": 12,
-    "color": "rgb(143, 183, 161)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "1280-signature",
-    "320-signature"
-   ],
-   "count": 4
-  },
-  {
-   "route": "offline_round",
-   "group": "Offline",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.mt",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.mt",
-    "text": "Hcp 18 · Thru 6",
-    "ratio": 1.17,
-    "px": 12.5,
-    "color": "rgba(246, 240, 226, 0.6)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "offline_round",
-   "group": "Offline",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "em",
-   "sev": "P1",
-   "detail": {
-    "sig": "em",
-    "text": "You",
-    "ratio": 1.8,
-    "px": 9.5,
-    "color": "rgb(255, 255, 255)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.r",
-   "sev": "P1",
-   "detail": {
-    "sig": "button.r",
-    "label": "Open Live Course →",
-    "w": 113,
-    "h": 12,
-    "min": 12
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "1280-signature"
-   ],
-   "count": 4
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "390-daylight",
-   "kind": "low-contrast",
-   "sig": "span.cm-tag.role",
-   "sev": "P1",
-   "detail": {
-    "sig": "span.cm-tag.role",
-    "text": "Owner",
-    "ratio": 2.51,
-    "px": 11,
-    "color": "rgb(184, 134, 11)"
-   },
-   "combos": [
-    "390-daylight"
-   ],
-   "count": 1
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "1280-signature",
-   "kind": "low-contrast",
-   "sig": "div.bm",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.bm",
-    "text": "Course Mgmt",
-    "ratio": 4.13,
-    "px": 9.5,
-    "color": "rgb(158, 191, 171)"
-   },
-   "combos": [
-    "1280-signature"
-   ],
-   "count": 1
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "1280-signature",
-   "kind": "low-contrast",
-   "sig": "div.cm-navlbl",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.cm-navlbl",
-    "text": "Events",
-    "ratio": 3.73,
-    "px": 10.5,
-    "color": "rgb(143, 183, 161)"
-   },
-   "combos": [
-    "1280-signature"
-   ],
-   "count": 3
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "1280-signature",
-   "kind": "low-contrast",
-   "sig": "div.rl",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.rl",
-    "text": "Owner",
-    "ratio": 4.13,
-    "px": 10,
-    "color": "rgb(158, 191, 171)"
-   },
-   "combos": [
-    "1280-signature"
-   ],
-   "count": 1
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "1280-signature",
-   "kind": "low-contrast",
-   "sig": "p.s",
-   "sev": "P1",
-   "detail": {
-    "sig": "p.s",
-    "text": "When a group shares loca",
-    "ratio": 3.34,
-    "px": 11.5,
-    "color": "rgb(138, 154, 144)"
-   },
-   "combos": [
-    "1280-signature"
-   ],
-   "count": 1
-  },
-  {
-   "route": "outing_signup",
+   "route": "outing_dash",
    "group": "Outings",
    "owner": "COURSE-COMP",
-   "combo": "390-daylight",
+   "combo": "390-apex",
    "kind": "low-contrast",
-   "sig": "div.ps-badge",
+   "sig": "div.cm-gl-load",
    "sev": "P1",
    "detail": {
-    "sig": "div.ps-badge",
-    "text": "REGISTRATION",
-    "ratio": 3.01,
-    "px": 10.5,
-    "color": "rgb(184, 134, 11)"
+    "sig": "div.cm-gl-load",
+    "text": "Loading…",
+    "ratio": 1.46,
+    "px": 16,
+    "color": "rgb(188, 202, 228)",
+    "need": 4.5,
+    "number": false
    },
    "combos": [
-    "390-daylight"
+    "390-apex"
    ],
    "count": 1
   },
   {
-   "route": "profile_privacy",
-   "group": "Profile & settings",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.linkbtn",
+   "route": "pp_friends_err500",
+   "group": "Friends",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "resource-5xx",
+   "sig": "Failed to load resource: the server responded with a status ",
    "sev": "P1",
    "detail": {
-    "sig": "button.linkbtn",
-    "label": "Friends",
-    "w": 43,
-    "h": 17,
-    "min": 17
+    "kind": "resource-5xx",
+    "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error) @/api/friends"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 16
   },
   {
-   "route": "round_board",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.mt",
+   "route": "pp_history_err500",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "resource-5xx",
+   "sig": "Failed to load resource: the server responded with a status ",
    "sev": "P1",
    "detail": {
-    "sig": "div.mt",
-    "text": "Hcp 18 · Thru 6",
-    "ratio": 1.17,
-    "px": 12.5,
-    "color": "rgba(246, 240, 226, 0.6)"
+    "kind": "resource-5xx",
+    "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error) @/api/account/me"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 14
   },
   {
-   "route": "round_board",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "em",
+   "route": "pp_stats_err500",
+   "group": "Statistics",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "resource-5xx",
+   "sig": "Failed to load resource: the server responded with a status ",
    "sev": "P1",
    "detail": {
-    "sig": "em",
-    "text": "You",
-    "ratio": 1.8,
-    "px": 9.5,
-    "color": "rgb(255, 255, 255)"
+    "kind": "resource-5xx",
+    "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error) @/api/account/me"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "1280-apex",
+    "320-coastal"
    ],
-   "count": 5
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "em",
-   "sev": "P1",
-   "detail": {
-    "sig": "em",
-    "text": "You",
-    "ratio": 1.8,
-    "px": 9.5,
-    "color": "rgb(255, 255, 255)"
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "span.tpar.over",
-   "sev": "P1",
-   "detail": {
-    "sig": "span.tpar.over",
-    "text": "+2",
-    "ratio": 3.87,
-    "px": 12.5,
-    "color": "rgb(255, 122, 102)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 11
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.holemap-empty",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.holemap-empty",
-    "text": "Finding Pinecrest Golf C",
-    "ratio": 4.48,
-    "px": 12,
-    "color": "rgb(244, 242, 232)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 4
-  },
-  {
-   "route": "round_editor",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "em",
-   "sev": "P1",
-   "detail": {
-    "sig": "em",
-    "text": "Par",
-    "ratio": 4.4,
-    "px": 13,
-    "color": "rgb(167, 195, 179)"
-   },
-   "combos": [
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 6
-  },
-  {
-   "route": "round_editor",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "i",
-   "sev": "P1",
-   "detail": {
-    "sig": "i",
-    "text": "•",
-    "ratio": 3.6,
-    "px": 13,
-    "color": "rgb(244, 206, 70)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 4
-  },
-  {
-   "route": "round_editor",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.se-lbl",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.se-lbl",
-    "text": "Strokes",
-    "ratio": 4.4,
-    "px": 12,
-    "color": "rgb(167, 195, 179)"
-   },
-   "combos": [
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 9
-  },
-  {
-   "route": "round_editor",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "span.se-opt",
-   "sev": "P1",
-   "detail": {
-    "sig": "span.se-opt",
-    "text": "optional",
-    "ratio": 4.4,
-    "px": 12,
-    "color": "rgb(167, 195, 179)"
-   },
-   "combos": [
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 6
-  },
-  {
-   "route": "round_editor",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
-   "kind": "low-contrast",
-   "sig": "span.se-op.ok",
-   "sev": "P1",
-   "detail": {
-    "sig": "span.se-op.ok",
-    "text": "Saved",
-    "ratio": 4.19,
-    "px": 12,
-    "color": "color(srgb 0.360392 0.533529 0.148824)"
-   },
-   "combos": [
-    "390-daylight"
-   ],
-   "count": 1
-  },
-  {
-   "route": "round_finished",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "em",
-   "sev": "P1",
-   "detail": {
-    "sig": "em",
-    "text": "You",
-    "ratio": 1.8,
-    "px": 9.5,
-    "color": "rgb(255, 255, 255)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_finished",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.mt",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.mt",
-    "text": "Hcp 11 · Thru F",
-    "ratio": 1.17,
-    "px": 12.5,
-    "color": "rgba(246, 240, 226, 0.6)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "em",
-   "sev": "P1",
-   "detail": {
-    "sig": "em",
-    "text": "You",
-    "ratio": 1.8,
-    "px": 9.5,
-    "color": "rgb(255, 255, 255)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "span.tpar.over",
-   "sev": "P1",
-   "detail": {
-    "sig": "span.tpar.over",
-    "text": "+2",
-    "ratio": 3.87,
-    "px": 12.5,
-    "color": "rgb(255, 122, 102)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 11
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.holemap-empty",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.holemap-empty",
-    "text": "Finding Pinecrest Golf C",
-    "ratio": 4.48,
-    "px": 12,
-    "color": "rgb(244, 242, 232)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 4
-  },
-  {
-   "route": "round_leave",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.mt",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.mt",
-    "text": "Hcp 18 · Thru 6",
-    "ratio": 1.17,
-    "px": 12.5,
-    "color": "rgba(246, 240, 226, 0.6)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "1280-signature",
-    "320-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_leave",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "em",
-   "sev": "P1",
-   "detail": {
-    "sig": "em",
-    "text": "You",
-    "ratio": 1.8,
-    "px": 9.5,
-    "color": "rgb(255, 255, 255)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "1280-signature",
-    "320-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_resume",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "div.mt",
-   "sev": "P1",
-   "detail": {
-    "sig": "div.mt",
-    "text": "Hcp 18 · Thru 6",
-    "ratio": 1.17,
-    "px": 12.5,
-    "color": "rgba(246, 240, 226, 0.6)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_resume",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "em",
-   "sev": "P1",
-   "detail": {
-    "sig": "em",
-    "text": "You",
-    "ratio": 1.79,
-    "px": 9.5,
-    "color": "rgb(255, 255, 255)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "stats_empty",
-   "group": "Empty states",
-   "owner": "STATS-CI",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button.st-seed-btn",
-   "sev": "P1",
-   "detail": {
-    "sig": "button.st-seed-btn",
-    "label": "Enter your index",
-    "w": 104,
-    "h": 18,
-    "min": 18
-   },
-   "combos": [
-    "390-daylight",
-    "390-signature",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
+   "count": 12
   },
   {
    "route": "stats_in",
    "group": "Stats",
    "owner": "STATS-CI",
-   "combo": "390-signature",
-   "kind": "tap-target",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "h2",
+   "sev": "P1",
+   "detail": {
+    "sig": "h2",
+    "text": "My stats",
+    "ratio": 3.48,
+    "px": 20,
+    "color": "rgb(20, 38, 64)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 1
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "b",
+   "sev": "P1",
+   "detail": {
+    "sig": "b",
+    "text": "GS2 estimate",
+    "ratio": 3.56,
+    "px": 15,
+    "color": "rgb(20, 38, 64)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 2
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "span",
+   "sev": "P1",
+   "detail": {
+    "sig": "span",
+    "text": "calculating…",
+    "ratio": 2.33,
+    "px": 12,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 12
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "span.st-seed-info",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.st-seed-info",
+    "text": "No entered index — add y",
+    "ratio": 3.38,
+    "px": 13,
+    "color": "rgb(20, 38, 64)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 1
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
    "sig": "button.st-seed-btn",
    "sev": "P1",
    "detail": {
     "sig": "button.st-seed-btn",
-    "label": "Enter your index",
-    "w": 104,
-    "h": 18,
-    "min": 18
+    "text": "Enter your index",
+    "ratio": 3.38,
+    "px": 13,
+    "color": "rgb(20, 38, 64)",
+    "need": 4.5,
+    "number": false
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "1280-signature",
-    "390-battery",
-    "320-signature"
+    "1280-coastal"
    ],
-   "count": 5
+   "count": 1
   },
   {
-   "route": "bag_in",
-   "group": "My Bag",
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "p.st-sample",
+   "sev": "P1",
+   "detail": {
+    "sig": "p.st-sample",
+    "text": "· 63 holes",
+    "ratio": 2.26,
+    "px": 12.5,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 1
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "span.st-sample-x",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.st-sample-x",
+    "text": "· team and scramble roun",
+    "ratio": 2.26,
+    "px": 12.5,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 1
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast-number",
+   "sig": "b.over",
+   "sev": "P1",
+   "detail": {
+    "sig": "b.over",
+    "text": "+6.3",
+    "ratio": 2.56,
+    "px": 26,
+    "color": "rgb(184, 50, 31)",
+    "need": 4.5,
+    "number": true
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 2
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "em.s9-tile-sub",
+   "sev": "P1",
+   "detail": {
+    "sig": "em.s9-tile-sub",
+    "text": "from 3 full 18s",
+    "ratio": 2.33,
+    "px": 11,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 3
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "h3.st-h",
+   "sev": "P1",
+   "detail": {
+    "sig": "h3.st-h",
+    "text": "Off the tee",
+    "ratio": 2.33,
+    "px": 12,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 3
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "span.st-h-sub",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.st-h-sub",
+    "text": "par 4s & 5s",
+    "ratio": 2.33,
+    "px": 12,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 2
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "p.st-fw-none",
+   "sev": "P1",
+   "detail": {
+    "sig": "p.st-fw-none",
+    "text": "No fairway results yet —",
+    "ratio": 2.33,
+    "px": 13.5,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 1
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "p.hint.s9-hint",
+   "sev": "P1",
+   "detail": {
+    "sig": "p.hint.s9-hint",
+    "text": "Track fairways & putts d",
+    "ratio": 2.26,
+    "px": 12,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 1
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "div.st-par-n",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.st-par-n",
+    "text": "Par 3",
+    "ratio": 2.33,
+    "px": 11,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 3
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "div.st-par-v.over",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.st-par-v.over",
+    "text": "+0.64",
+    "ratio": 2.56,
+    "px": 22,
+    "color": "rgb(184, 50, 31)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 3
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "1280-coastal",
+   "kind": "low-contrast",
+   "sig": "div.st-par-sub",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.st-par-sub",
+    "text": "avg · 14 played",
+    "ratio": 2.33,
+    "px": 10.5,
+    "color": "rgb(86, 100, 122)",
+    "need": 4.5,
+    "number": false
+   },
+   "combos": [
+    "1280-coastal"
+   ],
+   "count": 3
+  },
+  {
+   "route": "tour_event",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "combo": "320-coastal",
+   "kind": "dead-end",
+   "sig": "screen",
+   "sev": "P1",
+   "detail": {
+    "text": "Tournament Registration open Club Championship Thu, Dec 24 ·"
+   },
+   "combos": [
+    "320-coastal"
+   ],
+   "count": 1
+  },
+  {
+   "route": "tour_watch",
+   "group": "TourWatch",
    "owner": "PREMIUM",
-   "combo": "390-signature",
+   "combo": "390-coastal",
+   "kind": "dead-end",
+   "sig": "screen",
+   "sev": "P1",
+   "detail": {
+    "text": "GS2 LIVE LEADERBOARD Club Championship Pinecrest Golf Club R"
+   },
+   "combos": [
+    "390-coastal",
+    "390-lowpower",
+    "390-apex",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "clubhouse_in",
+   "group": "Clubhouse",
+   "owner": "SPECT",
+   "combo": "390-apex",
+   "kind": "truncated",
+   "sig": "div.sub",
+   "sev": "P2",
+   "detail": {
+    "sig": "div.sub",
+    "text": "Live GPS, groups & pace across",
+    "num": false
+   },
+   "combos": [
+    "390-apex",
+    "390-coastal",
+    "390-lowpower",
+    "320-coastal"
+   ],
+   "count": 4
+  },
+  {
+   "route": "clubhouse_in",
+   "group": "Clubhouse",
+   "owner": "SPECT",
+   "combo": "390-apex",
+   "kind": "tap-target",
+   "sig": "button.cm-btn.ghost",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.cm-btn.ghost",
+    "label": "Refresh",
+    "w": 92,
+    "h": 31,
+    "min": 31
+   },
+   "combos": [
+    "390-apex",
+    "390-coastal",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "clubhouse_in",
+   "group": "Clubhouse",
+   "owner": "SPECT",
+   "combo": "390-apex",
    "kind": "tap-target",
    "sig": "button",
    "sev": "P2",
    "detail": {
     "sig": "button",
-    "label": "yds",
-    "w": 44,
-    "h": 34,
-    "min": 34
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "bag_in",
-   "group": "My Bag",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.mybag-starter",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.mybag-starter",
-    "label": "Add a standard set",
-    "w": 150,
+    "label": "Course map",
+    "w": 174,
     "h": 33,
     "min": 33
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-apex",
+    "390-coastal",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 30
   },
   {
-   "route": "bag_out",
-   "group": "My Bag",
-   "owner": "PREMIUM",
-   "combo": "390-daylight",
+   "route": "clubhouse_in",
+   "group": "Clubhouse",
+   "owner": "SPECT",
+   "combo": "390-apex",
    "kind": "tap-target",
-   "sig": "button",
+   "sig": "select",
    "sev": "P2",
    "detail": {
-    "sig": "button",
-    "label": "yds",
-    "w": 44,
-    "h": 34,
-    "min": 34
-   },
-   "combos": [
-    "390-daylight",
-    "390-battery",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "bag_out",
-   "group": "My Bag",
-   "owner": "PREMIUM",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button.mybag-starter",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.mybag-starter",
-    "label": "Add a standard set",
-    "w": 150,
+    "sig": "select",
+    "label": "Event",
+    "w": 97,
     "h": 33,
     "min": 33
    },
    "combos": [
-    "390-daylight",
-    "390-battery",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
+    "390-apex",
+    "390-coastal",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 24
   },
   {
-   "route": "cup_invite_bad",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-battery",
-   "kind": "tap-target",
-   "sig": "button.is-on",
+   "route": "clubhouse_in",
+   "group": "Clubhouse",
+   "owner": "SPECT",
+   "combo": "1280-apex",
+   "kind": "nested-action",
+   "sig": "button in canvas.maplibregl-canvas",
    "sev": "P2",
    "detail": {
-    "sig": "button.is-on",
-    "label": "Matches",
-    "w": 175,
-    "h": 40,
-    "min": 40
+    "a": "button \"Full screen\"",
+    "b": "canvas.maplibregl-canvas",
+    "sig": "button in canvas.maplibregl-canvas"
    },
    "combos": [
-    "390-battery",
-    "390-daylight",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
+    "1280-apex"
    ],
-   "count": 5
-  },
-  {
-   "route": "cup_invite_bad",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-battery",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Teams",
-    "w": 175,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-battery",
-    "390-daylight",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "cup_live",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.is-on",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.is-on",
-    "label": "Matches",
-    "w": 115,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "cup_live",
-   "group": "Ryder Cup",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Teams",
-    "w": 115,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "friends_in",
-   "group": "Friends",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.pf-friend-x",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.pf-friend-x",
-    "label": "remove Alex Kim",
-    "w": 27,
-    "h": 30,
-    "min": 27
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
+   "count": 1
   },
   {
    "route": "history_detail",
    "group": "History",
    "owner": "PREMIUM",
-   "combo": "390-signature",
+   "combo": "390-coastal",
    "kind": "truncated",
    "sig": "button.scard-nm",
    "sev": "P2",
    "detail": {
     "sig": "button.scard-nm",
-    "text": "Sam Rivera"
+    "text": "Sam Rivera",
+    "num": false
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal"
    ],
    "count": 8
   },
@@ -1355,1170 +804,568 @@
    "route": "history_detail",
    "group": "History",
    "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.scard-nm",
+   "combo": "1280-coastal",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
    "detail": {
-    "sig": "button.scard-nm",
-    "label": "Sam Rivera (you) — show full nam",
-    "w": 70,
-    "h": 34,
-    "min": 34
+    "a": "button.hist-act \"Discard round: Pinecrest Golf Cl\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 15
+   "count": 16
   },
   {
    "route": "history_detail_cup",
    "group": "History",
    "owner": "PREMIUM",
-   "combo": "390-signature",
+   "combo": "390-coastal",
    "kind": "truncated",
    "sig": "button.scard-nm",
    "sev": "P2",
    "detail": {
     "sig": "button.scard-nm",
-    "text": "Sam Rivera"
+    "text": "Sam Rivera",
+    "num": false
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 31
+   "count": 34
   },
   {
    "route": "history_detail_cup",
    "group": "History",
    "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.scard-nm",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.scard-nm",
-    "label": "Sam Rivera (you) — show full nam",
-    "w": 70,
-    "h": 34,
-    "min": 34
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 36
-  },
-  {
-   "route": "history_empty",
-   "group": "Empty states",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.hist-import",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.hist-import",
-    "label": "Add a past round — scan a scorec",
-    "w": 354,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "1280-signature"
-   ],
-   "count": 4
-  },
-  {
-   "route": "history_empty",
-   "group": "Empty states",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.hist-chip",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.hist-chip",
-    "label": "All",
-    "w": 45,
-    "h": 34,
-    "min": 34
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "history_in",
-   "group": "History",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
+   "combo": "1280-coastal",
    "kind": "nested-action",
-   "sig": "button.hist-hide in button.hist-open",
+   "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
    "detail": {
-    "a": "button.hist-hide \"Hide from my history\"",
+    "a": "button.hist-act \"Discard round: Pinecrest Golf Cl\"",
     "b": "button.hist-open",
-    "sig": "button.hist-hide in button.hist-open"
+    "sig": "button.hist-act in button.hist-open"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "390-battery",
-    "1280-signature"
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 24
+   "count": 16
   },
   {
    "route": "history_in",
    "group": "History",
    "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.hist-import",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
    "detail": {
-    "sig": "button.hist-import",
-    "label": "Add a past round — scan a scorec",
-    "w": 354,
-    "h": 40,
-    "min": 40
+    "a": "button.hist-act \"Discard round: Pinecrest Golf Cl\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "320-coastal",
+    "1280-apex"
    ],
-   "count": 4
-  },
-  {
-   "route": "history_in",
-   "group": "History",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.hist-chip",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.hist-chip",
-    "label": "All7",
-    "w": 69,
-    "h": 34,
-    "min": 34
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "390-battery",
-    "1280-signature"
-   ],
-   "count": 15
-  },
-  {
-   "route": "history_out",
-   "group": "History",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.hist-import",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.hist-import",
-    "label": "Add a past round — scan a scorec",
-    "w": 354,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "1280-signature",
-    "390-daylight"
-   ],
-   "count": 4
-  },
-  {
-   "route": "history_out",
-   "group": "History",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.hist-chip",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.hist-chip",
-    "label": "All",
-    "w": 45,
-    "h": 34,
-    "min": 34
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "320-signature",
-    "1280-signature",
-    "390-daylight"
-   ],
-   "count": 5
-  },
-  {
-   "route": "home_in",
-   "group": "Home & menu",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-btn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-btn",
-    "label": "Menu",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "home_in",
-   "group": "Home & menu",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-acct",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-acct",
-    "label": "Account",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "home_in",
-   "group": "Home & menu",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.invitebtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.invitebtn",
-    "label": "Start & invite others by QR / co",
-    "w": 354,
-    "h": 42,
-    "min": 42
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "home_new",
-   "group": "Empty states",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-btn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-btn",
-    "label": "Menu",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "home_new",
-   "group": "Empty states",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-acct",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-acct",
-    "label": "Account",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "home_new",
-   "group": "Empty states",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.invitebtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.invitebtn",
-    "label": "Start & invite others by QR / co",
-    "w": 354,
-    "h": 42,
-    "min": 42
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "import_in",
-   "group": "Import",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "18",
-    "w": 52,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "import_out",
-   "group": "Import",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "18",
-    "w": 52,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "1280-signature",
-    "390-battery"
-   ],
-   "count": 10
-  },
-  {
-   "route": "landing",
-   "group": "Landing & sign-in",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-btn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-btn",
-    "label": "Menu",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "320-signature",
-    "390-daylight",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "landing",
-   "group": "Landing & sign-in",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-acct",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-acct",
-    "label": "Account",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "320-signature",
-    "390-daylight",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "landing",
-   "group": "Landing & sign-in",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.invitebtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.invitebtn",
-    "label": "Start & invite others by QR / co",
-    "w": 354,
-    "h": 42,
-    "min": 42
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "320-signature",
-    "390-daylight",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "landing_join",
-   "group": "Landing & sign-in",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-btn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-btn",
-    "label": "Menu",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "landing_join",
-   "group": "Landing & sign-in",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-acct",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-acct",
-    "label": "Account",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "landing_quick",
-   "group": "Landing & sign-in",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-btn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-btn",
-    "label": "Menu",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "landing_quick",
-   "group": "Landing & sign-in",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-acct",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-acct",
-    "label": "Account",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "landing_quick",
-   "group": "Landing & sign-in",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.addp",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.addp",
-    "label": "Try location again",
-    "w": 163,
-    "h": 38,
-    "min": 38
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
+   "count": 44
   },
   {
    "route": "league_detail",
    "group": "Leagues",
    "owner": "COMMISH",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.lgx-iconbtn",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "season",
    "sev": "P2",
    "detail": {
-    "sig": "button.lgx-iconbtn",
-    "label": "Share league code",
-    "w": 40,
-    "h": 40,
-    "min": 40
+    "sig": "season",
+    "label": "season",
+    "n": 2,
+    "els": "button.seg-btn,button.lgx-btn.sm"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "390-battery",
-    "1280-signature"
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 10
-  },
-  {
-   "route": "league_detail",
-   "group": "Leagues",
-   "owner": "COMMISH",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.seg-btn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.seg-btn",
-    "label": "Standings",
-    "w": 113,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "390-battery",
-    "1280-signature"
-   ],
-   "count": 14
+   "count": 2
   },
   {
    "route": "offline_history",
    "group": "Offline",
    "owner": "PREMIUM",
-   "combo": "390-signature",
+   "combo": "390-coastal",
    "kind": "nested-action",
-   "sig": "button.hist-hide in button.hist-open",
+   "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
    "detail": {
-    "a": "button.hist-hide \"Hide from my history\"",
+    "a": "button.hist-act \"Discard round: Pinecrest Golf Cl\"",
     "b": "button.hist-open",
-    "sig": "button.hist-hide in button.hist-open"
+    "sig": "button.hist-act in button.hist-open"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-apex",
+    "1280-coastal"
    ],
-   "count": 27
-  },
-  {
-   "route": "offline_history",
-   "group": "Offline",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.hist-import",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.hist-import",
-    "label": "Add a past round — scan a scorec",
-    "w": 354,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "1280-signature"
-   ],
-   "count": 4
-  },
-  {
-   "route": "offline_history",
-   "group": "Offline",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.hist-chip",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.hist-chip",
-    "label": "All6",
-    "w": 69,
-    "h": 34,
-    "min": 34
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "offline_home",
-   "group": "Offline",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-btn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-btn",
-    "label": "Menu",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "offline_home",
-   "group": "Offline",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-acct",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-acct",
-    "label": "Account",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "offline_home",
-   "group": "Offline",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.invitebtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.invitebtn",
-    "label": "Start & invite others by QR / co",
-    "w": 354,
-    "h": 42,
-    "min": 42
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
+   "count": 62
   },
   {
    "route": "offline_round",
    "group": "Offline",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn",
+   "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "alexandra montgomery-fitzgerald:",
    "sev": "P2",
    "detail": {
-    "sig": "button.gearbtn",
-    "label": "Share scorecard",
-    "w": 40,
-    "h": 40,
-    "min": 40
+    "sig": "alexandra montgomery-fitzgerald:",
+    "label": "alexandra montgomery-fitzgerald:",
+    "n": 2,
+    "els": "button.sp-step,button.sp-step"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "offline_round",
-   "group": "Offline",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn.chatbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn.chatbtn",
-    "label": "Group chat",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "1280-apex"
    ],
    "count": 5
-  },
-  {
-   "route": "offline_round",
-   "group": "Offline",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.leaguesubmit",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.leaguesubmit",
-    "label": "Submit to league",
-    "w": 160,
-    "h": 38,
-    "min": 38
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "offline_round",
-   "group": "Offline",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Home",
-    "w": 122,
-    "h": 43,
-    "min": 43
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 15
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.cm-hamb",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.cm-hamb",
-    "label": "",
-    "w": 26,
-    "h": 26,
-    "min": 26
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "390-battery"
-   ],
-   "count": 4
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.cm-btn.ghost",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.cm-btn.ghost",
-    "label": "GS2 Golf",
-    "w": 98,
-    "h": 31,
-    "min": 31
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "390-battery",
-    "1280-signature"
-   ],
-   "count": 18
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Overview",
-    "w": 76,
-    "h": 39,
-    "min": 39
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "390-battery"
-   ],
-   "count": 20
   },
   {
    "route": "outing_dash",
    "group": "Outings",
    "owner": "COURSE-COMP",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
+   "combo": "390-coastal",
+   "kind": "truncated",
+   "sig": "div.sub",
    "sev": "P2",
    "detail": {
-    "sig": "button",
-    "label": "−",
-    "w": 37,
-    "h": 42,
-    "min": 37
+    "sig": "div.sub",
+    "text": "A live-scored event owned by t",
+    "num": false
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal"
    ],
-   "count": 10
+   "count": 4
   },
   {
-   "route": "outing_signup",
+   "route": "outing_dash",
    "group": "Outings",
    "owner": "COURSE-COMP",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
+   "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "outings",
    "sev": "P2",
    "detail": {
-    "sig": "button",
-    "label": "Just me",
-    "w": 150,
-    "h": 37,
-    "min": 37
+    "sig": "outings",
+    "label": "outings",
+    "n": 2,
+    "els": "button.cm-btn.ghost,button"
    },
    "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "1280-signature",
-    "320-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 10
+   "count": 6
   },
   {
-   "route": "profile_handicap",
-   "group": "Profile & settings",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.primary.pf-codebtn",
+   "route": "pp_history",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-apex",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
    "detail": {
-    "sig": "button.primary.pf-codebtn",
-    "label": "Enter your index",
-    "w": 171,
-    "h": 24,
-    "min": 24
+    "a": "button.hist-act \"Discard round: Pinecrest Golf Cl\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-apex",
+    "390-coastal",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 310
   },
   {
-   "route": "profile_prefs",
-   "group": "Profile & settings",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
+   "route": "pp_history_deleted",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-apex",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
    "detail": {
-    "sig": "button",
-    "label": "Yards",
-    "w": 170,
-    "h": 40,
-    "min": 40
+    "a": "button.hist-act \"Edit Erin Hills\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-apex",
+    "390-coastal",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 10
+   "count": 76
   },
   {
-   "route": "profile_privacy",
-   "group": "Profile & settings",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.primary",
+   "route": "pp_history_deleted_note",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
    "detail": {
-    "sig": "button.primary",
-    "label": "Add 4 selected",
-    "w": 163,
-    "h": 42,
-    "min": 42
+    "a": "button.hist-act \"Remove from my history: Club Cha\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "320-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 271
   },
   {
-   "route": "profile_security",
-   "group": "Profile & settings",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.addp",
+   "route": "pp_history_err500",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
    "detail": {
-    "sig": "button.addp",
-    "label": "Get a link code",
-    "w": 143,
-    "h": 38,
-    "min": 38
+    "a": "button.hist-act \"Discard round: Pinecrest Golf Cl\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
    },
    "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "1280-signature",
-    "320-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 5
+   "count": 310
+  },
+  {
+   "route": "pp_history_filter",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
+   "sev": "P2",
+   "detail": {
+    "a": "button.hist-act \"Remove from my history: Pinecres\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
+   },
+   "combos": [
+    "390-coastal",
+    "390-lowpower",
+    "320-coastal",
+    "390-apex",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "pp_history_more",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
+   "sev": "P2",
+   "detail": {
+    "a": "button.hist-act \"Edit Blackwolf Run (Meadow Valle\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "320-coastal",
+    "1280-apex"
+   ],
+   "count": 198
+  },
+  {
+   "route": "pp_history_offline",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-apex",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
+   "sev": "P2",
+   "detail": {
+    "a": "button.hist-act \"Discard round: Pinecrest Golf Cl\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
+   },
+   "combos": [
+    "390-apex",
+    "390-lowpower",
+    "390-coastal",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 310
+  },
+  {
+   "route": "pp_history_restored",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
+   "sev": "P2",
+   "detail": {
+    "a": "button.hist-act \"Discard round: Pinecrest Golf Cl\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 300
+  },
+  {
+   "route": "pp_history_review",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-apex",
+   "kind": "truncated",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "text": "Maximilian Featherstonehaugh-C",
+    "num": false
+   },
+   "combos": [
+    "390-apex",
+    "390-coastal",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 51
+  },
+  {
+   "route": "pp_history_review",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "1280-coastal",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
+   "sev": "P2",
+   "detail": {
+    "a": "button.hist-act \"Remove from my history: Club Cha\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 105
+  },
+  {
+   "route": "pp_history_review_partial",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "truncated",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "text": "Maximilian Featherstonehaugh-C",
+    "num": false
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 54
+  },
+  {
+   "route": "pp_history_review_partial",
+   "group": "History",
+   "owner": "PREM-PERSONAL",
+   "combo": "1280-coastal",
+   "kind": "nested-action",
+   "sig": "button.hist-act in button.hist-open",
+   "sev": "P2",
+   "detail": {
+    "a": "button.hist-act \"Discard round: Pinecrest Golf Cl\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-act in button.hist-open"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 106
+  },
+  {
+   "route": "pp_import_manual",
+   "group": "Add a past round",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "tap-target",
+   "sig": "input",
+   "sev": "P2",
+   "detail": {
+    "sig": "input",
+    "label": "Hole 1, no score",
+    "w": 28,
+    "h": 30,
+    "min": 28
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 216
+  },
+  {
+   "route": "pp_import_manual_9",
+   "group": "Add a past round",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "tap-target",
+   "sig": "input",
+   "sev": "P2",
+   "detail": {
+    "sig": "input",
+    "label": "Hole 1, no score",
+    "w": 28,
+    "h": 30,
+    "min": 28
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "320-coastal",
+    "1280-apex"
+   ],
+   "count": 63
+  },
+  {
+   "route": "pp_signin_error",
+   "group": "Sign-in",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "sign in",
+   "sev": "P2",
+   "detail": {
+    "sig": "sign in",
+    "label": "sign in",
+    "n": 2,
+    "els": "button,button.primary"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "pp_signin_offline",
+   "group": "Sign-in",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "sign in",
+   "sev": "P2",
+   "detail": {
+    "sig": "sign in",
+    "label": "sign in",
+    "n": 2,
+    "els": "button,button.primary"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
   },
   {
    "route": "round_board",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn",
-    "label": "Share scorecard",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "round_board",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn.chatbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn.chatbtn",
-    "label": "Group chat",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_board",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "combo": "390-coastal",
    "kind": "tap-target",
    "sig": "button.leaguesubmit",
    "sev": "P2",
@@ -2530,304 +1377,66 @@
     "min": 38
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-apex",
+    "1280-coastal"
+   ],
+   "count": 6
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "alexandra montgomery-fitzgerald:",
+   "sev": "P2",
+   "detail": {
+    "sig": "alexandra montgomery-fitzgerald:",
+    "label": "alexandra montgomery-fitzgerald:",
+    "n": 2,
+    "els": "button.sp-step,button.sp-step"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "1280-apex"
    ],
    "count": 5
-  },
-  {
-   "route": "round_board",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Home",
-    "w": 122,
-    "h": 43,
-    "min": 43
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 15
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn",
-    "label": "Share scorecard",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn.chatbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn.chatbtn",
-    "label": "Group chat",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.statstoggle",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.statstoggle",
-    "label": "Tracking fairways & putts",
-    "w": 176,
-    "h": 31,
-    "min": 31
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.sp-clear",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.sp-clear",
-    "label": "Sam Rivera: clear score",
-    "w": 36,
-    "h": 42,
-    "min": 36
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 11
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.sp-q",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.sp-q",
-    "label": "set score 2",
-    "w": 32,
-    "h": 30,
-    "min": 30
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 60
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.fwb",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.fwb",
-    "label": "fairway hit",
-    "w": 30,
-    "h": 30,
-    "min": 30
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 18
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.pbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.pbtn",
-    "label": "putts minus",
-    "w": 28,
-    "h": 28,
-    "min": 28
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 18
-  },
-  {
-   "route": "round_dock_par",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Home",
-    "w": 122,
-    "h": 43,
-    "min": 43
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 15
   },
   {
    "route": "round_editor",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "combo": "390-coastal",
    "kind": "truncated",
    "sig": "button.scard-nm",
    "sev": "P2",
    "detail": {
     "sig": "button.scard-nm",
-    "text": "Sam Rivera"
+    "text": "Sam Rivera",
+    "num": false
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-apex",
+    "1280-coastal"
    ],
-   "count": 31
+   "count": 32
   },
   {
    "route": "round_finished",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn",
-    "label": "Share scorecard",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "round_finished",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn.chatbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn.chatbtn",
-    "label": "Group chat",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_finished",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "combo": "390-coastal",
    "kind": "tap-target",
    "sig": "button.leaguesubmit",
    "sev": "P2",
@@ -2839,251 +1448,35 @@
     "min": 38
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "320-coastal",
+    "1280-apex"
    ],
-   "count": 5
-  },
-  {
-   "route": "round_finished",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Home",
-    "w": 122,
-    "h": 43,
-    "min": 43
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 15
+   "count": 6
   },
   {
    "route": "round_hole",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn",
+   "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "alexandra montgomery-fitzgerald:",
    "sev": "P2",
    "detail": {
-    "sig": "button.gearbtn",
-    "label": "Share scorecard",
-    "w": 40,
-    "h": 40,
-    "min": 40
+    "sig": "alexandra montgomery-fitzgerald:",
+    "label": "alexandra montgomery-fitzgerald:",
+    "n": 2,
+    "els": "button.sp-step,button.sp-step"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn.chatbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn.chatbtn",
-    "label": "Group chat",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.statstoggle",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.statstoggle",
-    "label": "Tracking fairways & putts",
-    "w": 176,
-    "h": 31,
-    "min": 31
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.sp-clear",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.sp-clear",
-    "label": "Sam Rivera: clear score",
-    "w": 36,
-    "h": 42,
-    "min": 36
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 11
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.sp-q",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.sp-q",
-    "label": "set score 2",
-    "w": 32,
-    "h": 30,
-    "min": 30
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 60
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.fwb",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.fwb",
-    "label": "fairway hit",
-    "w": 30,
-    "h": 30,
-    "min": 30
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 18
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.pbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.pbtn",
-    "label": "putts minus",
-    "w": 28,
-    "h": 28,
-    "min": 28
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 18
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Home",
-    "w": 122,
-    "h": 43,
-    "min": 43
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 15
-  },
-  {
-   "route": "round_leave",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.codepill.sheetcode",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.codepill.sheetcode",
-    "label": "Code TB5R",
-    "w": 113,
-    "h": 31,
-    "min": 31
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "1280-signature",
-    "320-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "1280-apex"
    ],
    "count": 5
   },
@@ -3091,196 +1484,53 @@
    "route": "round_resume",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn",
+   "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "alexandra montgomery-fitzgerald:",
    "sev": "P2",
    "detail": {
-    "sig": "button.gearbtn",
-    "label": "Share scorecard",
-    "w": 40,
-    "h": 40,
-    "min": 40
+    "sig": "alexandra montgomery-fitzgerald:",
+    "label": "alexandra montgomery-fitzgerald:",
+    "n": 2,
+    "els": "button.sp-step,button.sp-step"
    },
    "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "round_resume",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gearbtn.chatbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn.chatbtn",
-    "label": "Group chat",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "1280-coastal",
+    "1280-apex"
    ],
    "count": 5
-  },
-  {
-   "route": "round_resume",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.leaguesubmit",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.leaguesubmit",
-    "label": "Submit to league",
-    "w": 160,
-    "h": 38,
-    "min": 38
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_resume",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Home",
-    "w": 122,
-    "h": 43,
-    "min": 43
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 15
   },
   {
    "route": "round_scorecard",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
+   "combo": "390-coastal",
    "kind": "truncated",
    "sig": "button.scard-nm",
    "sev": "P2",
    "detail": {
     "sig": "button.scard-nm",
-    "text": "Sam Rivera"
+    "text": "Sam Rivera",
+    "num": false
    },
    "combos": [
-    "390-daylight",
-    "390-battery",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "320-coastal",
+    "390-lowpower",
+    "1280-coastal",
+    "1280-apex"
    ],
-   "count": 31
+   "count": 32
   },
   {
    "route": "round_scorecard",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button.gearbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn",
-    "label": "Share scorecard",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-daylight",
-    "390-battery",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "round_scorecard",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button.gearbtn.chatbtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gearbtn.chatbtn",
-    "label": "Group chat",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-daylight",
-    "390-battery",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_scorecard",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button.scard-nm",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.scard-nm",
-    "label": "Sam Rivera (you) — show full nam",
-    "w": 70,
-    "h": 34,
-    "min": 34
-   },
-   "combos": [
-    "390-daylight",
-    "390-battery",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 51
-  },
-  {
-   "route": "round_scorecard",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
+   "combo": "390-coastal",
    "kind": "tap-target",
    "sig": "button.scard-tap",
    "sev": "P2",
@@ -3288,287 +1538,70 @@
     "sig": "button.scard-tap",
     "label": "Edit Hole 1, Sam Rivera, 5, 1 ha",
     "w": 29,
-    "h": 34,
+    "h": 44,
     "min": 29
    },
    "combos": [
-    "390-daylight",
-    "390-battery",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
+    "390-coastal",
+    "390-apex",
+    "320-coastal",
+    "390-lowpower"
    ],
-   "count": 360
-  },
-  {
-   "route": "round_scorecard",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Home",
-    "w": 122,
-    "h": 43,
-    "min": 43
-   },
-   "combos": [
-    "390-daylight",
-    "390-battery",
-    "390-signature",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 15
-  },
-  {
-   "route": "setup_course",
-   "group": "Everyday round",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-btn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-btn",
-    "label": "Menu",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "setup_course",
-   "group": "Everyday round",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.gs-topbar-acct",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.gs-topbar-acct",
-    "label": "Account",
-    "w": 40,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "setup_course",
-   "group": "Everyday round",
-   "owner": "INTEL-NAV",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.invitebtn",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.invitebtn",
-    "label": "Start & invite others by QR / co",
-    "w": 354,
-    "h": 42,
-    "min": 42
-   },
-   "combos": [
-    "390-signature",
-    "390-battery",
-    "390-daylight",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "signin",
-   "group": "Landing & sign-in",
-   "owner": "PREMIUM",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Sign in",
-    "w": 170,
-    "h": 40,
-    "min": 40
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "320-signature",
-    "390-battery",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "tour_event",
-   "group": "Tournaments",
-   "owner": "TOUR7",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button.tn-link.subtle",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.tn-link.subtle",
-    "label": "Withdraw",
-    "w": 65,
-    "h": 36,
-    "min": 36
-   },
-   "combos": [
-    "390-daylight",
-    "390-signature",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "tour_event",
-   "group": "Tournaments",
-   "owner": "TOUR7",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "Leaderboard",
-    "w": 113,
-    "h": 42,
-    "min": 42
-   },
-   "combos": [
-    "390-daylight",
-    "390-signature",
-    "390-battery",
-    "1280-signature"
-   ],
-   "count": 12
-  },
-  {
-   "route": "tour_event",
-   "group": "Tournaments",
-   "owner": "TOUR7",
-   "combo": "1280-signature",
-   "kind": "tap-target",
-   "sig": "button.tn-btn.ghost",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.tn-btn.ghost",
-    "label": "Add golfer",
-    "w": 118,
-    "h": 38,
-    "min": 38
-   },
-   "combos": [
-    "1280-signature"
-   ],
-   "count": 2
-  },
-  {
-   "route": "tour_event",
-   "group": "Tournaments",
-   "owner": "TOUR7",
-   "combo": "1280-signature",
-   "kind": "tap-target",
-   "sig": "select",
-   "sev": "P2",
-   "detail": {
-    "sig": "select",
-    "label": "Pairings",
-    "w": 127,
-    "h": 38,
-    "min": 38
-   },
-   "combos": [
-    "1280-signature"
-   ],
-   "count": 1
-  },
-  {
-   "route": "tour_list",
-   "group": "Tournaments",
-   "owner": "TOUR7",
-   "combo": "390-signature",
-   "kind": "truncated",
-   "sig": "b",
-   "sev": "P2",
-   "detail": {
-    "sig": "b",
-    "text": "Club Championship"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature"
-   ],
-   "count": 4
-  },
-  {
-   "route": "tour_list",
-   "group": "Tournaments",
-   "owner": "TOUR7",
-   "combo": "390-signature",
-   "kind": "tap-target",
-   "sig": "button.tn-btn.primary",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.tn-btn.primary",
-    "label": "Private tournament",
-    "w": 322,
-    "h": 38,
-    "min": 38
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
+   "count": 270
   }
  ],
  "timing": [],
  "bundle": {
   "chunks": [
    {
-    "file": "index-BejF3dO1.js",
-    "kB": 1154,
-    "gzipKB": 347
-   },
-   {
-    "file": "maplibre-gl-OqapYKSn.js",
+    "file": "maplibre-gl-cg1DcyFD.js",
     "kB": 783,
     "gzipKB": 213
    },
    {
-    "file": "index-KVxVfKf6.css",
-    "kB": 373,
-    "gzipKB": 65
+    "file": "index-C8qHps_V.css",
+    "kB": 533,
+    "gzipKB": 94
+   },
+   {
+    "file": "index-Dln2DOXA.js",
+    "kB": 506,
+    "gzipKB": 161
+   },
+   {
+    "file": "CourseDataAdmin-C-vqf-6U.js",
+    "kB": 190,
+    "gzipKB": 57
+   },
+   {
+    "file": "CourseMgmt-B9rS5RkS.js",
+    "kB": 177,
+    "gzipKB": 52
+   },
+   {
+    "file": "Cup-DIN2OGNa.js",
+    "kB": 151,
+    "gzipKB": 47
+   },
+   {
+    "file": "Leagues-By86mZWV.js",
+    "kB": 139,
+    "gzipKB": 41
+   },
+   {
+    "file": "jsQR-BIdy9s5D.js",
+    "kB": 128,
+    "gzipKB": 46
+   },
+   {
+    "file": "Round-DGJRz9ko.js",
+    "kB": 90,
+    "gzipKB": 28
+   },
+   {
+    "file": "Tournament-Beg0tPP4.js",
+    "kB": 74,
+    "gzipKB": 22
    },
    {
     "file": "maplibre-gl-CuCRB34y.css",
@@ -3576,62 +1609,412 @@
     "gzipKB": 9
    },
    {
-    "file": "TourManage-CCwe4RRY.js",
-    "kB": 52,
-    "gzipKB": 15
+    "file": "TourManage-BP0gxzK4.js",
+    "kB": 53,
+    "gzipKB": 16
    },
    {
-    "file": "HoleMapGL-CkgcTEcO.js",
-    "kB": 25,
-    "gzipKB": 9
+    "file": "useHoleGps-BPGU15Hu.js",
+    "kB": 44,
+    "gzipKB": 16
    },
    {
-    "file": "TourSetup-DPOi243R.js",
+    "file": "HoleMapGL-D961Gpyd.js",
+    "kB": 34,
+    "gzipKB": 12
+   },
+   {
+    "file": "Stats-Dxbjqarn.js",
+    "kB": 30,
+    "gzipKB": 11
+   },
+   {
+    "file": "ImportRound-BCeivrpl.js",
+    "kB": 26,
+    "gzipKB": 10
+   },
+   {
+    "file": "TourSetup-BdvFZa9Y.js",
+    "kB": 24,
+    "gzipKB": 7
+   },
+   {
+    "file": "Profile-CEcMmeoO.js",
     "kB": 22,
+    "gzipKB": 7
+   },
+   {
+    "file": "useSpectLive-CWyhEiM6.js",
+    "kB": 21,
+    "gzipKB": 8
+   },
+   {
+    "file": "PaceTvBoard-BSoPbmnY.js",
+    "kB": 20,
+    "gzipKB": 8
+   },
+   {
+    "file": "MyBag-Doyq-Bje.js",
+    "kB": 17,
     "gzipKB": 6
    },
    {
-    "file": "CourseMapGL-9YhslcJ6.js",
+    "file": "PublicSignup-C2MuNlz6.js",
+    "kB": 16,
+    "gzipKB": 5
+   },
+   {
+    "file": "ScoreEditor-JrEeWUwe.js",
+    "kB": 16,
+    "gzipKB": 5
+   },
+   {
+    "file": "index-CghgwMUt.js",
+    "kB": 16,
+    "gzipKB": 6
+   },
+   {
+    "file": "holeAssoc-CZDJF1ym.js",
+    "kB": 15,
+    "gzipKB": 6
+   },
+   {
+    "file": "OutingDash-BI-Jn9XC.js",
+    "kB": 14,
+    "gzipKB": 5
+   },
+   {
+    "file": "Friends-B_IXZ7Ak.js",
+    "kB": 12,
+    "gzipKB": 3
+   },
+   {
+    "file": "CommishPanel-DZF5VVCu.js",
+    "kB": 11,
+    "gzipKB": 4
+   },
+   {
+    "file": "DisplayLayoutDialog-qCLzzsJX.js",
+    "kB": 11,
+    "gzipKB": 4
+   },
+   {
+    "file": "tournamentApi-pMa-LZyT.js",
+    "kB": 11,
+    "gzipKB": 4
+   },
+   {
+    "file": "GroupCheckin-D0QrxUZw.js",
+    "kB": 7,
+    "gzipKB": 2
+   },
+   {
+    "file": "JoinOuting-QD-lryRs.js",
+    "kB": 6,
+    "gzipKB": 2
+   },
+   {
+    "file": "OrgTournaments-kXmVFpoU.js",
+    "kB": 6,
+    "gzipKB": 3
+   },
+   {
+    "file": "QrScanner-Do9GDSL8.js",
+    "kB": 6,
+    "gzipKB": 3
+   },
+   {
+    "file": "org-CFM3QhD8.js",
+    "kB": 6,
+    "gzipKB": 1
+   },
+   {
+    "file": "ClubTv-CldU8Ptu.js",
+    "kB": 5,
+    "gzipKB": 2
+   },
+   {
+    "file": "PaceShare-P5Ztdx_r.js",
+    "kB": 5,
+    "gzipKB": 2
+   },
+   {
+    "file": "PublicBoard-BqaLqSp0.js",
+    "kB": 5,
+    "gzipKB": 2
+   },
+   {
+    "file": "CourseMapGL-_ffmnSOp.js",
     "kB": 4,
     "gzipKB": 2
+   },
+   {
+    "file": "EventBrand-D0IqsC9I.js",
+    "kB": 4,
+    "gzipKB": 2
+   },
+   {
+    "file": "QrShare-CuF6p5z8.js",
+    "kB": 4,
+    "gzipKB": 2
+   },
+   {
+    "file": "index-CyT8hF7n.js",
+    "kB": 4,
+    "gzipKB": 2
+   },
+   {
+    "file": "tourT6-BfpXq27K.js",
+    "kB": 4,
+    "gzipKB": 2
+   },
+   {
+    "file": "TourWatch-IFSdCSfl.js",
+    "kB": 3,
+    "gzipKB": 2
+   },
+   {
+    "file": "facilityComp-jP0IohMB.js",
+    "kB": 3,
+    "gzipKB": 1
+   },
+   {
+    "file": "LeagueReadiness-B_87oge2.js",
+    "kB": 2,
+    "gzipKB": 1
+   },
+   {
+    "file": "TestClubOnly-DplvsBaT.js",
+    "kB": 2,
+    "gzipKB": 1
+   },
+   {
+    "file": "handicap-Bfg_ftEl.js",
+    "kB": 2,
+    "gzipKB": 1
+   },
+   {
+    "file": "spectStatus-C0aWUkdL.js",
+    "kB": 2,
+    "gzipKB": 1
+   },
+   {
+    "file": "useHoleViewport-D06glTuc.js",
+    "kB": 2,
+    "gzipKB": 1
+   },
+   {
+    "file": "arrow-right-CYEy5U5l.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "calendar-Urx2KJxH.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "calendar-clock-Ro7MRTsZ.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "calendar-days-CT6ueS5y.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "clipboard-list-B78XEwar.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "courseMapIdentity-C2l-UNOw.js",
+    "kB": 1,
+    "gzipKB": 1
+   },
+   {
+    "file": "crosshair-D_7e9qLM.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "eye-off-DClf9_Mj.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "friendsApi-CxCerCsn.js",
+    "kB": 1,
+    "gzipKB": 1
+   },
+   {
+    "file": "grip-vertical-DkB5Si72.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "link-2-Bx21cEuX.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "log-in-Cla5DxhY.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "logoFile-DRgJrpFM.js",
+    "kB": 1,
+    "gzipKB": 1
+   },
+   {
+    "file": "rotate-cw-CqzPJBJA.js",
+    "kB": 1,
+    "gzipKB": 1
+   },
+   {
+    "file": "scan-search--n-96pQR.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "user-check-CqinxY0Y.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "HomeLink-StCCsoFL.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "chevron-up-9l_elfkd.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "clipboard-check-fRAzqZc8.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "copy-BAbCgJns.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "database-DhLfGMO6.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "eye-CRAOKJ2Z.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "flask-conical-BibjPgWQ.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "history-mS3nofmj.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "lock-open-Due87IeW.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "log-out-Dk1DyNnu.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "mail-VnRtxz2O.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "send-BohBIlll.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "timer-D_W5By5i.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "tv-BL2WgUCc.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "undo-2-C6jyLRJR.js",
+    "kB": 0,
+    "gzipKB": 0
    }
   ],
-  "routeSplit": false,
+  "routeSplit": true,
   "largestModules": [
    {
     "module": "npm:maplibre-gl/dist/maplibre-gl.js",
     "kB": 777
    },
    {
-    "module": "npm:react-dom/cjs/react-dom.production.min.js",
+    "module": "npm:jsqr/dist/jsQR.js",
     "kB": 127
    },
    {
+    "module": "npm:react-dom/cjs/react-dom.production.min.js",
+    "kB": 126
+   },
+   {
     "module": "src/screens/Round.tsx",
-    "kB": 76
+    "kB": 80
    },
    {
     "module": "src/screens/Cup.tsx",
-    "kB": 69
-   },
-   {
-    "module": "src/screens/Leagues.tsx",
-    "kB": 58
+    "kB": 76
    },
    {
     "module": "src/screens/CourseMgmt.tsx",
-    "kB": 56
+    "kB": 72
    },
    {
-    "module": "src/screens/Home.tsx",
-    "kB": 48
+    "module": "src/components/admin12/MapWorkspace.tsx",
+    "kB": 68
+   },
+   {
+    "module": "src/screens/Leagues.tsx",
+    "kB": 55
    },
    {
     "module": "src/components/tournament/TourManage.tsx",
     "kB": 42
    },
    {
+    "module": "src/screens/Home.tsx",
+    "kB": 36
+   },
+   {
+    "module": "src/lib/games/catalog.ts",
+    "kB": 31
+   },
+   {
+    "module": "src/screens/CourseDataAdmin.tsx",
+    "kB": 31
+   },
+   {
     "module": "src/screens/Tournament.tsx",
+    "kB": 29
+   },
+   {
+    "module": "src/components/HoleMapGL.tsx",
     "kB": 28
    },
    {
@@ -3639,68 +2022,176 @@
     "kB": 27
    },
    {
+    "module": "src/components/admin12/MappingCenter.tsx",
+    "kB": 24
+   },
+   {
+    "module": "src/screens/Stats.tsx",
+    "kB": 23
+   },
+   {
+    "module": "src/components/league/SeasonSetup.tsx",
+    "kB": 23
+   },
+   {
     "module": "src/screens/RegistrationManager.tsx",
     "kB": 23
    },
    {
-    "module": "src/components/HoleMapGL.tsx",
-    "kB": 21
-   },
-   {
     "module": "src/components/tournament/TourSetup.tsx",
-    "kB": 21
+    "kB": 22
    },
    {
     "module": "src/components/CoursePicker.tsx",
+    "kB": 21
+   },
+   {
+    "module": "src/lib/account.ts",
+    "kB": 21
+   },
+   {
+    "module": "src/screens/History.tsx",
     "kB": 20
    },
    {
     "module": "src/screens/ImportRound.tsx",
-    "kB": 18
-   },
-   {
-    "module": "src/screens/Stats.tsx",
-    "kB": 18
-   },
-   {
-    "module": "src/screens/Profile.tsx",
-    "kB": 17
-   },
-   {
-    "module": "src/screens/PublicSignup.tsx",
-    "kB": 17
-   },
-   {
-    "module": "src/components/MyBag.tsx",
-    "kB": 17
-   },
-   {
-    "module": "npm:qrcode.react/lib/esm/index.js",
-    "kB": 16
-   },
-   {
-    "module": "src/components/PaceReports.tsx",
-    "kB": 16
-   },
-   {
-    "module": "src/lib/account.ts",
-    "kB": 15
+    "kB": 19
    },
    {
     "module": "src/components/tournament/Bracket.tsx",
-    "kB": 15
-   },
-   {
-    "module": "src/screens/OutingDetailView.tsx",
-    "kB": 14
-   },
-   {
-    "module": "src/components/cup/CupHub.tsx",
-    "kB": 13
+    "kB": 18
    }
   ],
   "entryJs": [
-   "assets/index-BejF3dO1.js"
+   "assets/Round-DGJRz9ko.js",
+   "assets/TestClubOnly-DplvsBaT.js",
+   "assets/flask-conical-BibjPgWQ.js",
+   "assets/index-CghgwMUt.js",
+   "assets/ScoreEditor-JrEeWUwe.js",
+   "assets/arrow-right-CYEy5U5l.js",
+   "assets/useHoleGps-BPGU15Hu.js",
+   "assets/holeAssoc-CZDJF1ym.js",
+   "assets/useHoleViewport-D06glTuc.js",
+   "assets/courseMapIdentity-C2l-UNOw.js",
+   "assets/LeagueReadiness-B_87oge2.js",
+   "assets/tournamentApi-pMa-LZyT.js",
+   "assets/tourT6-BfpXq27K.js",
+   "assets/eye-CRAOKJ2Z.js",
+   "assets/logoFile-DRgJrpFM.js",
+   "assets/send-BohBIlll.js",
+   "assets/chevron-up-9l_elfkd.js",
+   "assets/log-out-Dk1DyNnu.js",
+   "assets/copy-BAbCgJns.js",
+   "assets/CourseMgmt-B9rS5RkS.js",
+   "assets/org-CFM3QhD8.js",
+   "assets/index-CghgwMUt.js",
+   "assets/QrShare-CuF6p5z8.js",
+   "assets/link-2-Bx21cEuX.js",
+   "assets/eye-CRAOKJ2Z.js",
+   "assets/rotate-cw-CqzPJBJA.js",
+   "assets/user-check-CqinxY0Y.js",
+   "assets/OrgTournaments-kXmVFpoU.js",
+   "assets/tournamentApi-pMa-LZyT.js",
+   "assets/spectStatus-C0aWUkdL.js",
+   "assets/tv-BL2WgUCc.js",
+   "assets/courseMapIdentity-C2l-UNOw.js",
+   "assets/mail-VnRtxz2O.js",
+   "assets/calendar-Urx2KJxH.js",
+   "assets/copy-BAbCgJns.js",
+   "assets/PaceTvBoard-BSoPbmnY.js",
+   "assets/DisplayLayoutDialog-qCLzzsJX.js",
+   "assets/timer-D_W5By5i.js",
+   "assets/flask-conical-BibjPgWQ.js",
+   "assets/facilityComp-jP0IohMB.js",
+   "assets/crosshair-D_7e9qLM.js",
+   "assets/log-out-Dk1DyNnu.js",
+   "assets/Cup-DIN2OGNa.js",
+   "assets/index-CghgwMUt.js",
+   "assets/QrShare-CuF6p5z8.js",
+   "assets/link-2-Bx21cEuX.js",
+   "assets/TestClubOnly-DplvsBaT.js",
+   "assets/flask-conical-BibjPgWQ.js",
+   "assets/CommishPanel-DZF5VVCu.js",
+   "assets/facilityComp-jP0IohMB.js",
+   "assets/mail-VnRtxz2O.js",
+   "assets/copy-BAbCgJns.js",
+   "assets/log-out-Dk1DyNnu.js",
+   "assets/history-mS3nofmj.js",
+   "assets/useHoleGps-BPGU15Hu.js",
+   "assets/holeAssoc-CZDJF1ym.js",
+   "assets/useHoleViewport-D06glTuc.js",
+   "assets/courseMapIdentity-C2l-UNOw.js",
+   "assets/chevron-up-9l_elfkd.js",
+   "assets/ScoreEditor-JrEeWUwe.js",
+   "assets/arrow-right-CYEy5U5l.js",
+   "assets/index-CyT8hF7n.js",
+   "assets/clipboard-list-B78XEwar.js",
+   "assets/spectStatus-C0aWUkdL.js",
+   "assets/eye-CRAOKJ2Z.js",
+   "assets/lock-open-Due87IeW.js",
+   "assets/send-BohBIlll.js",
+   "assets/Leagues-By86mZWV.js",
+   "assets/TestClubOnly-DplvsBaT.js",
+   "assets/flask-conical-BibjPgWQ.js",
+   "assets/index-CghgwMUt.js",
+   "assets/QrShare-CuF6p5z8.js",
+   "assets/link-2-Bx21cEuX.js",
+   "assets/CommishPanel-DZF5VVCu.js",
+   "assets/facilityComp-jP0IohMB.js",
+   "assets/mail-VnRtxz2O.js",
+   "assets/copy-BAbCgJns.js",
+   "assets/log-out-Dk1DyNnu.js",
+   "assets/history-mS3nofmj.js",
+   "assets/handicap-Bfg_ftEl.js",
+   "assets/LeagueReadiness-B_87oge2.js",
+   "assets/calendar-clock-Ro7MRTsZ.js",
+   "assets/log-in-Cla5DxhY.js",
+   "assets/send-BohBIlll.js",
+   "assets/calendar-Urx2KJxH.js",
+   "assets/calendar-days-CT6ueS5y.js",
+   "assets/Stats-Dxbjqarn.js",
+   "assets/handicap-Bfg_ftEl.js",
+   "assets/arrow-right-CYEy5U5l.js",
+   "assets/Profile-CEcMmeoO.js",
+   "assets/friendsApi-CxCerCsn.js",
+   "assets/link-2-Bx21cEuX.js",
+   "assets/handicap-Bfg_ftEl.js",
+   "assets/database-DhLfGMO6.js",
+   "assets/log-out-Dk1DyNnu.js",
+   "assets/TourWatch-IFSdCSfl.js",
+   "assets/HomeLink-StCCsoFL.js",
+   "assets/PublicBoard-BqaLqSp0.js",
+   "assets/EventBrand-D0IqsC9I.js",
+   "assets/logoFile-DRgJrpFM.js",
+   "assets/useSpectLive-CWyhEiM6.js",
+   "assets/spectStatus-C0aWUkdL.js",
+   "assets/clipboard-list-B78XEwar.js",
+   "assets/calendar-clock-Ro7MRTsZ.js",
+   "assets/tournamentApi-pMa-LZyT.js",
+   "assets/DisplayLayoutDialog-qCLzzsJX.js",
+   "assets/eye-off-DClf9_Mj.js",
+   "assets/ClubTv-CldU8Ptu.js",
+   "assets/HomeLink-StCCsoFL.js",
+   "assets/PaceTvBoard-BSoPbmnY.js",
+   "assets/DisplayLayoutDialog-qCLzzsJX.js",
+   "assets/timer-D_W5By5i.js",
+   "assets/flask-conical-BibjPgWQ.js",
+   "assets/tv-BL2WgUCc.js",
+   "assets/PublicBoard-BqaLqSp0.js",
+   "assets/EventBrand-D0IqsC9I.js",
+   "assets/logoFile-DRgJrpFM.js",
+   "assets/useSpectLive-CWyhEiM6.js",
+   "assets/spectStatus-C0aWUkdL.js",
+   "assets/clipboard-list-B78XEwar.js",
+   "assets/calendar-clock-Ro7MRTsZ.js",
+   "assets/org-CFM3QhD8.js",
+   "assets/tournamentApi-pMa-LZyT.js",
+   "assets/HoleMapGL-D961Gpyd.js",
+   "assets/maplibre-gl-cg1DcyFD.js",
+   "assets/useHoleViewport-D06glTuc.js",
+   "assets/crosshair-D_7e9qLM.js",
+   "assets/arrow-right-CYEy5U5l.js",
+   "assets/index-Dln2DOXA.js"
   ],
   "byPackage": [
    {
@@ -3708,92 +2199,92 @@
     "kB": 777
    },
    {
-    "pkg": "npm:react-dom",
+    "pkg": "npm:jsqr",
     "kB": 127
    },
    {
     "pkg": "src/components/tournament",
-    "kB": 120
+    "kB": 127
+   },
+   {
+    "pkg": "npm:react-dom",
+    "kB": 127
+   },
+   {
+    "pkg": "src/components/admin12",
+    "kB": 127
    },
    {
     "pkg": "src/screens/Round.tsx",
-    "kB": 76
+    "kB": 80
    },
    {
     "pkg": "src/screens/Cup.tsx",
-    "kB": 69
-   },
-   {
-    "pkg": "src/screens/Leagues.tsx",
-    "kB": 58
+    "kB": 76
    },
    {
     "pkg": "src/screens/CourseMgmt.tsx",
-    "kB": 56
+    "kB": 72
    },
    {
     "pkg": "src/components/cup",
-    "kB": 51
+    "kB": 63
+   },
+   {
+    "pkg": "src/components/league",
+    "kB": 61
+   },
+   {
+    "pkg": "src/screens/Leagues.tsx",
+    "kB": 55
+   },
+   {
+    "pkg": "src/lib/games",
+    "kB": 55
    },
    {
     "pkg": "src/screens/Home.tsx",
-    "kB": 48
+    "kB": 36
    },
    {
-    "pkg": "src/screens/Tournament.tsx",
-    "kB": 28
-   },
-   {
-    "pkg": "src/screens/ScoringAssignment.tsx",
-    "kB": 27
+    "pkg": "src/screens/CourseDataAdmin.tsx",
+    "kB": 31
    },
    {
     "pkg": "npm:lucide-react",
-    "kB": 26
-   },
-   {
-    "pkg": "src/screens/RegistrationManager.tsx",
-    "kB": 23
-   },
-   {
-    "pkg": "src/components/hole",
-    "kB": 22
-   },
-   {
-    "pkg": "src/components/HoleMapGL.tsx",
-    "kB": 21
+    "kB": 31
    }
   ]
  },
  "pwa": {
-  "manifestLink": false,
-  "appleTouchIcon": false,
+  "manifestLink": true,
+  "appleTouchIcon": true,
   "themeColor": true,
   "swFile": true,
-  "appleCapable": false,
+  "appleCapable": true,
   "updatePromptInApp": false
  },
  "tokens": {
-  "fontSizes": 33,
+  "fontSizes": 31,
   "fontWeights": [
    400,
    500,
    600,
+   650,
    700,
    800,
    900
   ],
-  "radii": 16,
+  "radii": 17,
   "offFonts": [
    {
     "px": 19,
-    "n": 6,
+    "n": 5,
     "routes": [
      "menu_out",
      "menu_in",
      "cup_live",
      "cup_invite_bad",
-     "league_detail",
      "pace_share"
     ]
    },
@@ -3806,43 +2297,56 @@
    },
    {
     "px": 25,
-    "n": 8,
+    "n": 20,
     "routes": [
+     "round_resume",
      "round_hole",
-     "round_dock_par"
+     "round_dock_par",
+     "round_leave",
+     "offline_round"
     ]
    },
    {
     "px": 26,
-    "n": 4,
+    "n": 32,
     "routes": [
+     "stats_in",
      "tour_event",
      "outing_join",
-     "err_round",
-     "err_join"
+     "pp_stats",
+     "pp_stats_range",
+     "pp_stats_format"
     ]
    },
    {
     "px": 27,
-    "n": 2,
+    "n": 5,
     "routes": [
+     "round_resume",
      "round_hole",
-     "round_dock_par"
+     "round_dock_par",
+     "round_leave",
+     "offline_round"
     ]
    },
    {
     "px": 30,
-    "n": 7,
+    "n": 5,
     "routes": [
      "org_staff",
-     "clubtv"
+     "pp_link_device"
     ]
    },
    {
     "px": 34,
-    "n": 2,
+    "n": 10,
     "routes": [
-     "round_editor"
+     "round_editor",
+     "pp_stats",
+     "pp_stats_range",
+     "pp_stats_format",
+     "pp_stats_info",
+     "pp_stats_excluded"
     ]
    },
    {
@@ -3852,19 +2356,59 @@
      "cup_live",
      "cup_invite_bad"
     ]
-   },
-   {
-    "px": 25.5,
-    "n": 1,
-    "routes": [
-     "clubtv"
-    ]
    }
   ],
   "offRadii": [
    {
     "px": 5,
-    "n": 7,
+    "n": 5,
+    "routes": [
+     "round_resume",
+     "round_hole",
+     "round_dock_par",
+     "round_leave",
+     "offline_round"
+    ]
+   },
+   {
+    "px": 7,
+    "n": 41,
+    "routes": [
+     "bag_out",
+     "bag_in",
+     "pp_bag",
+     "pp_bag_meters",
+     "pp_bag_empty",
+     "pp_bag_out"
+    ]
+   },
+   {
+    "px": 9,
+    "n": 62,
+    "routes": [
+     "landing",
+     "landing_quick",
+     "landing_join",
+     "menu_out",
+     "signin",
+     "bag_out"
+    ]
+   },
+   {
+    "px": 13,
+    "n": 134,
+    "routes": [
+     "landing",
+     "landing_quick",
+     "menu_out",
+     "signin",
+     "bag_out",
+     "home_in"
+    ]
+   },
+   {
+    "px": 15,
+    "n": 27,
     "routes": [
      "round_resume",
      "round_hole",
@@ -3873,96 +2417,59 @@
      "round_leave",
      "round_finished"
     ]
-   },
-   {
-    "px": 9,
-    "n": 61,
-    "routes": [
-     "landing",
-     "landing_quick",
-     "landing_join",
-     "menu_out",
-     "signin",
-     "home_in"
-    ]
-   },
-   {
-    "px": 13,
-    "n": 60,
-    "routes": [
-     "landing",
-     "landing_quick",
-     "landing_join",
-     "menu_out",
-     "signin",
-     "home_in"
-    ]
-   },
-   {
-    "px": 15,
-    "n": 52,
-    "routes": [
-     "landing_join",
-     "signin",
-     "friends_out",
-     "cup_home_out",
-     "org_out",
-     "clubhouse_out"
-    ]
    }
   ],
   "fontHist": {
-   "10": 44,
-   "11": 95,
-   "12": 276,
-   "13": 111,
-   "14": 306,
-   "15": 201,
-   "16": 41,
-   "17": 61,
-   "18": 5,
-   "19": 6,
-   "20": 55,
-   "22": 7,
+   "10": 159,
+   "11": 401,
+   "12": 1636,
+   "13": 547,
+   "14": 576,
+   "15": 459,
+   "16": 679,
+   "17": 66,
+   "18": 87,
+   "19": 5,
+   "20": 303,
+   "22": 87,
    "23": 1,
-   "24": 10,
-   "25": 8,
-   "26": 4,
-   "27": 2,
-   "28": 18,
-   "30": 7,
+   "24": 32,
+   "25": 20,
+   "26": 32,
+   "27": 5,
+   "28": 6,
+   "30": 5,
    "32": 1,
-   "34": 2,
-   "40": 1,
+   "34": 10,
+   "40": 15,
    "54": 4,
-   "12.5": 227,
-   "14.5": 24,
-   "10.5": 194,
-   "13.5": 96,
+   "14.5": 73,
+   "13.5": 368,
+   "10.5": 316,
+   "12.5": 472,
+   "15.5": 349,
    "16.5": 9,
-   "9.5": 16,
-   "11.5": 32,
-   "15.5": 21,
-   "22.5": 2,
-   "25.5": 1
+   "9.5": 22,
+   "11.5": 224
   },
   "radiusHist": {
-   "4": 29,
-   "5": 7,
-   "6": 2,
+   "4": 51,
+   "5": 5,
+   "6": 1,
+   "7": 41,
    "8": 13,
-   "9": 61,
-   "10": 23,
-   "11": 73,
-   "12": 124,
-   "13": 60,
-   "14": 54,
-   "15": 52,
-   "16": 9,
-   "18": 3,
-   "20": 4,
-   "22": 2,
-   "999": 69
+   "9": 62,
+   "10": 149,
+   "11": 383,
+   "12": 243,
+   "13": 134,
+   "14": 171,
+   "15": 27,
+   "16": 37,
+   "18": 4,
+   "20": 26,
+   "22": 1,
+   "999": 240
   }
  }
 }

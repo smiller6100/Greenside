@@ -30,7 +30,6 @@ ux/p12r3_adminauth_app_test.mjs
 ux/p12r3_workspace_app_test.mjs
 ux/p12r3_mapcenter_app_test.mjs
 ux/p12f_mapaudit_app_test.mjs
-
 ux/p12r3_pins_app_test.mjs
 ux/p12r3_mapadmin_app_test.mjs
 ux/p12f_workspace_journey_app_test.mjs

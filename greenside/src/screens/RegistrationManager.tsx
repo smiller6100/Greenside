@@ -180,7 +180,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
       ) : (
         <div className="rm-linkcard">
           <div className="rm-linkrow">
-            <div className="rm-qr">{signupUrl ? <QRCodeSVG value={signupUrl} size={92} level="M" /> : <button className="rm-qr-ph" onClick={showLink} title="Show signup link"><Eye size={22} /></button>}</div>
+            <div className="rm-qr">{signupUrl ? <QRCodeSVG title="Signup link QR code" value={signupUrl} size={92} level="M" /> : <button className="rm-qr-ph" onClick={showLink} title="Show signup link"><Eye size={22} /></button>}</div>
             <div className="rm-linkmeta">
               <div className="rm-badge-open"><span className="dot" /> Signup QR — registration open</div>
               {signupUrl ? (
