@@ -54,6 +54,14 @@ const RANGER_AUDIT_CAP = 500;
 // never owned by the club. Each read re-verifies the round's own consent record. Bounded; oldest drop first.
 type PaceLink = { type: "round" | "cup"; code: string; at: number; epoch?: number }; // LGCID: epoch = the round/Cup consent period
 const PACE_LINK_CAP = 300;
+// DISPLAY-B — the club's course for its displays: a CATALOG identity (canonical id), never geometry. `at` is the
+// catalog's coordinate, kept only so a group is drawn on this course when its round is played here.
+type DisplayCourse = { cid: string; name: string; at: [number, number] | null; setAt: number; by: string; auto: boolean };
+function normDisplayCourse(b: any, by: string, auto: boolean): DisplayCourse | null {
+  const cid = String(b?.cid || ""); if (!/^[A-Za-z0-9_:.-]{1,80}$/.test(cid)) return null;
+  const la = Number(b?.at?.[0]), ln = Number(b?.at?.[1]);
+  return { cid, name: String(b?.name || "Course").slice(0, 120), at: Array.isArray(b?.at) && Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180 ? [la, ln] : null, setAt: Date.now(), by: String(by || "").slice(0, 80), auto };
+}
 // Constant-time string compare (display-key hash check): no early exit on the first differing character.
 function sameHash(a: string, b: string): boolean {
   if (typeof a !== "string" || typeof b !== "string" || !a || a.length !== b.length) return false;
@@ -280,7 +288,8 @@ export class Organization implements DurableObject {
       const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
       const paceWdEpoch = (await this.ctx.storage.get<number>("paceWdEpoch")) || 0; // WS-CID — in-flight re-check baseline
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, staffRev: intentStatus(await this.staffRevIntents()) }); // FACSEC8
+      const displayCourse = (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null; // DISPLAY-B
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, staffRev: intentStatus(await this.staffRevIntents()) }); // FACSEC8
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -377,7 +386,19 @@ export class Organization implements DurableObject {
       const rs = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
       const seen: Record<string, { hole: number; at: number }> = {};
       for (const [k, v] of Object.entries(rs)) if (v) seen[k] = { hole: v.hole, at: v.at };
-      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen, paceWdEpoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0 });
+      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen, displayCourse: (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null, paceWdEpoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0 });
+    }
+
+    // DISPLAY-B — worker-internal: remember the course this club's displays draw when staff have not chosen one. The
+    // Worker calls this only with a catalog-confirmed identity taken from one of the club's OWN events; it never
+    // replaces a course that is already set (staff's choice or an earlier automatic one).
+    if (path.endsWith("/display-course-auto") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const cur = await this.ctx.storage.get<DisplayCourse>("displayCourse");
+      if (cur) return Response.json({ ok: true, displayCourse: cur, kept: true });
+      const dc = normDisplayCourse(b, "system", true); if (!dc) return this.bad("missing");
+      await this.ctx.storage.put("displayCourse", dc);
+      return Response.json({ ok: true, displayCourse: dc });
     }
 
     // WS-CID consent — in-flight re-check (worker-internal): codes withdrawn after `epoch`. A board / TV / report
@@ -528,6 +549,17 @@ export class Organization implements DurableObject {
       if (!/^[0-9a-f]{64}$/.test(hash)) return this.bad("missing");
       await this.ctx.storage.put("tvkey", { hash, at: Date.now(), by: actor });
       return Response.json({ ok: true, enabled: true });
+    }
+
+    // DISPLAY-B — the course this club's Live Course, clubhouse dashboard and TV displays draw (runBoard). The Worker
+    // has already resolved the id through the catalog; only the canonical id, the catalog's name and coordinate are kept.
+    if (path.endsWith("/display-course") && request.method === "POST") {
+      if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      if (b?.action === "clear") { await this.ctx.storage.delete("displayCourse"); return Response.json({ ok: true, displayCourse: null }); }
+      const dc = normDisplayCourse(b, actor, false); if (!dc) return this.bad("missing");
+      await this.ctx.storage.put("displayCourse", dc);
+      return Response.json({ ok: true, displayCourse: dc });
     }
 
     // F2 — staff remove a shared round from the club's board (runBoard). The round keeps its own consent

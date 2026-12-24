@@ -38,7 +38,7 @@ export type McBasis = {
   cardState: string | null; verified: boolean;
   /** hole numbers present in the map (repeats kept) */ refs: number[];
 };
-export type McReport = { cid: string; layout: string | null; src: "golfer" | "warm" | "admin" | "system"; basis: McBasis; issues: McIssue[] };
+export type McReport = { cid: string; layout: string | null; src: "golfer" | "warm" | "admin" | "system" | "display"; basis: McBasis; issues: McIssue[] };
 
 /** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
  *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make

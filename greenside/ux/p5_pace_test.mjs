@@ -249,7 +249,10 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-bloc
   await pg.waitForTimeout(21500);
   const tvNos3 = await pg.$$eval(".pz-tv-table tbody tr td:first-child", (tds) => tds.map((td) => td.textContent.trim()));
   ok(tvNos.every((n) => tvNos3.includes(n)) && tvNos3.length === tvNos.length + 1, `existing tracking numbers unchanged when a group enters (${tvNos.join(",")} -> ${tvNos3.join(",")})`);
-  await pg.locator(".pz-tv-btn").click(); await pg.waitForTimeout(300);
+  // DISPLAY-B: TV mode asks for the layout first (shared Dialog), then fills the screen
+  await pg.locator(".pz-tv-btn").click(); await pg.locator('[data-testid="dsp-layout-dialog"]').waitFor({ timeout: 5000 });
+  ok(await pg.evaluate(() => getComputedStyle(document.querySelector(".pz-tv")).position !== "fixed"), "TV mode asks for the layout before going full screen");
+  await pg.locator('[data-testid="dsp-start"]').click(); await pg.waitForTimeout(300);
   ok(await pg.evaluate(() => getComputedStyle(document.querySelector(".pz-tv")).position === "fixed"), "TV mode fills the screen");
   await pg.screenshot({ path: join(SHOTS, "desktop_1280_clubhouse_tv.png") });
   await pg.locator(".pz-tv-btn").click(); await pg.waitForTimeout(200);
