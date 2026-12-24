@@ -12,9 +12,10 @@ import { readFileSync, mkdtempSync, existsSync, symlinkSync, mkdirSync, rmSync }
 import { execSync } from "node:child_process"; import { tmpdir } from "node:os"; import { join } from "node:path";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 console.log("Review 1: upgrade from the live build (administrator resolutions and golfer pins keep their binding)");
-const ROOT = process.cwd(), LIVE = process.env.RV1_UP_LIVE || "19749e4", OLD = join(ROOT, "p12up_live_bundle.mjs"), NEW = join(ROOT, process.env.RV1_BUNDLE || "worker_bundle.mjs");
+const ROOT = process.cwd(), LIVE = process.env.RV1_UP_LIVE || "19749e456813bd2c063df84eafa3cd033727477b", OLD = join(ROOT, "p12up_live_bundle.mjs"), NEW = join(ROOT, process.env.RV1_BUNDLE || "worker_bundle.mjs");
 const buildOld = (commit, out) => { const W = mkdtempSync(join(tmpdir(), "rv1-up-")); rmSync(out, { force: true });
-  try { execSync(`git cat-file -e ${commit}^{commit}`, { stdio: "ignore" });
+  try { try { execSync(`git cat-file -e ${commit}^{commit}`, { stdio: "ignore" }); } catch { try { execSync(`git fetch --quiet --depth=1 origin ${commit}`, { stdio: "ignore", timeout: 90000 }); } catch { /* reported as skipped below */ } }
+    execSync(`git cat-file -e ${commit}^{commit}`, { stdio: "ignore" });
     mkdirSync(join(W, "src")); execSync(`git archive ${commit} worker src | tar -x -C "${join(W, "src")}"`, { cwd: ROOT, stdio: "ignore", shell: "/bin/bash" });
     symlinkSync(join(ROOT, "node_modules"), join(W, "src", "node_modules"));
     execSync(`npx esbuild "${join(W, "src", "worker", "index.ts")}" --bundle --format=esm --outfile="${out}" --log-level=error`, { cwd: ROOT, stdio: "inherit" });
