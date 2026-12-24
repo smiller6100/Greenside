@@ -27,7 +27,9 @@ export type CardHole = { num: number; par?: number | null; yards?: number | null
 /** P12R3 — per-tee association: how the mapped lengths follow ONE tee's yardage sequence (the best-following tee). */
 export type TeeFit = { tee: number; n: number; off: number; medianPct: number; scale: number; rho: number | null };
 export type CardUnit = { unit: "yd" | "m"; source: "declared" | "inferred" | "assumed" };
-export type HoleMeasure = { ref: number | null; straightYds: number | null; lineYds: number | null; teeYds: number[]; bearing: number | null; bend: number; osmPar: number | null; hasGreen: boolean; hasTee: boolean };
+export type HoleMeasure = { ref: number | null; straightYds: number | null; lineYds: number | null; teeYds: number[];
+  /** P12F — playing distance from EVERY mapped tee box to the green, along the centreline (dogleg-aware; see teePlayYards). Sorted. */
+  teeLineYds?: number[]; bearing: number | null; bend: number; osmPar: number | null; hasGreen: boolean; hasTee: boolean };
 export type HoleVerdict = "fits" | "loose" | "fails" | "unknown";
 export type HoleEvidence = { num: number; ref: number | null; par: number | null; cardMin: number | null; cardMax: number | null; lineYds: number | null; straightYds: number | null; verdict: HoleVerdict; cost: number; notes: string[] };
 export type AssocStatus = "ok" | "review" | "mismatch" | "unknown";
@@ -36,6 +38,8 @@ export type AssocReport = {
   storedCost: number; bestCost: number; fails: number; measured: number;
   /** P12R3 — best-following tee (null when no tee prints enough yardages) and the unit the card was compared in. */
   perTee?: TeeFit | null; unit?: CardUnit;
+  /** P12F — one-tee cards only: the selected tee against the mapped tee positions. */
+  selTee?: SelTeeFit;
   suggestion: null | { kind: "shift" | "reverse" | "swap" | "permutation"; detail: string; mapping: { ref: number; num: number }[] };
 };
 
@@ -58,6 +62,27 @@ const centroid = (poly: any): LL | null => {
   return n ? [la / n, ln / n] : null;
 };
 
+/** P12F — the distance a hole PLAYS from one tee position: along the mapped centreline, not as the crow flies.
+ *  The position is projected onto the centreline; play runs from the position to the next centreline point after that
+ *  projection and then along the line to the green centre. A tee behind the start of the line adds its own run-up; a
+ *  forward tee placed beside the fairway joins the line where it stands. On a dogleg this follows the bend, so it is
+ *  the number a scorecard prints for that tee. Null when the hole has no green or no usable position. Nothing is
+ *  derived from a yardage: the position must exist on the map. */
+export function teePlayYards(h: any, pos: any): number | null {
+  if (!isLL(pos)) return null;
+  const line: LL[] = Array.isArray(h?.line) ? h.line.filter(isLL) : [];
+  const green: LL | null = isLL(h?.greenC) ? h.greenC : line.length > 1 ? line[line.length - 1] : null;
+  if (!green) return null;
+  const path: LL[] = line.length >= 2 ? [...line.slice(0, -1), green] : [green];
+  if (path.length < 2) return geoYards(pos, green);
+  // nearest centreline segment (local flat projection around the position)
+  const k = Math.cos(pos[0] * RAD), X = (q: LL) => (q[1] - pos[1]) * 111320 * k, Y = (q: LL) => (q[0] - pos[0]) * 110540;
+  let best = Infinity, bi = 0;
+  for (let i = 0; i + 1 < path.length; i++) { const ax = X(path[i]), ay = Y(path[i]), dx = X(path[i + 1]) - ax, dy = Y(path[i + 1]) - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+    const d = Math.hypot(ax + t * dx, ay + t * dy); if (d < best - 0.5) { best = d; bi = i; } }
+  let d = geoYards(pos, path[bi + 1]); for (let i = bi + 1; i + 1 < path.length; i++) d += geoYards(path[i], path[i + 1]);
+  return d;
+}
 /** Measure one mapped hole (the hole-map storage shape: line, tee, greenC, tees[], green, ref, par). */
 export function measureHole(h: any): HoleMeasure {
   const line: LL[] = Array.isArray(h?.line) ? h.line.filter(isLL) : [];
@@ -73,10 +98,12 @@ export function measureHole(h: any): HoleMeasure {
   }
   const teeYds: number[] = [];
   if (green && Array.isArray(h?.tees)) for (const poly of h.tees) { const c = centroid(poly); if (c) teeYds.push(Math.round(geoYards(c, green))); }
+  const teeLineYds: number[] = [];
+  if (green && Array.isArray(h?.tees)) for (const poly of h.tees) { const c = centroid(poly); const d = c ? teePlayYards(h, c) : null; if (d != null && d > 0) teeLineYds.push(Math.round(d)); }
   const bend = straight && along && straight > 0 ? Math.max(0, along / straight - 1) : 0;
   const ref = Number.isFinite(Number(h?.ref)) && h?.ref != null ? Number(h.ref) : null;
   const osmPar = Number.isFinite(Number(h?.osmPar ?? h?.par)) && (h?.osmPar ?? h?.par) != null ? Number(h.osmPar ?? h.par) : null;
-  return { ref, straightYds: straight == null ? null : Math.round(straight), lineYds: along == null ? null : Math.round(along), teeYds: teeYds.sort((a, b) => a - b),
+  return { ref, straightYds: straight == null ? null : Math.round(straight), lineYds: along == null ? null : Math.round(along), teeYds: teeYds.sort((a, b) => a - b), ...(teeLineYds.length ? { teeLineYds: teeLineYds.sort((a, b) => a - b) } : {}),
     bearing: tee && green ? Math.round(bearingDeg(tee, green)) : null, bend: Math.round(bend * 100) / 100, osmPar, hasGreen: isLL(h?.greenC) || (Array.isArray(h?.green) && h.green.length > 0), hasTee: !!tee };
 }
 
@@ -338,23 +365,54 @@ export function assocReport(mapHoles: any[], card: CardHole[]): AssocReport {
   // P12R3 — per-tee association (see teeFits): the all-tee RANGE is wide (it reaches from the family tee to the tips),
   // so a neighbouring course can fail as few as 2 of 18 holes on it; against the best-following single tee it fails most.
   // The card is another course's only when NO tee is followed (every tee fails on offsets and on shape).
-  const tf = teeFits(lenOf(cardRows), cardRows); const perTee = bestTee(tf); const oneTee = teeVectors(cardRows).length === 1; const teeBad = tf.length > 0 && tf.every((t) => teeMismatch(t, oneTee));
+  const tf = teeFits(lenOf(cardRows), cardRows); const perTee = bestTee(tf); const oneTee = teeVectors(cardRows).length === 1;
+  // P12F — a ONE-tee card (the tee the golfer selected) is judged against the tee positions that are MAPPED, not only
+  // against the centreline drawn from the tips (see selectedTeeFit). Two findings excuse the sequence test, neither
+  // weakens a wrong-course verdict that rests on a hole failing its par:
+  //   follows     the selected tee's yardage is the playing distance of a mapped tee box on at least 8 holes and on
+  //               80% of the holes where a mapped box could be compared: positive evidence, this IS that tee.
+  //   farForward  the tee stands far in front of everything mapped on nearly every hole (a family / junior tee set out
+  //               in the fairways). Such a card is not a scaled copy of the hole lengths, so its rise and fall proves
+  //               nothing either way; it is judged on par alone, where ONE impossible hole is enough to reject, and it
+  //               can never be "ok" (its yardages were not checked).
+  const sel = oneTee ? selectedTeeFit(ms, cardRows) : null;
+  const teeBad = tf.length > 0 && tf.every((t) => teeMismatch(t, oneTee)) && !(sel && (sel.follows || sel.farForward));
+  const fwdBad = !!sel && sel.farForward && !sel.follows && holes.some((h) => h.verdict === "fails");
   if (teeBad && perTee) issues.push(`${perTee.off} of ${perTee.n} mapped holes do not follow any tee's yardage sequence (closest: tee ${perTee.tee + 1}, median difference ${perTee.medianPct}%)`);
   const unjudged = holes.filter((h) => h.verdict === "unknown" && h.ref != null).map((h) => h.num);
   let status: AssocStatus;
   if (nJ < Math.max(3, Math.ceil(cardRows.length / 3))) { status = "unknown"; issues.push("not enough measurable holes to validate the map"); }
-  else if (fails >= Math.max(2, Math.ceil(nJ * 0.2)) || (fails >= 1 && suggestion) || teeBad) status = "mismatch";
+  else if (fails >= Math.max(2, Math.ceil(nJ * 0.2)) || (fails >= 1 && suggestion) || teeBad || fwdBad) status = "mismatch";
   else if (fails >= 1 || loose >= Math.max(2, Math.ceil(nJ * 0.25)) || dups.length || missing.length || unnumbered) status = "review";
   // P12R3 (review) — "ok" is a statement about the WHOLE card: a mapped hole the card says nothing about (no par, no
   // yardage) or that cannot be measured was not checked. More than one such hole is "review" (never banked, never
   // called validated), and the unchecked holes are named.
   else if (unjudged.length > 1) { status = "review"; issues.push(`not checked against the scorecard: hole${unjudged.length > 1 ? "s" : ""} ${unjudged.join(", ")} (the scorecard gives no par or yardage for ${unjudged.length > 1 ? "them" : "it"}, or the mapped hole cannot be measured)`); }
+  else if (sel && sel.farForward && !sel.follows) { status = "review"; issues.push("the selected tee stands far forward of every mapped tee: only par could be compared, the yardages were not checked"); }
   else status = "ok";
   if (status === "mismatch" && !suggestion && fails) issues.push(`${fails} of ${nJ} mapped holes cannot be the scorecard hole with the same number (likely another course's or layout's holes)`);
   const yardJudged = holes.filter((h) => h.cardMin != null && h.verdict !== "unknown").length;
   // Confidence: how well it fits, discounted when the only evidence is par (no yardages to compare).
   const confidence = status === "unknown" ? 0 : Math.max(0, Math.min(1, (1 - storedCost * 1.6) * (0.55 + 0.45 * (yardJudged / Math.max(1, cardRows.length))) * (nJ / cardRows.length)));
-  return { status, confidence: Math.round(confidence * 100) / 100, holes, issues, storedCost: Math.round(storedCost * 1000) / 1000, bestCost: Math.round(bestCost * 1000) / 1000, fails, measured: nJ, perTee, unit, suggestion };
+  return { status, confidence: Math.round(confidence * 100) / 100, holes, issues, storedCost: Math.round(storedCost * 1000) / 1000, bestCost: Math.round(bestCost * 1000) / 1000, fails, measured: nJ, perTee, unit, suggestion, ...(sel ? { selTee: sel } : {}) };
+}
+
+/** P12F — how ONE selected tee's yardages sit against the tee positions mapped on each hole. Per hole, the distances
+ *  the hole can be played from are the mapped centreline and every mapped tee box (measured along the centreline, so a
+ *  dogleg is followed). The selected yardage either IS one of them (within max(12 yds, 4%)), or is shorter than all of
+ *  them (a tee that is not mapped, in front of the mapped ones: says nothing), or lies among / beyond them and matches
+ *  none (a miss). Measured on the four official multi-tee cards of the corpus: a course's own tees miss at most 3 of 18
+ *  and match at least 83% of the comparable holes; another course's tees match at most 70%. */
+export type SelTeeFit = { n: number; match: number; miss: number; forward: number; boxes: number; follows: boolean; farForward: boolean };
+export function selectedTeeFit(ms: HoleMeasure[], rows: CardHole[]): SelTeeFit {
+  let n = 0, match = 0, miss = 0, forward = 0, boxes = 0; const ratio: number[] = [];
+  for (const c of rows) { const y = Number(c.tees?.[0] ?? (cardRange(c).min === cardRange(c).max ? cardRange(c).max : NaN)); const m = ms.find((x) => x.ref === Number(c.num)); const L = m ? (m.lineYds ?? m.straightYds) : null;
+    if (!(y > 0) || !m || L == null || !(L > 0)) continue;
+    n++; ratio.push(L / y); const D = [L, ...(m.teeLineYds || [])]; if (m.teeLineYds && m.teeLineYds.length) boxes++;
+    const tol = Math.max(12, 0.04 * y);
+    if (D.some((d) => Math.abs(d - y) <= tol)) match++; else if (y < Math.min(...D) - tol) forward++; else miss++; }
+  const cmp = match + miss;
+  return { n, match, miss, forward, boxes, follows: boxes >= 6 && match >= 8 && match >= cmp * 0.8, farForward: n >= 6 && forward >= n * 0.8 && medianOf(ratio) > 1.6 };
 }
 
 /** Compact result for a hole-map response (the golfer never sees per-hole evidence). */
@@ -389,7 +447,7 @@ export const guidanceWithheld = (r: AssocReport | null | undefined, verified: bo
 //               yardage, hole numbering, nines or tees changes it; nothing else does.
 //   geoSigOf    signature of stored hole geometry: numbers, tee, green centre and every centerline point (to ~1 m).
 //   ASSOC_ENGINE bumped whenever holeFit / assocReport classify differently.
-export const ASSOC_ENGINE = 5; // 4: per-tee wrong-course test + card unit handling (P12R3 universal engine) · 5: unchecked holes are not "ok"; metres inferred only from a constant factor
+export const ASSOC_ENGINE = 6; // 6: a one-tee card is judged against mapped tee positions; far-forward tees judged on par (P12F) · 4: per-tee wrong-course test + card unit handling (P12R3 universal engine) · 5: unchecked holes are not "ok"; metres inferred only from a constant factor
 const fnv = () => { let h = 2166136261 >>> 0; return { str(s: string) { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } }, out: () => h.toString(36) }; };
 export function cardRevOf(holes: any[] | null | undefined, tees?: any[] | null): string {
   const f = fnv(); const row = (h: any) => `${String(h?.nine ?? "")}#${Number(h?.num) || 0}:${Number(h?.par) || 0}:${Number(h?.si) || 0}:${Number(h?.yards) || 0};`;

@@ -43,12 +43,19 @@ export type McReport = { cid: string; layout: string | null; src: "golfer" | "wa
 /** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
  *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make
  *  in the mapping workspace, and the last one would file a task for every golfer-created course. */
-export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing"]);
+export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing"]);
 /** Codes whose tasks are kept from the catalog's own records (mcDirect), not from a map report: a report neither files
  *  nor resolves them. `pin-suggestion`: a golfer's pin waiting for review is an outstanding correction.
  *  `location-missing`: golfers start rounds at a catalog course that has no saved location, so no map can be asked for
  *  (filed from round creation, op `nolocation`; closed when the catalog record has a location). */
-export const MC_DIRECT = new Set(["pin-suggestion", "location-missing"]);
+export const MC_DIRECT = new Set(["pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing"]);
+// P12F — three more catalog-held codes (same rule: kept equal to what the catalog holds, closed only when it no longer holds it):
+//   card-conflict       the scorecard on record is flagged (a scan / import disagreed with it, or it is structurally
+//                       broken): conflicting scorecards. Closed when the record carries no flag.
+//   identity-duplicate  the catalog holds an unresolved identity conflict for this course, or another live record with
+//                       the same name on the same ground: a duplicate or ambiguous identity. Closed when neither is left.
+//   provider-failing    the map provider stayed unreachable for this course through the whole automatic retry budget:
+//                       a persistent failure a person should look at (filed from the outage task; closed with it).
 const SEV_W: Record<string, number> = { block: 3, review: 2, info: 1 };
 
 /** PURE: what is wrong with this course's map, from facts already computed. `map` is the hole-map answer (or the saved
@@ -132,6 +139,8 @@ export type McHost = {
   course: (cid: string) => McCourse | null;
   /** whether the catalog record has a saved location (absent = not asked) */
   located?: (cid: string) => boolean;
+  /** P12F — whether the catalog holds an AUTHORITATIVE scorecard record for this id (absent = not asked) */
+  authoritative?: (cid: string) => boolean;
   env: any;
 };
 const DAY = 86400000;
@@ -156,6 +165,53 @@ export function mcInit(sql: Sql) {
   try { sql.exec("CREATE INDEX IF NOT EXISTS mc_log_task ON mc_log (task, id)"); } catch { /* */ }
   sql.exec("CREATE TABLE IF NOT EXISTS mc_demand (cid TEXT NOT NULL, day TEXT NOT NULL, n INTEGER DEFAULT 0, PRIMARY KEY (cid, day))");
   sql.exec("CREATE TABLE IF NOT EXISTS mc_meta (k TEXT PRIMARY KEY, v TEXT)");
+  // P12F — demand for courses golfers play that the catalog has no authoritative record of (typed / golfer-created).
+  // One row per course name + place cell; a count, distinct days, first / last seen. No golfer identity. Bounded.
+  sql.exec("CREATE TABLE IF NOT EXISTS mc_missing (k TEXT PRIMARY KEY, name TEXT, where_txt TEXT, lat REAL, lng REAL, cid TEXT, first_at INTEGER, last_at INTEGER, n INTEGER DEFAULT 0, days INTEGER DEFAULT 0, last_day TEXT)");
+}
+// ---- P12F: courses golfers play that are not (authoritatively) in the catalog -------------------------------------
+const nameKey = (v: any) => String(v ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 60);
+const cleanTxt = (v: any, n: number) => String(v ?? "").normalize("NFKC").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+/** The dedupe key of a missing course: its name (letters and digits, any script) and the ~5 km cell it was played in
+ *  (or, with no position, its town as typed). The same course typed with other spacing or case is the same row. */
+export function missingKey(name: any, where: any, lat: any, lng: any): string | null {
+  const nk = nameKey(name); if (nk.length < 3) return null;
+  const la = Number(lat), ln = Number(lng);
+  const place = lat != null && lng != null && Number.isFinite(la) && Number.isFinite(ln) && !(la === 0 && ln === 0) ? `${(Math.round(la * 20) / 20).toFixed(2)},${(Math.round(ln * 20) / 20).toFixed(2)}` : `w:${nameKey(where).slice(0, 30)}`;
+  return `${nk}@${place}`;
+}
+/** Count one production round started at a course with no authoritative catalog record. Bounded: at most
+ *  MC_MAX_MISSING rows (default 500); when full, rows nobody has met for 35 days leave first, and if it is still full the
+ *  new course is not recorded (the cap is recorded and shown). Returns what happened. */
+export function mcMissing(sql: Sql, env: any, i: { name: any; where?: any; lat?: any; lng?: any; cid?: any }, now = Date.now()): any {
+  const name = cleanTxt(i.name, 80), k = missingKey(name, i.where, i.lat, i.lng); if (!k) return { ok: false, error: "no-name" };
+  const day = dayOf(now), max = lim(env, "MC_MAX_MISSING", 500, 1, 5000);
+  const r = one(sql, "SELECT k,last_day FROM mc_missing WHERE k = ?", k);
+  const cid = typeof i.cid === "string" && /^c_[A-Za-z0-9-]{4,40}$/.test(i.cid) ? i.cid : null;
+  if (r) { sql.exec("UPDATE mc_missing SET n = n + 1, days = days + ?, last_day = ?, last_at = ?, cid = COALESCE(?, cid) WHERE k = ?", r.last_day === day ? 0 : 1, day, now, cid, k); return { ok: true, created: 0, updated: 1 }; }
+  if (cnt(sql, "SELECT COUNT(*) AS c FROM mc_missing") >= max) sql.exec("DELETE FROM mc_missing WHERE last_at < ?", now - DEMAND_DAYS * DAY);
+  if (cnt(sql, "SELECT COUNT(*) AS c FROM mc_missing") >= max) { capHit(sql, "missing", now, cid || ""); return { ok: true, created: 0, updated: 0, capped: 1 }; }
+  const la = Number(i.lat), ln = Number(i.lng), pos = i.lat != null && i.lng != null && Number.isFinite(la) && Number.isFinite(ln) && !(la === 0 && ln === 0);
+  sql.exec("INSERT INTO mc_missing (k,name,where_txt,lat,lng,cid,first_at,last_at,n,days,last_day) VALUES (?,?,?,?,?,?,?,?,1,1,?)", k, name, cleanTxt(i.where, 80), pos ? Math.round(la * 1000) / 1000 : null, pos ? Math.round(ln * 1000) / 1000 : null, cid, now, now, day);
+  return { ok: true, created: 1, updated: 0 };
+}
+/** P12F — a provider outage that outlived its whole automatic retry budget is a persistent failure: one
+ *  `provider-failing` task for the course + layout (review severity, so it is in the working queue). It closes when the
+ *  outage task does. */
+function outageEscalate(sql: Sql, host: McHost, cid: string, layout: string, now: number) {
+  const L = mcLimits(host.env);
+  const o = one(sql, `SELECT retry_n FROM mc_task WHERE cid = ? AND layout = ? AND hole = 0 AND code = 'provider-outage' AND ${ACTIVE}`, cid, layout);
+  const f = one(sql, "SELECT * FROM mc_task WHERE cid = ? AND layout = ? AND hole = 0 AND code = 'provider-failing'", cid, layout);
+  const failing = !!o && L.maxRetry > 0 && (Number(o.retry_n) || 0) >= L.maxRetry;
+  if (failing) {
+    const detail = `the map provider could not be reached for this course on ${Number(o.retry_n)} automatic checks in a row; no further automatic check will be made. Check the course's location and name in the catalog, or ask again by hand.`;
+    if (!f) { if (cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE}`) >= L.maxActive) { capHit(sql, "total", now, cid); return; }
+      sql.exec("INSERT INTO mc_task (cid,layout,hole,code,severity,detail,status,first_at,last_at,n,days,retry_n,src) VALUES (?,?,0,'provider-failing','review',?,'open',?,?,0,0,0,'system')", cid, layout, detail, now, now);
+      log(sql, Number(one(sql, "SELECT id FROM mc_task WHERE cid = ? AND layout = ? AND hole = 0 AND code = 'provider-failing'", cid, layout)?.id), now, "system", "detected", detail); }
+    else if (f.status === "resolved" || (f.status === "dismissed" && f.resolved_by === "system")) { sql.exec("UPDATE mc_task SET status = 'open', last_at = ?, detail = ?, reopened = reopened + 1, resolved_at = NULL, resolved_by = NULL, resolution = NULL WHERE id = ?", now, detail, f.id); log(sql, f.id, now, "system", "reopened", `detected again: ${detail}`); }
+  } else if (!o && f && (f.status === "open" || f.status === "in-progress")) {
+    sql.exec("UPDATE mc_task SET status = 'resolved', resolved_at = ?, resolved_by = 'system', resolution = ? WHERE id = ?", now, "Checked again automatically: a geometry source answered.", f.id); log(sql, f.id, now, "system", "auto-resolved", "a geometry source answered");
+  }
 }
 const ACTIVE = "status IN ('open','in-progress')";
 const one = (sql: Sql, q: string, ...a: any[]): any => sql.exec(q, ...a).toArray()[0] || null;
@@ -241,6 +297,7 @@ export function mcApply(sql: Sql, host: McHost, rep: McReport, now = Date.now())
     }
   }
   try { sql.exec("DELETE FROM mc_meta WHERE k LIKE 'new:%' AND k != ?", hourKey); } catch { /* */ }
+  try { outageEscalate(sql, host, cid, layout, now); } catch { /* the outage task itself is unaffected */ }
   prune(sql, host.env, now);
   return res;
 }
@@ -286,6 +343,7 @@ const taskOut = (r: any) => ({ id: Number(r.id), cid: r.cid, layout: r.layout ||
   resolvedAt: Number(r.resolved_at) || null, resolvedBy: r.resolved_by || null, resolution: r.resolution || null, retryN: Number(r.retry_n) || 0, retryAt: Number(r.retry_at) || null });
 
 /** The storage-side router. `b.op`: report | prune | list | count | get | act | due (and `revalidate`, handled by the catalog object) */
+export const mcMetaSet = (sql: Sql, k: string, v: any) => metaSet(sql, k, v);
 export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, key: string, by: string, detail: any) => void): Response {
   const now = Date.now(), L = mcLimits(host.env);
   const op = String(b?.op || "");
@@ -335,7 +393,18 @@ export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, 
       outages: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE} AND code = 'provider-outage'`),
     };
     const active = cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE ${ACTIVE}`); const cap = metaGet(sql, "cap");
-    return Response.json({ ok: true, at: now, status, counts, courses, total, shown: shown.length,
+    // P12F — courses golfers play with no authoritative catalog record, by demand. A row leaves by itself once the
+    // catalog holds an authoritative record for it (host.authoritative: positive evidence only).
+    let missing: any[] = [];
+    try {
+      const mrows = sql.exec("SELECT * FROM mc_missing ORDER BY n DESC, last_at DESC LIMIT 60").toArray() as any[];
+      for (const m of mrows) { if (m.cid && host.authoritative && host.authoritative(String(m.cid))) { sql.exec("DELETE FROM mc_missing WHERE k = ?", m.k); continue; }
+        const cc = m.cid ? host.course(String(m.cid)) : null;
+        missing.push({ name: String(m.name || ""), where: String(m.where_txt || ""), n: Number(m.n) || 0, days: Number(m.days) || 0, firstAt: Number(m.first_at) || null, lastAt: Number(m.last_at) || null, cid: cc && cc.ok ? cc.id : null, located: m.lat != null && m.lng != null }); }
+      missing = missing.slice(0, 50);
+    } catch { missing = []; }
+    (counts as any).missingCourses = cnt(sql, "SELECT COUNT(*) AS c FROM mc_missing");
+    return Response.json({ ok: true, at: now, status, counts, courses, total, shown: shown.length, missing, audit: metaGet(sql, "audit"),
       caps: { active, maxRetry: L.maxRetry, maxActive: L.maxActive, perCourse: L.perCourse, newPerHour: L.newPerHour, keepResolved: L.keepResolved, resolvedDays: L.resolvedDays, full: active >= L.maxActive,
         hit: cap && now - Number(cap.at) < 7 * DAY ? { kind: cap.kind, at: Number(cap.at), dropped: Number(cap.dropped) || 0 } : null }, demandDays: DEMAND_WINDOW });
   }
@@ -351,6 +420,7 @@ export function mapCenterDO(sql: Sql, host: McHost, b: any, audit: (op: string, 
     sql.exec("UPDATE mc_task SET n = n + 1, days = days + CASE WHEN COALESCE(last_day,'') = ? THEN 0 ELSE 1 END, last_day = ?, last_at = ? WHERE cid = ? AND code = 'location-missing'", day, day, now, c.id);
     return Response.json({ ...r, located: false });
   }
+  if (op === "missing") return Response.json(mcMissing(sql, host.env, b, now));
   if (op === "count") return Response.json({ ok: true, n: cnt(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE cid = ? AND layout = ? AND ${ACTIVE}`, String(b.cid || ""), String(b.layout || "")) });
   if (op === "get") {
     const r = one(sql, "SELECT * FROM mc_task WHERE id = ?", Number(b.id)); if (!r) return Response.json({ ok: false, error: "not-found" }, { status: 404 });

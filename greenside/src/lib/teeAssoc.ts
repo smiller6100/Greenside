@@ -22,6 +22,7 @@
 //    the scoped key on first use when the legacy map is plausibly this course's); they are never rewritten.
 
 import { nameSimilarity, nameTokens } from "./courseIdentify";
+import { teePlayYards } from "./holeAssoc"; // P12F — dogleg-aware playing distance from a tee position
 
 export type LL = [number, number]; // [lat, lng] — the hole-map storage order
 
@@ -96,6 +97,7 @@ export type TeeBox = {
   idx: number;            // index into hole.tees; -1 = the hole line's start point (no polygon there)
   c: LL;                  // box centroid (or the line start)
   distYds: number;        // straight line to the green centre
+  playYds: number;        // P12F — along the mapped centreline to the green centre (follows a dogleg): what a card prints
   alongM: number;         // position along the first leg (0 = line start, + toward the green)
   lateralM: number;       // distance off the first leg's axis
   onHole: boolean;        // passes the hole-direction test
@@ -118,7 +120,8 @@ export function teeBoxes(mh: any): TeeBox[] {
     // On this hole: beside the first leg (<= 45 m off its axis), not past 60% of the first leg, not more than
     // 150 m behind the line start, and closer to this green than a far-away box would be.
     const onHole = lateralM <= 45 && alongM <= legLen * 0.6 && alongM >= -150;
-    return { idx, c, distYds: toYds(havM(c, green)), alongM: Math.round(alongM), lateralM: Math.round(lateralM), onHole, lineStart };
+    const dist = toYds(havM(c, green)), play = teePlayYards(mh, c);
+    return { idx, c, distYds: dist, playYds: play != null && play >= dist ? Math.round(play) : dist, alongM: Math.round(alongM), lateralM: Math.round(lateralM), onHole, lineStart };
   };
   const out: TeeBox[] = [];
   let startInBox = false;
@@ -140,6 +143,7 @@ export type TeeAssoc = {
   box: number | null;        // chosen box idx (-1 = line start) — null when none chosen
   origin: LL | null;         // measuring origin for this tee; null = keep the hole line's start (legacy)
   originYds: number | null;  // origin -> green centre, straight line
+  originPlayYds?: number | null; // P12F — origin -> green centre along the centreline (the tee set's playing distance)
   confidence: number;        // 0..1
   boxes: TeeBox[];
   reasons: string[];
@@ -154,6 +158,7 @@ export type TeeAssocInput = {
   layoutOk?: boolean;                              // false when the map is known to be another course's geometry
 };
 
+const playOf = (mh: any, c: LL, green: number[]) => { const d = toYds(havM(c, green)), p = teePlayYards(mh, c); return p != null && p >= d ? Math.round(p) : d; };
 const close = (card: number, map: number) => Math.abs(card - map) <= Math.max(12, card * 0.04);
 
 /** Verified tee coordinate stored on a hole by course QA, if any. */
@@ -171,7 +176,7 @@ export function associateTee(inp: TeeAssocInput): TeeAssoc {
   const green = isPt(mh.greenC) ? mh.greenC : null;
   // Admin-verified tee-specific coordinates win (still only if the green exists to measure to).
   const v = verifiedTee(mh, tee);
-  if (v && green) return { status: "verified", tee, box: v.box, origin: v.c, originYds: toYds(havM(v.c, green)), confidence: 1, boxes, reasons: ["Tee box confirmed in course QA."], label: `From ${tee} tee` };
+  if (v && green) return { status: "verified", tee, box: v.box, origin: v.c, originYds: toYds(havM(v.c, green)), originPlayYds: playOf(mh, v.c, green), confidence: 1, boxes, reasons: ["Tee box confirmed in course QA."], label: `From ${tee} tee` };
   if (!green) return none("No green on the map to measure to.");
   if (Number(mh.ref) !== Number(inp.card.num)) return none("Mapped hole number does not match the card.");
   if (mh.par && inp.card.par && Number(mh.par) !== Number(inp.card.par)) return none(`Mapped par ${mh.par} differs from card par ${inp.card.par} — likely another hole or course.`);
@@ -180,16 +185,18 @@ export function associateTee(inp: TeeAssocInput): TeeAssoc {
   if (!tee || !y) return none("No card yardage for the selected tee.", "uncertain");
   const onHole = boxes.filter((b) => b.onHole);
   if (!onHole.length) return none("No mapped tee box lies on this hole's line.", "uncertain");
-  const fits = onHole.filter((b) => close(y, b.distYds));
+  // P12F — a printed yardage is the distance the hole PLAYS from that tee (round the dogleg), so a box is compared by
+  // its distance along the mapped centreline; on a straight hole that is the straight-line distance.
+  const fits = onHole.filter((b) => close(y, b.playYds));
   const reasons: string[] = [];
-  if (!fits.length) return { ...none(`No mapped tee box sits at the ${tee} card distance (${y} yds); boxes: ${onHole.map((b) => "≈" + b.distYds).join(", ")}.`, "uncertain") };
+  if (!fits.length) return { ...none(`No mapped tee box sits at the ${tee} card distance (${y} yds); boxes: ${onHole.map((b) => "≈" + b.playYds).join(", ")}.`, "uncertain") };
   if (fits.length > 1) return { ...none(`${fits.length} mapped tee boxes fit ${y} yds — ambiguous.`, "uncertain") };
   const pick = fits[0];
   let conf = 0.6;
-  reasons.push(`Box ≈${pick.distYds} yds from the green fits the ${tee} card (${y} yds).`);
+  reasons.push(`Box ≈${pick.playYds} yds from the green fits the ${tee} card (${y} yds).`);
   // Separation from the next-closest candidate box.
   const others = onHole.filter((b) => b !== pick);
-  const gap = others.length ? Math.min(...others.map((b) => Math.abs(b.distYds - y))) : Infinity;
+  const gap = others.length ? Math.min(...others.map((b) => Math.abs(b.playYds - y))) : Infinity;
   if (gap >= 15) { conf += 0.1; reasons.push(gap === Infinity ? "Only box on this hole." : `Next box is ${gap} yds further from the card distance.`); }
   // Rank order: the k-th longest tee should be the k-th farthest box (same count of distinct tees and boxes).
   const teesY = (inp.allTees || []).filter((t) => t && t.name && Number(t.yards) > 0).map((t) => ({ name: t.name, y: Number(t.yards) }));
@@ -206,7 +213,7 @@ export function associateTee(inp: TeeAssocInput): TeeAssoc {
   if (mh.par && inp.card.par && Number(mh.par) === Number(inp.card.par)) { conf += 0.05; reasons.push("Mapped par agrees."); }
   conf = Math.max(0, Math.min(0.95, Math.round(conf * 100) / 100)); // never 1.0 without a person
   const status: TeeAssocStatus = conf >= 0.8 ? "probable" : "uncertain";
-  return { status, tee, box: pick.idx, origin: status === "probable" ? pick.c : null, originYds: status === "probable" ? pick.distYds : null, confidence: conf, boxes, reasons, label: status === "probable" ? `≈ ${tee} tee` : "≈ mapped tee" };
+  return { status, tee, box: pick.idx, origin: status === "probable" ? pick.c : null, originYds: status === "probable" ? pick.distYds : null, originPlayYds: status === "probable" ? pick.playYds : null, confidence: conf, boxes, reasons, label: status === "probable" ? `≈ ${tee} tee` : "≈ mapped tee" };
 }
 
 /** Course-QA table: the association of every card tee on every mapped hole. */
@@ -219,7 +226,7 @@ export function associateCourse(card: { holes: { num: number; par?: number | nul
     const mh = byRef.get(Number(ch.num)) || null;
     const allTees = tees.map((t) => ({ name: t.name, yards: yOf(t, ch.num) }));
     const byTee = tees.map((t) => associateTee({ mapHole: mh, card: { num: ch.num, par: ch.par ?? null, yards: yOf(t, ch.num) }, tee: t.name, allTees, layoutOk: opts.layoutOk }));
-    return { num: ch.num, par: ch.par ?? null, mapped: !!mh, boxes: mh ? teeBoxes(mh) : [], tees: byTee.map((a, i) => ({ name: tees[i].name, cardYds: allTees[i].yards, status: a.status, box: a.box, confidence: a.confidence, originYds: a.originYds, reasons: a.reasons })) };
+    return { num: ch.num, par: ch.par ?? null, mapped: !!mh, boxes: mh ? teeBoxes(mh) : [], tees: byTee.map((a, i) => ({ name: tees[i].name, cardYds: allTees[i].yards, status: a.status, box: a.box, confidence: a.confidence, originYds: a.originYds, playYds: a.originPlayYds ?? null, reasons: a.reasons })) };
   });
 }
 
@@ -227,5 +234,5 @@ export function associateCourse(card: { holes: { num: number; par?: number | nul
  *  derived straight-line `teeToGreenYds`) moved to the associated origin when one is verified or probable. */
 export function holeForTee(mh: any, a: TeeAssoc): any {
   if (!mh || !a.origin || !isPt(mh.greenC)) return mh;
-  return { ...mh, tee: a.origin, teeToGreenYds: a.originYds ?? toYds(havM(a.origin, mh.greenC)), _teeAssoc: { status: a.status, tee: a.tee, box: a.box } };
+  return { ...mh, tee: a.origin, teeToGreenYds: a.originYds ?? toYds(havM(a.origin, mh.greenC)), teePlayYds: a.originPlayYds ?? playOf(mh, a.origin, mh.greenC), _teeAssoc: { status: a.status, tee: a.tee, box: a.box } };
 }

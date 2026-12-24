@@ -8,10 +8,10 @@ import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
-import { assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
+import { geoMeters, assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
 import { pinPlausibility, samePin, PIN_CAPS, farNewGeometry, validCoord, GEO_OVERRIDE_MIN, type FarGeo } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
-import { mcInit, mapCenterDO, mcApply, mcDirect, buildReport, type McHost } from "./mapCenter"; // P12R3 — Mapping Center
+import { mcInit, mapCenterDO, mcApply, mcDirect, buildReport, mcMetaSet, type McHost } from "./mapCenter"; // P12R3 — Mapping Center
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -726,7 +726,8 @@ export class CourseCatalog implements DurableObject {
   // The catalog record a task may be filed against: canonical, in golfer search (not merged, not archived) and never the
   // sandbox test course.
   mcHost(): McHost {
-    return { env: this.env, located: (cid: string) => { const r: any = this.ctx.storage.sql.exec("SELECT lat,lng FROM courses WHERE id = ?", cid).toArray()[0]; return !!r && r.lat != null && r.lng != null; }, course: (cid: string) => {
+    return { env: this.env, authoritative: (cid: string) => { const r: any = this.ctx.storage.sql.exec("SELECT provenance,verified,holes,merged_into FROM courses WHERE id = ?", this.resolveId(String(cid || ""))).toArray()[0]; return !!r && !r.merged_into && CourseCatalog.authoritative(r) && String(r.holes || "[]").length > 2; },
+      located: (cid: string) => { const r: any = this.ctx.storage.sql.exec("SELECT lat,lng FROM courses WHERE id = ?", cid).toArray()[0]; return !!r && r.lat != null && r.lng != null; }, course: (cid: string) => {
       const id = this.resolveId(String(cid || ""));
       const r: any = this.ctx.storage.sql.exec("SELECT id,name,where_txt,merged_into,COALESCE(archived,0) AS archived,COALESCE(sandbox,0) AS sandbox FROM courses WHERE id = ?", id).toArray()[0];
       if (!r) return null;
@@ -755,6 +756,7 @@ export class CourseCatalog implements DurableObject {
       sql.exec("UPDATE mc_task SET status = 'open', resolved_at = NULL, resolved_by = NULL, resolution = NULL, reopened = reopened + 1, last_at = ? WHERE id = ?", now, t.id);
       sql.exec("INSERT INTO mc_log (task,at,by_txt,op,reason) VALUES (?,?,?,?,?)", t.id, now, "system", "reopened", "the course is back in golfer search (restored or unmerged)"); restored++; } } catch { /* */ }
     const direct: any = { pins: this.mcPins(cid), loops: 0, restored };
+    try { direct.record = this.mcCourseDirect(cid, now); } catch { /* */ } // P12F — conflicting scorecards / duplicate identity, as the catalog now holds them
     // `location-missing` follows the catalog record: closed as soon as the course has a saved location (never filed here:
     // only a golfer's round at the course files it).
     try { if (host.located!(cid)) direct.located = mcDirect(sql as any, host, cid, "location-missing", [], "the course now has a saved location", now).resolved; } catch { /* */ }
@@ -780,6 +782,97 @@ export class CourseCatalog implements DurableObject {
     }
     return out;
   }
+  // P12F — the course-RECORD problems the catalog itself holds, kept as Mapping Center tasks (mcDirect: filed while the
+  // catalog holds them, closed only when it no longer does). Read-only on the course and its maps.
+  //   card-conflict       conflicting scorecards: contributions that disagreed with the stored card are waiting
+  //                       (candidates), a scan / import flagged the card (scan_issues), or its trust stamp says review.
+  //   identity-duplicate  an unresolved identity conflict names this course, or the reconciliation tool's evidence
+  //                       (pairEvidence) cannot call another live record a distinct course. Filed once per pair, on
+  //                       the record with the smaller id, so a pair is never two tasks.
+  mcCourseDirect(cidIn: string, now = Date.now(), peers?: any[]): any {
+    const sql = this.ctx.storage.sql, host = this.mcHost(), c = host.course(cidIn); if (!c || !c.ok) return null;
+    const r: any = sql.exec("SELECT id,name,where_txt,lat,lng,scan_issues,audit,candidates FROM courses WHERE id = ?", c.id).toArray()[0]; if (!r) return null;
+    const out: any = {};
+    try {
+      let scan: any[] = [], cands: any[] = [], audit: any = null; try { scan = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { scan = []; } try { cands = r.candidates ? JSON.parse(r.candidates) : []; } catch { cands = []; } try { audit = r.audit ? JSON.parse(r.audit) : null; } catch { audit = null; }
+      const why: string[] = [];
+      if (Array.isArray(cands) && cands.length) why.push(`${cands.length} contributed scorecard${cands.length > 1 ? "s disagree" : " disagrees"} with the card on record`);
+      if (Array.isArray(scan) && scan.length) why.push(`flagged when it was read: ${scan.slice(0, 4).map((x) => String(x).slice(0, 30)).join(", ")}`);
+      if (audit && (audit.status === "review" || audit.status === "invalid")) why.push(`its own check says ${audit.status}${audit.summary ? `: ${String(audit.summary).slice(0, 90)}` : ""}`);
+      out.card = mcDirect(sql as any, host, c.id, "card-conflict", why.length ? [{ layout: null, hole: 0, severity: "review", detail: `the scorecard on record is in question (par and stroke index are never changed automatically): ${why.join("; ")}` }] : [], "the scorecard on record is no longer flagged", now);
+    } catch { /* */ }
+    try {
+      let nConf = 0; const kinds = new Set<string>();
+      for (const k of sql.exec("SELECT kind, detail FROM course_conflicts WHERE resolved = 0 LIMIT 400").toArray() as any[]) { try { const d = JSON.parse(k.detail || "{}"); if ([d.id, d.courseId, d.existing, d.other].some((x: any) => x === c.id)) { nConf++; kinds.add(String(k.kind || "conflict").slice(0, 24)); } } catch { /* */ } }
+      // the reconciliation tool's own evidence (pairEvidence): a pair it cannot call distinct is a duplicate or an
+      // ambiguous identity until an administrator merges the records or the evidence separates them
+      const twins: string[] = []; const ak = courseAliasKey(r.name);
+      if (ak) { const full = "id,name,where_txt,lat,lng,coord_src,ext_ids,holes,verified,plays";
+        const me: any = sql.exec(`SELECT ${full} FROM courses WHERE id = ?`, c.id).toArray()[0];
+        const others = (peers || (sql.exec("SELECT id,name,where_txt FROM courses WHERE id != ? AND merged_into IS NULL AND COALESCE(archived,0) = 0 AND COALESCE(sandbox,0) = 0", c.id).toArray() as any[])).filter((o: any) => String(o.id) !== c.id && courseAliasKey(o.name) === ak && aliasCandidates({ name: r.name, where: r.where_txt }, { name: o.name, where: o.where_txt })).slice(0, 12);
+        for (const o of others) { const ob: any = sql.exec(`SELECT ${full} FROM courses WHERE id = ? AND merged_into IS NULL`, String(o.id)).toArray()[0]; if (!ob || !me) continue;
+          const ev: any = CourseCatalog.pairEvidence(me, ob); if (ev && ev.verdict !== "distinct" && String(c.id) < String(ob.id)) twins.push(`${String(ob.name).slice(0, 40)} (${ev.verdict === "likely-same" ? "likely the same course" : "could be the same course"})`); } }
+      const why: string[] = [];
+      if (nConf) why.push(`${nConf} unresolved identity conflict${nConf > 1 ? "s" : ""} in the reconciliation queue (${[...kinds].slice(0, 3).join(", ")})`);
+      if (twins.length) why.push(`${twins.length} other record${twins.length > 1 ? "s" : ""} in the catalog may be this course: ${twins.slice(0, 3).join(", ")}`);
+      out.identity = mcDirect(sql as any, host, c.id, "identity-duplicate", why.length ? [{ layout: null, hole: 0, severity: "review", detail: `duplicate or ambiguous course identity (reconcile in the course's identity panel): ${why.join("; ")}` }] : [], "no duplicate record or open identity conflict is left for this course", now);
+    } catch { /* */ }
+    return out;
+  }
+  // P12F — NON-DESTRUCTIVE AUDIT of everything the catalog has stored: every saved map (id-keyed and earlier name /
+  // coordinate keyed), then every live course record. Each stored map is judged again, as it stands, against the
+  // CURRENT rules and the course's authoritative scorecard, and what is wrong is filed as Mapping Center tasks (one per
+  // course + layout + hole + problem, as for every other detection; a problem that is positively gone closes).
+  // It is strictly READ-ONLY on course data: no row of `holemaps`, `courses`, `maprev`, `mapdraft` or `mapsuggest` is
+  // written — not the map, not its version, not its validation stamp, not its diagnostic column, and a verified map
+  // least of all. The only writes are Mapping Center task rows (unless `dry`), one audit-trail line and the run summary.
+  // BOUNDED: at most 25 maps or 40 course records per call; the caller pages with the returned cursor ("m:<key>" while
+  // maps remain, then "c:<course id>"; null when done), so no single invocation can run long.
+  mcAuditStored(b: any): any {
+    const sql = this.ctx.storage.sql, host = this.mcHost(), now = Date.now();
+    const dry = b?.dry === true, by = String(b?.by || "admin").slice(0, 60), cur = typeof b?.cursor === "string" ? b.cursor : "";
+    const phase = cur.startsWith("c:") ? "courses" : "maps", after = cur.slice(2);
+    const totals = { maps: Number((sql.exec("SELECT COUNT(*) AS c FROM holemaps").toArray()[0] as any).c) || 0, courses: Number((sql.exec("SELECT COUNT(*) AS c FROM courses WHERE merged_into IS NULL AND COALESCE(archived,0) = 0 AND COALESCE(sandbox,0) = 0").toArray()[0] as any).c) || 0 };
+    const sum = { created: 0, updated: 0, reopened: 0, resolved: 0, capped: 0 }; const add = (r: any) => { if (r && r.ok) for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += Number(r[k]) || 0; };
+    const results: any[] = []; let next: string | null = null; let before: string[] = [], unchanged = true;
+    if (phase === "maps") {
+      const limit = Math.max(1, Math.min(25, Number(b?.limit) || 10));
+      const rows = sql.exec("SELECT * FROM holemaps WHERE coordkey > ? ORDER BY coordkey LIMIT ?", after, limit).toArray() as any[];
+      before = rows.map((r) => JSON.stringify(r));
+      for (const r of rows) {
+        const key = String(r.coordkey), verified = !!Number(r.verified); let map: any = null; try { map = JSON.parse(r.map); } catch { map = null; }
+        const nH = Array.isArray(map?.holes) ? map.holes.length : 0, idn = CourseCatalog.identOf(key);
+        if (!idn) { results.push({ key, kind: "earlier", name: String(r.name || ""), holes: nH, verified, note: "stored under a name or coordinate, not a catalog course identity: served only as an earlier, unassigned map until an administrator assigns it" }); continue; }
+        const c = host.course(idn.cid);
+        if (!c) { results.push({ key, kind: "orphan", cid: idn.cid, layout: idn.layout, holes: nH, verified, note: "its course record is no longer in the catalog" }); continue; }
+        if (!c.ok) { results.push({ key, kind: "inactive", cid: idn.cid, layout: idn.layout, name: c.name, holes: nH, verified, note: "its course is archived, merged away or the test course: not served to golfers, nothing filed" }); continue; }
+        const ci = this.cardInfo(c.id, idn.layout), it = this.integrityOf(key, r);
+        const rep = buildReport({ cid: c.id, layout: idn.layout, src: "system", map: map && map.available !== false && nH ? { ...map, available: true, struct: undefined } : null, card: ci.card, cardState: ci.state, verified, resolved: it?.resolved || [], stamp: it?.stamp });
+        const filed = dry ? null : mcApply(sql as any, host, rep, now); add(filed);
+        results.push({ key, kind: "course", cid: c.id, layout: idn.layout, name: c.name, where: c.where, holes: nH, verified, cardState: ci.state, status: it?.status || "unknown", stamp: it?.stamp || "none", hold: it?.hold || [],
+          issues: rep.issues.length, blocking: rep.issues.filter((x) => x.severity === "block").length, codes: [...new Set(rep.issues.map((x) => x.code))].slice(0, 12), ...(filed ? { filed: { created: filed.created, updated: filed.updated, reopened: filed.reopened, resolved: filed.resolved, capped: filed.capped } } : {}) });
+      }
+      next = rows.length === limit ? `m:${String(rows[rows.length - 1].coordkey)}` : "c:";
+      // self-check: every column of every stored map on this page, read again after the judging and the filing
+      const again = (sql.exec("SELECT * FROM holemaps WHERE coordkey > ? ORDER BY coordkey LIMIT ?", after, limit).toArray() as any[]).map((r) => JSON.stringify(r));
+      unchanged = again.length === before.length && again.every((x, i) => x === before[i]);
+    } else {
+      const limit = Math.max(1, Math.min(40, Number(b?.limit) || 20));
+      const rows = sql.exec("SELECT id,name,holes,lat,lng,provenance,verified FROM courses WHERE id > ? AND merged_into IS NULL AND COALESCE(archived,0) = 0 AND COALESCE(sandbox,0) = 0 ORDER BY id LIMIT ?", after, limit).toArray() as any[];
+      const peers = dry ? [] : sql.exec("SELECT id,name,where_txt FROM courses WHERE merged_into IS NULL AND COALESCE(archived,0) = 0 AND COALESCE(sandbox,0) = 0").toArray() as any[]; // one read for the page
+      for (const r of rows) {
+        const id = String(r.id); const nMaps = Number((sql.exec("SELECT COUNT(*) AS c FROM holemaps WHERE coordkey = ? OR coordkey LIKE ?", `cid:${id}`, `cid:${id}/%`).toArray()[0] as any).c) || 0;
+        const d = dry ? null : this.mcCourseDirect(id, now, peers); if (d) { add(d.card); add(d.identity); }
+        const open = (sql.exec("SELECT code FROM mc_task WHERE cid = ? AND status IN ('open','in-progress') AND code IN ('card-conflict','identity-duplicate','location-missing')", id).toArray() as any[]).map((x) => String(x.code));
+        results.push({ kind: "record", cid: id, name: String(r.name || ""), maps: nMaps, located: r.lat != null && r.lng != null, authoritative: CourseCatalog.authoritative(r), codes: open });
+      }
+      next = rows.length === limit ? `c:${String(rows[rows.length - 1].id)}` : null;
+    }
+    const done = next === null;
+    try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", now, "stored-audit", phase === "maps" ? "audit:maps" : "audit:courses", "mapcenter", by, JSON.stringify({ reason: dry ? "read-only audit of stored maps (dry run: nothing filed)" : "read-only audit of stored maps", cursor: cur || null, checked: results.length, ...sum })); } catch { /* */ }
+    try { mcMetaSet(sql as any, "audit", { at: now, by, phase, done, dry, checked: results.length, cursor: next, ...sum }); } catch { /* */ }
+    return { ok: true, phase, dry, checked: results.length, results, next, done, totals, filed: sum, unchanged };
+  }
   // A golfer's pin waiting for review is an outstanding correction: one `pin-suggestion` task per layout and hole while
   // any is open there (stale ones included: they still need a decision). Accepting or dismissing the last one closes
   // the task. Only catalog courses (a pin on an uncatalogued course has no cid and files nothing).
@@ -799,8 +892,21 @@ export class CourseCatalog implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/mc" && request.method === "POST") {
-      const b = await request.json<any>().catch(() => ({}));
+      let b = await request.json<any>().catch(() => ({}));
       if (b?.op === "revalidate") return Response.json(this.mcRevalidate(String(b.cid || ""), b.src === "system" ? "system" : "admin"));
+      if (b?.op === "audit") return Response.json(this.mcAuditStored(b)); // P12F — read-only, bounded, paged
+      // P12F — the stored map rows exactly as stored (object-internal: no Worker route forwards this op). Read-only, bounded.
+      if (b?.op === "rawmaps") return Response.json({ ok: true, rows: this.ctx.storage.sql.exec("SELECT * FROM holemaps WHERE coordkey > ? ORDER BY coordkey LIMIT ?", String(b.after || ""), Math.max(1, Math.min(60, Number(b.limit) || 60))).toArray(),
+        revs: Number((this.ctx.storage.sql.exec("SELECT COUNT(*) AS c FROM maprev").toArray()[0] as any).c) || 0, drafts: Number((this.ctx.storage.sql.exec("SELECT COUNT(*) AS c FROM mapdraft").toArray()[0] as any).c) || 0,
+        courses: this.ctx.storage.sql.exec("SELECT id,holes,tees,version,verified,lat,lng,provenance,scan_issues,candidates FROM courses ORDER BY id LIMIT 200").toArray() });
+      if (b?.op === "missing") { // P12F — a round at a course with no authoritative record: demand, never a task per golfer
+        const id = b.cid ? this.resolveId(String(b.cid)) : ""; const host = this.mcHost();
+        if (id && host.authoritative!(id)) return Response.json({ ok: true, catalogued: true });
+        const c = id ? host.course(id) : null; if (id && c && !c.ok) return Response.json({ ok: true, skipped: true }); // archived / merged / the test course
+        // no record of its own (an event's own card): a course the catalog already holds authoritatively under this name is not missing
+        if (!c && typeof b.name === "string" && (this.ctx.storage.sql.exec("SELECT id,provenance,verified FROM courses WHERE lower(name) = lower(?) AND merged_into IS NULL LIMIT 12", b.name).toArray() as any[]).some((r) => CourseCatalog.authoritative(r))) return Response.json({ ok: true, catalogued: true });
+        b = { ...b, cid: c ? c.id : null };
+      }
       if (b?.op === "nolocation") b.cid = this.resolveId(String(b.cid || "")); // an alias / merged id is the record it resolves to
       return mapCenterDO(this.ctx.storage.sql as any, this.mcHost(), b, this.mcAudit);
     }

@@ -234,9 +234,30 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
     const g = await deps.sandboxGate(env, { roundType: "league", courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, env: prov.env });
     if (g) { await call({ phase: "abort", nonce: d.nonce }).catch(() => null); return J({ ok: false, ...g }, g.status || 422); }
   }
-  if (deps.courseGate && !(d.roundCode && d.host && d.tag)) { // P11-4 (a resumed start already passed the gate)
-    const g = await deps.courseGate(env, { roundType: "league", formats: plan.formats, handicapMode: plan.handicapMode, course: plan.course, tees: plan.tees, teeName: plan.teeName, courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, env: prov.env });
-    if (g) { await call({ phase: "abort", nonce: d.nonce }).catch(() => null); return J({ ok: false, ...g }, 422); }
+  // P12F — the authoritative course check runs on EVERY league start. (It used to be skipped whenever the league had
+  // reserved a round code, which the check phase always does, so no league start was ever validated.)
+  //   * A week whose course was picked from the catalog (it carries the catalog id) is validated like every other
+  //     competition: the tee must be on the catalog's card and par / stroke index must be that tee's own rows; a course
+  //     flagged for data review, an unknown id or an unreachable catalog refuses the start (fail closed).
+  //   * A week on the league's OWN card (no catalog id: a typed or custom course) keeps working: the card is checked
+  //     for structure only, the round is stamped courseSource "custom" and is reported as not validated
+  //     (courseCheck "custom"); it never writes to the shared catalog. A name the catalog also knows, or knows twice,
+  //     does not turn the league's card into that course's.
+  //   * A RECOVERED start already passed the gate when it was planned; its round may already exist, so a refusal now
+  //     would orphan it. The gate is asked again only to restore the provenance stamps and is never a refusal.
+  let courseCheck: "catalog" | "custom" | null = null; const stamp: any = {};
+  if (deps.courseGate) {
+    const own = !plan.courseId;
+    const gcfg: any = { roundType: "league", formats: plan.formats, handicapMode: plan.handicapMode, course: plan.course, tees: plan.tees, teeName: plan.teeName, courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, env: prov.env,
+      ...(own ? { customCard: { reason: "the league's own scorecard (course not picked from the course database)" } } : {}) };
+    let g: any = null; try { g = await deps.courseGate(env, gcfg); } catch { g = { error: "course-check-unavailable", status: 503, message: "The course database couldn't be checked just now, so the round wasn't started. Try again in a moment." }; }
+    if (g && own && g.error === "course-ambiguous") { g = null; gcfg.courseSource = "custom"; } // the name is only a label on the league's own card
+    if (g && !d.recovered) {
+      await call({ phase: "abort", nonce: d.nonce }).catch(() => null);
+      const fix = g.error === "course-check-unavailable" || g.error === "course-unavailable" ? {} : { recover: "commissioner" };
+      return J({ ok: false, ...g, ...fix }, g.status || 422);
+    }
+    if (!g) { if (prov.env === "test") courseCheck = null; else { courseCheck = gcfg.courseSource === "catalog" ? "catalog" : "custom"; for (const k of ["courseId", "courseRev", "courseSource"]) if (gcfg[k] != null) stamp[k] = gcfg[k]; } }
   }
   try {
     created = await deps.createRound(env, ctx, {
@@ -247,6 +268,7 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
       lat: ll ? ll.lat : undefined, lng: ll ? ll.lng : undefined, // unknown: createRound geocodes the course by name (as for any round)
       rating: plan.rating, slope: plan.slope, holesPlayed: plan.holesPlayed,
       players: plan.players, seatKeys: d.seatKeys, lgStart: d.lgStart,
+      ...stamp, ...(courseCheck ? { courseCheck } : {}), // P12F: what the course gate accepted (catalog id + revision, or the league's own card)
       env: prov.env === "test" ? "test" : "prod", orgId: prov.orgId || null, owner: prov.owner || null, // P10-B: the league's own provenance
     }, d.roundCode && d.host && d.tag ? { code: String(d.roundCode), adminToken: String(d.host), tag: String(d.tag) } : undefined);
   } catch (e: any) {
@@ -259,7 +281,7 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
   const geo = ll || validLatLng(created.lat, created.lng);
   const c = await call({ phase: "commit", nonce: d.nonce, roundCode: created.code, host: created.adminToken, seats: plan.seats, seatKeys: d.seatKeys, geo });
   const cd: any = await c.json().catch(() => ({}));
-  return J({ ...cd, skipped: d.skipped || [], group: plan.seats.map((s: any) => s.name) }, c.status);
+  return J({ ...cd, skipped: d.skipped || [], group: plan.seats.map((s: any) => s.name), ...(courseCheck ? { courseCheck } : {}) }, c.status);
 }
 const pass = (r: Response) => new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 export { playWindow };
