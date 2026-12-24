@@ -15,6 +15,7 @@ import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
 import { TourLive } from "./tourLive.ts"; // TOUR7 — tournament live-round privacy
 
 import { accountVerified, sandboxEligibleId, sbxScopedNs } from "./sandboxAccess.ts"; // P12R3
+import { cardCorrect } from "./cardCorrect.ts"; // P12E
 import { SANDBOX_ORG_ID, SANDBOX_ORIGIN } from "./sandboxCourse.ts"; import { namesSandbox } from "./compGate.ts"; // P12R3 (review, SB5)
 const SBX_TAG = "sbxa:", SBX_PASS_MS = 10 * 60_000, SBX_TICKET_MS = 60_000, SBX_RECHECK_MS = 5_000; // P12R3
 
@@ -184,8 +185,9 @@ export class GolfRound implements DurableObject {
       if (!existing && cfg && cfg.sbxRound === true) { await this.ctx.storage.put("sbx", 1); this._sbx = true; }
       if (cfg) delete cfg.sbxRound;
       if (!existing) {
-        const { adminToken, seatKeys, lgTag, ...rest } = cfg;
+        const { adminToken, seatKeys, lgTag, creatorAcct, ...rest } = cfg;
         if (adminToken) await this.ctx.storage.put("adminToken", adminToken);
+        if (typeof creatorAcct === "string" && creatorAcct) await this.ctx.storage.put("creatorAcct", creatorAcct.slice(0, 64)); // P12E (private; Worker-verified)
         if (typeof lgTag === "string" && lgTag) await this.ctx.storage.put("lgTag", lgTag.slice(0, 64)); // P10-C (private)
         // LGDASH9 — a league start pre-mints each golfer's per-player key (the League DO hands each one only to that
         // golfer). Only the Worker's league start sends these (the public /api/round strips them); never in `state`.
@@ -1545,6 +1547,7 @@ export class GolfRound implements DurableObject {
       const s = await this.ctx.storage.get("sponsors");
       return Response.json(s || { banner: null, holes: {} });
     }
+    if (url.pathname.endsWith("/card-correct")) return cardCorrect(this, request); // P12E (worker/cardCorrect.ts)
     if (url.pathname.endsWith("/setsponsors") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       if (!b) return Response.json({ ok: false });

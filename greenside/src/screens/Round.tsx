@@ -348,11 +348,22 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       const list = raw ? JSON.parse(raw) : [];
       const prev = list.find((r: any) => r.code === code);
       const snap = {
-        code, savedAt: Date.now(), me: me || "",
+        // P12E — a device that already knows which golfer this record belongs to (a round synced from the account and
+        // reopened from History on a second device, where no seat was ever claimed) keeps that identity. Writing ""
+        // here turned the round into a second, scoreless history record on the next sync.
+        code, savedAt: Date.now(), me: me || prev?.me || "",
         name: state.name, courseName: (state as any).courseName || "",
         course: state.course, players: state.players, scores: (state as any).scores || {},
         stats: (state as any).stats || {},
         formats: state.formats, handicapMode: state.handicapMode,
+        // P12E — the round AS PLAYED travels with the history record: the tee and its rating / slope, the course
+        // identity and layout, and the game settings (format, side games, stakes, teams, presses). History keeps
+        // showing what was played even if the course's catalog card or the golfer's defaults change later.
+        teeName: (state as any).teeName || "", rating: (state as any).rating ?? null, slope: (state as any).slope ?? null,
+        courseId: (state as any).courseId ?? null, courseLayout: (state as any).courseLayout ?? null,
+        ...((state as any).cardFix ? { cardFix: (state as any).cardFix } : {}),
+        played: { games: (state as any).games ?? null, gameId: (state as any).gameId ?? null, gameConfig: (state as any).gameConfig ?? null, sideGames: (state as any).sideGames ?? null,
+          stakes: (state as any).stakes ?? null, teams: (state as any).teams ?? null, presses: (state as any).presses ?? null, sixesMode: (state as any).sixesMode ?? null },
         endedAt: prev?.endedAt || 0, // preserved across live updates; set when the round is ended
         ...(prev?.playedAt != null ? { playedAt: prev.playedAt } : {}), // P12 §5: a corrected play date survives live updates
         // Package A — provenance + eligibility for the unified history projection (see
