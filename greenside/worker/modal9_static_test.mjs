@@ -40,19 +40,23 @@ for (const f of files) {
   ok(!/<button[^>]*>\s*[✕×]\s*<\/button>/.test(f.s.replace(/aria-label="[^"]+"[^>]*>\s*[✕×]/g, "")), `${f.rel}: a bare ✕/× close glyph without an accessible name`);
 }
 
-// native browser boxes: window.prompt() is retired (reason prompts use askText from ui/ask9 — styled, 44px X,
-// Escape / Back = cancel, a required reason cannot be bypassed). Remaining window.confirm() call sites are listed
-// here with the reason they have not moved yet; a NEW native confirm() fails the gate.
-const NATIVE_CONFIRM_OK = {
-  "src/screens/Round.tsx": "legacy commissioner panel: delete group / remove golfer (follow-up: askConfirm)",
-  "src/screens/RegistrationManager.tsx": "outing registration purge (follow-up: askConfirm; tournament tests accept native)",
-  "src/screens/ScoringAssignment.tsx": "scoring pass revoke / reopen / reissue (follow-up: askConfirm; tournament tests accept native)",
-};
+// native browser boxes (GAP-4c): NONE anywhere in src/. window.prompt() / confirm() / alert() cannot be styled, have no
+// 44px X, ignore the app's themes and block the page; askText / askConfirm / askNotice (src/components/ui/ask9) replace
+// them. There is no allowlist: any call, with or without "window.", with any argument, fails the gate.
+// (a bare name must be followed directly by "(": prose in JSX such as "you confirm (a two-step handoff)" is not a call)
+const NATIVE = /(^|[^.\w$])(?:(?:window|globalThis|self)\s*\.\s*(prompt|confirm|alert)\s*\(|(prompt|confirm|alert)\()/gm;
+let nativeCalls = 0;
 for (const f of files) {
-  const code = f.s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  ok(!/(^|[^.\w])(window\.)?prompt\(/m.test(code), `${f.rel}: native prompt() — use askText() from src/components/ui/ask9`);
-  if (/(^|[^.\w]|window\.)confirm\(\s*[`"]/m.test(code)) ok(!!NATIVE_CONFIRM_OK[f.rel], `${f.rel}: native confirm() — use askConfirm() from src/components/ui/ask9`);
+  // comments and string / template text are not code; a local `function confirm()` declaration is not a call
+  const code = f.s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/ .*$/gm, "").replace(/\bfunction\s+(prompt|confirm|alert)\s*\(/g, "function $1_decl(");
+  const hits = [...code.matchAll(NATIVE)].map((m) => m[2] || m[3]);
+  nativeCalls += hits.length;
+  ok(hits.length === 0, `${f.rel}: native ${[...new Set(hits)].join(" / ")}() — use askText / askConfirm / askNotice from src/components/ui/ask9 (${hits.length} call${hits.length === 1 ? "" : "s"})`);
 }
+// the detector itself: it sees every spelling, and does not fire on the in-app helpers or on property calls
+{ const seen = (t) => [...t.matchAll(NATIVE)].length;
+  ok(seen("if (window.confirm(`Remove ${n}?`)) go();") === 1 && seen("if (confirm(msg)) x();") === 1 && seen("const r = prompt('Why');") === 1 && seen("  alert(e);") === 1 && seen("globalThis.alert (x)") === 1 && seen("x = window . prompt(q)") === 1, "native-dialog detector: finds window.confirm, bare confirm / prompt / alert, and spaced or globalThis forms");
+  ok(seen("and you confirm (a two-step handoff)") === 0 && seen("await askConfirm(msg)") === 0 && seen("dlg.confirm(x)") === 0 && seen("onClick={confirm}") === 0 && seen("this.alert(x); obj?.prompt(y); isConfirm(x); reconfirm(y)") === 0, "native-dialog detector: ignores askConfirm, method calls and names that merely end in confirm"); }
 const ask = readFileSync(join(SRC, "components/ui/ask9.tsx"), "utf8");
 ok(/<Dialog\b/.test(ask) && /onClose=\{\(\) => done\(null\)\}/.test(ask) && /onClose=\{\(\) => done\(false\)\}/.test(ask), "ask9: built on Dialog; closing resolves as cancelled (null / false)");
 ok(/disabled=\{!ok\}/.test(ask), "ask9: a required reason keeps the confirm button disabled");

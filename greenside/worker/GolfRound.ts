@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 
-import { sanitizeSponsors } from "./sponsorSanitize"; // Workstream G
+import { sanitizeSponsors } from "./sponsorSanitize.ts"; // Workstream G
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";

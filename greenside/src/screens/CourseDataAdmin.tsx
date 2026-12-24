@@ -18,6 +18,7 @@ import CourseReviewQueue from "../components/CourseReviewQueue";
 import CourseReconcilePanel from "../components/CourseReconcilePanel";
 import MapWorkspace, { type MapLink } from "../components/admin12/MapWorkspace";
 import MappingCenter from "../components/admin12/MappingCenter";
+import SystemPanel from "../components/admin12/SystemPanel"; // GAP-4h
 import PinReview from "../components/admin12/PinReview"; // P12R3 — golfer pin review
 import { askText, askConfirm } from "../components/ui/ask9";
 import { adminSessionEnd, adminKeyGet, adminKeySet, adminKeyClear, adminAccess, adminSignIn, adminWhoGet, adminWhoClear, type AdminAccess, type AdminWho } from "../lib/adminSession";
@@ -155,6 +156,7 @@ export default function CourseDataAdmin() {
         {err && <p className="err" role="alert">{err} <button className="ghostbtn sm" onClick={() => void reload()}>Try again</button></p>}
         {sec === "" && <Dashboard dash={dash} adminKey={key} onRefresh={reload} />}
         {sec === "" && access && access.accounts && (!who || who.role === "owner") && <Administrators adminKey={key} me={who ? who.account : ""} />}
+        {sec === "" && dash && <SystemPanel adminKey={key} />}{/* GAP-4h: read-only readiness + health, owner review lists */}
         {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
         {sec === "course" && route.seg[1] && <CoursePage key={route.seg[1]} id={route.seg[1]} tab={route.seg[2] || "scorecard"} row={(list || []).find((c) => c.id === route.seg[1]) || null} adminKey={key} onChanged={reload} link={route.link} from={route.from} />}
         {sec === "mapping" && <MappingCenter adminKey={key} go={go} />}

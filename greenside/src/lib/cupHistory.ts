@@ -16,6 +16,7 @@
 import { getAccount, authHeaders } from "./account";
 import { recordId, isolateForAccount, guestRoundsOnly, type RoundRecord } from "./history";
 import { isCupRecord } from "./cupRecords";
+import { compFetch } from "./sandboxPass"; // GAP-4a
 
 const KEY = "gs:cuprec", HIDE = "gs:cuprec:hidden";
 const readJson = (k: string, d: any) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; } catch { return d; } };
@@ -47,7 +48,7 @@ type Fetched = { cup: string; mode: "seat" | "account"; me: string; acct?: strin
 type Gone = { gone: true; cup: string; mode: "seat" | "account"; cupMissing: boolean };
 async function exportOne(cup: string, mode: "seat" | "account", ptoken: string): Promise<Fetched | Gone | "disabled" | null> {
   try {
-    const r = await fetch(`/api/cup/${encodeURIComponent(cup)}/history`, {
+    const r = await compFetch(`/api/cup/${encodeURIComponent(cup)}/history`, {
       method: "POST", headers: { "content-type": "application/json", ...(mode === "account" ? authHeaders() : {}) },
       body: JSON.stringify(mode === "seat" ? { ptoken } : {}),
     });

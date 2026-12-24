@@ -152,7 +152,7 @@ Tests named below are in `greenside/worker/`. The two new ones are `p12f_commerc
 - Export needs the account's own id and secret. Another account's export contains only that other account's data
   (tested, section F).
 
-**Missing**
+**Missing** (see "Gap stream 4 follow-up" below: a deletion REQUEST and the export button now exist; deletion itself still does not)
 - **Account deletion.** There is no way for a golfer to delete their account. This is the largest lifecycle gap.
   A correct deletion has to: confirm identity again; refuse or hand over when the account is the only owner of a
   club, the only commissioner of a league or Ryder Cup, or a platform owner; erase the profile; release or
@@ -366,7 +366,7 @@ well under one US cent a month for one busy copy. It is still a new recurring co
 Other controls: input size and shape limits; the sandbox pass and socket tickets; the Mapping Center caps;
 `CONTAINMENT=1` closes new public registration while scoring continues.
 
-**Gaps** (not changed in this workstream; each is a small, separate change that touches a live request path)
+**Gaps** (not changed in workstream H; the first six rows are closed by "Gap stream 4 follow-up" below, the last two remain)
 
 | Gap | Risk | Suggested limit |
 |---|---|---|
@@ -451,6 +451,92 @@ spectator design sends changes over one socket per viewer rather than polling.
 **Owner decision**
 20. Set a Cloudflare billing alert threshold.
 21. Share one week of dashboard usage figures so the estimate can be replaced with measurements.
+
+## Gap stream 4 follow-up
+
+Built after workstream H, on top of the merged tree. Server tests: `worker/gap4_test.mjs`. Running-app gates:
+`ux/gap4_sandbox_app_test.mjs`, `ux/gap4_account_app_test.mjs`. Nothing here adds a Durable Object class, a
+migration, a binding or a default-on switch.
+
+### Rate limits added (section 11 gaps)
+
+Every limit below uses the existing limiter. The rule for choosing fail-open or fail-closed: a route a golfer needs
+in order to play or score fails open (a limiter outage must never stop golf); a route that only guards
+administration or a global table may refuse.
+
+| Route | Limit | Keyed by | If the limiter is down | Why it cannot block legitimate play |
+|---|---|---|---|---|
+| Wrong shared administrator key on `/api/admin/*` | 10 wrong per 10 minutes, checked before the key is compared | address | open (the key comparison still decides) | Counts wrong keys only. A request with no key is not a guess. Golfers never send this key. |
+| `POST /api/account/create` (device account) | 120 per hour | address, only when the platform supplied a real client address | open | An outing's worth of new phones on one clubhouse network fits. An existing account is never affected. |
+| `POST /api/round` | 120 per hour per signed-in account; 240 per hour per address for a golfer without an account | account, else address | open | Far above real use (a 36-group shotgun is one request). The account key means a shared clubhouse network does not share a budget for signed-in golfers. Opening and scoring an existing round is not counted. |
+| `POST /api/cup/create` | 20 per hour | account | open | A Cup needs an account already; nobody creates 20 in an hour. Playing a Cup is not counted. |
+| `POST /api/org/:id/accept` wrong invite codes | 10 wrong per hour per account, 100 wrong per hour per club, checked before the code is looked at | account and club | open | Counts wrong codes only; a correct code never consumes budget. Not on any scoring path. |
+| Provider cache misses (`/api/courses/search`, `/geocode`, `/weather`, hole maps) | 1200 misses per 10 minutes | address, only when a real client address is known | open | Counts only requests that actually reach an outside provider. Over budget, the golfer still gets the catalog and anything already cached; weather is simply not shown. No distance is invented and scoring never depends on it. |
+| Deletion request and course claim (new routes) | 10 per hour per account | account | closed | Not golf; they write to a global review table. |
+
+A local or test harness always presents `127.0.0.1`; address-keyed limits are skipped there so that every caller
+does not fall into one bucket. The message a limited golfer reads is "Too many ... from here in the last hour.
+Try again in a few minutes."
+
+Still open from section 11: a bot challenge (owner decision), and address-keyed limits on the older routes.
+
+### Auditing added (section 8)
+
+All rows go to the existing platform audit store (`mapaudit` in the catalog) or the account's own log. No new store.
+
+| Event | Where | What is recorded | What is never recorded |
+|---|---|---|---|
+| Administrator sign-in (shared key or account) | `platform:admin-signin` | how, the principal, the key's fingerprint or the account role | the key |
+| Refused administrator key | `platform:admin-signin` | a one-way tag of the address and the route | the address, the key tried |
+| Club staff invite, accept, revoke, role change, transfer start, transfer accept | `org:<club>` | who acted, on whom, role before and after | the invite code; refused changes leave no row |
+| Account created, signed in, credentials set, exported, signed out everywhere, deletion requested / withdrawn / decided, claim sent | the account's own event log (last 60) | the event and its time | secrets, passwords |
+| Deletion request and decision; course claim and decision | `platform:account-deletion`, `platform:course-claims` | who, reason, and for a claim `granted: nothing` | |
+
+The owner reads the platform rows in Course Data Admin, Dashboard, System, "Security log".
+
+### Account lifecycle (section 5)
+
+- **Export in the app.** Settings, Privacy & data, "Download my data" saves `gs2-account-export.json` from the
+  existing endpoint.
+- **Deletion request. Nothing is deleted.** The same screen has "Ask to delete my account". The golfer confirms in
+  the app's own dialog, which says nothing is deleted when the request is sent. The request is stored on the account
+  and in the catalog's `platform_requests` table, and the golfer sees its status and can withdraw it. The account
+  keeps working exactly as before, including after the owner's decision.
+- **Owner side.** System lists each request with a preview computed from the account's own contents at the time of
+  reading: what would be removed (friendships, partners list, username and password, event log, rounds, preferences),
+  what would be kept without the golfer's identity (league roster spots, Cup seats, rounds shared with other
+  golfers), what has to be resolved first (owning a club), and what the preview did not check (sole commissioner of
+  a league or Cup, live rounds in progress). The owner can **Acknowledge** or **Decline**, each with a reason; both
+  are audited. **There is no execute operation anywhere in the code.** Carrying out a deletion remains owner
+  decision 8 and needs its own reviewed change.
+
+### Course claims (sections 1 and 2): the non-binding part only
+
+- Course Management onboarding (a golfer in no club) offers "Claim this course": course name, where, role, contact
+  and evidence in the claimant's own words. Evidence is required. The form says it changes no access.
+- The claim waits in System for the platform owner, who approves or declines with a reason. The decision is
+  recorded and audited with `granted: nothing`. **Approval changes no role, membership, course record or
+  entitlement.** Any access is given by hand with the existing Course Management tools, as before.
+- Tested: a golfer who selects and plays a course, who sends a claim, and whose claim is approved has no club, no
+  administrator role, and is refused by every administrative read and write tried (`gap4_test.mjs` section I and the
+  running-app gate).
+
+### System section (section 10)
+
+Course Data Admin, Dashboard, one collapsed "System" row: the readiness preflight and health figures, read-only,
+plus the two review lists and the security log above. It is not a navigation entry.
+
+### Sandbox competitions and league list
+
+- Leagues and Ryder Cups of the GS2 Test Golf Club refuse every golfer-facing route (and the Cup socket) unless the
+  Worker confirmed an eligible tester's own account on that request. The client attaches account credentials only
+  after the server has said the competition is a test-club one, so an ordinary league or Cup request is unchanged
+  and still needs nothing. A non-tester sees "This is a GS2 test league / Ryder Cup / round" with a plain
+  explanation. A test tournament's link still answers "We couldn't find that tournament." because the tournament
+  engine deliberately does not confirm that a test event exists.
+- "My leagues" follows the account: the account keeps `{code, name}` only. A new device re-attaches through the
+  league's own account check, so the list cannot give access the league would not. Test-club leagues are not added
+  to the account record.
 
 ## What changed in the code for this workstream
 

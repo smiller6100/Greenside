@@ -21,6 +21,8 @@ import * as outbox from "./outbox";
 import type { OutboxEntry } from "./outbox";
 import { mgmtGrant, isGrant } from "./compContext"; // CTX9
 import { rebindCupSeat } from "./cupSeatBinding";   // CUP3
+import { getAccount } from "./account";
+import { sbxCompKnown } from "./sandboxPass"; // GAP-4a
 
 export type CupOpOutcome =
   | "sent"             // stored durably on this device AND transmitted (server ack pending)
@@ -261,7 +263,14 @@ export async function flushCup(code: string, timeoutMs = 15000, minGapMs = 8000)
         const finish = () => { if (done) return; done = true; clearTimeout(t); try { ws.close(); } catch { /* */ } resolve(); };
         const t = setTimeout(finish, timeoutMs);
         try { ws = new WebSocket(wsUrl(C)); } catch { done = true; clearTimeout(t); resolve(); return; }
+        // GAP-4a — a test-club Cup hears nothing from a socket that has not proved an eligible tester account: prove it
+        // first and send the queue once the Cup answers with its state.
+        let waitState = false;
         ws.onopen = () => {
+          if (sbxCompKnown(C)) { const a = getAccount(); if (a) { try { ws.send(JSON.stringify({ type: "sbxHello", acctId: a.id, acctSecret: a.secret })); waitState = true; return; } catch { /* */ } } }
+          sendAll();
+        };
+        const sendAll = () => {
           for (const e of sendable) {
             if (isCupOpen(C)) break;   // the Cup screen opened meanwhile: it owns the queue now
             if (!transmit(e, (o) => { try { ws.send(JSON.stringify(o)); return true; } catch { return false; } })) break;   // re-verified per op
@@ -272,6 +281,8 @@ export async function flushCup(code: string, timeoutMs = 15000, minGapMs = 8000)
         ws.onmessage = (ev) => {
           try {
             const d = JSON.parse(String(ev.data));
+            if (waitState && d.type === "state") { waitState = false; sendAll(); return; }
+            if (d.type === "sbxDenied") { finish(); return; }
             if (d.type === "ack" && waiting.has(String(d.reqId))) {
               waiting.delete(String(d.reqId));
               void settleAck(d, sendable.find((x) => x.opId === String(d.reqId))).catch(() => false).then(() => { if (!waiting.size) finish(); });

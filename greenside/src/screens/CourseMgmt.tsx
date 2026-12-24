@@ -45,6 +45,7 @@ function parseDetailHash(): { orgId: string; code: string } | null {
 import type { Green, GroupDot } from "../components/CourseMap";
 import { EventRow } from "../components/desk8/EventRow"; // [DESK8] one event row for every CM list
 import { plural } from "../lib/spectStatus"; // [DESK8] pluralization
+import ClaimCourse, { myClaims, CLAIM_STATUS, type MyClaim } from "../components/ClaimCourse"; // GAP-4i
 import GsLoading from "../components/GsLoading"; // LOAD9 — the shared branded loader
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
@@ -275,6 +276,10 @@ export default function CourseMgmt() {
   // forms
   const [newName, setNewName] = useState("");
   const [joinStr, setJoinStr] = useState("");
+  // GAP-4i — "Claim this course" (onboarding): the form lives in a shared Sheet; this account's own claims and their status.
+  const [claimOpen, setClaimOpen] = useState(false);
+  const [claims, setClaims] = useState<MyClaim[]>([]);
+  const loadClaims = () => { void myClaims().then(setClaims); };
   const [inviteRole, setInviteRole] = useState<OrgRole>("manager");
   const [inviteOut, setInviteOut] = useState("");
   const [brandName, setBrandName] = useState("");
@@ -304,6 +309,7 @@ export default function CourseMgmt() {
   // decides: a club this account no longer belongs to is dropped (and its data cleared) before anything else opens.
   // The server checks every read (FACSEC8 live grants), so a speculative open can never show more than it allows.
   const [orgsReady, setOrgsReady] = useState(false);   // LOAD9 — membership known (until then: the branded loader, never the "no club" forms)
+  useEffect(() => { if (orgsReady && !orgId) loadClaims(); /* eslint-disable-next-line */ }, [orgsReady, orgId]); // GAP-4i: only the onboarding screen shows them
   const [viewFor, setViewFor] = useState("");          // LOAD9 — the org whose read has answered
   const lastOrgKey = acct ? `gs:cm:lastOrg:${acct.id}` : "";
   const loadOrgs = async () => {
@@ -643,6 +649,11 @@ export default function CourseMgmt() {
           <div className="cm-panel"><h3>Join with an invite</h3>
             <input className="cm-input" value={joinStr} onChange={(e) => setJoinStr(e.target.value)} placeholder="Paste the invite (organization~code)" onKeyDown={(e) => e.key === "Enter" && doJoin()} />
             <button className="cm-btn ghost sm" style={{ marginTop: 9 }} onClick={doJoin}>Join</button></div>
+          {/* GAP-4i — a representative of a real course asks GS2 to confirm them. Recorded for review; grants nothing. */}
+          <div className="cm-panel" data-testid="cm-claim"><h3>Represent a course?</h3>
+            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Ask GS2 to confirm you speak for a course. A person reviews every claim; sending one does not change your access.</p>
+            {claims.length > 0 && <ul className="clm-mine" data-testid="cm-claim-list">{claims.map((c) => <li key={c.id} data-status={c.status}><b>{c.course}</b><span>{CLAIM_STATUS[c.status] || c.status}</span></li>)}</ul>}
+            <button className="cm-btn ghost sm" data-testid="cm-claim-open" onClick={() => setClaimOpen(true)}>Claim this course</button></div>
           <div className="cm-panel"><h3>Platform owner</h3>
             <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GS2 Test Golf Club — a sandbox that uses the real system but never live data.</p>
             <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>
@@ -1096,6 +1107,7 @@ export default function CourseMgmt() {
             {!detail && !builder && ((!orgsReady && !orgId) || (!!orgId && (viewFor !== orgId || (!view && !orgsReady)))) ? <GsLoading label="Opening Course Management" onRetry={() => { loadOrgs(); if (orgRef.current) openOrg(orgRef.current); }} /> :
             detail ? <OutingDetailView orgId={detail.orgId} code={detail.code} onBack={backToOutings} onOpenLive={openOutingLive} /> : builder ? <CmOutingBuilder orgId={orgId} canEvents={canEvents} onBack={() => { go("outings"); if (orgId) openOrg(orgId); }} /> /* [INTEL-NAV] */ : <>
             {section === "overview" && <Overview />}
+            {claimOpen && <ClaimCourse onClose={() => setClaimOpen(false)} onSent={loadClaims} />}
             {section === "outings" && (noOrg ? <Empty icon={Flag} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Outings />)}
             {/* COURSE-COMP — the three competition sections share one switch, one boundary note and one row/create pattern */}
             {COMP_SECTIONS.includes(section) && (noOrg ? <Empty icon={Medal} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <>

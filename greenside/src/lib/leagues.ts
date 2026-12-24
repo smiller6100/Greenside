@@ -1,4 +1,5 @@
 import { getAccount, authHeaders } from "./account";
+import { compFetch, isSbxRefusal, sbxCompKnown } from "./sandboxPass"; // GAP-4a
 import { currentAcct, isGrant, keepStaffGrant } from "./compContext"; // CTX9
 
 // Standing leagues (P4). A league lives server-side in its League Durable Object (keyed by a short code); the
@@ -29,8 +30,46 @@ function remember(l: MyLeague) {
   const prev = getLeagues().find((x) => x.code === l.code); const ls = getLeagues().filter((x) => x.code !== l.code);
   const acct = prev ? prev.acct : currentAcct() || undefined; // CTX9: a new entry belongs to the signed-in account
   ls.unshift(clean({ ...prev, ...l, ...(acct ? { acct } : {}) })); saveLeagues(ls);
+  // GAP-4b: the account's list follows. A GS2 Test Golf Club league stays on this device only (test data never joins the account record).
+  if (acct && acct === currentAcct() && !sbxCompKnown(l.code)) acctLeague("PUT", l.code, l.name || prev?.name || "");
 }
-export function forgetLeague(code: string) { saveLeagues(getLeagues().filter((l) => l.code !== code)); }
+export function forgetLeague(code: string) {
+  const was = getLeagues().find((l) => l.code === code);
+  saveLeagues(getLeagues().filter((l) => l.code !== code));
+  if (was && was.acct && was.acct === currentAcct()) acctLeague("DELETE", code, ""); // GAP-4b: leaving on one device leaves on all
+}
+
+// GAP-4b — "My leagues" follows the account. The account keeps only { code, name } for each league (never a roster or
+// commissioner credential). A device that does not hold a listed league yet re-attaches through the league's OWN
+// account check (attachLeague: the roster spot this account already has, or its commissioner role), so the list can
+// never give access the league itself would not. Fire-and-forget writes: a failed one is repaired by the next sync.
+function acctLeague(method: "PUT" | "DELETE", code: string, name: string) {
+  if (!getAccount()) return;
+  fetch("/api/account/league", { method, headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code, name }) }).catch(() => {});
+}
+let leagueSyncing: Promise<boolean> | null = null;
+/** Reconcile this device's league list with the account's. Resolves true when the device's list changed. */
+export function syncAccountLeagues(): Promise<boolean> {
+  if (leagueSyncing) return leagueSyncing;
+  const run = async (): Promise<boolean> => {
+    const a = getAccount(); if (!a) return false;
+    let cloud: { code: string; name: string }[] = [];
+    try { const r = await fetch("/api/account/leagues", { headers: authHeaders(), cache: "no-store" }); if (!r.ok) return false; cloud = ((await r.json()) as any).leagues || []; } catch { return false; }
+    if (getAccount()?.id !== a.id) return false; // the account changed while we asked
+    const mine = getLeagues();
+    for (const l of mine) if (l.acct === a.id && !sbxCompKnown(l.code) && !cloud.some((c) => c.code === l.code)) acctLeague("PUT", l.code, l.name); // leagues joined before this build
+    let changed = false;
+    for (const c of cloud.slice(0, 30)) {
+      if (!/^[A-Z0-9]{4,8}$/.test(String(c.code)) || mine.some((l) => l.code === c.code)) continue;
+      const l = await attachLeague(c.code);
+      if (getAccount()?.id !== a.id) return changed;
+      if (l) changed = true;
+    }
+    return changed;
+  };
+  leagueSyncing = run().finally(() => { leagueSyncing = null; });
+  return leagueSyncing;
+}
 
 // `x-league-client: 2` declares this client: the server then REQUIRES the week revision (ifRev) on every week
 // change it makes, so a stale screen can never overwrite a newer change (older clients keep the optional check).
@@ -50,7 +89,7 @@ export type JoinResult = { ok: true; memberId: string; memberToken: string; name
 // existing roster position is taken only with the admin-issued invite (`claim`).
 export async function joinLeague(code: string, name: string, hcp?: number | null, claim?: string): Promise<JoinResult> {
   try {
-    const r = await fetch(`/api/league/${code}/join`, { method: "POST", headers: { "content-type": "application/json", ...(getAccount() ? authHeaders() : {}) }, body: JSON.stringify({ name, hcp: hcp ?? null, ...(claim ? { claim } : {}) }) });
+    const r = await compFetch(`/api/league/${code}/join`, { method: "POST", headers: { "content-type": "application/json", ...(getAccount() ? authHeaders() : {}) }, body: JSON.stringify({ name, hcp: hcp ?? null, ...(claim ? { claim } : {}) }) });
     const d: any = await r.json().catch(() => ({}));
     return d.ok ? d : { ok: false, error: d.error || "failed" };
   } catch { return { ok: false, error: "offline" }; }
@@ -74,11 +113,11 @@ export async function attachLeague(code: string): Promise<MyLeague | null> {
   if (!getAccount() || !/^[A-Z0-9]{4,6}$/.test(code)) return null;
   try {
     const info = await leagueInfo(code); if (!info || !info.ok) return null;
-    const r = await fetch(`/api/league/${code}/join`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ attachOnly: true }) });
+    const r = await compFetch(`/api/league/${code}/join`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ attachOnly: true }) });
     const j: any = await r.json().catch(() => ({}));
     let l: MyLeague | null = j && j.ok && j.memberId ? { code, name: info.name || code, memberId: j.memberId, memberToken: j.memberToken } : null;
     if (!l) { // no roster spot: a commissioner is recognised by the account alone (verified on every request)
-      const s: any = await (await fetch(`/api/league/${code}/state`, { headers: lhead({}) })).json().catch(() => ({}));
+      const s: any = await (await compFetch(`/api/league/${code}/state`, { headers: lhead({}) })).json().catch(() => ({}));
       if (s && s.ok && s.role === "admin") l = { code, name: info.name || code, memberId: "" };
     }
     if (l) remember(l);
@@ -88,7 +127,7 @@ export async function attachLeague(code: string): Promise<MyLeague | null> {
 
 // Take a roster position with an admin-issued invite (link / QR / code).
 export async function claimInfo(code: string, claim: string): Promise<{ ok: boolean; league?: string; name?: string; error?: string } | null> {
-  try { const r = await fetch(`/api/league/${code}/claim-info`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ claim }) }); return (await r.json().catch(() => ({ ok: false }))) as any; } catch { return null; }
+  try { const r = await compFetch(`/api/league/${code}/claim-info`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ claim }) }); return (await r.json().catch(() => ({ ok: false }))) as any; } catch { return null; }
 }
 export async function joinByClaim(code: string, claim: string, hcp?: number | null): Promise<MyLeague | { error: string }> {
   const info = await claimInfo(code, claim);
@@ -104,7 +143,7 @@ export const inviteUrl = (code: string, claim: string) => `${location.origin}/#/
 // Associate this device's signed-in GS2 account with the member position it already holds.
 export async function linkAccount(l: MyLeague): Promise<boolean> {
   if (!getAccount()) return false;
-  try { const r = await fetch(`/api/league/${l.code}/link`, { method: "POST", headers: { ...lhead(l), ...authHeaders() }, body: "{}" }); const d: any = await r.json().catch(() => ({})); return !!d.ok; } catch { return false; }
+  try { const r = await compFetch(`/api/league/${l.code}/link`, { method: "POST", headers: { ...lhead(l), ...authHeaders() }, body: "{}" }); const d: any = await r.json().catch(() => ({})); return !!d.ok; } catch { return false; }
 }
 // A member confirms (or rejects) the card a playing partner filed for them. Confirming needs proof that the card's
 // round player is this golfer: the per-player key this device holds for that round player (and the host token if
@@ -118,7 +157,7 @@ export async function confirmCard(l: MyLeague, eventId: string, accept: boolean,
       const host = localStorage.getItem(`gs:admin:${card.roundCode}`); if (host) proof.roundToken = host;
     } catch { /* */ }
   }
-  try { const r = await fetch(`/api/league/${l.code}/confirm`, { method: "POST", headers: { ...lhead(l), ...(getAccount() ? authHeaders() : {}) }, body: JSON.stringify({ eventId, accept, ifRev, idem: idemKey(), ...proof }) }); return (await r.json().catch(() => ({ ok: false }))) as any; }
+  try { const r = await compFetch(`/api/league/${l.code}/confirm`, { method: "POST", headers: { ...lhead(l), ...(getAccount() ? authHeaders() : {}) }, body: JSON.stringify({ eventId, accept, ifRev, idem: idemKey(), ...proof }) }); return (await r.json().catch(() => ({ ok: false }))) as any; }
   catch { return { ok: false, message: "You're offline — try again." }; }
 }
 // Admin: file a round into a chosen week by its round code (same server path as every submission: authoritative
@@ -126,7 +165,7 @@ export async function confirmCard(l: MyLeague, eventId: string, accept: boolean,
 export async function adminFileRound(l: MyLeague, roundCode: string, eventId: string, ifRev: number, override?: FileOverride[], reason?: string): Promise<any> {
   const code = roundCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   try {
-    const r = await fetch(`/api/league/${l.code}/submit`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: code, eventId, ifRev, idem: idemKey(), ...(override?.length ? { override } : {}), ...(reason ? { reason } : {}), ...roundProof(code) }) });
+    const r = await compFetch(`/api/league/${l.code}/submit`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: code, eventId, ifRev, idem: idemKey(), ...(override?.length ? { override } : {}), ...(reason ? { reason } : {}), ...roundProof(code) }) });
     return await r.json().catch(() => ({ ok: false, message: "Something went wrong" }));
   } catch { return { ok: false, message: "You're offline — try again." }; }
 }
@@ -145,18 +184,22 @@ export async function createLeague(leagueName: string, playerName: string, hcp?:
   } catch { return null; }
 }
 
+/** GAP-4a — the server says this code is a GS2 Test Golf Club league that this caller may not open. */
+export async function leagueTestOnly(code: string): Promise<boolean> {
+  try { const r = await compFetch(`/api/league/${code}/info`); return isSbxRefusal(r.status, await r.json().catch(() => null)); } catch { return false; }
+}
 export async function leagueInfo(code: string): Promise<any> {
-  try { const r = await fetch(`/api/league/${code}/info`); return r.ok ? await r.json() : null; } catch { return null; }
+  try { const r = await compFetch(`/api/league/${code}/info`); return r.ok ? await r.json() : null; } catch { return null; }
 }
 export async function leagueStandings(code: string): Promise<any> {
-  try { const r = await fetch(`/api/league/${code}/standings`, { headers: lhead(getLeagues().find((x) => x.code === code)) }); return r.ok ? await r.json() : null; } catch { return null; }
+  try { const r = await compFetch(`/api/league/${code}/standings`, { headers: lhead(getLeagues().find((x) => x.code === code)) }); return r.ok ? await r.json() : null; } catch { return null; }
 }
 // Full league state (members, seasons, events, computed standings). `null` = network failure; `{ok:false}` = denied.
 export async function leagueState(l: MyLeague): Promise<any> {
-  try { const r = await fetch(`/api/league/${l.code}/state`, { headers: lhead(l) }); return (await r.json().catch(() => ({ ok: false }))) as any; } catch { return null; }
+  try { const r = await compFetch(`/api/league/${l.code}/state`, { headers: lhead(l) }); return (await r.json().catch(() => ({ ok: false }))) as any; } catch { return null; }
 }
 export async function leagueAdmin(l: MyLeague, op: string, body: Record<string, any>): Promise<any> {
-  try { const r = await fetch(`/api/league/${l.code}/admin`, { method: "POST", headers: lhead(l), body: JSON.stringify({ op, ...body }) }); return await r.json().catch(() => ({ ok: false, error: "Something went wrong" })); }
+  try { const r = await compFetch(`/api/league/${l.code}/admin`, { method: "POST", headers: lhead(l), body: JSON.stringify({ op, ...body }) }); return await r.json().catch(() => ({ ok: false, error: "Something went wrong" })); }
   catch { return { ok: false, error: "You're offline — try again." }; }
 }
 
@@ -217,7 +260,7 @@ export async function fetchReadiness(league: string | MyLeague, roundCode: strin
   if (!l || rc.length < 3) return null;
   try {
     const dev = myDev();
-    const r = await fetch(`/api/league/${code}/readiness`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: rc, ...(dev ? { dev } : {}) }) });
+    const r = await compFetch(`/api/league/${code}/readiness`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: rc, ...(dev ? { dev } : {}) }) });
     const d: any = await r.json().catch(() => null);
     return d && d.ok ? d.readiness : null;
   } catch { return null; }
@@ -237,7 +280,7 @@ export async function submitRoundToLeague(code: string, roundCode: string, date:
   const dev = myDev();
   // LGCID: `ack` = the golfer chose to file although a phone in the round hasn't checked in (recorded in the history).
   const body = JSON.stringify({ roundCode, localDate: localDateOf(date), idem: idemKey(), ...roundProof(roundCode), ...(dev ? { dev } : {}), ...(opts.ack ? { override: ["unverified"] } : {}), ...(opts.eventId ? { eventId: opts.eventId } : {}) }); // LGDASH9: a league-started round names its week
-  const send = () => fetch(`/api/league/${code}/submit`, { method: "POST", headers: lhead(l), body });
+  const send = () => compFetch(`/api/league/${code}/submit`, { method: "POST", headers: lhead(l), body });
   try {
     // One automatic retry on a dropped connection, with the SAME idempotency key (never double-files).
     const r = await send().catch(() => send());

@@ -13,6 +13,8 @@ import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../li
 const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup, authHeaders, getHcpSeed } from "../lib/account";
+import { compFetch, sbxCompKnown, sbxCompMark } from "../lib/sandboxPass"; // GAP-4a
+import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { AccountRequired } from "../components/AccountRequired";
 import { mgmtGrant, isGrant, dropStaffGrant, keepStaffGrant, leaveMgmt } from "../lib/compContext"; // CTX9
 import HoleExperience from "../components/hole/HoleExperience";
@@ -170,7 +172,7 @@ function CupHome() {
       if (!alive) return;
       if (!mine.length) { setCups([]); return; }
       const loaded = await Promise.all(mine.map(async (c) => {
-        try { const r = await fetch("/api/cup/" + c.code); if (!r.ok) return { code: c.code, name: c.name, gone: true }; const s = await r.json(); if (migrateClubCup(c.code, s)) return null; return { code: c.code, name: s.name, teams: s.teams, score: scoreCup(s) }; }
+        try { const r = await compFetch("/api/cup/" + c.code); if (!r.ok) return { code: c.code, name: c.name, gone: true }; const s = await r.json(); if (migrateClubCup(c.code, s)) return null; return { code: c.code, name: s.name, teams: s.teams, score: scoreCup(s) }; }
         catch { return { code: c.code, name: c.name, offline: true }; }
       }));
       if (alive) setCups(loaded.filter(Boolean));
@@ -256,7 +258,7 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
         // The commissioner's own account seat, bound through the authenticated route (their admin token
         // stands in for the invite). If this fails (offline) the hub's join card still offers it.
         try {
-          const jr = await fetch(`/api/cup/${d.code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action: "join", name: acct.name || acct.username || "Commissioner", hcp: seed ? Math.max(0, Math.round(seed.index * 10) / 10) : 0, token: d.adminToken }) });
+          const jr = await compFetch(`/api/cup/${d.code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action: "join", name: acct.name || acct.username || "Commissioner", hcp: seed ? Math.max(0, Math.round(seed.index * 10) / 10) : 0, token: d.adminToken }) });
           const jd: any = await jr.json().catch(() => ({}));
           if (jr.ok && jd.token) { localStorage.setItem("gs:cup:" + d.code + ":ptoken", jd.token); localStorage.setItem("gs:cup:" + d.code + ":me", jd.id); markCupBinding(d.code, "seat"); }   // CUP3 tag
         } catch { /* */ }
@@ -356,7 +358,7 @@ function CupBoard({ code }: { code: string }) {
   const [conn, setConn] = useState<"connecting" | "online" | "offline">("connecting");
   // OWNER5-HOLE — before the first state arrives, a closed socket is either an unknown code (the Cup answers 404:
   // stop retrying, say so, offer a way out) or no connection (keep retrying, say so after a few tries).
-  const [missing, setMissing] = useState<"" | "notfound" | "unreachable">("");
+  const [missing, setMissing] = useState<"" | "notfound" | "unreachable" | "testonly">("");
   const [retryKey, setRetryKey] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   const token = useRef<string>("");
@@ -414,7 +416,7 @@ function CupBoard({ code }: { code: string }) {
   useEffect(() => {
     if (!invite) { setInviteState("none"); return; }
     let alive = true; setInviteState("checking");
-    fetch(`/api/cup/${code}/invite?i=${encodeURIComponent(invite)}`).then(async (r) => {
+    compFetch(`/api/cup/${code}/invite?i=${encodeURIComponent(invite)}`).then(async (r) => {
       if (!alive) return;
       if (r.ok) { setInviteState("valid"); setInviteErr(""); return; }
       const d: any = await r.json().catch(() => ({}));
@@ -435,7 +437,7 @@ function CupBoard({ code }: { code: string }) {
   const storePtoken = (t: string) => { ptoken.current = t; setIdDenied(false); try { localStorage.setItem("gs:cup:" + code + ":ptoken", t); markCupBinding(code, "seat"); } catch { /* */ } setTimeout(() => opsRef.current?.replay(), 0); };   // CUP3 tag
   const bindAccount = async (action: "claim" | "join", extra: Record<string, unknown> = {}): Promise<{ ok: boolean; status: number; error?: string }> => {
     try {
-      const r = await fetch(`/api/cup/${code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action, ...extra, token: token.current || undefined }) });
+      const r = await compFetch(`/api/cup/${code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action, ...extra, token: token.current || undefined }) });
       const d: any = await r.json().catch(() => ({}));
       if (r.ok && d.token) { storePtoken(d.token); return { ok: true, status: r.status }; }
       if (r.status === 401) setIdDenied(true);
@@ -457,13 +459,25 @@ function CupBoard({ code }: { code: string }) {
   useEffect(() => { const ws = wsRef.current; if (ws && ws.readyState === WebSocket.OPEN && (isGrant(token.current) || stateRef.current?.clubRun)) staffHello(ws); /* eslint-disable-next-line */ }, [acctKey]);
   useEffect(() => {
     let alive = true; let ws: WebSocket; let gotState = false, misses = 0;   // OWNER5-HOLE
+    let refused = false; // GAP-4a: a test-club Cup this account may not open — stop, explain, never retry
     setMissing("");
     const connect = () => {
       setConn((c) => (c === "online" ? c : "connecting"));
       ws = new WebSocket(wsUrl(code)); wsRef.current = ws;
+      // GAP-4a — a test-club Cup tells a socket nothing until it proves an eligible tester account. A Cup this device
+      // already knows as one proves it first thing; otherwise the server asks ("sbxAuth") and the proof follows.
+      // The identity steps (seat reclaim, staff proof, queued-score replay) follow the Cup's first state after the proof:
+      // the server handles messages concurrently, so anything sent alongside the proof could be dropped.
+      let helloSent = false, identifyOnState = false;
+      const sbxHello = (): boolean => { const a = getAccount(); if (!a) return false; helloSent = true; identifyOnState = true; try { ws.send(JSON.stringify({ type: "sbxHello", acctId: a.id, acctSecret: a.secret })); } catch { /* */ } return true; };
+      const sbxStop = () => { refused = true; setMissing("testonly"); sbxCompMark(code, false); try { ws.close(); } catch { /* */ } };
       ws.onopen = () => {
         if (!alive) return;
         setConn("online");
+        if (sbxCompKnown(code) && sbxHello()) return;
+        identify();
+      };
+      const identify = () => {
         // Reclaim my identity token on (re)connect if I'm a known player but don't hold one yet.
         reclaim(ws);
         // FACSEC8 — a club Cup organizer's socket is bound to their verified staff account at once (so a revocation closes it
@@ -475,6 +489,9 @@ function CupBoard({ code }: { code: string }) {
       ws.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
+          if (d.type === "sbxAuth") { if (helloSent) return; if (sbxHello()) sbxCompMark(code, true); else sbxStop(); return; }
+          if (d.type === "sbxDenied") { sbxStop(); return; }
+          if (d.type === "state" && identifyOnState) { identifyOnState = false; identify(); }
           if (d.type === "state") { gotState = true; setMissing(""); setState(d.state); if (seatsOpenRef.current && token.current) try { ws.send(JSON.stringify({ type: "seatList", token: token.current })); } catch { /* */ } }
           else if (d.type === "ack") { setLastAck({ reqId: d.reqId, ok: !!d.ok, reason: d.reason, ts: Date.now() }); void opsRef.current?.onAck(d); }
           else if (d.type === "youare" && d.token) { storePtoken(d.token); seatClaim.current = null; }
@@ -496,12 +513,12 @@ function CupBoard({ code }: { code: string }) {
         } catch { /* */ }
       };
       ws.onclose = () => {
-        if (!alive) return;
+        if (!alive || refused) return;
         setConn("offline");
         if (gotState) { setTimeout(connect, 1500); return; }
         // OWNER5-HOLE — never had the Cup: ask whether it exists before retrying forever.
         misses++;
-        fetch("/api/cup/" + encodeURIComponent(code)).then((r) => {
+        compFetch("/api/cup/" + encodeURIComponent(code)).then((r) => {
           if (!alive) return;
           if (r.status === 404) { setMissing("notfound"); return; }   // unknown code: stop
           if (misses >= 3) setMissing("unreachable");
@@ -608,6 +625,7 @@ function CupBoard({ code }: { code: string }) {
 
   if (!state) {
     // OWNER5-HOLE — honest not-found / unreachable states with a way back (was an endless "Loading the Cup…").
+    if (missing === "testonly") return <TestClubOnly what="Ryder Cup" />;
     if (missing) return (
       <div className="gs"><div className="frame home cupx">
         <header className="dash-head">

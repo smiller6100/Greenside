@@ -2,6 +2,7 @@
 // golfer's seat on this phone exactly as every other round entry does (gs:me / gs:sk / gs:claimed, host token only
 // for the golfer who started it), and opens the ordinary round on its Play tab.
 import { leagueHeaders, type MyLeague } from "./leagues";
+import { compFetch } from "./sandboxPass"; // GAP-4a
 
 export type StartAnswer =
   | { ok: true; roundCode: string; playerId: string; sk: string; host?: string; resume?: boolean; started?: boolean; startedBy?: string | null; skipped?: { name: string; why: string }[]; group?: string[] }
@@ -51,7 +52,7 @@ export function openRound(code: string, opts: { submit?: boolean } = {}) {
 }
 
 const post = async (l: MyLeague, body: any) => {
-  const r = await fetch(`/api/league/${l.code}/start`, { method: "POST", headers: leagueHeaders(l), body: JSON.stringify(body) });
+  const r = await compFetch(`/api/league/${l.code}/start`, { method: "POST", headers: leagueHeaders(l), body: JSON.stringify(body) });
   const d: any = await r.json().catch(() => ({ ok: false, error: "bad", message: "Something went wrong. Try again." }));
   return d;
 };

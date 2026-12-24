@@ -1,4 +1,6 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
+import { askConfirm } from "../components/ui/ask9"; // GAP-4c
+import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode, Lock } from "lucide-react";
 import { Flag as R8Flag, LogOut as R8LogOut } from "lucide-react"; // ROUND8 (#11) tab icons
 import { QRCodeSVG } from "qrcode.react";
@@ -66,7 +68,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
+  const { state, connected, missing, testOnly, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
   // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
   const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) { sessionStorage.removeItem(`gs:openScore:${code}`); return "score"; } } catch { /* */ } return "board"; });
   // LOAD9 — the hole map's code and the imagery connection start now (after this first render), overlapping the socket
@@ -568,6 +570,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return { byGame, net, tx };
   }, [state]);
 
+  if (missing && testOnly) return <TestClubOnly what="round" />; // GAP-4a
   if (missing) {
     return (
       <Shell>
@@ -1886,12 +1889,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       return (
                         <div className="admingroup" key={g}>
                           <div className="ag-head"><b>Group {g}</b>
-                            <button className="ag-del" onClick={() => { if (window.confirm(`Delete Group ${g} and its scores?`)) sendDeleteGroup(adminToken, g); }}>Delete</button>
+                            <button className="ag-del" onClick={async () => { if (await askConfirm(`Group ${g} and every score entered for it will be removed for everyone.`, { title: `Delete Group ${g}?`, confirmLabel: "Delete group", danger: true })) sendDeleteGroup(adminToken, g); }}>Delete</button>
                           </div>
                           <div className="ag-members">
                             {members.map((p) => (
                               <span className="ag-chip" key={p.id}>{p.name}
-                                <button onClick={() => { if (window.confirm(`Remove ${p.name}?`)) sendRemovePlayer(adminToken, p.id); }} aria-label="remove">×</button>
+                                <button onClick={async () => { if (await askConfirm(`${p.name} and their scores will be removed from this round.`, { title: `Remove ${p.name}?`, confirmLabel: "Remove", danger: true })) sendRemovePlayer(adminToken, p.id); }} aria-label={`Remove ${p.name}`}>×</button>
                               </span>
                             ))}
                             {members.length === 0 && <em className="gl-hint">empty</em>}
