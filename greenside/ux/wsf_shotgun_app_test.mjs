@@ -131,6 +131,8 @@ try {
   // ---- 5. start, and scoring from a starting hole other than the 1st ----
   await pg.getByRole("tab", { name: /Manage/ }).click();
   await pg.getByRole("button", { name: "Start tournament" }).click();
+  // RV2: starting closes registration and locks the rules, so it asks first (one tap used to do it)
+  await pg.locator("[data-testid=m9-ask-confirm]").getByRole("button", { name: "Start tournament" }).click();
   ok(await until(async () => /In progress/.test(await pg.locator(".tn-step-card").innerText())), "Start tournament: the step card reads In progress");
   const v0 = await view(CAL);
   ok(v0.me?.group === "19" && v0.me?.start === "18", `the server seats Cal in group 19 on hole 18 (${v0.me?.group} / ${v0.me?.start})`);

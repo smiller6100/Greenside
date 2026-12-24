@@ -105,6 +105,7 @@ export default function ClubTv() {
   useEffect(() => { if (slides < 2) { setSlide(0); return; } const id = setInterval(() => setSlide((s) => (s + 1) % slides), timing().rotate); return () => clearInterval(id); }, [slides]);
   const tour = slide > 0 ? shown[slide - 1] : null;
   const beside = mapped && layout !== "board"; // the course stays; only the leaderboard column changes
+  const applyChoice = (l: TvLayout, c?: string | null) => { setLayout(l); rememberLayout(orgId, l); if (c !== undefined) { setCourseKey(c); rememberCourse(orgId, c); } };
   const goFull = () => { try { const el: any = document.documentElement; if (!document.fullscreenElement && el.requestFullscreen) void el.requestFullscreen().catch(() => { /* a TV browser may refuse: the page already fills the window */ }); } catch { /* */ } };
   return (
     <div className="cm pz-tvscreen" data-push={push.status}>
@@ -115,7 +116,8 @@ export default function ClubTv() {
       {slides > 1 && <div className="t5-tvdots" aria-hidden="true">{Array.from({ length: slides }, (_, i) => <span key={i} className={i === slide ? "on" : ""} />)}</div>}
       {opts && <DisplayLayoutDialog value={layout} mapped={!!mapped} startLabel="Show full screen" onClose={() => setOpts(false)}
         courses={course.data?.courses} course={course.data?.course?.id || null}
-        onStart={(l, c) => { setLayout(l); rememberLayout(orgId, l); if (c !== undefined) { setCourseKey(c); rememberCourse(orgId, c); } setOpts(false); goFull(); }} />}
+        onChange={applyChoice} /* this display is already showing: a choice takes effect, and is kept, as it is made */
+        onStart={(l, c) => { applyChoice(l, c); setOpts(false); goFull(); }} />}
     </div>
   );
 }

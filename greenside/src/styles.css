@@ -4011,7 +4011,7 @@ div.cx-match { cursor: default; }
 .cqa-row { padding: 2px 0; }
 .cqa-err { color: #b4432e; } .cqa-warn { color: #8a4b2b; } .cqa-info { color: var(--mut); } .cqa-ok { color: var(--pine); display: inline-flex; gap: 3px; align-items: center; }
 .cqa-tees { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; color: var(--mut); }
-.cqa-tees button { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font: inherit; color: var(--pine); cursor: pointer; }
+.cqa-tees button { min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font: inherit; color: var(--pine); cursor: pointer; }
 .cqa-tees button.on { border-color: var(--pine); font-weight: 700; }
 .cqa-tbl { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 12px; }
 .cqa-tbl th, .cqa-tbl td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -6606,7 +6606,7 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 /* P12 §4 — test round strip (sandbox rounds only) and the test course's search label */
 .sim-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, var(--warn) 60%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--warn) 9%, var(--card)); color: var(--ink); font-size: 13px; }
 .sim-bar-b { display: inline-flex; gap: 4px; }
-.sim-bar-b button { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.sim-bar-b button { min-height: 44px; min-width: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .sim-bar-b button.on { background: var(--ink); color: var(--card); border-color: var(--ink); }
 .ag-nm em.ag-test { color: var(--warn); }
 /* P12R — a review-queue row that is not itself a button (it carries its own actions). */
@@ -7366,3 +7366,14 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 @media (max-width:720px) { .od-top { flex-wrap: wrap; align-items: flex-start; } .od-top > div:not(.od-flag):not(.od-qr) { flex: 1 1 0; } .od-top .od-qr { flex: 1 1 100%; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } }
 .cm-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .cm-content button { min-height: 44px; }
 .cm-content button { min-width: 44px; } .cda .cqa-re { min-width: 44px; justify-content: center; }
+/* Review batch 2 */
+.endedlink-h { display: flex; gap: 8px; align-items: flex-start; }
+.endedlink-h .migbanner-t { flex: 1; align-self: center; }
+.endedlink .xbtn { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: none; background: none; color: var(--ink); opacity: .7; cursor: pointer; }
+.endedlink .migbanner-b button { min-height: 44px; font-size: 15px; }
+.leaguesubmit.lg-cardready { min-height: 44px; width: 100%; justify-content: center; border-radius: 12px; font-size: 14px; }
+.sharebig:disabled { opacity: .6; cursor: default; }
+/* Checkbox rows are tapped by their label: the whole row is a 44 px target on every viewport. */
+.pz-accept { min-height: 44px; align-items: center; }
+.pz-accept input { margin-top: 0; }
+.cqa-tees label, .cqa-fixtees label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }

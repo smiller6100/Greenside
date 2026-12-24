@@ -1,3 +1,4 @@
+import { testRoundState } from "../lib/testRound";
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { useMediaQuery } from "../lib/useScrollLock";
 import { NavDrawer } from "../components/NavDrawer";
@@ -188,7 +189,7 @@ function TestActivity() {
       {!rounds ? <p className="cm-help"><span className="spin xs" /> Loading…</p> : !rounds.length ? <p className="cm-help">No test rounds yet. Search "GS2 Test" when starting a round.</p> : (
         <div data-testid="cm-testrounds">{rounds.map((r) => (
           <div className="cm-roster" key={r.code}><div style={{ flex: 1, minWidth: 0 }}>
-            <div className="nm">{r.players.map((p: any) => p.name).join(", ") || "Round"} <span className="cm-help">· {r.ended ? "finished" : "in progress"}</span></div>
+            <div className="nm">{r.players.map((p: any) => p.name).join(", ") || "Round"} <span className="cm-help" data-testid="cm-testround-state">· {testRoundState(r)}</span></div>
             <div className="sub">{[new Date(r.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), r.tee ? `${r.tee} tees` : "", r.players.map((p: any) => `${p.name.split(" ")[0]} ${p.total || 0} thru ${p.thru}`).join(" · ")].filter(Boolean).join(" · ")}</div>
           </div></div>
         ))}</div>
@@ -218,6 +219,8 @@ export default function CourseMgmt() {
   // live also handles responsive transitions while the drawer is open (rotate/resize swaps the presentation).
   const isDesktop = useMediaQuery("(min-width: 720px) and (min-height: 500px)"); // PREMIUM: a phone on its side keeps the phone layout
   const [myOrgs, setMyOrgs] = useState<any[]>([]);
+  const [sbxTick, setSbxTick] = useState(0); // bumped by a reset, so the test-activity panel reads the list again
+  const [platformOwner, setPlatformOwner] = useState(false); // told by the server about this account only; the test-club route re-checks it
   const [orgId, setOrgId] = useState<string>("");
   const orgRef = useRef("");
   const [view, setView] = useState<OrgView | null>(null);
@@ -315,7 +318,7 @@ export default function CourseMgmt() {
   const lastOrgKey = acct ? `gs:cm:lastOrg:${acct.id}` : "";
   const loadOrgs = async () => {
     try {
-      const r = await fetch("/api/account/me", { headers: authHeaders() }); if (!r.ok && r.status !== 401 && r.status !== 403) throw new Error("unreachable"); const d: any = await r.json(); setMyOrgs(d.orgs || []); setOrgsErr(false);
+      const r = await fetch("/api/account/me", { headers: authHeaders() }); if (!r.ok && r.status !== 401 && r.status !== 403) throw new Error("unreachable"); const d: any = await r.json(); setMyOrgs(d.orgs || []); setPlatformOwner(d.platformOwner === true); setOrgsErr(false);
       // LOAD9 — the speculatively opened club must be one this account belongs to; otherwise drop it and its data.
       if (orgRef.current && !(d.orgs || []).some((o: any) => o.orgId === orgRef.current)) { orgRef.current = ""; setOrgId(""); setView(null); setViewFor(""); clearSensitive(); try { if (lastOrgKey) localStorage.removeItem(lastOrgKey); } catch { /* */ } }
       // If the page was opened on an outing deep link, open THAT org; otherwise the first one.
@@ -547,6 +550,7 @@ export default function CourseMgmt() {
     if (!(await askConfirm(`This removes the test club's ${n === 1 ? "1 test event" : `${n} test events`} (outings, tournaments, leagues and Ryder Cups), clears the test activity list and stops the simulation. Their join codes stop working. Only test data is removed: no real course, round or golfer is touched. The reset is recorded in the log below.`, { title: "Reset test activity", confirmLabel: "Reset test activity", danger: true }))) return;
     const r = await resetTestOrg(orgId);
     setMsg(r.ok ? `Test activity reset: ${(r.retired || []).length} ${(r.retired || []).length === 1 ? "event" : "events"} removed.` : r.error === "partial" ? "Some test events could not be removed. Nothing was dropped from the list; try again." : "Reset is only available to the test club's managers.");
+    setSbxTick((n) => n + 1); // the removed rounds leave the Test activity panel now, not on the next visit
     openOrg(orgId);
   };
   const doSim = async (start: boolean) => {
@@ -642,6 +646,26 @@ export default function CourseMgmt() {
   const compTotal = (counts.tournaments || 0) + (counts.leagues || 0) + (counts.cups || 0);
   const [t, sub] = detail ? ["Outing", "Event detail & management"] : builder ? ["New outing", "A live-scored event owned by this club"] : titleOf[section]; // [INTEL-NAV]
 
+  // The sandbox tools of the test club. Administrators find them in Settings; test-club staff below administrator
+  // have no Settings entry, so the same block is on their Overview (their own test rounds and the shared test
+  // activity; the simulation and its log for staff who run the board; the reset for managers).
+  const SandboxBlock = () => (
+    <div className="cm-sec" data-testid="cm-sandbox"><div className="sh">Sandbox</div>
+        <div className="cm-panel" data-testid="cm-testcourse" style={{ marginBottom: 12 }}>
+          <h3>Test course</h3>
+          <p className="cm-help" style={{ marginTop: 0 }}><strong>GS2 Test Golf Club</strong> · 18 holes · par 72 · Blue, White and Red tees. A made-up course with a full hole map, so every format, the hole view and distances can be tried without being at a course. Staff of this club find it by searching "GS2 Test" when choosing a course; other golfers never see it. Rounds played on it are test rounds and never count in anyone's stats or handicap estimate.</p>
+          {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 10 }} onClick={doResetCourse}>Reset test course</button>}
+        </div>
+        {canBoard && SimPanel()}
+        <TestActivity key={sbxTick} />
+        {canEvents && <div className="cm-panel" data-testid="cm-testreset" style={{ marginBottom: 12, borderColor: "rgba(216,63,47,.3)" }}>
+          <h3>Reset test activity</h3>
+          <p className="cm-help" style={{ marginTop: 0 }}>Removes this test club's events (outings, tournaments, leagues and Ryder Cups), clears the test activity list and stops the simulation. Only test data is removed. Each reset is recorded below with who did it, when, and what was removed.</p>
+          <button className="cm-btn ghost sm" data-testid="cm-testreset-btn" style={{ marginTop: 10, minHeight: 44, color: "var(--over)", borderColor: "rgba(216,63,47,.35)" }} onClick={doReset}>Reset test activity</button>
+        </div>}
+        {canBoard && TestLog()}
+      </div>
+  );
   // ---------- section renderers ----------
   const Empty = ({ icon: Ic, title, sub2 }: any) => (
     <div className="cm-empty"><div className="eic"><Ic size={22} /></div><p>{title}</p><p className="s">{sub2}</p></div>
@@ -704,6 +728,11 @@ export default function CourseMgmt() {
               {canStaff && <div className="cm-roster"><span className="av">4</span><div style={{ flex: 1 }}><div className="nm">Set club branding</div><div className="sub">Name golfers see</div></div><button className="cm-btn ghost sm" onClick={() => go("settings")}>Go</button></div>}
             </div>
           </div>
+          {isTest && !canStaff && SandboxBlock()}
+          {/* A platform owner who already belongs to a club had no way to reach the test club for the first time. */}
+          {platformOwner && !myOrgs.some((o) => o.orgId === "gss-test-club") && <div className="cm-panel" data-testid="cm-open-testclub" style={{ marginTop: 14 }}><h3>Platform owner</h3>
+            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GS2 Test Golf Club: a sandbox that uses the real system but never live data. It is added to your clubs.</p>
+            <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>}
         </>
       )}
     </>
@@ -824,7 +853,7 @@ export default function CourseMgmt() {
         <div className="fl"><label>Group</label><select aria-label="Group" value={fGroup} onChange={(e) => setFGroup(e.target.value)}><option value="all">All groups</option>{[...new Set(board.groups.map((g) => g.groupId))].map((g) => <option key={g} value={g}>{g === "—" ? "Ungrouped" : `Group ${g}`}</option>)}</select></div>
         <div className="fl"><label>Location sharing</label><select aria-label="Location sharing" value={fShare} onChange={(e) => setFShare(e.target.value)}><option value="all">All</option><option value="sharing">Sharing GPS</option><option value="off">Not sharing</option></select></div>
         <div className="fl"><label>Markers</label><select aria-label="Markers" value={markerMode} onChange={(e) => setMarkerMode(e.target.value as any)}><option value="group">By group</option><option value="individual">Individual golfers</option></select></div>
-        <div className="cm-share"><MapPin size={13} /> <b>{sharingGroups}</b>&nbsp;of&nbsp;{board.groups.length} groups sharing GPS</div>
+        <div className="cm-share"><MapPin size={13} /> <b>{sharingGroups}</b>&nbsp;of&nbsp;{plural(board.groups.length, "group")} sharing GPS</div>
       </div>
 
       {lcTab === "map" && (
@@ -951,10 +980,10 @@ export default function CourseMgmt() {
             <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "flex-end" }}>
               <div style={{ flex: 1, minWidth: 150 }}><label style={{ fontSize: 12, fontWeight: 700, display: "block", marginBottom: 6 }}>Role</label>
                 <select className="cm-input" aria-label="Role" /* STATS-CI a11y */ value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRole)}>{ROLES.map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select></div>
-              <button className="cm-btn primary" onClick={doInvite}>Create invite link</button></div>
-            {inviteOut && <div style={{ marginTop: 10 }}><p className="cm-help" style={{ marginTop: 0 }}>Share this one-time invite (expires in 7 days).</p>
+              <button className="cm-btn primary" onClick={doInvite}>Create invite code</button></div>
+            {inviteOut && <div style={{ marginTop: 10 }}><p className="cm-help" style={{ marginTop: 0 }}>Share this one-time invite code (expires in 7 days). They sign in, open Course management and paste it under "Join with an invite".</p>
               <code style={{ wordBreak: "break-all", fontSize: 12 }}>{inviteOut}</code>
-              <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(inviteOut, "inv")}>{copied === "inv" ? <Check size={13} /> : <Copy size={13} />} Copy invite</button></div>}
+              <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(inviteOut, "inv")}>{copied === "inv" ? <Check size={13} /> : <Copy size={13} />} Copy invite code</button></div>}
             <p className="cm-help">Revoking a member instantly removes their access.</p>
           </div>
         </>
@@ -1055,21 +1084,7 @@ export default function CourseMgmt() {
           <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(recovery.join("\n"), "rec")}>{copied === "rec" ? <Check size={13} /> : <Copy size={13} />} Copy all</button></div>}
         <div className="cm-roster"><span className="av"><LogOut size={15} /></span><div style={{ flex: 1 }}><div className="nm">Sign out other devices</div><div className="sub">Keeps this device signed in</div></div><button className="cm-btn ghost sm" onClick={doSignout}>Sign out others</button></div>
       </div>
-      {isTest && canBoard && <div className="cm-sec"><div className="sh">Sandbox</div>
-        <div className="cm-panel" data-testid="cm-testcourse" style={{ marginBottom: 12 }}>
-          <h3>Test course</h3>
-          <p className="cm-help" style={{ marginTop: 0 }}><strong>GS2 Test Golf Club</strong> · 18 holes · par 72 · Blue, White and Red tees. A made-up course with a full hole map, so every format, the hole view and distances can be tried without being at a course. Staff of this club find it by searching "GS2 Test" when choosing a course; other golfers never see it. Rounds played on it are test rounds and never count in anyone's stats or handicap estimate.</p>
-          {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 10 }} onClick={doResetCourse}>Reset test course</button>}
-        </div>
-        {SimPanel()}
-        <TestActivity />
-        {canEvents && <div className="cm-panel" data-testid="cm-testreset" style={{ marginBottom: 12, borderColor: "rgba(216,63,47,.3)" }}>
-          <h3>Reset test activity</h3>
-          <p className="cm-help" style={{ marginTop: 0 }}>Removes this test club's events (outings, tournaments, leagues and Ryder Cups), clears the test activity list and stops the simulation. Only test data is removed. Each reset is recorded below with who did it, when, and what was removed.</p>
-          <button className="cm-btn ghost sm" data-testid="cm-testreset-btn" style={{ marginTop: 10, minHeight: 44, color: "var(--over)", borderColor: "rgba(216,63,47,.35)" }} onClick={doReset}>Reset test activity</button>
-        </div>}
-        {TestLog()}
-      </div>}
+      {isTest && canStaff && SandboxBlock()}
     </div>
   );
 

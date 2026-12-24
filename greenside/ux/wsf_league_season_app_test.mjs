@@ -52,12 +52,15 @@ async function finishCard(p, who, strokes, from = 1) {
   sc.close(); ok(acks === 19 - from, `${who}: holes ${from}-18 saved on the round through their own seat (${acks})`);
   return rc;
 }
+let lastSheet = null;
 async function submitFromWeek(p, expectSheet) {
   await p.locator("[data-testid=lg9-submit]").click(); await p.waitForURL(/#\/r\//);
   const sheet = p.locator(".sheet", { hasText: "Submit to Kestrel Thursday" }); await sheet.waitFor();
   ok(expectSheet.test(await txt(sheet)), `the submit sheet names the week (${(await txt(sheet)).slice(0, 110)})`);
   await sheet.locator(".sharebig", { hasText: "Kestrel Thursday" }).click();
   await until(async () => /Submitted|Not filed|Couldn't/.test(await txt(sheet)));
+  // what the sheet offers right after the answer (it closes itself a moment after a card is filed)
+  lastSheet = await sheet.evaluate((el) => { const b = el.querySelector(".sharebig"); return { league: (b?.textContent || "").replace(/\s+/g, " ").trim(), disabled: !!b?.disabled, dismiss: (el.querySelector(".ghostbtn")?.textContent || "").trim() }; }).catch(() => null);
   return txt(sheet);
 }
 
@@ -70,6 +73,12 @@ try {
   const dlg = pg.getByRole("dialog", { name: "New season" }); await dlg.waitFor();
   const xb = await dlg.getByRole("button", { name: "Close" }).first().boundingBox();
   ok(!!xb && xb.width >= 44 && xb.height >= 44, `season setup has a visible Close X of at least 44px (${xb && Math.round(xb.width)}x${xb && Math.round(xb.height)})`);
+  { // RV2: a season that crosses New Year shows the year on both dates, and is named for both years
+    await pg.fill("#lgs-start", "2026-12-14"); await pg.fill("#lgs-end", "2027-01-10"); await pg.locator("#lgs-sec-schedule").click();
+    const sum = await txt(pg.locator("#lgs-sec-season"));
+    ok(sum.includes("Mon, Dec 14, 2026 – Sun, Jan 10, 2027"), `the season summary carries both years (${sum})`);
+    await pg.locator("#lgs-sec-season").click();
+  }
   await pg.fill("#lgs-start", START); await pg.fill("#lgs-end", END);
   await pg.locator("#lgs-sec-schedule").click();
   ok(await pg.locator(".lgs-slot").count() === 5 && /5 events/.test(await txt(pg.locator(".lgs-prev-h"))), `the schedule is generated from the dates alone: 5 weekly events previewed (${await pg.locator(".lgs-slot").count()})`);
@@ -115,11 +124,24 @@ try {
   ok(await ap.locator("[data-testid=lg9-start]").count() === 0, "Start My Round is gone once the round exists (never two rounds for one week)");
   await ap.locator("[data-testid=lg9-resume]").click(); await ap.waitForURL(new RegExp(`#/r/${rc1}`));
   await finishCard(ap, "Amy (this week)", (h) => PARS[h - 1], 2);
+  { // RV2: with every hole scored, the Play tab itself says so and offers the way to file the card (it used to be
+    // only on the Leaderboard tab, and nothing followed the last hole)
+    const ready = ap.locator("[data-testid=lg-card-ready]");
+    ok(await until(async () => (await ready.count()) === 1 && await ready.isVisible()), "all 18 holes scored: the Play tab shows the submit prompt");
+    ok(await txt(ready) === "All holes scored. Submit your card to Kestrel Thursday", `it names the league ("${await txt(ready).catch(() => "")}")`);
+    const rb = await ready.boundingBox(); ok(!!rb && rb.height >= 44, `the prompt is a 44px target (${rb && Math.round(rb.height)})`);
+    ok(await ap.locator("nav.tabs button.on").innerText().then((t) => /Play/.test(t)), "she is still on the Play tab");
+    await ready.click(); const sh = ap.locator("[data-testid=league-submit-sheet]"); await sh.waitFor();
+    ok(/Submit to Kestrel Thursday/.test(await txt(sh)) && await sh.locator(".ghostbtn").innerText() === "Cancel", "the prompt opens the league submit sheet; before filing its dismiss button reads Cancel");
+    await sh.getByRole("button", { name: "Close" }).click(); await sh.waitFor({ state: "detached" });
+    ok(!(await A.get(`/api/league/${CODE}/state`, SAM)).events.some((e) => e.results && Object.keys(e.results).length), "closing the sheet files nothing");
+  }
   await ap.waitForTimeout(1200); await openLeague(ap);
   ok(await until(async () => /Card complete/.test(await txt(ap.locator("[data-testid=lg9-card-state]")))), "the week card reads Card complete");
   let msg = await submitFromWeek(ap, /Files your card for Week 3/);
   ok(msg.includes(`Submitted — 1 card recorded for Week 3 (${range(0)}).`), `on time: "Submitted — 1 card recorded for Week 3 (${range(0)})." (${msg.slice(-150)})`);
   ok(!/\d{4}-\d{2}-\d{2}/.test(msg), "no raw ISO date in the message");
+  ok(!!lastSheet && lastSheet.disabled === true && lastSheet.league === "Kestrel Thursday · submitted" && lastSheet.dismiss === "Done", `after filing, the league's button is disabled and reads submitted, and the dismiss button reads Done (${JSON.stringify(lastSheet)})`);
   await ap.waitForTimeout(800); await openLeague(ap);
   ok(/Card submitted Gross 72 · Net 72/.test(await txt(ap.locator("[data-testid=lg9-card-state]"))), `this week now reads Card submitted, Gross 72 · Net 72 ("${await txt(ap.locator("[data-testid=lg9-card-state]"))}")`);
   // her own History lists the filed league round as a League round with its score (it used to read "Casual", "In progress")

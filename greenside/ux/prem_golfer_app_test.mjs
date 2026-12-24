@@ -20,6 +20,7 @@
 // indicator / landscape side insets, a primary number under 4.5:1, small text under 4.5:1, a tap target under
 // 44 px, clipped text, overlapping text, and a layout shift after the screen settles.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync, copyFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -34,7 +35,7 @@ const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 const TAG = (process.argv.find((a) => a.startsWith("--tag=")) || "").slice(6) || "after";
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.PG_PORT || 18997);
 const OUT = process.env.PG_OUT || "/tmp/prem_golfer"; const SHOTS = join(OUT, "shots"), SHEETS = join(OUT, "sheets");
-const EVID = join(ROOT, "docs", "review", "p12", "final", "premium");
+const EVID = evidenceDir(ROOT, "p12", "final", "premium");
 for (const d of [SHOTS, SHEETS]) mkdirSync(d, { recursive: true }); if (EVIDENCE) mkdirSync(EVID, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL", m); } };
@@ -289,7 +290,7 @@ console.log(`matrix: ${jobs.length} cells (${STATES.length} states x ${COMBOS.le
 
 // ---- contact sheets (full mode) + evidence ----
 if (FULL || process.env.PG_SHEETS) {
-  const sc = await browser.newContext({ viewport: { width: 1800, height: 900 } }); const sp = await sc.newPage();
+  const sc = await browser.newContext({ viewport: { width: 1800, height: 900 } }); await blockProduction(sc); const sp = await sc.newPage();
   for (const s of STATES) {
     const html = COMBOS.map((c) => { const f = join(SHOTS, `${s.id}__${cname(c)}.png`); return existsSync(f) ? `<figure><img src="data:image/png;base64,${readFileSync(f).toString("base64")}" style="height:${V[c[0]][1] > V[c[0]][0] ? 520 : 300}px"><figcaption>${cname(c)}</figcaption></figure>` : ""; }).join("");
     await sp.setContent(`<html><body style="margin:0;background:#1d1f1e;font:13px system-ui;color:#eee"><h3 style="margin:8px 12px">${s.id}</h3><div style="display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 12px;align-items:flex-start">${html}</div><style>figure{margin:0}img{display:block;border:1px solid #444}figcaption{padding:2px 0}</style></body></html>`);

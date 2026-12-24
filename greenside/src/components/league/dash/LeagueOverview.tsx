@@ -58,7 +58,7 @@ export default function LeagueOverview({ l, data, season, comp, events, wide, on
   ) : null;
 
   const tied = !!m.me && /^T/.test(m.me.pos);
-  const mine = m.me && m.me.played === 0 ? <p className="lg9-quiet" data-testid="lg9-season">You haven't played a week yet this season{m.me.of ? ` · ${m.me.of} golfers in the standings` : ""}.</p> : m.me ? (
+  const mine = m.me && m.me.played === 0 ? <p className="lg9-quiet" data-testid="lg9-season">You haven't played a week yet this season{m.me.of ? ` · ${m.me.of} ${m.me.of === 1 ? "golfer" : "golfers"} in the standings` : ""}.</p> : m.me ? (
     <section className="lg9-season" aria-label="Your season" data-testid="lg9-season">
       <div className="lg9-stat big"><b>{tied || !m.me.place ? m.me.pos : ordinal(m.me.place)}</b><span>of {m.me.of}{m.me.flight ? ` · Flight ${m.me.flight}` : ""}</span></div>
       <div className="lg9-stat"><b>{pts(m.me.total)}</b><span>points</span></div>
@@ -83,7 +83,7 @@ export default function LeagueOverview({ l, data, season, comp, events, wide, on
         <button key={r.ev.id} className="lg9-evrow" onClick={() => onOpenWeek(r.ev.id)}>
           <span className="lg9-evd">{dayShort(r.ev.date)}</span>
           <span className="lg9-evm"><b>{r.ev.name || "League week"}</b><em>{r.winners.length ? `Won by ${r.winners.join(", ")}` : "Results in"}</em></span>
-          <span className="lg9-evr">{r.mine ? <><b>{r.mine.pos}</b><em>{pts(r.mine.points)} pts</em></> : <em>DNP</em>}</span>
+          <span className="lg9-evr">{r.mine ? <><b>{r.mine.pos}</b><em>{pts(r.mine.points)} {Number(r.mine.points) === 1 ? "pt" : "pts"}</em></> : <em>DNP</em>}</span>
           <ChevronRight size={16} aria-hidden="true" />
         </button>
       ))}

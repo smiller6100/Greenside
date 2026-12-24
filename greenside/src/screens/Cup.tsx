@@ -1,3 +1,4 @@
+import { teamPairLabels } from "../lib/teamLabels";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { catLabel } from "../lib/teeCat";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
@@ -189,8 +190,8 @@ function CupHome() {
       <div className="panel">
         <button className="primary" onClick={() => setCreating(true)}><Trophy size={16} style={{ marginRight: 6, verticalAlign: "-3px" }} /> Create a new Cup</button>
         <div className="pf-coderow" style={{ marginTop: 10 }}>
-          <input className="dash-pw" style={{ margin: 0 }} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="Join with a Cup code" maxLength={6} />
-          <button className="primary pf-codebtn" disabled={joinCode.length < 4} onClick={() => { leaveMgmt("cup", joinCode); location.hash = "#/cup/" + joinCode; }}><ChevronRight size={16} /></button>
+          <input className="dash-pw" style={{ margin: 0 }} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="Join with a Cup code" aria-label="Cup code" maxLength={6} enterKeyHint="go" onKeyDown={(e) => { if (e.key === "Enter" && joinCode.length >= 4) { leaveMgmt("cup", joinCode); location.hash = "#/cup/" + joinCode; } }} />
+          <button className="primary pf-codebtn" aria-label="Join the Cup" disabled={joinCode.length < 4} onClick={() => { leaveMgmt("cup", joinCode); location.hash = "#/cup/" + joinCode; }}><ChevronRight size={16} aria-hidden="true" /></button>
         </div>
 
         {cups === null ? <p className="hint" style={{ textAlign: "center", marginTop: 18 }}><span className="spin sm" /> Loading your cups…</p> : cups.length === 0 ? (
@@ -982,8 +983,8 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
               <div key={p.id} className="cu-p">
                 <span>{p.name} <em>{p.hcp}</em></span>
                 <div className="cu-btns">
-                  {canManualAssign && <button style={{ background: state.teams.A.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "A" })}>{state.teams.A.name.split(" ")[0]}</button>}
-                  {canManualAssign && <button style={{ background: state.teams.B.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "B" })}>{state.teams.B.name.split(" ")[0]}</button>}
+                  {canManualAssign && <button style={{ background: state.teams.A.color }} aria-label={`Assign ${p.name} to ${state.teams.A.name}`} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "A" })}>{teamPairLabels(state.teams.A.name, state.teams.B.name).A}</button>}
+                  {canManualAssign && <button style={{ background: state.teams.B.color }} aria-label={`Assign ${p.name} to ${state.teams.B.name}`} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "B" })}>{teamPairLabels(state.teams.A.name, state.teams.B.name).B}</button>}
                   <button className="cu-x" aria-label={`Remove ${p.name} from the Cup`} onClick={async () => { if (await askConfirm(`Remove ${p.name} from this Cup? They can be invited again later.`, { title: "Remove golfer", confirmLabel: "Remove", danger: true })) send({ type: "rosterRemove", id: p.id }); }}><X size={16} /></button>
                 </div>
               </div>

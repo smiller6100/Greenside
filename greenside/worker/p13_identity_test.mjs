@@ -112,11 +112,12 @@ ok((await get("/api/courses/c_doesnotexist", G)).s === 404, "a course with no sc
 console.log("== C. selecting a course grants no administrative access ==");
 { // G searched, picked, played, imported and typed the club's course. G holds no role at the club of that name.
   const v = await get(`/api/org/${org.orgId}/get`, G);
-  ok(v.s === 403 || v.s === 404, `the golfer cannot open the club's Course Management (${v.s})`);
+  ok(v.s === 403, `the golfer cannot open the club's Course Management: 403 (${v.s})`);
   ok(!v.events && !v.staff && !v.members, "and receives none of its events or staff");
-  for (const [m, p, b] of [["GET", "board"], ["GET", "reports"], ["GET", "tv-key"], ["POST", "outing", { name: "x", players, course: holes }], ["POST", "invite", { role: "admin" }], ["POST", "branding", { name: "Mine now" }], ["POST", "reset", {}], ["POST", "setrole", { accountId: G.id, role: "owner" }], ["POST", "sim", { action: "start" }]]) {
+  // every route answers 403 to a signed-in non-member; the display-key read has no GET for a golfer at all (404)
+  for (const [m, p, b, want = 403] of [["GET", "board"], ["GET", "reports"], ["GET", "tv-key", undefined, 404], ["POST", "outing", { name: "x", players, course: holes }], ["POST", "invite", { role: "admin" }], ["POST", "branding", { name: "Mine now" }], ["POST", "reset", {}], ["POST", "setrole", { accountId: G.id, role: "owner" }], ["POST", "sim", { action: "start" }]]) {
     const r = m === "GET" ? await get(`/api/org/${org.orgId}/${p}`, G) : await post(`/api/org/${org.orgId}/${p}`, G, b);
-    ok(r.s === 403 || r.s === 404, `golfer ${m} /api/org/:id/${p} is refused (${r.s})`);
+    ok(r.s === want, `golfer ${m} /api/org/:id/${p} is refused with ${want} (${r.s})`);
   }
   // a golfer cannot attach an everyday round to the club by naming its id
   const sneaky = await round(G, { courseId: C.id, courseName: "Ordinary Park Golf Club", orgId: org.orgId, outing: true });
@@ -128,14 +129,17 @@ console.log("== C. selecting a course grants no administrative access ==");
   const staff = JSON.stringify(view.staff || view.members || view);
   ok(!staff.includes(G.id), "the golfer's account appears nowhere in the club's record");
   // the catalog's own admin tools stay closed to a golfer who uses the course
-  ok((await get("/api/admin/courses", G)).s !== 200, "the catalog admin list is refused to the golfer");
-  ok((await post(`/api/admin/courses/${C.id}/verify`, G, { verified: true })).s !== 200, "the golfer cannot verify the course");
+  { const a1 = await get("/api/admin/courses", G), a2 = await post(`/api/admin/courses/${C.id}/verify`, G, { verified: true });
+    ok(a1.s === 401, `the catalog admin list is refused to the golfer: 401 (${a1.s})`);
+    ok(a2.s === 401, `the golfer cannot verify the course: 401 (${a2.s})`); }
   // creating a club with a course's name creates a separate, empty club: it does not inherit rounds played there
   const squat = await post("/api/org/create", G, { name: "Ordinary Park Golf Club" });
-  if (squat.s === 200) { const sv = await get(`/api/org/${squat.orgId}/get`, G); const sb = await get(`/api/org/${squat.orgId}/board`, G);
-    ok(squat.orgId !== org.orgId && (sv.events || []).length === 0 && (sb.rounds || []).length === 0, "a second club registered under the same name is a separate empty club: no events, no rounds, no access to the first club"); }
-  else ok(squat.s === 403 || squat.s === 409, `registering a second club under the same name is refused (${squat.s})`);
-  ok((await get(`/api/org/${org.orgId}/get`, G)).s !== 200, "and the golfer still cannot open the first club");
+  // Club names are not unique: the product answers 200 and makes a separate club. (A refusal here would be a
+  // product change, and this test would say so.)
+  ok(squat.s === 200 && typeof squat.orgId === "string" && squat.orgId !== org.orgId, `registering a second club under the same name makes a separate club (${squat.s})`);
+  { const sv = await get(`/api/org/${squat.orgId}/get`, G); const sb = await get(`/api/org/${squat.orgId}/board`, G);
+    ok(sv.s === 200 && sb.s === 200 && Array.isArray(sv.events) && sv.events.length === 0 && Array.isArray(sb.rounds) && sb.rounds.length === 0, "and it is empty: no events, no rounds, nothing of the first club"); }
+  { const again = await get(`/api/org/${org.orgId}/get`, G); ok(again.s === 403, `and the golfer still cannot open the first club: 403 (${again.s})`); }
 }
 
 await mf.dispose();

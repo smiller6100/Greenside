@@ -8,11 +8,9 @@ import { entityStrokes, type MatchResult, type HcpMethod } from "../../lib/cup";
 
 export type Side = "A" | "B";
 type Team = { name: string; color: string };
+import { shortTeamName } from "../../lib/teamLabels";
 export const isTeamBallFormat = (f: string) => f === "foursomes" || f === "scramble";
-export const shortTeamName = (n: string): string => {
-  const w = String(n || "").trim().split(/\s+/);
-  return w[0]?.toLowerCase() === "team" && w.length > 1 ? w.slice(1).join(" ") : (w[0] || "");
-};
+export { shortTeamName };
 
 export interface MatchStatusView {
   headline: string;          // "2 UP", "1 DOWN", "AS", "Won 3&2", "Lost 2 UP", "Halved", "USA 2 UP"

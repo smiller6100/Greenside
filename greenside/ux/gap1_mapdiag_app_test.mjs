@@ -11,13 +11,14 @@
 //   5  a browser with no ResizeObserver: the workspace still opens and measures itself (it used to throw: blank screen)
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/gap1_mapdiag_app_test.mjs
 import { boot, decodePng, tileServer, ROOT } from "./p12f_boot.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } };
 const PORT = Number(process.env.GAP1_DIAG_PORT) || 18993, TPORT = PORT + 1;
-const SHOTS = join(ROOT, "docs", "review", "p12", "final"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
+const SHOTS = evidenceDir(ROOT, "p12", "final"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 console.log("GAP1 mapping workspace: tile layer and Map diagnostics");
 const AT = { 390: [44.8, -90.6], 1280: [45.9, -92.0] }, NOLOC = "Nowhere Yet Links";
 const TS = await tileServer(TPORT, { markers: Object.values(AT).map((p) => ({ lat: p[0], lng: p[1], r: 0.00007 })) });

@@ -96,6 +96,9 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const [view, setView] = useState<any>(null);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  // The "place its tee, then its green" instruction for a hole just added: worked out from the hole as it is now, so
+  // it moves on when the tee is placed and goes away once both are (it used to stay on screen after the hole was done).
+  const [placeHint, setPlaceHint] = useState("");
   const [hist, setHist] = useState<DHole[][]>([[]]);
   const [hi, setHi] = useState(0);
   const [live, setLive] = useState<DHole[] | null>(null);          // a drag in progress (not yet in history)
@@ -139,6 +142,8 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const base = useMemo(() => toDraft(view?.saved?.map?.holes || view?.live?.holes || []), [view]);
   const liveShown = !!view && !view.saved && !!view.live;
   const cur = holes.find((h) => h.uid === selHole) || null;
+  const hintHole = placeHint ? holes.find((h) => h.uid === placeHint) || null : null;
+  const placeMsg = !hintHole ? "" : !hintHole.tee ? `Hole ${hintHole.ref} added — tap the map to place its tee, then its green.` : !hintHole.greenC && !(hintHole.green && hintHole.green.length) ? `Hole ${hintHole.ref}: the tee is placed — now tap the centre of its green.` : "";
   const card: CardHole[] | null = view?.card || null;
   const cardHoles: any[] = useMemo(() => {
     const all = view?.course?.holes || [];
@@ -270,7 +275,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     const used = new Set(hist[hi].map((h) => h.ref)); let n = want && !used.has(want) ? want : 1; while (used.has(n) && n < 36) n++;
     if (used.has(n)) return;
     const h: DHole = { uid: `n${Date.now()}`, o: null, ref: n, par: null, line: [], tee: null, greenC: null, green: null, tees: [], fairways: [], hazards: [], marks: [], teePts: {} };
-    commit([...hist[hi], h]); setSelHole(h.uid); setTool("tee"); setMsg(`Hole ${n} added — tap the map to place its tee, then its green.`);
+    commit([...hist[hi], h]); setSelHole(h.uid); setTool("tee"); setMsg(""); setPlaceHint(h.uid);
   };
   const shapeOf = (h: DHole, s: NonNullable<Sel>): Pt[] | null => s.kind === "line" ? h.line : s.kind === "mark" ? h.marks[s.idx]?.pts || null : s.kind === "green" ? h.green || null : s.kind === "teebox" ? h.tees[s.idx] || null : s.kind === "fairway" ? h.fairways[s.idx] || null : (h.hazards.filter((z) => z.kind === s.kind)[s.idx]?.poly || null);
   const withShape = (h: DHole, s: NonNullable<Sel>, r: Pt[] | null): DHole => {
@@ -384,11 +389,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     try { if (!(await saveDraft(hist[hi], true))) { setMsg("Couldn't save the draft — check the connection."); return; } const d: any = await wf("mappreview", {}); if (d.ok) { setReview(d); setRevs(null); } else setMsg(errText(d)); }
     catch { setMsg("Couldn't build the preview — check the connection."); } finally { setBusy(""); }
   };
-  const askOverride = (failing: number[]) => askText(`This map does not match the scorecard${failing.length ? ` (hole${failing.length > 1 ? "s" : ""} ${failing.slice(0, 12).join(", ")})` : ""}. To publish it anyway, state the evidence: what shows the map is right and the scorecard is not.`, { required: true, confirmLabel: "Publish with override" });
+  const askOverride = (failing: number[]) => askText(`This map does not match the scorecard${failing.length ? ` (hole${failing.length > 1 ? "s" : ""} ${failing.slice(0, 12).join(", ")})` : ""}. To publish it anyway, state the evidence: what shows the map is right and the scorecard is not.`, { title: "Evidence for the override", required: true, confirmLabel: "Publish with override" });
   // The far-from-course rule (the one a golfer's pin is held to): a save that places geometry over the limit from the
   // course's stored location is refused until the administrator gives a reason, which is recorded with the revision.
   const askFar = (far: any) => askText(`${far?.holes?.length ? `Hole${far.holes.length > 1 ? "s" : ""} ${far.holes.slice(0, 12).join(", ")}` : "Part of this map"} would be ${far?.maxM ? (far.maxM / 1000).toFixed(1) + " km" : "a long way"} from this course's stored location (the limit is ${far?.limitM ? far.limitM / 1000 : 5} km). If the position is right, say why (for example: the stored location is wrong and is being corrected). The reason is recorded.`, { required: true, confirmLabel: "Save with override" });
-  const askRef = () => askText("Some positions in this draft were placed or moved while no satellite imagery or street map was on screen, so they could not be checked by eye. To publish them, state what they were checked against (for example: a GPS survey, the club's yardage book, coordinates from the course). This is recorded with the revision.", { required: true, confirmLabel: "Publish without imagery" });
+  const askRef = () => askText("Some positions in this draft were placed or moved while no satellite imagery or street map was on screen, so they could not be checked by eye. To publish them, state what they were checked against (for example: a GPS survey, the club's yardage book, coordinates from the course). This is recorded with the revision.", { title: "What the positions were checked against", required: true, confirmLabel: "Publish without imagery" });
   const withFar = async (send: (geoOverride: string) => Promise<any>): Promise<any> => {
     let d: any = await send("");
     if (!d.ok && d.error === "far-from-course") { setBusy(""); const why = ((await askFar(d.far)) || "").trim(); if (why.length < 12) { if (why) d = { ...d, error: "far-override-short" }; return d; } setBusy("save"); d = await send(why); }
@@ -401,7 +406,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     const reason = await askText(verify ? "Why is this map correct? (what you checked)" : "Why are you publishing this map? Golfers receive it as soon as it is published.", { required: true, confirmLabel: verify || view.saved?.verified ? "Continue" : "Publish" });
     if (!reason) return;
     let evidence = "";
-    if (verify || view.saved?.verified) { evidence = (await askText(verify ? "Evidence for verifying (e.g. walked the course, club yardage book, survey)" : "This map is verified. Evidence for the change:", { required: true, confirmLabel: verify ? "Publish verified" : "Publish" })) || ""; if (!evidence) return; }
+    if (verify || view.saved?.verified) { evidence = (await askText(verify ? "Evidence for verifying (e.g. walked the course, club yardage book, survey)" : "This map is verified. Evidence for the change:", { title: "Evidence", required: true, confirmLabel: verify ? "Publish verified" : "Publish" })) || ""; if (!evidence) return; }
     let override = "";
     if (rep?.status === "mismatch") { override = (await askOverride(rep.holes.filter((h) => h.verdict === "fails").map((h) => h.num))) || ""; if (!override) return; }
     // P12F — positions placed or moved with no imagery or street map on screen: the server refuses the publish until
@@ -422,7 +427,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     const reason = await askText(verify ? "Why is this map correct? (what you checked)" : "Why are you changing this map?", { required: true, confirmLabel: verify || view.saved?.verified ? "Continue" : "Publish" });
     if (!reason) return;
     let evidence = "";
-    if (verify || view.saved?.verified) { evidence = (await askText(verify ? "Evidence for verifying (e.g. walked the course, club yardage book, survey)" : "This map is verified. Evidence for the change:", { required: true, confirmLabel: verify ? "Verify map" : "Publish" })) || ""; if (!evidence) return; }
+    if (verify || view.saved?.verified) { evidence = (await askText(verify ? "Evidence for verifying (e.g. walked the course, club yardage book, survey)" : "This map is verified. Evidence for the change:", { title: "Evidence", required: true, confirmLabel: verify ? "Verify map" : "Publish" })) || ""; if (!evidence) return; }
     setBusy("save"); setMsg("");
     try {
       const d: any = await withFar((geoOverride) => post(verify ? { id: courseId, layout: view.layout, baseVersion: view.saved.version, reason, evidence, verify: true } : { id: courseId, layout: view.layout, baseVersion, create: !view.saved, edits: [], ...extra, reason, evidence, geoOverride }));
@@ -441,7 +446,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     const reason = await askText(`Why restore version ${r.version}? It is published as a new revision; nothing is deleted.`, { required: true, confirmLabel: "Continue" });
     if (!reason) return;
     let evidence = "";
-    if (view.saved?.verified || r.verified) { evidence = (await askText("A verified map is involved. Evidence for the restore:", { required: true, confirmLabel: "Restore" })) || ""; if (!evidence) return; }
+    if (view.saved?.verified || r.verified) { evidence = (await askText("A verified map is involved. Evidence for the restore:", { title: "Evidence", required: true, confirmLabel: "Restore" })) || ""; if (!evidence) return; }
     setBusy("save"); setMsg("");
     try {
       let d: any = await withFar((geoOverride) => wf("maprestore", { rev: r.id, baseVersion, reason, evidence, geoOverride }));
@@ -549,9 +554,9 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const goTyped = () => { const p = parseLL(locTxt); if (!p) { setLocMsg("Type a latitude and a longitude, for example 43.0731, -89.4012."); return; } goCand(p, "typed"); };
   const saveLocation = async () => {
     if (!view || !cand) return; const p = U(size.w / 2, size.h / 2);
-    const reason = await askText(`Set this course's location to ${p[0].toFixed(5)}, ${p[1].toFixed(5)} (where the cross is)? Say why. Golfers' maps, GPS matching and this editor are centred on it.`, { required: true, confirmLabel: "Continue" });
+    const reason = await askText(`Set this course's location to ${p[0].toFixed(5)}, ${p[1].toFixed(5)} (where the cross is)? Say why. Golfers' maps, GPS matching and this editor are centred on it.`, { title: "Reason for the new location", required: true, confirmLabel: "Continue" });
     if (!reason) return;
-    const evidence = await askText("What shows this is the right place? (for example: the clubhouse and holes are visible in the imagery here; the club's published address)", { required: true, confirmLabel: "Save location" });
+    const evidence = await askText("What shows this is the right place? (for example: the clubhouse and holes are visible in the imagery here; the club's published address)", { title: "Evidence", required: true, confirmLabel: "Save location" });
     if (!evidence) return;
     setLocBusy("save"); setLocMsg("");
     try {
@@ -625,7 +630,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           <button className="ghostbtn" disabled={!!busy || !view?.location} onClick={() => void openHistory()}><History size={16} /> History</button>
         </div>
       </div>
-      {msg && <p className="mw-msg" role="status">{msg}</p>}
+      {(msg || placeMsg) && <p className="mw-msg" role="status">{msg || placeMsg}</p>}
       {issue && (
         <div className="mw-issue" data-testid="mw-issue" data-code={issue.code || undefined} role="alert">
           <AlertTriangle size={18} aria-hidden />

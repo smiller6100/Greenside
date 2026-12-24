@@ -22,6 +22,9 @@ import { join } from "node:path";
 const { Miniflare } = mfpkg;
 console.log("P12 final — cross-tenant access matrix (every organization-scoped route)");
 let pass = 0, fail = 0;
+// With the caller's OWN club id and another club's event code, every route answers 403 (not this club's event)
+// except the outing detail read, which looks the code up in the caller's club and answers 404 (no such event there).
+const SWAP_404 = new Set(["outing-detail"]);
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
 const B0 = "http://x";
@@ -223,7 +226,7 @@ for (const r of ROWS) {
   // (b) nobody signed in at all
   if (!r.anon) { const n = await send(r.m, r.p(ALPHA, codes), null, r.body); ok(n.status === 401 && leak(n.t).length === 0, `${r.id}: without a sign-in the answer is 401 (got ${n.status})`); }
   // (c) Bravo's own id in the URL, Alpha's event code
-  if (r.swap) { const s = await send(r.m, r.p(BRAVO, codes), Bo, r.body); ok((s.status === 403 || s.status === 404) && !(s.j && s.j.ok === true) && leak(s.t).length === 0, `${r.id}: Bravo's own club id does not open Alpha's event (${s.status} ${s.t.slice(0, 60)})`); }
+  if (r.swap) { const s = await send(r.m, r.p(BRAVO, codes), Bo, r.body); const sw = SWAP_404.has(r.id) ? 404 : 403; ok(s.status === sw && !(s.j && s.j.ok === true) && leak(s.t).length === 0, `${r.id}: Bravo's own club id does not open Alpha's event: ${sw} (${s.status} ${s.t.slice(0, 60)})`); }
   outsider[r.id] = o;
 }
 // The one deliberately public club route: it says only whether the club accepts shared pace, and its display name.

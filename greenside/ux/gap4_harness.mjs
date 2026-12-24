@@ -2,6 +2,7 @@
 // the same origin (HTTP and WebSocket), a platform owner (so the GS2 Test Golf Club exists), and helpers.
 // Nothing here reaches the network; every browser context blocks production (ux/p12_netguard.mjs).
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -79,7 +80,7 @@ export async function startApp(port, { bindings = {} } = {}) {
   const stop = async () => { await new Promise((r) => server.close(r)); wss.close(); await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch {} };
   return { base, api, signup, makeOwner, newCtx, stop };
 }
-export const shotDir = () => { const d = join(process.cwd(), "docs", "review", "p12", "final"); mkdirSync(d, { recursive: true }); return d; };
+export const shotDir = () => { const d = evidenceDir(process.cwd(), "p12", "final"); mkdirSync(d, { recursive: true }); return d; };
 export const until = async (f, ms = 8000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 60)); } };
 export const T = (id) => `[data-testid="${id}"]`;
 export const text = (pg) => pg.evaluate(() => document.body.innerText.replace(/\s+/g, " "));

@@ -1,6 +1,7 @@
 // Workstream G — shared set-up for the running-app tests: the built SPA served from dist/, the real worker in
 // miniflare behind the same origin (HTTP and WebSocket), and helpers. Nothing here reaches the network.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -64,7 +65,7 @@ export async function startApp(port) {
   const stop = async () => { await new Promise((r) => server.close(r)); wss.close(); await mf.dispose(); };
   return { mf, base, api, signup, newCtx, stop };
 }
-export const shotDir = () => { const d = join(process.cwd(), "docs", "review", "p12", "final"); mkdirSync(d, { recursive: true }); return d; };
+export const shotDir = () => { const d = evidenceDir(process.cwd(), "p12", "final"); mkdirSync(d, { recursive: true }); return d; };
 export const until = async (f, ms = 8000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 60)); } };
 /** true when two DOMRect-like boxes share any area */
 export const overlaps = (a, b) => !!a && !!b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;

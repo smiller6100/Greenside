@@ -75,7 +75,7 @@ async function fileToJpeg(file: File, max = 2200, q = 0.85): Promise<Blob> {
   return await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("encode"))), "image/jpeg", q));
 }
 
-export default function Home() {
+export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?: { code: string; group: string | null } | null; onEndedLinkDone?: () => void } = {}) {
   const signedIn = !!getAccount(); // account features (stats, leagues, rounds, cup, organizer tabs) require this
   const [mode, setMode] = useState<"create" | "quick" | "join">("create");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -616,6 +616,14 @@ export default function Home() {
 
         {/* ROUND8 (#27) — Resume round: one prominent action, plus a chooser when several rounds are in progress. */}
         <HomeResume items={resumeItems} editCode={last.code} />
+
+        {/* A link or QR for a round ended on this phone does not reopen it silently, and does not fail silently either. */}
+        {endedLink && (
+          <div className="migbanner endedlink" role="status" data-testid="ended-link">
+            <div className="endedlink-h"><span className="migbanner-t">You ended round {endedLink.code} on this phone, so its link did not reopen it.</span><button className="xbtn" aria-label="Close" onClick={() => onEndedLinkDone?.()}><X size={20} /></button></div>
+            <div className="migbanner-b"><button className="primary" onClick={() => { localStorage.removeItem(`gs:ended:${endedLink.code}`); onEndedLinkDone?.(); location.hash = `#/r/${endedLink.code}${endedLink.group ? "-" + endedLink.group : ""}`; }}>Open round {endedLink.code}</button></div>
+          </div>
+        )}
 
         <CupOpsIndicator />{/* P0-CUP — unsaved Ryder Cup changes across every Cup, one tap to the match */}
 

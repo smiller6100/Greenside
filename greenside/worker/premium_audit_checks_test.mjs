@@ -55,16 +55,14 @@ ok(!offScale(12, RADIUS_SCALE) && !offScale(120, RADIUS_SCALE) && offScale(7, RA
 // the in-page function must be self-contained (Playwright serialises its source)
 const src = inPageAudit.toString();
 ok(!/\b(hasEmoji|parseColor|contrast|severityOf|EMOJI_RE)\(/.test(src.replace(/const (parseC|ov|ratio|lum|ch)\b/g, "")), "inPageAudit does not reference module-scope helpers");
-ok(/elementFromPoint/.test(src) && /scrollWidth/.test(src) && /Emoji_Presentation/.test(src), "inPageAudit carries hit-testing, overflow and emoji checks");
 
 // PREM — the premium rules of the final audit: reported app-wide (P1), gate-failing in the area gates that cleared them
 ok(["popup-no-close", "dead-end", "truncated-number", "safe-area", "low-contrast-number", "layout-shift"].every((k) => PREM_KINDS.has(k)) && PREM_KINDS.size === 6, "premium rule set = popup without Close, dead end, hidden number, safe area, outdoor number, layout shift");
 ok([...PREM_KINDS].every((k) => STRICT_KINDS.has(k)), "one definition: a strict state holds every premium rule");
 for (const k of PREM_KINDS) ok(severityOf(k) === "P1" && !P0_KINDS.has(k), `${k} is P1 in the app-wide audit`);
 ok(SAFE_INSETS.portrait.top === 0 && SAFE_INSETS.portrait.bottom === 34 && SAFE_INSETS.landscape.left === 47 && SAFE_INSETS.landscape.right === 47 && SAFE_INSETS.landscape.bottom === 21, "emulated iPhone insets: no top inset under a non-translucent status bar; home indicator and landscape sides are real");
-ok(/role=dialog/.test(src) && /=== "Close"/.test(src) && /out\.noClose/.test(src) && /num: /.test(src) && /opts\.safe/.test(src) && /out\.safeArea/.test(src) && /number \}/.test(src) && /out\.deadEnd/.test(src) && /out\.scrim/.test(src), "inPageAudit carries the popup-Close (named exactly Close), scrim, hidden-number, safe-area, outdoor-number and dead-end checks");
-ok(/out\.noClose/.test(src) && /out\.deadEnd/.test(src) && /out\.safeArea/.test(src) && /num: /.test(src), "inPageAudit carries the popup-Close, dead-end, safe-area and hidden-number checks");
-ok(/=== "Close"/.test(src), "a popup's dismiss control must be named exactly Close");
+// What each in-page rule actually reports is tested on real pages, in a browser: ux/premium_rules_behaviour_test.mjs
+// (matching words in the function's own source, as this file used to, passes whether or not a rule works).
 
 console.log(`\nPremium audit rules: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

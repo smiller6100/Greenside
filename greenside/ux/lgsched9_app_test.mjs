@@ -13,6 +13,7 @@
 // Chromium with the iPhone 13 descriptor; physical-iPhone acceptance remains with the owner.
 // Port: LGS9_PORT (default 18993).
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium, devices } = pw;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "esbuild";
@@ -22,7 +23,7 @@ import { blockProductionAll } from "./p12_netguard.mjs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), PORT = Number(process.env.LGS9_PORT) || 18993;
-const EVID = join(ROOT, "docs", "review", "lgsched9"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
+const EVID = evidenceDir(ROOT, "lgsched9"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
 const so = join(tmpdir(), `lgs9_sched_${process.pid}.mjs`); await build({ entryPoints: [join(ROOT, "src/lib/leagueSchedule.ts")], bundle: true, format: "esm", outfile: so, logLevel: "silent" });
 const S = await import(so);
 const app = await startApp(ROOT, PORT);
@@ -168,7 +169,7 @@ try {
     const ax = await p.evaluate(() => { const x = document.querySelector("[data-testid='m9-ask-text'] .m9-x"); const r = x?.getBoundingClientRect(); return r ? { w: r.width, h: r.height, name: x.getAttribute("aria-label"), vis: r.top >= 0 && r.bottom <= innerHeight } : null; });
     ok(ax && ax.w >= 44 && ax.h >= 44 && ax.name === "Close" && ax.vis, "MODAL9: reason dialog has a visible 44px X named Close");
     ok(await p.evaluate(() => !!document.activeElement?.closest("[data-testid='m9-ask-text']")), "MODAL9: focus moves into the reason dialog");
-    if (SHOT) { await p.screenshot({ path: join(ROOT, "docs", "review", "modal9", "after_reason_dialog_390.png") }); }
+    if (SHOT) { await p.screenshot({ path: evidenceDir(ROOT, "modal9", "after_reason_dialog_390.png") }); }
     await p.keyboard.press("Escape"); await ask.waitFor({ state: "detached" });
     ok(await ed.isVisible(), "MODAL9: Escape closes only the reason dialog; the event editor stays open");
     await cancelBtn.click(); await ask.waitFor(); await p.locator("[data-testid='m9-ask-text'] .m9-x").click(); await ask.waitFor({ state: "detached" });

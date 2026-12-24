@@ -8,6 +8,7 @@
 // round at the course gets its hole view from the saved map with no OSM call. Also: OSM down = "Try again" outage.
 // Run: npx vite build && (bundles) && node ux/p11_osm_journey_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -16,7 +17,7 @@ import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketSe
 import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P11O_PORT) || 8937, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "p11"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
+const SHOTS = evidenceDir(ROOT, "p11"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 const OSM = readFileSync(join(ROOT, "worker/fixtures/osm_brandybrook_api.json"), "utf8");
 const NOMI = readFileSync(join(ROOT, "worker/fixtures/nominatim_legend_brandybrook.json"), "utf8");
 let osmDown = false, osmCalls = 0;

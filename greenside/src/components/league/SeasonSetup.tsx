@@ -4,6 +4,7 @@
 // One section is open at a time; each closed section shows a one-line summary of what it is set to. The schedule
 // preview is computed with the SAME pure module the server applies (src/lib/leagueSchedule.ts), and for a season
 // that already has events it shows what regeneration will do (played / locked / past / edited events are kept).
+import { seasonSpan, seasonDefaultName } from "../../lib/seasonText";
 import { useMemo, useState } from "react";
 import { catLabel } from "../../lib/teeCat";
 import { CalendarDays, ChevronDown, ChevronRight, Copy, MapPin, Plus, RefreshCw, Trash2, X } from "lucide-react";
@@ -84,7 +85,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
     const rng = season ? { start: season.start, end: season.end } : template ? { start: shiftYear(template.start, 1), end: shiftYear(template.end, 1) } : defaultRange(today);
     const sch: ScheduleConfig = { ...DEFAULT_SCHEDULE, ...(base?.schedule || {}), skip: season ? (season.schedule?.skip || []) : [], customDates: season ? season.schedule?.customDates : [], anchor: season ? season.schedule?.anchor ?? null : null };
     return {
-      name: season?.name || `${rng.start.slice(0, 4)} Season`, start: rng.start, end: rng.end,
+      name: season?.name || seasonDefaultName(rng.start, rng.end), start: rng.start, end: rng.end,
       useSchedule: !season || !!season.schedule || !events.some((e) => e.seasonId === season.id),
       sch, format: base?.format || "net",
       pts: { points: [...(base?.points || DEFAULT_POINTS)], participation: base?.participation ?? 1, tieRule: base?.tieRule === "high" ? "high" : "split", dropWorst: base?.dropWorst ?? 0 } as PointsValue,
@@ -140,7 +141,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
   const playSum = !f.play.makeup && !f.play.advance ? "Only on the scheduled dates" : [f.play.advance && `ahead up to ${f.play.maxAdvanceDays || "any"} days`, f.play.makeup && `makeup within ${f.play.makeupDays || "the season"}${f.play.makeupDays ? " days" : ""}`].filter(Boolean).join(" · ") + (f.play.approval ? " · approval" : "");
   const flightSum = [f.flightMode === "none" ? "No flights" : f.flightMode === "bands" ? `Flights by handicap (${f.bands.map((b) => b.name).join("/")})` : `Manual flights (${f.bands.map((b) => b.name).join("/")})`, f.hcpBasis === "season" ? "season-start index" : "index on the day", f.subsCount ? "subs count" : "subs don't count"].join(" · ");
   const sections: { id: Sec; n: number; title: string; sum: string }[] = [
-    { id: "season", n: 1, title: "Season", sum: datesOk ? `${f.name || "Unnamed"} · ${fmtD(f.start)} – ${fmtD(f.end, true)}` : "Choose the dates" },
+    { id: "season", n: 1, title: "Season", sum: datesOk ? `${f.name || "Unnamed"} · ${seasonSpan(f.start, f.end)}` : "Choose the dates" },
     { id: "schedule", n: 2, title: "Schedule", sum: !f.useSchedule ? `${mine.length} event${mine.length === 1 ? "" : "s"} added one by one` : "error" in cfg ? cfg.error : `${describeSchedule(cfg)} · ${live.length} event${live.length === 1 ? "" : "s"}` },
     { id: "scoring", n: 3, title: "Scoring", sum: f.format === "match" ? `Match play · ${fmtP(Number(f.mpHole))} per hole + ${fmtP(Number(f.mpMatch))} per match` : `${fmtLabel} · ${f.pts.points.slice(0, 4).map(fmtP).join("-")}${f.pts.points.length > 4 ? "…" : ""}${f.pts.dropWorst ? ` · drop ${f.pts.dropWorst}` : ""}` },
     { id: "play", n: 4, title: "Makeup & playing ahead", sum: playSum },

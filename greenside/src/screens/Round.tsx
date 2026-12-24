@@ -104,6 +104,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   useEffect(() => { setContestOpen(false); }, [holeIdx]);
   const lastCloudPush = useRef(0);
   const [leagueSheet, setLeagueSheet] = useState(false);
+  const [leagueDone, setLeagueDone] = useState<string[]>([]); // leagues this card was filed with while the sheet is open
   const [leagueMsg, setLeagueMsg] = useState("");
   const [leagueReady, setLeagueReady] = useState<any>(null); const [leagueAck, setLeagueAck] = useState(""); // LGCID
   // Sponsor logos (outing, admin-managed). Kept in a separate store, not the live round state.
@@ -216,6 +217,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now(), { ack, eventId: lgStart?.code === leagueCode ? lgStart.eventId : null }); // the server reads this round's own scores (LGDASH9: + its league week)
     setLeagueMsg(res.message);
     if (res.readiness) setLeagueReady(res.readiness); setLeagueAck(res.canAck ? leagueCode : ""); // LGCID
+    if (res.ok && !res.partial) { setLeagueDone((d) => (d.includes(leagueCode) ? d : [...d, leagueCode])); setLgFiled(true); }
     if (res.ok && !res.partial) markLeagueFiled(code); // ROUND8 (#27) — Home stops offering a filed card
     // A card filed with the league is a finished round in the golfer's own history: it shows its score, not
     // "In progress / Discard round". (The day it was played is kept; the round can still be opened and corrected.)
@@ -226,7 +228,8 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   // opens this sheet directly (gs:lgSubmit:<code>), so filing keeps this phone's outbox check and LGCID readiness.
   const lgStart: { code: string; eventId: string } | null = (state as any)?.lgStart?.code ? (state as any).lgStart : null;
   const lgList = () => getLeagues().filter((l) => !lgStart || l.code === lgStart.code);
-  const openLeagueSheet = () => { setLeagueSheet(true); setLeagueReady(null); setLeagueAck(""); const l0 = lgList()[0]; if (l0) fetchReadiness(l0.code, code).then(setLeagueReady); };
+  const [lgFiled, setLgFiled] = useState(() => { try { return localStorage.getItem(`gs:leagueFiled:${code}`) === "1"; } catch { return false; } });
+  const openLeagueSheet = () => { setLeagueSheet(true); setLeagueDone([]); setLeagueReady(null); setLeagueAck(""); const l0 = lgList()[0]; if (l0) fetchReadiness(l0.code, code).then(setLeagueReady); };
   useEffect(() => { if (!state) return; try { if (sessionStorage.getItem(`gs:lgSubmit:${code}`)) { sessionStorage.removeItem(`gs:lgSubmit:${code}`); openLeagueSheet(); } } catch { /* */ } /* eslint-disable-next-line */ }, [!!state, code]);
   const [grp, setGrp] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
@@ -930,6 +933,9 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   // order; it refreshes on every full render so the key handler always acts on the current hole/scores.
   kbRef.current = { tab, scView, me, holeNum: hole.num, par: hole.par, g: effGrp || "1", scramble: !!state.outing && state.teamMode === "scramble", nHoles: course.length, scores: state.scores, teamScores: state.teamScores };
   const totalThru = Math.max(0, ...standings.map((r) => r.thru));
+  // A tournament's round is that tournament's card: it is never offered for filing as a league week as well.
+  const canFileLeague = lgList().length > 0 && !((state as any).tournament && !lgStart);
+  const myCardDone = !!me && course.length > 0 && course.every((h: any) => { const v: any = (state.scores as any)?.[me]?.[h.num]; return v != null && v !== ""; });
   const valueFor = (r: any) => {
     if (view === "net") return { txt: fmtToPar(r.toParNet), cls: toParClass(r.toParNet), unit: "" };
     if (view === "gross") return { txt: fmtToPar(r.toParGross), cls: toParClass(r.toParGross), unit: "" };
@@ -1358,7 +1364,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
               {boards.filter((b) => b.gameId !== (state as any).gameId).map((b) => <button key={b.key} className={`seg-btn ${view === b.key ? "on" : ""}`} onClick={() => setView(b.key)}>{b.name}</button>)}{/* GAMES9 side games */}
             </div>
 
-            {lgList().length > 0 && totalThru > 0 && (
+            {canFileLeague && totalThru > 0 && (
               <button className="leaguesubmit" onClick={openLeagueSheet}><Trophy size={15} /> Submit to league</button>
             )}
 
@@ -1391,6 +1397,11 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         )}
         {(tab === "score" || playKept) && (
           <main className="body" style={tab === "score" ? undefined : { display: "none" }} aria-hidden={tab === "score" ? undefined : true}>
+            {/* A league week's card with every hole scored says so where the golfer is scoring, with the way to file it
+                (it used to be offered only on the Leaderboard tab, and nothing followed the last hole). */}
+            {lgStart && canFileLeague && myCardDone && !lgFiled && (
+              <button className="leaguesubmit lg-cardready" data-testid="lg-card-ready" onClick={openLeagueSheet}><Trophy size={15} /> All holes scored. Submit your card to {(state as any).lgStart.league || "the league"}</button>
+            )}
             <div className="seg wrap">
               <button className={`seg-btn ${scView === "hole" ? "on" : ""}`} onClick={() => setScView("hole")}>Hole</button>
               <button className={`seg-btn ${scView === "card" ? "on" : ""}`} onClick={() => setScView("card")}>Scorecard</button>{/* ROUND8 (#11): was "Full Card" */}
@@ -1846,12 +1857,12 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
           <Sheet title={lgStart ? `Submit to ${(state as any).lgStart.league || "the league"}` : "Submit to a league"} onClose={() => { setLeagueSheet(false); setLeagueMsg(""); }} testId="league-submit-sheet">{/* LGDASH9 + MODAL9: shared Sheet — X / Escape / Back close; closing files nothing */}
             <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>{lgStart ? `Files your card for ${(state as any).lgStart.eventName || "this league week"}. ` : "Files this round as the league result for its date. "} Your card is recorded; playing partners and substitutes confirm theirs in Leagues. A card is filed once every hole is scored and synced.</p>{/* WS-LG: names never attribute a card */}
             {lgList().map((l) => (
-              <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
+              <button className="sharebig" key={l.code} disabled={leagueDone.includes(l.code) || leagueMsg === "Submitting…"} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}>{leagueDone.includes(l.code) ? <Check size={16} /> : <Trophy size={16} />} {l.name}{leagueDone.includes(l.code) ? " · submitted" : ""}</button>
             ))}
             <LeagueReadiness r={leagueReady} compact />{/* LGCID */}
             {leagueMsg && <p className="hint" style={{ textAlign: "center" }}>{leagueMsg}</p>}
             {leagueAck && <button className="lgr-ack" onClick={() => submitLeague(leagueAck, true)}>File anyway: a phone hasn't checked in (noted in the week's history)</button>}
-            <button className="ghostbtn" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}>Cancel</button>
+            <button className="ghostbtn" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}>{leagueDone.length ? "Done" : "Cancel"}</button>
           </Sheet>
         )}
 

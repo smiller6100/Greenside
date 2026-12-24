@@ -460,13 +460,13 @@ const KNOWN_P0 = [
 // The same register for the strict kinds of an audited area: each is a shared component another area owns, or a
 // limit of the screen itself, written up in that area's report with its reason. Exact kind + element only.
 const KNOWN_STRICT = [
-  // The scorecard's player-name button is 34 px tall on every scorecard in the app (live round, history review,
-  // import): raising it changes the density of the live card, which the scoring area owns.
-  { route: /^pp_(history_review|history_review_partial|import_manual|import_manual_9)$/, kind: "tap-target", sig: /^button\.scard-nm$/, owner: "scorecard (shared)", ref: "PREMIUM_PREM_PERSONAL K1" },
-  // Nine holes and a total across a 390 px card leave 28 px per score box. "Enter hole by hole" on the same screen
-  // is the full-size way in, so the grid stays a quick-entry row rather than scrolling sideways.
-  { route: /^pp_import_manual(_9)?$/, kind: "tap-target", sig: /^input$/, owner: PERSONAL, ref: "PREMIUM_PREM_PERSONAL K2" },
+  // The quick-entry row of "Add a past round": nine holes and a total across a 390 px card leave 28 x 30 px per score
+  // box (44 px boxes would push holes 8, 9 and the total off the screen). "Enter hole by hole" on the same screen is
+  // the full-size way in. The exception is exactly those boxes: an input that is not a score box of the card, or a
+  // box smaller than this, still fails. It is counted as a known exception, never as a pass.
+  { route: /^pp_import_manual(_9)?$/, kind: "tap-target", sig: /^input$/, detail: (d) => /^Hole \d+, /.test(String(d?.label || "")) && d.w >= 28 && d.h >= 30, owner: PERSONAL, ref: "PREMIUM_PREM_PERSONAL K2" },
 ];
+let KNOWN_N = 0;
 const knownHit = new Set();
 // Gate assertions: one per (route x combo) state for each P0 class.
 for (const r of ROUTES) for (const c of COMBOS) {
@@ -474,13 +474,14 @@ for (const r of ROUTES) for (const c of COMBOS) {
   for (const k of [...P0_KINDS, ...(r.strict ? STRICT_KINDS : [])]) {
     const hit = findings.filter((f) => f.route === r.id && f.combo === cn && f.kind === k);
     const forState = [...KNOWN_P0, ...KNOWN_STRICT].filter((kn) => (kn.route instanceof RegExp ? kn.route.test(r.id) : kn.route === r.id) && kn.kind === k);
-    const known = hit.length && hit.every((f) => forState.some((kn) => kn.sig.test(f.sig))) && forState.find((kn) => hit.some((f) => kn.sig.test(f.sig)));
-    if (known) for (const kn of forState) if (hit.some((f) => kn.sig.test(f.sig))) knownHit.add(kn);
+    const covers = (kn, f) => kn.sig.test(f.sig) && (!kn.detail || kn.detail(f.detail));
+    const known = hit.length && hit.every((f) => forState.some((kn) => covers(kn, f))) && forState.find((kn) => hit.some((f) => covers(kn, f)));
+    if (known) for (const kn of forState) if (hit.some((f) => covers(kn, f))) knownHit.add(kn);
     if (!hit.length) PASS++;
-    else if (known) { PASS++; knownHit.add(known); console.log(`  KNOWN (${known.owner}, ${known.ref}): ${r.id} ${cn} ${k}: ${hit[0].sig}`); }
+    else if (known) { KNOWN_N++; knownHit.add(known); console.log(`  KNOWN (${known.owner}, ${known.ref}): ${r.id} ${cn} ${k}: ${hit[0].sig} ${JSON.stringify(hit[0].detail).slice(0, 120)}`); }
     else { FAIL++; console.log(`  FAIL: ${r.id} ${cn} ${k}: ${hit[0].sig} ${JSON.stringify(hit[0].detail).slice(0, 160)}`); }
   }
 }
 if (!GATE) for (const kn of KNOWN_P0) if (!knownHit.has(kn) && ROUTES.some((r) => r.id === kn.route)) console.log(`  RESOLVED? ${kn.route} ${kn.kind} (${kn.owner}) did not reproduce in these combos; remove it from KNOWN_P0 once fixed.`);
-console.log(`\nPremium audit (${GATE ? "gate" : "full"}): ${PASS} passed, ${FAIL} failed`);
+console.log(`\nPremium audit (${GATE ? "gate" : "full"}): ${PASS} passed, ${FAIL} failed${KNOWN_N ? `, ${KNOWN_N} known exception${KNOWN_N === 1 ? "" : "s"} (listed above, not counted as passes)` : ""}`);
 process.exit(FAIL ? 1 : 0);

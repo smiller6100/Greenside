@@ -14,6 +14,7 @@
 //   9  account switch: another signed-in account can't use the spot; closed window (last week) explains itself
 //   10 non-playing commissioner: no Start; "Add me to the roster" -> Start appears; commissioner tools present
 // Screenshots -> docs/review/lgdash9/ (390x844 signature/daylight/battery, 320, 1280). Port: LG9_PORT (default 18971).
+import { blockProductionAll } from "./p12_netguard.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from "node:fs";
@@ -86,7 +87,7 @@ ok([amy, ben, cy, dee, eve].every((m) => m.memberId && m.memberToken), "setup: f
 }
 { const e5 = (await api(`/api/league/${L.code}/state`, null, A)).events.find((e) => e.id === W5.id); await adm("sub.set", { eventId: W5.id, memberId: dee.memberId, name: "Sam Sub", hcp: 14, ifRev: e5.rev }); }
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const errs = [];
 const ctxFor = async (w, h, ls, account) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
@@ -302,10 +303,12 @@ try {
   await openLeague(cm.pg);
   ok(await cm.pg.locator("[data-testid=lg9-block]").getAttribute("data-code") === "not_member" && await cm.pg.locator("[data-testid=lg9-join]").count() === 1 && await cm.pg.locator("[data-testid=lg9-tools]").count() === 1, "commissioner (not playing): no Start; 'Add me to the roster'; commissioner tools at the end");
   { // WSF: a golfer whose card is in is no longer listed as "on the course"; only rounds still being played are
-    const tools = (await cm.pg.locator("[data-testid=lg9-tools]").innerText()).replace(/\s+/g, " ");
     const S9 = await api(`/api/league/${L.code}/state`, null, A); const cur9 = S9.events.find((e) => e.id === W5.id);
-    const still = Object.keys(S9.starts?.[W5.id] || {}).filter((id) => !cur9.results?.[id] && !cur9.pending?.[id]).map((id) => S9.members.find((m) => m.id === id)?.name);
-    ok(!!cur9.results[amy.memberId] && !/On the course this week:[^.]*Amy Day/.test(tools) && (still.length ? tools.includes(`On the course this week: ${still.join(", ")}`) : !/On the course/.test(tools)), `commissioner: sees who is still on the course this week; Amy's card is in so she is not listed (still out: ${still.join(", ") || "nobody"} | ${tools.slice(-90)})`);
+    // The fixture at this point: Amy's card is official; Ben Ross started his own round and has not filed. So the
+    // line names Ben Ross and nobody else. (Exact text: the expectation is not worked out from the server's answer.)
+    const line = (await cm.pg.locator("[data-testid=lg9-tools] p.lg9-quiet").filter({ hasText: "On the course" }).allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).join(" | ");
+    ok(!!cur9.results[amy.memberId], "the fixture: Amy Day's card for this week is official");
+    ok(line === "On the course this week: Ben Ross", `commissioner: the golfer still playing is listed, and Amy, whose card is in, is not (${line})`);
   }
   await shot(cm.pg, "commish_notplaying", ["coastal", "apex"]);
   await cm.pg.locator("[data-testid=lg9-join]").click();

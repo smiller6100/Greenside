@@ -9,6 +9,7 @@
 // nobody out, TV mode chooser. Screens: 1920x1080, 3840x2160 (geometry only), 1280 and 390.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/display_course_app_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -18,7 +19,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.DSPB_PORT) || 8977, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "p12", "final"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
+const SHOTS = evidenceDir(ROOT, "p12", "final"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 const JF = (p) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 10000, step = 80) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await sleep(step); } };
@@ -236,7 +237,22 @@ await tv.locator(".dsp-opt").click();
   const small = await tv.locator(".dsp-choice").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height)); ok(small.every((h) => h >= 44), `each choice is at least 44px tall (${small.map(Math.round)})`);
   if (SHOT) await tv.screenshot({ path: join(SHOTS, "dspb_tv_1920x1080_layout_chooser.png") });
   await x.click(); await dlg.waitFor({ state: "detached", timeout: 5000 });
-  ok((await drawn(tv)).chosen === "right", "closing the chooser changes nothing"); }
+  ok((await drawn(tv)).chosen === "right", "closing the chooser without choosing changes nothing"); }
+{ // RV2: on a display that is already showing, a choice applies as it is made and is kept when the chooser is closed
+  // with X (it used to apply only through "Show full screen": pick, Close, and nothing had changed or been stored)
+  await tv.locator(".dsp-opt").click(); const dlg = tv.locator('[data-testid="dsp-layout-dialog"]'); await dlg.waitFor({ timeout: 5000 });
+  await tv.locator('.dsp-choice[data-layout="board"]').click();
+  ok(await tv.locator('.dsp-choice[data-layout="board"]').getAttribute("aria-checked") === "true", "the picked layout is the checked one");
+  await tv.getByRole("button", { name: "Close", exact: true }).click(); await dlg.waitFor({ state: "detached", timeout: 5000 });
+  await tv.waitForTimeout(250); const c = await drawn(tv);
+  ok(c.chosen === "board" && c.layout === "board" && !c.svg, `pick "Leaderboard only", then Close: the display is leaderboard only (${c.chosen}/${c.layout})`);
+  ok(await tv.evaluate((o) => localStorage.getItem(`gs:tvlayout:${o}`), org) === "board", "and the choice is remembered on this screen");
+  await tv.reload({ waitUntil: "load" }); await tv.waitForSelector('.pz-tv.dsp[data-layout-chosen="board"]', { timeout: 15000 });
+  ok((await drawn(tv)).chosen === "board", "it survives a reload");
+  await tv.locator(".dsp-opt").click(); await dlg.waitFor({ timeout: 5000 }); await tv.locator('.dsp-choice[data-layout="right"]').click();
+  await tv.getByRole("button", { name: "Close", exact: true }).click(); await dlg.waitFor({ state: "detached", timeout: 5000 });
+  await tv.waitForSelector(".dsp-map g.dsp-hn", { timeout: 15000 }); await tv.waitForTimeout(250);
+  ok((await drawn(tv)).chosen === "right", "back to the map with the leaderboard on the right the same way"); }
 d = await pick(tv, "map", "Show full screen");
 ok(d.layout === "map" && !d.board && !d.table && d.box.w >= d.vw * 0.94 && d.box.h >= d.vh * 0.74 && d.mk.length === 3, `full-screen course map: the map is ${Math.round(d.box.w)}x${Math.round(d.box.h)} of ${d.vw}x${d.vh}, no list, markers kept`);
 wholeCourse(d, "layout map");

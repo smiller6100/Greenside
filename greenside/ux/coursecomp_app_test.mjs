@@ -18,6 +18,7 @@
 // Run from greenside/ after building: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node ux/coursecomp_app_test.mjs        (CC_PORT to pin the port; SHOTS=0 to skip screenshots)
 import { blockProduction } from "./p12_netguard.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -28,7 +29,7 @@ import { autoAnswerAsk } from "./m9_ask.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.CC_PORT) || 31000 + Math.floor(Math.random() * 4000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "coursecomp"); const SHOT = process.env.SHOTS !== "0"; mkdirSync(EVID, { recursive: true });
+const EVID = evidenceDir(ROOT, "coursecomp"); const SHOT = process.env.SHOTS !== "0"; mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -103,7 +104,7 @@ async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
   return { ctx, pg, errs };
 }
 const shot = async (pg, name, full = true) => { if (SHOT) await pg.screenshot({ path: join(name.startsWith("facsec8_") ? EVID8 : EVID, name + ".png"), fullPage: full }); };
-const EVID8 = join(ROOT, "docs", "review", "facsec8"); mkdirSync(EVID8, { recursive: true }); // FACSEC8 evidence
+const EVID8 = evidenceDir(ROOT, "facsec8"); mkdirSync(EVID8, { recursive: true }); // FACSEC8 evidence
 const timeTo = async (pg, url, sel) => { const t0 = Date.now(); await pg.goto(url, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(sel); return Date.now() - t0; };
 const navTo = async (pg, label) => {
   if (await pg.locator(".cm-side").count()) { await pg.locator(".cm-side .cm-nav button", { hasText: label }).first().click(); return; }

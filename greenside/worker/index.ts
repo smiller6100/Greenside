@@ -2877,6 +2877,13 @@ const app = {
     if (path === "/api/account/me" && request.method === "GET") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const r = await a.stub.fetch("https://do/me", { headers: { "x-secret": a.secret } });
+      // A platform owner is told so about their OWN account (display only: the test-club route re-checks the
+      // allowlist), so Course Management can offer the test club to an owner who already belongs to a real club.
+      if (r.ok && String(env.PLATFORM_OWNERS || "").split(",").map((x) => x.trim()).filter(Boolean).includes(a.id)) {
+        const me: any = await r.json().catch(() => null);
+        if (me && typeof me === "object") return Response.json({ ...me, platformOwner: true });
+        return Response.json({ ok: false }, { status: 502 });
+      }
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
     // P12 final (H) — the account's own data as one downloadable document (everything the profile object holds for
@@ -3940,7 +3947,7 @@ const app = {
           const st: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(x.code).toUpperCase())).fetch("https://do/", { headers: { "x-sbx-internal": "1" } })).json(); // P12R3: an audited internal read
           if (!st || st.env !== "test" || !Array.isArray(st.players)) return null;
           const players = (st.players || []).map((p: any) => { const sc = (st.scores && st.scores[p.id]) || {}; const vals = Object.values(sc).map((v: any) => Number(v && typeof v === "object" ? v.s ?? v.strokes : v)).filter((n) => Number.isFinite(n) && n > 0); return { name: String(p.name || "Golfer").slice(0, 40), thru: vals.length, total: vals.reduce((a2, b2) => a2 + b2, 0) }; });
-          return { code: x.code, at: x.at, course: st.courseName || SANDBOX_NAME, tee: st.teeName || null, format: (st.formats && st.formats[0]) || st.format || "stroke", ended: !!st.endedAt, players };
+          return { code: x.code, at: x.at, course: st.courseName || SANDBOX_NAME, tee: st.teeName || null, format: (st.formats && st.formats[0]) || st.format || "stroke", ended: !!st.endedAt, holes: Array.isArray(st.course) && st.course.length ? st.course.length : null, players };
         } catch { return null; }
       }));
       return Response.json({ ok: true, rounds: out.filter(Boolean) });
@@ -4733,6 +4740,9 @@ const app = {
         if (rr.status === 410) return Response.json({ ok: false, error: "retired", message: "That round has been retired." }, { status: 410 });
         const roundState = rr.ok ? await rr.json<any>().catch(() => null) : null;
         if (!roundState || !roundState.players) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 404 });
+        // A tournament's round is that tournament's card. It is never filed as a league week as well (the round
+        // screen no longer offers it either); a round started from a league week carries lgStart and is unaffected.
+        if (roundState.tournament && !roundState.lgStart) return Response.json({ ok: false, error: "competition_round", message: "This round belongs to a tournament, so its card can't be filed as a league week." }, { status: 409 });
         const asPlayerId = b.asPlayerId ? String(b.asPlayerId).slice(0, 40) : null;
         const acct = asPlayerId ? await accountAuth(env, request) : null;
         const v = await verifyRound(roundCode, asPlayerId, b, acct?.id || null);
@@ -4822,7 +4832,7 @@ const app = {
       if (map && mk.scope) map.scope = mk.scope;
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
       if (map && pIdent && (pIdent as IdentAt).sandbox) map.private = true; // P12R3: the app does not keep the test course's map on the device
-      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); map = enforceHolds(map, b.hv === 1 || b.hv === "1"); }
+      if (map) { normalizeHoleMap(map, L.prov /* RV2: the saved map's own provenance, as the GET path reports it (a map drawn in GS2 was served as "osm") */); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); map = enforceHolds(map, b.hv === 1 || b.hv === "1"); }
       return Response.json(map || { available: false });
     }
 

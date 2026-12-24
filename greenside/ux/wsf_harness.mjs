@@ -4,6 +4,7 @@
 // Nothing here answers for the server: the course catalog, the competition course gate, accounts, leagues, Cups and
 // tournaments are the real ones. Build first: npx vite build; npx esbuild worker/index.ts ... worker_bundle.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -134,6 +135,6 @@ export const lowContrast = (pg, sel) => pg.evaluate((s) => {
 }, sel);
 /** Evidence screenshots go only under docs/review/p12/final/ and only when SHOTS is not "0". */
 export function shooter(ROOT) {
-  const on = process.env.SHOTS !== "0"; const dir = join(ROOT, "docs", "review", "p12", "final"); if (on) mkdirSync(dir, { recursive: true });
+  const on = process.env.SHOTS !== "0"; const dir = evidenceDir(ROOT, "p12", "final"); if (on) mkdirSync(dir, { recursive: true });
   return async (pg, name, full = false) => { if (on) await pg.screenshot({ path: join(dir, name + ".png"), fullPage: full }); };
 }

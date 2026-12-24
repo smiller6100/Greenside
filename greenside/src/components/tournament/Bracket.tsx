@@ -2,6 +2,7 @@
 // committee's result sheet (concession, extra holes, committee ruling). Every match state comes from the server,
 // which decides each hole from the golfers' tournament cards through the shared cup.ts / matchStatus.ts engines.
 // Mobile shows one bracket round at a time (round picker); wide screens show every round side by side.
+import { plural } from "../../lib/spectStatus";
 import { useEffect, useState } from "react";
 import { Check, Trophy, Swords, Gavel, ChevronUp, ChevronDown, Shuffle, AlertTriangle, Flag, Undo2, Users } from "lucide-react";
 import type { TourView, BracketCellView } from "../../lib/tournamentApi";
@@ -258,7 +259,7 @@ function PairsSetup({ v, act, busy, compact }: { v: TourView; act: Act; busy: st
   if (compact && !open) return <p className="tn-muted small t6-pairs-line"><Users size={14} /> {cur.length} pairs ({PAIR_LABEL[(m.pairMode as PairMode) || "balanced"]?.toLowerCase()}). <button className="tn-link" onClick={() => setOpen(true)}>Change pairs</button></p>;
   return (
     <section className="tn-card t6-pairs" aria-label="Pairs">
-      <div className="tn-card-head"><h3>Pairs <small>{field.length} golfers{field.length % 2 ? " · one without a partner" : ` · ${field.length / 2} pairs`}</small></h3></div>
+      <div className="tn-card-head"><h3>Pairs <small>{plural(field.length, "golfer")}{field.length % 2 ? " · one without a partner" : ` · ${plural(field.length / 2, "pair")}`}</small></h3></div>
       <div className="tn-draw-row">
         <select aria-label="Pairing" value={mode} onChange={(e) => { setMode(e.target.value as PairMode); setDraft(null); }}>{(Object.keys(PAIR_LABEL) as PairMode[]).filter((x) => x !== "manual" || shown.length).map((x) => <option key={x} value={x}>{PAIR_LABEL[x]}</option>)}</select>
         <button className="tn-btn primary sm" disabled={!!busy || field.length < 4} onClick={async () => { const e = await act({ action: "pairTeams", mode, ...(mode === "manual" ? { pairs: shown } : {}) }, "pairTeams"); if (!e) { setDraft(null); if (compact) setOpen(false); } }}><Users size={15} /> {busy === "pairTeams" ? "Saving…" : draft ? "Save pairs" : cur.length ? "Pair again" : "Form pairs"}</button>

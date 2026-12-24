@@ -20,6 +20,7 @@
 // Screenshots (deviceScaleFactor 1) -> docs/review/hole/ (parity) and docs/review/owner3/ (owner evidence).
 // Run (after `npx vite build` + the worker bundle): node ux/hole_parity_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -31,9 +32,9 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++;
 const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _t0) / 1000).toFixed(1) + "s]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.HP_PORT) || 8931, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs/review/hole"); mkdirSync(SHOTS, { recursive: true });
-const OWN3 = join(ROOT, "docs/review/owner3");   // OWNER-3 evidence set: regenerated only with OWNER3_SHOTS=1
-const OWN4 = join(ROOT, "docs/review/owner4"); mkdirSync(OWN4, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "hole"); mkdirSync(SHOTS, { recursive: true });
+const OWN3 = evidenceDir(ROOT, "owner3");   // OWNER-3 evidence set: regenerated only with OWNER3_SHOTS=1
+const OWN4 = evidenceDir(ROOT, "owner4"); mkdirSync(OWN4, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
@@ -841,7 +842,7 @@ async function sideBySide(file, width, height, appearance, panes) {
 }
 
 // ======================= WS-A2 — physical readiness of the shared personal hole experience =======================
-const HOLE2 = join(ROOT, "docs/review/hole2"); mkdirSync(HOLE2, { recursive: true });
+const HOLE2 = evidenceDir(ROOT, "hole2"); mkdirSync(HOLE2, { recursive: true });
 // (1) Totals-card rows are >=44x44 one-tap targets whose hit zones don't overlap: every sampled point across a
 // row's box resolves (elementFromPoint) to that row, and no two rows' boxes intersect.
 async function hitTargets(label, pg) {

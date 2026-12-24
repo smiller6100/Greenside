@@ -31,6 +31,9 @@ export default function JoinOuting() {
 
   useEffect(() => {
     if (!p) { setPhase("notfound"); return; }
+    // Opening the join link (or scanning the group's QR) is a deliberate re-entry: it clears "ended on this phone",
+    // exactly as typing the code in Home > Join does.
+    try { localStorage.removeItem(`gs:ended:${p.code}`); } catch { /* */ }
     (async () => {
       try {
         const r = await fetch(`/api/outing/${p.code}/join-info`);

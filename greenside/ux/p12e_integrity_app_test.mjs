@@ -11,6 +11,7 @@
 // 3  No clipped chart value or statistics label: Stats, History (list + scorecard review), My Bag and Profile at
 //    390 px, 390 px with larger text and 1280 px, with long names and three-digit values (ux/_p12e_clip.mjs).
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
@@ -25,7 +26,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 12000) => { const t0 = Date.now(); for (;;) { let v = null; try { v = await fn(); } catch { v = null; } if (v || Date.now() - t0 > ms) return v; await sleep(150); } };
 const ROOT = process.cwd(), DIST = process.env.P12E_DIST || join(ROOT, "dist"), PORT = Number(process.env.P12E_PORT) || 8996, DO = (c) => ({ className: c, useSQLite: true });
 const ONLY = process.env.P12E_ONLY || "";   // "clip" runs part 3 alone (used to show the defects on an older build)
-const SHOTS = join(ROOT, "docs", "review", "p12", "final"); const SHOT = process.env.SHOTS !== "0" && !process.env.P12E_DIST; if (SHOT) mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "p12", "final"); const SHOT = process.env.SHOTS !== "0" && !process.env.P12E_DIST; if (SHOT) mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });

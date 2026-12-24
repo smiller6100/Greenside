@@ -7,6 +7,7 @@ import { formatPoints as fp } from "../../lib/matchStatus";
 import type { CupStanding, SessionSummary } from "../../lib/cupState";
 import { cupSpectStatus } from "../../lib/spectStatus"; // [DESK8] #23
 
+const ptWord = (n: number) => (n === 1 ? "pt" : "pts");
 export default function CupScoreboard({ state, st, current }: { state: any; st: CupStanding; current: SessionSummary | null }) {
   const A = state.teams.A, B = state.teams.B;
   const total = st.totalPoints;
@@ -24,12 +25,12 @@ export default function CupScoreboard({ state, st, current }: { state: any; st: 
       </div>
     );
   } else if (st.liveMatches > 0) {
-    center = <div className="cupsb-mid"><LiveStatus phase="live" /><span className="cupsb-of">{fp(total)} pts</span></div>;
+    center = <div className="cupsb-mid"><LiveStatus phase="live" /><span className="cupsb-of">{fp(total)} {ptWord(total)}</span></div>;
   } else {
     // [DESK8] #23 — the shared public status: a Cup the commissioner locked early reads "Final" (it used to show a bare
     // "vs"), and a Cup with nothing played reads "Upcoming", exactly as on the session chips.
     const ss = cupSpectStatus(st.banked.A + st.banked.B > 0 ? ["final", "upcoming"] : ["upcoming"], !!state.finalizedAt);
-    center = <div className="cupsb-mid">{ss.key === "finalized" ? <LiveStatus phase="final" label={ss.label} /> : <span className="cupsb-vs">vs</span>}{ss.key === "upcoming" && total > 0 ? <span className="cupsb-of">{ss.label} · {fp(total)} pts</span> : total > 0 && <span className="cupsb-of">{fp(total)} pts</span>}</div>;
+    center = <div className="cupsb-mid">{ss.key === "finalized" ? <LiveStatus phase="final" label={ss.label} /> : <span className="cupsb-vs">vs</span>}{ss.key === "upcoming" && total > 0 ? <span className="cupsb-of">{ss.label} · {fp(total)} {ptWord(total)}</span> : total > 0 && <span className="cupsb-of">{fp(total)} {ptWord(total)}</span>}</div>;
   }
 
   const headline = (() => {

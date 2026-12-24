@@ -153,6 +153,7 @@ bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
 bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement + hole association
 bundle worker/_rv1_entry.ts           rv1_bundle.mjs --alias:react=./worker/_mock_react.mjs   # RV1
+bundle worker/_rv2_entry.ts           rv2_bundle.mjs   # RV2
 bundle worker/sharedMap.ts            sharedmap_bundle.mjs  # P12R3 shared-map identity / load / bank path (fail-closed tests)
 bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Center store (module-level test on node:sqlite)
 bundle worker/sandboxSim.ts sandboxsim_bundle.mjs   # P13 (workstream D)
@@ -392,6 +393,8 @@ run "RV1 security: IPv6 /64 rate-limit keys, friend-request inbox" "node" worker
 run "RV1 upgrade from the live build: admin resolutions and pin bindings survive" "node" worker/rv1_upgrade_test.mjs
 run "RV1 mapping: numbering needs ground routing, card-numbered maps unbanked, one-tee nines" "node" worker/rv1_mapping_test.mjs
 run "RV1 units: league label, outing foursomes, map ends, loopback host" "node" worker/rv1_units_test.mjs
+run "RV2 units: Cup team labels, test-round state, diagram credit, season dates" "node" worker/rv2_units_test.mjs
+run "RV2 league guard: a tournament round is not a league card; platform-owner flag" "node" worker/rv2_league_guard_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

@@ -345,7 +345,7 @@ if (simOn) await post(`/api/org/${TEST}/sim`, OWNER, { action: "stop" });
 
 // ---------------- contact sheets (full mode) ----------------
 if (FULL) {
-  const sc = await browser.newContext({ viewport: { width: 1900, height: 900 } }); const sp = await sc.newPage();
+  const sc = await browser.newContext({ viewport: { width: 1900, height: 900 } }); await blockProduction(sc); const sp = await sc.newPage();
   for (const st of STATES) {
     const cells = combosFor(st).map((c) => { const f = join(OUT, `${st.id}__${cname(c)}.png`); const [w, h] = V[c[0]]; return existsSync(f) ? `<figure><img src="data:image/png;base64,${readFileSync(f).toString("base64")}" style="height:${h > w ? 520 : w >= 1280 ? 300 : 240}px"><figcaption>${cname(c)}</figcaption></figure>` : ""; }).join("");
     await sp.setContent(`<html><body style="margin:0;background:#1d1f1e;font:13px system-ui;color:#eee"><h3 style="margin:8px 12px">${st.id} (${st.group})</h3><div style="display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 12px;align-items:flex-start">${cells}</div><style>figure{margin:0}img{display:block;border:1px solid #444}figcaption{padding:2px 0}</style></body></html>`);
@@ -356,7 +356,9 @@ if (FULL) {
 await browser.close(); for (const g of golfers) g.stop(); server.close(); wss.close(); await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch { /* */ }
 
 // ---------------- results ----------------
-const FAIL_KINDS = new Set([...P0_KINDS, ...OPS_FAIL_KINDS, "flow-step-failed", "expectation", "native-dialog", "production-contact", "truncated-number"]);
+// A control under 44 px fails this gate on every viewport, like the other premium rules (it used to be counted in
+// the tally only, so the gate could not fail on one).
+const FAIL_KINDS = new Set([...P0_KINDS, ...OPS_FAIL_KINDS, "flow-step-failed", "expectation", "native-dialog", "production-contact", "truncated-number", "tap-target"]);
 const byKind = {}; for (const f of findings) { const k = `${f.kind}|${f.state}|${f.sig}`; (byKind[k] = byKind[k] || { kind: f.kind, state: f.state, sig: f.sig, combos: [], detail: f.detail }).combos.push(f.combo); }
 const grouped = Object.values(byKind).sort((a, b) => Number(FAIL_KINDS.has(b.kind)) - Number(FAIL_KINDS.has(a.kind)) || a.kind.localeCompare(b.kind) || a.state.localeCompare(b.state));
 if (FULL || process.env.PO_JSON) writeFileSync(process.env.PO_JSON || join(OUT, "ops_audit_results.json"), JSON.stringify({ at: new Date().toISOString(), mode: FULL ? "full" : "gate", seed: seedLog, cells: perState, findings: grouped }, null, 1));
