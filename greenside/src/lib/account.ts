@@ -673,7 +673,7 @@ export async function createAccount(name: string): Promise<Account | null> {
 }
 
 // ---- Username + password ----
-export async function usernameAvailable(u: string): Promise<{ valid: boolean; available: boolean }> {
+export async function usernameAvailable(u: string): Promise<{ valid: boolean; available: boolean; limited?: boolean }> {
   try { const r = await fetch("/api/account/username-available?u=" + encodeURIComponent(u)); return await r.json(); } catch { return { valid: false, available: false }; }
 }
 

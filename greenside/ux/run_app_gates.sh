@@ -57,6 +57,7 @@ ux/p11_reconcile_app_test.mjs
 ux/p11_mapper_app_test.mjs
 ux/wsg_brand_app_test.mjs
 ux/wsg_friends_app_test.mjs
+ux/privx_signup_app_test.mjs
 ux/gap1_holeview_app_test.mjs
 ux/gap1_mapdiag_app_test.mjs
 

@@ -100,7 +100,7 @@ export default function Profile() {
     if (!/^[A-Za-z0-9_]{3,20}$/.test(v)) { setUState("bad"); return; }
     setUState("checking");
     clearTimeout(uTimer.current);
-    uTimer.current = setTimeout(async () => { const r = await usernameAvailable(v); setUState(!r.valid ? "bad" : r.available ? "free" : "taken"); }, 350);
+    uTimer.current = setTimeout(async () => { const r = await usernameAvailable(v); setUState(r.limited ? "" : !r.valid ? "bad" : r.available ? "free" : "taken"); }, 350);
     return () => clearTimeout(uTimer.current);
   }, [u, authMode]);
 
