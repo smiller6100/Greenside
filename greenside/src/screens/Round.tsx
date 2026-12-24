@@ -53,13 +53,34 @@ const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stab
 const GROUP_COLORS = ["#e8833a", "#1f9d6b", "#d24b6a", "#8b5cf6", "#0ea5a4", "#d4a017", "#2563eb", "#db2777", "#65a30d", "#c2410c"];
 
 // Resize an uploaded logo to a small PNG data URL (keeps transparency, stays out of the live state).
-async function fileToPngDataUrl(file: File, max = 240): Promise<string> {
-  const img = await createImageBitmap(file);
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
-  const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
-  const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
-  canvas.getContext("2d")!.drawImage(img, 0, 0, w, h);
-  return canvas.toDataURL("image/png");
+// Workstream G — only PNG, JPEG and WebP photos are taken (an SVG can carry script and is refused here and by the
+// server), the source file is capped, and the result is re-encoded on a canvas (which drops any metadata) and stepped
+// down in size until it fits the server's per-logo limit.
+const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const LOGO_SOURCE_MAX = 8 * 1024 * 1024, LOGO_STORED_MAX = 120 * 1024;
+const SPONSOR_ERR: Record<string, string> = {
+  "logo-type": "That file can't be used as a logo. Choose a PNG, JPEG or WebP image.",
+  "logo-size": "That logo is too large even after resizing. Choose a simpler image.",
+  "too-large": "The logos together are too large. Remove one and try again.",
+  "bad-hole": "That hole is not on this round's card.",
+  "bad-shape": "The sponsor details could not be saved.",
+  source: "That image is over 8 MB. Choose a smaller file.",
+  offline: "Not saved: you're offline. Try again when you have a connection.",
+  denied: "Only the organizer can change the event branding.",
+};
+async function fileToPngDataUrl(file: File): Promise<string> {
+  if (!LOGO_TYPES.includes(file.type)) throw new Error("logo-type");
+  if (file.size > LOGO_SOURCE_MAX) throw new Error("source");
+  let img: ImageBitmap; try { img = await createImageBitmap(file); } catch { throw new Error("logo-type"); }
+  for (const max of [240, 180, 120, 80]) {
+    const scale = Math.min(1, max / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
+    canvas.getContext("2d")!.drawImage(img, 0, 0, w, h);
+    const url = canvas.toDataURL("image/png");
+    if ((url.length - 22) * 0.75 <= LOGO_STORED_MAX) return url;
+  }
+  throw new Error("logo-size");
 }
 
 export default function Round({ code, joinGroup }: { code: string; joinGroup?: string | null }) {
@@ -107,7 +128,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [leagueMsg, setLeagueMsg] = useState("");
   const [leagueReady, setLeagueReady] = useState<any>(null); const [leagueAck, setLeagueAck] = useState(""); // LGCID
   // Sponsor logos (outing, admin-managed). Kept in a separate store, not the live round state.
-  const [sponsors, setSponsors] = useState<any>({ banner: null, holes: {} });
+  const [sponsors, setSponsors] = useState<any>({ title: "", banner: null, holes: {} });
   const [sponsorsOpen, setSponsorsOpen] = useState(false);
   const [spHole, setSpHole] = useState(1);
   const [spName, setSpName] = useState("");
@@ -117,7 +138,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // PERF8 — sponsors exist only on outings (the only place they can be managed), so an everyday round no longer
   // spends a request on them: fetched once the round state says it is an outing.
   const isOuting = !!state?.outing;
-  useEffect(() => { if (!isOuting) return; fetch(`/api/round/${code}/sponsors`).then((r) => r.json()).then((d) => { if (d && (d.holes || d.banner !== undefined)) setSponsors({ banner: d.banner || null, holes: d.holes || {} }); }).catch(() => {}); }, [code, isOuting]);
+  useEffect(() => { if (!isOuting) return; fetch(`/api/round/${code}/sponsors`).then((r) => r.json()).then((d: any) => { if (d && (d.holes || d.banner !== undefined)) setSponsors({ title: typeof d.title === "string" ? d.title : "", banner: d.banner || null, holes: d.holes || {} }); }).catch(() => {}); }, [code, isOuting]);
 
   // ---- Desktop keyboard map (C): fast, mouse-free score entry on the Hole view. It mirrors the on-screen
   // ScorePad exactly — it never does anything the buttons can't, and it defers to the SAME durable send path
@@ -183,14 +204,24 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return () => { window.removeEventListener("keydown", onKey); const b = kbBufRef.current; if (b.t) clearTimeout(b.t); };
   }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [spErr, setSpErr] = useState("");
+  const spSeq = useRef(0);
   const saveSponsors = async (next: any) => {
-    setSponsors(next);
-    try { await fetch(`/api/round/${code}/sponsors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: adminToken, sponsors: next }) }); } catch { /* */ }
+    const prev = sponsors, seq = ++spSeq.current;
+    setSponsors(next); setSpErr("");
+    // Workstream G — the server validates the branding; a refusal is shown and the screen goes back to what is stored.
+    try {
+      const r = await fetch(`/api/round/${code}/sponsors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: adminToken, sponsors: next }) });
+      if (seq !== spSeq.current) return;                       // a newer edit is already on its way
+      if (r.ok) return;
+      const d: any = await r.json().catch(() => null);
+      setSponsors(prev); setSpErr(SPONSOR_ERR[r.status === 401 ? "denied" : (d && d.error) || "bad-shape"] || SPONSOR_ERR["bad-shape"]);
+    } catch { if (seq === spSeq.current) setSpErr(SPONSOR_ERR.offline); }
   };
   const pickSpImg = (target: "banner" | "hole") => { spTarget.current = target; spFileIn.current?.click(); };
   const onSpFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]; if (!f) return;
-    try { const url = await fileToPngDataUrl(f); if (spTarget.current === "banner") saveSponsors({ ...sponsors, banner: { name: sponsors.banner?.name || "", img: url } }); else setSpImg(url); } catch { /* */ }
+    try { setSpErr(""); const url = await fileToPngDataUrl(f); if (spTarget.current === "banner") saveSponsors({ ...sponsors, banner: { name: sponsors.banner?.name || "", img: url } }); else setSpImg(url); } catch (er: any) { setSpErr(SPONSOR_ERR[er?.message] || SPONSOR_ERR["logo-type"]); }
     if (spFileIn.current) spFileIn.current.value = "";
   };
   const addHoleSponsor = () => { if (!spName && !spImg) return; saveSponsors({ ...sponsors, holes: { ...sponsors.holes, [spHole]: { name: spName, img: spImg } } }); setSpName(""); setSpImg(""); };
@@ -1301,8 +1332,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           <main className="body">
             <TourEventLink code={code} state={state} />{/* ROUND8 — the one way back to the tournament event */}
             <LeagueRoundLink state={state} />{/* LGDASH9 — the way back to the league week */}
+            {sponsors.title && <div className="event-title-banner" data-testid="event-title">{sponsors.title}</div>}{/* Workstream G */}
             {sponsors.banner && (sponsors.banner.img || sponsors.banner.name) && (
-              <div className="sponsor-banner">{sponsors.banner.img && <img src={sponsors.banner.img} alt="" />}{sponsors.banner.name && <span>{sponsors.banner.name}</span>}</div>
+              <div className="sponsor-banner" data-testid="sponsor-banner">{sponsors.banner.img && <img src={sponsors.banner.img} alt="" />}{sponsors.banner.name && <span>{sponsors.banner.name}</span>}</div>
             )}
             {settle && (
               <button className="settlebtn" onClick={() => setSettleOpen(true)}>
@@ -1515,7 +1547,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             )}
             </>)}
             {sponsors.holes?.[hole.num] && (
-              <div className="sponsor-hole">
+              <div className="sponsor-hole" data-testid="sponsor-hole">
                 {sponsors.holes[hole.num].img && <img src={sponsors.holes[hole.num].img} alt="" />}
                 <span>Hole {hole.num} sponsored by <b>{sponsors.holes[hole.num].name || "our partner"}</b></span>
               </div>
@@ -1744,12 +1776,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           </Sheet>
         )}
 
-        <input ref={spFileIn} type="file" accept="image/*" onChange={onSpFile} style={{ display: "none" }} />
+        <input ref={spFileIn} type="file" accept="image/png,image/jpeg,image/webp" onChange={onSpFile} style={{ display: "none" }} data-testid="spm-file" />
         {sponsorsOpen && (
-          <Sheet title="Sponsors" className="sheet sponsor-sheet" onClose={() => setSponsorsOpen(false)}>
+          <Sheet title="Event branding" className="sheet sponsor-sheet" onClose={() => setSponsorsOpen(false)} testId="sponsor-sheet">
+            <p className="spm-err" role="alert" data-testid="spm-err">{spErr}</p>
+            <div className="spm-sec">
+              <label className="spm-lbl" htmlFor="spm-title">Event title banner</label>
+              <input id="spm-title" className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="e.g. Members Charity Classic" maxLength={60} defaultValue={sponsors.title || ""} onBlur={(e) => { if (e.target.value.trim() !== (sponsors.title || "")) saveSponsors({ ...sponsors, title: e.target.value.trim() }); }} data-testid="spm-title" />
+            </div>
             <div className="spm-sec">
               <label className="spm-lbl">Leaderboard banner</label>
-              <input className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="Sponsor name" value={sponsors.banner?.name || ""} onChange={(e) => saveSponsors({ ...sponsors, banner: { ...(sponsors.banner || {}), name: e.target.value } })} />
+              <input className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="Sponsor name" maxLength={60} aria-label="Leaderboard sponsor name" key={"bn" + (sponsors.banner ? 1 : 0)} defaultValue={sponsors.banner?.name || ""} onBlur={(e) => { if (e.target.value.trim() !== (sponsors.banner?.name || "")) saveSponsors({ ...sponsors, banner: { ...(sponsors.banner || {}), name: e.target.value.trim() } }); }} data-testid="spm-banner-name" />
               <div className="spm-row">
                 <button className="addp" onClick={() => pickSpImg("banner")}><Camera size={14} /> {sponsors.banner?.img ? "Change logo" : "Add logo"}</button>
                 {sponsors.banner?.img && <img className="spm-prev" src={sponsors.banner.img} alt="" />}
@@ -1760,14 +1797,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <label className="spm-lbl">Hole sponsors</label>
               <div className="spm-row">
                 <select className="admin-pw" style={{ margin: 0, flex: 1 }} value={spHole} onChange={(e) => setSpHole(Number(e.target.value))}>{course.map((h) => <option key={h.num} value={h.num}>Hole {h.num}</option>)}</select>
-                <button className="addp" onClick={() => pickSpImg("hole")}><Camera size={14} /> {spImg ? "Logo ✓" : "Logo"}</button>
+                <button className="addp" onClick={() => pickSpImg("hole")}><Camera size={14} /> {spImg ? "Logo added" : "Logo"}</button>
               </div>
-              <input className="admin-pw" style={{ margin: "8px 0" }} placeholder={`Sponsor name for hole ${spHole}`} value={spName} onChange={(e) => setSpName(e.target.value)} />
+              <input className="admin-pw" style={{ margin: "8px 0" }} placeholder={`Sponsor name for hole ${spHole}`} maxLength={60} aria-label={`Sponsor name for hole ${spHole}`} value={spName} onChange={(e) => setSpName(e.target.value)} data-testid="spm-hole-name" />
               <button className="primary" disabled={!spName && !spImg} onClick={addHoleSponsor}>Add to hole {spHole}</button>
               {Object.keys(sponsors.holes || {}).length > 0 && (
                 <div className="spm-list">
                   {Object.keys(sponsors.holes).map(Number).sort((a, b) => a - b).map((h) => (
-                    <div className="spm-item" key={h}>{sponsors.holes[h].img && <img src={sponsors.holes[h].img} alt="" />}<b>Hole {h}</b><span>{sponsors.holes[h].name}</span><button onClick={() => removeHoleSponsor(h)} aria-label="remove"><X size={14} /></button></div>
+                    <div className="spm-item" key={h}>{sponsors.holes[h].img && <img src={sponsors.holes[h].img} alt="" />}<b>Hole {h}</b><span>{sponsors.holes[h].name}</span><button onClick={() => removeHoleSponsor(h)} aria-label={`Remove the hole ${h} sponsor`}><X size={16} /></button></div>
                   ))}
                 </div>
               )}
@@ -1835,7 +1872,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               </div>
             )}
             {state.outing && isAdmin && (
-              <button className="sharebig" onClick={() => { setLeaving(false); setSponsorsOpen(true); }} style={{ marginTop: 8 }}><Camera size={16} /> Manage sponsors</button>
+              <button className="sharebig" onClick={() => { setLeaving(false); setSponsorsOpen(true); }} style={{ marginTop: 8 }}><Camera size={16} /> Event branding and sponsors</button>
             )}
             {state.outing && (
               <div className="grouplink">

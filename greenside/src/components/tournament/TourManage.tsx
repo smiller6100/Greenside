@@ -12,6 +12,8 @@ import TourSetup from "./TourSetup";
 import PairingBoard from "./PairingBoard";
 import { BracketSetup } from "./Bracket";
 import ShareCard from "./ShareCard";
+import { QRCodeSVG } from "qrcode.react"; // Workstream G
+import QrShare from "../qr/QrShare"; // Workstream G
 import { fixText } from "../../lib/statValidity";   // SV2
 
 type Busy = string | null;
@@ -204,6 +206,10 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
       {!official && v.status !== "cancelled" && <section className="tn-card tn-share">
         <div><h3>Invite golfers</h3><p>Code <b className="tn-code">{v.code}</b> — golfers open GS2, choose Tournaments and enter it, or use the link.</p></div>
         <button className="tn-btn ghost sm" onClick={copy}>{copied ? <><Check size={15} /> Copied</> : <><Copy size={15} /> Copy link</>}</button>
+        <div className="tn-share-qr">
+          <div className="qrwrap" role="img" aria-label="Registration QR code"><QRCodeSVG value={link} size={132} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
+          <QrShare value={link} title={`Register for ${v.cfg.name || "the tournament"}`} />
+        </div>
       </section>}
 
       <section className="tn-card">

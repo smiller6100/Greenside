@@ -1,5 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 import { svNewlyInvalid } from "./svRecord.ts"; // WS-SV
+import { friendsPeer, friendsOwn } from "./friends.ts"; // Workstream G
 
 // B-02 — server-side authority ordering, enforced at the persistence boundary (not just client merge).
 // A record with a server-assigned revision is AUTHORITATIVE; one with only a client savedAt is not. An
@@ -50,16 +51,10 @@ export class UserProfile implements DurableObject {
       return Response.json({ ok: true });
     }
 
-    // Friend card: name + recent round summaries. Readable by anyone holding the account id (a
-    // random capability shared only as a friend code); no secret required. The Worker only forwards
-    // this for an account id the caller has added as a friend.
-    if (path.endsWith("/card")) {
-      const name = (await this.ctx.storage.get<string>("name")) || "";
-      const map = await this.ctx.storage.list<any>({ prefix: "round:" });
-      const rounds: any[] = []; for (const [, v] of map) rounds.push(v);
-      rounds.sort((a, b) => (b.endedAt || b.savedAt || 0) - (a.endedAt || a.savedAt || 0));
-      return Response.json({ ok: true, name, rounds: rounds.slice(0, 10) });
-    }
+    // Workstream G — friends. The old "/card" route (any signed-in holder of an account id could read that account's
+    // rounds) is gone: a friend's view is served by /fr-peer/view, only to an accepted friend, only for what the owner
+    // has switched on. These peer routes are reached only through the Worker, which authenticated the other account.
+    { const pr = await friendsPeer(this.ctx.storage, request, path, url); if (pr) return pr; }
 
     // Minimal identity: just the golf display name. Used by the player-picker username lookup so it never
     // has to read the full card (rounds/history) merely to show a name.
@@ -85,6 +80,7 @@ export class UserProfile implements DurableObject {
     if (!secret || request.headers.get("x-secret") !== secret) return new Response("Unauthorized", { status: 401 });
 
     if (path.endsWith("/auth")) return Response.json({ ok: true });
+    { const fr = await friendsOwn(this.ctx.storage, request, path); if (fr) return fr; }
 
     // Record the username this account logs in under, so credential rotation can also refresh the
     // AccountCred secret copy. Idempotent.

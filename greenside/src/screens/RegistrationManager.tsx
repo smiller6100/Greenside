@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import QrShare from "../components/qr/QrShare"; // Workstream G
 import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ChevronDown, ArrowUpCircle, UserCheck, Eye, AlertTriangle } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
@@ -184,7 +185,8 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
               <div className="rm-badge-open"><span className="dot" /> Signup QR — registration open</div>
               {signupUrl ? (
                 <><div className="rm-link" title={signupUrl}>{signupUrl}</div>
-                <button className="rm-ghost sm" onClick={() => { navigator.clipboard?.writeText(signupUrl); setCopied(true); setTimeout(() => setCopied(false), 1600); }}><Link2 size={13} /> {copied ? "Copied" : "Copy link"}</button></>
+                <button className="rm-ghost sm" onClick={() => { navigator.clipboard?.writeText(signupUrl); setCopied(true); setTimeout(() => setCopied(false), 1600); }}><Link2 size={13} /> {copied ? "Copied" : "Copy link"}</button>
+                <QrShare value={signupUrl} title="Outing registration" /></>
               ) : canManage ? <button className="rm-ghost sm" onClick={showLink}><Eye size={13} /> Show signup link &amp; QR</button> : <div className="rm-muted">Registration is open.</div>}
             </div>
           </div>

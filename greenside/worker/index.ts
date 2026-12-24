@@ -7,6 +7,8 @@ import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
 import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCards"; // P11-A/B
 import { courseGate, sandboxGate, namesSandbox } from "./compGate"; // P11-4 (review 3): one fail-closed gate
+import { handleFriends, endFriendship } from "./friendRoutes"; // Workstream G
+import { friendIdOk } from "./friends";
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
 import { UserProfile } from "./UserProfile";
@@ -2744,7 +2746,10 @@ export default {
     }
     if (path === "/api/account/friends" && request.method === "POST") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
-      const r = await a.stub.fetch("https://do/friends", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: await request.text() });
+      const fbody = await request.text();
+      // Removing someone from the partner list also ends any friendship with them, on both accounts, at once.
+      try { const fb = JSON.parse(fbody); if (fb && fb.removeId && friendIdOk(fb.removeId)) await endFriendship(env, a, String(fb.removeId)); } catch { /* not JSON: the account object answers */ }
+      const r = await a.stub.fetch("https://do/friends", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: fbody });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
     if (path === "/api/account/link" && request.method === "POST") {
@@ -2771,11 +2776,10 @@ export default {
       if (!d || !d.account) return Response.json({ ok: false });
       return Response.json({ ok: true, accountId: d.account, secret: d.secret });
     }
-    const fcm = path.match(/^\/api\/account\/card\/([A-Za-z0-9_]+)$/);
-    if (fcm && request.method === "GET") {
-      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
-      const r = await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(fcm[1])).fetch("https://do/card");
-      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+    // Workstream G — friends (requests, acceptance, privacy, block) and the permission-checked friend view.
+    if (path.startsWith("/api/friends") || path.startsWith("/api/account/card/")) {
+      const fr = await handleFriends(env, request, path, { accountAuth, rateLimited, rlReject, clientIp, credStub, normUser, USERNAME_RE });
+      if (fr) return fr;
     }
 
     // Add a registered golfer by EXACT username (the player picker). Deliberately not a fuzzy directory
@@ -4542,7 +4546,12 @@ export default {
     if (spm) {
       const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(spm[1].toUpperCase()));
       if (request.method === "GET") { const r = await stub.fetch("https://do/getsponsors"); return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } }); }
-      if (request.method === "POST") { const r = await stub.fetch("https://do/setsponsors", { method: "POST", headers: { "content-type": "application/json" }, body: await request.text() }); return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } }); }
+      if (request.method === "POST") {
+        // Workstream G — bounded before it is read: the branding record must fit in the round's storage.
+        if (Number(request.headers.get("content-length") || 0) > 2_200_000) return Response.json({ ok: false, error: "too-large", detail: "request" }, { status: 413 });
+        const spBody = await request.text();
+        if (spBody.length > 2_200_000) return Response.json({ ok: false, error: "too-large", detail: "request" }, { status: 413 });
+        const r = await stub.fetch("https://do/setsponsors", { method: "POST", headers: { "content-type": "application/json" }, body: spBody }); return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } }); }
     }
 
     // ---- Ryder Cup event ----
