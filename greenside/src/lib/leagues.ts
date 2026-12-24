@@ -1,5 +1,5 @@
 import { getAccount, authHeaders } from "./account";
-import { compFetch, isSbxRefusal } from "./sandboxPass"; // GAP-4a
+import { compFetch, isSbxRefusal, sbxCompKnown } from "./sandboxPass"; // GAP-4a
 import { currentAcct, isGrant, keepStaffGrant } from "./compContext"; // CTX9
 
 // Standing leagues (P4). A league lives server-side in its League Durable Object (keyed by a short code); the
@@ -30,8 +30,46 @@ function remember(l: MyLeague) {
   const prev = getLeagues().find((x) => x.code === l.code); const ls = getLeagues().filter((x) => x.code !== l.code);
   const acct = prev ? prev.acct : currentAcct() || undefined; // CTX9: a new entry belongs to the signed-in account
   ls.unshift(clean({ ...prev, ...l, ...(acct ? { acct } : {}) })); saveLeagues(ls);
+  // GAP-4b: the account's list follows. A GS2 Test Golf Club league stays on this device only (test data never joins the account record).
+  if (acct && acct === currentAcct() && !sbxCompKnown(l.code)) acctLeague("PUT", l.code, l.name || prev?.name || "");
 }
-export function forgetLeague(code: string) { saveLeagues(getLeagues().filter((l) => l.code !== code)); }
+export function forgetLeague(code: string) {
+  const was = getLeagues().find((l) => l.code === code);
+  saveLeagues(getLeagues().filter((l) => l.code !== code));
+  if (was && was.acct && was.acct === currentAcct()) acctLeague("DELETE", code, ""); // GAP-4b: leaving on one device leaves on all
+}
+
+// GAP-4b — "My leagues" follows the account. The account keeps only { code, name } for each league (never a roster or
+// commissioner credential). A device that does not hold a listed league yet re-attaches through the league's OWN
+// account check (attachLeague: the roster spot this account already has, or its commissioner role), so the list can
+// never give access the league itself would not. Fire-and-forget writes: a failed one is repaired by the next sync.
+function acctLeague(method: "PUT" | "DELETE", code: string, name: string) {
+  if (!getAccount()) return;
+  fetch("/api/account/league", { method, headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code, name }) }).catch(() => {});
+}
+let leagueSyncing: Promise<boolean> | null = null;
+/** Reconcile this device's league list with the account's. Resolves true when the device's list changed. */
+export function syncAccountLeagues(): Promise<boolean> {
+  if (leagueSyncing) return leagueSyncing;
+  const run = async (): Promise<boolean> => {
+    const a = getAccount(); if (!a) return false;
+    let cloud: { code: string; name: string }[] = [];
+    try { const r = await fetch("/api/account/leagues", { headers: authHeaders(), cache: "no-store" }); if (!r.ok) return false; cloud = ((await r.json()) as any).leagues || []; } catch { return false; }
+    if (getAccount()?.id !== a.id) return false; // the account changed while we asked
+    const mine = getLeagues();
+    for (const l of mine) if (l.acct === a.id && !sbxCompKnown(l.code) && !cloud.some((c) => c.code === l.code)) acctLeague("PUT", l.code, l.name); // leagues joined before this build
+    let changed = false;
+    for (const c of cloud.slice(0, 30)) {
+      if (!/^[A-Z0-9]{4,8}$/.test(String(c.code)) || mine.some((l) => l.code === c.code)) continue;
+      const l = await attachLeague(c.code);
+      if (getAccount()?.id !== a.id) return changed;
+      if (l) changed = true;
+    }
+    return changed;
+  };
+  leagueSyncing = run().finally(() => { leagueSyncing = null; });
+  return leagueSyncing;
+}
 
 // `x-league-client: 2` declares this client: the server then REQUIRES the week revision (ifRev) on every week
 // change it makes, so a stale screen can never overwrite a newer change (older clients keep the optional check).

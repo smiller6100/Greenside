@@ -38,7 +38,14 @@ export async function handleGap4(path: string, request: Request, d: Gap4Deps): P
   // ---- (g) deletion REQUEST: recorded for the platform owner. Nothing is removed. ----
   if (path === "/api/account/deletion-request") {
     const a = await d.accountAuth(request); if (!a) return new Response("Unauthorized", { status: 401 });
-    if (m === "GET") { const r: any = await (await a.stub.fetch("https://do/delreq", { headers: { "x-secret": a.secret } })).json().catch(() => null); return J({ ok: true, request: r?.request || null, executed: false }); }
+    if (m === "GET") {
+      const r: any = await (await a.stub.fetch("https://do/delreq", { headers: { "x-secret": a.secret } })).json().catch(() => null);
+      if (!r?.request) return J({ ok: true, request: null, executed: false });
+      // the owner's recorded answer (acknowledged / declined), if any, is read from the review list
+      const mine = await preq(d, { op: "mine", kind: "account-delete", by: a.id });
+      const row = (mine.d?.requests || []).find((x: any) => x.id === r.request.id);
+      return J({ ok: true, request: { ...r.request, status: row ? row.status : r.request.status }, executed: false });
+    }
     // 10 changes an hour per account; closed if the limiter is down (this is not golf, and it writes to a global table)
     if (await d.limited([{ key: "delreq:acct:" + a.id, windowMs: 3600000, max: 10 }], true)) return J({ ok: false, error: "rate-limited" }, 429);
     if (m === "POST") {

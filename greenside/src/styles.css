@@ -6842,3 +6842,55 @@ button.fr-who { cursor: pointer; }
 .tco p.tco-sub { color: var(--mut); font-size: 14px; }
 .tco-acts { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 320px; margin-top: 8px; }
 .tco-acts button { min-height: 44px; }
+
+/* GAP-4c — coordinator panel (delete group / remove golfer): 44px touch targets without changing the chips' look. */
+.admingroup .ag-del { min-height: 44px; min-width: 44px; }
+.admingroup .ag-chip button { position: relative; }
+.admingroup .ag-chip button::after { content: ""; position: absolute; inset: -13px; }
+
+/* GAP-4e — friend requests waiting: a small count on the existing Friends row (Settings). */
+.pf-link .pf-count { flex: none; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--pine); color: var(--cream); font-style: normal; font-size: 12.5px; font-weight: 800; line-height: 22px; text-align: center; margin-right: 2px; }
+/* GAP-4g — Settings > Privacy & data: export and deletion request. */
+.acd-btn { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+.acd-del { color: var(--over); }
+.acd-line { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 6px; font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.acd-line svg { flex: none; margin-top: 2px; }
+.acd-msg { margin: 4px 0 0; }
+
+/* GAP-4h — Course Data Admin > Dashboard > System (collapsed by default; read-only readiness + health, owner review lists). */
+.sys-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0; border: none; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sys-head h2 { margin: 0; }
+.sys-head .sys-sub { margin-left: auto; font-size: 13px; color: var(--mut); text-align: right; }
+.sys-body h3 { margin: 18px 0 8px; font-size: 15px; }
+.sys-body .cda-h h3 { margin: 0; }
+.sys-body .cda-h { margin: 10px 0 8px; }
+.sys-list, .sys-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sys-list li { display: grid; grid-template-columns: 76px 1fr; gap: 10px; align-items: start; font-size: 13.5px; line-height: 1.4; }
+.sys-list .cda-chip { justify-content: center; }
+.sys-kv { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 16px; }
+.sys-kv div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.sys-kv dt { color: var(--mut); } .sys-kv dd { margin: 0; font-weight: 650; text-align: right; }
+.sys-reqs { display: grid; gap: 10px; }
+.sys-req { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.sys-req-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sys-meta { margin: 4px 0 0; font-size: 13px; color: var(--mut); overflow-wrap: anywhere; }
+.sys-evidence { margin: 8px 0 0; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sys-prev { margin-top: 8px; font-size: 13.5px; }
+.sys-prev summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
+.sys-prev h4 { margin: 8px 0 4px; font-size: 13px; } .sys-prev ul { margin: 0; padding-left: 18px; }
+.sys-acts { display: flex; gap: 8px; margin-top: 10px; }
+.sys-acts .ghostbtn { width: auto; min-height: 44px; padding: 0 16px; background: var(--card-2); color: var(--ink); }
+.sys-log li { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sys-log li span { color: var(--mut); text-align: right; }
+
+/* GAP-4i — "Claim this course" (Course Management onboarding): the request form (shared Sheet) and the sender's own claims. */
+.clm { display: grid; gap: 12px; }
+.clm-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--mut); }
+.clm-ok { margin: 0; font-size: 17px; font-weight: 700; color: var(--ink); }
+.clm-f { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.clm-f input, .clm-f textarea { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; font-weight: 500; background: var(--card); color: var(--ink); }
+.clm-f textarea { resize: vertical; line-height: 1.4; }
+.clm-mine { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.clm-mine li { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.clm-mine li span { color: var(--mut); text-align: right; }
+[data-testid="cm-claim"] .cm-btn { min-height: 44px; }

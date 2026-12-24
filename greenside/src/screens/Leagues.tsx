@@ -11,7 +11,7 @@ import { useHandicap } from "../lib/handicap";
 import { fmtIndex } from "../lib/golf";
 import { useMediaQuery } from "../lib/useScrollLock";
 import {
-  leagueHeaders, rememberLeague, attachLeague, leagueTestOnly, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
+  leagueHeaders, rememberLeague, attachLeague, leagueTestOnly, syncAccountLeagues, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
 } from "../lib/leagues";
 import { backToCourseMgmt, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
 import { mgmtGrant, staffRec, leaveMgmt, dropStaffGrant } from "../lib/compContext"; // CTX9
@@ -132,6 +132,8 @@ export default function Leagues() {
     attachLeague(c).then((l) => { if (!live) return; setAttaching(""); if (l && hashCode() === c) { setLeagues(getLeagues()); setSel(resolveLeague(c)); } else if (!l) setJoinCode((j) => j || c.slice(0, 5)); });
     return () => { live = false; };
   }, [sel, acctKey, hcode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // GAP-4b — the account's league list: a new device fills "My leagues" by itself (each league re-checks the account).
+  useEffect(() => { if (!getAccount()) return; let live = true; syncAccountLeagues().then((ch) => { if (live && ch) setLeagues(getLeagues()); }); return () => { live = false; }; }, [acctKey]);
   // GAP-4a — a code that belongs to a GS2 Test Golf Club league this caller may not open: say so plainly.
   const [testOnly, setTestOnly] = useState("");
   useEffect(() => { const c = hashCode(); if (!c || sel) { setTestOnly(""); return; } let live = true; leagueTestOnly(c).then((y) => { if (live) setTestOnly(y ? c : ""); }); return () => { live = false; }; }, [sel, acctKey, hcode]);

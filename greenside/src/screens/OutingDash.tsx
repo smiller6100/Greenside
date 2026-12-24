@@ -72,7 +72,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
   useEffect(() => {
     if (cCourse || cQuery.trim().length < 2) { setCResults([]); return; }
     const t = setTimeout(async () => {
-      try { const r = await fetch(`/api/courses/search?q=${encodeURIComponent(cQuery.trim())}`); const d = await r.json(); setCResults(d.courses || []); } catch { /* */ }
+      try { const r = await fetch(`/api/courses/search?q=${encodeURIComponent(cQuery.trim())}`, { headers: authHeaders() }); /* GAP-4a: a tester finds the test course here too (the server lists it for testers only) */ const d = await r.json(); setCResults(d.courses || []); } catch { /* */ }
     }, 250);
     return () => clearTimeout(t);
   }, [cQuery, cCourse]);
@@ -80,7 +80,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
   const pickCourse = async (hit: any) => {
     setCMsg(""); setCResults([]);
     try {
-      const r = await fetch(`/api/courses/${hit.id}`);
+      const r = await fetch(`/api/courses/${hit.id}`, { headers: authHeaders() }); // GAP-4a
       const data = await r.json();
       const holes: Hole[] = (data.holes || []).filter((h: any) => h.num >= 1 && h.num <= 18).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
       if (!holes.length) { setCMsg("That course has no scorecard data — scan it from the main screen first."); return; }

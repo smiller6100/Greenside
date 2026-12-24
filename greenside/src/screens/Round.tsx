@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
+import { askConfirm } from "../components/ui/ask9"; // GAP-4c
 import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode, Lock } from "lucide-react";
 import { Flag as R8Flag, LogOut as R8LogOut } from "lucide-react"; // ROUND8 (#11) tab icons
@@ -1906,12 +1907,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       return (
                         <div className="admingroup" key={g}>
                           <div className="ag-head"><b>Group {g}</b>
-                            <button className="ag-del" onClick={() => { if (window.confirm(`Delete Group ${g} and its scores?`)) sendDeleteGroup(adminToken, g); }}>Delete</button>
+                            <button className="ag-del" onClick={async () => { if (await askConfirm(`Group ${g} and every score entered for it will be removed for everyone.`, { title: `Delete Group ${g}?`, confirmLabel: "Delete group", danger: true })) sendDeleteGroup(adminToken, g); }}>Delete</button>
                           </div>
                           <div className="ag-members">
                             {members.map((p) => (
                               <span className="ag-chip" key={p.id}>{p.name}
-                                <button onClick={() => { if (window.confirm(`Remove ${p.name}?`)) sendRemovePlayer(adminToken, p.id); }} aria-label="remove">×</button>
+                                <button onClick={async () => { if (await askConfirm(`${p.name} and their scores will be removed from this round.`, { title: `Remove ${p.name}?`, confirmLabel: "Remove", danger: true })) sendRemovePlayer(adminToken, p.id); }} aria-label={`Remove ${p.name}`}>×</button>
                               </span>
                             ))}
                             {members.length === 0 && <em className="gl-hint">empty</em>}
