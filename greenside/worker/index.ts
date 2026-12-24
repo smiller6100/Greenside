@@ -3782,7 +3782,10 @@ export default {
       const now = Date.now();
       const field = computeField(rounds, settings, now, info.seen || null);
       const tv = await tvAssign(orgId, rounds);
-      return Response.json(tvPayload(field.groups, field.bottlenecks, tv, info.club || "", settings, now), { headers: { "cache-control": "no-store" } });
+      const tvOut: any = tvPayload(field.groups, field.bottlenecks, tv, info.club || "", settings, now);
+      // P13 (workstream D) — simulated groups are labelled on the display itself, through its existing notes line.
+      if ((rounds as any[]).some((r) => r && r.simulated === true)) { tvOut.simulated = true; tvOut.notes = ["Simulated groups are shown for testing. They are not real golfers.", ...tvOut.notes]; }
+      return Response.json(tvOut, { headers: { "cache-control": "no-store" } });
     }
 
     // F-D — create/rotate (or disable) the public display link. The key is minted here, returned ONCE, and

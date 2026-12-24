@@ -101,6 +101,7 @@ const key = await J(await post(`/api/org/${SBO}/tv-key`, STAFF, {}));
 { const tv = await J(await get(`/api/org/${SBO}/tv`, null, { "x-tv-key": key.key })); const n = Array.isArray(tv.rows) ? tv.rows.length : -1;
   ok(key.ok && typeof key.key === "string" && tv.s === 200 && n >= 1 && n <= 5, `C: the test club's clubhouse display shows the simulated groups (${n})`);
   ok(!/Sim [A-Z]/.test(tv._text) && !tv._text.includes("GS2SIM") && !/"lat"|"lng"/.test(tv._text), "C: the display payload stays anonymous (no names, codes or coordinates)");
+  ok(tv.simulated === true && tv.notes[0] === "Simulated groups are shown for testing. They are not real golfers.", "C: the display itself says the groups are simulated");
   const wrong = await J(await get(`/api/org/${SBO}/tv`, null, { "x-tv-key": "nope" })); ok(wrong.s === 403, "C: a wrong display key shows nothing"); }
 // nowhere else
 { const ob = await board(ORD, GOLF), gb = await board(SBO, GOLF);
@@ -118,7 +119,7 @@ const key = await J(await post(`/api/org/${SBO}/tv-key`, STAFF, {}));
   const st = await sim(SBO, STAFF, { action: "stop" });
   ok(st.ok === true && st.sim.on === false && st.sim.running === false && st.sim.stoppedBy === STAFF.id, "C: staff stop it");
   const b = await board(SBO, STAFF), tv = await J(await get(`/api/org/${SBO}/tv`, null, { "x-tv-key": key.key }));
-  ok(!b._text.includes("GS2SIM") && Array.isArray(tv.rows) && tv.rows.length === 0, `C: once stopped it is gone from the board and the display (${tv.rows && tv.rows.length})`);
+  ok(!b._text.includes("GS2SIM") && Array.isArray(tv.rows) && tv.rows.length === 0 && !("simulated" in tv) && !tv.notes.some((n) => /Simulated/.test(n)), `C: once stopped it is gone from the board and the display (${tv.rows && tv.rows.length})`);
   const again = await sim(SBO, STAFF, { action: "stop" }); ok(again.ok === true && again.already === true, "C: stopping twice is harmless");
   const v = await orgView(SBO, STAFF); const au = v.testAudit || [];
   ok(au.length === 2 && au[0].action === "sim-stop" && au[0].by === STAFF.id && au[1].action === "sim-start" && au[1].by === SHOP.id && au[1].detail.groups === 5 && au[1].detail.speed === 60 && au[0].at >= au[1].at && au[1].at >= t0, `C: the audit trail records who started and who stopped it, and when (${au.map((x) => x.action).join(",")})`);

@@ -6,12 +6,12 @@ import {
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
   AlertTriangle, Tv, Timer, Medal, Swords, X as M9X,
 } from "lucide-react";
-import { askText } from "../components/ui/ask9"; // P12 §4
+import { askText, askConfirm } from "../components/ui/ask9"; // P12 §4
 import { useOverlay } from "../lib/overlay9"; // MODAL9
-import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
+import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret, deleteRound } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
-  transferInitiate, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
+  transferInitiate, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, testSim, type TestSim, type TestAudit, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
   type OrgView, type OrgRole,
 } from "../lib/org";
 import { computeStandings, fmtToPar } from "../lib/golf";
@@ -166,6 +166,12 @@ function TestActivity() {
     fetch("/api/account/me", { headers: authHeaders() }).then((r) => r.json()).then((d: any) => { if (live) setMine(Array.isArray(d?.testRounds) ? d.testRounds : []); }).catch(() => { if (live) setMine([]); });
     return () => { live = false; };
   }, []);
+  // P13 — a tester's own test rounds can be opened (to correct a score) and deleted. Deleting removes only that test
+  // round from this account (same recoverable delete as History); real rounds are never listed here.
+  const delMine = async (r: any) => {
+    if (!(await askConfirm(`Delete the test round "${r.name || r.courseName || r.code}" from your account? Your real rounds are not affected.`, { title: "Delete test round", confirmLabel: "Delete test round", danger: true }))) return;
+    deleteRound(String(r.code)); setMine((m) => (m || []).filter((x) => x.code !== r.code));
+  };
   const tot = (r: any) => { const sc = (r.scores && r.me && r.scores[r.me]) || {}; const v = Object.values(sc).map((x: any) => Number(x && typeof x === "object" ? x.s ?? x.strokes : x)).filter((n) => Number.isFinite(n) && n > 0); return { holes: v.length, total: v.reduce((a, b) => a + b, 0) }; };
   const done = (mine || []).map(tot).filter((t) => t.holes >= 18);
   return (
@@ -181,6 +187,13 @@ function TestActivity() {
         ))}</div>
       )}
       <div className="cm-dl" data-testid="cm-teststats" style={{ marginTop: 10 }}><span className="k">Your test rounds</span><span className="v">{mine == null ? "…" : `${mine.length} saved${done.length ? ` · ${done.length} complete · average ${(done.reduce((a, b) => a + b.total, 0) / done.length).toFixed(1)}` : ""}`}</span></div>
+      {!!(mine && mine.length) && <div data-testid="cm-mytestrounds">{[...mine].sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0)).slice(0, 20).map((r: any) => { const t = tot(r); return (
+        <div className="cm-roster" key={r.code} data-testid="cm-mytestround"><div style={{ flex: 1, minWidth: 0 }}>
+          <div className="nm">{r.name || r.courseName || "Test round"}</div>
+          <div className="sub">{[r.savedAt ? new Date(Number(r.endedAt || r.savedAt)).toLocaleDateString([], { month: "short", day: "numeric" }) : "", t.holes ? `${t.total} thru ${t.holes}` : "no scores yet"].filter(Boolean).join(" · ")}</div></div>
+          <button className="cm-btn ghost sm" style={{ minHeight: 44 }} onClick={() => { location.hash = `#/r/${r.code}`; }} aria-label={`Open test round ${r.name || r.code}`}>Open</button>
+          <button className="cm-btn ghost sm" style={{ minHeight: 44, color: "var(--over)" }} onClick={() => delMine(r)} aria-label={`Delete test round ${r.name || r.code}`}>Delete</button>
+        </div>); })}</div>}
     </div>
   );
 }
@@ -202,6 +215,10 @@ export default function CourseMgmt() {
   const orgRef = useRef("");
   const [view, setView] = useState<OrgView | null>(null);
   const [msg, setMsg] = useState("");
+  // P13 (workstream D) — simulated course activity controls (test club only)
+  const [simGroups, setSimGroups] = useState(4);
+  const [simSpeed, setSimSpeed] = useState(10);
+  const [simBusy, setSimBusy] = useState(false);
 
   // board / live-course state
   const [rounds, setRounds] = useState<any[]>([]);
@@ -468,7 +485,68 @@ export default function CourseMgmt() {
     if (!reason || !reason.trim()) return;
     const r = await resetTestCourse(reason.trim()); setMsg(r.ok ? "Test course reset to its original layout." : (r.error === "reason-required" ? "A reason is needed." : r.error || "Only a platform owner can reset the test course."));
   };
-  const doReset = async () => { if (!orgId) return; const r = await resetTestOrg(orgId); setMsg(r.ok ? "Event list cleared (join codes still work)." : "Reset is only available on the test club."); openOrg(orgId); };
+  // P13 (workstream D) — reset test activity: confirmed first, audited on the server (who, when, what was removed).
+  const doReset = async () => {
+    if (!orgId) return;
+    const n = (view?.events || []).length;
+    if (!(await askConfirm(`This removes the test club's ${n === 1 ? "1 test event" : `${n} test events`} (outings, tournaments, leagues and Ryder Cups), clears the test activity list and stops the simulation. Their join codes stop working. Only test data is removed: no real course, round or golfer is touched. The reset is recorded in the log below.`, { title: "Reset test activity", confirmLabel: "Reset test activity", danger: true }))) return;
+    const r = await resetTestOrg(orgId);
+    setMsg(r.ok ? `Test activity reset: ${(r.retired || []).length} ${(r.retired || []).length === 1 ? "event" : "events"} removed.` : r.error === "partial" ? "Some test events could not be removed. Nothing was dropped from the list; try again." : "Reset is only available to the test club's managers.");
+    openOrg(orgId);
+  };
+  const doSim = async (start: boolean) => {
+    if (!orgId || simBusy) return; setSimBusy(true);
+    const r = await testSim(orgId, start ? { action: "start", groups: simGroups, speed: simSpeed } : { action: "stop" });
+    setSimBusy(false);
+    setMsg(r.ok ? (start ? `Simulation started: ${simGroups} simulated groups. See Live and Clubhouse.` : "Simulation stopped.") : r.error === "forbidden" ? "Only staff who run the board can start or stop the simulation." : "The simulation could not be changed. Try again.");
+    openOrg(orgId);
+  };
+  const whoTest = (id: string) => (id === acct?.id ? "you" : view?.members?.[id] ? roleLabel[view.members[id]].toLowerCase() : "former staff");
+  const whenTest = (at: number) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const SimPanel = () => {
+    const sim: TestSim | null = view?.sim || null; const on = !!(sim && sim.running);
+    const speedLabel = (x: number) => (x === 1 ? "real time" : `${x}x speed`);
+    return (
+      <div className="cm-panel" data-testid="cm-sim" style={{ marginBottom: 12 }}>
+        <h3>Simulated course activity</h3>
+        <p className="cm-help" style={{ marginTop: 0 }}>Puts made-up groups on this test club's Live board, clubhouse display and pace report so they can be tried without golfers on a course. Every group is labelled "Simulated". Nothing is saved as a round, and no real course, golfer or statistic is affected.</p>
+        <div className="cm-dl" data-testid="cm-sim-status"><span className="k">Status</span><span className="v">{on ? `Running · ${sim!.groups} simulated groups · ${speedLabel(sim!.speed)} · started ${whenTest(sim!.startedAt)} by ${whoTest(sim!.by)}` : sim && sim.stoppedAt ? `Off · last stopped ${whenTest(sim.stoppedAt)} by ${whoTest(sim.stoppedBy || "")}` : "Off"}</span></div>
+        {canBoard && !on && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 }}>
+          <label className="cm-help" style={{ display: "grid", gap: 4 }}>Groups
+            <select data-testid="cm-sim-groups" value={simGroups} onChange={(e) => setSimGroups(Number(e.target.value))} style={{ minHeight: 44, minWidth: 84 }}>{[2, 4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+          <label className="cm-help" style={{ display: "grid", gap: 4 }}>Speed
+            <select data-testid="cm-sim-speed" value={simSpeed} onChange={(e) => setSimSpeed(Number(e.target.value))} style={{ minHeight: 44, minWidth: 132 }}><option value={1}>Real time</option><option value={10}>10x faster</option><option value={60}>60x faster</option></select></label>
+          <button className="cm-btn primary sm" data-testid="cm-sim-start" style={{ minHeight: 44 }} disabled={simBusy} onClick={() => doSim(true)}>Start simulation</button>
+        </div>}
+        {canBoard && on && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
+          <button className="cm-btn ghost sm" data-testid="cm-sim-stop" style={{ minHeight: 44 }} disabled={simBusy} onClick={() => doSim(false)}>Stop simulation</button>
+          <button className="cm-btn ghost sm" style={{ minHeight: 44 }} onClick={() => go("live")}>View on Live</button>
+        </div>}
+      </div>
+    );
+  };
+  const TestLog = () => {
+    const log: TestAudit[] = view?.testAudit || [];
+    const what = (e: TestAudit) => {
+      if (e.action === "sim-start") return `Started the simulation (${e.detail?.groups} groups, ${e.detail?.speed === 1 ? "real time" : `${e.detail?.speed}x`})`;
+      if (e.action === "sim-stop") return "Stopped the simulation";
+      const ev: any[] = Array.isArray(e.detail?.events) ? e.detail.events : [];
+      const kinds = ["outing", "tournament", "league", "cup"].map((k) => { const n = ev.filter((x) => x.type === k).length; return n ? `${n} ${k === "cup" ? (n === 1 ? "Ryder Cup" : "Ryder Cups") : n === 1 ? k : k + "s"}` : ""; }).filter(Boolean);
+      const extra = [e.detail?.testRounds ? `${e.detail.testRounds} listed test ${e.detail.testRounds === 1 ? "round" : "rounds"}` : "", e.detail?.simulationStopped ? "the running simulation" : ""].filter(Boolean);
+      const all = [...kinds, ...extra];
+      return all.length ? `Reset test activity: removed ${all.join(", ")}${ev.length ? ` (${ev.map((x) => x.name || x.code).slice(0, 6).join(", ")}${ev.length > 6 ? ", ..." : ""})` : ""}` : "Reset test activity: nothing to remove";
+    };
+    return (
+      <div className="cm-panel" data-testid="cm-testlog">
+        <h3>Reset and simulation log</h3>
+        {!log.length ? <p className="cm-help" style={{ marginTop: 0 }}>Nothing yet. Resets and simulation starts and stops are recorded here.</p> : log.slice(0, 12).map((e, i) => (
+          <div className="cm-roster" key={`${e.at}-${i}`} data-testid="cm-testlog-row"><div style={{ flex: 1, minWidth: 0 }}>
+            <div className="nm" style={{ whiteSpace: "normal" }}>{what(e)}</div>
+            <div className="sub">{whenTest(e.at)} · by {whoTest(e.by)}</div></div></div>
+        ))}
+      </div>
+    );
+  };
   const doRecovery = async () => { const r = await generateRecoveryCodes(); if (r.ok && r.codes) setRecovery(r.codes); else setMsg(r.error || "Set a username + password in your profile first."); };
   const doSignout = async () => { const r = await rotateSecret(); setMsg(r.ok ? "Signed out of all other devices." : (r.error || "Couldn't sign out other devices.")); };
 
@@ -879,18 +957,21 @@ export default function CourseMgmt() {
           <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(recovery.join("\n"), "rec")}>{copied === "rec" ? <Check size={13} /> : <Copy size={13} />} Copy all</button></div>}
         <div className="cm-roster"><span className="av"><LogOut size={15} /></span><div style={{ flex: 1 }}><div className="nm">Sign out other devices</div><div className="sub">Keeps this device signed in</div></div><button className="cm-btn ghost sm" onClick={doSignout}>Sign out others</button></div>
       </div>
-      {isTest && canEvents && <div className="cm-sec"><div className="sh">Sandbox</div>
+      {isTest && canBoard && <div className="cm-sec"><div className="sh">Sandbox</div>
         <div className="cm-panel" data-testid="cm-testcourse" style={{ marginBottom: 12 }}>
           <h3>Test course</h3>
           <p className="cm-help" style={{ marginTop: 0 }}><strong>GS2 Test Golf Club</strong> · 18 holes · par 72 · Blue, White and Red tees. A made-up course with a full hole map, so every format, the hole view and distances can be tried without being at a course. Staff of this club find it by searching "GS2 Test" when choosing a course; other golfers never see it. Rounds played on it are test rounds and never count in anyone's stats or handicap estimate.</p>
           {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 10 }} onClick={doResetCourse}>Reset test course</button>}
         </div>
+        {SimPanel()}
         <TestActivity />
-        <div style={{ border: "1px solid rgba(216,63,47,.3)", background: "rgba(216,63,47,.04)", borderRadius: 12, padding: 14 }}>
-          <div style={{ fontWeight: 700, color: "var(--over)", fontSize: 13, marginBottom: 5 }}>Clear event list</div>
-          <p className="cm-help" style={{ marginTop: 0 }}>Removes this club's outings from its <strong>event list</strong>. It does <strong>not</strong> delete the outings or invalidate their join codes — existing outings keep working and keep their codes; they're just no longer listed here. Test club only.</p>
-          <button className="cm-btn ghost sm" style={{ marginTop: 10, color: "var(--over)", borderColor: "rgba(216,63,47,.35)" }} onClick={doReset}>Clear event list</button>
-        </div></div>}
+        {canEvents && <div className="cm-panel" data-testid="cm-testreset" style={{ marginBottom: 12, borderColor: "rgba(216,63,47,.3)" }}>
+          <h3>Reset test activity</h3>
+          <p className="cm-help" style={{ marginTop: 0 }}>Removes this test club's events (outings, tournaments, leagues and Ryder Cups), clears the test activity list and stops the simulation. Only test data is removed. Each reset is recorded below with who did it, when, and what was removed.</p>
+          <button className="cm-btn ghost sm" data-testid="cm-testreset-btn" style={{ marginTop: 10, minHeight: 44, color: "var(--over)", borderColor: "rgba(216,63,47,.35)" }} onClick={doReset}>Reset test activity</button>
+        </div>}
+        {TestLog()}
+      </div>}
     </>
   );
 
@@ -931,6 +1012,9 @@ export default function CourseMgmt() {
           {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}
           <div className="cm-content">
             {msg && <div className="cm-msg">{msg}</div>}
+            {/* P13 (workstream D) — simulated groups are never mistaken for golfers: labelled wherever the field shows. */}
+            {isTest && (section === "live" || section === "reports" || section === "overview") && rounds.some((r: any) => r && r.simulated) && (
+              <div className="cm-simnote" data-testid="cm-sim-ribbon" role="status">Simulated groups are showing. They are made up for testing and are not real golfers.{canBoard && <button className="cm-btn ghost sm" style={{ minHeight: 44 }} onClick={() => doSim(false)} disabled={simBusy}>Stop simulation</button>}</div>)}
             {/* LOAD9 — the branded loader while the club (essential) is read: never the "you're not in a club" forms
                 before membership is known, never an empty hero. Course Management's shell and nav stay put. */}
             {!detail && !builder && ((!orgsReady && !orgId) || (!!orgId && (viewFor !== orgId || (!view && !orgsReady)))) ? <GsLoading label="Opening Course Management" onRetry={() => { loadOrgs(); if (orgRef.current) openOrg(orgRef.current); }} /> :
