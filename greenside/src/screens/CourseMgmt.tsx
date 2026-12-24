@@ -315,12 +315,14 @@ export default function CourseMgmt() {
   const [orgsReady, setOrgsReady] = useState(false);   // LOAD9 — membership known (until then: the branded loader, never the "no club" forms)
   useEffect(() => { if (orgsReady && !orgId) loadClaims(); /* eslint-disable-next-line */ }, [orgsReady, orgId]); // GAP-4i: only the onboarding screen shows them
   const [viewFor, setViewFor] = useState("");          // LOAD9 — the org whose read has answered
+  const viewForRef = useRef(""); viewForRef.current = viewFor;
   const lastOrgKey = acct ? `gs:cm:lastOrg:${acct.id}` : "";
+  const recheckRef = useRef(false); const loadOrgsRef = useRef<() => Promise<void>>(async () => {});
   const loadOrgs = async () => {
     try {
       const r = await fetch("/api/account/me", { headers: authHeaders() }); if (!r.ok && r.status !== 401 && r.status !== 403) throw new Error("unreachable"); const d: any = await r.json(); setMyOrgs(d.orgs || []); setPlatformOwner(d.platformOwner === true); setOrgsErr(false);
       // LOAD9 — the speculatively opened club must be one this account belongs to; otherwise drop it and its data.
-      if (orgRef.current && !(d.orgs || []).some((o: any) => o.orgId === orgRef.current)) { orgRef.current = ""; setOrgId(""); setView(null); setViewFor(""); clearSensitive(); try { if (lastOrgKey) localStorage.removeItem(lastOrgKey); } catch { /* */ } }
+      if (orgRef.current && !(d.orgs || []).some((o: any) => o.orgId === orgRef.current)) { { let last = ""; try { last = lastOrgKey ? localStorage.getItem(lastOrgKey) || "" : ""; } catch { /* */ } if (last === orgRef.current || viewForRef.current === orgRef.current) setMsg("You no longer have access to that club. Ask its owner for a new invite if that is a mistake."); } orgRef.current = ""; setOrgId(""); setView(null); setViewFor(""); clearSensitive(); try { if (lastOrgKey) localStorage.removeItem(lastOrgKey); } catch { /* */ } }
       // If the page was opened on an outing deep link, open THAT org; otherwise the first one.
       const want = parseDetailHash()?.orgId;
       if (!orgRef.current) {
@@ -330,6 +332,7 @@ export default function CourseMgmt() {
     } catch { setOrgsErr(true); }
     setOrgsReady(true);   // LOAD9
   };
+  loadOrgsRef.current = loadOrgs;
   // Clear all sensitive/derived GPS state (on org/account change, auth failure, or a prolonged outage).
   const clearSensitive = () => {
     setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); setCourse(null); setRanger({}); setSeenMap({}); setIntel(null); // [INTEL-NAV]
@@ -340,6 +343,10 @@ export default function CourseMgmt() {
     try { if (lastOrgKey) localStorage.setItem(lastOrgKey, id); } catch { /* */ }   // LOAD9
     poll();   // LOAD9 — the board in parallel with the org read (it was started only after the org answered)
     const v = await getOrg(id); if (orgRef.current !== id) return; // discard if the org changed meanwhile
+    // The club refused this account (removed from its staff): the server has taken the club off the account's list,
+    // so read the list again. It then opens another club of theirs, or the create / join forms. A club that merely
+    // could not be reached stays on the list and keeps the "could not be loaded" retry.
+    if (!v && !recheckRef.current) { recheckRef.current = true; void loadOrgsRef.current().finally(() => { recheckRef.current = false; }); }
     setViewFor(id);   // LOAD9
     setView(v); if (v) { setBrandName(v.org.branding?.displayName || ""); setPaceForm(normPaceSettings(v.pace)); setPaceCfg(normPaceSettings(v.pace)); setPaceOpen(!!v.paceOpen); setPaceLinks(v.paceLinks || []); }
   };
@@ -359,6 +366,7 @@ export default function CourseMgmt() {
         appliedSeqRef.current = seq;
         clearSensitive(); setConnErr("denied");
         const v = await getOrg(forOrg).catch(() => null); if (orgRef.current === forOrg) setView(v);
+        if (!v && orgRef.current === forOrg && !recheckRef.current) { recheckRef.current = true; void loadOrgsRef.current().finally(() => { recheckRef.current = false; }); } // removed from the club: see openOrg
         return;
       }
       if (!r.ok) { setConnErr("network"); return; }
@@ -525,7 +533,8 @@ export default function CourseMgmt() {
   const doInvite = async () => { if (!orgId) return; const r = await inviteStaff(orgId, inviteRole); if (r.ok && r.code) setInviteOut(`${orgId}~${r.code}`); else setMsg(r.error || "Couldn't create an invite."); };
   // FACSEC8 — say what a revocation actually did: admin access ends at once; open event sessions close per event.
   const revNote = (d: any) => { const rv = d?.revocation; if (!d?.ok || !rv) return; const n = (rv.pending || []).length; setMsg(rv.cleanup === "complete" ? "Access removed. Their club event access ended immediately and their open event sessions are closed." : `Access removed. Their club event access ended immediately; closing their open sessions in ${n} event${n === 1 ? "" : "s"} is still in progress and retries automatically.`); };
-  const doRole = async (id: string, r: OrgRole) => { if (!orgId) return; const d = await setRole(orgId, id, r); await openOrg(orgId); revNote(d); };
+  // A role change is not a removal: say the role changed (the removal sentence used to follow every change of role).
+  const doRole = async (id: string, r: OrgRole) => { if (!orgId) return; const d: any = await setRole(orgId, id, r); await openOrg(orgId); const rv = d?.revocation, n = (rv?.pending || []).length; setMsg(d?.ok ? `${staffName(id)} is now ${roleLabel[r]}. What they can open in this club changed straight away.` + (rv && rv.cleanup !== "complete" ? ` Closing their open event sessions in ${n} event${n === 1 ? "" : "s"} is still in progress and retries automatically.` : "") : (d?.message || "That role could not be changed.")); };
   // PREMIUM — a staff member is shown by name (the server adds it for owners and administrators); never by account id.
   const staffName = (id: string) => { const n = (view as any)?.memberNames?.[id]; return typeof n === "string" && n.trim() ? n.trim() : "Staff member"; };
   const doRevoke = async (id: string) => {
@@ -677,7 +686,7 @@ export default function CourseMgmt() {
     <>
       {noOrg ? (
         <>
-          <Empty icon={Building2} title="You're not in a course organization yet." sub2="Create one, join with an invite, or (platform owner) open the test club." />
+          <Empty icon={Building2} title="You're not in a course organization yet." sub2={platformOwner ? "Create one, join with an invite, or open the test club." : "Create one, or join with an invite from a club."} />
           <div className="cm-panel"><h3>Create an organization</h3>
             <input className="cm-input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Riverside Golf Club" onKeyDown={(e) => e.key === "Enter" && doCreate()} />
             <button className="cm-btn primary sm" style={{ marginTop: 9 }} onClick={doCreate}>Create</button></div>
@@ -689,9 +698,10 @@ export default function CourseMgmt() {
             <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Ask GS2 to confirm you speak for a course. A person reviews every claim; sending one does not change your access.</p>
             {claims.length > 0 && <ul className="clm-mine" data-testid="cm-claim-list">{claims.map((c) => <li key={c.id} data-status={c.status}><b>{c.course}</b><span>{CLAIM_STATUS[c.status] || c.status}</span></li>)}</ul>}
             <button className="cm-btn ghost sm" data-testid="cm-claim-open" onClick={() => setClaimOpen(true)}>Claim this course</button></div>
-          <div className="cm-panel"><h3>Platform owner</h3>
-            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GS2 Test Golf Club — a sandbox that uses the real system but never live data.</p>
-            <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>
+          {/* Offered to the platform owner only: everyone else was shown a button whose only answer was a refusal. */}
+          {platformOwner && <div className="cm-panel" data-testid="cm-open-testclub-first"><h3>Platform owner</h3>
+            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GS2 Test Golf Club: a sandbox that uses the real system but never live data.</p>
+            <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>}
         </>
       ) : (
         <>
@@ -966,10 +976,12 @@ export default function CourseMgmt() {
             {Object.entries(view?.members || {}).map(([id, r]) => { const nm = id === acct.id ? (acct.name || "You") : staffName(id); return (
               <div className="cm-roster cm-staffrow" key={id} data-testid="cm-staffrow"><span className="av" aria-hidden="true">{(nm[0] || "?").toUpperCase()}</span>
                 <div className="who"><div className="nm">{nm}{id === acct.id ? " (you)" : ""}</div><div className="sub">{roleLabel[r]}</div></div>
-                {canStaff && id !== acct.id && r !== "owner" && (<div className="acts">
-                  <select className="cm-input" aria-label={`Role for ${nm}`} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(role === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
+                {/* Owner is not a choice in the role list: ownership moves only through "Make owner" (they accept, the owner
+                    confirms). A second owner left by an earlier build can still be given another role or removed by an owner. */}
+                {canStaff && id !== acct.id && (r !== "owner" || role === "owner") && (<div className="acts">
+                  <select className="cm-input" aria-label={`Role for ${nm}`} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(r === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
                   <button className="cm-btn ghost sm" aria-label={`Remove ${nm}`} onClick={() => doRevoke(id)}>Remove</button>
-                  {role === "owner" && <button className="cm-btn ghost sm" aria-label={`Make ${nm} the owner`} onClick={() => doTransferStart(id)}>Make owner…</button>}
+                  {role === "owner" && r !== "owner" && <button className="cm-btn ghost sm" aria-label={`Make ${nm} the owner`} onClick={() => doTransferStart(id)}>Make owner…</button>}
                 </div>)}
               </div>
             ); })}

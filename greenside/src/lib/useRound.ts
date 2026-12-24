@@ -78,6 +78,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     try { const ck = outbox.cellKeyFor(kind, player, hole, key, group); return Number(ackedRevRef.current[ck]) || 0; } catch { return 0; }
   };
   const [missing, setMissing] = useState(false);
+  // The server refused a self-join (a club-run outing whose groups come from registration, or a foursome that does
+  // not exist). The golfer was added on this screen only; the refusal takes them off again and says why.
+  const [joinRefused, setJoinRefused] = useState<{ reason: string; n: number } | null>(null);
   const [testOnly, setTestOnly] = useState(false); // GAP-4a: refused as a GS2 Test Golf Club round (testers only)
   const [positions, setPositions] = useState<Record<string, { lat: number; lng: number; acc?: number; ts: number }>>({});
   const wsRef = useRef<WebSocket | null>(null);
@@ -201,6 +204,11 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
             const r = tracker.onDelta(serverBaseRef.current, d);
             if (r.resync) { try { sock.send(JSON.stringify({ type: "snapshot" })); } catch { /* */ } }
             if (r.state) reconcile(r.state);
+          }
+          else if (d.type === "joinRefused") {
+            const mine = meRef.current;
+            if (mine) setState((st) => (st && st.players.some((p) => p.id === mine && !(p as any).gid) ? { ...st, players: st.players.filter((p) => p.id !== mine) } : st));
+            setJoinRefused((x) => ({ reason: String(d.reason || ""), n: (x ? x.n : 0) + 1 }));
           }
           else if (d.type === "session" && d.sk && d.pid) { try { localStorage.setItem(`gs:sk:${code}:${d.pid}`, d.sk); } catch { /* */ } if (d.pid === meRef.current) { skRef.current = d.sk; const s = wsRef.current; if (s && s.readyState === 1) identify(s); } }
           else if (d.type === "shareAck" && d.id) {
@@ -576,5 +584,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
-  return { state, connected, missing, testOnly, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
+  return { state, connected, missing, testOnly, joinRefused, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
 }

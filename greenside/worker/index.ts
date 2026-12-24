@@ -4550,6 +4550,18 @@ const app = {
         const r = await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } });
         // [INTEL-NAV] shared rounds' codes never reach staff (links, ranger contacts and sightings carry the alias).
         const gv: any = await r.json().catch(() => ({}));
+        // The account's own list of clubs (a convenience copy, never an authority) follows the club's answer: a club
+        // that refuses this account is taken off the list, and a changed role is corrected. Removal by the club's owner
+        // cannot write to the removed person's account, so the list was left naming a club they could no longer open
+        // and Course Management stopped on "could not be loaded" for them.
+        if (r.status === 403 || (gv && gv.ok && typeof gv.role === "string")) {
+          try {
+            const mine: any[] = ((await (await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: "{}" })).json()) as any)?.orgs || [];
+            const row = mine.find((o) => o && o.orgId === orgId);
+            if (row && r.status === 403) await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ removeId: orgId }) });
+            else if (row && r.status !== 403 && row.role !== gv.role) await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ setRole: { orgId, role: gv.role } }) });
+          } catch { /* the list is only a convenience; the club's own answer stands */ }
+        }
         // PREMIUM — the staff roster shows people, not account ids. Only the owner and administrators (who manage the
         // roster) are sent the display names of the club's own members; nothing else about those accounts is read.
         if (gv && gv.ok && (gv.role === "owner" || gv.role === "admin") && gv.members && typeof gv.members === "object") {
