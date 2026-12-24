@@ -27,7 +27,7 @@ async function run() {
   const owner = await mkAccount("Owner");
   await mf.setOptions(mkOpts(owner.id));
   // P13 — guest and non-member flows run on an ORDINARY club: every event of the GS2 Test Golf Club is closed to
-  // anyone but its authorised testers (worker/p13_sandbox_gate_test.mjs proves that side).
+  // anyone but its authorised testers (worker/p13_sandbox_test.mjs section D proves that side).
   const org = (await J(await post("/api/org/create", owner, { name: "Ordinary Golf Club" }))).orgId;
   const code = (await J(await post(`/api/org/${org}/outing`, owner, { name: "Rel", lat: 43, lng: -88 }))).code;
   await J(await post(`/api/org/${org}/outing/${code}/registration`, owner, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 80, waitlist: true, collectEmail: "off" } }));
