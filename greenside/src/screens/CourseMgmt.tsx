@@ -23,6 +23,11 @@ import {
 } from "../lib/pace";
 import { fieldGroupRows, resolveFacilities } from "../lib/paceField";
 import PaceTvBoard from "../components/PaceTvBoard";
+import CourseBoardMap from "../components/tv/CourseBoardMap"; // DISPLAY-B
+import DisplayLayoutDialog from "../components/tv/DisplayLayoutDialog";
+import DisplayCourseDialog from "../components/tv/DisplayCourseDialog";
+import { validCourseId } from "../lib/courseMapIdentity";
+import { DEFAULT_LAYOUT, fetchDisplay, rememberLayout, storedLayout, tvLink as buildTvLink, useCourseDisplay, type TvLayout } from "../lib/courseDisplay";
 import OrgTournaments from "../components/tournament/OrgTournaments"; // WS-T5 — the club's tournaments for staff
 import { ClubLeagues, ClubCups, CompSwitch, ScopeNote, useClubComps, compCounts, type CompSection } from "../components/facility/ClubCompetitions"; // COURSE-COMP
 import { privateToursAvailable, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
@@ -222,6 +227,10 @@ export default function CourseMgmt() {
   const [seenPick, setSeenPick] = useState<Record<string, number>>({});
   const [paceForm, setPaceForm] = useState<PaceSettings | null>(null);
   const [tvFull, setTvFull] = useState(false);
+  // DISPLAY-B — the club's course is loaded by itself (never through a round) for Live Course and the clubhouse board
+  const [tvLayout, setTvLayout] = useState<TvLayout>(DEFAULT_LAYOUT);
+  const [tvOpts, setTvOpts] = useState(false);
+  const [dcOpen, setDcOpen] = useState(false);
   const [tvMap, setTvMap] = useState<Record<string, number>>({});              // F-D — server tracking numbers (staff "TV #")
   const [tvData, setTvData] = useState<any>(null);                              // F-D — public TV payload (staff preview)
   const [tvErr, setTvErr] = useState("");
@@ -337,10 +346,11 @@ export default function CourseMgmt() {
       if (lastOkRef.current && Date.now() - lastOkRef.current > DROP_MS) clearSensitive();
     }
   };
-  const fetchGreens = async (lat: number, lng: number, forOrg: string) => {
+  const fetchGreens = async (lat: number, lng: number, forOrg: string, cid?: string | null) => {
     const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
     try {
-      const r = await fetch(`/api/holemap?lat=${lat}&lng=${lng}`); const d: any = await r.json();
+      // DISPLAY-B: by the round's catalog identity when it has one (the same shared map its golfers are served)
+      const r = await fetch(`/api/holemap?lat=${lat}&lng=${lng}${cid ? `&cid=${encodeURIComponent(cid)}` : ""}`, cid ? { headers: authHeaders() } : undefined); const d: any = await r.json();
       // P1 — discard a late geometry response if the org or the selected course changed meanwhile, so
       // one course's geometry is never applied to another.
       if (orgRef.current !== forOrg || greensFor.current !== key) return;
@@ -365,7 +375,7 @@ export default function CourseMgmt() {
   useEffect(() => {
     if (!orgId || section !== "clubhouse") return;
     let live = true; const forOrg = orgId;
-    const load = async () => { const r = await fetchTv(forOrg); if (!live || orgRef.current !== forOrg) return; if (r.ok) { setTvData(r.data); setTvErr(""); } else setTvErr(r.status === 403 ? "Your role cannot view this board." : "Couldn't refresh the board. Retrying."); };
+    const load = async () => { let r = await fetchDisplay(forOrg); if (!r.ok && r.status === 404) r = await fetchTv(forOrg); /* an older server: the pace payload alone */ if (!live || orgRef.current !== forOrg) return; if (r.ok) { setTvData(r.data); setTvErr(""); } else setTvErr(r.status === 403 ? "Your role cannot view this board." : "Couldn't refresh the board. Retrying."); };
     setTvData(null); load(); const t = setInterval(load, 20000);
     return () => { live = false; clearInterval(t); };
   }, [orgId, section]);
@@ -384,15 +394,17 @@ export default function CourseMgmt() {
   // P1 — load geometry for the SELECTED physical course only (never the first round's), re-running when
   // the course set or selection changes; late responses are discarded by fetchGreens.
   useEffect(() => {
-    const cs = Array.from(new Map(resolveFacilities(rounds).filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility as string, { lat: r.state.lat, lng: r.state.lng }])).entries());
+    const cs = Array.from(new Map(resolveFacilities(rounds).filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility as string, { lat: r.state.lat, lng: r.state.lng, cid: validCourseId(r.state.courseId) && !r.state.courseLayout && !(Array.isArray(r.state.nines) && r.state.nines.length) ? r.state.courseId as string : null }])).entries());
     const eff = cs.find(([k]) => k === selCourse) || cs[0];
     if (!eff) { if (greensFor.current) { setCourse(null); setGreens([]); setHolePos({}); setHolesGeo([]); greensFor.current = ""; } return; }
     const [, c] = eff; const key = `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
     setCourse({ lat: c.lat, lng: c.lng });
-    if (greensFor.current !== key) { greensFor.current = key; fetchGreens(c.lat, c.lng, orgRef.current); }
+    if (greensFor.current !== key) { greensFor.current = key; fetchGreens(c.lat, c.lng, orgRef.current, c.cid); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selCourse, rounds]);
 
+  const courseDisp = useCourseDisplay(orgId, undefined, !!orgId && !!acct);
+  useEffect(() => { setTvLayout(storedLayout(orgId) || DEFAULT_LAYOUT); setTvFull(false); setTvOpts(false); setDcOpen(false); }, [orgId]);
   const comps = useClubComps(orgId, compsTick); // COURSE-COMP — the club's leagues + Ryder Cups (status lines)
   if (!acct) {
     return (
@@ -701,14 +713,24 @@ export default function CourseMgmt() {
                 <Suspense fallback={<div className="cm-gl-load"><GsLoading inline label="Loading course map" timeoutMs={0} /></div>}>
                   <CourseMapGL center={course} greens={greens} groups={fDots} holes={holesGeo} focus={focus} />
                 </Suspense>
-              ) : <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dbe3f0", textAlign: "center", padding: 20 }}>No live event with coordinates yet. The map appears once a group is out and sharing, or an outing's course has a saved hole map.</div>}
+              ) : courseDisp.data?.state === "mapped" && courseDisp.data.map ? (
+                <div className="dsp-staffmap" data-testid="lc-course">{/* DISPLAY-B: the course is drawn with nobody out */}
+                  <CourseBoardMap holes={courseDisp.data.map.holes} markers={[]} label={`${courseDisp.data.course?.name || "Course"} map`} />
+                  <span className="dsp-staffmap-tag">{courseDisp.data.course?.name}{courseDisp.data.course?.test ? " · test geometry, not a real course" : ""} · no groups out</span>
+                </div>
+              ) : <div data-testid="lc-nocourse" style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dbe3f0", textAlign: "center", padding: 20 }}>{
+                !courseDisp.data ? "Loading the course…"
+                : courseDisp.data.state === "unset" ? "No course is set for this club yet. Choose it in Clubhouse and it stays here whether or not groups are out."
+                : courseDisp.data.state === "unmapped" ? `${courseDisp.data.course?.name || "This course"} has not been mapped yet. It has been sent to GS2 course data for mapping; nothing is needed from you.`
+                : courseDisp.data.state === "checking" ? `The map for ${courseDisp.data.course?.name || "this course"} is being checked, so it is not shown for now.`
+                : "The course map could not be loaded just now. It will appear by itself."}</div>}
             </div>
             <div className="cm-legend">
               <span><span className="cm-lg1" /> Measured GPS (sharing)</span>
               <span><span className="cm-lg2" /> Estimated from scoring hole</span>
               <span><span className="cm-lg3" /> Stale / stopped sharing</span>
             </div>
-            {course && fDots.length === 0 && <p className="cm-help" style={{ textAlign: "center" }}>{greens.length === 0 ? "This course has no saved hole map yet, so groups can't be placed. Open a round here once to build it." : "No groups match the current filters."}</p>}
+            {course && fDots.length === 0 && <p className="cm-help" style={{ textAlign: "center" }}>{greens.length === 0 ? "This course has no saved hole map yet, so groups can't be placed. It is queued for GS2 course data; nothing is needed from you." : "No groups match the current filters."}</p>}
           </div>
           <div className="cm-detail">
             {selG ? (
@@ -819,15 +841,26 @@ export default function CourseMgmt() {
     if (!orgId) return;
     const r = await setTvKey(orgId, action);
     if (!r.ok) { setMsg(r.status === 403 ? "Only pro-shop staff and above can manage the display link." : (r.error || "Couldn't update the display link.")); return; }
-    if (action === "create" && r.key) { setTvLink(`${location.origin}${location.pathname}#/tv/${orgId}/${r.key}`); setTvDisplay({ enabled: true, at: Date.now() }); }
+    if (action === "create" && r.key) { setTvLink(buildTvLink(`${location.origin}${location.pathname}`, orgId, r.key, tvLayout)); setTvDisplay({ enabled: true, at: Date.now() }); }
     else { setTvLink(""); setTvDisplay({ enabled: false }); }
   };
   const PaceBoard = () => (
     <>
-      <PaceTvBoard data={tvData} error={tvErr} full={tvFull} onToggleFull={() => setTvFull(!tvFull)} />
+      <PaceTvBoard data={tvData} error={tvErr} full={tvFull} course={courseDisp.data} layout={tvLayout} onChooseCourse={canBoard ? () => setDcOpen(true) : undefined}
+        onToggleFull={() => { if (tvFull) { setTvFull(false); try { if (document.fullscreenElement) void document.exitFullscreen().catch(() => { /* */ }); } catch { /* */ } } else setTvOpts(true); }} />
+      {tvOpts && <DisplayLayoutDialog value={tvLayout} mapped={courseDisp.data?.state === "mapped"} startLabel="Start TV mode" onClose={() => setTvOpts(false)}
+        onStart={(l) => { setTvLayout(l); rememberLayout(orgId, l); setTvOpts(false); setTvFull(true); try { const el: any = document.documentElement; if (el.requestFullscreen) void el.requestFullscreen().catch(() => { /* the board still fills the window */ }); } catch { /* */ } }} />}
+      {dcOpen && <DisplayCourseDialog orgId={orgId} onClose={() => setDcOpen(false)} onSaved={() => { setDcOpen(false); courseDisp.reload(); }} />}
+      {!tvFull && courseDisp.data && <div className="cm-panel dsp-coursepanel" data-testid="dsp-coursepanel">
+        <h3><MapPin size={15} /> Course on your displays</h3>
+        <p className="cm-help" style={{ marginTop: 0 }}>{courseDisp.data.course
+          ? <><b>{courseDisp.data.course.name}</b>{courseDisp.data.course.test ? " (test geometry: a synthetic course, not a real golf course)" : courseDisp.data.course.auto ? " (taken from your latest event)" : ""}. {courseDisp.data.state === "mapped" ? "It stays on Live Course and your clubhouse screens whether or not groups are out." : "Its map is not available yet, so screens show the leaderboard and pace list."}</>
+          : "No course is set yet. Choose it once and it stays on Live Course and your clubhouse screens."}</p>
+        {canBoard && !courseDisp.data.course?.test && <button className="cm-btn ghost sm" onClick={() => setDcOpen(true)}>{courseDisp.data.course ? "Change course" : "Choose course"}</button>}
+      </div>}
       {canBoard && !tvFull && <div className="cm-panel pz-tvlink">
         <h3><Tv size={15} /> Clubhouse display link</h3>
-        <p className="cm-help" style={{ marginTop: 0 }}>Open this board on a clubhouse TV without signing in as staff. The link shows exactly what you see above and nothing else.{tvDisplay.enabled ? ` A link is active${tvDisplay.at ? ` (created ${new Date(tvDisplay.at).toLocaleDateString([], { month: "short", day: "numeric" })})` : ""}.` : " No link is active."}</p>
+        <p className="cm-help" style={{ marginTop: 0 }}>Open this board on a clubhouse TV without signing in as staff. The link shows exactly what you see above and nothing else, and opens in the layout you last chose in TV mode (the screen can change it).{tvDisplay.enabled ? ` A link is active${tvDisplay.at ? ` (created ${new Date(tvDisplay.at).toLocaleDateString([], { month: "short", day: "numeric" })})` : ""}.` : " No link is active."}</p>
         {tvLink && <div className="pz-tvlink-out"><code>{tvLink}</code><button className="cm-btn ghost sm" onClick={() => copy(tvLink, "tv")}>{copied === "tv" ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}</button></div>}
         {tvLink && <p className="cm-help">Copy it now; for security it is not shown again. Creating a new link turns off the old one.</p>}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -945,8 +978,8 @@ export default function CourseMgmt() {
               {section === "cups" && <ClubCups orgId={orgId} canEvents={canEvents} />}
               <ScopeNote />
             </>)}
-            {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Live />)}
-            {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : <PaceBoard />)}
+            {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : Live())}
+            {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : PaceBoard())}
             {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <PaceReports orgId={orgId} />)}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}
             {section === "settings" && (noOrg ? <Empty icon={SettingsIcon} title="Select or create a club first." sub2="Head to Overview." /> : SettingsSec())}

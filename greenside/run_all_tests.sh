@@ -316,6 +316,7 @@ run "P12R3 account-based platform administration" "node" worker/p12r3_adminauth_
 run "P12R3 integration (admin gate x shared map x workspace x sandbox x engine)" "node" worker/p12r3_integration_test.mjs
 run "P12R3 mapping workspace workflow (draft, preview, publish, revisions)" "node" worker/p12r3_workspace_test.mjs
 run "P12R3 Mapping Center (automatic review tasks, dedup, caps, outage, revalidation)" "node" worker/p12r3_mapcenter_test.mjs
+run "DISPLAY-B course displays (course independent of live activity, markers, privacy, tenants, holds, fallbacks)" "node" worker/display_course_test.mjs
 run "P12R3 golfer pin suggestions (plausibility, binding, abuse controls, review)" "node" worker/p12r3_pins_test.mjs
 run "P12R3 nine-to-loop assignment (27/36-hole fixtures, banking, admin apply with a loop)" "node" worker/p12r3_loops_test.mjs
 run "P12R3 card unit (recorded per course; metric card end to end)" "node" worker/p12r3_cardunit_test.mjs
