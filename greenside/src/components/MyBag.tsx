@@ -426,14 +426,15 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
           <button className={unit === "m" ? "on" : ""} aria-pressed={unit === "m"} onClick={() => setUnitPref("m")}>m</button>
         </div>
       </div>
-      <p className="mybag-sub">Add your clubs and typical carry distances. Optional — you can play without a bag. Drag the handle to reorder.</p>
+      {/* PREMIUM — the how-to is for an empty bag. Once there are clubs the handle and the Edit button are the
+          instructions, and the sentence was three lines of grey above every bag. */}
+      {bag.length === 0 && <p className="mybag-sub">Add your clubs and typical carry distances. Optional: you can play without a bag.</p>}
       <p id="bag-handle-help" className="sr-only">Press Space or Enter to pick up the club, the up and down arrow keys to move it, Space or Enter to drop, and Escape to cancel.</p>
       <div className="sr-only" aria-live="assertive" aria-atomic="true" data-testid="bag-live">{live}</div>
 
       {bag.length === 0 && (
         <div className="mybag-empty">
           <button className="mybag-starter" onClick={addStarter}>Add a standard set</button>
-          <span>or add clubs one at a time below.</span>
         </div>
       )}
 
@@ -479,7 +480,7 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
         </div>
       )}
 
-      <button className="mybag-add" ref={addRef} onClick={openAdd}><Plus size={16} /> Add a club</button>
+      <button className={"mybag-add" + (bag.length === 0 ? " is-first" : "")} ref={addRef} onClick={openAdd}><Plus size={16} /> Add a club</button>
 
       {form && (
         <ClubForm

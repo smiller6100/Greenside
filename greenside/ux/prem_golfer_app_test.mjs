@@ -265,17 +265,15 @@ async function auditOne(st, combo) {
       for (const x of a.overlapI) F("overlap-interactive", x.sig, x);
       for (const x of a.overlapT) F("text-overlap", x.sig, x);
       for (const x of a.clipped) F("clipped-text", x.sig, x);
-      for (const x of a.truncated) F("truncated", x.sig, x);
+      for (const x of a.truncated) F(x.num ? "truncated-number" : "truncated", x.sig, x);
       // Grid cells (a scorecard cell, a tee-table number) are as wide as their column: nine holes and a total cannot
       // each be 44 pt wide on a phone. They must still be 44 pt TALL, and each opens a full-size editor or a keypad.
       for (const x of a.small) { if (GRID_CELL.test(x.sig) && x.h >= 43.5) continue; F("tap-target", x.sig, x); }
-      for (const x of a.contrast) F("low-contrast", x.sig, x);
+      for (const x of a.contrast) F(x.number ? "low-contrast-number" : "low-contrast", x.sig, x);
       for (const x of a.emoji) F("emoji", x.sig, x);
-      for (const x of a.popups) F("popup-no-close", x.sig, x);
-      if (a.deadEnd) F("dead-end", "screen", { text: "no control in view" });
-      for (const x of a.numHidden) F("number-hidden", x.sig, x);
-      for (const x of a.safe) { if (/^canvas\.maplibregl-canvas@/.test(x.sig)) continue; /* the map itself is full-bleed by design; its controls are not */ F("safe-area", x.sig, x); }
-      for (const x of a.outdoor) F("outdoor-number", x.sig, x);
+      for (const x of a.noClose) F("popup-no-close", x.sig, x);
+      if (a.deadEnd) F("dead-end", "screen", a.deadEnd);
+      for (const x of a.safeArea) { if (/^canvas\.maplibregl-canvas@/.test(x.sig)) continue; /* the map itself is full-bleed by design; its controls are not */ F("safe-area", x.sig, x); }
       for (const x of a.dupes) F("duplicate-control", x.sig, x);
       for (const x of a.nested || []) F("nested-action", x.sig, x);
       if (cls.cls > 0.05) F("layout-shift", "cls", { cls: Math.round(cls.cls * 1000) / 1000, shifts: cls.shifts.slice(0, 6) });

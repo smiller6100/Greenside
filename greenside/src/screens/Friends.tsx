@@ -20,6 +20,9 @@ export default function Friends() {
   const [data, setData] = useState<FriendList>(EMPTY);
   const [partners, setPartners] = useState<any[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // PREMIUM — the list could not be read (offline, or the server failed). The screen used to say "No friends yet",
+  // which is untrue for a golfer who has some: it now says what happened and offers to try again.
+  const [loadFail, setLoadFail] = useState<"" | "offline" | "failed">("");
   const [who, setWho] = useState("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
@@ -29,8 +32,8 @@ export default function Friends() {
 
   const load = useCallback(async () => {
     const r = await friendList();
-    if (r.ok) setData({ friends: r.friends || [], incoming: r.incoming || [], outgoing: r.outgoing || [], blocked: r.blocked || [], privacy: r.privacy || EMPTY.privacy });
-    else if (r.error !== "offline") setMsg({ text: friendErr(r.error), err: true });
+    if (r.ok) { setLoadFail(""); setData({ friends: r.friends || [], incoming: r.incoming || [], outgoing: r.outgoing || [], blocked: r.blocked || [], privacy: r.privacy || EMPTY.privacy }); }
+    else { setLoadFail(r.error === "offline" ? "offline" : "failed"); if (r.error !== "offline") setMsg({ text: friendErr(r.error), err: true }); }
     const d = await syncDown(); if (d) setPartners(d.friends || []);
     setLoaded(true);
   }, []);
@@ -91,7 +94,7 @@ export default function Friends() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><span /></header>
-      <div className="panel" data-testid="friends">
+      <div className="panel pf-panel" data-testid="friends">
         <div className="field"><span>Add a friend</span>
           <div className="pf-coderow">
             <input className="dash-pw" style={{ margin: 0 }} value={who} onChange={(e) => setWho(e.target.value.trim())} onKeyDown={(e) => { if (e.key === "Enter") void doAdd(); }} placeholder="@username or friend code" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Username or friend code" data-testid="fr-add-in" />
@@ -100,10 +103,13 @@ export default function Friends() {
           <p className={`fr-msg${msg?.err ? " err" : ""}`} role="status" aria-live="polite" data-testid="fr-msg">{msg?.text || "Enter their exact username. They choose whether to accept."}</p>
         </div>
 
+        {/* PREMIUM — every section below is laid out only once the first answer is in: requests and friends used to
+            arrive a moment after the page and push the privacy switches and the friend code down (CLS 0.15). */}
+        {!loaded ? <section className="fr-sec" data-testid="fr-friends" aria-busy="true"><h3>Your friends</h3><p className="fr-empty" role="status">Loading…</p></section> : <>
         {data.incoming.length > 0 && (
           <section className="fr-sec" data-testid="fr-incoming"><h3>Requests</h3>
             {data.incoming.map((f) => (
-              <div className="fr-row" key={f.id} data-fr={f.id}>
+              <div className="fr-row fr-row-stack" key={f.id} data-fr={f.id}>
                 <div className="fr-who"><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></div>
                 <div className="fr-acts">
                   <button className="fr-btn go" disabled={!!busy} onClick={() => run("acc:" + f.id, () => friendRespond(f.id, true), `You and ${f.name} are now friends.`)}>Accept</button>
@@ -116,8 +122,10 @@ export default function Friends() {
         )}
 
         <section className="fr-sec" data-testid="fr-friends"><h3>Your friends</h3>
-          {data.friends.length === 0
-            ? <p className="fr-empty">{loaded ? "No friends yet. Send a request with their username above." : "Loading…"}</p>
+          {loadFail && data.friends.length === 0
+            ? <div className="fr-fail" role="alert" data-testid="fr-load-failed"><p>{loadFail === "offline" ? "You're offline, so your friends could not be loaded." : "Your friends could not be loaded just now."}</p><button className="fr-btn" disabled={!!busy} onClick={() => run("reload", async () => ({ ok: true }))}>Try again</button></div>
+            : data.friends.length === 0
+            ? <p className="fr-empty">No friends yet. Send a request with their username above.</p>
             : data.friends.map((f) => (
               <div className="fr-row" key={f.id} data-fr={f.id}>
                 <button className="fr-who" onClick={() => open(f)} aria-label={`${f.name}: view shared golf`}><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></button>
@@ -137,11 +145,12 @@ export default function Friends() {
           </section>
         )}
 
-        <section className="fr-sec" data-testid="fr-privacy"><h3>What friends can see</h3>
-          <label className="fr-toggle"><span>My rounds</span><input type="checkbox" checked={data.privacy.rounds} onChange={(e) => setPriv({ rounds: e.target.checked })} data-testid="fr-share-rounds" /></label>
-          <label className="fr-toggle"><span>My statistics</span><input type="checkbox" checked={data.privacy.stats} onChange={(e) => setPriv({ stats: e.target.checked })} data-testid="fr-share-stats" /></label>
+        {/* PREMIUM — with the list unread the switches would show "off" whatever they really are, so they wait. */}
+        {!loadFail && <section className="fr-sec" data-testid="fr-privacy"><h3>What friends can see</h3>
+          <label className="fr-toggle"><span>My rounds</span><input type="checkbox" role="switch" className="gs-switch" checked={data.privacy.rounds} onChange={(e) => setPriv({ rounds: e.target.checked })} data-testid="fr-share-rounds" /></label>
+          <label className="fr-toggle"><span>My statistics</span><input type="checkbox" role="switch" className="gs-switch" checked={data.privacy.stats} onChange={(e) => setPriv({ stats: e.target.checked })} data-testid="fr-share-stats" /></label>
           <p className="hint" style={{ margin: "6px 0 0" }}>Private until you switch these on. Only friends you have accepted, and only your own scores.</p>
-        </section>
+        </section>}
 
         <div className="field fr-sec"><span>Your friend code</span>
           <button className="pf-link" onClick={copyCode}><code style={{ flex: 1, textAlign: "left", fontSize: 13 }}>{acc.id}</code>{copied ? <Check size={16} /> : <Copy size={16} />}</button>
@@ -172,6 +181,7 @@ export default function Friends() {
             ))}
           </section>
         )}
+        </>}
       </div>
 
       {card && (
@@ -197,7 +207,7 @@ export default function Friends() {
                   {v.rounds.length === 0 ? <p className="hint">No rounds yet.</p> : (
                     <div className="pf-cardrounds fr-rounds" data-testid="fr-view-rounds">
                       {v.rounds.map((r, i) => (
-                        <div className="pf-cr" key={i}><span>{r.courseName}</span><b>{r.gross} ({fmtToPar(r.toPar)}){r.kind === "full18" ? "" : ` thru ${r.holesPlayed}`}</b><em>{fmtDate(r.playedAt)}</em></div>
+                        <div className="pf-cr" key={i}><span className="fr-rd"><span>{r.courseName}</span><em>{fmtDate(r.playedAt)}{r.kind === "full18" ? "" : ` · ${r.holesPlayed} holes`}</em></span><b>{r.gross} ({fmtToPar(r.toPar)})</b></div>
                       ))}
                     </div>
                   )}

@@ -76,7 +76,7 @@ await A.pg.locator('[data-testid="fr-share-rounds"]').check();
 ok(!!(await until(async () => (await api("/api/friends", ANA)).privacy.rounds === true)) && await A.pg.locator('[data-testid="fr-share-rounds"]').isChecked(), "2: Ana switches 'My rounds' on (stored on her account)");
 { const v = await openAna(B.pg);
   const row = v.locator('[data-testid="fr-view-rounds"] .pf-cr');
-  ok((await row.count()) === 1 && /^Pebble Creek GC\s*78 \(\+6\)\s*Jun 14, 2026$/.test((await row.innerText()).replace(/\n/g, " ").trim()), `2: Ben now sees her round: course, score and date (${(await row.innerText().catch(() => "")).replace(/\n/g, " ")})`);
+  ok((await row.count()) === 1 && /^Pebble Creek GC\s*Jun 14, 2026\s*78 \(\+6\)$/.test((await row.innerText()).replace(/\n/g, " ").trim()), `2: Ben now sees her round: course with its date under it, then the score (PREMIUM: was course, score, date in three columns that wrapped) (${(await row.innerText().catch(() => "")).replace(/\n/g, " ")})`);
   ok((await v.locator('[data-testid="fr-view-stats"]').count()) === 0, "2: statistics are still closed");
   ok(!/Hiddenpartner|WSGF1/.test(await v.innerText()), "2: no other golfer from her round and no round code is shown");
   const rb = await row.boundingBox(), vb = await v.boundingBox();

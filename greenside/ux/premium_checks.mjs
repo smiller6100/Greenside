@@ -46,9 +46,15 @@ export const offScale = (v, scale, tol = 0.5) => !scale.some((s) => Math.abs(s -
 
 // ---- severity: which automated findings are P0 (gate-failing) ----
 export const P0_KINDS = new Set(["overlap-interactive", "h-overflow", "console-error", "page-error", "emoji"]);
-// PREM — the premium rules added in the final audit. They are reported app-wide by ux/premium_audit.mjs and are
-// gate-failing in the area gates that have cleared them (ux/prem_golfer_app_test.mjs).
-export const PREM_KINDS = new Set(["popup-no-close", "dead-end", "number-hidden", "safe-area", "outdoor-number", "layout-shift"]);
+// PREM — the premium rules of the final audit, one definition for every area. They are reported app-wide (P1) by
+// ux/premium_audit.mjs and are gate-failing in the area gates that have cleared them: a popup with no visible
+// "Close", a screen with nothing to tap, a number hidden behind an ellipsis, a control or text under the notch or
+// home indicator, a large number that is hard to read outdoors, a layout that jumps under the golfer.
+export const PREM_KINDS = new Set(["popup-no-close", "dead-end", "truncated-number", "safe-area", "low-contrast-number", "layout-shift"]);
+// A "strict" state (an area whose states live in ux/premium_audit.mjs and have been through the premium experience
+// audit) fails that gate on the premium rules and on these: a popup whose scrim does not cover the screen, a tap
+// target under 44 px, unreadable or cut text, a scripted step of the journey that could not be performed.
+export const STRICT_KINDS = new Set([...PREM_KINDS, "dialog-scrim", "tap-target", "clipped-text", "text-overlap", "low-contrast", "flow-step-failed"]);
 // iPhone insets (points) the harnesses emulate. GS2 ships apple-mobile-web-app-status-bar-style "default" (not
 // translucent), so in Safari and as an installed app the page starts BELOW the status bar: the top inset is 0 in
 // portrait. The home indicator (bottom) and, in landscape, the notch side insets are real.
@@ -56,8 +62,8 @@ export const SAFE_INSETS = { portrait: { top: 0, bottom: 34, left: 0, right: 0 }
 export function severityOf(kind, detail = {}) {
   if (P0_KINDS.has(kind)) return "P0";
   if (kind === "text-overlap" || kind === "clipped-text" || kind === "low-contrast" || kind === "resource-5xx") return "P1";
-  if (kind === "popup-no-close" || kind === "dead-end" || kind === "number-hidden" || kind === "safe-area" || kind === "outdoor-number" || kind === "layout-shift") return "P1";
   if (kind === "tap-target") return detail.min != null && detail.min < 24 ? "P1" : "P2";
+  if (PREM_KINDS.has(kind) || STRICT_KINDS.has(kind)) return "P1";
   return "P2";
 }
 // Console noise that is NOT an app defect: requests the harness deliberately blocks (fonts/tiles/geo hosts),
@@ -90,7 +96,9 @@ export function groupFindings(list) {
 export function inPageAudit(opts) {
   const W = innerWidth, H = innerHeight;
   const EM = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|(?=\p{Extended_Pictographic})[\u{1F000}-\u{1FAFF}]|[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}/u;
-  const out = { overflow: null, overlapI: [], overlapT: [], clipped: [], truncated: [], small: [], contrast: [], unknownBg: 0, emoji: [], fonts: {}, weights: {}, radii: {}, textCount: 0, interCount: 0, popups: [], deadEnd: false, numHidden: [], safe: [], outdoor: [], dupes: [] };
+  const out = { overflow: null, overlapI: [], overlapT: [], clipped: [], truncated: [], small: [], contrast: [], unknownBg: 0, emoji: [], fonts: {}, weights: {}, radii: {}, textCount: 0, interCount: 0, noClose: [], scrim: [], modal: false, deadEnd: null, safeArea: [], dupes: [] };
+  // PREM — the iPhone safe-area insets the harness emulated, { top, bottom, left, right } in CSS px (see SAFE_INSETS)
+  const SAFE = (opts && opts.safe) || null;
   const cssOf = (el) => getComputedStyle(el);
   const visible = (el) => { if (!el.isConnected) return false; const cs = cssOf(el); if (cs.visibility === "hidden" || cs.display === "none") return false; for (let n = el; n; n = n.parentElement) { const c = cssOf(n); if (Number(c.opacity) === 0) return false; if (n.tagName === "DETAILS" && !n.open && n !== el && !el.closest("summary")) return false; } const r = el.getBoundingClientRect(); return r.width > 1.5 && r.height > 1.5; };
   const sig = (el) => { let s = el.tagName.toLowerCase(); const cl = [...el.classList].filter((c) => !/^(on|active|sel|selected|is-|open)$/.test(c)).slice(0, 2); if (cl.length) s += "." + cl.join("."); return s; };
@@ -115,6 +123,7 @@ export function inPageAudit(opts) {
     out.overflow = { scrollWidth: sw, width: W, culprits: culprits.map((c) => `${sig(c.el)} right=${c.right}`) };
   }
 
+  const clipOf = (el) => { const c = { left: -1e9, top: -1e9, right: 1e9, bottom: 1e9 }; for (let n = el; n && n !== document.body; n = n.parentElement) { const cs = cssOf(n); if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { const r = n.getBoundingClientRect(); if (cs.overflowX !== "visible") { c.left = Math.max(c.left, r.left); c.right = Math.min(c.right, r.right); } if (cs.overflowY !== "visible") { c.top = Math.max(c.top, r.top); c.bottom = Math.min(c.bottom, r.bottom); } } } return c; };
   // 2. interactive elements: overlap + tap targets
   const ISEL = 'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=tab],[role=link],[role=switch],[role=checkbox],[role=radio],[role=menuitem],[role=option],summary,[tabindex]:not([tabindex="-1"])';
   const inter = [];
@@ -122,9 +131,13 @@ export function inPageAudit(opts) {
   for (const el of document.querySelectorAll(ISEL)) {
     if (el.closest("[aria-hidden=true],[inert]") || el.disabled) continue;
     if (!visible(el)) continue; const r = el.getBoundingClientRect(); if (!inView(r)) continue;
+    // A control is only where it PAINTS: `v` is its box cut by every scrolling / clipping ancestor. A row scrolled out
+    // of a list box does not overlap the button drawn below that box, and is not under the home indicator either.
+    const cl = clipOf(el.parentElement || el); const v = { left: Math.max(r.left, cl.left), right: Math.min(r.right, cl.right), top: Math.max(r.top, cl.top), bottom: Math.min(r.bottom, cl.bottom) }; v.width = v.right - v.left; v.height = v.bottom - v.top;
+    if (v.width < 4 || v.height < 4) continue;
     // actionable = the element (or something inside it / its wrapping label) is what a tap would hit
-    let hit = false; for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]]) { const t = topAt(r.left + r.width * fx, r.top + r.height * fy); if (t && (related(el, t) || (t.tagName === "LABEL" && t.contains(el)) || (el.labels && [...el.labels].includes(t)))) { hit = true; break; } }
-    if (!hit) continue; inter.push({ el, r });
+    let hit = false; for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]]) { const t = topAt(v.left + v.width * fx, v.top + v.height * fy); if (t && (related(el, t) || (t.tagName === "LABEL" && t.contains(el)) || (el.labels && [...el.labels].includes(t)))) { hit = true; break; } }
+    if (!hit) continue; inter.push({ el, r, v });
   }
   out.interCount = inter.length;
   for (let i = 0; i < inter.length; i++) for (let j = i + 1; j < inter.length; j++) {
@@ -132,9 +145,9 @@ export function inPageAudit(opts) {
     // Content scrolling beneath a fixed/sticky bar (tab bar, header) is normal: only compare elements in the same layer.
     if (layerOf(a.el) !== layerOf(b.el)) continue;
     const la = a.el.closest("label"), lb = b.el.closest("label"); if ((la && la.contains(b.el)) || (lb && lb.contains(a.el))) continue;
-    const iw = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), ih = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+    const iw = Math.min(a.v.right, b.v.right) - Math.max(a.v.left, b.v.left), ih = Math.min(a.v.bottom, b.v.bottom) - Math.max(a.v.top, b.v.top);
     if (iw < 4 || ih < 4) continue;
-    const t = topAt((Math.max(a.r.left, b.r.left) + Math.min(a.r.right, b.r.right)) / 2, (Math.max(a.r.top, b.r.top) + Math.min(a.r.bottom, b.r.bottom)) / 2);
+    const t = topAt((Math.max(a.v.left, b.v.left) + Math.min(a.v.right, b.v.right)) / 2, (Math.max(a.v.top, b.v.top) + Math.min(a.v.bottom, b.v.bottom)) / 2);
     if (!t) continue;
     // A corner action laid entirely INSIDE a tappable card (e.g. a card's "hide" button) is a deliberate
     // nested-action pattern, not a broken layout: reported separately (P2), never as a P0 overlap.
@@ -151,21 +164,35 @@ export function inPageAudit(opts) {
   }
 
   // 2b. PREM — popups, dead ends, duplicate controls.
-  // A dismissible popup (dialog / modal sheet) must carry a visible control whose accessible name is exactly "Close".
+  // Every open popup (shared Sheet / Dialog, ask9, or a bespoke overlay) shows a visible, full-size X whose accessible
+  // name is exactly "Close"; judged once, on the outermost popup.
+  const POP = "[role=dialog],[role=alertdialog],[aria-modal=true],.modal > .sheet";
   const nameOf = (el) => (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ");
-  for (const d of document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true]")) {
+  for (const d of document.querySelectorAll(POP)) {
     if (!visible(d) || d.closest("[aria-hidden=true],[inert]")) continue;
-    if ([...document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true]")].some((o) => o !== d && o.contains(d) && visible(o))) continue; // judged once, on the outer popup
-    const has = [...d.querySelectorAll("button,a[href],[role=button]")].some((b) => /^close$/i.test(nameOf(b)) && visible(b));
-    if (!has) out.popups.push({ sig: sig(d), label: (d.getAttribute("aria-label") || (d.querySelector("h1,h2,h3,.sheet-title")?.textContent) || "").trim().slice(0, 40) });
+    if (d.parentElement && d.parentElement.closest(POP)) continue;
+    out.modal = true;
+    const scope = d.matches(".sheet") && d.parentElement && d.parentElement.matches(".modal") ? d.parentElement : d;
+    const x = [...scope.querySelectorAll("button,a[href],[role=button]")].find((b) => nameOf(b) === "Close" && visible(b));
+    const xr = x ? x.getBoundingClientRect() : null;
+    const title = (d.getAttribute("aria-label") || (d.querySelector("h1,h2,h3,.sheet-title") || {}).textContent || "").trim().slice(0, 40);
+    if (!x || !inView(xr)) out.noClose.push({ sig: sig(d), label: title });
+    else if (xr.width < 43.5 || xr.height < 43.5) out.noClose.push({ sig: sig(d) + " small-x", label: `${Math.round(xr.width)}x${Math.round(xr.height)}` });
+    // ...and its scrim covers the whole screen: the page behind a popup is dimmed and cannot be tapped anywhere.
+    let scrim = null; for (let n = d; n && n !== document.body; n = n.parentElement) if (cssOf(n).position === "fixed") scrim = n;
+    if (scrim) { const q = scrim.getBoundingClientRect(); if (q.left > 1 || q.top > 1 || q.right < W - 1 || q.bottom < H - 1) out.scrim.push({ sig: sig(scrim), rect: [Math.round(q.left), Math.round(q.top), Math.round(q.right), Math.round(q.bottom)], view: [W, H] }); }
   }
-  // A dead end: a settled screen with nothing in view the golfer can act on (no forward, no back).
-  out.deadEnd = inter.length === 0;
-  // Two DIFFERENT controls in view with the same name (repeated list rows share a signature and are not counted).
-  { const seen = new Map(); for (const { el } of inter) { if (!/^(BUTTON|A)$/.test(el.tagName)) continue; const n = nameOf(el).toLowerCase(); if (n.length < 4) continue; const sg = sig(el); const prev = seen.get(n); if (prev && prev !== sg && out.dupes.length < 10 && !out.dupes.some((x) => x.label === n)) out.dupes.push({ sig: prev + "|" + sg, label: n.slice(0, 32) }); if (!prev) seen.set(n, sg); } }
+  // A dead end: a settled screen with nothing in view the golfer can act on (no way forward, no way back).
+  if (!inter.length) out.deadEnd = { text: (document.body.innerText || "").trim().replace(/\s+/g, " ").slice(0, 60) };
+  // Two controls with the same name on one screen that are not rows of a list (the same action offered twice).
+  {
+    const rowOf = (el) => el.closest("li,tr,[role=row],[role=listitem],[class*=row],[class*=card],[class*=item],[class*=cell],[class*=chip]");
+    const byName = new Map();
+    for (const { el } of inter) { if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) continue; const nm = label(el).toLowerCase(); if (nm.length < 3) continue; (byName.get(nm) || byName.set(nm, []).get(nm)).push(el); }
+    for (const [nm, els] of byName) { if (els.length < 2) continue; const rows = new Set(els.map(rowOf)); if (rows.size === els.length && !rows.has(null)) continue; if (out.dupes.length < 10) out.dupes.push({ sig: nm.slice(0, 40), label: nm.slice(0, 32), n: els.length, els: els.map(sig).join(",") }); }
+  }
 
   // 3. text: emoji, overlap, clipping, contrast, type tallies
-  const clipOf = (el) => { const c = { left: -1e9, top: -1e9, right: 1e9, bottom: 1e9 }; for (let n = el; n && n !== document.body; n = n.parentElement) { const cs = cssOf(n); if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { const r = n.getBoundingClientRect(); if (cs.overflowX !== "visible") { c.left = Math.max(c.left, r.left); c.right = Math.min(c.right, r.right); } if (cs.overflowY !== "visible") { c.top = Math.max(c.top, r.top); c.bottom = Math.min(c.bottom, r.bottom); } } } return c; };
   const leaves = new Set(); const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const textBoxes = [];
   for (let n = tw.nextNode(); n; n = tw.nextNode()) {
@@ -227,8 +254,7 @@ export function inPageAudit(opts) {
     if (!/^(INPUT|SELECT|BUTTON)$/.test(el.tagName) || el.tagName === "BUTTON") {
       if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && cs.overflowX !== "visible") {
         // PREM — a cut-off NUMBER (score, yardage, handicap, total) is never acceptable: a golfer reads "10" for "108".
-        if (/\d/.test(own) && inView(r) && out.numHidden.length < 20) out.numHidden.push({ sig: sig(el), text: own.slice(0, 30), sw: el.scrollWidth, cw: el.clientWidth });
-        if (cs.textOverflow === "ellipsis") { if (out.truncated.length < 30) out.truncated.push({ sig: sig(el), text: own.slice(0, 30) }); }
+        if (cs.textOverflow === "ellipsis") { if (out.truncated.length < 30) out.truncated.push({ sig: sig(el), text: own.slice(0, 30), num: /\d/.test(own) }); }
         else if (out.clipped.length < 30) out.clipped.push({ sig: sig(el), text: own.slice(0, 30), axis: "x", sw: el.scrollWidth, cw: el.clientWidth });
       } else if (el.scrollHeight > el.clientHeight + 3 && el.clientHeight > 0 && cs.overflowY === "hidden" && cs.webkitLineClamp === "none" && !/ellipsis/.test(cs.textOverflow) && out.clipped.length < 30) {
         out.clipped.push({ sig: sig(el), text: own.slice(0, 30), axis: "y", sh: el.scrollHeight, ch: el.clientHeight });
@@ -237,35 +263,42 @@ export function inPageAudit(opts) {
     // contrast for small text in the viewport
     if (!inView(r) || !own) continue;
     if (el.closest(":disabled,[aria-disabled=true]")) continue; // WCAG 1.4.3 exempts inactive controls
-    const large = px >= 24 || (px >= 18.66 && wt >= 700);
+    // Large text needs 3:1 (WCAG 1.4.3). A large NUMBER is a primary figure a golfer reads at arm's length in sun
+    // (a score, an index, a distance): it is held to the small-text 4.5:1 so it never relies on its size alone.
+    const large = px >= 24 || (px >= 18.66 && wt >= 700); const number = large && /\d/.test(own);
+    const need = large && !number ? 3 : 4.5;
     const bgs = bgCandidates(el); if (!bgs) { out.unknownBg++; continue; }
     let op = 1; for (let n = el; n; n = n.parentElement) op *= Number(cssOf(n).opacity) || 1;
     const fg = parseC(cs.color); fg.a *= op;
     const worst = Math.min(...bgs.map((b) => ratio(fg, b)));
-    // PREM — large text needs 3:1 (WCAG AA); a large NUMBER (the score, the yardage: what is read at arm's length in
-    // sunlight) is held to the small-text bar of 4.5:1.
-    if (large) { if (/\d/.test(own) && worst < 4.5 && out.outdoor.length < 20) out.outdoor.push({ sig: sig(el), text: own.slice(0, 24), ratio: Math.round(worst * 100) / 100, px }); if (worst < 3 && out.contrast.length < 40) out.contrast.push({ sig: sig(el), text: own.slice(0, 24), ratio: Math.round(worst * 100) / 100, px, color: cs.color, large: true }); continue; }
-    if (worst < 4.5 && out.contrast.length < 40) out.contrast.push({ sig: sig(el), text: own.slice(0, 24), ratio: Math.round(worst * 100) / 100, px, color: cs.color });
+    if (worst < need && out.contrast.length < 40) out.contrast.push({ sig: sig(el), text: own.slice(0, 24), ratio: Math.round(worst * 100) / 100, px, color: cs.color, need, number });
   }
-  // PREM — safe areas. `opts.safe` = the device insets the harness emulated (notch / home indicator / landscape
-  // sides). A control or a line of text must not sit inside them: always for fixed/sticky layers, and for flowing
-  // content when the page cannot scroll it clear (top band at scroll 0, bottom band at the end of the scroll).
-  if (opts && opts.safe) {
-    const S = opts.safe;
+  // A number typed into a field must be readable in that field: a value wider than its box is a number the golfer
+  // cannot check (three number fields across a narrow sheet at a larger text size cut "108" to "1(").
+  for (const el of document.querySelectorAll("input")) {
+    if (!visible(el) || !/^(text|number|tel|)$/.test(el.type || "") || !/^[\d.+\-]+$/.test(el.value || "")) continue;
+    const r = el.getBoundingClientRect(); if (!inView(r)) continue;
+    if (el.scrollWidth > el.clientWidth + 1) out.truncated.push({ sig: sig(el) + "[value]", text: el.value.slice(0, 30), num: true });
+  }
+  // PREM — safe areas (iPhone notch / rounded corners / home indicator; the harness emulates the insets). A control
+  // or a line of text must not sit inside them: always for fixed/sticky layers, and for flowing content when the
+  // golfer cannot scroll it clear (top band at scroll 0, bottom band at the end of the scroll).
+  if (SAFE) {
+    const S = SAFE;
     // can the golfer scroll this element clear of the band? (any scroller around it, the page included, with room left)
     const room = (el, dir, stopAt) => { for (let n = el.parentElement; n && n !== stopAt; n = n.parentElement) { const isDoc = n === document.body || n === document.documentElement; const box = isDoc ? se : n; if (!isDoc && !/(auto|scroll)/.test(cssOf(n).overflowY)) continue; const max = box.scrollHeight - (isDoc ? H : box.clientHeight); if (max < 8) continue; if (dir === "top" ? box.scrollTop > 1 : box.scrollTop < max - 1) return true; } return false; };
     // pinned to the viewport's top/bottom: fixed, or sticky on the vertical axis (a sticky-left table column still scrolls away)
     const pinned = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement) { const c = cssOf(n); if (c.position === "fixed" || (c.position === "sticky" && (c.top !== "auto" || c.bottom !== "auto"))) return n; } return null; };
     const judge = (el, r, what) => {
-      if (out.safe.length >= 20) return; const layer = pinned(el); const stop = layer ? layer.parentElement : null;
+      if (out.safeArea.length >= 20) return; const layer = pinned(el); const stop = layer ? layer.parentElement : null;
       const top = S.top && r.top < S.top - 1 && r.bottom > 2, bot = S.bottom && r.bottom > H - S.bottom + 1 && r.top < H - 2, lft = S.left && r.left < S.left - 1 && r.right > 2, rgt = S.right && r.right > W - S.right + 1 && r.left < W - 2;
       let edge = "";
       if (top && !room(el, "top", stop)) edge = "top";
       else if (bot && !room(el, "bottom", stop)) edge = "bottom";
       else if (lft) edge = "left"; else if (rgt) edge = "right";
-      if (edge && !out.safe.some((x) => x.sig === sig(el) + "@" + edge)) out.safe.push({ sig: sig(el) + "@" + edge, what, label: label(el), box: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] });
+      if (edge && !out.safeArea.some((x) => x.sig === sig(el) + "@" + edge)) out.safeArea.push({ sig: sig(el) + "@" + edge, what, edge, label: label(el), box: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] });
     };
-    for (const { el, r } of inter) judge(el, r, "control");
+    for (const { el, v } of inter) judge(el, v, "control");
     for (const b of tb) judge(b.el, b.r, "text");
   }
 

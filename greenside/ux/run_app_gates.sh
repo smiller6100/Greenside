@@ -63,6 +63,7 @@ ux/gap1_mapdiag_app_test.mjs
 ux/gap4_sandbox_app_test.mjs
 ux/gap4_account_app_test.mjs
 ux/prem_golfer_app_test.mjs
+ux/prem_personal_app_test.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"
 echo "$GATES" | grep -v '^$' | xargs -P "$JOBS" -I{} sh -c 'f={}; b=$(basename $f .mjs); SHOTS=0 timeout 1800 node $f > '"$LOGS"'/$b.log 2>&1; r=$?; s=$(grep -E "passed, [0-9]+ failed" '"$LOGS"'/$b.log | tail -1); [ $r -eq 0 ] && echo "  OK   $b  $s" || echo "  FAIL $b  ${s:-exit $r}"' | tee "$LOGS/summary.txt"

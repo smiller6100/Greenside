@@ -19,7 +19,6 @@
 // Needs dist/ + worker_bundle.mjs (npx vite build; npx esbuild worker/index.ts --bundle --format=esm
 // --outfile=worker_bundle.mjs). Port: PA_PORT (default 8931). Raw shots: ux/premium_shots/ (gitignored);
 // contact sheets: docs/review/premium/sheets/ (full mode only).
-import { blockProduction } from "./p12_netguard.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
@@ -28,11 +27,16 @@ import { gzipSync } from "node:zlib";
 // STATS-CI: resolve the pinned packages (CI: npm ci); the sandbox's /opt/npm-tools copies are the fallback.
 const pw = (await import("playwright").catch(() => import("/opt/npm-tools/node_modules/playwright/index.js"))).default; const { chromium } = pw;
 const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/ws/index.js")); const WebSocketServer = wsm.WebSocketServer || wsm.default.WebSocketServer;
-import { inPageAudit, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS } from "./premium_checks.mjs";
+import { blockProduction } from "./p12_netguard.mjs";
+import { inPageAudit, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS, STRICT_KINDS, SAFE_INSETS } from "./premium_checks.mjs";
+import { seedPersonal, personalRoutes, OWNER as PERSONAL } from "./prem_personal_states.mjs";
 
 const GATE = process.argv.includes("--gate");
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.PA_PORT || 8931);
+// --area=personal: only the states of the personal area (History, Statistics, My Bag, handicap, Account and
+// Settings, Friends, sign-in, Add a past round); results go to PA_OUT instead of the tracked results files.
+const AREA = (process.argv.find((a) => a.startsWith("--area=")) || "").slice(7);
+const ROOT = process.cwd(), DIST = process.env.PA_DIST || join(ROOT, "dist"), PORT = Number(process.env.PA_PORT || 8931);
 const SHOTS = join(ROOT, "ux", "premium_shots"); const EVID = join(ROOT, "docs", "review", "premium"); const SHEETS = join(EVID, "sheets");
 for (const d of [SHOTS, EVID, SHEETS]) mkdirSync(d, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -70,6 +74,7 @@ const creatorAcct = async (name = "Creator") => { const d = await (await mf.disp
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
 const authH = (a) => (a ? { "x-account-id": a.accountId || a.id, "x-account-secret": a.secret } : {});
 const post = async (p, a, b, h = {}) => J(await mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${(++ipn) % 250 + 1}`, ...authH(a), ...h }, body: JSON.stringify(b || {}) }));
+const put = async (p, a, b) => J(await mf.dispatchFetch(base + p, { method: "PUT", headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${(++ipn) % 250 + 1}`, ...authH(a) }, body: JSON.stringify(b || {}) }));
 const get = async (p, a, h = {}) => J(await mf.dispatchFetch(base + p, { headers: { "cf-connecting-ip": `198.51.100.${(++ipn) % 250 + 1}`, ...authH(a), ...h } }));
 
 // ---------------- realistic seed ----------------
@@ -138,7 +143,8 @@ if (TCODE) {
   for (const [a, n] of [[SAM, "Sam Rivera"], [ALEX, "Alex Kim"], [NEWB, "Jordan Ellis"]]) await post(`/api/tournament/${TCODE}/register`, a, { name: n, hcpIndex: 10 });
 }
 const share = TCODE ? await post(`/api/org/${ORG}/tournament/${TCODE}/share`, SAM, { action: "create" }) : {};
-const seedLog = { org: !!ORG, outing: outing.code, regLink: reg.regLinkId, regPub: REGPUB !== "none", tv: !!tvKey, live: live.code, done: done.code, cup: cup.code, league: league.code, tour: TCODE, watch: !!share.key };
+const PP = await seedPersonal({ post, get, put, signup, HOLES, PAR, now });
+const seedLog = { personal: PP.seed, org: !!ORG, outing: outing.code, regLink: reg.regLinkId, regPub: REGPUB !== "none", tv: !!tvKey, live: live.code, done: done.code, cup: cup.code, league: league.code, tour: TCODE, watch: !!share.key };
 console.log("seed:", JSON.stringify(seedLog));
 
 // ---------------- identities ----------------
@@ -146,6 +152,7 @@ const IDS = {
   out: { acct: null },
   in: { acct: accOf(SAM), rounds: ROUNDS, leagues: LEAGUES, cups: [{ code: cup.code, name: "Blue Ridge Cup", ts: now }], cupTok: { [cup.code]: cup.adminToken }, round: [live.code, live.adminToken], round2: [done.code, done.adminToken] },
   new: { acct: accOf(NEWB) },
+  rich: { acct: PP.identity.acct, rounds: PP.identity.rounds, extra: { ["gs:bag:" + PP.identity.acct.id]: PP.identity.bag, "gs:hcpSeed": PP.identity.hcpSeed, ...Object.fromEntries(Object.entries(PP.identity.shots).map(([c, v]) => ["gs:shots:" + c, v])) } },
 };
 
 // ---------------- routes / journey states ----------------
@@ -225,12 +232,14 @@ add("err_league", "Error states", "in", "#/leagues/ZZZZZZ", { owner: "PREMIUM", 
 add("offline_home", "Offline", "in", "#/", { offline: "#/", owner: "PREMIUM" });
 add("offline_history", "Offline", "in", "#/", { offline: "#/history", owner: "PREMIUM" });
 add("offline_round", "Offline", "in", "#/r/LIVE", { offline: "", owner: "OWNER5-HOLE" });
+personalRoutes(add);
 const fill = (h) => h.replace("LIVE", live.code).replace("DONE", done.code).replace("CUP", cup.code).replace("LEAGUE", league.code).replace("TOUR", TCODE || "NONE").replace("WATCHKEY", share.key || "none").replace("TVKEY", tvKey || "none").replace("REGLINK", reg.regLinkId || "none").replace("REGPUB", REGPUB).replace("OUTING", outing.code || "NONE").replace(/ORG/g, ORG);
-const ROUTES = R.filter((r) => !ONLY || ONLY.split(",").includes(r.id));
+const ROUTES = R.filter((r) => (!ONLY || ONLY.split(",").includes(r.id)) && (!AREA || (AREA === "personal" && r.owner === PERSONAL)));
 
 // ---------------- matrix ----------------
-const V = { "320": [320, 700], "390": [390, 844], "430": [430, 932], "land": [844, 390], "768": [768, 1024], "1280": [1280, 800] };
-const COMBOS = GATE
+const V = { "320": [320, 700], "390": [390, 844], "430": [430, 932], "land": [844, 390], "768": [768, 1024], "820": [820, 1180], "1280": [1280, 800], "1920": [1920, 1080] };
+// PA_COMBOS="390:coastal,820:apex,390:coastal:1.3" runs just those (viewport:appearance[:text zoom]) cells.
+const COMBOS = process.env.PA_COMBOS ? process.env.PA_COMBOS.split(",").map((c) => { const [v, ap, z] = c.split(":"); return [v, ap || "coastal", Number(z || 1)]; }) : GATE
   // DESIGN9 — appearances are Coastal (default), Apex, Apex low-power, and "system" (follows prefers-color-scheme).
   ? [["390", "coastal", 1], ["390", "apex", 1], ["390", "lowpower", 1], ["320", "coastal", 1], ["1280", "coastal", 1], ["1280", "apex", 1]]
   : [["390", "coastal", 1], ["390", "apex", 1], ["390", "lowpower", 1], ["390", "system", 1], ["390", "coastal", 1.3], ["320", "coastal", 1], ["430", "coastal", 1], ["land", "coastal", 1], ["768", "coastal", 1], ["1280", "coastal", 1], ["1280", "apex", 1]];
@@ -257,10 +266,20 @@ async function openState(route, [vk, ap, zoom], { timing = false } = {}) {
       if (seed.leagues) localStorage.setItem("gs:leagues", JSON.stringify(seed.leagues));
       if (seed.cups) localStorage.setItem("gs:cups", JSON.stringify(seed.cups));
       for (const [c, t] of Object.entries(seed.cupTok || {})) localStorage.setItem("gs:cup:" + c + ":token", t);
+      for (const [k, v] of Object.entries(seed.extra || {})) localStorage.setItem(k, JSON.stringify(v));
       for (const pair of [seed.round, seed.round2]) if (pair) { const [c, t] = pair; localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, t); }
     } catch { /* */ }
   }, [id, ap, zoom]);
   if (zoom !== 1) await ctx.addInitScript((z) => { const s = () => { document.documentElement.style.zoom = String(z); }; if (document.documentElement) s(); document.addEventListener("DOMContentLoaded", s); }, zoom);
+  // Strict states run with real iPhone safe-area insets injected through the app's --sa-* custom properties
+  // (Chromium reports none): portrait phone = home indicator; landscape phone = notch side, far side and indicator.
+  const insets = route.strict ? (w < 500 ? SAFE_INSETS.portrait : h < 500 ? SAFE_INSETS.landscape : null) : null;
+  if (insets) await ctx.addInitScript((i) => { const s = () => { for (const [k, side] of [["t", "top"], ["r", "right"], ["b", "bottom"], ["l", "left"]]) document.documentElement.style.setProperty("--sa-" + k, i[side] + "px"); }; if (document.documentElement) s(); document.addEventListener("DOMContentLoaded", s); }, insets);
+  // Network conditions for a state: offline (every API call fails), slow (held, so the loading state is what is
+  // audited), err500 (the server answers 500).
+  if (route.net === "offline") await ctx.route(/\/api\//, (r) => r.abort());
+  if (route.net === "slow") await ctx.route(/\/api\//, async (r) => { await sleep(25000); await r.abort().catch(() => {}); });
+  if (route.net === "err500") await ctx.route(/\/api\//, (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"ok":false}' }));
   await ctx.addInitScript(OBS);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(timing ? 15000 : 6000);
   // Timing runs at 4x CPU slowdown (a mid-range phone, as Lighthouse's mobile profile does); the matrix runs unthrottled.
@@ -274,11 +293,16 @@ async function openState(route, [vk, ap, zoom], { timing = false } = {}) {
   // PERF8 — an offline state is only meaningful once the offline shell worker is installed (as the b1 offline gates
   // do): going offline while its script was still being fetched logged a racy "unknown error fetching the script".
   if (route.offline != null) { await waitReady(pg, route); await Promise.race([pg.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready.then(() => true)).catch(() => {}), sleep(3000)]); await ctx.setOffline(true); if (route.offline) await pg.evaluate((hh) => { location.hash = hh; }, route.offline); await sleep(900); await pg.evaluate(() => { window.__pa.readyAt = null; }).catch(() => {}); }
-  if (route.act) { await waitReady(pg, { ...route, ready: route.preReady || null }); try { await route.act(pg); } catch (e) { actErr = String(e.message || e).split("\n")[0].slice(0, 160); } await pg.evaluate(() => { window.__pa.readyAt = null; }).catch(() => {}); }
+  let clsLoad = null;
+  if (route.act) { await waitReady(pg, { ...route, ready: route.preReady || null }); if (route.strict) { await sleep(250); clsLoad = await pg.evaluate(() => window.__pa.cls).catch(() => null); } try { await route.act(pg); } catch (e) { actErr = String(e.message || e).split("\n")[0].slice(0, 160); } await pg.evaluate(() => { window.__pa.readyAt = null; }).catch(() => {}); }
   const ready = await waitReady(pg, route);
   const readyMs = ready ? await pg.evaluate(() => window.__pa.readyAt).catch(() => null) : null;
   await sleep(timing ? 300 : 450);
-  return { ctx, pg, errs, actErr, readyMs, wall: Date.now() - t0 };
+  // A strict state is audited once its popups have finished animating in (a sheet caught mid-fade measures as low
+  // contrast), and it must actually have reached the state it names.
+  if (route.strict) { await pg.evaluate(() => Promise.race([Promise.all(document.getAnimations().filter((a) => a.effect && a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 4000))])).catch(() => {}); if (!ready && route.ready && !actErr) actErr = "state not reached: " + route.ready; }
+  if (clsLoad == null && route.strict) clsLoad = await pg.evaluate(() => window.__pa.cls).catch(() => null);
+  return { ctx, pg, errs, actErr, readyMs, insets, clsLoad, wall: Date.now() - t0 };
 }
 async function waitReady(pg, route) {
   return pg.waitForFunction((sel) => {
@@ -301,9 +325,27 @@ async function auditOne(route, combo) {
   const { ctx, pg, errs, actErr } = st;
   try {
     if (actErr) addF(route, cn, "flow-step-failed", "act", { text: actErr });
-    const a = await pg.evaluate(inPageAudit, {}).catch((e) => ({ error: String(e).slice(0, 200) }));
+    const a = await pg.evaluate(inPageAudit, { safe: st.insets }).catch((e) => ({ error: String(e).slice(0, 200) }));
     const file = `${route.id}__${cn}.png`;
-    await pg.screenshot({ path: join(SHOTS, file), fullPage: false }).catch(() => {});
+    await pg.screenshot({ path: join(SHOTS, file), fullPage: !!route.strict && !a.modal }).catch(() => {});
+    // A strict state is audited through its whole length, not just the first screenful: the page (or, with a popup
+    // open, the popup's own scrolling body) is stepped to its end and every step is checked.
+    if (route.strict && !a.error) {
+      a.cls = st.clsLoad || 0; // layout shift while the screen LOADS (a scripted tap or filter change is not a load shift)
+      for (let step = 0; step < 10; step++) {
+        const moved = await pg.evaluate(() => {
+          const scrollable = (e) => { const c = getComputedStyle(e); return /(auto|scroll)/.test(c.overflowY) && e.scrollHeight > e.clientHeight + 4; };
+          const dlg = [...document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true]")].filter((d) => d.getBoundingClientRect().height > 0).pop();
+          let t = null; if (dlg) t = scrollable(dlg) ? dlg : [...dlg.querySelectorAll("*")].find(scrollable) || null; else t = document.scrollingElement;
+          if (!t) return false; const before = t.scrollTop; t.scrollTop = before + Math.round(innerHeight * 0.75); return t.scrollTop > before + 2;
+        }).catch(() => false);
+        if (!moved) break; await sleep(120);
+        const b = await pg.evaluate(inPageAudit, { safe: st.insets }).catch(() => null); if (!b || b.error) break;
+        if (a.modal && step === 0) await pg.screenshot({ path: join(SHOTS, `${route.id}__${cn}__end.png`) }).catch(() => {});
+        for (const k of ["overlapI", "nested", "overlapT", "clipped", "truncated", "small", "contrast", "emoji", "noClose", "scrim", "safeArea", "dupes"]) a[k] = [...(a[k] || []), ...(b[k] || [])];
+        a.overflow = a.overflow || b.overflow;
+      }
+    }
     if (a.error) addF(route, cn, "page-error", "audit", { text: "audit failed: " + a.error });
     else {
       if (a.overflow) addF(route, cn, "h-overflow", a.overflow.culprits[0] || "page", a.overflow);
@@ -311,16 +353,17 @@ async function auditOne(route, combo) {
       for (const o of a.nested || []) addF(route, cn, "nested-action", o.sig, o);
       for (const o of a.overlapT) addF(route, cn, "text-overlap", o.sig, o);
       for (const o of a.clipped) addF(route, cn, "clipped-text", o.sig, o);
-      for (const o of a.truncated) addF(route, cn, "truncated", o.sig, o);
-      for (const o of a.small) addF(route, cn, "tap-target", o.sig, { ...o, min: Math.min(o.w, o.h) });
-      for (const o of a.contrast) addF(route, cn, "low-contrast", o.sig, o);
-      for (const o of a.emoji) addF(route, cn, "emoji", o.sig, o);
-      // PREM — premium rules (reported app-wide; gate-failing in the area gates that have cleared them)
-      for (const o of a.popups || []) addF(route, cn, "popup-no-close", o.sig, o);
-      if (a.deadEnd) addF(route, cn, "dead-end", "screen", { text: "no control in view" });
-      for (const o of a.numHidden || []) addF(route, cn, "number-hidden", o.sig, o);
-      for (const o of a.outdoor || []) addF(route, cn, "outdoor-number", o.sig, o);
+      // PREM — the premium rules (reported app-wide as P1; gate-failing on strict states and in the area gates)
+      for (const o of a.truncated) addF(route, cn, o.num ? "truncated-number" : "truncated", o.sig, o);
+      for (const o of a.noClose || []) addF(route, cn, "popup-no-close", o.sig, o);
+      for (const o of a.scrim || []) addF(route, cn, "dialog-scrim", o.sig, o);
+      for (const o of a.safeArea || []) addF(route, cn, "safe-area", o.sig, o);
       for (const o of a.dupes || []) addF(route, cn, "duplicate-control", o.sig, o);
+      if (a.deadEnd) addF(route, cn, "dead-end", "screen", a.deadEnd);
+      if (a.cls > 0.1) addF(route, cn, "layout-shift", "cls", { cls: Math.round(a.cls * 1000) / 1000 });
+      for (const o of a.small) addF(route, cn, "tap-target", o.sig, { ...o, min: Math.min(o.w, o.h) });
+      for (const o of a.contrast) addF(route, cn, o.number ? "low-contrast-number" : "low-contrast", o.sig, o);
+      for (const o of a.emoji) addF(route, cn, "emoji", o.sig, o);
       if (cn === "390-coastal") for (const k of ["fonts", "weights", "radii"]) for (const [v, n] of Object.entries(a[k])) { tallies[k][v] = tallies[k][v] || { n: 0, routes: new Set() }; tallies[k][v].n += n; tallies[k][v].routes.add(route.id); }
     }
     for (const e of errs) addF(route, cn, e.kind, e.text.slice(0, 60), e);
@@ -400,7 +443,7 @@ const offFonts = Object.entries(tallies.fonts).filter(([v]) => offScale(Number(v
 const offRadii = Object.entries(tallies.radii).filter(([v]) => offScale(Number(v), RADIUS_SCALE)).map(([v, t]) => ({ px: Number(v), n: t.n, routes: [...t.routes].slice(0, 6) }));
 const tok = { fontSizes: Object.keys(tallies.fonts).length, fontWeights: Object.keys(tallies.weights).map(Number).sort(), radii: Object.keys(tallies.radii).length, offFonts, offRadii, fontHist: Object.fromEntries(Object.entries(tallies.fonts).map(([k, v]) => [k, v.n])), radiusHist: Object.fromEntries(Object.entries(tallies.radii).map(([k, v]) => [k, v.n])) };
 const out = { mode: GATE ? "gate" : "full", at: new Date().toISOString(), seed: seedLog, combos: COMBOS.map(comboName), states: perState.length, findings: grouped, timing, bundle, pwa, tokens: tok };
-writeFileSync(join(EVID, GATE ? "audit_results_gate.json" : "audit_results.json"), JSON.stringify(out, null, 1));
+writeFileSync(process.env.PA_OUT || (AREA ? join(SHOTS, `results_${AREA}.json`) : join(EVID, GATE ? "audit_results_gate.json" : "audit_results.json")), JSON.stringify(out, null, 1));
 const count = (s) => grouped.filter((g) => g.sev === s).length;
 console.log(`states audited: ${perState.length}; findings (grouped): P0 ${count("P0")} · P1 ${count("P1")} · P2 ${count("P2")}`);
 for (const g of p0) console.log(`  P0 ${g.kind} @ ${g.route} [${g.combos.join(",")}] ${g.sig} ${JSON.stringify(g.detail).slice(0, 200)}`);
@@ -414,13 +457,25 @@ console.log("bundle:", bundle.chunks.slice(0, 6).map((c) => `${c.file} ${c.kB}kB
 const KNOWN_P0 = [
   { route: "org_staff", kind: "overlap-interactive", sig: /^button\|button\.cm-backgolf$/, owner: "COURSE-COMP", ref: "PREMIUM_AUDIT #9" },
 ];
+// The same register for the strict kinds of an audited area: each is a shared component another area owns, or a
+// limit of the screen itself, written up in that area's report with its reason. Exact kind + element only.
+const KNOWN_STRICT = [
+  // The scorecard's player-name button is 34 px tall on every scorecard in the app (live round, history review,
+  // import): raising it changes the density of the live card, which the scoring area owns.
+  { route: /^pp_(history_review|history_review_partial|import_manual|import_manual_9)$/, kind: "tap-target", sig: /^button\.scard-nm$/, owner: "scorecard (shared)", ref: "PREMIUM_PREM_PERSONAL K1" },
+  // Nine holes and a total across a 390 px card leave 28 px per score box. "Enter hole by hole" on the same screen
+  // is the full-size way in, so the grid stays a quick-entry row rather than scrolling sideways.
+  { route: /^pp_import_manual(_9)?$/, kind: "tap-target", sig: /^input$/, owner: PERSONAL, ref: "PREMIUM_PREM_PERSONAL K2" },
+];
 const knownHit = new Set();
 // Gate assertions: one per (route x combo) state for each P0 class.
 for (const r of ROUTES) for (const c of COMBOS) {
   const cn = comboName(c);
-  for (const k of P0_KINDS) {
+  for (const k of [...P0_KINDS, ...(r.strict ? STRICT_KINDS : [])]) {
     const hit = findings.filter((f) => f.route === r.id && f.combo === cn && f.kind === k);
-    const known = hit.length && KNOWN_P0.find((kn) => kn.route === r.id && kn.kind === k && hit.every((f) => kn.sig.test(f.sig)));
+    const forState = [...KNOWN_P0, ...KNOWN_STRICT].filter((kn) => (kn.route instanceof RegExp ? kn.route.test(r.id) : kn.route === r.id) && kn.kind === k);
+    const known = hit.length && hit.every((f) => forState.some((kn) => kn.sig.test(f.sig))) && forState.find((kn) => hit.some((f) => kn.sig.test(f.sig)));
+    if (known) for (const kn of forState) if (hit.some((f) => kn.sig.test(f.sig))) knownHit.add(kn);
     if (!hit.length) PASS++;
     else if (known) { PASS++; knownHit.add(known); console.log(`  KNOWN (${known.owner}, ${known.ref}): ${r.id} ${cn} ${k}: ${hit[0].sig}`); }
     else { FAIL++; console.log(`  FAIL: ${r.id} ${cn} ${k}: ${hit[0].sig} ${JSON.stringify(hit[0].detail).slice(0, 160)}`); }
