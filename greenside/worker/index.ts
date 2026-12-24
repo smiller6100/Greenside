@@ -25,6 +25,7 @@ import type { Env } from "./GolfRound";
 import {
   genCode, hashPassword, verifyPassword, needsRehash,
   genRecoveryCodeSet, hashRecoveryCode,
+  clientAddr,
 } from "./security";
 import { normEnv, can } from "./org";
 import { computeField, groupKey, cupFieldRounds, paceOnlyState, resolveFacilities, tvKeys } from "../src/lib/paceField";
@@ -71,7 +72,8 @@ const catalog = (env: Env) => env.COURSE_CATALOG.get(env.COURSE_CATALOG.idFromNa
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const normUser = (u: any) => String(u || "").trim().toLowerCase();
 const credStub = (env: Env, uname: string) => env.ACCOUNT_CRED.get(env.ACCOUNT_CRED.idFromName("cred:" + uname));
-const clientIp = (request: Request): string => request.headers.get("cf-connecting-ip") || "unknown";
+// The address every ":ip:" bucket is keyed on: IPv4 in full, IPv6 as its /64 (one customer holds the whole /64).
+const clientIp = (request: Request): string => clientAddr(request);
 // GAP-4f — the rate limits added to close the documented gaps (docs/review/p12/final/COMMERCIAL_READINESS.md §11).
 // Rules they all follow:
 //  - generous: sized for a clubhouse network on an outing day, far above what one golfer or one group does;

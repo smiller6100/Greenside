@@ -16,6 +16,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
@@ -127,7 +128,7 @@ const SAMPLE = (sels) => {
 };
 const contrast = async (pg, sels, tag) => { for (const s of await pg.evaluate(SAMPLE, sels)) { if (s.missing) { ok(false, `contrast ${tag}: ${s.sel} missing`); continue; } ok(s.r >= 4.5, `contrast ${tag} ${s.sel} ${s.r.toFixed(2)}:1`); } };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const MODES = ["coastal", "apex", "lowpower"];
 const SIZES = [[390, 844], [320, 700], [1280, 860]];
 

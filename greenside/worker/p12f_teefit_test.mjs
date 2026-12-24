@@ -147,6 +147,6 @@ console.log("F. tee association by playing distance");
   const dropped = JSON.parse(JSON.stringify(g)); dropped.find((x) => (x.tees || []).length).tees = [];
   ok(ENG.geoSigOf(g) === ENG.geoSigOf(JSON.parse(JSON.stringify(g))) && ENG.geoSigOf(moved) !== ENG.geoSigOf(g) && ENG.geoSigOf(dropped) !== ENG.geoSigOf(g), "the geometry signature covers the mapped tee boxes: moving or removing one makes a stored validation stamp stale");
   ok(ENG.geoSigOf(linesOnly(g)) === ENG.geoSigOf(linesOnly(g).map((x) => ({ ...x, tees: [] }))), "a hole without tee boxes signs the same with or without an empty list"); }
-ok(ASSOC_ENGINE === 7, "the engine revision is bumped, so stored validation stamps made under the earlier rule are judged again");
+ok(ASSOC_ENGINE === 8, "the engine revision is bumped, so stored validation stamps made under the earlier rule are judged again");
 console.log(`\nP12F tee fit: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

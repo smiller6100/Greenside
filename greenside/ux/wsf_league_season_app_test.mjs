@@ -122,6 +122,14 @@ try {
   ok(!/\d{4}-\d{2}-\d{2}/.test(msg), "no raw ISO date in the message");
   await ap.waitForTimeout(800); await openLeague(ap);
   ok(/Card submitted Gross 72 · Net 72/.test(await txt(ap.locator("[data-testid=lg9-card-state]"))), `this week now reads Card submitted, Gross 72 · Net 72 ("${await txt(ap.locator("[data-testid=lg9-card-state]"))}")`);
+  // her own History lists the filed league round as a League round with its score (it used to read "Casual", "In progress")
+  { await ap.goto(`${A.base}/#/history`, { waitUntil: "domcontentloaded" }); const row = ap.locator(".hist-card", { hasText: "Kestrel Ridge" }); await row.first().waitFor();
+    ok(await row.count() === 1 && (await txt(row.locator(".hist-badge"))) === "League", `History lists the league round once, as League ("${await txt(row.first())}")`);
+    const rt = await txt(row.first());
+    ok(/\b72\b/.test(rt) && /\bE\b/.test(rt) && !/In progress/.test(rt) && await row.locator('button[title="Discard round"]').count() === 0 && await row.locator('button[title="Edit round"]').count() === 1, `the filed card is a finished round: 72, E, Edit (no "In progress", no Discard) ("${rt}")`);
+    const chips = await ap.locator(".hist-chip, .hist-filters button").allInnerTexts();
+    ok(chips.some((c) => /^League\s*1$/.test(c.replace(/\s+/g, " ").trim())) && !chips.some((c) => /^Casual\s*\d/.test(c.trim())), `the League filter counts it and Casual does not (${JSON.stringify(chips)})`);
+    await shot(ap, "rv1_history_league_round_390"); }
   // the commissioner plays this week too (he is on the roster): 80
   await openLeague(pg); await pg.locator("[data-testid=lg9-start]").click(); await pg.waitForURL(/#\/r\//); await pg.waitForSelector(".hnum");
   await finishCard(pg, "Sam (this week)", (h) => PARS[h - 1] + (h <= 8 ? 1 : 0)); await pg.waitForTimeout(1200); await openLeague(pg);

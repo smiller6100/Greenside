@@ -7,6 +7,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.T6_PORT) || 25000 + Math.floor(Math.random() * 5000), DO = (c) => ({ className: c, useSQLite: true });
@@ -113,7 +114,7 @@ for (let i = 0; i < 2; i++) await playCard(S2, G[i], ps2[i], (h) => (h <= 6 ? PA
 const spec = await post(`/api/org/${ORG}/tournament/${S2}/share`, OWN, { action: "create" });
 ok(spec.ok && spec.key, "spectator link for the live series event");
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 async function ctxFor(acctX, w = 390, appearance = "coastal") {
   const h = w === 390 ? 844 : 900;
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });

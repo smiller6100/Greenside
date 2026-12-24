@@ -5,6 +5,7 @@ import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, de
 import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { shotgunSlots } from "../src/lib/shotgun.ts"; // P11
+import { outingGroupLimit } from "../src/lib/outingGroups.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catalog format + side games
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
@@ -2006,6 +2007,9 @@ export class GolfRound implements DurableObject {
       // check-in-to-credential bypass was the group-checkin "enter" action, removed in Contract E above.)
       if (state.regManaged && !coordOK) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "managed-outing" })); } catch { /* */ } return; }
       if (state.players.length >= MAX_PLAYERS) return; // roster ceiling (36 foursomes + headroom)
+      // An outing offers the foursomes its organizer set (groupCount): a golfer cannot put themselves in a numbered
+      // group beyond them. The organizer still can (and such a group is then open to join).
+      { const gN = grp != null && /^\d+$/.test(grp) ? parseInt(grp, 10) : NaN; if (state.outing && !coordOK && Number.isInteger(gN) && gN > outingGroupLimit(state)) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "no-such-group", groups: outingGroupLimit(state) })); } catch { /* */ } return; } }
       const hcp = Math.max(0, Math.min(54, parseInt(data.hcp) || 0));
       if (!state.players.some((p: any) => p.id === id)) {
         state.players.push({ id, name, hcp, ...(grp ? { group: grp } : {}) });

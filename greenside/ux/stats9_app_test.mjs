@@ -19,6 +19,7 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { seedRounds } from "./stats9_seed.mjs";
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 process.on("unhandledRejection", (e) => { FAIL++; console.log("  FAIL: unhandled", String(e).slice(0, 300)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,7 +52,7 @@ const acc = { id: SAM.accountId, secret: SAM.secret, name: "Sam Rivera", usernam
 const R = await post("/api/round", null, { name: "Wanaki Golf Course", courseName: "Wanaki Golf Course", lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Rivera", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
 const code = R.code;
 ok(!!code && SAM.ok, "setup: account + everyday round");
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const mapMode = { on: false };
 async function device({ round = true, w = 390, h = 844, appearance = "coastal", rounds = null, signedIn = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, permissions: ["geolocation"], geolocation: { latitude: LAT0, longitude: LNG0, accuracy: 5 } });

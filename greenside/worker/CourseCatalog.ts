@@ -9,7 +9,7 @@ import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
-import { geoMeters, assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
+import { geoMeters, assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, geoSigV1Of, geoSigMatches, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
 import { pinPlausibility, samePin, PIN_CAPS, farNewGeometry, validCoord, GEO_OVERRIDE_MIN, type FarGeo } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
 import { entitlementDO } from "./entitlements"; // P12 final (H)
@@ -392,7 +392,7 @@ export class CourseCatalog implements DurableObject {
       else { const rep = assocReport(holes, ci.card); status = rep.status; conflict = holesToHold(rep); }
     }
     let rl: HoleResolution[] = []; try { rl = row.resolved ? JSON.parse(row.resolved) : []; } catch { rl = []; }
-    const resolved = verified ? activeResolutions(rl, ci.cardRev, geoSig).filter((h) => conflict.includes(h)) : [];
+    const resolved = verified ? activeResolutions(rl, ci.cardRev, geoSig, geoSigV1Of(holes)).filter((h) => conflict.includes(h)) : []; // also a resolution signed by a build that did not sign tee boxes
     const hold = conflict.filter((h) => !resolved.includes(h));
     return { cardState: ci.state, card: ci.card, cardRev: ci.cardRev, geoSig, engine: ASSOC_ENGINE, status, conflict, resolved, hold, stamp,
       validatedAgainst: stored ? { cardRev: stored.cardRev || null, geoSig: stored.geoSig || null, engine: stored.engine ?? null, at: stored.at || null } : null,
@@ -602,17 +602,19 @@ export class CourseCatalog implements DurableObject {
     const chk = pinPlausibility({ tee, green, courseAt: cx.at, mapHoles: cx.holes, holeNum: hole, card: cardRow });
     const cur = cx.holes.find((h: any) => Number(h?.ref) === hole) || null;
     const pick = (h: any) => (h ? { ref: Number(h.ref), tee: h.tee || null, greenC: h.greenC || null, line: Array.isArray(h.line) ? h.line.slice(0, 40) : null, par: h.par ?? null } : null);
-    const holeSig = geoSigOf(cx.holes.filter((h: any) => Number(h?.ref) === hole));
+    const holeGeo = cx.holes.filter((h: any) => Number(h?.ref) === hole), holeSig = geoSigOf(holeGeo);
+    // a pin filed under a build that did not sign tee boxes is bound to the same geometry by the earlier signature
+    const sameGeo = String(r.geo_sig ?? "") === String(cx.geoSig ?? "") || geoSigMatches(r.geo_sig, cx.holes);
     const bound = { cardRev: r.card_rev || null, geoSig: r.geo_sig || null }, now = { cardRev: cx.cardRev, geoSig: cx.geoSig };
     const staleWhy: string[] = [];
     if (cx.idn) { // a pin for a course the catalog does not know has nothing to go stale against (and cannot be accepted)
       if (r.card_rev == null && r.geo_sig == null && r.hole_sig == null) staleWhy.push("unbound"); // filed by an earlier build
-      else { if (String(r.card_rev ?? "") !== String(cx.cardRev ?? "")) staleWhy.push("scorecard"); if (String(r.geo_sig ?? "") !== String(cx.geoSig ?? "") && String(r.hole_sig ?? "") !== holeSig) staleWhy.push("geometry"); }
+      else { if (String(r.card_rev ?? "") !== String(cx.cardRev ?? "")) staleWhy.push("scorecard"); if (!sameGeo && String(r.hole_sig ?? "") !== holeSig && !geoSigMatches(r.hole_sig, holeGeo)) staleWhy.push("geometry"); }
     }
     const flags = [...new Set([...(chk.ok ? chk.flags : [chk.reason || "implausible", ...chk.flags])])];
     const q = new URLSearchParams(); if (cx.idn?.layout) q.set("layout", cx.idn.layout); q.set("hole", String(hole)); q.set("issue", "pin-suggestion"); q.set("msg", `Golfer pin for hole ${hole}: ${[tee ? "tee" : "", green ? "green" : ""].filter(Boolean).join(" and ")}${chk.m.sepYds != null ? `, ${chk.m.sepYds} yds tee to green` : ""}${chk.m.cardMin != null ? ` (card ${chk.m.cardMin === chk.m.cardMax ? chk.m.cardMin : chk.m.cardMin + "-" + chk.m.cardMax})` : ""}`.slice(0, 240));
     return { id: r.id, key, cid: cx.idn ? cx.idn.cid : null, layout: cx.idn ? cx.idn.layout : null, course: cx.name || body.courseName || null, hole, tee, green, by: r.by_txt, at: r.at, lastAt: Number(r.last_at) || r.at, count: Number(r.n) || 1,
-      stale: staleWhy.length > 0, staleWhy, mapChanged: !!cx.idn && String(r.geo_sig ?? "") !== String(cx.geoSig ?? ""), bound, now, flags, measures: chk.m,
+      stale: staleWhy.length > 0, staleWhy, mapChanged: !!cx.idn && !sameGeo, bound, now, flags, measures: chk.m,
       card: cardRow ? { num: hole, par: cardRow.par ?? null, yardsMin: chk.m.cardMin, yardsMax: chk.m.cardMax, state: cx.cardState, unit: cx.unit || "yd" } : cx.cardState === "absent" ? null : { num: hole, par: null, yardsMin: null, yardsMax: null, state: cx.cardState, unit: cx.unit || "yd" },
       existing: pick(cur), around: cx.holes.filter((h: any) => Math.abs(Number(h?.ref) - hole) === 1).map(pick), mapVersion: cx.version, mapVerified: cx.verified, courseAt: cx.at,
       link: cx.idn ? `course/${cx.idn.cid}/map?${q.toString()}` : null };
@@ -1010,7 +1012,7 @@ export class CourseCatalog implements DurableObject {
         const idn0 = CourseCatalog.identOf(coordkey);
         if (!idn0) return Response.json({ ok: false, skipped: "bad-key" });
         const ci = this.cardInfo(idn0.cid, idn0.layout);
-        const rep = ci.card ? assocReport(Array.isArray(b.map?.holes) ? b.map.holes : [], ci.card) : null;
+        const rep = ci.card ? assocReport(Array.isArray(b.map?.holes) ? b.map.holes : [], ci.card, { numberedFromCard: !!(b.map?.numbering && b.map.numbering.by === "card") }) : null; // numbers taken from the card are never validated by it
         if (!rep || rep.status !== "ok" || b.map?.ambiguous || !b.map?.available) return Response.json({ ok: false, skipped: "not-validated", cardState: ci.state, status: rep ? rep.status : "unknown" });
         if (b.cardRev && b.cardRev !== ci.cardRev) return Response.json({ ok: false, skipped: "card-changed", cardRev: ci.cardRev });
         gateOk = true;
@@ -1640,6 +1642,7 @@ export class CourseCatalog implements DurableObject {
       if (!row) return Response.json({ ok: false, error: "no-map" }, { status: 404 });
       const audit = (op: string, detail: any) => { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), op, key, "admin", by, JSON.stringify(detail).slice(0, 4000)); } catch { /* */ } };
       const it = this.integrityOf(key, { ...row, validation: null }); // judged now, never from a stored stamp
+      let sigV1: string | null = null; try { sigV1 = geoSigV1Of(JSON.parse(row.map).holes); } catch { sigV1 = null; } // a resolution signed by an earlier build
       const holes: number[] = [...new Set((Array.isArray(b?.holes) ? b.holes : []).map(Number).filter((n: number) => Number.isInteger(n) && n >= 1 && n <= 36))] as number[];
       const refuse = (error: string, status: number, extra: Record<string, unknown> = {}) => { audit("conflict-resolve.refused", { error, holes, reason }); return Response.json({ ok: false, error, cardRev: it.cardRev, geoSig: it.geoSig, conflict: it.conflict, ...extra }, { status }); };
       if (!Number(row.verified)) return refuse("not-verified", 409);
@@ -1648,7 +1651,7 @@ export class CourseCatalog implements DurableObject {
       if (reason.length < 3) return refuse("reason-required", 400);
       let list: HoleResolution[] = []; try { list = row.resolved ? JSON.parse(row.resolved) : []; } catch { list = []; }
       if (b.revoke) {
-        const keep = list.filter((r) => !(holes.includes(Number(r.hole)) && r.cardRev === it.cardRev && r.geoSig === it.geoSig));
+        const keep = list.filter((r) => !(holes.includes(Number(r.hole)) && r.cardRev === it.cardRev && (r.geoSig === it.geoSig || r.geoSig === sigV1)));
         sql.exec("UPDATE holemaps SET resolved = ? WHERE coordkey = ?", JSON.stringify(keep), key);
         audit("conflict-reopen", { reason, holes, cardRev: it.cardRev, geoSig: it.geoSig });
         return Response.json({ ok: true, revoked: list.length - keep.length, integrity: (() => { const x = this.integrityOf(key, { ...row, resolved: JSON.stringify(keep) }); delete x.card; return x; })() });
@@ -1659,7 +1662,7 @@ export class CourseCatalog implements DurableObject {
       if (notConf.length) return refuse("not-in-conflict", 400, { holes: notConf });
       const now = Date.now();
       // bounded: resolutions for other revision pairs are history (kept in the audit trail), only the newest 60 rows stay
-      const next = [...list.filter((r) => !(holes.includes(Number(r.hole)) && r.cardRev === it.cardRev && r.geoSig === it.geoSig)), ...holes.map((hole) => ({ hole, cardRev: it.cardRev, geoSig: it.geoSig, by, reason, evidence, at: now }))].slice(-60);
+      const next = [...list.filter((r) => !(holes.includes(Number(r.hole)) && r.cardRev === it.cardRev && (r.geoSig === it.geoSig || r.geoSig === sigV1))), ...holes.map((hole) => ({ hole, cardRev: it.cardRev, geoSig: it.geoSig, by, reason, evidence, at: now }))].slice(-60);
       sql.exec("UPDATE holemaps SET resolved = ? WHERE coordkey = ?", JSON.stringify(next), key);
       audit("conflict-resolve", { reason, evidence, holes, cardRev: it.cardRev, geoSig: it.geoSig, engine: ASSOC_ENGINE, mapVersion: Number(row.version) || 1 });
       const after = this.integrityOf(key, { ...row, validation: null, resolved: JSON.stringify(next) }); delete after.card;

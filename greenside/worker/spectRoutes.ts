@@ -17,6 +17,7 @@
 // Revocation: a socket is closed as soon as the organizer rotates or revokes the link (the object checks the key hash
 // on every flush and on the share change itself). A legacy poller sees the change within the cache TTL (5 s).
 import type { Env } from "./GolfRound";
+import { clientAddr } from "./security";
 import { rateLimited, rateOver } from "./ratelimit";
 import { sha256Hex } from "./registration";
 import { hash53 } from "../src/lib/spectDelta.ts";
@@ -26,7 +27,7 @@ import { publicTvTour } from "./publicSchemas.ts"; // CUP9
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
-const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
+const ip = (r: Request) => clientAddr(r); // /64 for IPv6: see security.ts rateAddr
 type Deps = { accountAuth: (env: Env, request: Request) => Promise<{ id: string } | null> };
 
 // ---------------------------------------------------------------- tickets

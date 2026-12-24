@@ -14,6 +14,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = process.env.SHOTS ? join(ROOT, "docs", "review", "cupstats") : null; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -95,7 +96,7 @@ const SEAT = { [ANN]: annTok };
 const stat = (matchId, playerId, hole, key, value) => admin.send({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++, ptoken: SEAT[playerId] });
 
 // Commissioner setup screens BEFORE anything is played (pairings, live status "Not started").
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const newCtx = async (w, h, { mode = "coastal", seat = false, adminTok = false } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler|virtualearth|google/, (r) => r.abort());

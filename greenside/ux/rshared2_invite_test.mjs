@@ -11,6 +11,7 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { createRequire } from "node:module";
+import { blockProductionAll } from "./p12_netguard.mjs";
 const qreq = createRequire("/tmp/qrtools/node_modules/");
 const jsQR = qreq("jsqr"); const { PNG } = qreq("pngjs");
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
@@ -61,7 +62,7 @@ const jane = await signup("janejoins", "Jane Whitfield");
 ok(dana.ok && jane.ok, "setup: two real accounts");
 const cup = await J(await api("/api/cup/create", { id: dana.accountId, secret: dana.secret }, /* P10-A: Dana, the commissioner signed in on these screens, creates it */ { name: "Fall Classic", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } }));
 ok(!!cup.code && !!cup.adminToken, "cup created via the real worker");
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const newCtx = async (w, h, { acc = null, admin = false, mode = "coastal" } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());

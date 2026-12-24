@@ -105,12 +105,13 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
       hazLabels.push(L);
     });
 
-  let meInfo: { x: number; y: number; center: number; front: number; back: number } | null = null;
+  // front / back only where a green outline is mapped (never the centre repeated, never a synthetic patch)
+  let meInfo: { x: number; y: number; center: number; front: number | null; back: number | null } | null = null;
   if (me && isFinite(me.lat) && isFinite(me.lng)) {
     const p = [me.lat, me.lng];
     const center = yds(hav(p, hole.greenC));
-    let front = center, back = center;
-    if (hole.green && hole.green.length) {
+    let front: number | null = null, back: number | null = null;
+    if (hole.green && hole.green.length && !(hole as any).derived) {
       const ds = hole.green.map((g) => hav(p, g));
       front = yds(Math.min(...ds)); back = yds(Math.max(...ds));
     }
@@ -254,9 +255,9 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
       {meInfo && (
         <div className="hm-range">
           <span className="hm-range-lbl">To green</span>
-          <span className="hm-range-v"><b>{meInfo.front}</b><i>front</i></span>
+          {meInfo.front != null && <span className="hm-range-v"><b>{meInfo.front}</b><i>front</i></span>}
           <span className="hm-range-v big"><b>{meInfo.center}</b><i>center</i></span>
-          <span className="hm-range-v"><b>{meInfo.back}</b><i>back</i></span>
+          {meInfo.back != null && <span className="hm-range-v"><b>{meInfo.back}</b><i>back</i></span>}
           {playsLike != null && <span className="hm-range-v plays"><b>{playsLike}</b><i>plays like</i></span>}
         </div>
       )}

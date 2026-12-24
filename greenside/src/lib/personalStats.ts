@@ -19,7 +19,7 @@
 import { fairwayOf } from "./fairway";
 import { holesFor } from "./teeCat.ts"; // tee categories: a golfer's own card
 import { validHoleStat } from "./statValidity";
-import { sourceOf, playedAtOf, type RoundRecord, type Source } from "./history";
+import { sourceOf, playedAsOf, playedAtOf, type RoundRecord, type Source } from "./history";
 
 // STATS-CI — `invalid` counts par 4/5 fairway entries that cannot be trusted and are left out of every figure:
 // a result on a hole with no recorded score (nothing to attach the tee shot to), an unrecognised stored value, or a
@@ -115,7 +115,7 @@ export function roundMetrics(r: RoundRecord): RM | null {
     if (fairwayOf(cell) === null) excl.push({ ...base, reason: "fairway-unreadable" });
     else if (strokes == null) excl.push({ ...base, reason: "fairway-unscored" });
   }
-  return { id: `${r.code}:${r.me}`, date: playedAtOf(r) || 0, name: (r as any).name || r.code, code: r.code, courseName: (r as any).courseName || "", source: sourceOf(r), courseKey: courseKeyOf(r),
+  return { id: `${r.code}:${r.me}`, date: playedAtOf(r) || 0, name: (r as any).name || r.code, code: r.code, courseName: (r as any).courseName || "", source: playedAsOf(r), courseKey: courseKeyOf(r),
     hp, gross, par, toPar: gross - par, toPar18: (gross - par) * norm, fw: fairwayTally(course, sc, st), girC, girElig, putts, puttsN, byPar, ended: !!r.endedAt,
     dist, putt1, putt3, scrTries, scrMade, statExcluded, holes: course.length, kind: roundKindOf(hp), excl };
 }

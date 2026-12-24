@@ -21,6 +21,7 @@
 // golfer there (worker/index.ts), so a client can never declare a facility owner.
 import { validLatLng } from "./geoValid"; // P10-F
 import type { Env } from "./GolfRound";
+import { clientAddr } from "./security";
 import { can } from "./org.ts";
 import { rateLimited } from "./ratelimit";
 import { facilityOwner, facilityStaffDecision, golferOwner, golferOrganizer, organizerKey, ownerOf, normOwner, type CompOwner } from "./facilityAuth.ts";
@@ -33,7 +34,7 @@ type Deps = {
   courseGate?: (env: Env, cfg: any) => Promise<{ error: string; message: string; issues?: any[] } | null>; // P11-4
 };
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
-const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
+const ip = (r: Request) => clientAddr(r); // /64 for IPv6: see security.ts rateAddr
 const B32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function rnd(n: number): string { const b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map((x) => B32[x % 32]).join(""); }
 

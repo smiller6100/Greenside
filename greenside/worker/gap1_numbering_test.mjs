@@ -25,7 +25,7 @@ const { inferNumbering, pickLoopByCard, measureHole, assocReport, cardFromRecord
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(); const J = (p) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
 console.log("GAP1 numbering inference (decisive margin) + wrong nine-vs-nine pairs");
-ok(NUM_MARGIN === 0.3 && NUM_FIT_MAX === 0.08 && NUM_MAX_GAPS === 3 && TEE_UNFOLLOWED === 0.3 && ASSOC_ENGINE === 7, "the constants under test: margin 0.30, fit 8% per hole, at most 3 unmapped holes, unfollowed at 30%; engine revision 7");
+ok(NUM_MARGIN === 0.3 && NUM_FIT_MAX === 0.08 && NUM_MAX_GAPS === 3 && TEE_UNFOLLOWED === 0.3 && ASSOC_ENGINE === 8, "the constants under test: margin 0.30, fit 8% per hole, at most 3 unmapped holes, unfollowed at 30%; engine revision 8");
 
 const CARDED = [{ slug: "legend_merrill_hills", lat: 42.9834, lng: -88.2921 }, { slug: "legend_brandybrook", lat: 43.0066, lng: -88.3513 }, { slug: "legend_bristlecone", lat: 43.1141, lng: -88.3225 }, { slug: "legend_bergamont", lat: 42.9181, lng: -89.4094 }];
 let CUR = null; const DO = (c) => ({ className: c, useSQLite: true });
@@ -92,14 +92,16 @@ console.log("C. the margin on SYNTHETIC geometry");
   const a = inferNumbering(mk(0), card);
   ok(a.decisive && a.refs.join() === "1,2,3,4,5,6" && a.best === 0.25, `equal lengths, a clear line of play: routing alone numbers them (five 50 m walks = ${a.best}; margin ${a.margin})`);
   // two identical holes side by side, both starting where hole 2 ends and both ending where hole 5 starts: nothing separates them
-  const twin = mk(0); twin[3] = { ...twin[2] }; twin[4] = { tee: P(1050, 0), green: P(1350, 0), len: 328, par: null, ref: null }; twin[5] = { tee: P(1400, 0), green: P(1700, 0), len: 328, par: null, ref: null };
-  const b = inferNumbering(twin, card);
+  // (120 m par 3s here: walking 120 m back from one twin's green to the other's tee is still a routing, see numRouting)
+  const S3 = (x) => ({ tee: P(x, 0), green: P(x + 120, 0), len: 131, par: null, ref: null });
+  const twin = [S3(0), S3(170), S3(340), S3(340), S3(510), S3(680)], cardT = card.map((c) => ({ ...c, yards: 131 }));
+  const b = inferNumbering(twin, cardT);
   ok(!b.decisive && b.margin === 0 && b.refs.every((x) => x === null), `two mapped holes that are the same in every respect: margin 0, nothing numbered (${b.why})`);
   // yardage breaks the tie only when it is worth the margin: the twins' card yardages differ by d%
-  const tie = (d) => { const hs = twin.map((h) => ({ ...h })); hs[3].len = Math.round(328 * (1 + d)); const cd = card.map((c) => ({ ...c })); cd[3].yards = Math.round(328 * (1 + d)); return inferNumbering(hs, cd); };
+  const tie = (d) => { const hs = twin.map((h) => ({ ...h })); hs[3].len = Math.round(131 * (1 + d)); const cd = cardT.map((c) => ({ ...c })); cd[3].yards = Math.round(131 * (1 + d)); return inferNumbering(hs, cd); };
   const t10 = tie(0.10), t20 = tie(0.20);
   ok(!t10.decisive && t10.margin < NUM_MARGIN && t20.decisive && t20.margin >= NUM_MARGIN && t20.refs[2] === 3 && t20.refs[3] === 4, `the twins told apart by yardage: 10% apart is not enough (margin ${t10.margin}), 20% apart is (margin ${t20.margin}: each of the two holes would be about 20% off if swapped)`);
-  const pinned = twin.map((h, i) => ({ ...h, ref: i === 3 ? 4 : null })); const pz = inferNumbering(pinned, card);
+  const pinned = twin.map((h, i) => ({ ...h, ref: i === 3 ? 4 : null })); const pz = inferNumbering(pinned, cardT);
   ok(pz.decisive && pz.refs.join() === "1,2,3,4,5,6", "a number already on one twin settles it");
   // where play starts (clubhouse / mapped first tee): six equal holes round a ring can be numbered from any of them
   // (margin 0). A known start settles it only when the next candidate first tee is far enough away to be worth the margin.
@@ -108,6 +110,11 @@ console.log("C. the margin on SYNTHETIC geometry");
     ok(!n0.decisive && n0.margin === 0, "a ring of equal holes with no known start: margin 0, nothing numbered");
     ok(!s1.decisive && s1.margin === 0.175 && s1.bestRefs.join() === "5,6,1,2,3,4" && s1.refs.every((x) => x === null), `a start point 350 m from the next candidate first tee: the cheapest numbering starts there but the margin is ${s1.margin}, so it is withheld`);
     ok(s2.decisive && s2.margin === 0.4 && s2.refs.join() === "5,6,1,2,3,4", `a start point 800 m from the next candidate first tee: accepted on margin ${s2.margin}, hole 1 is the one that starts there`); }
+  // ROUTING must agree by itself: the same two twins as 300 m holes are a 300 m walk back past the next tee (50 m away)
+  { const B3 = (x) => ({ tee: P(x, 0), green: P(x + 300, 0), len: 328, par: null, ref: null }); const far = [B3(0), B3(350), B3(700), B3(700), B3(1050), B3(1400)];
+    far[3].len = Math.round(328 * 1.2); const cd = card.map((c) => ({ ...c })); cd[3].yards = Math.round(328 * 1.2); const r = inferNumbering(far, cd);
+    ok(!r.decisive && r.margin >= NUM_MARGIN && r.meanFit === 0 && r.routing.ok === false && r.routing.jumps === 1 && r.refs.every((x) => x === null) && /not how the holes connect on the ground/.test(r.why), `a numbering the card fits exactly and on a full margin (${r.margin}) is still withheld when it is not a routing: ${r.why}`); }
+  ok(a.routing.ok === true && a.routing.jumps === 0 && a.routing.excess === 0 && a.routing.links === 5, "the clear line of play is a routing: five links, none passing a nearer tee");
   ok(inferNumbering(mk(0), card.map((c) => ({ ...c, yards: 250 }))).why === "the closest any numbering comes to the card's yardages is 31.2% per hole (limit 8%)", "a card 31% away from every hole is refused before any search");
 }
 
@@ -155,7 +162,17 @@ const official = (g, name, d = 0) => { const tt = g.tees.map((t) => ({ name: t.n
   const truth = new Map(g.holes.map((h) => [h.tee.join(), h.ref]));
   ok(m.available && m.holes.length === 18 && m.holes.every((h) => truth.get(h.tee.join()) === h.ref), `Bristlecone with its numbers removed and its OFFICIAL card in the catalog: all 18 holes get their true numbers (${(m.holes || []).map((h) => h.ref).join()})`);
   ok(m.numbering && m.numbering.by === "card" && m.numbering.margin === 0.65 && m.numbering.need === 0.3 && m.numbering.holes === 18, `the answer says how it was numbered and on what margin (${JSON.stringify(m.numbering)})`);
-  ok(m.assoc && m.assoc.status === "ok" && m.guidance !== "withheld", `and it is then validated against the card like any map (${m.assoc?.status})`);
+  // REVIEW 1 — the numbers were chosen to fit this card, so the fit to this card cannot also validate them: the map is
+  // shown (routing confirmed the numbering by itself), but it is "review", it is not banked for everyone, and a person
+  // is asked to confirm it.
+  ok(m.assoc && m.assoc.status === "review" && m.guidance !== "withheld" && m.assoc.issues.includes("the hole numbers were taken from this scorecard: its fit cannot also confirm them"), `it is shown, but the same card cannot also validate it (${m.assoc?.status}: ${(m.assoc?.issues || []).join(" | ")})`);
+  await new Promise((r) => setTimeout(r, 300));
+  const savedN = await (await CAT.fetch(`https://do/getmap?key=${encodeURIComponent("cid:" + rec.id)}`)).json();
+  ok(m.validation && m.validation.banked === false && savedN.found !== true, `and it is NOT banked as the course's shared map (banked ${m.validation?.banked}, stored ${savedN.found})`);
+  { let t1 = []; const lst = async () => { const l = await adm(`/api/admin/courses/mapcenter?status=active&id=${rec.id}&limit=50`); return (l.courses || []).flatMap((c) => c.layouts.flatMap((x) => x.holes.flatMap((hh) => hh.tasks))); };
+    for (let t = Date.now(); Date.now() - t < 8000;) { t1 = await lst(); if (t1.some((x) => x.code === "hole-unnumbered")) break; await new Promise((r) => setTimeout(r, 40)); }
+    const tk = t1.find((x) => x.code === "hole-unnumbered");
+    ok(!!tk && /18 mapped holes have no hole number in the source: the numbers shown were taken from the scorecard \(margin 0\.65, needed 0\.3\) and stay unconfirmed until a person verifies the map/.test(tk.detail || ""), `a Mapping Center task asks a person to confirm the numbers (${tk ? tk.detail : "no task: " + t1.map((x) => x.code).join()})`); }
   // Merrill Hills: the cheapest numbering is right but the margin is 0.257 -> withheld, and the task says so
   const h = LEG[0]; const rec2 = await official(h, "GAP1 Not Decisive");
   const w = await holemap(strip(h.osm), { lat: h.lat, lng: h.lng, holes: 18, name: "GAP1 Not Decisive", cid: rec2.id });

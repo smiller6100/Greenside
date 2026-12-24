@@ -258,9 +258,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     const none = { front: null as number | null, center: null as number | null, back: null as number | null };
     if (!greenCLL || !originLL) return none;
     const center = yds(originLL, greenCLL);
-    let front = center, back = center;
-    // Endpoint-derived holes only know the green CENTER — don't present the synthetic patch as a
-    // measured front/back. Detailed (OSM/surveyed) greens keep their real front/center/back spread.
+    // Front and back are MEASURED to the mapped green outline, or they are not shown at all. A hole that only has
+    // a green centre (an administrator's tee + green pin, or an endpoint-derived hole whose green is a synthetic
+    // patch) gives the centre distance alone: repeating it as "front" and "back" would be two invented numbers.
+    let front: number | null = null, back: number | null = null;
     if (hole.green && hole.green.length && !hole.derived) {
       let mn = Infinity, mx = -Infinity;
       for (const v of hole.green) { const vl = toLL(v); if (!okLL(vl)) continue; const d = yds(originLL, vl); if (d < mn) mn = d; if (d > mx) mx = d; }
@@ -818,9 +819,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           block. Total sits upper-right; score/fairway/putts live in the full-width bottom dock. */}
       <div className="glmap-panel" ref={panelRef} style={capture ? { display: "none" } : undefined}>
         <div className="gp-dist">
-          <div className="dist-row"><span>B</span><b>{dShow(gd.back)}</b></div>
-          <div className="dist-row hi"><span>C</span><b>{dShow(gd.center)}</b></div>
-          <div className="dist-row"><span>F</span><b>{dShow(gd.front)}</b></div>
+          {gd.back != null && <div className="dist-row" data-testid="dist-back"><span>B</span><b>{dShow(gd.back)}</b></div>}
+          <div className="dist-row hi" data-testid="dist-center"><span>C</span><b>{dShow(gd.center)}</b></div>
+          {gd.front != null && <div className="dist-row" data-testid="dist-front"><span>F</span><b>{dShow(gd.front)}</b></div>}
           <div className="dist-cap">{distCap}</div>
         </div>
         {/* Target distance — shown whenever a target is dragged, INDEPENDENT of My Bag / club advice (its

@@ -167,7 +167,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
       out.map = lm; out.source = "live"; out.verified = false; out.prov = "osm"; out.integ = null;
       // Unnumbered OSM holes may be numbered for everyone only from the catalog's card.
       if (out.card && deps.number && lm.holes.some((h: any) => !Number.isFinite(h?.ref))) { try { deps.number(lm, out.card.map((c) => ({ num: c.num, par: c.par, yards: c.yardsMax ?? c.yards ?? c.yardsMin }))); } catch { /* */ } }
-      if (bankable && out.card && out.catalogOk && !lm.ambiguous && assocReport(lm.holes, out.card).status === "ok") {
+      if (bankable && out.card && out.catalogOk && !lm.ambiguous && assocReport(lm.holes, out.card, { numberedFromCard: !!(lm.numbering && lm.numbering.by === "card") }).status === "ok") { // (a map numbered from this card is never "ok" by it: not banked)
         const sv = await catJson(deps.cat, "savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map: lm, cardRev: out.cardRev, by: "system" }) });
         out.banked = !!(sv && sv.ok === true);
       }
@@ -198,7 +198,7 @@ export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean,
   const authCard = !!opt.authCard && !!card;
   const amb = !verified && map.ambiguous ? map.ambiguous : null;
   if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (amb) map.guidance = "withheld"; if (sHold.length) map.holdHoles = sHold; return; }
-  const rep = assocReport(map.holes, card); map.assoc = assocSummary(rep);
+  const rep = assocReport(map.holes, card, { numberedFromCard: !verified && !!(map.numbering && map.numbering.by === "card") }); map.assoc = assocSummary(rep);
   if (!authCard) (map.assoc as any).private = true;
   if (guidanceWithheld(rep, verified)) map.guidance = "withheld";
   // GAP1(c) — loops that routing could not separate, where the card was asked and did NOT settle the choice on a decisive

@@ -133,3 +133,28 @@ export function rlCheck(state: RlState | undefined, now: number, windowMs: numbe
   hits.push(now);
   return { allowed: true, state: { hits }, retryAfterMs: 0 };
 }
+
+// ---- Client address for rate-limit keys ----
+// An IPv6 customer is routed a whole /64 (2^64 addresses), so the full address is not an identity: a caller who
+// changes the low bits per request would never share a bucket with itself. Every address-keyed limit therefore keys
+// on the /64 prefix. IPv4, and IPv4 carried in IPv6 (::ffff:a.b.c.d), keep the full IPv4 address.
+export function rateAddr(raw: string | null | undefined): string {
+  let ip = String(raw || "").trim().toLowerCase();
+  if (!ip) return "unknown";
+  if (ip.startsWith("[")) ip = ip.slice(1).replace(/\].*$/, "");
+  ip = ip.replace(/%.*$/, ""); // zone id
+  if (!ip.includes(":")) return ip;
+  const v4 = ip.match(/(\d{1,3}(?:\.\d{1,3}){3})$/);
+  let body = ip;
+  if (v4) { const [a, b, c, d] = v4[1].split(".").map(Number); body = ip.slice(0, ip.length - v4[1].length) + ((a << 8) | b).toString(16) + ":" + ((c << 8) | d).toString(16); }
+  const halves = body.split("::");
+  if (halves.length > 2) return ip;
+  const head = halves[0] ? halves[0].split(":") : [], tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  if (fill < 0 || (halves.length === 1 && head.length !== 8)) return ip;
+  const g = [...head, ...Array(fill).fill("0"), ...tail].map((x) => parseInt(x || "0", 16));
+  if (g.length !== 8 || g.some((x) => !Number.isFinite(x) || x < 0 || x > 0xffff)) return ip;
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) return `${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`;
+  return g.slice(0, 4).map((x) => x.toString(16)).join(":") + "::/64";
+}
+export const clientAddr = (request: Request): string => rateAddr(request.headers.get("cf-connecting-ip"));

@@ -17,6 +17,7 @@ import { playedAtOf } from "../src/lib/history";
 
 export const FR_MAX_FRIENDS = 200;
 export const FR_MAX_PENDING = 50;
+export const FR_MAX_PENDING_DEVICE = 10; // of which at most this many from accounts with no username
 const ID_OK = /^[A-Za-z0-9_-]{4,80}$/;
 const cleanName = (v: unknown) => String(v ?? "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 40);
 const cleanUser = (v: unknown) => { const s = String(v ?? "").toLowerCase(); return /^[a-z0-9_]{3,20}$/.test(s) ? s : null; };
@@ -111,7 +112,19 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
       return J({ ok: true, state: "friends", ...mine });
     }
     if (!(await s.get("frq:in:" + from))) {
-      if ((await countPrefix(s, "frq:in:")) >= FR_MAX_PENDING) return J({ ok: true, state: "sent" });
+      // Device accounts (no username) cost nothing to make, so together they may hold only a small share of the
+      // inbox, and the OLDEST of them gives way to a newer request. A flood of throwaway accounts can therefore
+      // neither fill the inbox nor keep a real request out. Requests from accounts with a username (sign-up is
+      // limited far more tightly) are never evicted; only when 50 of those are waiting is a new request dropped.
+      const pend = await listPrefix(s, "frq:in:");
+      const device = pend.filter((r) => !cleanUser(r.username)).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      const evict: string[] = [];
+      if (!username) while (device.length - evict.length >= FR_MAX_PENDING_DEVICE) evict.push("frq:in:" + device[evict.length].id);
+      if (pend.length - evict.length >= FR_MAX_PENDING) {
+        if (evict.length < device.length) evict.push("frq:in:" + device[evict.length].id);
+        else return J({ ok: true, state: "sent" });
+      }
+      if (evict.length) await s.delete(evict);
       await s.put("frq:in:" + from, { id: from, name, username, ts: Date.now() });
     }
     return J({ ok: true, state: "sent" });

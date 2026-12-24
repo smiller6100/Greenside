@@ -13,6 +13,7 @@
 
 import { validLatLng } from "./geoValid"; // P10-F
 import type { Env } from "./GolfRound";
+import { clientAddr } from "./security";
 import { can } from "./org";
 import { rateLimited } from "./ratelimit";
 import { duplicateSource, seriesStandingsFor } from "./tourSeries";
@@ -32,7 +33,7 @@ const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
 export const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "putts" /* WS-SV */, "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n", "override", "seed", "pos", "mode", "gate", /* WS-T5 */ "with", "matchId", "winner", "how", "seeds", "names", "display", /* P0-TOUR */ "correctionId", /* WHS8 */ "side", "value"] as const; // mode/gate: TEST_MODE failure injection only
 const pick = (src: any, allow: readonly string[]) => { const o: any = {}; if (src && typeof src === "object") for (const k of allow) if (k in src) o[k] = src[k]; return o; };
 export const pickFields = pick; // COURSE-COMP — the private organizer route forwards the same whitelist
-const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
+const ip = (r: Request) => clientAddr(r); // /64 for IPv6: see security.ts rateAddr
 
 // Write each account-owned golfer's OFFICIAL record into their own personal history (one record per round —
 // identity env:code:participant, so the provisional copy the Round screen saved is superseded, never duplicated).

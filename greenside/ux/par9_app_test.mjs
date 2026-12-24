@@ -17,6 +17,7 @@ import { extname, join, normalize } from "node:path";
 import { tmpdir } from "node:os";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.PAR9_PORT || 8983), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "par9"); mkdirSync(SHOTS, { recursive: true });
@@ -104,7 +105,7 @@ ok(st.matches[0].scores[JANE]?.[7] != null, "holes 1-8 scored (all square), hole
 const frozen = JSON.stringify(st.courses[SNAP]);
 try { adm.ws.close(); } catch {}
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const JACC = { id: jane.accountId, secret: jane.secret, name: "Jane Whitfield", username: "janepar9" };
 const DACC = { id: dana.accountId, secret: dana.secret, name: "Dana Commish", username: "danapar9" };
 const newCtx = async (w, h, { acc, admin = false, mode = "coastal" }) => {

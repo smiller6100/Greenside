@@ -223,6 +223,20 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   { const hc = await pg.locator('[data-testid="mw-holecard"]').textContent(); const yd = Number(/Mapped: (\d+) yds/.exec(hc)?.[1]);
     ok(yd > 20 && /Par 3/.test(hc) && /Red/.test(hc) && /150 yds/.test(hc), `${tag}: tee then green are placed; the mapped length (${yd} yds) sits beside the card's 150`);
     ok(yd >= 100 && yd <= 220 ? /Fits the card|Loose fit/.test(hc) : await pg.locator('[data-testid="mw-hc-warn"]').count() === 1, `${tag}: the hole is judged against its card row (${yd} yds vs 150: ${/Fits the card/.test(hc) ? "fits" : /Does not fit/.test(hc) ? "does not fit, with a warning" : "loose / warned"})`); }
+  // the centreline stays attached to the tee and the green when either is moved (it used to stay at the old point)
+  { const ends = () => pg.evaluate(() => { const d = document.querySelector("path.mw-line").getAttribute("d"); const pts = [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]); const c = (q) => { const e = document.querySelector(q); return [Number(e.getAttribute("cx")), Number(e.getAttribute("cy"))]; }; return { n: pts.length, a: pts[0], b: pts[pts.length - 1], tee: c(".mw-handle.tee"), pin: c(".mw-handle.pin") }; });
+    const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.2;
+    const e0 = await ends(); ok(e0.n === 2 && near(e0.a, e0.tee) && near(e0.b, e0.pin), `${tag}: the centreline is drawn from the tee to the green (${JSON.stringify(e0)})`);
+    await pg.locator(".mw-tool.mw-t-tee").click(); await pg.mouse.click(sv.x + sv.width * 0.42, sv.y + sv.height * 0.8);
+    const e1 = await ends(); ok(!near(e1.tee, e0.tee) && e1.n === 2 && near(e1.a, e1.tee) && near(e1.b, e1.pin), `${tag}: placing the tee again moves the start of the centreline with it (${JSON.stringify(e1)})`);
+    ok(await pg.locator(".mw-tool.on").textContent().then((t) => /Move points/.test(t)), `${tag}: after the tee is re-placed the tool returns to Move points`);
+    { const pb = await pg.locator(".mw-handle.pin").boundingBox(); const x = pb.x + pb.width / 2, y = pb.y + pb.height / 2; await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + 12, y - 8, { steps: 4 }); await pg.mouse.move(x + 24, y - 16, { steps: 4 }); await pg.mouse.up(); }
+    const e2 = await ends(); ok(!near(e2.pin, e1.pin) && near(e2.b, e2.pin) && near(e2.a, e2.tee), `${tag}: dragging the flag moves the end of the centreline with it (${JSON.stringify(e2)})`);
+    { const tb = await pg.locator(".mw-handle.tee").boundingBox(); const x = tb.x + tb.width / 2, y = tb.y + tb.height / 2; await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + 10, y - 6, { steps: 4 }); await pg.mouse.move(x + 20, y - 12, { steps: 4 }); await pg.mouse.up(); }
+    const e3 = await ends(); ok(!near(e3.tee, e2.tee) && near(e3.a, e3.tee) && near(e3.b, e3.pin), `${tag}: dragging the tee moves the start of the centreline with it (${JSON.stringify(e3)})`);
+    await draftSaved(pg);
+    const dh = (await adm(`/api/admin/courses/mapview?id=${N.c.id}`)).draft?.holes?.[0];
+    ok(dh && dh.line.length === 2 && same(dh.line[0], dh.tee) && same(dh.line[1], dh.greenC), `${tag}: the saved draft's centreline starts at its tee and ends at its green (${JSON.stringify(dh && { tee: dh.tee, greenC: dh.greenC, line: dh.line })})`); }
   // a bunker marked as a single point (the optional point form)
   await pg.getByRole("button", { name: /^Bunker$/ }).click(); await pg.mouse.click(sv.x + sv.width * 0.58, sv.y + sv.height * 0.33); await pg.getByRole("button", { name: /Finish bunker/ }).click();
   ok(await pg.locator("circle.mw-mk-bunker").count() === 1, `${tag}: a bunker is marked with one tap`);

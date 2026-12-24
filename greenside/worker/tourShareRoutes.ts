@@ -10,6 +10,7 @@
 // Keys are minted here and returned ONCE; only SHA-256 hashes are stored (tournament record + club pointer). Keys
 // travel in headers, never query strings; wrong keys are rate limited per IP. Env-gating matches the event page.
 import type { Env } from "./GolfRound";
+import { clientAddr } from "./security";
 import { can } from "./org";
 import { rateLimited, rateOver } from "./ratelimit";
 import { sha256Hex } from "./registration";
@@ -19,7 +20,7 @@ import { SANDBOX_ORG_ID } from "./sandboxCourse"; // the test club (its own disp
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
-const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
+const ip = (r: Request) => clientAddr(r); // /64 for IPv6: see security.ts rateAddr
 const ALNUM = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 function mintKey(n = 24): string { const b = new Uint8Array(n); crypto.getRandomValues(b); let s = ""; for (const x of b) s += ALNUM[x % ALNUM.length]; return s; }
 type Auth = (env: Env, request: Request) => Promise<{ id: string } | null>;

@@ -5,7 +5,7 @@ import { getAccount, syncDown, deleteRound, restoreRound, listDeletedRounds, set
 import CoursePicker, { type CoursePick } from "../components/CoursePicker";
 import { askConfirm } from "../components/ui/ask9";
 import { Sheet } from "../components/ui/Sheet";
-import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, playedAtOf, revisionOf, type RoundRecord } from "../lib/history";
+import { historyForDisplay, sourceOf, playedAsOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, playedAtOf, revisionOf, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
 import CupRecordDetail, { CupRowMeta } from "../components/cup/CupRecordDetail"; // WS-CUPSTATS
 import { withCupRecords, hideCupRecord, refreshCupRecords } from "../lib/cupHistory";
@@ -144,7 +144,7 @@ export default function History() {
     const key = (r: RoundRecord) => playedAtOf(r) ?? revisionOf(r);
     return base.map((r, i) => ({ r, i })).sort((a, b) => (Number(isFinalized(a.r)) - Number(isFinalized(b.r))) || (key(b.r) - key(a.r)) || (a.i - b.i)).map((x) => x.r);
   }, [rev]);
-  const rounds = useMemo(() => (filter === "all" ? all : all.filter((r) => sourceOf(r) === filter)), [all, filter]);
+  const rounds = useMemo(() => (filter === "all" ? all : all.filter((r) => playedAsOf(r) === filter)), [all, filter]);
   // B5 — lifetime history pagination: render a page at a time so a golfer with hundreds of rounds (a full
   // playing history is retained, never truncated) doesn't render them all at once. Reset on filter change.
   const PAGE = 20;
@@ -153,7 +153,7 @@ export default function History() {
   const pageRounds = useMemo(() => rounds.slice(0, shown), [rounds, shown]);
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: all.length, casual: 0, import: 0, outing: 0, league: 0, cup: 0, tournament: 0 };
-    for (const r of all) c[sourceOf(r)] = (c[sourceOf(r)] || 0) + 1;
+    for (const r of all) c[playedAsOf(r)] = (c[playedAsOf(r)] || 0) + 1;
     return c;
   }, [all]);
 
@@ -226,7 +226,10 @@ export default function History() {
   const today = isoOf(Date.now());
   const editDateTs = /^\d{4}-\d{2}-\d{2}$/.test(editDate) && editDate <= today ? new Date(editDate + "T12:00:00").getTime() : NaN;
   const saveDate = () => { if (!editing || !Number.isFinite(editDateTs)) return; if (setRoundPlayedDate(editing.code, editDateTs)) { setNote("Date updated."); setRev((v) => v + 1); if (detail && detail.code === editing.code) setDetail({ ...detail, playedAt: editDateTs } as any); } setEditing(null); };
-  const editScores = (r: RoundRecord) => { try { sessionStorage.setItem(`gs:openScore:${r.code}`, "1"); } catch { /* */ } location.hash = `#/r/${r.code}`; };
+  // Opening a round from History is an explicit re-entry: it lifts the "ended on this device" block that keeps an
+  // ended round from reopening by itself (App resolveRoute), exactly as Resume scoring does.
+  const reenter = (code: string) => { try { localStorage.removeItem(`gs:ended:${code}`); } catch { /* */ } };
+  const editScores = (r: RoundRecord) => { reenter(r.code); try { sessionStorage.setItem(`gs:openScore:${r.code}`, "1"); } catch { /* */ } location.hash = `#/r/${r.code}`; };
   const editSheet = editing && (
     <>
     <Sheet title="Edit round" subtitle={rowTitle(editing)} onClose={() => setEditing(null)} testId="hist-edit">
@@ -319,7 +322,7 @@ export default function History() {
     if (r) { open(r); try { history.replaceState(null, "", location.pathname + location.search + "#/history"); } catch { /* */ } }
   }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
   const resume = (r: RoundRecord) => { try { localStorage.removeItem(`gs:ended:${r.code}`); } catch { /* */ } location.hash = `#/r/${r.code}`; };
-  const openLive = (r: RoundRecord) => { location.hash = `#/r/${r.code}`; };
+  const openLive = (r: RoundRecord) => { reenter(r.code); location.hash = `#/r/${r.code}`; };
   const goHome = () => { location.hash = ""; };
 
   // WS-H — imported rounds get their own label + chip (they used to read "Casual" and had no filter).
@@ -392,7 +395,7 @@ export default function History() {
           <div className="hist-list" style={cupHold ? { visibility: "hidden" } : undefined} aria-busy={cupHold || undefined}>
             {pageRounds.map((r) => {
               const res = rowResult(r);
-              const s = sourceOf(r);
+              const s = playedAsOf(r); // a league week's round reads "League" (its rules stay a casual round's)
               return (
                 <div key={r.code + ":" + r.me} className={"hist-card" + (wide && detail && detail.code === r.code && detail.me === r.me ? " on" : "")}>
                   <button className="hist-open" data-rid={r.code + ":" + r.me} onClick={() => open(r)}>

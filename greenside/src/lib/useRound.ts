@@ -5,6 +5,8 @@ import { applyFirWire, validFirWire } from "./fairway";
 import { DeltaTracker } from "./roundDelta"; // WS-DELTA
 import { sbxKnown, sbxTicket, sbxMint, sbxHeaders } from "./sandboxPass"; // P12R §3 / P12R3
 import { getAccount } from "./account";
+/** localhost / 127.x / [::1]: a locally served copy of the app (never the live site). */
+export const isLoopbackHost = (hostname: string): boolean => /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/i.test(String(hostname || ""));
 
 // A stable per-device authorship id for deterministic conflict resolution (two devices on one hole are
 // distinct authors). Separate from the authorization identity (account+player), which scopes replay.
@@ -142,7 +144,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // is briefly not carrying WebSockets after a deploy), fall back to the worker's
     // always-on address so the round never hangs on "Connecting…".
     const FALLBACK_HOST = "greenside.smiller6100.workers.dev";
-    const hosts = location.host === FALLBACK_HOST ? [location.host] : [location.host, FALLBACK_HOST];
+    // A copy of the app served from this machine (development, the test suites) is not the live site and never
+    // reaches for it: the fallback exists for the public domain only.
+    const hosts = location.host === FALLBACK_HOST || isLoopbackHost(location.hostname) ? [location.host] : [location.host, FALLBACK_HOST];
     let hostIdx = 0;
     let fails = 0;
     let opened = false, probed = false;   // LOAD9 — the one-time existence check for a server without 4404

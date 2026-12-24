@@ -35,6 +35,7 @@ import { askText, askConfirm } from "../ui/ask9";
 import MapDiagnostics, { type DiagSnapshot } from "./MapDiagnostics"; // GAP1(b) — what the map is doing on this device
 import { openOverlayCount } from "../../lib/overlay9"; // MODAL9: the one registry of open popups
 import { assocReport, measureHole, geoYards, geoMeters, bearingDeg, type CardHole } from "../../lib/holeAssoc";
+import { moveTee, moveGreenC } from "../../lib/mapEnds";
 
 type Pt = [number, number];
 type Hz = { kind: "bunker" | "water"; poly: Pt[] };
@@ -343,9 +344,9 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       if (Math.hypot(p.x - g.start.x, p.y - g.start.y) > 3) g.moved = true; if (!g.moved) return;
       const ll = U(p.x, p.y); const [kind, a, b] = String(g.hd).split(":");
       setLive(patch(cur.uid, (h) => {
-        if (kind === "tee") return { ...h, tee: ll };
+        if (kind === "tee") return moveTee(h, ll);
         if (kind === "teept") { const nm = Object.keys(h.teePts).sort()[Number(a)]; return nm ? { ...h, teePts: { ...h.teePts, [nm]: ll } } : h; }
-        if (kind === "greenC") { const prev = h.greenC; return { ...h, greenC: ll, green: prev && h.green ? h.green.map((q) => [q[0] + ll[0] - prev[0], q[1] + ll[1] - prev[1]] as Pt) : h.green }; }
+        if (kind === "greenC") { const prev = h.greenC; return { ...moveGreenC(h, ll), green: prev && h.green ? h.green.map((q) => [q[0] + ll[0] - prev[0], q[1] + ll[1] - prev[1]] as Pt) : h.green }; }
         const s: NonNullable<Sel> = { kind: kind as any, idx: Number(a), v: Number(b) }; const r = shapeOf(h, s); if (!r) return h;
         return withShape(h, s, r.map((q, i) => (i === s.v ? ll : q)));
       }));
@@ -364,9 +365,9 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     // a tap
     const ll = U(p.x, p.y);
     if (tool === "measure") { setTape((t) => [...t, ll]); return; }
-    if (cur && tool === "tee") { commit(patch(cur.uid, (h) => ({ ...h, tee: ll }))); setTool(cur.greenC ? "move" : "greenC"); return; }
+    if (cur && tool === "tee") { commit(patch(cur.uid, (h) => moveTee(h, ll))); setTool(cur.greenC ? "move" : "greenC"); return; }
     if (cur && tool === "teept") { if (teeSel) commit(patch(cur.uid, (h) => ({ ...h, teePts: { ...h.teePts, [teeSel]: ll } }))); return; }
-    if (cur && tool === "greenC") { commit(patch(cur.uid, (h) => ({ ...h, greenC: ll, line: h.line.length >= 2 ? h.line : h.tee ? [h.tee, ll] : h.line }))); setTool("move"); return; }
+    if (cur && tool === "greenC") { commit(patch(cur.uid, (h) => moveGreenC(h, ll))); setTool("move"); return; }
     if (cur && tool !== "move") { setDraw((d) => [...d, ll]); return; }
     if (g.shape && cur) { const [kind, idx] = String(g.shape).split(":"); setSel({ kind: kind as any, idx: Number(idx), v: null }); return; }
     if (g.hole) { const h = holes.find((x) => x.uid === g.hole); if (h) { setSelHole(h.uid); setSel(null); holeUp(h); } return; }

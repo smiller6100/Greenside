@@ -26,6 +26,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { createRequire } from "node:module"; const qreq = createRequire("/tmp/qrtools/");
 import { autoAnswerAsk } from "./m9_ask.mjs";
+import { blockProductionAll } from "./p12_netguard.mjs";
 const jsQR = qreq("jsqr"); const { PNG } = qreq("pngjs");
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -89,7 +90,7 @@ const sam = await api("/api/account/signup", { username: "p4sam", password: "sec
 const bo = await api("/api/account/signup", { username: "p4bo", password: "secret123", name: "Bo Lee" });
 // P10-D: an account-bound league spot acts only together with its account (as the app sends); token-only = refused.
 const AH = (x) => ({ "x-account-id": x.id ?? x.accountId, "x-account-secret": x.secret });
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 async function ctxFor(acct, { w = 390, h = 900, ap = "coastal", leagues = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());

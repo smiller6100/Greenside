@@ -30,6 +30,14 @@ export function sourceOf(r: RoundRecord): Source {
   if (r.source) return r.source;
   return r.outing ? "outing" : "casual";
 }
+/** What the round was PLAYED as, for labels and filters only. A round started from a league week is a self-scored
+ *  round whose card is filed to the league: its authority, statistics and handicap rules stay those of a casual round
+ *  (sourceOf, set by the server), but the golfer played a league round and History and Stats list it as one. The
+ *  marker is the public league-start note the round itself carries (`league.code`). */
+export function playedAsOf(r: RoundRecord): Source {
+  const s = sourceOf(r);
+  return s === "casual" && (r as any).league && typeof (r as any).league.code === "string" && (r as any).league.code ? "league" : s;
+}
 export function envOf(r: RoundRecord): Env {
   return r.env === "test" ? "test" : "prod";
 }

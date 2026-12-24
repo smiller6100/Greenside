@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8913, DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "coursepicker"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
@@ -66,7 +67,7 @@ const base = `http://127.0.0.1:${PORT}`;
 const acc = await (await mf.dispatchFetch(`${base}/api/account/signup`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "pickertest", password: "secret123", name: "Pat" }) })).json();
 const ACCOUNT = { id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 async function newPage({ w = 390, h = 844, appearance = "coastal", seed = null, geo = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2,
     ...(geo ? { permissions: ["geolocation"], geolocation: { latitude: 43.10, longitude: -88.34, accuracy: 10 } } : {}) });

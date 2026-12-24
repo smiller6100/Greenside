@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { build } from "esbuild";
 import { tmpdir } from "os";
 import { startApp, BLOCK } from "./lgsched9_harness.mjs";
+import { blockProductionAll } from "./p12_netguard.mjs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), PORT = Number(process.env.LGS9_PORT) || 18993;
@@ -40,7 +41,7 @@ const annLs = JSON.stringify([{ code: L.code, name: "Wanaki Tuesday", memberId: 
 const state = () => api(`/api/league/${L.code}/state`, null, A);
 const START = "2027-05-05", END = "2027-08-29"; // Wed .. Sun
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch()); // the production site is never contacted from a test
 const errs = [];
 const mkCtx = async (opts, ls, acct = null) => {
   const ctx = await browser.newContext(opts);

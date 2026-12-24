@@ -12,3 +12,15 @@ export async function blockProduction(ctx) {
   await ctx.routeWebSocket(PRODUCTION, (ws) => { tried.push("ws " + ws.url().slice(0, 120)); ws.close({ code: 1008, reason: "blocked in tests" }); });
   return { attempts: () => tried.slice() };
 }
+// For a test file that opens many contexts: guard the BROWSER once, right after launch, and every context it opens
+// from then on (browser.newContext, and the private context behind browser.newPage) is guarded before any page
+// exists. Usage:  const browser = await blockProductionAll(await chromium.launch());
+// browser.productionAttempts() lists what was refused across all its contexts.
+export async function blockProductionAll(browser) {
+  const nets = [];
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...a) => { const ctx = await newContext(...a); nets.push(await blockProduction(ctx)); return ctx; };
+  browser.newPage = async (...a) => { const ctx = await browser.newContext(...a); return ctx.newPage(); };
+  browser.productionAttempts = () => nets.flatMap((n) => n.attempts());
+  return browser;
+}

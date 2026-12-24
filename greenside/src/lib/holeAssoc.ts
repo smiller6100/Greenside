@@ -257,6 +257,7 @@ const bestTee = (f: TeeFit[]): TeeFit | null => (f.length ? [...f].sort((a, b) =
  *  forward tee of the RIGHT course misses the offsets — the mapper drew from the back tee and a forward tee is not a
  *  fixed fraction of it — but it still rises and falls with the mapped lengths, so it is not a mismatch. */
 export const TEE_UNFOLLOWED = 0.3;
+export const ONE_TEE_FEW = 12;
 export const teeMismatch = (t: TeeFit | null | undefined, single = false) => !!t && t.off >= Math.max(4, Math.ceil(t.n * (single ? 0.5 : 0.4))) && (t.rho == null || t.rho < 0.65);
 /**
  * The unit an UNDECLARED card is printed in, judged against the mapped lengths: metres when the longest tee's numbers
@@ -283,7 +284,7 @@ const rowsToYards = (rows: CardHole[]): CardHole[] => rows.map((r) => { const c 
   return { ...r, yards: c(r.yards), yardsMin: c(r.yardsMin), yardsMax: c(r.yardsMax), ...(r.tees ? { tees: r.tees.map((v) => (v == null ? null : c(v))) } : {}) }; });
 
 /** Validate a whole mapped course against a whole scorecard. `card` is the played layout's holes, in play order. */
-export function assocReport(mapHoles: any[], card: CardHole[]): AssocReport {
+export function assocReport(mapHoles: any[], card: CardHole[], opt?: { /** the hole numbers were inferred from this same card (inferNumbering) */ numberedFromCard?: boolean }): AssocReport {
   let cardRows = (Array.isArray(card) ? card : []).filter((c) => Number.isInteger(Number(c?.num)));
   const ms = (Array.isArray(mapHoles) ? mapHoles : []).map(measureHole);
   const issues: string[] = [];
@@ -377,8 +378,25 @@ export function assocReport(mapHoles: any[], card: CardHole[]): AssocReport {
   //               nothing either way; it is judged on par alone, where ONE impossible hole is enough to reject, and it
   //               can never be "ok" (its yardages were not checked).
   const sel = oneTee ? selectedTeeFit(ms, cardRows) : null;
-  const teeBad = tf.length > 0 && tf.every((t) => teeMismatch(t, oneTee)) && !(sel && (sel.follows || sel.farForward));
-  const fwdBad = !!sel && sel.farForward && !sel.follows && holes.some((h) => h.verdict === "fails");
+  // REVIEW 1 — what a ONE-tee card can and cannot prove on FEW holes. Measured on the official corpus (every tee, real
+  // and scaled 0.5-0.9, with and without tee boxes): on eighteen holes no other course's one-tee card passes, far
+  // forward or not; on a nine about 3% do, because nine pars and nine wide yardage bands are met by chance. So below
+  // ONE_TEE_FEW (12) holes:
+  //   - a far-forward tee has NO yardage evidence, and nine pars alone cannot tell this course from another: it is not
+  //     excused, its guidance is withheld (fwdUnproven);
+  //   - "ok" needs POSITIVE evidence: the tee's yardage is the playing distance of a mapped tee position (or of the
+  //     centreline) on two thirds of the holes. Without it the map is "review": shown, never banked or called validated.
+  // And on any number of holes, where tee boxes are mapped on two thirds of them: a yardage that lies among the mapped
+  // tee positions and is the distance of NONE of them on 40% of the holes (at least 4) is contradicted by the map
+  // (own tees: at most 2 of 9, 3 of 18).
+  const few = cardRows.length < ONE_TEE_FEW;
+  const fwdOnly = !!sel && sel.farForward && !sel.follows;
+  const fwdUnproven = fwdOnly && few;
+  const teeContra = !!sel && !sel.follows && sel.boxes >= Math.ceil((sel.n * 2) / 3) && sel.miss >= Math.max(4, Math.ceil(sel.n * 0.4));
+  const teeBad = tf.length > 0 && tf.every((t) => teeMismatch(t, oneTee)) && !(sel && (sel.follows || (sel.farForward && !few)));
+  const fwdBad = fwdOnly && holes.some((h) => h.verdict === "fails");
+  if (fwdUnproven) issues.push(`the selected tee stands far forward of every mapped tee and ${cardRows.length} holes of par alone cannot tell this course from another: guidance is withheld until a person checks the map`);
+  if (teeContra && sel) issues.push(`the scorecard's yardage lies among the mapped tee positions and is the playing distance of none of them on ${sel.miss} of ${sel.n} holes`);
   // P12F — TEE ANCHORING for a card that prints several tees. On the right course at least one printed tee IS the
   // playing distance of the mapped tee positions on most holes (measured on the official corpus: 78-100% of the holes,
   // nine by nine); on another course no tee is (at most 56%). When tee boxes are mapped on two thirds of the holes, no
@@ -409,13 +427,17 @@ export function assocReport(mapHoles: any[], card: CardHole[]): AssocReport {
   const unjudged = holes.filter((h) => h.verdict === "unknown" && h.ref != null).map((h) => h.num);
   let status: AssocStatus;
   if (nJ < Math.max(3, Math.ceil(cardRows.length / 3))) { status = "unknown"; issues.push("not enough measurable holes to validate the map"); }
-  else if (fails >= Math.max(2, Math.ceil(nJ * 0.2)) || (fails >= 1 && suggestion) || teeBad || fwdBad || unanchored || unfollowed) status = "mismatch";
+  else if (fails >= Math.max(2, Math.ceil(nJ * 0.2)) || (fails >= 1 && suggestion) || teeBad || fwdBad || fwdUnproven || teeContra || unanchored || unfollowed) status = "mismatch";
   else if (fails >= 1 || loose >= Math.max(2, Math.ceil(nJ * 0.25)) || dups.length || missing.length || unnumbered) status = "review";
   // P12R3 (review) — "ok" is a statement about the WHOLE card: a mapped hole the card says nothing about (no par, no
   // yardage) or that cannot be measured was not checked. More than one such hole is "review" (never banked, never
   // called validated), and the unchecked holes are named.
   else if (unjudged.length > 1) { status = "review"; issues.push(`not checked against the scorecard: hole${unjudged.length > 1 ? "s" : ""} ${unjudged.join(", ")} (the scorecard gives no par or yardage for ${unjudged.length > 1 ? "them" : "it"}, or the mapped hole cannot be measured)`); }
   else if (sel && sel.farForward && !sel.follows) { status = "review"; issues.push("the selected tee stands far forward of every mapped tee: only par could be compared, the yardages were not checked"); }
+  else if (sel && few && !sel.follows && sel.match < Math.ceil(sel.n * 0.66)) { status = "review"; issues.push(`the one tee on this scorecard is the playing distance of a mapped tee position on only ${sel.match} of ${sel.n} holes: on ${cardRows.length} holes that does not confirm the map`); }
+  // The numbers were chosen to fit this card, so the fit to this card cannot also confirm them: never "ok" (never
+  // banked, never called validated) until a person verifies the map.
+  else if (opt?.numberedFromCard) { status = "review"; issues.push("the hole numbers were taken from this scorecard: its fit cannot also confirm them"); }
   else status = "ok";
   if (status === "mismatch" && !suggestion && fails) issues.push(`${fails} of ${nJ} mapped holes cannot be the scorecard hole with the same number (likely another course's or layout's holes)`);
   const yardJudged = holes.filter((h) => h.cardMin != null && h.verdict !== "unknown").length;
@@ -474,7 +496,7 @@ export const guidanceWithheld = (r: AssocReport | null | undefined, verified: bo
 //               yardage, hole numbering, nines or tees changes it; nothing else does.
 //   geoSigOf    signature of stored hole geometry: numbers, tee, green centre and every centerline point (to ~1 m).
 //   ASSOC_ENGINE bumped whenever holeFit / assocReport classify differently.
-export const ASSOC_ENGINE = 7; // 7: a multi-tee card none of whose tees is followed or anchored is a mismatch; unnumbered holes numbered from the card only on a decisive margin (GAP1c) · 6: a one-tee card is judged against mapped tee positions; far-forward tees judged on par (P12F) · 4: per-tee wrong-course test + card unit handling (P12R3 universal engine) · 5: unchecked holes are not "ok"; metres inferred only from a constant factor
+export const ASSOC_ENGINE = 8; // 8: on fewer than 12 holes a one-tee card needs a positive tee anchor to be "ok" and a far-forward tee is not excused; a yardage contradicted by the mapped tee positions is a mismatch; numbers taken from the card are never "ok" by that card (review 1) · 7: a multi-tee card none of whose tees is followed or anchored is a mismatch; unnumbered holes numbered from the card only on a decisive margin (GAP1c) · 6: a one-tee card is judged against mapped tee positions; far-forward tees judged on par (P12F) · 4: per-tee wrong-course test + card unit handling (P12R3 universal engine) · 5: unchecked holes are not "ok"; metres inferred only from a constant factor
 const fnv = () => { let h = 2166136261 >>> 0; return { str(s: string) { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } }, out: () => h.toString(36) }; };
 export function cardRevOf(holes: any[] | null | undefined, tees?: any[] | null): string {
   const f = fnv(); const row = (h: any) => `${String(h?.nine ?? "")}#${Number(h?.num) || 0}:${Number(h?.par) || 0}:${Number(h?.si) || 0}:${Number(h?.yards) || 0};`;
@@ -484,16 +506,22 @@ export function cardRevOf(holes: any[] | null | undefined, tees?: any[] | null):
   f.str(`t${ts.length}|`); for (const t of ts) f.str(t + "/");
   return `c${hs.length}-${f.out()}`;
 }
-export function geoSigOf(mapHoles: any[] | null | undefined): string {
+export function geoSigOf(mapHoles: any[] | null | undefined, v1 = false): string {
   const f = fnv(); const r5 = (v: any) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 1e5) : "x");
   const pt = (p: any) => (Array.isArray(p) && p.length >= 2 ? `${r5(p[0])},${r5(p[1])}` : "-");
   // P12F — the mapped tee boxes are part of the judged geometry (a one-tee card is validated against them), so moving,
   // adding or removing one makes the stamp stale. A hole with no tee box signs exactly as before.
-  const boxes = (h: any) => { const b = (Array.isArray(h?.tees) ? h.tees : []).filter((t: any) => Array.isArray(t) && t.length).map((t: any) => t.map(pt).join(" ")).sort(); return b.length ? `|T${b.join("/")}` : ""; };
+  const boxes = (h: any) => { const b = (Array.isArray(h?.tees) ? h.tees : []).filter((t: any) => Array.isArray(t) && t.length).map((t: any) => t.map(pt).join(" ")).sort(); return b.length && !v1 ? `|T${b.join("/")}` : ""; };
   const hs = (Array.isArray(mapHoles) ? mapHoles : []).map((h) => `${h?.ref == null ? "?" : Number(h.ref)}|${pt(h?.tee)}|${pt(h?.greenC)}|${(Array.isArray(h?.line) ? h.line : []).map(pt).join(" ")}${boxes(h)}`).sort();
   for (const s of hs) f.str(s + ";");
   return `g${hs.length}-${f.out()}`;
 }
+/** The signature as builds before engine 6 wrote it (no tee boxes). Decisions a PERSON made and bound to a geometry
+ *  under such a build (an administrator's conflict resolution, a golfer's pin suggestion) were made against exactly
+ *  this value; they stay bound to the same geometry after the upgrade, so they are honoured when either signature of
+ *  the geometry in hand matches. An automatic validation stamp is NOT (it is simply judged again). */
+export const geoSigV1Of = (mapHoles: any[] | null | undefined): string => geoSigOf(mapHoles, true);
+export const geoSigMatches = (stored: unknown, mapHoles: any[] | null | undefined): boolean => typeof stored === "string" && !!stored && (stored === geoSigOf(mapHoles) || stored === geoSigV1Of(mapHoles));
 /** The stored validation stamp of a shared map: what it was judged against, and the verdict. */
 export type MapValidation = { cardRev: string; geoSig: string; engine: number; status: AssocStatus; hold: number[]; at: number };
 export const validationCurrent = (v: Partial<MapValidation> | null | undefined, cardRev: string | null, geoSig: string | null) =>
@@ -501,8 +529,8 @@ export const validationCurrent = (v: Partial<MapValidation> | null | undefined, 
 /** An administrator's resolution of one contradicted hole on a verified map: honoured only for the exact scorecard
  *  revision and geometry it was made against. */
 export type HoleResolution = { hole: number; cardRev: string; geoSig: string; by: string; reason: string; evidence: string; at: number };
-export const activeResolutions = (list: HoleResolution[] | null | undefined, cardRev: string | null, geoSig: string | null): number[] =>
-  [...new Set((Array.isArray(list) ? list : []).filter((r) => r && r.cardRev === cardRev && r.geoSig === geoSig && Number.isInteger(Number(r.hole))).map((r) => Number(r.hole)))].sort((a, b) => a - b);
+export const activeResolutions = (list: HoleResolution[] | null | undefined, cardRev: string | null, geoSig: string | null, geoSigV1: string | null = null): number[] =>
+  [...new Set((Array.isArray(list) ? list : []).filter((r) => r && r.cardRev === cardRev && (r.geoSig === geoSig || (!!geoSigV1 && r.geoSig === geoSigV1)) && Number.isInteger(Number(r.hole))).map((r) => Number(r.hole)))].sort((a, b) => a - b);
 
 // ---- P12 round 3 — one description of what is wrong with a course's map (for the Mapping Center) ----
 // Pure: derived only from what a hole-map response / saved-map record already carries. It decides nothing and changes
@@ -577,7 +605,9 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
     if (un) add("hole-unnumbered", "review", `${un} mapped hole${un > 1 ? "s have" : " has"} no hole number` + numNote(m));
     return out;
   }
-  const rep = assocReport(m.holes, card); const resolved = new Set((i.resolved || []).map(Number));
+  const byCard = !!(m.numbering && m.numbering.by === "card") && !i.verified;
+  const rep = assocReport(m.holes, card, { numberedFromCard: byCard }); const resolved = new Set((i.resolved || []).map(Number));
+  if (byCard) add("hole-unnumbered", "review", `${Number(m.numbering.holes) || "some"} mapped holes have no hole number in the source: the numbers shown were taken from the scorecard${m.numbering.margin != null ? ` (margin ${m.numbering.margin}, needed ${m.numbering.need})` : ""} and stay unconfirmed until a person verifies the map`);
   const dup = new Set<number>(); for (const s of rep.issues) { const x = /^duplicate mapped hole numbers?: (.+)$/.exec(s); if (x) x[1].split(",").forEach((v) => dup.add(Number(v.trim()))); }
   if (rep.issues.some((s) => /no hole number$/.test(s))) add("hole-unnumbered", "review", (rep.issues.find((s) => /no hole number$/.test(s)) as string) + numNote(m));
   for (const h of rep.holes) {
@@ -903,13 +933,14 @@ export const structSummary = (s: StructEvidence) => ({ ok: s.ok, complete: s.com
 //      than that is a real alternative. (The margin is absolute: the total always contains the course's real walks,
 //      so a share of the total would mean nothing.)
 //   2. its mean yardage difference per placed hole is at most NUM_FIT_MAX (8%): the best of several bad fits is not a fit;
-//   3. no more than NUM_MAX_GAPS card numbers are left without a hole.
+//   3. no more than NUM_MAX_GAPS card numbers are left without a hole;
+//   4. the numbering is a routing in its own right (numRouting): evidence the card had no part in.
 // Otherwise nothing is numbered: the map stays as it was, guidance stays withheld for those holes, and the caller files
 // the task with the measured margin. Geometry never changes the card.
 export const NUM_MARGIN = 0.3, NUM_FIT_MAX = 0.08, NUM_REL_MAX = 0.35, NUM_PAR_COST = 0.25, NUM_MAX_GAPS = 3, NUM_NODE_CAP = 400000;
 export type NumHole = { tee: LL | null; green: LL | null; len: number | null; par?: number | null; ref?: number | null };
 export type NumCard = { num: number; par?: number | null; yards?: number | null };
-export type NumInference = { nodes?: number; decisive: boolean; refs: (number | null)[]; /** the cheapest numbering found, decisive or not (for the report; never applied unless decisive) */ bestRefs?: (number | null)[]; best: number | null; second: number | null; margin: number | null; need: number | null; meanFit: number | null; complete: boolean; why: string };
+export type NumInference = { nodes?: number; routing?: NumRouting; decisive: boolean; refs: (number | null)[]; /** the cheapest numbering found, decisive or not (for the report; never applied unless decisive) */ bestRefs?: (number | null)[]; best: number | null; second: number | null; margin: number | null; need: number | null; meanFit: number | null; complete: boolean; why: string };
 const numFit = (h: NumHole, c: NumCard): number => {
   const y = Number(c.yards), l = Number(h.len); let cost = 0;
   if (Number.isFinite(y) && y > 0 && Number.isFinite(l) && l > 0) { const rel = Math.abs(l - y) / y; if (rel > NUM_REL_MAX) return Infinity; cost += rel; } else cost += 0.1; // nothing to compare: weak, never free
@@ -923,6 +954,30 @@ const numVerdict = (best: number, second: number | null, fitSum: number, placed:
     : margin != null && margin < need ? `another numbering fits nearly as well (margin ${margin.toFixed(2)}, needed ${need.toFixed(2)})` : "";
   return { decisive: !why, need: Math.round(need * 1000) / 1000, margin: margin == null ? null : Math.round(margin * 1000) / 1000, meanFit: meanFit == null ? null : Math.round(meanFit * 1000) / 1000, why };
 };
+/** Does a play order hold together as a ROUTING, with no reference to any scorecard? `order` is the holes in the order
+ *  played (null = a card number with no hole); `all` is every mapped hole. For each green the walk to the next tee is
+ *  compared with the walk to the NEAREST other tee:
+ *    excess  the mean extra walk per link over the nearest tee;
+ *    jumps   links longer than 150 m that pass a tee less than half as far away (2 x nearest + 50 m).
+ *  Measured on real numbered OpenStreetMap courses (32 courses and nines, true order): excess at most 43 m per link,
+ *  no jump on any nine and at most one on an eighteen (the turn). The wrong-course numberings that came within 8% of a
+ *  card: excess 74 to 237 m and at least one jump, every one. A numbering is corroborated when excess is at most
+ *  NUM_ROUTE_EXCESS (60 m) and there are no jumps (one allowed from 14 holes up). Fewer than four measurable links
+ *  cannot corroborate anything. */
+export const NUM_ROUTE_EXCESS = 60;
+export type NumRouting = { ok: boolean; links: number; jumps: number; excess: number | null; why: string };
+export function numRouting(order: (NumHole | null)[], all: NumHole[]): NumRouting {
+  let links = 0, jumps = 0, extra = 0;
+  for (let p = 0; p + 1 < order.length; p++) { const a = order[p], b = order[p + 1]; if (!a || !b) continue;
+    const d = dM(a.green, b.tee); if (!Number.isFinite(d)) continue;
+    let near = Infinity; for (const x of all) { if (x === a) continue; const e = dM(a.green, x.tee); if (Number.isFinite(e) && e < near) near = e; }
+    if (!Number.isFinite(near)) continue;
+    links++; extra += Math.max(0, d - near); if (d > 150 && d > 2 * near + 50) jumps++; }
+  if (links < 4) return { ok: false, links, jumps, excess: null, why: "too few tees and greens are mapped to check that the numbering is a routing" };
+  const excess = Math.round(extra / links), allow = order.filter(Boolean).length >= 14 ? 1 : 0;
+  const ok = excess <= NUM_ROUTE_EXCESS && jumps <= allow;
+  return { ok, links, jumps, excess, why: ok ? "" : `the numbering that fits the card is not how the holes connect on the ground (${jumps} of ${links} walks pass a much nearer tee; ${excess} m further than the nearest tee per hole, limit ${NUM_ROUTE_EXCESS} m)` };
+}
 /** Number the holes of ONE course from its card (see the block comment above). `holes[i].ref` pins a hole. */
 export function inferNumbering(holes: NumHole[], card: NumCard[], opt?: { start?: LL | null }): NumInference {
   const rows = (Array.isArray(card) ? card : []).filter((c) => Number.isInteger(Number(c?.num))).slice().sort((a, b) => Number(a.num) - Number(b.num));
@@ -968,9 +1023,13 @@ export function inferNumbering(holes: NumHole[], card: NumCard[], opt?: { start?
   go(0, gaps0, 0, 0);
   if (!bestAt) return { ...none(complete ? "no numbering of these holes fits the card's yardages" : "the search was cut short: too many possible numberings to compare"), complete };
   const v = numVerdict(best, Number.isFinite(second) ? second : null, bestFit, n, complete);
+  // 4. ROUTING must agree by itself. The yardages chose this numbering, so a fit to the same yardages proves nothing
+  //    more; how the holes connect on the ground is evidence the card had no part in. See numRouting.
+  const routing = numRouting((bestAt as number[]).map((i) => (i >= 0 ? holes[i] : null)), holes);
+  if (v.decisive && !routing.ok) { v.decisive = false; v.why = routing.why; }
   const refs: (number | null)[] = holes.map((h) => (h.ref != null ? h.ref : null)); if (v.decisive) (bestAt as number[]).forEach((i, p) => { if (i >= 0) refs[i] = Number(rows[p].num); });
   const bestRefs: (number | null)[] = holes.map(() => null); (bestAt as number[]).forEach((i, p) => { if (i >= 0) bestRefs[i] = Number(rows[p].num); });
-  return { nodes, decisive: v.decisive, refs, bestRefs, best: Math.round(best * 1000) / 1000, second: Number.isFinite(second) ? Math.round(second * 1000) / 1000 : null, margin: v.margin, need: v.need, meanFit: v.meanFit, complete, why: v.why };
+  return { nodes, routing, decisive: v.decisive, refs, bestRefs, best: Math.round(best * 1000) / 1000, second: Number.isFinite(second) ? Math.round(second * 1000) / 1000 : null, margin: v.margin, need: v.need, meanFit: v.meanFit, complete, why: v.why };
 }
 /** Which of several holes that share a number belongs to THIS card's loop, when routing alone could not separate the
  *  loops (unlabelled adjacent nines). `items[i].num` is the number the map gives (1-9 for each nine); `card` is the
