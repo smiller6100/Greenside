@@ -1,7 +1,7 @@
 // PREMIUM — unit tests for the premium audit's pure rules (ux/premium_checks.mjs): emoji detection, WCAG
 // contrast maths, small-text classification, P0 gate classes, console-noise filtering and finding grouping.
 // The running-app gate itself is ux/premium_audit.mjs --gate (needs a browser); this keeps its rules honest.
-import { hasEmoji, parseColor, contrast, isSmallText, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS, inPageAudit } from "../ux/premium_checks.mjs";
+import { hasEmoji, parseColor, contrast, isSmallText, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS, PREM_KINDS, SAFE_INSETS, inPageAudit } from "../ux/premium_checks.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 
 // emoji: colour pictographs are caught; typographic symbols are not
@@ -48,6 +48,12 @@ ok(!offScale(12, RADIUS_SCALE) && !offScale(120, RADIUS_SCALE) && offScale(7, RA
 const src = inPageAudit.toString();
 ok(!/\b(hasEmoji|parseColor|contrast|severityOf|EMOJI_RE)\(/.test(src.replace(/const (parseC|ov|ratio|lum|ch)\b/g, "")), "inPageAudit does not reference module-scope helpers");
 ok(/elementFromPoint/.test(src) && /scrollWidth/.test(src) && /Emoji_Presentation/.test(src), "inPageAudit carries hit-testing, overflow and emoji checks");
+
+// PREM — the premium rules of the final audit: reported app-wide (P1), gate-failing in the area gates that cleared them
+ok(["popup-no-close", "dead-end", "number-hidden", "safe-area", "outdoor-number", "layout-shift"].every((k) => PREM_KINDS.has(k)) && PREM_KINDS.size === 6, "premium rule set = popup without Close, dead end, hidden number, safe area, outdoor number, layout shift");
+for (const k of PREM_KINDS) ok(severityOf(k) === "P1" && !P0_KINDS.has(k), `${k} is P1 in the app-wide audit`);
+ok(SAFE_INSETS.portrait.top === 0 && SAFE_INSETS.portrait.bottom === 34 && SAFE_INSETS.landscape.left === 47 && SAFE_INSETS.landscape.right === 47 && SAFE_INSETS.landscape.bottom === 21, "emulated iPhone insets: no top inset under a non-translucent status bar; home indicator and landscape sides are real");
+ok(/role=dialog/.test(src) && /\^close\$/i.test(src) && /numHidden/.test(src) && /opts\.safe/.test(src) && /outdoor/.test(src) && /deadEnd/.test(src), "inPageAudit carries the popup-Close, hidden-number, safe-area, outdoor-number and dead-end checks");
 
 console.log(`\nPremium audit rules: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

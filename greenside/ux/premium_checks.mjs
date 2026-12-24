@@ -46,9 +46,17 @@ export const offScale = (v, scale, tol = 0.5) => !scale.some((s) => Math.abs(s -
 
 // ---- severity: which automated findings are P0 (gate-failing) ----
 export const P0_KINDS = new Set(["overlap-interactive", "h-overflow", "console-error", "page-error", "emoji"]);
+// PREM — the premium rules added in the final audit. They are reported app-wide by ux/premium_audit.mjs and are
+// gate-failing in the area gates that have cleared them (ux/prem_golfer_app_test.mjs).
+export const PREM_KINDS = new Set(["popup-no-close", "dead-end", "number-hidden", "safe-area", "outdoor-number", "layout-shift"]);
+// iPhone insets (points) the harnesses emulate. GS2 ships apple-mobile-web-app-status-bar-style "default" (not
+// translucent), so in Safari and as an installed app the page starts BELOW the status bar: the top inset is 0 in
+// portrait. The home indicator (bottom) and, in landscape, the notch side insets are real.
+export const SAFE_INSETS = { portrait: { top: 0, bottom: 34, left: 0, right: 0 }, landscape: { top: 0, bottom: 21, left: 47, right: 47 } };
 export function severityOf(kind, detail = {}) {
   if (P0_KINDS.has(kind)) return "P0";
   if (kind === "text-overlap" || kind === "clipped-text" || kind === "low-contrast" || kind === "resource-5xx") return "P1";
+  if (kind === "popup-no-close" || kind === "dead-end" || kind === "number-hidden" || kind === "safe-area" || kind === "outdoor-number" || kind === "layout-shift") return "P1";
   if (kind === "tap-target") return detail.min != null && detail.min < 24 ? "P1" : "P2";
   return "P2";
 }
@@ -82,7 +90,7 @@ export function groupFindings(list) {
 export function inPageAudit(opts) {
   const W = innerWidth, H = innerHeight;
   const EM = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|(?=\p{Extended_Pictographic})[\u{1F000}-\u{1FAFF}]|[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}/u;
-  const out = { overflow: null, overlapI: [], overlapT: [], clipped: [], truncated: [], small: [], contrast: [], unknownBg: 0, emoji: [], fonts: {}, weights: {}, radii: {}, textCount: 0, interCount: 0 };
+  const out = { overflow: null, overlapI: [], overlapT: [], clipped: [], truncated: [], small: [], contrast: [], unknownBg: 0, emoji: [], fonts: {}, weights: {}, radii: {}, textCount: 0, interCount: 0, popups: [], deadEnd: false, numHidden: [], safe: [], outdoor: [], dupes: [] };
   const cssOf = (el) => getComputedStyle(el);
   const visible = (el) => { if (!el.isConnected) return false; const cs = cssOf(el); if (cs.visibility === "hidden" || cs.display === "none") return false; for (let n = el; n; n = n.parentElement) { const c = cssOf(n); if (Number(c.opacity) === 0) return false; if (n.tagName === "DETAILS" && !n.open && n !== el && !el.closest("summary")) return false; } const r = el.getBoundingClientRect(); return r.width > 1.5 && r.height > 1.5; };
   const sig = (el) => { let s = el.tagName.toLowerCase(); const cl = [...el.classList].filter((c) => !/^(on|active|sel|selected|is-|open)$/.test(c)).slice(0, 2); if (cl.length) s += "." + cl.join("."); return s; };
@@ -141,6 +149,20 @@ export function inPageAudit(opts) {
     if (w >= 43.5 && h >= 43.5) continue;
     out.small.push({ sig: sig(el), label: label(el), w: Math.round(w), h: Math.round(h) });
   }
+
+  // 2b. PREM — popups, dead ends, duplicate controls.
+  // A dismissible popup (dialog / modal sheet) must carry a visible control whose accessible name is exactly "Close".
+  const nameOf = (el) => (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ");
+  for (const d of document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true]")) {
+    if (!visible(d) || d.closest("[aria-hidden=true],[inert]")) continue;
+    if ([...document.querySelectorAll("[role=dialog],[role=alertdialog],[aria-modal=true]")].some((o) => o !== d && o.contains(d) && visible(o))) continue; // judged once, on the outer popup
+    const has = [...d.querySelectorAll("button,a[href],[role=button]")].some((b) => /^close$/i.test(nameOf(b)) && visible(b));
+    if (!has) out.popups.push({ sig: sig(d), label: (d.getAttribute("aria-label") || (d.querySelector("h1,h2,h3,.sheet-title")?.textContent) || "").trim().slice(0, 40) });
+  }
+  // A dead end: a settled screen with nothing in view the golfer can act on (no forward, no back).
+  out.deadEnd = inter.length === 0;
+  // Two DIFFERENT controls in view with the same name (repeated list rows share a signature and are not counted).
+  { const seen = new Map(); for (const { el } of inter) { if (!/^(BUTTON|A)$/.test(el.tagName)) continue; const n = nameOf(el).toLowerCase(); if (n.length < 4) continue; const sg = sig(el); const prev = seen.get(n); if (prev && prev !== sg && out.dupes.length < 10 && !out.dupes.some((x) => x.label === n)) out.dupes.push({ sig: prev + "|" + sg, label: n.slice(0, 32) }); if (!prev) seen.set(n, sg); } }
 
   // 3. text: emoji, overlap, clipping, contrast, type tallies
   const clipOf = (el) => { const c = { left: -1e9, top: -1e9, right: 1e9, bottom: 1e9 }; for (let n = el; n && n !== document.body; n = n.parentElement) { const cs = cssOf(n); if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { const r = n.getBoundingClientRect(); if (cs.overflowX !== "visible") { c.left = Math.max(c.left, r.left); c.right = Math.min(c.right, r.right); } if (cs.overflowY !== "visible") { c.top = Math.max(c.top, r.top); c.bottom = Math.min(c.bottom, r.bottom); } } } return c; };
@@ -204,6 +226,8 @@ export function inPageAudit(opts) {
     // clipping (horizontal): content wider than the box on a non-visible overflow without an ellipsis intent
     if (!/^(INPUT|SELECT|BUTTON)$/.test(el.tagName) || el.tagName === "BUTTON") {
       if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && cs.overflowX !== "visible") {
+        // PREM — a cut-off NUMBER (score, yardage, handicap, total) is never acceptable: a golfer reads "10" for "108".
+        if (/\d/.test(own) && inView(r) && out.numHidden.length < 20) out.numHidden.push({ sig: sig(el), text: own.slice(0, 30), sw: el.scrollWidth, cw: el.clientWidth });
         if (cs.textOverflow === "ellipsis") { if (out.truncated.length < 30) out.truncated.push({ sig: sig(el), text: own.slice(0, 30) }); }
         else if (out.clipped.length < 30) out.clipped.push({ sig: sig(el), text: own.slice(0, 30), axis: "x", sw: el.scrollWidth, cw: el.clientWidth });
       } else if (el.scrollHeight > el.clientHeight + 3 && el.clientHeight > 0 && cs.overflowY === "hidden" && cs.webkitLineClamp === "none" && !/ellipsis/.test(cs.textOverflow) && out.clipped.length < 30) {
@@ -213,13 +237,38 @@ export function inPageAudit(opts) {
     // contrast for small text in the viewport
     if (!inView(r) || !own) continue;
     if (el.closest(":disabled,[aria-disabled=true]")) continue; // WCAG 1.4.3 exempts inactive controls
-    if (px >= 24 || (px >= 18.66 && wt >= 700)) continue;
+    const large = px >= 24 || (px >= 18.66 && wt >= 700);
     const bgs = bgCandidates(el); if (!bgs) { out.unknownBg++; continue; }
     let op = 1; for (let n = el; n; n = n.parentElement) op *= Number(cssOf(n).opacity) || 1;
     const fg = parseC(cs.color); fg.a *= op;
     const worst = Math.min(...bgs.map((b) => ratio(fg, b)));
+    // PREM — large text needs 3:1 (WCAG AA); a large NUMBER (the score, the yardage: what is read at arm's length in
+    // sunlight) is held to the small-text bar of 4.5:1.
+    if (large) { if (/\d/.test(own) && worst < 4.5 && out.outdoor.length < 20) out.outdoor.push({ sig: sig(el), text: own.slice(0, 24), ratio: Math.round(worst * 100) / 100, px }); if (worst < 3 && out.contrast.length < 40) out.contrast.push({ sig: sig(el), text: own.slice(0, 24), ratio: Math.round(worst * 100) / 100, px, color: cs.color, large: true }); continue; }
     if (worst < 4.5 && out.contrast.length < 40) out.contrast.push({ sig: sig(el), text: own.slice(0, 24), ratio: Math.round(worst * 100) / 100, px, color: cs.color });
   }
+  // PREM — safe areas. `opts.safe` = the device insets the harness emulated (notch / home indicator / landscape
+  // sides). A control or a line of text must not sit inside them: always for fixed/sticky layers, and for flowing
+  // content when the page cannot scroll it clear (top band at scroll 0, bottom band at the end of the scroll).
+  if (opts && opts.safe) {
+    const S = opts.safe;
+    // can the golfer scroll this element clear of the band? (any scroller around it, the page included, with room left)
+    const room = (el, dir, stopAt) => { for (let n = el.parentElement; n && n !== stopAt; n = n.parentElement) { const isDoc = n === document.body || n === document.documentElement; const box = isDoc ? se : n; if (!isDoc && !/(auto|scroll)/.test(cssOf(n).overflowY)) continue; const max = box.scrollHeight - (isDoc ? H : box.clientHeight); if (max < 8) continue; if (dir === "top" ? box.scrollTop > 1 : box.scrollTop < max - 1) return true; } return false; };
+    // pinned to the viewport's top/bottom: fixed, or sticky on the vertical axis (a sticky-left table column still scrolls away)
+    const pinned = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement) { const c = cssOf(n); if (c.position === "fixed" || (c.position === "sticky" && (c.top !== "auto" || c.bottom !== "auto"))) return n; } return null; };
+    const judge = (el, r, what) => {
+      if (out.safe.length >= 20) return; const layer = pinned(el); const stop = layer ? layer.parentElement : null;
+      const top = S.top && r.top < S.top - 1 && r.bottom > 2, bot = S.bottom && r.bottom > H - S.bottom + 1 && r.top < H - 2, lft = S.left && r.left < S.left - 1 && r.right > 2, rgt = S.right && r.right > W - S.right + 1 && r.left < W - 2;
+      let edge = "";
+      if (top && !room(el, "top", stop)) edge = "top";
+      else if (bot && !room(el, "bottom", stop)) edge = "bottom";
+      else if (lft) edge = "left"; else if (rgt) edge = "right";
+      if (edge && !out.safe.some((x) => x.sig === sig(el) + "@" + edge)) out.safe.push({ sig: sig(el) + "@" + edge, what, label: label(el), box: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] });
+    };
+    for (const { el, r } of inter) judge(el, r, "control");
+    for (const b of tb) judge(b.el, b.r, "text");
+  }
+
   // radii of surfaces that draw something (cards, buttons, chips)
   for (const el of document.querySelectorAll("body *")) {
     const cs = cssOf(el); if (cs.borderTopLeftRadius === "0px") continue; const r = el.getBoundingClientRect(); if (r.width < 20 || r.height < 16 || !inView(r)) continue;

@@ -199,7 +199,10 @@ console.log("R-SHARED-3 shared CoursePicker — Home + import on the running app
   const msg = await pg.locator(".cpi .cpi-msg").innerText().catch(() => "");
   ok(/No scorecard on file for "Nocard Links"/.test(msg), `E no-scorecard course explains itself (${msg.slice(0, 60)})`);
   ok(await pg.locator(".cpi .cpi-scannow").isVisible(), "E offers 'Scan the scorecard now' as the next action");
-  ok(await pg.locator(".cpi .scanbtn").isVisible(), "E scanned/custom course entry stays available in the picker");
+  // PREM-GOLFER — this used to require the standing "Scan course scorecard" button to stay visible BESIDE the
+  // message's own scan button: two controls (and a hint) for one action, which is the defect. Scanning stays
+  // available through exactly one visible control here; the standing button returns when the message goes.
+  ok(!(await pg.locator(".cpi .scanbtn").isVisible()) && await pg.locator(".cpi button:visible", { hasText: /scan/i }).count() === 1, "E scanning stays available through exactly one visible scan control (no duplicate)");
   await pg.locator(".cpi .cpi-scannow").click(); await pg.waitForTimeout(150);
   ok(await pg.locator(".cpi .scanchoose").isVisible(), "E scan entry opens the 9/18/27 card chooser");
   const { state } = await startRound(pg);

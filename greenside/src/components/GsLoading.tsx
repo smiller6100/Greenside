@@ -46,6 +46,7 @@ function handOff() {
 export default function GsLoading({ label = "Opening", inline = false, timeoutMs = 12000, onRetry, home = false }: GsLoadingProps) {
   const [visible, setVisible] = useState(false);
   const [late, setLate] = useState(false);
+  const [waited, setWaited] = useState(false);   // PREM — a noticeable full-screen wait offers Home (no dead end)
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
   const seen = useRef(false);
   const retry = () => { if (onRetry) { setLate(false); onRetry(); } else location.reload(); };
@@ -54,12 +55,13 @@ export default function GsLoading({ label = "Opening", inline = false, timeoutMs
   useEffect(() => {
     const t = setTimeout(() => { setVisible(true); seen.current = true; shownAt = performance.now(); }, 150);
     const l = timeoutMs > 0 ? setTimeout(() => setLate(true), timeoutMs) : 0;
+    const w = home && !inline ? setTimeout(() => setWaited(true), 3000) : 0;
     let wasOff = navigator.onLine === false;
     const on = () => { setOnline(true); if (wasOff && onRetry) { wasOff = false; retryRef.current(); } };
     const off = () => { wasOff = true; setOnline(false); };
     addEventListener("online", on); addEventListener("offline", off);
     return () => {
-      clearTimeout(t); if (l) clearTimeout(l);
+      clearTimeout(t); if (l) clearTimeout(l); if (w) clearTimeout(w);
       removeEventListener("online", on); removeEventListener("offline", off);
       if (seen.current && !inline && performance.now() - shownAt < 60000) handOff();
     };
@@ -74,6 +76,7 @@ export default function GsLoading({ label = "Opening", inline = false, timeoutMs
         <LogoMark size={inline ? 40 : 64} className="gsl-g" />
       </div>
       {!problem && <div className="gsl-label">{label}</div>}
+      {!problem && waited && <div className="gsl-early"><button type="button" className="ghostbtn" onClick={() => { location.hash = "#/"; }}><HomeIcon size={16} aria-hidden="true" /> Home</button></div>}
       {problem && (
         <div className="gsl-msg">
           {!online ? <>
