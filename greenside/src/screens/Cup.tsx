@@ -205,7 +205,7 @@ function CupHome() {
                   {c.gone ? <span className="chi-sub">no longer available</span>
                     : c.offline ? <span className="chi-sub">offline — tap to open</span>
                     : c.score.matches === 0 ? <span className="chi-sub">setup · {c.code}</span>
-                    : <span className="chi-sub">{c.teams.A.name} {fmtPts(c.score.a)} – {fmtPts(c.score.b)} {c.teams.B.name}{c.score.allDone ? " · final" : ""}</span>}
+                    : <span className="chi-sub chi-score"><span>{c.teams.A.name}</span><b>{fmtPts(c.score.a)} – {fmtPts(c.score.b)}</b><span>{c.teams.B.name}</span>{c.score.allDone ? <em>final</em> : null}</span>}
                 </div>
                 {!c.gone && !c.offline && c.score.matches > 0 && (
                   <span className="chi-badge" style={{ background: c.score.allDone ? (c.score.a > c.score.b ? c.teams.A.color : c.score.b > c.score.a ? c.teams.B.color : "#6b7280") : "#fff4d6", color: c.score.allDone ? "#fff" : "#7a5a00" }}>
@@ -287,11 +287,11 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
         <div className="field"><span>Teams</span>
           <div className="cup-team-row">
             <input className="dash-pw cup-tname" style={{ borderLeft: `5px solid ${colorA}` }} value={teamA} onChange={(e) => setTeamA(e.target.value)} aria-label="First team name" />
-            <div className="cup-swatches">{COLORS.map((c) => <button key={c} className={`cup-sw ${colorA === c ? "on" : ""}`} style={{ background: c }} onClick={() => setColorA(c)} aria-label={`First team colour ${c}`} />)}</div>
+            <div className="cup-swatches">{COLORS.map((c) => <button type="button" key={c} className={`cup-sw ${colorA === c ? "on" : ""}`} onClick={() => setColorA(c)} aria-pressed={colorA === c} aria-label={`First team colour ${c}`}><i style={{ background: c }} /></button>)}</div>
           </div>
           <div className="cup-team-row">
             <input className="dash-pw cup-tname" style={{ borderLeft: `5px solid ${colorB}` }} value={teamB} onChange={(e) => setTeamB(e.target.value)} aria-label="Second team name" />
-            <div className="cup-swatches">{COLORS.map((c) => <button key={c} className={`cup-sw ${colorB === c ? "on" : ""}`} style={{ background: c }} onClick={() => setColorB(c)} aria-label={`Second team colour ${c}`} />)}</div>
+            <div className="cup-swatches">{COLORS.map((c) => <button type="button" key={c} className={`cup-sw ${colorB === c ? "on" : ""}`} onClick={() => setColorB(c)} aria-pressed={colorB === c} aria-label={`Second team colour ${c}`}><i style={{ background: c }} /></button>)}</div>
           </div>
         </div>
 

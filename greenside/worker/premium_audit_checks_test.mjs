@@ -29,6 +29,9 @@ for (const k of ["text-overlap", "clipped-text", "low-contrast"]) ok(severityOf(
 ok(severityOf("tap-target", { min: 20 }) === "P1" && severityOf("tap-target", { min: 40 }) === "P2", "tap targets: < 24 px P1, 24-43 px P2");
 ok(severityOf("nested-action") === "P2" && severityOf("truncated") === "P2", "nested corner actions and ellipsis truncation are polish (P2)");
 
+// PREM-COMPETE rules: reported as P1 (never added to the P0 gate set here; ux/prem_compete_app_test.mjs asserts each at zero)
+for (const k of ["popup-no-close", "dead-end", "safe-area", "truncated-number"]) ok(severityOf(k) === "P1" && !P0_KINDS.has(k), `${k} is P1`);
+
 // console noise: blocked third-party hosts and expected 4xx are not app defects; 5xx and app errors are
 ok(isConsoleNoise("Failed to load resource: net::ERR_FAILED", "https://fonts.gstatic.com/x.woff2", false), "blocked font host is noise");
 ok(isConsoleNoise("Failed to load resource: the server responded with a status of 404 (Not Found)", "/api/cup/ZZZZZZ", true), "404 on a not-found state is expected");
@@ -48,6 +51,9 @@ ok(!offScale(12, RADIUS_SCALE) && !offScale(120, RADIUS_SCALE) && offScale(7, RA
 const src = inPageAudit.toString();
 ok(!/\b(hasEmoji|parseColor|contrast|severityOf|EMOJI_RE)\(/.test(src.replace(/const (parseC|ov|ratio|lum|ch)\b/g, "")), "inPageAudit does not reference module-scope helpers");
 ok(/elementFromPoint/.test(src) && /scrollWidth/.test(src) && /Emoji_Presentation/.test(src), "inPageAudit carries hit-testing, overflow and emoji checks");
+
+ok(/out\.noClose/.test(src) && /out\.deadEnd/.test(src) && /out\.safeArea/.test(src) && /num: /.test(src), "inPageAudit carries the popup-Close, dead-end, safe-area and hidden-number checks");
+ok(/=== "Close"/.test(src), "a popup's dismiss control must be named exactly Close");
 
 console.log(`\nPremium audit rules: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

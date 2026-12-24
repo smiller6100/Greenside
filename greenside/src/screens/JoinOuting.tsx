@@ -1,3 +1,4 @@
+import HomeLink from "../components/ui/HomeLink";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Flag, Search, User, ChevronRight, AlertTriangle } from "lucide-react";
 import { getAccount, authHeaders } from "../lib/account";
@@ -85,7 +86,7 @@ export default function JoinOuting() {
     } catch { if (mounted.current) setWalkupMsg("Couldn't add you just now. Please see the pro shop."); } finally { if (mounted.current) setBusy(false); }
   };
 
-  if (phase === "notfound") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> We couldn't find that outing. Check the code with the organizer.</div></div>;
+  if (phase === "notfound") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> <span>We couldn't find that outing. Check the code with the organizer.<HomeLink /></span></div></div>;
   if (phase === "loading") return <div className="gci-wrap"><div className="gci-card gci-note">Finding your outing…</div></div>;
 
   return (

@@ -27,6 +27,7 @@ import { gzipSync } from "node:zlib";
 // STATS-CI: resolve the pinned packages (CI: npm ci); the sandbox's /opt/npm-tools copies are the fallback.
 const pw = (await import("playwright").catch(() => import("/opt/npm-tools/node_modules/playwright/index.js"))).default; const { chromium } = pw;
 const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/ws/index.js")); const WebSocketServer = wsm.WebSocketServer || wsm.default.WebSocketServer;
+import { blockProduction } from "./p12_netguard.mjs"; // hard rule: no running-app context may reach production
 import { inPageAudit, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS } from "./premium_checks.mjs";
 
 const GATE = process.argv.includes("--gate");
@@ -244,6 +245,7 @@ const OBS = () => {
 async function openState(route, [vk, ap, zoom], { timing = false } = {}) {
   const [w, h] = V[vk]; const id = IDS[route.who];
   const ctx = await browser.newContext({ colorScheme: ap === "system" ? "dark" : "light", viewport: { width: w, height: h }, deviceScaleFactor: timing ? 1 : (w >= 1000 ? 1 : 2), hasTouch: w < 1000, isMobile: false, serviceWorkers: route.offline != null ? "allow" : "block" });
+  await blockProduction(ctx);
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/weather|\/api\/holemap/, (r) => r.abort());
   await ctx.addInitScript(([seed, apx, z]) => {
     if (sessionStorage.getItem("__pa_seeded")) return; sessionStorage.setItem("__pa_seeded", "1");
@@ -309,7 +311,10 @@ async function auditOne(route, combo) {
       for (const o of a.nested || []) addF(route, cn, "nested-action", o.sig, o);
       for (const o of a.overlapT) addF(route, cn, "text-overlap", o.sig, o);
       for (const o of a.clipped) addF(route, cn, "clipped-text", o.sig, o);
-      for (const o of a.truncated) addF(route, cn, "truncated", o.sig, o);
+      for (const o of a.truncated) addF(route, cn, o.num ? "truncated-number" : "truncated", o.sig, o);
+      for (const o of a.noClose || []) addF(route, cn, "popup-no-close", o.sig, o);
+      for (const o of a.safeArea || []) addF(route, cn, "safe-area", o.sig, o);
+      if (a.deadEnd) addF(route, cn, "dead-end", "screen", a.deadEnd);
       for (const o of a.small) addF(route, cn, "tap-target", o.sig, { ...o, min: Math.min(o.w, o.h) });
       for (const o of a.contrast) addF(route, cn, "low-contrast", o.sig, o);
       for (const o of a.emoji) addF(route, cn, "emoji", o.sig, o);
@@ -375,7 +380,7 @@ const pwa = {};
 
 // ---------------- contact sheets (full mode) ----------------
 if (!GATE) {
-  const sheetCtx = await browser.newContext({ viewport: { width: 1600, height: 900 } }); const sp = await sheetCtx.newPage();
+  const sheetCtx = await browser.newContext({ viewport: { width: 1600, height: 900 } }); await blockProduction(sheetCtx); const sp = await sheetCtx.newPage();
   for (const r of ROUTES) {
     const cells = COMBOS.map((c) => { const f = join(SHOTS, `${r.id}__${comboName(c)}.png`); return existsSync(f) ? `<figure><img src="data:image/png;base64,${readFileSync(f).toString("base64")}" style="height:${V[c[0]][1] > V[c[0]][0] ? 420 : 230}px"><figcaption>${comboName(c)}</figcaption></figure>` : ""; }).join("");
     await sp.setContent(`<html><body style="margin:0;background:#1d1f1e;font:13px system-ui;color:#eee"><h3 style="margin:8px 12px">${r.id} — ${r.group} — ${fill(r.hash).replace(/[A-Za-z0-9]{16,}/g, "<key>")} (owner ${r.owner})</h3><div style="display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 12px;align-items:flex-start">${cells}</div><style>figure{margin:0}img{display:block;border:1px solid #444}figcaption{padding:2px 0}</style></body></html>`);

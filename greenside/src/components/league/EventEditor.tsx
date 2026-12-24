@@ -95,7 +95,7 @@ export default function EventEditor({ season, ev, members, today, eventIds, onCl
             {mode !== "day" && <DateRow id="lge-we" label="Window closes" value={we} min={ws} max={season.end} onChange={setWe} />}
           </div>
           <p className={datesBad ? "lgs-warn" : "lgs-hint"} role={datesBad ? "alert" : undefined}>
-            {datesBad ? "Dates must be inside the season, and the window must hold the event day." : mode === "day" ? `${WD_SHORT[weekdayOf(date)]} only.` : mode === "window" ? `Any day ${fmtD(ws)} – ${fmtD(we)}.` : `${fmtD(date)}; other days ${fmtD(ws)} – ${fmtD(we)} with your approval.`}
+            {datesBad ? "Dates must be inside the season, and the window must hold the event day." : mode === "day" ? `Played on ${fmtD(date)} only.` : mode === "window" ? `Any day ${fmtD(ws)} – ${fmtD(we)}.` : `${fmtD(date)}; other days ${fmtD(ws)} – ${fmtD(we)} with your approval.`}
             {cards > 0 && !datesBad ? " Dates are fixed: this event has cards." : ""}
           </p>
           <div className="lgx-f"><span className="lgs-lab">Course and tees</span>

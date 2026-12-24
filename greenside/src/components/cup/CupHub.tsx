@@ -247,7 +247,7 @@ function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: a
               <ul>
                 {members.map((p: any) => (
                   <li key={p.id} className={p.id === meId ? "is-me" : ""}>
-                    <span className="cuph-pn">{state.captains?.[side] === p.id && <Crown size={12} aria-label="Captain" />}{byId[p.id]?.name}{isCm(p.id) && <ShieldCheck size={12} className="cmx-badge" aria-label="Commissioner" />}{p.id === meId && <em>you</em>}</span>
+                    <span className="cuph-pn">{state.captains?.[side] === p.id && <Crown size={12} aria-label="Captain" />}<span className="cuph-pnm">{byId[p.id]?.name}</span>{isCm(p.id) && <ShieldCheck size={12} className="cmx-badge" aria-label="Commissioner" />}{p.id === meId && <em>you</em>}</span>
                     <span className="cuph-ph">{p.hcp}</span>
                     {isAdmin && onManageSeat && (
                       <button className="cuph-rec" onClick={() => onManageSeat(p.id)} aria-label={`Seat and device for ${p.name}`}><Smartphone size={13} aria-hidden="true" /></button>
