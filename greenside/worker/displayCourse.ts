@@ -16,7 +16,7 @@
 import { courseMapIdent } from "../src/lib/courseMapIdentity";
 import { mapScope } from "../src/lib/teeAssoc";
 
-export type DisplayCourseRef = { cid: string; name: string; at: [number, number] | null; auto?: boolean };
+export type DisplayCourseRef = { cid: string; name: string; at: [number, number] | null; auto?: boolean; layout?: string | null };
 export type DisplayHole = {
   n: number; par: number | null;
   line: [number, number][]; tee: [number, number] | null; green: [number, number] | null;
@@ -93,17 +93,49 @@ export function roundOnCourse(st: any, dc: DisplayCourseRef | null): boolean {
   return !!a && a === b && hav([la, ln], dc.at) <= SAME_COURSE_M;
 }
 
-/** Tracking numbers that may be drawn on the course (rule 4). `groups` = computeField(...).groups. */
-export function displayMarkers(groups: any[], tv: Record<string, number>, rounds: any[], dc: DisplayCourseRef | null): number[] {
+// ---- GAP3: composed nines and clubs with several courses ----
+const ninesOf = (layout: string | null | undefined): string[] => (layout && layout.startsWith("n:") ? layout.slice(2).split("+") : []);
+/** "n:red+white" -> "Red + White" (the nine names as the catalog normalises them; a label, never an identity). */
+export const layoutLabel = (layout: string | null | undefined): string => ninesOf(layout).map((n) => n.charAt(0).toUpperCase() + n.slice(1)).join(" + ");
+/** The id a display names a listed course by: "<cid>" or "<cid>/n:<nine>+<nine>". */
+export const displayCourseKey = (dc: { cid: string; layout?: string | null }) => `${dc.cid}${dc.layout ? "/" + dc.layout : ""}`;
+/**
+ * The hole a round's group is drawn on, on THIS display's course, or null when it must not be drawn there.
+ *  - whole course on the display: the round must be played on it as the whole course (rule 4c); same hole number.
+ *  - composed nines on the display: the round must be on the same catalog course AND on composed nines; its hole is
+ *    translated through the NINE it belongs to (round hole 12 of Blue + Red is Red 3: on a Red + White display that is
+ *    hole 3, on a White + Red display hole 12). A nine the display does not show: not drawn. Nine names come from the
+ *    round's own snapshot; nines are nine holes each (a facility of named nines), anything else is not drawn.
+ */
+export function displayHoleFor(st: any, dc: DisplayCourseRef | null, hole: number): number | null {
+  if (!st || !dc || !Number.isInteger(hole) || hole < 1) return null;
+  const want = ninesOf(dc.layout);
+  if (!want.length) return roundOnCourse(st, dc) ? hole : null;
+  const id = courseMapIdent({ courseId: st.courseId, layout: st.courseLayout, nines: st.nines });
+  if (!id || id.cid !== dc.cid || !id.layout) return null;
+  const played = ninesOf(id.layout);
+  const i = Math.floor((hole - 1) / 9), k = ((hole - 1) % 9) + 1;
+  if (i >= played.length) return null;
+  const j = want.indexOf(played[i]);
+  return j < 0 ? null : j * 9 + k;
+}
+
+/** Markers with the hole each is drawn on (rule 4 + displayHoleFor). `groups` = computeField(...).groups. */
+export function displayMarkerHoles(groups: any[], tv: Record<string, number>, rounds: any[], dc: DisplayCourseRef | null): { no: number; hole: number }[] {
   if (!dc) return [];
   const byCode = new Map<string, any>(); for (const r of rounds) if (r && r.code) byCode.set(String(r.code), r);
-  const out: number[] = [];
+  const out: { no: number; hole: number }[] = [];
   for (const g of groups) {
     const no = tv[g.key]; if (no == null) continue;
     if (g.posSource !== "gps" || !(g.curHole > 0) || g.status === "done") continue;
     const rnd = byCode.get(String(g.eventCode)); if (!rnd || rnd.paceOnly) continue;
-    if (!roundOnCourse(rnd.state, dc)) continue;
-    out.push(no);
+    const hole = displayHoleFor(rnd.state, dc, Number(g.curHole)); if (hole == null) continue;
+    out.push({ no, hole });
   }
-  return out.sort((a, b) => a - b);
+  return out.sort((a, b) => a.no - b.no);
+}
+
+/** Tracking numbers that may be drawn on the course (rule 4). `groups` = computeField(...).groups. */
+export function displayMarkers(groups: any[], tv: Record<string, number>, rounds: any[], dc: DisplayCourseRef | null): number[] {
+  return displayMarkerHoles(groups, tv, rounds, dc).map((m) => m.no);
 }

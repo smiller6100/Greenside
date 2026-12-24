@@ -56,32 +56,7 @@ const GROUP_COLORS = ["#e8833a", "#1f9d6b", "#d24b6a", "#8b5cf6", "#0ea5a4", "#d
 // Workstream G — only PNG, JPEG and WebP photos are taken (an SVG can carry script and is refused here and by the
 // server), the source file is capped, and the result is re-encoded on a canvas (which drops any metadata) and stepped
 // down in size until it fits the server's per-logo limit.
-const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
-const LOGO_SOURCE_MAX = 8 * 1024 * 1024, LOGO_STORED_MAX = 120 * 1024;
-const SPONSOR_ERR: Record<string, string> = {
-  "logo-type": "That file can't be used as a logo. Choose a PNG, JPEG or WebP image.",
-  "logo-size": "That logo is too large even after resizing. Choose a simpler image.",
-  "too-large": "The logos together are too large. Remove one and try again.",
-  "bad-hole": "That hole is not on this round's card.",
-  "bad-shape": "The sponsor details could not be saved.",
-  source: "That image is over 8 MB. Choose a smaller file.",
-  offline: "Not saved: you're offline. Try again when you have a connection.",
-  denied: "Only the organizer can change the event branding.",
-};
-async function fileToPngDataUrl(file: File): Promise<string> {
-  if (!LOGO_TYPES.includes(file.type)) throw new Error("logo-type");
-  if (file.size > LOGO_SOURCE_MAX) throw new Error("source");
-  let img: ImageBitmap; try { img = await createImageBitmap(file); } catch { throw new Error("logo-type"); }
-  for (const max of [240, 180, 120, 80]) {
-    const scale = Math.min(1, max / Math.max(img.width, img.height));
-    const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
-    const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
-    canvas.getContext("2d")!.drawImage(img, 0, 0, w, h);
-    const url = canvas.toDataURL("image/png");
-    if ((url.length - 22) * 0.75 <= LOGO_STORED_MAX) return url;
-  }
-  throw new Error("logo-size");
-}
+import { fileToPngDataUrl, SPONSOR_ERR } from "../lib/logoFile"; // GAP3: shared with the staff branding sheet
 
 export default function Round({ code, joinGroup }: { code: string; joinGroup?: string | null }) {
   // Identity is read first so it can be handed to the live hook for server-side scoping.

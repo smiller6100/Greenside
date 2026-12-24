@@ -323,7 +323,7 @@ wholeCourse(d, "after the last group finished");
 if (SHOT) await tv.screenshot({ path: join(SHOTS, "dspb_tv_1920x1080_last_group_finished.png") });
 // what the display asked the server for, over the whole journey
 { const mine = apiLog.filter((x) => x.key); const paths = [...new Set(mine.map((x) => x.path.replace(org, ":org")))];
-  ok(paths.every((p) => ["/api/org/:org/display", "/api/org/:org/course-map", "/api/org/:org/tv-tour"].includes(p)), `the display reads only its three public endpoints (${paths.join(", ")})`);
+  ok(paths.every((p) => ["/api/org/:org/display", "/api/org/:org/course-map", "/api/org/:org/tv-tour", "/api/org/:org/tv-brand", "/api/org/:org/display-live"].includes(p)), `the display reads only its public endpoints: overlay, course, tournament boards and their branding, and its push socket (${paths.join(", ")})`);
   ok(mine.filter((x) => /course-map$/.test(x.path)).length <= 14, `the course is read rarely, not with every refresh (${mine.filter((x) => /course-map$/.test(x.path)).length} reads in the whole journey)`); }
 ok(TV.errs.length === 0, `no page errors on the display (${TV.errs.length})`);
 await TV.ctx.close();

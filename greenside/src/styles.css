@@ -6833,3 +6833,43 @@ button.fr-who { cursor: pointer; }
 .spm-item button { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; margin: -8px -8px -8px 0; }
 .spm-row .addp, .spm-row .linkbtn { min-height: 44px; }
 .fr-view .ghostbtn { min-height: 48px; }
+
+/* ===== GAP3 — course display completion ===== */
+/* staff Live Course: precise positions (staff only) over the same course drawing */
+.dsp-dot circle { stroke: var(--card); stroke-width: 2.5; paint-order: stroke; }
+.dsp-dot text { fill: #fff; font-weight: 800; font-family: inherit; font-variant-numeric: tabular-nums; pointer-events: none; }
+.dsp-dot-est circle { stroke-dasharray: 4 3; opacity: .82; }
+.dsp-dot-stale circle { opacity: .45; }
+.dsp-dot .dsp-dot-ring { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: none; opacity: 1; }
+/* several courses / nines */
+.dsp-courselist { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dsp-courselist li { display: flex; align-items: stretch; gap: 8px; }
+.dsp-courserow { flex: 1 1 auto; min-width: 0; min-height: 48px; display: flex; flex-direction: column; justify-content: center; gap: 2px; text-align: left; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+.dsp-courselist li.on .dsp-courserow { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); }
+.dsp-courserow small { color: var(--mut); font-size: 12.5px; }
+.dsp-courserm { min-height: 48px; }
+.dsp-coursepick { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.dsp-coursepick select { min-height: 44px; }
+.dsp-nines { display: flex; flex-direction: column; gap: 6px; }
+/* event branding where people watch: a block of its own, in normal flow */
+.evb { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 0 12px; min-width: 0; }
+.evb-title { width: 100%; box-sizing: border-box; text-align: center; font-family: var(--font-display); font-size: 20px; font-weight: 700; line-height: 1.25; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; overflow-wrap: anywhere; }
+.evb-sponsor { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 100%; font-weight: 700; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; }
+.evb-sponsor img { height: 34px; max-width: 120px; object-fit: contain; }
+.evb-sponsor span { overflow-wrap: anywhere; }
+.evb.tv { flex-direction: row; justify-content: center; flex-wrap: wrap; gap: clamp(8px, 1vw, 24px); margin-bottom: clamp(8px, 1vh, 24px); }
+.evb.tv .evb-title { width: auto; flex: 0 1 auto; font-size: clamp(20px, 2.1vw, 64px); padding: clamp(8px, .7vw, 22px) clamp(14px, 1.4vw, 44px); }
+.evb.tv .evb-sponsor { font-size: clamp(15px, 1.3vw, 40px); padding: clamp(6px, .6vw, 20px) clamp(12px, 1.2vw, 40px); }
+.evb.tv .evb-sponsor img { height: clamp(34px, 3.4vw, 110px); max-width: clamp(120px, 12vw, 400px); }
+/* spectator page with the course */
+.t5-watch-opt { margin-left: auto; }
+.t5-watch-body { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.t5-watch-map, .t5-watch-board { min-width: 0; }
+.t5-watch.t5-watch-wide { max-width: 1500px; }
+@media (min-width: 900px) {
+  .t5-watch[data-layout="right"] .t5-watch-body { grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); }
+  .t5-watch[data-layout="left"] .t5-watch-body { grid-template-columns: minmax(320px, 1fr) minmax(0, 1.5fr); }
+  .t5-watch[data-layout="left"] .t5-watch-board { order: -1; }
+}
+.t5-watch-map .dsp-mapbox { width: 100%; min-height: 0; aspect-ratio: 4 / 3; box-sizing: border-box; }
+.t5-watch[data-layout="map"] .t5-watch-map .dsp-mapbox { aspect-ratio: auto; height: min(74vh, 74dvh); min-height: 280px; }

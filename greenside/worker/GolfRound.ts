@@ -1568,8 +1568,15 @@ export class GolfRound implements DurableObject {
       if (st0?.retired) return Response.json({ ok: false, error: "retired" }, { status: 410 }); // A.2f-F1 — no mutation of a retired outing
       // Org-owned rounds fail CLOSED (a valid coordinator token is required); independent/casual keep
       // legacy behavior (the token gates only when one exists).
-      const okCoord = st0 && st0.orgId ? (!!stored && b.token === stored) : (!stored || b.token === stored);
+      // GAP3 — club staff who may manage this event (checked by the Worker's /api/org/<org>/event-brand route against the
+      // club's live roles and this round's owning club) set the title and leaderboard sponsor without the round token.
+      // The header is set only by that route: the public sponsors route forwards a body and no headers. Hole sponsors
+      // are kept as stored on this path.
+      const staffOrg = request.headers.get("x-brand-org") || "";
+      const byStaff = !!staffOrg && !!st0 && String(st0.orgId || "") === staffOrg;
+      const okCoord = byStaff || (st0 && st0.orgId ? (!!stored && b.token === stored) : (!stored || b.token === stored));
       if (!okCoord) return new Response("Unauthorized", { status: 401 });
+      if (byStaff) { const cur = sanitizeSponsors(await this.ctx.storage.get("sponsors")); b.sponsors = { title: b.sponsors?.title, banner: b.sponsors?.banner ?? null, holes: cur.ok ? cur.sponsors.holes : {} }; }
       // Workstream G — branding is validated before it is stored (logo type by content, sizes, plain text, hole range).
       const nHoles = Array.isArray(st0?.course) && st0.course.length ? Math.max(...st0.course.map((h: any) => Number(h?.num) || 0)) : 0;
       const clean = sanitizeSponsors(b.sponsors, nHoles >= 1 ? nHoles : undefined);
@@ -2648,6 +2655,19 @@ export class GolfRound implements DurableObject {
   // [WS-CID consent] `guard` is re-evaluated UNDER the progression lock, immediately before the write: a stamp whose
   // consent was withdrawn while it waited (score-time: attachment gone or a newer withdrawal epoch; GPS: sharing
   // turned off or a newer sharing generation) is dropped, so a stale operation can never recreate purged stamps.
+  _dispWakeAt = 0;
+  displayWake(): void {
+    try {
+      const now = Date.now(); if (now - this._dispWakeAt < 3000) return; this._dispWakeAt = now;
+      const env: any = this.env; if (!env || !env.ORG) return;
+      void (async () => {
+        const st: any = await this.ctx.storage.get("state");
+        const org = st && typeof st.orgId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(st.orgId) ? st.orgId : "";
+        if (!org) return;
+        await env.ORG.get(env.ORG.idFromName(org)).fetch("https://do/display-wake", { method: "POST" });
+      })().catch(() => {});
+    } catch { /* a display nudge never affects scoring */ }
+  }
   progWrite(group: string, fn: (rec: any) => boolean, guard?: () => Promise<boolean>): Promise<void> {
     if (!group || group.length > 24) return Promise.resolve();
     const run = this._plock.then(async () => {
@@ -2656,7 +2676,14 @@ export class GolfRound implements DurableObject {
       const k = "prog:" + group;
       const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
       if (!rec.h || typeof rec.h !== "object") rec.h = {};
-      if (fn(rec)) { rec.upd = Date.now(); await this.ctx.storage.put(k, rec); }
+      const gpsIn = (r: any) => Object.values<any>(r.h || {}).some((h) => h && h.gf);
+      const was = { first: !!rec.first, gps: gpsIn(rec) };
+      if (fn(rec)) {
+        rec.upd = Date.now(); await this.ctx.storage.put(k, rec);
+        // GAP3 — this group just went out (first progress), or its first shared-location fix arrived: tell the club's
+        // displays to re-read now. At most twice per group per round; never awaited; nothing about the group is sent.
+        if ((!was.first && rec.first) || (!was.gps && gpsIn(rec))) this.displayWake();
+      }
     }).catch(() => {});
     this._plock = run;
     return run;

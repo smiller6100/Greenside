@@ -110,6 +110,13 @@ export async function handleTourX(gr: any, eng: TourEngine, seg: string, b: any,
     if (t.status === "draft") return J({ ok: false, error: "forbidden" }, 403);
     return J(await publicPayload(eng, t, sh.names));
   }
+  if (seg === "course-ref") { // GAP3 — which catalog course the event is played on (same key check as x/spectate; ids only)
+    const t = await eng.load(); if (!t) return J({ ok: false, error: "not-found" }, 404);
+    const sh = shareOf(t);
+    if (!sh.spec || !hashEq(String(b.hash || ""), sh.spec.hash) || t.status === "draft") return J({ ok: false, error: "forbidden" }, 403);
+    const c: any = t.frozen?.course || t.cfg.course || null;
+    return J({ ok: true, courseId: c?.id ? String(c.id).slice(0, 80) : null, nines: Array.isArray(c?.nines) ? c.nines.slice(0, 2).map((x: any) => String(x).slice(0, 40)) : null });
+  }
   if (seg === "display") {
     const t = await eng.load(); if (!t) return J({ ok: false, error: "not-found" }, 404);
     const sh = shareOf(t);

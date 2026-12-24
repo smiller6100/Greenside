@@ -7,6 +7,9 @@ import type { DisplayHole, LL } from "../../lib/courseDisplay";
 // (tracking number + hole + pace). A marker is placed ON ITS HOLE, not at a coordinate: the display never receives
 // one. Pace is shown twice: by colour and by the marker's shape.
 export type MapMarker = { no: number; hole: number; status: string; pace?: string };
+// GAP3 — STAFF ONLY (Course Management, Live Course): a group or golfer at a position the signed-in staff member is
+// already authorised to see. Never passed by a public display: those get `markers` (a tracking number on a hole).
+export type MapDot = { key: string; label: string; lat: number; lng: number; color: string; fresh?: boolean; estimated?: boolean; hole?: number };
 type P = { x: number; y: number };
 
 const shapeOf = (status: string): "circle" | "diamond" | "alert" | "ring" =>
@@ -32,7 +35,7 @@ function along(line: P[], f: number): P {
   return line[line.length - 1];
 }
 
-export default function CourseBoardMap({ holes, markers, label }: { holes: DisplayHole[]; markers: MapMarker[]; label: string }) {
+export default function CourseBoardMap({ holes, markers, label, dots, selected }: { holes: DisplayHole[]; markers: MapMarker[]; label: string; dots?: MapDot[]; selected?: string | null }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   useEffect(() => {
@@ -110,6 +113,18 @@ export default function CourseBoardMap({ holes, markers, label }: { holes: Displ
                 <text y={view.u * 0.24} fontSize={view.u * 0.7} textAnchor="middle">{k.no}</text>
               </g>;
             });
+          })}
+          {(dots || []).map((d) => {
+            if (!Number.isFinite(d.lat) || !Number.isFinite(d.lng)) return null;
+            const p = view.T([d.lat, d.lng]); const r = view.u * 0.8;
+            // a position off this course's drawing (another course, a bad fix) is not pinned to its edge: it is left out
+            if (p.x < -r || p.y < -r || p.x > view.w + r || p.y > view.h + r) return null;
+            const state = d.estimated ? "est" : d.fresh === false ? "stale" : "live";
+            return <g key={`d${d.key}`} className={`dsp-dot dsp-dot-${state}${selected === d.key ? " sel" : ""}`} data-dot={d.key} data-state={state} data-hole={d.hole ?? ""} transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`}>
+              {selected === d.key && <circle r={r * 1.5} className="dsp-dot-ring" />}
+              <circle r={r} fill={d.color} />
+              <text y={view.u * 0.22} fontSize={view.u * 0.62} textAnchor="middle">{d.label}</text>
+            </g>;
           })}
           <g className="dsp-north" transform={`translate(${view.w - view.u * 1.5} ${view.u * 1.6}) rotate(${view.rot ? 90 : 0})`} aria-hidden="true">
             <path d={`M0 ${-view.u * 0.7} L${view.u * 0.36} ${view.u * 0.5} L0 ${view.u * 0.22} L${-view.u * 0.36} ${view.u * 0.5} Z`} />
