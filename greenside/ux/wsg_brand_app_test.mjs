@@ -252,17 +252,22 @@ for (const [w, h, mode] of [[390, 844, "coastal"], [1280, 900, "coastal"], [390,
   ok(await sp.locator("img").evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false), `golfer ${tag}: the hole sponsor's logo is drawn`);
   // geometry: at the top of the hole (scoring in view) and with the sponsor scrolled into view
   for (const where of ["top", "sponsor"]) {
-    if (where === "sponsor") await sp.scrollIntoViewIfNeeded(); else await pg.evaluate(() => window.scrollTo(0, 0));
+    // "sponsor": the golfer scrolls the strip to the middle of the screen. (scrollIntoViewIfNeeded does not move a strip
+    // that is inside the viewport but still behind the fixed tab bar, which is where the one-column desktop hole leaves it.)
+    if (where === "sponsor") await sp.evaluate((e) => e.scrollIntoView({ block: "center" })); else await pg.evaluate(() => window.scrollTo(0, 0));
     await pg.waitForTimeout(150);
     const g = await pg.evaluate(() => { const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
       const all = (s) => [...document.querySelectorAll(s)].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map(box);
       return { sp: box(document.querySelector('[data-testid="sponsor-hole"]')), vh: innerHeight, vw: innerWidth,
         info: all(".holehead, .hnum, .hmeta, .prog"), score: all(".scorepad, .sp-step, .sp-num, .sp-q, .statstrip, .pbtn, .s9-fwpick, .pinfo, .statstoggle"),
-        gps: all(".hmap, .hm-dist, .gps, .yd, .dist, canvas"), dock: all("nav.tabs, nav.tabs button, .seg-btn") }; });
+        gps: all(".hmap, .hm-dist, .gps, .yd, .dist, canvas"), seg: all(".seg-btn"), dock: all("nav.tabs, nav.tabs button, .seg-btn") }; });
     ok(g.info.length >= 3 && g.info.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (${where}): the sponsor strip overlaps none of the hole information (${g.info.length} boxes)`);
     ok(g.score.length >= 10 && g.score.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (${where}): it overlaps no scoring control (${g.score.length} boxes)`);
     ok(g.gps.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (${where}): it overlaps no map or distance element (${g.gps.length} boxes)`);
-    ok(g.dock.length >= 3 && g.dock.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (${where}): it is not under the tab bar or the Hole / Scorecard switch (${g.dock.length} boxes)`);
+    // At the top of the page the strip is ordinary content below the scoring cards (it may still be below the fold,
+    // behind the fixed tab bar); scrolled to, it must be clear of the tab bar as well as of the switch.
+    if (where === "top") ok(g.seg.length === 2 && g.seg.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (top): it is not under the Hole / Scorecard switch (${g.seg.length} boxes)`);
+    else ok(g.dock.length >= 3 && g.dock.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (sponsor): scrolled to, it is not under the tab bar or the Hole / Scorecard switch (${g.dock.length} boxes)`);
     if (where === "sponsor") ok(g.sp.y >= 0 && g.sp.y + g.sp.height <= g.vh && g.sp.x >= 0 && g.sp.x + g.sp.width <= g.vw && g.sp.height <= 72, `golfer ${tag}: scrolled to, the whole strip is on screen and stays one compact row (${Math.round(g.sp.height)}px)`);
   }
   await shot(pg, `wsg_branding_hole_${w}${mode === "apex" ? "_dark" : ""}.png`);
