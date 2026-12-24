@@ -52,6 +52,10 @@ export function CupFinalSummary({ code, state, st, resOf, meId }: { code: string
           {/* [CLEAN8] the result and score are on the board above; this card is the details (top points, History) */}
           <span>{state.finalizedAt ? "Locked by the commissioner" : "Awaiting the commissioner's final lock"}</span></div>
       </div>
+      {/* WSF — how matches stopped by the finish were settled, for everyone (it was only in the commissioner's setup) */}
+      {state.finalizedAt && state.unfinished && [...resOf.values()].some((r) => r.how === "stopped-halved" || r.how === "stopped-asis") && (
+        <p className="cupfin-pol" data-testid="cup-final-policy">{state.unfinished === "asis" ? "Matches still under way at the finish went to the side ahead (all square was halved)." : "Matches still under way at the finish were halved, ½ point each."}</p>
+      )}
       {/* [CLEAN8] per-session results are on the session strip, not repeated here */}
       {top.length > 0 && (
         <div className="cupfin-top">

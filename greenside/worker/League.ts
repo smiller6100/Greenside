@@ -319,7 +319,7 @@ export class League implements DurableObject {
       const accountId: string | null = b.accountId || null; // set by the Worker only after the account secret verified
       const active = members.filter((m) => !m.removedAt);
       // 1) Admin-issued claim credential: the ONLY way to take an existing roster position on a new device.
-      if (b.claim) {
+      if (b.claim && b.attachOnly !== true) {
         const m = claimH ? active.find((x) => x.claimHash && eq(x.claimHash, claimH)) : null;
         if (!m || (m.claimExp || 0) < Date.now()) return J({ ok: false, error: "claim_invalid" }, 403);
         if (accountId && active.some((o) => o !== m && o.accountId === accountId)) return J({ ok: false, error: "account_in_use" }, 409);
@@ -336,6 +336,8 @@ export class League implements DurableObject {
         if (ex && ex.removedAt) return J({ ok: false, error: "removed" }, 403);
         if (ex) { if (!ex.token) ex.token = tok(); await this.ctx.storage.put("members", members); return J({ ok: true, memberId: ex.id, memberToken: ex.token, name: ex.name }); }
       }
+      // WSF — "attach only" (a signed-in account opening its league on another device): it never creates a position.
+      if (b.attachOnly === true) return J({ ok: false, error: "not_member" }, 404);
       // 3) Otherwise joining creates a NEW position. A name already on the roster is never taken over by name.
       const name = String(b.name || "").trim().replace(/\s+/g, " ").slice(0, 40); if (!name) return J({ ok: false, error: "name_required" }, 400);
       const same = active.find((m) => normName(m.name) === normName(name));
@@ -693,7 +695,10 @@ export class League implements DurableObject {
       const season = (await this.readySeasons(activePub, events)).find((s) => s.id === ev!.seasonId); if (!season) return fail(404, { error: "no_event", message: "That league week no longer exists." });
       // D + G: one lifecycle policy (admins included) and the optional revision check.
       const lc = lifecycleCheck(ev, "submit"); if (lc) return fail(409, { ...lc, message: admin ? "This week is final. Reopen it before filing results." : "This week has been finalized. Ask the league admin to make changes." });
-      const rc = revCheck(ev, b.ifRev, strict && admin && !!b.eventId); if (rc) return fail(409, rc);
+      // WSF — a commissioner who PLAYS files their own card from the round screen like any golfer (their seat in the
+      // round, no week revision to send): the revision is required only for the commissioner's "File a round", which
+      // names no seat. A revision that IS sent is always checked.
+      const rc = revCheck(ev, b.ifRev, strict && admin && !!b.eventId && !b.asPlayerId); if (rc) return fail(409, rc);
       // E: eligibility (only the admin may knowingly override the date or tee check; recorded in the audit).
       const overrides: EligOverride[] = admin && Array.isArray(b.override) ? b.override.filter((x: any) => x === "date" || x === "tee") : [];
       const why = String(b.reason || "").trim().slice(0, 200);
@@ -764,7 +769,7 @@ export class League implements DurableObject {
       const rulesLocked = lockRules(ev, season, actor); // LGSCHED9: the event's rules lock with its first card (advance play included)
       const doubled: string[] = []; // LGSCHED9: round players already counting for another event
       ev.pending = ev.pending || {};
-      const recorded: string[] = [], updated: string[] = [], unchanged: string[] = [], pending: string[] = [], kept: string[] = [], incomplete: string[] = [];
+      const recorded: string[] = [], updated: string[] = [], unchanged: string[] = [], pending: string[] = [], kept: string[] = [], incomplete: string[] = [], offdate: string[] = [];
       const replace = admin ? (b.replace === true ? true : Array.isArray(b.replace) ? new Set(b.replace.map(String)) : null) : null;
       const now = Date.now(); const auditLater: Omit<AuditEntry, "rev">[] = [];
       for (const a of as.assocs) {
@@ -805,6 +810,7 @@ export class League implements DurableObject {
           const pp: PendingResult = { ...r, reason: a.reason || "suggested", proposedBy: actor, proposedAt: now };
           { const ov = overriddenReady.find((g) => g.playerId === a.playerId); pp.sync = ov ? (ov.reason === "device_unknown" ? "unverified" : "override") : "confirmed"; } // LGCID
           const old = ev.pending[a.memberId];
+          if (pp.reason === "offdate") offdate.push(a.playedBy); // WSF: waits for the commissioner (not for the golfer)
           if (old && old.roundCode === roundCode && JSON.stringify(old.scores) === JSON.stringify(pp.scores)) { pending.push(a.playedBy); continue; }
           ev.pending[a.memberId] = pp; pending.push(a.playedBy);
           auditLater.push({ at: now, by: actor, op: "result.propose", memberId: a.memberId, roundCode, detail: `${pp.reason} · ${summary(pp)}` });
@@ -826,7 +832,7 @@ export class League implements DurableObject {
       const canOv = offerOv();
       const unverified = overriddenReady.filter((g) => g.reason === "device_unknown" && as.assocs.some((a) => a.playerId === g.playerId)).map((g) => g.name);
       if (doubled.length && !auditLater.length && !kept.length && !pending.length && !unchanged.length) return fail(409, { error: "double_credit", message: `This round already counts for another event: ${doubled.join(", ")}. A round counts for one event only.`, doubled });
-      const body = { ok: true, eventId: ev.id, eventDate: ev.date, rev: ev.rev || 0, matched, doubled, timing: el.timing || null, playedOn: el.playedOn || null, names: [...recorded, ...updated, ...unchanged], recorded, updated, unchanged, pending, kept, conflicts, incomplete, unmatched: as.unmatched,
+      const body = { ok: true, eventId: ev.id, eventDate: ev.date, eventName: ev.name || null, windowStart: ev.windowStart || ev.date, windowEnd: ev.windowEnd || ev.date, offdate, rev: ev.rev || 0, matched, doubled, timing: el.timing || null, playedOn: el.playedOn || null, names: [...recorded, ...updated, ...unchanged], recorded, updated, unchanged, pending, kept, conflicts, incomplete, unmatched: as.unmatched,
         notReady: notReadyOut, readiness, unverified, ...(canOv ? { canOverride: canOv } : {}) };
       await this.idemPut(idem, 200, body);
       return J(body);

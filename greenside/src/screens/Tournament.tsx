@@ -46,8 +46,12 @@ export default function Tournament() {
   );
 }
 
+// WSF — a golfer (anyone who is not staff or the organizer of THIS event) always goes back to Tournaments. The
+// "opened from Course management" marker is a staff convenience; on a shared device it can outlive the staff
+// session, and it must never send an ordinary golfer into Course management.
+const goHubBack = () => { try { sessionStorage.removeItem("gs:tour:from"); } catch { /* */ } location.hash = "#/tournaments"; };
 function Head({ title, back, right }: { title: string; back: () => void; right?: React.ReactNode }) {
-  return <header className="dash-head tn-head"><button className="backbtn" onClick={back} aria-label={back === goTourBack ? `Back to ${tourBackTarget().label}` : "Back"}><ChevronLeft size={20} /></button><h2>{title}</h2>{right || <span />}</header>;
+  return <header className="dash-head tn-head"><button className="backbtn" onClick={back} aria-label={back === goTourBack ? `Back to ${tourBackTarget().label}` : back === goHubBack ? "Back to Tournaments" : "Back"}><ChevronLeft size={20} /></button><h2>{title}</h2>{right || <span />}</header>;
 }
 
 // ---------------------------------------------------------------- hub
@@ -204,7 +208,7 @@ function EventScreen({ code }: { code: string }) {
   const staffAct = async (body: Record<string, unknown>): Promise<string | null> => { const r = await tourAdmin(v.orgId || "", v.code, body); if (!r.ok) return errText(r.error); await load(); return null; };
   return (
     <>
-      <Head title="Tournament" back={goTourBack} />
+      <Head title="Tournament" back={staffView ? goTourBack : goHubBack} />
       <div className="panel tn-event">
         <section className="tn-hero" aria-label="Tournament">
           <CompetitionHeader

@@ -4283,7 +4283,7 @@ export default {
         // P10-A2: joining a league (by code or invite link) needs a GS2 account. Existing members keep their spots;
         // commissioners can still add golfers to the roster (no self-service).
         if (!acct) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to join this league." }, { status: 401, headers: { "cache-control": "no-store" } });
-        return pass(await stub.fetch("https://do/join", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ name: b.name, hcp: b.hcp, claim: b.claim ? String(b.claim).slice(0, 40) : null, accountId: acct?.id || null }) }));
+        return pass(await stub.fetch("https://do/join", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ name: b.name, hcp: b.hcp, claim: b.claim ? String(b.claim).slice(0, 40) : null, accountId: acct?.id || null, attachOnly: b.attachOnly === true }) }));
       }
       // Admin-issued claim credential lookup (league name + the position it opens). Shares the join rate limit so
       // claim codes can't be enumerated.

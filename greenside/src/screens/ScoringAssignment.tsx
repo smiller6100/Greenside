@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import { askConfirm } from "../components/ui/ask9"; // WSF: no native confirm()
 import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, ChevronDown, ChevronRight, X, Search, Ban, RefreshCw, MapPin, Phone, Mail, SlidersHorizontal, Target, QrCode } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
@@ -148,12 +149,12 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
     const group = (toGroup ?? (placeInput[golferId] || "").trim()) || suggestGroup();
     const d = await op("place", { golferId, group });
     if (d && d.ok) { flash(`Added to ${groupNames[group] || `group ${group}`}.`); setPlaceInput((s) => { const n = { ...s }; delete n[golferId]; return n; }); load(); }
-    else if (d && d.error === "group-full") { if (confirm(`Group ${group} is full (${d.cap}). Add anyway?`)) { const o = await op("place", { golferId, group, override: true }); if (o && o.ok) { flash("Added."); load(); } } }
+    else if (d && d.error === "group-full") { if (await askConfirm(`Group ${group} already has ${d.cap} golfers.`, { title: `Add to group ${group} anyway?`, confirmLabel: "Add anyway" })) { const o = await op("place", { golferId, group, override: true }); if (o && o.ok) { flash("Added."); load(); } } }
   };
   const removeMember = async (m: Member) => { const d = await op("remove-member", { golferId: m.golferId }); if (d && d.ok) { flash("Moved to unassigned."); load(); } };
-  const revokePass = async (m: Member) => { if (!confirm(`Revoke ${m.name}'s scoring pass? They stay in the group but lose scoring access.`)) return; const d = await op("revoke-pass", { golferId: m.golferId }); if (d && d.ok) { flash("Pass revoked."); load(); } };
-  const reopenSlot = async (m: Member) => { if (!confirm(`Reopen ${m.name}'s slot? This unlinks the account or guest and ends their scoring access. Scores already entered are kept.`)) return; const d = await op("reopen-slot", { golferId: m.golferId }); if (d && d.ok) { flash("Slot reopened."); load(); } };
-  const reissuePass = async (m: Member) => { if (!confirm(`Reissue ${m.name}'s pass? Their current device is locked out and they rescan the new pass.`)) return; const d = await op("reissue", { golferId: m.golferId, code }); if (d && d.ok) { flash(d.rotated ? "Pass reissued — old device locked out." : "New pass issued."); load(); } };
+  const revokePass = async (m: Member) => { if (!(await askConfirm("They stay in the group but lose scoring access.", { title: `Revoke ${m.name}'s scoring pass?`, confirmLabel: "Revoke pass", danger: true }))) return; const d = await op("revoke-pass", { golferId: m.golferId }); if (d && d.ok) { flash("Pass revoked."); load(); } };
+  const reopenSlot = async (m: Member) => { if (!(await askConfirm("This unlinks the account or guest and ends their scoring access. Scores already entered are kept.", { title: `Reopen ${m.name}'s slot?`, confirmLabel: "Reopen slot", danger: true }))) return; const d = await op("reopen-slot", { golferId: m.golferId }); if (d && d.ok) { flash("Slot reopened."); load(); } };
+  const reissuePass = async (m: Member) => { if (!(await askConfirm("Their current device is locked out and they rescan the new pass.", { title: `Reissue ${m.name}'s pass?`, confirmLabel: "Reissue pass" }))) return; const d = await op("reissue", { golferId: m.golferId, code }); if (d && d.ok) { flash(d.rotated ? "Pass reissued — old device locked out." : "New pass issued."); load(); } };
   const issuePasses = async (scope: any, label: string) => { const d = await op("issue-passes", { ...scope, code }); if (d && d.ok) { flash(d.issued ? `Issued ${d.issued} pass${d.issued === 1 ? "" : "es"} (${label}).` : `Everyone in ${label} already has a pass.`); load(); } };
   const doAutofill = async () => { setConfirmFill(false); const d = await op("autofill-groups", { size: groupSize, confirm: true, code }); if (d && d.ok) { flash(`Placed ${d.placed} golfer${d.placed === 1 ? "" : "s"}.` + (d.skipped ? ` ${d.skipped} left for you to place (a group bigger than ${groupSize}, or the roster is full).` : "")); load(); } };
   const printPasses = async () => { const need = members.filter((m) => !m.pass.issued).length; if (need) await op("issue-passes", { all: true, code }); const d = await op("claim-cards", {}); if (d && d.ok) setCards({ cards: d.cards || [], pub: d.pub, outingName: d.outingName, courseName: d.courseName }); };

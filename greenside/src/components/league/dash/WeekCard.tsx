@@ -7,7 +7,7 @@ import type { LeagueEvent, Season } from "../../../lib/leagueCore";
 import type { MyLeague } from "../../../lib/leagues";
 import { cardStatus, eventFormatOf, formatLabel, playWindow, startBlock, ordinal, type MyStart } from "../../../lib/leagueDash";
 import { Sheet } from "../../ui/Sheet"; // MODAL9
-import { askConfirm } from "../../ui/ask9"; // MODAL9
+import { askConfirm, askNotice } from "../../ui/ask9"; // MODAL9
 import { eventWhen, gameName } from "../EventMeta"; // LGSCHED9 — how an event's dates and game read
 import { startLeagueRound, releaseLeagueRound, openRound, roundProgress, cachedSeat } from "../../../lib/leagueStart";
 
@@ -48,6 +48,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
   const c = ev.course;
   const mineRow = meId ? (board || []).find((r: any) => r.memberId === meId) : null;
   const startedIds: string[] = data.startedIds?.[ev.id] || [];
+  const onCourse = startedIds.filter((id) => !ev.results?.[id] && !ev.pending?.[id]).length; // WSF: a filed card is no longer "on the course"
 
   const go = async () => {
     setBusy(true); setErr(null);
@@ -58,7 +59,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
   };
   const release = async () => {
     if (!start || !(await askConfirm("The round itself stays in your History; you can start this week's round again.", { title: "Release this round from the league week?", confirmLabel: "Release round" }))) return;
-    const r = await releaseLeagueRound(l, ev.id); if (!r.ok) alert(r.message || "Couldn't release it. Try again."); onReload();
+    const r = await releaseLeagueRound(l, ev.id); if (!r.ok) void askNotice(r.message || "Couldn't release it. Try again."); onReload();
   };
   const offlineSeat = start ? null : cachedSeat(l, ev.id);
 
@@ -117,7 +118,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
       {!compact && <ul className="lg9-facts" aria-label="This week">
         <li><MapPin size={15} aria-hidden="true" /><span>{c ? c.name : "Course to be set"}{c?.teeName ? <em>{c.teeName} tees</em> : null}</span></li>
         <li><Flag size={15} aria-hidden="true" /><span>{ev.holes} holes{c?.layout === "front9" ? " · front nine" : c?.layout === "back9" ? " · back nine" : ""}<em>{game && game !== formatLabel(fmt) ? `${game} · ${formatLabel(fmt)}` : formatLabel(fmt)}{!ev.special && mult > 1 ? ` · x${mult}` : ""}</em></span></li>
-        {!compact && <li><Clock size={15} aria-hidden="true" /><span>{whenText}{admin && startedIds.length ? <em>{startedIds.length} on the course</em> : null}</span></li>}
+        {!compact && <li><Clock size={15} aria-hidden="true" /><span>{whenText}{admin && onCourse ? <em>{onCourse} on the course</em> : null}</span></li>}
       </ul>}
       {note}
       {offDate && !start && card.state === "none" && !block && <p className="lg9-sub" data-testid="lg9-offdate">{w.timing === "advance" ? `You're playing ahead of the event (${eventWhen(ev)}).` : w.timing === "makeup" ? `This is a makeup round for ${eventWhen(ev)}.` : `The event day is ${dayShort(ev.date)}.`}{w.needsApproval ? " The commissioner approves it before it counts." : ""}</p>}

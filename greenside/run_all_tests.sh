@@ -359,6 +359,9 @@ run "GAMES9 game catalog fixtures (pure)" "node" worker/games9_test.mjs
 run "LGSCHED9 schedule + event rules (pure)" "node" worker/lgsched9_core_test.mjs
 run "LGSCHED9 league scheduling (DO)" "node" worker/lgsched9_league_test.mjs
 run "CUP9 Ryder Cup WHS/concessions/stop policy/privacy" "node" worker/cup9_test.mjs
+run "WSF shotgun allocation (pure + tournament engine)" "node" worker/wsf_shotgun_test.mjs
+run "WSF league season: schedules, make-up, commissioner, account attach" "node" worker/wsf_league_season_test.mjs
+run "WSF Ryder Cup team points, halves, concessions, early finishes, finalize" "node" worker/wsf_cup_points_test.mjs
 run "CUP9 clubhouse display sockets + revocation" "node" worker/cup9_tv_test.mjs
 run "CUP9 private tournament child rounds (intel)" "node" worker/cup9_intel_test.mjs
 run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_intel_eval_test.mjs

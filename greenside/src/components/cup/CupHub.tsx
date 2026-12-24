@@ -214,6 +214,9 @@ export function CupMatchCard({ state, mt, r, byId, mine, onClick }: { state: any
   else if (ms.phase === "live" && state.finalizedAt) detail = `Stopped · ${ms.detail}`;
   else if (ms.phase === "final") detail = ms.outcome === "halved" ? "Halved · ½ each" : `${short(ms.outcome as "A" | "B")} win${ms.nassau ? "" : ""}`;
   else if (ms.leader) detail = `${short(ms.leader)} · ${ms.detail}`;
+  // WSF — a match that ended off the course says so (the same words on every board): stopped by the Cup's finalize, or conceded.
+  if (ms.phase === "final" && (r.how === "stopped-halved" || r.how === "stopped-asis")) detail = `Stopped thru ${r.holesPlayed} · ${ms.outcome === "halved" ? "halved, ½ each" : `point to ${short(ms.outcome as "A" | "B")}`}`;
+  if (ms.phase === "final" && r.how === "conceded" && ms.outcome !== "halved") detail = `${short(ms.outcome as "A" | "B")} win · conceded`;
   return (
     <MatchCard
       sides={[{ name: state.teams.A.name, color: state.teams.A.color, players: namesOf(mt.sideA, byId) }, { name: state.teams.B.name, color: state.teams.B.color, players: namesOf(mt.sideB, byId) }]}
