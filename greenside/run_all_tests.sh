@@ -156,6 +156,7 @@ bundle worker/sharedMap.ts            sharedmap_bundle.mjs  # P12R3 shared-map i
 bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Center store (module-level test on node:sqlite)
 bundle worker/sandboxSim.ts sandboxsim_bundle.mjs   # P13 (workstream D)
 bundle worker/cardCorrect.ts          cardcorrect_bundle.mjs  # P12E round course / tee correction (pure validators)
+bundle worker/entitlements.ts         entitle_bundle.mjs  # P12 final (H) entitlement decision (pure)
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -317,6 +318,8 @@ run "P12R rollback safety (Package 11 build on current data)" "node" worker/p12r
 run "P12R3 sandbox and account security" "node" worker/p12r3_sandbox_test.mjs
 run "P12R3 review: map authority (rename, cache, partial card, layout publish, admin pin)" "node" worker/p12r3_review_test.mjs
 run "P12R3 account-based platform administration" "node" worker/p12r3_adminauth_test.mjs
+run "P12 final commercial readiness (entitlements, admin recovery, health, export)" "node" worker/p12f_commercial_test.mjs
+run "P12 final cross-tenant access matrix" "node" worker/p12f_tenant_matrix_test.mjs
 run "P12R3 integration (admin gate x shared map x workspace x sandbox x engine)" "node" worker/p12r3_integration_test.mjs
 run "P12R3 mapping workspace workflow (draft, preview, publish, revisions)" "node" worker/p12r3_workspace_test.mjs
 run "P12R3 Mapping Center (automatic review tasks, dedup, caps, outage, revalidation)" "node" worker/p12r3_mapcenter_test.mjs
