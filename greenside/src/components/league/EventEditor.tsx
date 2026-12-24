@@ -2,6 +2,7 @@
 // multiplier (rules lock with the first card; later changes are reasoned corrections), cancel / restore, and
 // per-golfer off-date exceptions. Replaces the Leagues screen's EventSheet.
 import { useState } from "react";
+import { catLabel } from "../../lib/teeCat";
 import { Ban, ChevronRight, Lock, MapPin, Plus, RotateCcw, X } from "lucide-react";
 import LgSheet from "./LgSheet";
 import { fmtP } from "./PointsEditor";
@@ -34,7 +35,7 @@ export default function EventEditor({ season, ev, members, today, eventIds, onCl
   const [picker, setPicker] = useState(false);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [exM, setExM] = useState(""); const [exFrom, setExFrom] = useState(""); const [exTo, setExTo] = useState(""); const [exWhy, setExWhy] = useState("");
-  const onPick = (p: CoursePick) => { setCourse({ id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null }); setHoles(p.holes === 9 ? 9 : 18); };
+  const onPick = (p: CoursePick) => { setCourse({ id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null, ...(p.teeCategory ? { teeCategory: p.teeCategory } : {}) }); setHoles(p.holes === 9 ? 9 : 18); };
   const locked = ev?.rulesLock?.rules; const final = !!ev?.finalizedAt;
   const rules = ev ? eventRulesOf(ev, season) : null;
   const rulesChanged = (gameId || null) !== (ev?.gameId || null) || JSON.stringify(special || null) !== JSON.stringify(ev?.special || null);
@@ -100,7 +101,7 @@ export default function EventEditor({ season, ev, members, today, eventIds, onCl
           <div className="lgx-f"><span className="lgs-lab">Course and tees</span>
             <button type="button" className="lgx-pick" onClick={() => setPicker(true)} disabled={final}>
               <MapPin size={16} />
-              <span>{course ? <>{course.name}<em>{[course.teeName && `${course.teeName} tees`, course.layout === "front9" ? "Front 9" : course.layout === "back9" ? "Back 9" : null, course.holeNums?.length ? `${course.holeNums.length} holes` : null].filter(Boolean).join(" · ") || "Unmatched course"}</em></> : "Choose course"}</span>
+              <span>{course ? <>{course.name}<em>{[course.teeName && `${course.teeName} tees${course.teeCategory ? ` (${catLabel(course.teeCategory)} card)` : ""}`, course.layout === "front9" ? "Front 9" : course.layout === "back9" ? "Back 9" : null, course.holeNums?.length ? `${course.holeNums.length} holes` : null].filter(Boolean).join(" · ") || "Unmatched course"}</em></> : "Choose course"}</span>
               <ChevronRight size={16} />
             </button>
           </div>

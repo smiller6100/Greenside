@@ -157,6 +157,7 @@ bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Cent
 bundle worker/sandboxSim.ts sandboxsim_bundle.mjs   # P13 (workstream D)
 bundle worker/cardCorrect.ts          cardcorrect_bundle.mjs  # P12E round course / tee correction (pure validators)
 bundle worker/entitlements.ts         entitle_bundle.mjs  # P12 final (H) entitlement decision (pure)
+bundle src/lib/teeCat.ts              teecat_bundle.mjs  # FINAL 2 tee categories (pure rules)
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -376,6 +377,7 @@ run "WSG event branding validation (sponsors)" "node" worker/wsg_sponsors_test.m
 run "WSG registration links stay in their event" "node" worker/wsg_links_test.mjs
 run "WSG GS2 link rules for the scanner (pure)" "node" worker/wsg_gs2link_test.mjs
 run "P12F cross-stream integration (displays x sandbox, Mapping Center one path, league gate x corrections, friends x sandbox, entitlements)" "node" worker/p12f_integration_test.mjs
+run "FINAL 2 tee categories (lib, everyday per-golfer cards, outing, league, tournament, Ryder Cup, history per-golfer correction)" "node" worker/final2_teecat_test.mjs
 run "FINAL geocode miss memo (provider demand)" "node" worker/final_geocode_miss_test.mjs
 run "FINAL capacity: mixed scenario, 3 courses / 60 golfers (local simulation)" "node" worker/capacity_mixed_bench.mjs "CAPM_COURSES=3"
 # RUNNER:SUITES-END

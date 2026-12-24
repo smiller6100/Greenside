@@ -1,6 +1,10 @@
+import { holesFor } from "./teeCat.ts";
 // ---- Types ----
 export interface Hole { num: number; par: number; yards: number; si: number; nine?: string }
-export interface Player { id: string; name: string; hcp: number; hcpSet?: boolean; group?: string }
+export interface Player { id: string; name: string; hcp: number; hcpSet?: boolean; group?: string; tee?: string; cat?: string }
+// Tee categories — a golfer on another tee or scoring category (women's par / stroke index on a shared tee) is scored
+// on THEIR card: the server-resolved rows in state.playerCards (worker/teeCards.ts), aligned to state.course.
+export interface PlayerCard { tee: string; category: string | null; rating: number | null; slope: number | null; holes: Hole[]; src?: string }
 export interface Formats { net: boolean; gross: boolean; stableford: boolean; chicago: boolean; skins: boolean }
 export interface Games { sixes: boolean; wolf: boolean; vegas: boolean; nassau: boolean; nines: boolean; bbb: boolean; bestball: boolean }
 export type HcpMode = "perHole" | "course" | "gross";
@@ -15,6 +19,7 @@ export interface RoundState {
   handicapMode: HcpMode;
   players: Player[];
   course: Hole[];
+  playerCards?: Record<string, PlayerCard> | null;
   scores: Record<string, Record<string, number>>; // playerId -> holeNum -> strokes
   wolf?: Record<string, string>;                   // holeNum -> partnerId | "lone"
   bbb?: Record<string, { bingo?: string; bango?: string; bongo?: string }>; // holeNum -> winners
@@ -91,6 +96,20 @@ export const strokesOn = (hcp: number, si: number, sis?: (number | null | undefi
 /** The stroke indexes of the holes being played (for strokesOn's 9-hole ranking). */
 export const sisOf = (holes: { si?: any }[] | null | undefined) => (Array.isArray(holes) ? holes.map((h) => Number(h?.si) || 0) : undefined);
 
+/** The row of hole `h` on the card THIS golfer plays (their tee / category), and that card's stroke indexes. */
+export function playerHole(state: { course?: Hole[]; playerCards?: any } | null | undefined, pid: string, h: Hole): Hole {
+  const course = state?.course || [], pc = holesFor<Hole>(state as any, pid);
+  if (pc === course) return h;
+  let i = course.indexOf(h); if (i < 0) i = course.findIndex((x) => x.num === h.num && (x.nine || "") === (h.nine || ""));
+  return i >= 0 && pc[i] ? pc[i] : h;
+}
+export const playerSis = (state: { course?: Hole[]; playerCards?: any } | null | undefined, pid: string) => sisOf(holesFor<Hole>(state as any, pid));
+/** Strokes this golfer receives on hole `h` from THEIR card (0 in a gross round). */
+export function popsOn(state: { course?: Hole[]; playerCards?: any; handicapMode?: string } | null | undefined, p: { id: string; hcp: number }, h: Hole): number {
+  if (state?.handicapMode === "gross") return 0;
+  return strokesOn(p.hcp, playerHole(state, p.id, h).si, playerSis(state, p.id));
+}
+
 export const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 export const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 // Color-code a score by result vs par (eagle/birdie/par/bogey/double+)
@@ -119,9 +138,10 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
     const sc = scores[p.id] || {};
     const played = course.filter((h) => sc[h.num] != null);
     let gross = 0, net = 0, par = 0, points = 0, chi = 0;
-    played.forEach((h) => {
-      const g = sc[h.num];
-      const rec = useHcp ? strokesOn(p.hcp, h.si, sisOf(course)) : 0;
+    played.forEach((h0) => {
+      const g = sc[h0.num];
+      const h = playerHole(state, p.id, h0); // this golfer's own par and stroke index (tee / category)
+      const rec = useHcp ? strokesOn(p.hcp, h.si, playerSis(state, p.id)) : 0;
       gross += g; par += h.par; net += g - rec;
       points += Math.max(0, 2 - (g - rec - h.par));
       chi += chicagoPts(g - h.par);
@@ -140,7 +160,7 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
       .filter((p) => (scores[p.id] || {})[h.num] != null)
       .map((p) => ({
         id: p.id,
-        net: (scores[p.id] || {})[h.num] - (useHcp ? strokesOn(p.hcp, h.si, sisOf(course)) : 0),
+        net: (scores[p.id] || {})[h.num] - popsOn(state, p, h),
       }));
     if (entries.length !== players.length || entries.length === 0) return;
     const min = Math.min(...entries.map((e) => e.net));
@@ -165,8 +185,7 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
 function rawNet(state: RoundState, player: Player, h: Hole): number | null {
   const g = (state.scores[player.id] || {})[h.num];
   if (g == null) return null;
-  const rec = state.handicapMode !== "gross" ? strokesOn(player.hcp, h.si, sisOf(state.course)) : 0;
-  return g - rec;
+  return g - popsOn(state, player, h);
 }
 function teamBest(state: RoundState, team: Player[], h: Hole): number | null {
   const vals = team.map((p) => rawNet(state, p, h)).filter((v): v is number => v != null);
@@ -345,7 +364,7 @@ export function computeTeams(state: RoundState): any[] {
       } else {
         const nets = members.map((p) => {
           const v = (state.scores[p.id] || {})[h.num];
-          return v == null ? null : v - (useHcp ? strokesOn(p.hcp, h.si, sisOf(state.course)) : 0);
+          return v == null ? null : v - (useHcp ? popsOn(state, p, h) : 0);
         }).filter((v): v is number => v != null).sort((a, b) => a - b);
         const need = mode === "bestball" ? 1 : 2;
         if (nets.length < need) return;
@@ -543,7 +562,7 @@ export type RoundDiff = { date: number; diff: number };
 export function roundDiffs(raw: any[]): RoundDiff[] {
   const out: RoundDiff[] = [];
   for (const r of raw || []) {
-    const course = r.course || []; const sc = (r.scores || {})[r.me] || {};
+    const course = holesFor<Hole>(r, r.me); const sc = (r.scores || {})[r.me] || {}; // the golfer's own card (tee / category)
     let gross = 0, par = 0, hp = 0;
     for (const h of course) { const s = sc[h.num]; if (s != null) { gross += s; par += h.par; hp++; } }
     if (hp >= 9) out.push({ date: r.endedAt || r.savedAt || 0, diff: (gross - par) * (18 / hp) });
@@ -610,7 +629,7 @@ export function computeFieldSkins(state: RoundState, useNet: boolean): { skins: 
     const entries = players.map((p) => {
       const s = (scores[p.id] || {})[h.num];
       if (s == null) return null;
-      const val = useNet ? s - strokesOn(p.hcp, h.si, sisOf(course)) : s;
+      const val = useNet ? s - strokesOn(p.hcp, playerHole(state, p.id, h).si, playerSis(state, p.id)) : s;
       return { id: p.id, val };
     }).filter(Boolean) as { id: string; val: number }[];
     if (entries.length < players.length || players.length < 2) break; // field hasn't finished this hole

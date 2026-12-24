@@ -22,6 +22,7 @@ ux/p12_greywalls_app_test.mjs
 ux/p12_admin_app_test.mjs
 ux/p12_history_app_test.mjs
 ux/p12e_integrity_app_test.mjs
+ux/final2_teecat_app_test.mjs
 ux/p12_sandbox_app_test.mjs
 ux/p13_sandbox_app_test.mjs
 ux/p12r3_conflict_app_test.mjs

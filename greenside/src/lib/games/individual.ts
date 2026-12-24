@@ -20,7 +20,7 @@
 // Ties: "share" (tied golfers share the position) or "cardoff" (compare the last 9, 6, 3 and final hole of the card
 // on the same hole metric; still tied -> shared). Card-off uses per-hole net values (the strokes received on those
 // holes), not the 1/2, 1/3, 1/6 handicap fractions some committees use — stated with the result.
-import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, rankRows, fmtToPar, fmtPts, fmtSigned, pctText, failed } from "./core.ts";
+import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, holesOf, rankRows, fmtToPar, fmtPts, fmtSigned, pctText, failed } from "./core.ts";
 
 export type IndividualKind = "stroke" | "stableford" | "modified" | "quota" | "chicago" | "par-bogey" | "max-score";
 export const MOD_TABLE_DEFAULT = { albatross: 8, eagle: 5, birdie: 2, par: 0, bogey: -1, double: -3 };
@@ -50,10 +50,11 @@ export function scoreIndividual(gameId: string, kind: IndividualKind, cfg: any, 
   const rows: ResultRow[] = cards.players.map((p) => {
     const ph = net ? playingHcp(hcps[p.id], pct) : 0;
     playing[p.id] = ph;
-    const sm = strokeMap(ph, holes);
+    const own = holesOf(cards, p.id); // this golfer's own par and stroke index (tee / category)
+    const sm = strokeMap(ph, own);
     let thru = 0, gross = 0, netT = 0, par = 0, pts = 0;
     const metric: number[] = [];
-    for (const h of holes) {
+    for (const h of own) {
       const g = holeVal(cards, p.id, h.num);
       if (g == null) { complete = false; continue; }
       const s = sm[h.num] || 0;

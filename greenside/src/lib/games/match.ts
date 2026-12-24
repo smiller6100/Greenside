@@ -12,7 +12,7 @@
 //   Nine Points, Vegas  GS2 custom: each golfer plays off their full Playing Handicap (allowance configurable).
 import { computeMatch, type MatchResult } from "../cup.ts";
 import { roundWHS } from "../whs.ts";
-import { type GameCards, type Handicaps, type GameResult, type ResultRow, type ResultLine, holeVal, playingHcp, strokeMap, rankRows, fmtPts, failed, teamLabel, nameOf } from "./core.ts";
+import { type GameCards, type Handicaps, type GameResult, type ResultRow, type ResultLine, holeVal, playingHcp, strokeMap, holesOf, rankRows, fmtPts, failed, teamLabel, nameOf } from "./core.ts";
 
 const pctOf = (cfg: any, d: number) => (Array.isArray(cfg.allowance) && cfg.allowance.length ? Number(cfg.allowance[0]) : d);
 
@@ -38,7 +38,7 @@ function runMatch(cards: GameCards, a: string[], b: string[], strokes: Record<st
   return computeMatch({
     format: a.length > 1 || b.length > 1 ? "fourball" : "singles", method: "full",
     sideA: a.map((id) => ({ id, hcp: strokes[id] || 0 })), sideB: b.map((id) => ({ id, hcp: strokes[id] || 0 })),
-    gross, course: { pars: holes.map((h) => h.par), sis: holes.map((h) => h.si) }, scoring: "match",
+    gross, course: { pars: holes.map((h) => h.par), sis: holes.map((h) => h.si), sisBy: cards.playerHoles ? Object.fromEntries([...a, ...b].map((p) => [p, holesOf(cards, p).map((h) => h.si)])) : null }, scoring: "match",
   });
 }
 // "Ava 2 up · thru 7", "Ava wins 3&2", "All square · thru 4", "Halved"
@@ -171,7 +171,7 @@ export function scoreSixes(gameId: string, cfg: any, cards: GameCards, hcps: Han
   const net = cfg.competition !== "gross";
   const pct = pctOf(cfg, 90);
   const strokes = net ? matchStrokes(P, hcps, pct, "offlow") : Object.fromEntries(P.map((p) => [p, 0]));
-  const sm: Record<string, Record<number, number>> = {}; for (const p of P) sm[p] = strokeMap(strokes[p] || 0, holes);
+  const sm: Record<string, Record<number, number>> = {}; for (const p of P) sm[p] = strokeMap(strokes[p] || 0, holesOf(cards, p));
   const segs = [{ a: [P[0], P[1]], b: [P[2], P[3]], lo: 0 }, { a: [P[0], P[2]], b: [P[1], P[3]], lo: 6 }, { a: [P[0], P[3]], b: [P[1], P[2]], lo: 12 }];
   const pts: Record<string, number> = Object.fromEntries(P.map((p) => [p, 0]));
   const bySegments = cfg.scoring === "segments";
@@ -207,7 +207,7 @@ export function scoreNinePoints(gameId: string, cfg: any, cards: GameCards, hcps
   const net = cfg.competition !== "gross";
   const pct = pctOf(cfg, 100);
   const ph: Record<string, number> = {}, sm: Record<string, Record<number, number>> = {};
-  for (const p of P) { ph[p] = net ? playingHcp(hcps[p], pct) : 0; sm[p] = strokeMap(ph[p], holes); }
+  for (const p of P) { ph[p] = net ? playingHcp(hcps[p], pct) : 0; sm[p] = strokeMap(ph[p], holesOf(cards, p)); }
   const pts: Record<string, number> = Object.fromEntries(P.map((p) => [p, 0]));
   const award = [5, 3, 1]; let complete = true;
   for (const h of holes) {
@@ -238,7 +238,7 @@ export function scoreVegas(gameId: string, cfg: any, cards: GameCards, hcps: Han
   const net = cfg.competition !== "gross";
   const pct = pctOf(cfg, 100);
   const ph: Record<string, number> = {}, sm: Record<string, Record<number, number>> = {};
-  for (const p of [...a, ...b]) { ph[p] = net ? playingHcp(hcps[p], pct) : 0; sm[p] = strokeMap(ph[p], holes); }
+  for (const p of [...a, ...b]) { ph[p] = net ? playingHcp(hcps[p], pct) : 0; sm[p] = strokeMap(ph[p], holesOf(cards, p)); }
   const flipOn = cfg.birdieFlip !== false && cfg.birdieFlip !== "off";
   let A = 0, B = 0, thru = 0, complete = true;
   const notes: { num: number; note: string; winner: string | null }[] = [];

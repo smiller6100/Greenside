@@ -116,7 +116,7 @@ export function opsConform(ops: any[], s: Sch): boolean {
 }
 
 // ---------------------------------------------------------------- shared pieces
-const COURSE = o({ ...vs("id", "name", "where", "teeName", "layout", "rating", "slope"), holeNums: a(v), pars: a(v), si: a(v), yards: a(v) });
+const COURSE = o({ ...vs("id", "name", "where", "teeName", "teeCategory", "layout", "rating", "slope"), holeNums: a(v), pars: a(v), si: a(v), yards: a(v) });
 const CUT = o(vs("after", "mode", "value", "competition", "perFlight"));
 const MATCH_RULE = o(vs("kind", "allowance", "method", "seeding", "selfConcede"));
 const TEAM_RULE = o({ ...vs("kind", "size"), allowance: a(v) });
@@ -129,7 +129,7 @@ const STAT_CELL = o(vs("putts", "fir", "fwMiss"));
 export const ROUND_PUBLIC: Sch = o({
   ...vs("code", "name", "outing", "tournament", "regManaged", "teamMode", "orgId", "env", "courseName", "courseWhere", "teeName",
     "handicapMode", "collectHcp", "createdAt", "lat", "lng", "groupCount", "groupSize", "sixesMode", "statsOn", "statEntryMode",
-    "tourName", "tourParent", "tourProjSeq", "tourRound", "tourRoundStatus", "tourRounds", "tourStatus", "retired", "finalizedAt",
+    "teeCategory", "tourName", "tourParent", "tourProjSeq", "tourRound", "tourRoundStatus", "tourRounds", "tourStatus", "retired", "finalizedAt",
     "courseId", "courseLayout"),                                 // WS-CID course-map identity (public course keys; read by the hole map)
   nines: a(v),
   formats: o(vs("net", "gross", "stableford", "chicago", "skins")),
@@ -242,7 +242,7 @@ export const SERIES_PUBLIC: Sch = o({
 // Roster ids ("acct_<accountId>" for account golfers) and commissioners' `acct` are the Cup's structural identifiers
 // (seat binding, "is this me"), so they stay; who appointed whom (`by`, an account id) does not.
 const CUP_HOLE = o(vs("num", "par", "si", "yards"));
-const CUP_COURSE = o({ ...vs("id", "catalogCourseId", "name", "where", "lat", "lng", "teeName", "layout", "rating", "slope", "teeTotal", "catalogVersion", "addedAt"), holes: a(CUP_HOLE), nines: a(v), qa: o({ ...vs("ok", "warnings", "geometry"), errors: a(v) }) });
+const CUP_COURSE = o({ ...vs("id", "catalogCourseId", "name", "where", "lat", "lng", "teeName", "teeCategory", "layout", "rating", "slope", "teeTotal", "catalogVersion", "addedAt"), holes: a(CUP_HOLE), nines: a(v), qa: o({ ...vs("ok", "warnings", "geometry"), errors: a(v) }) });
 const CUP_STAT = o(vs("putts", "fir", "fwMiss"));
 export const CUP_PUBLIC: Sch = o({
   ...vs("code", "name", "method", "scoring", "createdAt", "schemaVersion", "defaultCourseId", "statsOn", "statEntryMode", "teamMode",

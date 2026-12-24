@@ -19,6 +19,8 @@
 //              state carries only a short marker (state.cardFix) so History can say the round was corrected.
 // The shared course catalog is never written from here.
 
+import { resolveTeeCard, categoryOptions, cleanCat } from "../src/lib/teeCat"; // tee categories
+
 type Hole = { num: number; par: number; si: number; yards: number; nine?: string };
 const AUDIT_CAP = 50;
 const J = (o: any, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
@@ -54,7 +56,8 @@ const ratingOf = (t: any, holes: number): { rating: number | null; slope: number
   return { rating: r, slope: s };
 };
 const cardOf = (st: any) => ({ course: st.course, tees: st.tees ?? null, courseName: st.courseName ?? "", courseWhere: st.courseWhere ?? "", courseId: st.courseId ?? null, courseLayout: st.courseLayout ?? null,
-  teeName: st.teeName ?? "", defaultTee: st.defaultTee ?? "", rating: st.rating ?? null, slope: st.slope ?? null, lat: st.lat ?? null, lng: st.lng ?? null, nines: st.nines ?? null, siEstimated: st.siEstimated ?? false });
+  teeName: st.teeName ?? "", defaultTee: st.defaultTee ?? "", rating: st.rating ?? null, slope: st.slope ?? null, lat: st.lat ?? null, lng: st.lng ?? null, nines: st.nines ?? null, siEstimated: st.siEstimated ?? false,
+  playerCards: st.playerCards ?? null, teeCategory: st.teeCategory ?? null });
 const brief = (c: any) => ({ courseName: String(c.courseName || ""), courseId: c.courseId ?? null, teeName: String(c.teeName || ""), par: (c.course || []).reduce((s: number, h: any) => s + (Number(h.par) || 0), 0),
   yards: (c.course || []).reduce((s: number, h: any) => s + (Number(h.yards) || 0), 0), rating: c.rating ?? null, slope: c.slope ?? null });
 
@@ -93,21 +96,42 @@ export async function cardCorrect(self: any, request: Request): Promise<Response
   const audit: any[] = ((await storage.get("cardAudit")) as any[]) || [];
   const view = () => ({ current: brief(cardOf(st)), asPlayed: orig ? brief(orig.card) : null, corrected: !!orig && !!st.cardFix,
     tees: Array.isArray(st.tees) ? st.tees.map((t: any) => ({ name: String(t.name || ""), total: Number(t.total) || 0, par: (t.holes || []).reduce((s: number, h: any) => s + (Number(h.par) || 0), 0), rating: t.rating ?? null, slope: t.slope ?? null })) : [],
+    // Tee categories — one golfer's tee / category can be corrected on its own (an everyday round only).
+    teeCats: Array.isArray(st.tees) ? Object.fromEntries(st.tees.map((t: any) => [String(t.name || ""), categoryOptions(t)]).filter((e: any) => e[1].length)) : {},
+    players: (Array.isArray(st.players) ? st.players : []).map((p: any) => { const pc = st.playerCards?.[p.id]; return { id: String(p.id), name: String(p.name || ""), tee: pc ? String(pc.tee) : String(st.teeName || ""), category: pc ? (pc.category ?? null) : (st.teeCategory ?? null), own: !!pc }; }),
     audit });
   if (request.method === "GET") return J({ ok: true, ...view() });
 
   const before = cardOf(st);
   let next: any = null; let kind = "";
-  if (b.revert === true) {
+  let who = "";
+  if (typeof b.player === "string" && b.player) {
+    // ONE golfer's tee and / or category. The rows come from the round's own tee list (never from the request); the
+    // other golfers, and the round's own card, are untouched.
+    const p = (Array.isArray(st.players) ? st.players : []).find((x: any) => x && x.id === b.player);
+    if (!p) return J({ ok: false, error: "player-unknown" }, 422);
+    if (st.courseLayout === "nines" || (Array.isArray(st.nines) && st.nines.length)) return J({ ok: false, error: "card-invalid", reason: "composed-layout" }, 422);
+    const tee = str(b.tee, 40) || String(st.teeName || ""), cat = cleanCat(b.category);
+    const pcs: Record<string, any> = { ...(st.playerCards || {}) };
+    if (tee === String(st.teeName || "") && (cat || null) === (st.teeCategory || null)) delete pcs[p.id]; // back on the round's card
+    else {
+      const tc = resolveTeeCard(Array.isArray(st.tees) ? st.tees : [], tee, cat, (st.course || []).map((h: any) => ({ num: h.num, nine: h.nine || null })));
+      if (!tc) return J({ ok: false, error: "tee-unknown" }, 422);
+      const c = cleanHoles(tc.holes, st.course || []);
+      if (!c.ok) return J({ ok: false, error: "card-invalid", reason: c.reason }, 422);
+      pcs[p.id] = { tee: tc.tee, category: tc.category, ...ratingOf(tc, c.holes.length), holes: c.holes, src: "round" };
+    }
+    next = { ...before, playerCards: Object.keys(pcs).length ? pcs : null }; kind = "player"; who = String(p.name || p.id);
+  } else if (b.revert === true) {
     if (!orig) return J({ ok: false, error: "nothing-to-revert" }, 409);
-    next = orig.card; kind = "revert";
+    next = { playerCards: null, teeCategory: null, ...orig.card }; kind = "revert";
   } else if (typeof b.tee === "string" && b.tee) {
     const tees: any[] = Array.isArray(st.tees) ? st.tees : [];
     const t = tees.find((x) => x && String(x.name) === b.tee);
     if (!t) return J({ ok: false, error: "tee-unknown" }, 422);
     const c = cleanHoles(t.holes, st.course || []);
     if (!c.ok) return J({ ok: false, error: "card-invalid", reason: c.reason }, 422);
-    next = { ...before, course: c.holes, teeName: String(t.name), defaultTee: String(t.name), ...ratingOf(t, c.holes.length) }; kind = "tee";
+    next = { ...before, course: c.holes, teeName: String(t.name), defaultTee: String(t.name), teeCategory: null, ...ratingOf(t, c.holes.length) }; kind = "tee";
   } else if (b.card && typeof b.card === "object") {
     const k = b.card;
     const c = cleanHoles(k.course, st.course || []);
@@ -128,18 +152,22 @@ export async function cardCorrect(self: any, request: Request): Promise<Response
     const teeName = str(k.teeName, 40);
     const lat = Number(k.lat), lng = Number(k.lng); const hasLL = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
     next = { course: c.holes, tees, courseName, courseWhere: str(k.courseWhere, 120), courseId: typeof k.courseId === "string" && k.courseId ? k.courseId.slice(0, 80) : null, courseLayout: before.courseLayout,
-      teeName, defaultTee: teeName, ...ratingOf({ rating: k.rating, slope: k.slope }, c.holes.length), lat: hasLL ? lat : null, lng: hasLL ? lng : null, nines: null, siEstimated: false };
+      teeName, defaultTee: teeName, ...ratingOf({ rating: k.rating, slope: k.slope }, c.holes.length), lat: hasLL ? lat : null, lng: hasLL ? lng : null, nines: null, siEstimated: false, playerCards: null, teeCategory: null }; // another course: every golfer is on its card
     kind = "course";
   } else return J({ ok: false, error: "bad-request" }, 400);
 
-  if (JSON.stringify(brief(next)) === JSON.stringify(brief(before)) && JSON.stringify(next.course) === JSON.stringify(before.course)) return J({ ok: true, unchanged: true, ...view() });
+  if (JSON.stringify(brief(next)) === JSON.stringify(brief(before)) && JSON.stringify(next.course) === JSON.stringify(before.course) && JSON.stringify(next.playerCards ?? null) === JSON.stringify(before.playerCards ?? null)) return J({ ok: true, unchanged: true, ...view() });
   if (self.retiredNow) return J({ ok: false, error: "retired" }, 410);
   const ts = Date.now();
   if (!orig) await storage.put("cardOrig", { ts, card: before });
-  const entry = { ts, by: byAccount ? "account:" + account : "coordinator", kind, from: brief(before), to: brief(next), reason: str(b.reason, 200) };
+  const entry = { ts, by: byAccount ? "account:" + account : "coordinator", kind, from: brief(before), to: brief(next), reason: str(b.reason, 200),
+    ...(kind === "player" ? { player: String(b.player), name: who, card: next.playerCards?.[b.player] ? { tee: next.playerCards[b.player].tee, category: next.playerCards[b.player].category } : null } : {}) };
   audit.push(entry); while (audit.length > AUDIT_CAP) audit.shift();
   await storage.put("cardAudit", audit);
   Object.assign(st, next);
+  for (const k of ["playerCards", "teeCategory"]) if (st[k] == null) delete st[k];
+  // each golfer's own tee / category label follows their card
+  for (const p of (Array.isArray(st.players) ? st.players : [])) { const pc = st.playerCards?.[p.id]; delete p.tee; delete p.cat; if (pc) { if (pc.tee !== st.teeName) p.tee = pc.tee; if (pc.category) p.cat = pc.category; } }
   const first = orig ? orig.card : before;
   if (kind === "revert") delete st.cardFix;
   else st.cardFix = { ts, n: audit.filter((a) => a.kind !== "revert").length, from: brief(first) };

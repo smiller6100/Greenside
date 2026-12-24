@@ -17,6 +17,7 @@
 //     The most-common-miss line uses its own, stated denominator: misses WITH a recorded side (left + right), and is
 //     shown only from MISS_SIDE_MIN of them.
 import { fairwayOf } from "./fairway";
+import { holesFor } from "./teeCat.ts"; // tee categories: a golfer's own card
 import { validHoleStat } from "./statValidity";
 import { sourceOf, playedAtOf, type RoundRecord, type Source } from "./history";
 
@@ -80,7 +81,7 @@ export const EXCLUSION_TEXT: Record<ExclusionReason, string> = {
 };
 
 export function roundMetrics(r: RoundRecord): RM | null {
-  const course: any[] = (r as any).course || []; const sc = ((r as any).scores || {})[String(r.me)] || {}; const st = ((r as any).stats || {})[String(r.me)] || {};
+  const course: any[] = holesFor<any>(r as any, String(r.me)); const sc = ((r as any).scores || {})[String(r.me)] || {}; const st = ((r as any).stats || {})[String(r.me)] || {};
   let gross = 0, par = 0, hp = 0, girC = 0, girElig = 0, putts = 0, puttsN = 0;
   let putt1 = 0, putt3 = 0, scrTries = 0, scrMade = 0, statExcluded = 0;
   const byPar: Record<number, { d: number; n: number }> = { 3: { d: 0, n: 0 }, 4: { d: 0, n: 0 }, 5: { d: 0, n: 0 } };

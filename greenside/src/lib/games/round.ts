@@ -88,7 +88,13 @@ export function cardsFromRound(st: any, teams?: string[][] | null): { cards: Gam
   const nine = holes.length <= 9;
   const handicaps: Handicaps = {};
   for (const p of st?.players || []) handicaps[p.id] = hcpOff ? 0 : p.hcpSet === false ? null : (Number(p.hcp) || 0) / (nine ? 2 : 1);
-  return { cards: { holes, players, scores: st?.scores || {}, teams: teams || null, extra: { wolf: st?.wolf || {}, bbb: st?.bbb || {}, contests: st?.contests || {}, teamScores: st?.teamScores || {} } }, handicaps, hcpOff };
+  // Tee categories — a golfer on another tee / category brings their own rows (state.playerCards, server-resolved).
+  const playerHoles: Record<string, { num: number; par: number; si: number }[]> = {};
+  for (const [pid, pc] of Object.entries((st?.playerCards || {}) as Record<string, any>)) {
+    const hs = Array.isArray(pc?.holes) ? pc.holes : [];
+    if (hs.length === holes.length && hs.every((h: any, i: number) => Number(h?.num) === holes[i].num)) playerHoles[pid] = hs.map((h: any, i: number) => ({ num: holes[i].num, par: Number(h.par) || holes[i].par, si: Number(h.si) || holes[i].si }));
+  }
+  return { cards: { holes, players, ...(Object.keys(playerHoles).length ? { playerHoles } : {}), scores: st?.scores || {}, teams: teams || null, extra: { wolf: st?.wolf || {}, bbb: st?.bbb || {}, contests: st?.contests || {}, teamScores: st?.teamScores || {} } }, handicaps, hcpOff };
 }
 
 export interface Board { key: string; gameId: string; name: string; result: GameResult; hcpOff: boolean }

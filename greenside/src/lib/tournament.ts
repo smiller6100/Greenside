@@ -57,6 +57,7 @@ export interface TourCourse {
   id: string | null; name: string; where?: string; teeName: string | null; layout?: string;
   holeNums: number[]; pars: (number | null)[] | null; si: (number | null)[] | null; yards: (number | null)[] | null;
   rating: number | null; slope: number | null; customCard?: { reason: string };
+  teeCategory?: string | null;      // the scoring category of the tee's card (men / women / ...) when its rows differ
 }
 // T2 — later rounds of a multi-round event. Round 1 uses `startsAt` + `course`; each later round has its own day
 // (first tee) and may be played on a different course/tee (null = the round 1 course). Snapshotted per round.
@@ -118,6 +119,7 @@ export function cleanTourCourse(c: any): TourCourse | null {
     yards: al(c.yards, (n) => n > 0 && n < 1000),
     rating: c.rating != null && Number.isFinite(Number(c.rating)) && Number(c.rating) > 20 && Number(c.rating) < 90 ? Number(c.rating) : null,
     slope: c.slope != null && Number.isFinite(Number(c.slope)) && Number(c.slope) >= 55 && Number(c.slope) <= 155 ? Number(c.slope) : null,
+    ...(typeof c.teeCategory === "string" && c.teeCategory.trim() && c.teeName ? { teeCategory: c.teeCategory.trim().slice(0, 12) } : {}),
     // P11 — the organizer's explicit "this is our own scorecard" declaration (a course not in the GS2 database).
     ...(c.customCard && typeof c.customCard === "object" && String(c.customCard.reason || "").trim().length >= 3 ? { customCard: { reason: String(c.customCard.reason).trim().slice(0, 200) } } : {}),
   };

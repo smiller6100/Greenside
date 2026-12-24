@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
+import { catLabel } from "../lib/teeCat";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import { askConfirm } from "../components/ui/ask9"; // WSF: removing a golfer asks first
@@ -1154,7 +1155,7 @@ function cupCourseFromPick(p: CoursePick): any {
   const holes = p.holeNums.map((num, i) => ({ num, par: p.pars ? p.pars[i] : null, si: p.si ? p.si[i] : null, yards: p.yards && typeof p.yards[i] === "number" ? p.yards[i] : undefined }));
   return {
     catalogCourseId: p.id, catalogVersion: p.version, name: p.name, where: p.where || "", lat: p.lat ?? null, lng: p.lng ?? null,
-    holes, teeName: p.teeName || null, layout: p.layout, nines: p.nines || null, rating: p.rating ?? null, slope: p.slope ?? null, qa: p.qa || null,
+    holes, teeName: p.teeName || null, layout: p.layout, nines: p.nines || null, rating: p.rating ?? null, slope: p.slope ?? null, qa: p.qa || null, ...(p.teeCategory ? { teeCategory: p.teeCategory } : {}),
   };
 }
 // One line describing a snapshot's selection: "Blue tees · 6,486 yds · Par 72 · 71.2/129 · 18 holes".
@@ -1164,7 +1165,7 @@ function cupCourseLine(c: any): string {
   const par = hs.length && hs.every((h: any) => Number.isInteger(h.par)) ? hs.reduce((a: number, h: any) => a + h.par, 0) : null;
   const yds = c.teeTotal || (hs.length && hs.every((h: any) => Number(h.yards) > 0) ? hs.reduce((a: number, h: any) => a + Number(h.yards), 0) : null);
   const lay = c.layout === "front9" ? "Front 9" : c.layout === "back9" ? "Back 9" : c.layout === "nines" && Array.isArray(c.nines) ? c.nines.join(" + ") : `${hs.length} holes`;
-  return [c.teeName ? `${c.teeName} tees` : "tee not recorded", yds ? `${Number(yds).toLocaleString()} yds` : null, par ? `Par ${par}` : null, c.rating != null && c.slope != null ? `${c.rating}/${c.slope}` : null, lay].filter(Boolean).join(" · ");
+  return [c.teeName ? `${c.teeName} tees${c.teeCategory ? ` (${catLabel(c.teeCategory)} card)` : ""}` : "tee not recorded", yds ? `${Number(yds).toLocaleString()} yds` : null, par ? `Par ${par}` : null, c.rating != null && c.slope != null ? `${c.rating}/${c.slope}` : null, lay].filter(Boolean).join(" · ");
 }
 function CourseSearchBox({ onPicked, onCancel, title }: any) {
   return <SharedCoursePicker open purpose="competition" title={title || "Choose course & tees"} onClose={onCancel} onPick={(p: CoursePick) => onPicked(cupCourseFromPick(p))} />;

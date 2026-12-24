@@ -112,13 +112,14 @@ export function makeSnapshot(courses: Record<string, CourseSnapshot> | undefined
   const cat = c.catalogCourseId != null ? String(c.catalogCourseId) : null;
   const teeName = c.teeName ? String(c.teeName).slice(0, 40) : null;
   const layout = ["18", "front9", "back9", "9", "nines"].includes(c.layout) ? c.layout : null;
+  const teeCategory = teeName && typeof c.teeCategory === "string" && c.teeCategory.trim() ? c.teeCategory.trim().slice(0, 12) : null; // tee categories
   const rating = Number.isFinite(Number(c.rating)) && c.rating != null && Number(c.rating) >= 25 && Number(c.rating) <= 82 ? Math.round(Number(c.rating) * 10) / 10 : null;
   const slope = Number.isInteger(Number(c.slope)) && c.slope != null && Number(c.slope) >= 55 && Number(c.slope) <= 155 ? Number(c.slope) : null;
   for (const k in (courses || {})) {
     const e = courses![k];
     // Reuse only an IDENTICAL selection (same catalog course, card, tee, layout and rating/slope) — an existing
     // snapshot is immutable, so a different tee or layout always gets its own entry.
-    const sameSel = (e.teeName ?? null) === teeName && (e.layout ?? null) === layout && (e.rating ?? null) === rating && (e.slope ?? null) === slope;
+    const sameSel = (e.teeName ?? null) === teeName && (e.layout ?? null) === layout && (e.rating ?? null) === rating && (e.slope ?? null) === slope && ((e as any).teeCategory ?? null) === teeCategory;
     if (cat && e.catalogCourseId === cat && holesSig(e.holes) === sig && sameSel) return e;
     if (!cat && !e.catalogCourseId && holesSig(e.holes) === sig && e.name === c.name && sameSel) return e;
   }
@@ -139,7 +140,7 @@ export function makeSnapshot(courses: Record<string, CourseSnapshot> | undefined
     holes,
     teeName,
     layout, nines: Array.isArray(c.nines) ? c.nines.slice(0, 4).map((x: any) => String(x).slice(0, 30)) : null,
-    rating, slope, teeTotal,
+    rating, slope, teeTotal, ...(teeCategory ? { teeCategory } : {}),
     catalogVersion: c.catalogVersion != null ? String(c.catalogVersion).slice(0, 20) : null,
     qa,
     addedAt: Date.now(),

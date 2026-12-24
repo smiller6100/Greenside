@@ -46,7 +46,8 @@ import TourEventLink from "../components/tournament/TourEventLink"; // ROUND8 �
 import GameBoard from "../components/games/GameBoard"; // GAMES9
 import GamesField from "../components/games/GamesField"; // GAMES9
 import { roundBoards, gamesFromRound, payloadFromGames, type RoundGames } from "../lib/games/round"; // GAMES9
-import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, sisOf, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
+import { computeStandings, computeGames, computeTeams, computeFieldSkins, popsOn, playerHole, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
+import { playerCardLabel } from "../lib/teeCat";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
 
@@ -393,6 +394,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         teeName: (state as any).teeName || "", rating: (state as any).rating ?? null, slope: (state as any).slope ?? null,
         courseId: (state as any).courseId ?? null, courseLayout: (state as any).courseLayout ?? null,
         ...((state as any).cardFix ? { cardFix: (state as any).cardFix } : {}),
+        ...((state as any).playerCards ? { playerCards: (state as any).playerCards } : {}), ...((state as any).teeCategory ? { teeCategory: (state as any).teeCategory } : {}), // tee categories
         played: { games: (state as any).games ?? null, gameId: (state as any).gameId ?? null, gameConfig: (state as any).gameConfig ?? null, sideGames: (state as any).sideGames ?? null,
           stakes: (state as any).stakes ?? null, teams: (state as any).teams ?? null, presses: (state as any).presses ?? null, sixesMode: (state as any).sixesMode ?? null },
         endedAt: prev?.endedAt || 0, // preserved across live updates; set when the round is ended
@@ -979,8 +981,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       for (const h of course) {
         const sc = sp(pid, h.num);
         const vh = validHoleStat(sc, st[h.num]); if (vh.excluded) continue; const cell = vh.cell || {}; // WS-SV — unresolved hole: no stats
-        if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
-        if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= h.par - 2) girC++; }
+        const hp = playerHole(state, pid, h).par;
+        if (hp >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
+        if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= hp - 2) girC++; }
         if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
       }
       return { fwHit, fwAtt, girC, girElig, puttsTot, puttsHoles };
@@ -993,9 +996,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           showNet={useHcp}
           players={state.players.map((p) => ({
             key: p.id, name: p.name, isMe: p.id === me,
-            sub: useHcp && p.hcp != null ? `Handicap ${p.hcp}` : undefined,
+            sub: [useHcp && p.hcp != null ? `Handicap ${p.hcp}` : null, playerCardLabel(state, p.id)].filter(Boolean).join(" \u00b7 ") || undefined,
             scores: course.map((h) => sp(p.id, h.num) ?? null),
-            pops: course.map((h) => (useHcp ? strokesOn(p.hcp, h.si, sisOf(course)) : 0)),
+            pops: course.map((h) => popsOn(state, p, h)),
+            cardLabel: playerCardLabel(state, p.id) || undefined,
+            pars: (state as any).playerCards?.[p.id] ? course.map((h) => playerHole(state, p.id, h).par) : undefined,
             // 2C — editing ONLY for an authorized scoring subject (casual: anyone; managed: own card or a
             // coordinator). Other golfers' scores stay readable, never editable.
             canEdit: !state.outing || p.id === me || isAdmin,
@@ -1135,9 +1140,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           const saveNote = !allowed ? null : syncInfo?.storageError ? { tone: "err" as const, text: "Couldn't store this on the device — check storage, then try again." } : undefined;
           return (
             <ScoreEditor
-              hole={{ num: eh.num, par: eh.par, yards: eh.yards, si: eh.si }}
+              hole={(() => { const ph = ep ? playerHole(state, ep.id, eh) : eh; return { num: eh.num, par: ph.par, yards: ph.yards || eh.yards, si: ph.si }; })()}
               entity={{ name: ep?.name || "Player", kind: "golfer", isMe: editCell.pid === me, sub: state.outing && ep?.group ? `Group ${ep.group}` : undefined }}
-              pops={useHcp && ep ? strokesOn(ep.hcp, eh.si, sisOf(course)) : 0}
+              pops={ep ? popsOn(state, ep, eh) : 0}
               cellId={`${code}:${editCell.pid}:${editCell.hole}:score`}
               value={ev ?? null}
               status={scSt}
@@ -1484,12 +1489,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             </div>
             <div className="cards">
               {state.players.filter((p) => !state.outing || (p.group || "1") === effGrp).map((p) => {
-                const rec = useHcp ? strokesOn(p.hcp, hole.si, sisOf(course)) : 0;
+                const rec = popsOn(state, p, hole);
                 const val = (state.scores[p.id] || {})[hole.num];
-                const rel = val != null ? val - hole.par : null;
+                const rel = val != null ? val - playerHole(state, p.id, hole).par : null; // this golfer's own par (tee / category)
                 const sc = state.scores[p.id] || {};
                 const ppPlayed = course.filter((h) => sc[h.num] != null);
-                const toPar = ppPlayed.reduce((s, h) => s + (sc[h.num] - h.par), 0);
+                const toPar = ppPlayed.reduce((s, h) => s + (sc[h.num] - playerHole(state, p.id, h).par), 0);
                 return (
                   <div key={p.id} className={`pcard ${p.id === me ? "self" : ""}`}>
                     <div className="pinfo"><div className="pn">{p.name}{p.id === me && <em>You</em>}
@@ -1499,12 +1504,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {fmtToPar(toPar)}
                         </span>
                       )}</div>
-                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? (p.hcp ? "no stroke here" : "scratch") : "gross") /* OWNER5B (PREMIUM #38) — "scratch" only for a 0 handicap */}</span></div></div>
+                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? (p.hcp ? "no stroke here" : "scratch") : "gross") /* OWNER5B (PREMIUM #38) — "scratch" only for a 0 handicap */}</span>
+                        {(() => { const oh = playerHole(state, p.id, hole); if (oh === hole || (oh.par === hole.par && oh.si === hole.si)) return null; // tee categories: say why this golfer's par / strokes differ here
+                          return <span className="ph" data-testid={`own-row-${p.id}`}>{` \u00b7 ${playerCardLabel(state, p.id) || "Own card"}: par ${oh.par}, SI ${oh.si}`}</span>; })()}</div></div>
                     <ScorePad
                       cellId={`${code}:${p.id}:${hole.num}:score`}
                       label={p.name}
                       value={val ?? null}
-                      par={hole.par}
+                      par={playerHole(state, p.id, hole).par}
                       rel={rel as number | null}
                       status={cellStatus("score", p.id, hole.num, val != null)}
                       rev={cellBasis("score", p.id, hole.num)}
@@ -1587,7 +1594,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 .sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
               const myHcp = state.players.find((p: any) => p.id === me)?.hcp ?? 0;
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
-              const myPops = me && useHcp ? strokesOn(myHcp, hole.si, sisOf(course)) : 0;
+              const myPops = me ? popsOn(state, { id: me, hcp: myHcp }, hole) : 0;
               // Tournament / outing: another group's hole is view-only (the server refuses those writes).
               const scoreHere = !viewOnlyGroup;
               const adapter: HoleFormatAdapter = {
