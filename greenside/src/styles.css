@@ -7170,7 +7170,9 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .bagf-3 { gap: 6px; }
 .bagf-3 .bagf-suf input { padding-left: 9px; padding-right: 30px !important; }
 .bagf-3 .bagf-suf i { right: 7px; font-size: 12px; }
-.bagsheet-head { align-items: flex-start; }
+/* The sheet scrolls when it is taller than the screen (a phone on its side, larger text): its title and its Close
+   stay in view while it does, so the golfer never has to scroll back up to leave. */
+.bagsheet-head { align-items: flex-start; position: sticky; top: -18px; z-index: 2; margin: -18px -18px 2px; padding: 18px 18px 10px; background: var(--sheet-bg); }
 .bagsheet-head h3 { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; padding-top: 8px; }
 /* Statistics. Three tiles always: their captions start on one line whatever the label length, and the wide layout
    no longer leaves an empty fourth column. Club distances use the brand colour (they were the only violet). */
