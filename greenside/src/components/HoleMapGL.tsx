@@ -45,6 +45,60 @@ const okLL = (p: LL | null | undefined): p is LL =>
   !!p && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
 
 
+const ESRI_SOURCE = { type: "raster", tiles: [ESRI_TILES], tileSize: 256, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" };
+
+/** GAP1 — state of the satellite tiles the map currently holds for its view. null when the cache cannot be read. */
+function tileHealth(map: any): { ok: number; failed: number; pending: number; known: boolean } | null {
+  try {
+    const sc = map?.style?.sourceCaches?.esri; const tiles = sc && sc._tiles;
+    if (!tiles) return null;
+    // Only tiles that lie in the current view count: the cache also keeps tiles of the view just left while they fade.
+    const b = map.getBounds(), W = b.getWest(), E = b.getEast(), S = b.getSouth(), N = b.getNorth();
+    const lon = (x: number, z: number) => (x / 2 ** z) * 360 - 180, lat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
+    let ok = 0, failed = 0, pending = 0;
+    for (const id of Object.keys(tiles)) {
+      const t = tiles[id], c = t && t.tileID && t.tileID.canonical; if (!c) continue;
+      if (lon(c.x + 1, c.z) < W || lon(c.x, c.z) > E || lat(c.y, c.z) < S || lat(c.y + 1, c.z) > N) continue;
+      const st = t.state; if (st === "loaded" || st === "reloading" || st === "expired") ok++; else if (st === "errored") failed++; else if (st === "loading") pending++;
+    }
+    return { ok, failed, pending, known: true };
+  } catch { return null; }
+}
+
+/** GAP1 — the hole as a plain outline (no WebGL, no imagery): the same features the map draws, projected locally with
+ *  the tee at the bottom and the green at the top. Plain SVG shapes only. */
+function PlainHole({ fc }: { fc: any }) {
+  const feats: any[] = (fc && fc.features) || [];
+  const pts: LL[] = [];
+  for (const f of feats) { const c = f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates; for (const p of c) pts.push(p); }
+  if (pts.length < 2) return null;
+  const center = feats.find((f) => f.properties.kind === "center");
+  const lat0 = pts.reduce((a, p) => a + p[1], 0) / pts.length, lon0 = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+  const kx = Math.cos((lat0 * Math.PI) / 180) * 111320, ky = 110540;
+  const m = (p: LL): [number, number] => [(p[0] - lon0) * kx, (p[1] - lat0) * ky];
+  // rotate so the line of play runs up the screen
+  let rot = 0;
+  if (center) { const c = center.geometry.coordinates, a = m(c[0]), b = m(c[c.length - 1]); rot = Math.atan2(b[0] - a[0], b[1] - a[1]); }
+  const cs = Math.cos(rot), sn = Math.sin(rot);
+  const r = (p: LL): [number, number] => { const [x, y] = m(p); return [x * cs - y * sn, -(x * sn + y * cs)]; };
+  const all = pts.map(r);
+  const minX = Math.min(...all.map((p) => p[0])), maxX = Math.max(...all.map((p) => p[0])), minY = Math.min(...all.map((p) => p[1])), maxY = Math.max(...all.map((p) => p[1]));
+  const pad = Math.max(12, (maxY - minY) * 0.06), w = Math.max(40, maxX - minX) + pad * 2, h = Math.max(40, maxY - minY) + pad * 2;
+  const sw = Math.max(w, h) / 220;
+  const str = (c: LL[]) => c.map((p) => { const q = r(p); return `${(q[0] - minX + pad + (w - (maxX - minX) - pad * 2) / 2).toFixed(1)},${(q[1] - minY + pad + (h - (maxY - minY) - pad * 2) / 2).toFixed(1)}`; }).join(" ");
+  const fill: Record<string, [string, number]> = { fairway: ["#8ed081", 0.35], water: ["#2f80ed", 0.55], bunker: ["#efe2b0", 0.8], tee: ["#4da3ff", 0.7], green: ["#2ecc71", 0.6] };
+  const line = center ? center.geometry.coordinates as LL[] : null;
+  const end = (p: LL) => str([p]).split(",").map(Number);
+  return (
+    <svg className="glmap-plain" viewBox={`0 0 ${w.toFixed(1)} ${h.toFixed(1)}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Hole outline">
+      {feats.filter((f) => f.geometry.type === "Polygon").map((f, i) => { const k = f.properties.kind, st = fill[k] || ["#9aa4b2", 0.4]; return <polygon key={i} className={`pl-${k}`} points={str(f.geometry.coordinates[0])} fill={st[0]} fillOpacity={st[1]} stroke={st[0]} strokeWidth={sw * 0.7} />; })}
+      {line && <polyline className="pl-center" points={str(line)} fill="none" stroke="currentColor" strokeWidth={sw} strokeDasharray={`${sw * 3} ${sw * 3}`} strokeOpacity={0.7} />}
+      {line && <circle className="pl-teept" cx={end(line[0])[0]} cy={end(line[0])[1]} r={sw * 2.4} fill="#4da3ff" stroke="currentColor" strokeWidth={sw * 0.6} />}
+      {line && <circle className="pl-greenpt" cx={end(line[line.length - 1])[0]} cy={end(line[line.length - 1])[1]} r={sw * 2} fill="#ffd60a" stroke="currentColor" strokeWidth={sw * 0.6} />}
+    </svg>
+  );
+}
+
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string; putts?: number | null };
 
 export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending, totalsHead }: {
@@ -106,7 +160,16 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // tile must never hide the hole: the geometry, distances and scoring stay on screen over a plain background and a
   // small chip says what is missing. "slow" = tiles still arriving well after the hole is framed; "failed" = tile
   // requests are failing and none has arrived.
-  const [imagery, setImagery] = useState<"ok" | "slow" | "failed">("ok");
+  // GAP1 — "loading" = tiles in flight, nothing wrong yet (no chip); the verdict is taken from the tiles the CURRENT
+  // view needs (tileHealth), not from counters kept since the map was built: a round that loses signal on the 5th
+  // hole used to keep saying nothing because hole 1's tiles had arrived.
+  const [imagery, setImagery] = useState<"ok" | "loading" | "slow" | "failed">("loading");
+  // GAP1 — whether any imagery is actually painted in the current view (the attribution credits only what is on screen).
+  const [imgShown, setImgShown] = useState(false);
+  // GAP1 — the map itself: "none" = WebGL could not be created on this device/browser (the constructor threw). The hole
+  // is then drawn as a plain SVG outline; distances and scoring never depended on WebGL.
+  const [noGl, setNoGl] = useState(false);
+  const [glTry, setGlTry] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const gearRef = useRef<HTMLButtonElement>(null);
   useFocusReturn(menuOpen, () => gearRef.current);
@@ -266,7 +329,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     // still arriving, or unavailable, the hole geometry is drawn on it instead of on black.
     let bg = "";
     try { bg = getComputedStyle(wrapRef.current).getPropertyValue("--gsl-map-bg").trim(); } catch { /* */ }
-    const map = new maplibregl.Map({
+    let map: maplibregl.Map;
+    try { map = new maplibregl.Map({
       container: wrapRef.current,
       attributionControl: false,
       dragRotate: false,
@@ -275,16 +339,18 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       style: {
         version: 8,
         sources: {
-          esri: {
-            type: "raster",
-            tiles: [ESRI_TILES],
-            tileSize: 256,
-            attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
-          },
+          esri: ESRI_SOURCE as any,
         },
         layers: [...(bg ? [{ id: "gsl-bg", type: "background" as const, paint: { "background-color": bg } }] : []), { id: "esri", type: "raster", source: "esri" }],
       },
-    });
+    }); } catch (e) {
+      // GAP1 — no WebGL (old device, GPU process gone, context limit reached): never an uncaught error, never a blank box.
+      try { console.warn("hole map: WebGL unavailable", e); } catch { /* */ }
+      try { wrapRef.current.innerHTML = ""; wrapRef.current.className = "glmap-canvas"; } catch { /* */ }
+      setNoGl(true); setImagery("failed"); setImgShown(false);
+      return;
+    }
+    setNoGl(false);
     mapRef.current = map;
     (wrapRef.current as any).__gsMap = map;   // OWNER5-HOLE — read-only handle for the running-app camera gate
     // Attribution is rendered as a dedicated React strip (.glmap-attrib) in a reserved band at the bottom of
@@ -312,14 +378,34 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     // LOAD9 — the hole is set up as soon as the STYLE is ready ("style.load"), not on "load": "load" waits for every
     // satellite tile in view, so the geometry, the framing and the end of the "Loading hole" cover all waited for the
     // imagery CDN (4-5 s on a slow phone network). Tiles now stream in under an already usable hole.
-    let tileErr = 0, tileOk = 0, slowTimer: any = 0;
-    map.on("error", (e: any) => { if (e && (e.sourceId === "esri" || e.tile)) { tileErr++; if (tileErr >= 2 && tileOk === 0) setImagery("failed"); } });
-    map.on("data", (e: any) => { if (e && e.sourceId === "esri" && e.tile && e.tile.state === "loaded") { if (!tileOk) setImagery((v) => (v === "failed" ? "ok" : v)); tileOk++; } });
-    map.on("idle", () => { clearTimeout(slowTimer); setImagery(tileErr > 0 && tileOk === 0 ? "failed" : "ok"); });
+    // GAP1 — judged on the tiles the current view holds (loaded / errored / still loading), re-read on every tile event.
+    // Unavailable = nothing arrived and at least two requests failed, or the view has settled with more tiles missing
+    // than painted. Slow = still waiting 8 s after the view started asking. The counters since the last settle are the
+    // fallback when the tile cache cannot be read.
+    let winErr = 0, winOk = 0, slowTimer: any = 0, slowAt = 0;
+    const health = () => tileHealth(map) || { ok: winOk, failed: winErr, pending: 0, known: false };
+    const judge = (settled: boolean) => {
+      const h = health();
+      setImgShown(h.ok > 0);
+      if (h.failed > 0 && h.ok === 0 && (h.failed >= 2 || settled)) { setImagery("failed"); return; }
+      if (h.pending > 0 && !settled) {
+        if (!slowAt) { slowAt = Date.now(); clearTimeout(slowTimer); slowTimer = setTimeout(() => judge(false), 8000); }
+        const waited = Date.now() - slowAt >= 7900;
+        setImagery((v) => (waited ? "slow" : v === "slow" || v === "failed" ? v : h.ok > 0 ? "ok" : "loading"));
+        return;
+      }
+      slowAt = 0; clearTimeout(slowTimer);
+      if (h.failed > h.ok) { setImagery("failed"); return; }
+      if (h.ok > 0) setImagery("ok");   // nothing held at all (map parked off screen, style just parsed): keep the last verdict
+    };
+    map.on("error", (e: any) => { if (e && (e.sourceId === "esri" || e.tile)) { winErr++; judge(false); } });
+    map.on("data", (e: any) => { if (e && e.sourceId === "esri" && e.tile) { if (e.tile.state === "loaded") winOk++; judge(false); } });
+    map.on("dataloading", (e: any) => { if (e && e.sourceId === "esri" && e.tile) judge(false); });
+    map.on("idle", () => { judge(true); winErr = 0; winOk = 0; });
     const onStyle = () => {
       if (styleUp) return; styleUp = true;
       clearTimeout(loadTimer); setMapFail(false);
-      slowTimer = setTimeout(() => { try { if (!map.areTilesLoaded()) setImagery((v) => (v === "ok" ? "slow" : v)); } catch { /* removed */ } }, 8000);
+      judge(false);
       // Empty sources + static layers, added once. Hole geometry arrives via setData in the per-hole effect.
       map.addSource("hole", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       const fill = (id: string, kind: string, color: string, opacity: number) => {
@@ -365,16 +451,24 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       map.remove(); mapRef.current = null; meMk.current = null; targetMk.current = null; teeMk.current = null; greenMk.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [glTry]);
 
   // §2E — retry after a failure: clear the overlay and re-frame. If the failure was transient (tile stall,
   // context restored) the map repaints; the style/tiles re-request on demand. No world-scale flash.
   const retryMap = () => {
-    setMapFail(false); setImagery("ok");
+    setMapFail(false);
     const map = mapRef.current;
-    if (!map) return;
+    if (!map) { setGlTry((n) => n + 1); return; }   // GAP1 — no map was ever built: try to build it again
+    setImagery("loading");
     // LOAD9 — re-request the imagery (failed tiles are otherwise only retried when the camera moves).
-    try { const src: any = map.getSource("esri"); if (src && typeof src.setTiles === "function") src.setTiles([ESRI_TILES]); } catch { /* */ }
+    // GAP1 — a failed tile is NOT re-requested by setTiles() (MapLibre reloads every tile except errored ones), so the
+    // old Retry only hid the chip. The source is replaced, which drops its tile cache and asks again for the view.
+    try {
+      if (map.getLayer("esri")) map.removeLayer("esri");
+      if (map.getSource("esri")) map.removeSource("esri");
+      map.addSource("esri", ESRI_SOURCE as any);
+      map.addLayer({ id: "esri", type: "raster", source: "esri" }, map.getLayer("fw") ? "fw" : undefined);
+    } catch { /* */ }
     try { map.triggerRepaint(); } catch { /* ignore */ }
     applyPlaying(false);
   };
@@ -646,20 +740,27 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const aRelTxt = aRel == null ? "" : aRel === 0 ? "E" : aRel > 0 ? `+${aRel}` : `${aRel}`;
 
   return (
-    <div className="glmap" ref={rootRef}>
+    <div className="glmap" ref={rootRef} data-img={noGl || mapFail ? "unavailable" : imagery === "failed" ? "unavailable" : imagery} data-gl={noGl ? "none" : mapFail ? "lost" : "ok"}>
       <div ref={wrapRef} className="glmap-canvas" />
 
       {/* Localized loading/failure/unavailable states — each covers the canvas so the default world view is
           never shown. Scoring overlays below stay interactive throughout (they're React, not WebGL). */}
       {(() => {
         const base: any = { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: "#101624", color: "#eaf0fb", fontWeight: 600, textAlign: "center", padding: 20, zIndex: 5 };
-        if (mapFail) return (
-          <div className="glmap-fail" role="alert" style={base}>
-            <span>Couldn’t load the satellite map.</span>
-            <button onClick={retryMap} style={{ padding: "8px 18px", borderRadius: 10, border: "1px solid #eaf0fb", background: "transparent", color: "#eaf0fb", fontWeight: 700, minHeight: 44 }}>Retry</button>
-            <span style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>Scoring still works below.</span>
-          </div>
-        );
+        // GAP1 — the map cannot draw (no WebGL, context lost, style never loaded): the hole is still drawn, as a plain
+        // outline on the map's own background, with the reason and Retry in the chip. Never a blank or text-only box.
+        if (noGl || mapFail) {
+          const fc = buildHoleFeatures();
+          return (
+            <div className="glmap-fail" role="status">
+              {fc.features.length ? <PlainHole fc={fc} /> : <span className="glmap-fail-none">This hole isn’t mapped yet. You can still score below or on the Scorecard.</span>}
+              <div className="gsl-imgchip bad">
+                <span>{noGl ? "Satellite map unavailable on this device" : "Satellite map unavailable"}</span>
+                <button type="button" onClick={retryMap} aria-label="Retry satellite map">Retry</button>
+              </div>
+            </div>
+          );
+        }
         if (unavailable && !capture) return (
           <div className="glmap-unavail" role="status" style={base}>
             <span>This hole isn’t mapped yet.</span>
@@ -675,7 +776,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         );
         return null;
       })()}
-      {framed && !mapFail && !capture && imagery !== "ok" && (
+      {framed && !mapFail && !noGl && !capture && (imagery === "slow" || imagery === "failed") && (
         <div className={`gsl-imgchip${imagery === "failed" ? " bad" : ""}`} role="status">
           <span>{imagery === "failed" ? (navigator.onLine ? "Satellite view unavailable" : "Offline · course outline only") : "Satellite view loading…"}</span>
           {imagery === "failed" && navigator.onLine && <button type="button" onClick={retryMap} aria-label="Retry satellite view">Retry</button>}
@@ -819,7 +920,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         </div>
       )}
       {/* Map attribution — a reserved band along the bottom edge; overlays are laid out above it, never on it. */}
-      <div className="glmap-attrib">Imagery © Esri, Maxar, Earthstar Geographics · © OpenStreetMap</div>
+      {/* GAP1 — imagery is credited only while some of it is on screen. */}
+      <div className="glmap-attrib">{imgShown && !noGl && !mapFail ? "Imagery © Esri, Maxar, Earthstar Geographics · " : ""}© OpenStreetMap</div>
 
       {capture && (
         <div className="cap-ui">

@@ -26,12 +26,13 @@
 // acknowledgement to publish. Full-screen mode, one recentre control, a compact hole readout on the map.
 // Licensing and permitted use: docs/review/p12/final/IMAGERY_LICENSING.md.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Undo2, Redo2, Plus, Minus, RotateCcw, RotateCw, Compass, Maximize2, Ruler, MousePointer2, Flag, CircleDot, Spline, Pentagon, Trash2, Check, X, RefreshCw, Layers, ChevronLeft, ChevronRight, History, Eye, AlertTriangle, MapPin, Minimize2, LocateFixed, Search } from "lucide-react";
+import { Undo2, Redo2, Plus, Minus, RotateCcw, RotateCw, Compass, Maximize2, Ruler, MousePointer2, Flag, CircleDot, Spline, Pentagon, Trash2, Check, X, RefreshCw, Layers, ChevronLeft, ChevronRight, History, Eye, AlertTriangle, MapPin, Minimize2, LocateFixed, Search, Activity } from "lucide-react";
 import { MC_LABEL } from "./MappingCenter"; // the readable name of an issue code (the code itself is not shown)
 import ConflictResolve from "./ConflictResolve"; // P12R3 — verified-map conflict resolution
 import EarlierMap from "./EarlierMap"; // P12R3 — assign an earlier, unassigned map
 import LoopAssign from "./LoopAssign"; // P12R3 — which OpenStreetMap loop is which nine
 import { askText, askConfirm } from "../ui/ask9";
+import MapDiagnostics, { type DiagSnapshot } from "./MapDiagnostics"; // GAP1(b) — what the map is doing on this device
 import { openOverlayCount } from "../../lib/overlay9"; // MODAL9: the one registry of open popups
 import { assocReport, measureHole, geoYards, geoMeters, bearingDeg, type CardHole } from "../../lib/holeAssoc";
 
@@ -107,6 +108,8 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const [tileGen, setTileGen] = useState(0);                        // "Retry" asks for the tiles again
   const [slow, setSlow] = useState("");                             // the view whose tiles are still not here after 8 s
   const [full, setFull] = useState(false);                          // the editor over the whole screen
+  const [diag, setDiag] = useState(false);                          // GAP1(b) — the "Map diagnostics" report is open
+  const tileLog = useRef({ ok: 0, err: 0, lastErr: "", lastErrAt: 0, lastOk: "", sizeSrc: "default (not measured yet)", ro: 0 });
   const [blind, setBlind] = useState<boolean[]>([false]);           // per history step: geometry was changed with no reference on screen
   const [locEdit, setLocEdit] = useState(false);                    // correcting an existing course location
   const [cand, setCand] = useState<{ from: string } | null>(null);  // a location is being chosen: the cross marks it
@@ -162,8 +165,18 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   useEffect(() => { void load(layout); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [courseId, layout]);
   useEffect(() => {
     const el = boxRef.current; if (!el) return;
-    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (r.width > 40 && r.height > 40) setSize({ w: Math.round(r.width), h: Math.round(r.height) }); });
-    ro.observe(el); return () => ro.disconnect();
+    // GAP1(b) — the map's size is measured at once and again on every change. It used to rely on a ResizeObserver alone:
+    // a browser without one threw here (blank screen), and one that delivers its first callback late drew the map at the
+    // 600 x 420 default until then. Window / visual-viewport / orientation changes are listened to as well.
+    const measure = (src: string) => { const r = el.getBoundingClientRect(); if (r.width > 40 && r.height > 40) { tileLog.current.sizeSrc = src; setSize((s) => (s.w === Math.round(r.width) && s.h === Math.round(r.height) ? s : { w: Math.round(r.width), h: Math.round(r.height) })); } };
+    measure("first layout");
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => measure("next frame")) : 0;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { tileLog.current.ro++; measure("resize observer"); }) : null;
+    ro?.observe(el);
+    const onWin = () => measure("window resize");
+    window.addEventListener("resize", onWin); window.addEventListener("orientationchange", onWin);
+    const vv: any = (window as any).visualViewport; vv?.addEventListener?.("resize", onWin);
+    return () => { ro?.disconnect(); if (raf) cancelAnimationFrame(raf); window.removeEventListener("resize", onWin); window.removeEventListener("orientationchange", onWin); vv?.removeEventListener?.("resize", onWin); };
   }, []);
   const sizeRef = useRef(size); sizeRef.current = size;
   // The last automatic framing, and whether the administrator has moved the camera since. While they have not, a
@@ -482,7 +495,41 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const refOk = imgState === "ok";
   refOkRef.current = refOk;
   useEffect(() => { if (!tSig || tOk > 0) return; const t = setTimeout(() => setSlow(tSig), 8000); return () => clearTimeout(t); }, [tSig, tOk > 0]); // eslint-disable-line react-hooks/exhaustive-deps
-  const markTile = (key: string, st: "ok" | "err") => setTileSt((m) => { if (m[key] === st) return m; const keys = Object.keys(m); const base = keys.length > 900 ? Object.fromEntries(keys.slice(-300).map((k) => [k, m[k]])) : m; return { ...base, [key]: st }; });
+  const markTile = (key: string, st: "ok" | "err") => { const L = tileLog.current; if (st === "ok") { L.ok++; L.lastOk = key; } else { L.err++; L.lastErr = key; L.lastErrAt = Date.now(); } markTile0(key, st); };
+  const markTile0 = (key: string, st: "ok" | "err") => setTileSt((m) => { if (m[key] === st) return m; const keys = Object.keys(m); const base = keys.length > 900 ? Object.fromEntries(keys.slice(-300).map((k) => [k, m[k]])) : m; return { ...base, [key]: st }; });
+  // GAP1(b) — everything the diagnostics report states, read at the moment it is opened (and again on "Run again").
+  const diagSnapshot = (): DiagSnapshot => {
+    const el = boxRef.current, r = el ? el.getBoundingClientRect() : null, L = tileLog.current;
+    const n = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100) : "?");
+    const imgs = el ? [...el.querySelectorAll<HTMLImageElement>("img.mw-tile")] : [];
+    const painted = imgs.filter((i) => i.complete && i.naturalWidth > 0).length;
+    const first = imgs[0] ? imgs[0].getBoundingClientRect() : null;
+    const svgR = svgRef.current ? svgRef.current.getBoundingClientRect() : null;
+    let top = "?"; try { if (r) { const t = ((document.elementsFromPoint ? document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2) : []) as Element[]).find((e) => !!el && el.contains(e)) || null; /* this report's own dialog is skipped */ top = t ? `${t.tagName.toLowerCase()}${t.getAttribute("class") ? "." + String(t.getAttribute("class")).split(/\s+/).slice(0, 2).join(".") : ""}` : "nothing"; } } catch { /* */ }
+    const centre: Pt = [latOf(cam.cy), lngOf(cam.cx)];
+    const c: any = view?.course || course || {};
+    const hs = holes || [];
+    const vv: any = (window as any).visualViewport;
+    const pend = tiles.length - tOk - tErr;
+    return { probeUrl: tiles.length ? tiles[Math.floor(tiles.length / 2)].src : null, rows: [
+      ["Course", `${c.name || "?"} (${courseId})${layout ? " · layout " + layout : ""}`],
+      ["Map container", r ? `${n(r.width)} x ${n(r.height)} CSS px at ${n(r.left)}, ${n(r.top)}; editor is using ${size.w} x ${size.h} (${L.sizeSrc}; resize observer ${typeof ResizeObserver === "undefined" ? "not available" : `fired ${L.ro} times`})` : "not on the page"],
+      ["Vector layer (SVG)", svgR ? `${n(svgR.width)} x ${n(svgR.height)} CSS px` : "not on the page"],
+      ["Window", `${window.innerWidth} x ${window.innerHeight}${vv ? `; visual viewport ${n(vv.width)} x ${n(vv.height)} scale ${n(vv.scale)}` : ""}; full screen ${full ? "on" : "off"}`],
+      ["Device pixel ratio", n(window.devicePixelRatio || 1)],
+      ["Reference layer", `${LAYER_NAME[layer]} (${layer}); state: ${imgState}`],
+      ["Tiles in this view", `${tiles.length} wanted: ${tOk} loaded, ${tErr} failed, ${pend} pending; ${painted} of ${imgs.length} image elements hold pixels${tiles.length ? `; level ${tiles[0].key.split("/")[1]}` : ""}`],
+      ["Tiles since the map opened", `${L.ok} loaded, ${L.err} failed`],
+      ["Last tile error", L.lastErr ? `${L.lastErr} at ${new Date(L.lastErrAt).toISOString()} (the browser gives no reason for a failed image; see the tile probe below)` : "none"],
+      ["First tile element", first ? `${n(first.width)} x ${n(first.height)} CSS px at ${n(first.left)}, ${n(first.top)}` : "none"],
+      ["Topmost map element at the map centre", top],
+      ["Centre", mapOn ? `${centre[0].toFixed(6)}, ${centre[1].toFixed(6)}` : "no location to centre on"],
+      ["Zoom", `${n(Math.log2(cam.k))} (scale ${n(cam.k)}); rotation ${n(cam.rot)} deg`],
+      ["Course location", hasLoc && okLL(c.lat, c.lng) ? `${Number(c.lat).toFixed(6)}, ${Number(c.lng).toFixed(6)}; source: ${c.coordSrc || "not recorded"}` : cand ? `none stored; a candidate is being placed (found by ${cand.from})` : "none stored"],
+      ["Geometry", `${hs.length} holes: ${hs.filter((h) => h.tee).length} with a tee, ${hs.filter((h) => h.greenC).length} with a green centre, ${hs.filter((h) => h.line.length > 1).length} with a centre line, ${hs.filter((h) => h.green).length} green outlines, ${hs.reduce((a, h) => a + h.tees.length, 0)} tee boxes, ${hs.reduce((a, h) => a + h.fairways.length, 0)} fairways, ${hs.reduce((a, h) => a + h.hazards.length, 0)} hazards${cur ? `; hole ${cur.ref} open` : "; whole course shown"}`],
+      ["Map source", view ? (view.saved ? `published map, version ${view.saved.version ?? "?"}` : view.live ? "OpenStreetMap build (nothing published)" : "nothing mapped") + (dirty ? "; unsaved draft changes" : "") : "not loaded"],
+    ] };
+  };
   const retryTiles = () => { setTileSt({}); setSlow(""); setTileGen((g) => g + 1); };
   const pickLayer = (l: Layer) => { setLayer(l); setSlow(""); setMsg(l === "grid" ? "Plain grid: no imagery or street map. Positions cannot be checked by eye; publishing them needs a statement of what they were checked against." : `${LAYER_NAME[l]} shown.`); };
   const recentre = () => { if (cur && holePts(cur).length) holeUp(cur); else if (cand) return; else fitTo(holes.flatMap(holePts), 0, view?.course); };
@@ -688,8 +735,8 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           )}
           <div className="mw-canvas" ref={boxRef} data-img={imgState} data-layer={layer}>
             {tiles.length > 0 && (
-              <div className="mw-tilebox" aria-hidden style={{ transform: `rotate(${cam.rot}deg)` }} data-testid="mw-tilebox">
-                {tiles.map((t) => <img key={`${tileGen}/${t.key}`} className="mw-tile" alt="" draggable={false} decoding="async" src={t.src} data-k={t.key} data-st={tileSt[t.key] || "wait"} style={{ left: t.l, top: t.t, width: t.s + 0.6, height: t.s + 0.6 }} onLoad={(e) => markTile(t.key, (e.currentTarget.naturalWidth || 0) > 0 ? "ok" : "err")} onError={() => markTile(t.key, "err")} />)}
+              <div className="mw-tilebox" aria-hidden style={cam.rot % 360 !== 0 ? { transform: `rotate(${cam.rot}deg)` } : undefined} data-testid="mw-tilebox">
+                {tiles.map((t) => <img key={`${tileGen}/${t.key}`} className="mw-tile" alt="" draggable={false} src={t.src} data-k={t.key} data-st={tileSt[t.key] || "wait"} style={{ left: size.w / 2 + t.l, top: size.h / 2 + t.t, width: t.s + 0.6, height: t.s + 0.6 }} onLoad={(e) => markTile(t.key, (e.currentTarget.naturalWidth || 0) > 0 ? "ok" : "err")} onError={() => markTile(t.key, "err")} />)}
               </div>
             )}
             <svg ref={svgRef} className={`mw-svg ${tool !== "move" ? "placing" : ""}`} width={size.w} height={size.h} role="application" aria-label={cur ? `Hole ${cur.ref} map editor` : "Whole course map"}
@@ -804,6 +851,9 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
               {!(osm.courses || []).length && <p className="hint left">OpenStreetMap has no golf holes drawn here.</p>}
             </div>
           )}
+          {/* GAP1(b) — under the tools, so the tools stay directly below the map; not shown in the full-screen editor */}
+          <div className="mw-diagrow"><button type="button" className="mw-diagbtn" onClick={() => setDiag(true)} data-testid="mw-diag-open"><Activity size={15} /> Map diagnostics</button></div>
+          {diag && <MapDiagnostics snapshot={diagSnapshot} onClose={() => setDiag(false)} />}
         </div>
         <div className="mw-side">
           {cur && curCard && (

@@ -32,7 +32,7 @@ import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
-import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
+import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
 import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
 import { projectDisplayMap, displayStateOf, displayMarkers, type DisplayCourseRef } from "./displayCourse"; // DISPLAY-B
@@ -339,6 +339,26 @@ const mapDeps = (env: any, ctx: any): MapDeps => ({
   metric: (map, type) => mapMetric(env, ctx, map, type),
 });
 
+// The map PROVIDER negative cache, shared by every caller that is not a golfer waiting on a hole view (clubhouse
+// displays, the round-creation warm-up): a course the provider had nothing for is not asked about again for 15 minutes,
+// and a provider that could not be reached is not asked again for 2 minutes. The catalog is still read every time, so a
+// published or banked map is served at once; a golfer's own hole-map request never reads this memo, so recovery for
+// the person on the course is never delayed by it. One entry per catalog identity (course id, plus its layout if any).
+const PROV_NEG_TTL_S = { "no-geometry": 900, "provider-unavailable": 120 } as const;
+const provNegKey = (ident: { cid: string; layout?: string | null }) => new Request(`https://cache/displaymap/v1/${encodeURIComponent(ident.cid)}${ident.layout ? "/" + encodeURIComponent(ident.layout) : ""}`);
+async function provNegRead(ident: { cid: string; layout?: string | null }): Promise<string | null> {
+  const j: any = await (caches as any).default.match(provNegKey(ident)).then((r: any) => (r ? r.json() : null)).catch(() => null);
+  return j && typeof j.reason === "string" && j.reason in PROV_NEG_TTL_S ? j.reason : null;
+}
+/** Remember a provider miss from a load that actually asked the provider. Returns the write (for waitUntil) or null. */
+function provNegWrite(ident: { cid: string; layout?: string | null }, L: MapLoad): Promise<any> | null {
+  const reason = L.source !== "saved" && L.map && !L.map.available ? L.map.reason : null;
+  if (reason !== "no-geometry" && reason !== "provider-unavailable") return null;
+  return (caches as any).default.put(provNegKey(ident), new Response(JSON.stringify({ reason }), { headers: { "content-type": "application/json", "cache-control": `max-age=${PROV_NEG_TTL_S[reason as keyof typeof PROV_NEG_TTL_S]}` } })).catch(() => null);
+}
+/** MapDeps whose provider call answers from the memo instead of the network. */
+const depsWithoutProvider = (deps: MapDeps, reason: string): MapDeps => ({ ...deps, live: async () => Response.json({ available: false, reason }), metric: undefined });
+
 // P12R3 — MAPPING CENTER (./mapCenter.ts). Wherever the server has just computed the facts about a catalog course's map
 // (a golfer's hole-map load, the round-creation warm-up, an automatic re-ask after an outage), it files what is wrong
 // as a review task for the administrators. Rules kept here:
@@ -351,7 +371,7 @@ function mcObserve(env: any, ctx: any, ident: IdentAt | null, L: MapLoad, src: "
   if (!ident || ident.sandbox !== false || !validCourseId(ident.cid) || !L.catalogOk || !L.cardState) return null;
   const p = (async () => {
     if (!wait) await new Promise((r) => setTimeout(r, 0)); // after the response is on its way
-    const rep = buildReport({ cid: ident.cid, layout: ident.layout || null, src, map: L.map, card: L.card, cardState: L.cardState, verified: L.verified, resolved: Array.isArray(L.integ?.resolved) ? L.integ.resolved : [], stamp: L.integ?.stamp });
+    const rep = buildReport({ cid: ident.cid, layout: ident.layout || null, src, map: L.map, card: L.card, cardRev: L.cardRev, cardState: L.cardState, verified: L.verified, resolved: Array.isArray(L.integ?.resolved) ? L.integ.resolved : [], stamp: L.integ?.stamp });
     if (!rep.issues.length && !(L.tasks && L.tasks > 0)) return null;
     return await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "report", report: rep }) })).json();
   })().catch(() => null);
@@ -753,6 +773,22 @@ function numberHolesFromCard(map: any, card: any[]): number {
   if (!map || !Array.isArray(map.holes) || !Array.isArray(card)) return 0;
   const cardClean = card.filter((c: any) => Number.isFinite(c.num) && Number.isFinite(c.par) && Number.isFinite(c.yards) && c.yards > 0).map((c: any) => ({ num: c.num, par: c.par, yards: c.yards }));
   if (cardClean.length < 3) return 0;
+  // GAP1(c) — the whole numbering is judged first: accepted only on a decisive margin (see inferNumbering). When it is
+  // not decisive NOTHING is numbered — the holes stay unnumbered, their guidance stays withheld and the Mapping Center
+  // task carries the measured margin. (The older rule committed "forced" single holes with no margin; it now runs only
+  // when the card cannot be used for the whole-course test at all.)
+  const openN = map.holes.filter((h: any) => !Number.isFinite(h.ref)).length;
+  if (openN) {
+    let inf: any = null;
+    try { inf = inferNumbering(map.holes.map((h: any) => { const m = measureHole(h); return { tee: Array.isArray(h.tee) ? h.tee : null, green: Array.isArray(h.greenC) ? h.greenC : null, len: m.lineYds ?? m.straightYds ?? (Number.isFinite(h.teeToGreenYds) ? h.teeToGreenYds : null), par: Number.isFinite(h.par) ? h.par : null, ref: Number.isFinite(h.ref) ? h.ref : null }; }), cardClean); } catch { inf = null; }
+    if (inf) {
+      map.numbering = { by: inf.decisive ? "card" : "withheld", holes: openN, margin: inf.margin, need: inf.need, meanFit: inf.meanFit, ...(inf.why ? { why: inf.why } : {}) };
+      if (!inf.decisive) return 0;
+      map.holes.forEach((h: any, i: number) => { if (!Number.isFinite(h.ref) && inf.refs[i] != null) h.ref = inf.refs[i]; });
+      map.holes.sort((a: any, b: any) => (a.ref || 99) - (b.ref || 99));
+      return openN;
+    }
+  }
   const osm = map.holes.map((h: any) => ({ teeC: Array.isArray(h.tee) ? h.tee : null, greenC: Array.isArray(h.greenC) ? h.greenC : null, par: Number.isFinite(h.par) ? h.par : null, len: Number.isFinite(h.teeToGreenYds) ? h.teeToGreenYds : 0, ref: Number.isFinite(h.ref) ? h.ref : null }));
   const { refs, newlyNumbered } = matchHoleNumbers(osm, cardClean, (a, b) => hmYds(hmHav(a, b)), 80);
   if (newlyNumbered > 0) map.holes.forEach((h: any, i: number) => { if (!Number.isFinite(h.ref) && refs[i] != null) h.ref = refs[i]; });
@@ -1062,7 +1098,30 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   const layoutSel = !!nines && !!nines.length && (grouping.groups.length > 1 || (!opt?.group && numberedN > nines.length * 9));
   const multi = (grouping.groups.length > 1 && crossDup) || layoutSel;
   let selected: string[] | null = null, selHow: string | null = null, unresolved: string | null = null;
-  if (!grouping.determined) unresolved = "loops cannot be told apart";
+  let byCard: any = null;
+  if (!grouping.determined) {
+    unresolved = "loops cannot be told apart";
+    // GAP1(c) — loops that share numbers and that routing could not separate at every step: the authoritative card of
+    // the course being played may still say which hole of each number is its own (yardage and par sequence along the
+    // routing; see pickLoopByCard). Accepted only on a decisive margin, for a whole nine / eighteen, and only when no
+    // particular nines were asked for; otherwise the result stays withheld and the measured margin is reported.
+    const rowsC = (card || []).map((c: any) => ({ num: Number(c.num), par: c.par ?? null, yards: c.yardsMax ?? c.yards ?? c.yardsMin ?? null })).filter((c: any) => Number.isInteger(c.num)).sort((a: any, b: any) => a.num - b.num);
+    const numsAll = grouping.nums.filter((v) => v != null) as number[]; const maxN = numsAll.length ? Math.max(...numsAll) : 0;
+    const shape = !nines && !opt?.group && numsAll.length === holeWays.length && rowsC.every((c: any, i: number) => c.num === i + 1) ? (maxN <= 9 && rowsC.length === 9 ? "nine" : maxN <= 9 && rowsC.length === 18 ? "two-nines" : maxN > 9 && maxN <= 18 && rowsC.length === 18 ? "eighteen" : null) : null;
+    if (shape) {
+      const lenOf = (w: any) => { const l = orientLine(hmRing(w.geometry)); let m = 0; for (let i = 1; i < l.length; i++) m += hmHav(l[i - 1], l[i]); return hmYds(m); };
+      const its = holeWays.map((w: any, i: number) => ({ num: grouping.nums[i], tee: gItems[i].tee, green: gItems[i].green, len: lenOf(w), par: parseInt(w.tags.par) || null }));
+      const res = shape === "two-nines" ? [pickLoopByCard(its, rowsC.slice(0, 9)), pickLoopByCard(its, rowsC.slice(9), { numOf: (n: number) => n - 9 })] : [pickLoopByCard(its, rowsC)];
+      const all = res.flatMap((r) => r.pick); const disjoint = new Set(all).size === all.length;
+      const worst = res.slice().sort((a, b) => (a.margin ?? -1) - (b.margin ?? -1))[0];
+      byCard = { by: res.every((r) => r.decisive) && disjoint ? "card" : "withheld", margin: worst.margin, need: worst.need ?? null, meanFit: Math.max(...res.map((r) => r.meanFit ?? 0)), ...(res.every((r) => r.decisive) && !disjoint ? { why: "the two nines of the card chose the same mapped holes" } : worst.why ? { why: worst.why } : {}) };
+      if (byCard.by === "card") {
+        const pos = new Map<any, number>(); res.forEach((r) => r.pick.forEach((i) => pos.set(holeWays[i], r.refs[i] as number)));
+        holeWays = holeWays.filter((w: any) => pos.has(w)); for (const w of holeWays) numOf.set(w, pos.get(w) as number);
+        unresolved = null; grouping.notes.push(`routing alone could not separate the loops; the scorecard chose this course's holes (margin ${byCard.margin ?? "no alternative"}, needed ${byCard.need})`);
+      } else grouping.notes.push(`routing could not separate the loops and the scorecard did not settle it${byCard.margin != null ? ` (margin ${byCard.margin}, needed ${byCard.need})` : ""}${byCard.why ? `: ${byCard.why}` : ""}`);
+    }
+  }
   else if (multi) {
     const byKey = (k: string) => grouping.groups.find((x) => x.key === k)!;
     // P12R3 — an administrator's stored assignment (nine -> loop key) decides before any name is compared. It is honoured
@@ -1171,7 +1230,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   const loops = grouping.groups.length > 1 || grouping.groups.some((x) => x.key) ? grouping.groups.map((x) => ({ key: x.key, label: x.label, source: x.source, holes: x.holes, nums: x.nums, missing: x.missing, dup: x.dup, start: x.start })) : null;
   if (openBoundaries) (counts as any).openBoundaries = openBoundaries; if (stitched) (counts as any).stitchedBoundaries = stitched;
 
-  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(ambiguous ? { ambiguous } : {}),
+  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(ambiguous ? { ambiguous } : {}), ...(byCard ? { numbering: { ...byCard, holes: holes.length, how: "loop" } } : {}),
     ...(loops ? { loops, ...(selected ? { loop: selected, loopBy: selHow } : {}), ...(grouping.notes.length ? { loopNotes: grouping.notes.slice(0, 6) } : {}) } : {}) };
 }
 
@@ -1367,9 +1426,23 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
       const idn = ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null));
       // P12 round 3 — only a course whose shared map could be banked at all is warmed; the name, coordinate, hole count
       // and scorecard all come from the catalog inside loadCourseMap (the round's values are not passed on).
-      if (!idn || !idn.auth || !idn.at || idn.sandbox) return;
-      const Lw = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles: 0, course: null, ident: idn });
-      await mcObserve(env, ctx, idn, Lw, "warm", true); // P12R3 — Mapping Center: file what this load found (already off the request path)
+      // GAP1(d) — identity model: the round records which scorecard revision and which map geometry the catalog held for
+      // its course when it was created (`mapRef` on the round state; hashes only). Written once, off the request path,
+      // for every production round at a course the catalog holds an authoritative record of (a golfer-typed course records
+      // nothing); geoSig is null when no map could be had.
+      const noteRef = (L: MapLoad | null) => { if (!idn || !idn.auth || idn.sandbox !== false || !validCourseId(idn.cid)) return Promise.resolve(null);
+        let geoSig: string | null = null; try { geoSig = L && L.map && L.map.available && Array.isArray(L.map.holes) && L.map.holes.length ? geoSigOf(L.map.holes) : null; } catch { geoSig = null; }
+        return stub.fetch("https://do/mapref", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cid: idn.cid, layout: idn.layout || null, cardRev: (L && L.cardRev) || idn.cardRev || null, geoSig, source: L ? L.source : "none", verified: !!(L && L.verified) }) }).catch(() => null); };
+      if (!idn || !idn.auth || !idn.at || idn.sandbox) { await noteRef(null); return; }
+      // GAP1(e) — during a provider outage every round start at the course used to re-ask all five provider endpoints
+      // (three Overpass mirrors, then the OSM API twice). The warm-up now honours the provider memo above: one ask per
+      // window per course, the catalog still read every time. Nothing new was learned from a memo answer, so nothing
+      // is filed for it (the first, real answer already was).
+      const neg = await provNegRead(idn);
+      const Lw = await loadCourseMap(neg ? depsWithoutProvider(mapDeps(env, ctx), neg) : mapDeps(env, ctx), { lat, lng, wantHoles: 0, course: null, ident: idn });
+      if (!neg) await provNegWrite(idn, Lw);
+      await noteRef(Lw);
+      if (!neg || Lw.map?.available) await mcObserve(env, ctx, idn, Lw, "warm", true); // P12R3 — Mapping Center: file what this load found (already off the request path)
     })().catch(() => {}));
   }
   return { code, adminToken, lat, lng }; // LGDASH9 — lat/lng let a league start remember where its course is
@@ -2316,7 +2389,7 @@ const app = {
         const layouts = courseLayouts(rec.holes);
         const layoutIn = (request.method === "POST" ? b.layout : url.searchParams.get("layout")) || null;
         const lay = layouts.find((x) => x.layout === layoutIn); if (!lay) return Response.json({ ok: false, error: "bad-layout" }, { status: 400 });
-        const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1, unit: rec.unit || null, unitRecorded: !!rec.unitRecorded };
+        const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1, unit: rec.unit || null, unitRecorded: !!rec.unitRecorded , coordSrc: rec.coordSrc || null };
         if (wfOp && (rec.lat == null || rec.lng == null)) return Response.json({ ok: false, error: "no-location" }, { status: 400 });
         if (rec.lat == null || rec.lng == null) return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: false, map: null });
         const ident: MapIdent = { cid: rec.id, layout: lay.layout };
@@ -3978,13 +4051,11 @@ const app = {
       }
       // A display re-reads its course for as long as it is on. The catalog is asked every time (a published map shows
       // at once); the map PROVIDER is asked at most once per window for a course it had nothing for / could not serve.
-      const negKey = new Request(`https://cache/displaymap/v1/${encodeURIComponent(ident.cid)}`);
-      const neg: any = await (caches as any).default.match(negKey).then((r: any) => (r ? r.json() : null)).catch(() => null);
+      const neg = await provNegRead({ cid: ident.cid });
       const deps = mapDeps(env, ctx);
-      const L = await loadCourseMap(neg && typeof neg.reason === "string" ? { ...deps, live: async () => Response.json({ available: false, reason: neg.reason }), metric: undefined } : deps, { lat: ident.at[0], lng: ident.at[1], wantHoles: ident.holes || 0, course: null, ident });
+      const L = await loadCourseMap(neg ? depsWithoutProvider(deps, neg) : deps, { lat: ident.at[0], lng: ident.at[1], wantHoles: ident.holes || 0, course: null, ident });
       if (!neg || L.map?.available) mcObserve(env, ctx, ident, L, "display"); // Mapping Center: what this display met (deduplicated there; no request of its own)
-      if (!neg && L.source !== "saved" && L.map && !L.map.available && (L.map.reason === "no-geometry" || L.map.reason === "provider-unavailable"))
-        ctx.waitUntil((caches as any).default.put(negKey, new Response(JSON.stringify({ reason: L.map.reason }), { headers: { "content-type": "application/json", "cache-control": `max-age=${L.map.reason === "no-geometry" ? 900 : 120}` } })).catch(() => null));
+      if (!neg) { const w = provNegWrite({ cid: ident.cid }, L); if (w) ctx.waitUntil(w); }
       let served: any = L.map ? JSON.parse(JSON.stringify(L.map)) : null;
       if (served && served.available) {
         stampAssoc(served, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked });

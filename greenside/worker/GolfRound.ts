@@ -125,6 +125,20 @@ export class GolfRound implements DurableObject {
 
     // CUP9 — one Worker-internal read for the clubhouse/pace boards: the round state, positions (when asked) and pace
     // progress in a single request instead of three. Each part is produced by the existing route, unchanged.
+    // GAP1(d) — Worker-internal (no public route reaches the "do" host): the scorecard revision and map geometry
+    // signature the catalog held for this round's course when the round was created. Hashes only. Written once; a
+    // later call never replaces it, and a round whose course id differs (corrected since) ignores it.
+    if (url.hostname === "do" && url.pathname === "/mapref" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const txt = (v: any) => (typeof v === "string" && /^[A-Za-z0-9~_.:+-]{1,64}$/.test(v) ? v : null);
+      if (!b || typeof b.cid !== "string") return Response.json({ ok: false, error: "bad-request" }, { status: 400 });
+      const r = await this.mutateState((s) => {
+        if (s.mapRef || (s.courseId && s.courseId !== b.cid)) return false;
+        s.mapRef = { cid: String(b.cid).slice(0, 80), layout: typeof b.layout === "string" ? b.layout.slice(0, 60) : null, cardRev: txt(b.cardRev), geoSig: txt(b.geoSig), source: ["saved", "live", "fallback", "earlier", "none"].includes(b.source) ? b.source : "none", verified: b.verified === true, at: Date.now() };
+        return true;
+      });
+      return Response.json({ ok: !!r, recorded: !!(r && r.result && r.persisted) });
+    }
     if (url.hostname === "do" && url.pathname === "/pace-read" && request.method === "GET") {
       // P13 (workstream D) — a tester-only round refuses the inner reads exactly like any other internal read: that
       // refusal is passed on unchanged (so the Worker's one eligibility check decides), and the Worker's internal marker

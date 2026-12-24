@@ -210,7 +210,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     await pg.getByRole("button", { name: "Rotate right" }).click(); await pg.waitForTimeout(120);
     const rot = await pg.locator('[data-testid="mw-tilebox"]').evaluate((e) => e.style.transform); const north = pg.getByRole("button", { name: "North up" });
     ok(/^rotate\(-?\d+(\.\d+)?deg\)$/.test(rot) && rot !== "rotate(0deg)" && await north.isEnabled(), `${tag}: rotating turns the imagery with the geometry (${rot})`);
-    await north.click(); ok(await pg.locator('[data-testid="mw-tilebox"]').evaluate((e) => e.style.transform) === "rotate(0deg)" && await north.isDisabled(), `${tag}: north up squares it again`);
+    await north.click(); ok(await pg.locator('[data-testid="mw-tilebox"]').evaluate((e) => e.style.transform) === "" && await north.isDisabled(), `${tag}: north up squares it again (GAP1b: the tile layer carries no transform at all while north-up)`);
     // pan by dragging, then recentre
     const bb = await box(pg); await pg.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await pg.mouse.down(); await pg.mouse.move(bb.x + bb.width / 2 + 90, bb.y + bb.height / 2 + 60, { steps: 5 }); await pg.mouse.up(); await pg.waitForTimeout(120);
     const t2 = (await centres(pg, ".mw-handle.tee"))[0];

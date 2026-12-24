@@ -105,7 +105,11 @@ console.log("E. multi-tee cards nine by nine (wrong nine-hole loops)");
     if (a === g) { if (r.status !== "ok" || rl.status !== "ok") ownBad.push(`${a.short} ${half ? "back" : "front"}`); continue; }
     total++; if (r.status !== "mismatch") missBoxes.push(`${a.short} card / ${g.short} ${half ? "back" : "front"}`); if (rl.status !== "mismatch") missLines.push(`${a.short} card / ${g.short} ${half ? "back" : "front"}`); }
   console.log(`   wrong nine-vs-nine pairs (${total}): not rejected with centrelines only: ${missLines.join("; ") || "none"}; with mapped tee boxes: ${missBoxes.join("; ") || "none"}`);
-  ok(total === 24 && missLines.length === 2, `reproduced: on centrelines alone two wrong nines are not rejected (${missLines.length} of ${total})`);
+  // GAP1(c) — these two (Brandybrook card / Merrill Hills back, Bergamont card / Bristlecone back) were accepted on centrelines alone
+  // because the lengths happened to rise and fall together (rank correlation 0.68 and 0.91) although 5 of 9 holes were off
+  // every printed tee. A multi-tee card none of whose tees is followed, with no tee box to anchor one, is now a mismatch.
+  ok(total === 24 && missLines.length === 0, `on centrelines alone every wrong nine is rejected too (${total - missLines.length} of ${total}; 22 of 24 before)`);
+  { const rb = assocReport(linesOnly(LEG[2].holes.filter((h) => h.ref > 9)), LEG[3].rows.slice(9)); ok(rb.status === "mismatch" && rb.issues.some((x) => /no tee of the scorecard is followed by the mapped hole lengths \(closest: tee \d+, 5 of 9 holes off\) and no mapped tee position anchors one/.test(x)), `the reason is stated for the pair that used to be "ok" (${rb.issues[rb.issues.length - 1]})`); }
   ok(missBoxes.length === 0, `with mapped tee boxes every wrong nine is rejected (${total - missBoxes.length} of ${total})`);
   ok(ownBad.length === 0, `no course's own nine is rejected or downgraded (${ownBad.join(", ") || "none"})`);
   const whole = LEG.every((g) => assocReport(g.holes, g.rows).status === "ok"); ok(whole, "every course's own 18 is still ok against its full official card");
@@ -143,6 +147,6 @@ console.log("F. tee association by playing distance");
   const dropped = JSON.parse(JSON.stringify(g)); dropped.find((x) => (x.tees || []).length).tees = [];
   ok(ENG.geoSigOf(g) === ENG.geoSigOf(JSON.parse(JSON.stringify(g))) && ENG.geoSigOf(moved) !== ENG.geoSigOf(g) && ENG.geoSigOf(dropped) !== ENG.geoSigOf(g), "the geometry signature covers the mapped tee boxes: moving or removing one makes a stored validation stamp stale");
   ok(ENG.geoSigOf(linesOnly(g)) === ENG.geoSigOf(linesOnly(g).map((x) => ({ ...x, tees: [] }))), "a hole without tee boxes signs the same with or without an empty list"); }
-ok(ASSOC_ENGINE === 6, "the engine revision is bumped, so stored validation stamps made under the earlier rule are judged again");
+ok(ASSOC_ENGINE === 7, "the engine revision is bumped, so stored validation stamps made under the earlier rule are judged again");
 console.log(`\nP12F tee fit: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);
