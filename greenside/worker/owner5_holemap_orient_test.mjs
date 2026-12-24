@@ -33,7 +33,7 @@ const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 console.log("OWNER5-HOLE hole-map orientation (real worker)");
-const r = await mf.dispatchFetch("http://127.0.0.1:8787/api/holemap", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.77" }, body: JSON.stringify({ lat: O[0], lng: O[1], holes: 3, card: [] }) });
+const r = await mf.dispatchFetch("http://127.0.0.1:8787/api/holemap", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.77" }, body: JSON.stringify({ lat: O[0], lng: O[1], holes: 3, card: [], hv: 1 /* the geometry itself is under test; WCA: with no scorecard its guidance is withheld and a client that does not apply holds gets no geometry */ }) });
 const body = await r.json().catch(() => ({}));
 ok(body.available && Array.isArray(body.holes) && body.holes.length === 3, `hole map served with 3 holes (${body.holes?.length})`);
 const m = (a, b) => Math.hypot((a[0] - b[0]) * 110540, (a[1] - b[1]) * 111320 * Math.cos((O[0] * Math.PI) / 180));

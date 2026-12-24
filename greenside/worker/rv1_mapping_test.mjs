@@ -38,7 +38,7 @@ for (const c of CARDED) { const osm = J(`worker/fixtures/osm/${c.slug}.json`), c
   LEG.push({ ...c, short: c.slug.replace("legend_", ""), osm, tees, holes: (m.holes || []).slice().sort((a, b) => a.ref - b.ref) }); }
 const G = (s) => LEG.find((x) => x.short === s);
 ok(LEG.every((g) => g.holes.length === 18 && g.holes.every((h, i) => h.ref === i + 1 && (h.tees || []).length > 0)), "setup: four courses, 18 numbered holes each, a tee box mapped on every hole");
-ok(ASSOC_ENGINE === 8, "the engine revision is 8: stored validation stamps made under the earlier rules are judged again");
+ok(ASSOC_ENGINE === 9, "the engine revision is 9: stored validation stamps made under the earlier rules are judged again");
 const inp = (hs) => hs.map((h) => { const m = measureHole(h); return { tee: h.tee, green: h.greenC, len: m.lineYds ?? m.straightYds, par: Number.isFinite(h.par) ? h.par : null, ref: null }; });
 const NINES = [[0, 9], [9, 18]];
 const nineOf = (g, [lo, hi]) => g.holes.filter((h) => h.ref > lo && h.ref <= hi);
@@ -87,7 +87,7 @@ const strip9 = (osm) => ({ ...osm, elements: osm.elements.filter((e) => !(e.tags
 console.log("C. a map numbered from a card is not validated by that card");
 { const g = G("bristlecone"), rows = cardFromRecord(g.tees[0].holes, g.tees);
   const plain = assocReport(g.holes, rows), self = assocReport(g.holes, rows, { numberedFromCard: true });
-  ok(plain.status === "ok" && self.status === "review" && !guidanceWithheld(self, false) && self.issues.includes("the hole numbers were taken from this scorecard: its fit cannot also confirm them"), `the same holes and card: "${plain.status}" when the numbers are the map's own, "${self.status}" (shown, never banked) when the card chose them`);
+  ok(plain.status === "ok" && plain.validated === true && self.status === "review" && self.validated === false && guidanceWithheld(self, false) && self.issues.includes("the hole numbers were taken from this scorecard: its fit cannot also confirm them"), `the same holes and card: "${plain.status}" when the numbers are the map's own, "${self.status}" (never banked, and since WCA no distances shown) when the card chose them`);
   const wrong = assocReport(G("merrill_hills").holes, rows, { numberedFromCard: true });
   ok(wrong.status === "mismatch", "a mismatch stays a mismatch");
 }
@@ -95,11 +95,12 @@ console.log("C. a map numbered from a card is not validated by that card");
 // ------------------------------------------------------------------------------------------ D. one-tee nines
 console.log("D. ONE-tee nine-hole cards (hole numbers as mapped)");
 const build = { catalog: (th, name) => cardFromRecord(th, [{ name, holes: th }]), selected: (th) => selectedTeeRows(th) };
-{ for (const how of ["catalog", "selected"]) for (const boxes of [true, false]) { let n = 0; const okd = [], shown = [];
-    for (const a of LEG) for (const g of LEG) for (const an of NINES) for (const gn of NINES) { if (a === g && an[0] === gn[0]) continue; for (const t of a.tees) { n++; const hs = renum(nineOf(g, gn), gn[0]); const r = assocReport(boxes ? hs : noBoxes(hs), build[how](nineCard(t, an), t.name)); if (r.status === "ok") okd.push(`${a.short}[${an[0]}]/${t.name} on ${g.short}[${gn[0]}]`); if (r.status !== "mismatch") shown.push(1); } }
-    console.log(`   ${how}, ${boxes ? "tee boxes" : "centrelines only"}: ${n} wrong nine pairs, "ok" ${okd.length}, not withheld ${shown.length}`);
+{ for (const how of ["catalog", "selected"]) for (const boxes of [true, false]) { let n = 0; const okd = [], shown = [], guided = [];
+    for (const a of LEG) for (const g of LEG) for (const an of NINES) for (const gn of NINES) { if (a === g && an[0] === gn[0]) continue; for (const t of a.tees) { n++; const hs = renum(nineOf(g, gn), gn[0]); const r = assocReport(boxes ? hs : noBoxes(hs), build[how](nineCard(t, an), t.name)); if (r.status === "ok") okd.push(`${a.short}[${an[0]}]/${t.name} on ${g.short}[${gn[0]}]`); if (r.status !== "mismatch") shown.push(1); if (!guidanceWithheld(r, false)) guided.push(1); } }
+    console.log(`   ${how}, ${boxes ? "tee boxes" : "centrelines only"}: ${n} wrong nine pairs, "ok" ${okd.length}, not rejected ${shown.length}, given guidance ${guided.length}`);
+    ok(guided.length === 0, `${how} / ${boxes ? "tee boxes" : "centrelines"}: WCA: none of the 378 gives a golfer distances (${guided.length})`);
     ok(n === 378 && okd.length === 0, `${how} / ${boxes ? "tee boxes" : "centrelines"}: no other nine's one-tee card is "ok" (${okd.slice(0, 4).join(", ") || "0 of 378"})`);
-    ok(shown.length <= 10, `${how} / ${boxes ? "tee boxes" : "centrelines"}: at most 10 of 378 are still shown, as "review" (never banked): ${shown.length}`); }
+    ok(shown.length <= 10, `${how} / ${boxes ? "tee boxes" : "centrelines"}: at most 10 of 378 are not rejected outright ("review": never banked, never shown): ${shown.length}`); }
   const bg = G("bergamont").tees.find((t) => t.name === "Blue"), hs = renum(nineOf(G("bristlecone"), [9, 18]), 9);
   const r = assocReport(hs, build.catalog(nineCard(bg, [9, 18]), "Blue"));
   ok(r.status === "mismatch" && r.selTee.miss === 5 && r.selTee.match === 3 && r.issues.includes("the scorecard's yardage lies among the mapped tee positions and is the playing distance of none of them on 5 of 9 holes"), `Bergamont's Blue back nine on Bristlecone's back nine (it was "ok" and banked): ${r.status}: ${r.issues.join(" | ")}`);
@@ -109,7 +110,7 @@ const build = { catalog: (th, name) => cardFromRecord(th, [{ name, holes: th }])
     if (r2.issues.some((s) => /is the playing distance of none of them/.test(s))) contra++; if (seg[1] - seg[0] === 9) maxMiss9 = Math.max(maxMiss9, r2.selTee.miss); else maxMiss18 = Math.max(maxMiss18, r2.selTee.miss);
     if (t === g.tees[0] && seg[1] - seg[0] === 9 && r2.status === "ok") backOk++; }
   ok(own === 162 && contra === 0 && maxMiss9 === 2 && maxMiss18 === 3, `on its own course no tee is contradicted by the mapped tee positions (${contra} of ${own}; most holes missed: ${maxMiss9} of 9, ${maxMiss18} of 18; the rule needs 4 of 9, 8 of 18)`);
-  ok(backOk === 16, `every nine's own back tee is still "ok", by either route (${backOk} of 16)`);
+  ok(backOk === 14, `a nine's own back tee is "ok" on 7 of the 8 nines, by either route (${backOk} of 16). WCA, stated cost: Brandybrook's back nine is not (its Black tee is the distance of a mapped tee position on 7 of 9 holes within 4%, short of the proof, and the map's par tags disagree with its card on hole 13)`);
   let m18 = 0, n18 = 0; for (const g of LEG) for (const t of g.tees) { n18++; if (assocReport(g.holes, selectedTeeRows(t.holes)).status === "mismatch") m18++; }
   ok(n18 === 27 && m18 === 0, `no own tee is rejected on its own eighteen (${m18} of ${n18})`);
 }
@@ -124,11 +125,11 @@ console.log("E. a far-forward one-tee card");
   // eighteen holes: par over 18 holes does tell courses apart (measured), so the far-forward tee keeps its guidance
   let o18 = 0, oShown = 0, w18 = 0, wShown = 0;
   for (const a of LEG) for (const g of LEG) for (const sc of [1, 0.6, 0.5]) for (const t of a.tees) { const r3 = assocReport(g.holes, selectedTeeRows(t.holes.map((h) => ({ ...h, yards: Math.round(h.yards * sc) })))); if (!(r3.selTee && r3.selTee.farForward && !r3.selTee.follows)) continue; if (a === g) { o18++; if (r3.status === "review" && !guidanceWithheld(r3, false) && holesToHold(r3).length === 0) oShown++; } else { w18++; if (!guidanceWithheld(r3, false)) wShown++; } }
-  ok(o18 > 40 && oShown === o18, `on eighteen holes every own far-forward tee is still shown as "review" (${oShown} of ${o18})`);
+  ok(o18 === 58 && oShown === 43, `on eighteen holes an own far-forward tee is shown (as "review") where the map's own par tags confirm the card: ${oShown} of ${o18}; WCA, stated cost: the other 15 are Brandybrook's, whose map par tags disagree with its card on three holes`);
   ok(w18 > 100 && wShown === 0, `and no other course's far-forward card is (${wShown} of ${w18})`);
   // the honest cost: a family tee on its OWN nine is withheld too; nine pars cannot tell it from the pairs above
   let f9 = 0, f9held = 0; for (const g of LEG) for (const gn of NINES) for (const t of g.tees) { const r4 = assocReport(renum(nineOf(g, gn), gn[0]), selectedTeeRows(nineCard(t, gn))); if (r4.selTee.farForward && !r4.selTee.follows) { f9++; if (guidanceWithheld(r4, false)) f9held++; } }
-  ok(f9 === 7 && f9held === 7, `stated cost: the ${f9} far-forward family-tee nines of the corpus are withheld on their own course as well when the card is that one tee alone (${f9held})`);
+  ok(f9 === 7 && f9held === 2, `WCA: of the ${f9} far-forward family-tee nines of the corpus, 5 are shown again on their own course (every mapped hole's par tag equals the card's); the ${f9held} still withheld are Brandybrook's two, whose map par tags disagree with its card`);
 }
 
 await mf.dispose();

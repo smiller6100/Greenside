@@ -161,7 +161,7 @@ const HOLE = { openScore: true, ready: ".glmap-dock, [data-testid=no-distances],
 add("hole_mapped", "in", "#/r/LIVE", { ...HOLE, tiles: "ok", img: "ok", expect: all(count(".glmap .gp-dist .dist-row b", 3), has(/Esri/)) });
 add("hole_imagery_out", "in", "#/r/LIVE", { ...HOLE, tiles: "fail", img: "unavailable", expect: all(count(".glmap .gp-dist .dist-row b", 3), has(/Satellite view unavailable/)) });
 add("hole_no_webgl", "in", "#/r/LIVE", { ...HOLE, tiles: "ok", noGl: true, ready: ".glmap-plain", expect: count(".glmap-plain .pl-green", 1) });
-add("hole_course_held", "in", "#/r/LIVE", { ...HOLE, holemap: "withheld", expect: all(count("[data-testid=map-withheld]", 1), has(/Scoring works as normal\./)) });
+add("hole_course_held", "in", "#/r/LIVE", { ...HOLE, holemap: "withheld", expect: all(count("[data-testid=map-withheld]", 1), has(/Hole map awaiting verification\. Scoring is unaffected\./)) });
 add("hole_unmapped", "in", "#/r/LIVE", { ...HOLE, holemap: "none", expect: all(count("[data-testid=no-distances]", 1), has(/Distances aren't available for this course yet\. Scoring works as normal\./)) });
 add("hole_one_unmapped", "in", "#/r/LIVE", { ...HOLE, holemap: "partial", expect: has(/Distances aren't available for hole 7 yet\. Scoring works as normal\./) });
 add("hole_map_slow", "in", "#/r/LIVE", { ...HOLE, holemap: "error", expect: has(/Couldn't load the hole map/) });

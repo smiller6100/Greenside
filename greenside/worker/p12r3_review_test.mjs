@@ -34,7 +34,9 @@ const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const CAT = ns.
 const cat = async (path, body) => (await CAT.fetch(`https://do/${path}`, body ? { method: "POST", body: JSON.stringify(body) } : {})).json();
 const catS = async (path, body) => { const r = await CAT.fetch(`https://do/${path}`, { method: "POST", body: JSON.stringify(body) }); return { status: r.status, j: await r.json().catch(() => ({})) }; };
 const saved = (key) => cat(`getmap?key=${encodeURIComponent(key)}`);
-const q = (o) => Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+// hv=1: read as the current app does (it applies holds itself). WCA: a map no scorecard positively validates arrives with
+// no geometry for a caller that does not, and this file inspects the geometry that was chosen.
+const q = (o0) => Object.entries({ ...o0, hv: 1 }).filter(([, v]) => v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
 const until = async (f, ms = 8000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 40)); } };
 const loopOf = (m) => (m && m.loop ? m.loop.join("+") : "?");
 const legend = (slug) => { const card = J(`worker/fixtures/corpus_p12/p12_${slug}_card.json`); const tees = card.tees.map((t) => ({ name: t.name, holes: t.yards.map((y, i) => ({ num: i + 1, par: card.rows[t.parRow][i], si: card.rows[t.siRow][i], yards: y })) })); return { tees, holes: tees.find((t) => t.name === "Blue").holes }; };

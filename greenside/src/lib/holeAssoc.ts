@@ -29,7 +29,8 @@ export type TeeFit = { tee: number; n: number; off: number; medianPct: number; s
 export type CardUnit = { unit: "yd" | "m"; source: "declared" | "inferred" | "assumed" };
 export type HoleMeasure = { ref: number | null; straightYds: number | null; lineYds: number | null; teeYds: number[];
   /** P12F — playing distance from EVERY mapped tee box to the green, along the centreline (dogleg-aware; see teePlayYards). Sorted. */
-  teeLineYds?: number[]; bearing: number | null; bend: number; osmPar: number | null; hasGreen: boolean; hasTee: boolean };
+  teeLineYds?: number[]; bearing: number | null; bend: number; osmPar: number | null; hasGreen: boolean; hasTee: boolean;
+  /** WCA — the par is a tag of the map source (the hole carries the parser's stamp), not a value taken from a card */ parTag?: boolean };
 export type HoleVerdict = "fits" | "loose" | "fails" | "unknown";
 export type HoleEvidence = { num: number; ref: number | null; par: number | null; cardMin: number | null; cardMax: number | null; lineYds: number | null; straightYds: number | null; verdict: HoleVerdict; cost: number; notes: string[] };
 export type AssocStatus = "ok" | "review" | "mismatch" | "unknown";
@@ -40,6 +41,10 @@ export type AssocReport = {
   perTee?: TeeFit | null; unit?: CardUnit;
   /** P12F — one-tee cards only: the selected tee against the mapped tee positions. */
   selTee?: SelTeeFit;
+  /** WCA — the POSITIVE evidence that ties this scorecard to these holes (see assocProof), or null when there is none. */
+  proof?: AssocProof | null;
+  /** WCA — positively validated: GPS guidance may be shown from this map without a person's verification. */
+  validated?: boolean;
   suggestion: null | { kind: "shift" | "reverse" | "swap" | "permutation"; detail: string; mapping: { ref: number; num: number }[] };
 };
 
@@ -104,7 +109,7 @@ export function measureHole(h: any): HoleMeasure {
   const ref = Number.isFinite(Number(h?.ref)) && h?.ref != null ? Number(h.ref) : null;
   const osmPar = Number.isFinite(Number(h?.osmPar ?? h?.par)) && (h?.osmPar ?? h?.par) != null ? Number(h.osmPar ?? h.par) : null;
   return { ref, straightYds: straight == null ? null : Math.round(straight), lineYds: along == null ? null : Math.round(along), teeYds: teeYds.sort((a, b) => a - b), ...(teeLineYds.length ? { teeLineYds: teeLineYds.sort((a, b) => a - b) } : {}),
-    bearing: tee && green ? Math.round(bearingDeg(tee, green)) : null, bend: Math.round(bend * 100) / 100, osmPar, hasGreen: isLL(h?.greenC) || (Array.isArray(h?.green) && h.green.length > 0), hasTee: !!tee };
+    bearing: tee && green ? Math.round(bearingDeg(tee, green)) : null, bend: Math.round(bend * 100) / 100, osmPar, hasGreen: isLL(h?.greenC) || (Array.isArray(h?.green) && h.green.length > 0), hasTee: !!tee, ...(osmPar != null && h?.q && typeof h.q === "object" ? { parTag: true } : {}) };
 }
 
 /** The card's yardage range for a hole across every tee that prints one. */
@@ -391,11 +396,16 @@ export function assocReport(mapHoles: any[], card: CardHole[], opt?: { /** the h
   // (own tees: at most 2 of 9, 3 of 18).
   const few = cardRows.length < ONE_TEE_FEW;
   const fwdOnly = !!sel && sel.farForward && !sel.follows;
-  const fwdUnproven = fwdOnly && few;
+  // WCA — POSITIVE evidence (see assocProof). "Not rejected" is not "validated": without a proof the map is never "ok",
+  // never banked and its guidance is not shown to golfers. Par tags are the one thing a tee set out in the fairways
+  // can still be checked against: where every mapped hole's own par tag equals the card's, a far-forward tee on few
+  // holes is excused exactly as it is on eighteen (judged on par, where one impossible hole rejects it).
+  const proof = assocProof(ms, cardRows, tf, sel);
+  const fwdPar = fwdOnly && !!proof && proof.kind === "par-tags";
+  const fwdUnproven = fwdOnly && few && !fwdPar;
   const teeContra = !!sel && !sel.follows && sel.boxes >= Math.ceil((sel.n * 2) / 3) && sel.miss >= Math.max(4, Math.ceil(sel.n * 0.4));
-  const teeBad = tf.length > 0 && tf.every((t) => teeMismatch(t, oneTee)) && !(sel && (sel.follows || (sel.farForward && !few)));
+  const teeBad = tf.length > 0 && tf.every((t) => teeMismatch(t, oneTee)) && !(sel && (sel.follows || (sel.farForward && (!few || fwdPar))));
   const fwdBad = fwdOnly && holes.some((h) => h.verdict === "fails");
-  if (fwdUnproven) issues.push(`the selected tee stands far forward of every mapped tee and ${cardRows.length} holes of par alone cannot tell this course from another: guidance is withheld until a person checks the map`);
   if (teeContra && sel) issues.push(`the scorecard's yardage lies among the mapped tee positions and is the playing distance of none of them on ${sel.miss} of ${sel.n} holes`);
   // P12F — TEE ANCHORING for a card that prints several tees. On the right course at least one printed tee IS the
   // playing distance of the mapped tee positions on most holes (measured on the official corpus: 78-100% of the holes,
@@ -425,6 +435,7 @@ export function assocReport(mapHoles: any[], card: CardHole[], opt?: { /** the h
   }
   if (teeBad && perTee) issues.push(`${perTee.off} of ${perTee.n} mapped holes do not follow any tee's yardage sequence (closest: tee ${perTee.tee + 1}, median difference ${perTee.medianPct}%)`);
   const unjudged = holes.filter((h) => h.verdict === "unknown" && h.ref != null).map((h) => h.num);
+  if (fwdUnproven) issues.push(`the selected tee stands far forward of every mapped tee and ${cardRows.length} holes of par alone cannot tell this course from another: guidance is withheld until a person checks the map`);
   let status: AssocStatus;
   if (nJ < Math.max(3, Math.ceil(cardRows.length / 3))) { status = "unknown"; issues.push("not enough measurable holes to validate the map"); }
   else if (fails >= Math.max(2, Math.ceil(nJ * 0.2)) || (fails >= 1 && suggestion) || teeBad || fwdBad || fwdUnproven || teeContra || unanchored || unfollowed) status = "mismatch";
@@ -438,12 +449,59 @@ export function assocReport(mapHoles: any[], card: CardHole[], opt?: { /** the h
   // The numbers were chosen to fit this card, so the fit to this card cannot also confirm them: never "ok" (never
   // banked, never called validated) until a person verifies the map.
   else if (opt?.numberedFromCard) { status = "review"; issues.push("the hole numbers were taken from this scorecard: its fit cannot also confirm them"); }
+  else if (!proof) { status = "review"; issues.push("nothing mapped positively ties this scorecard to these holes (neither the mapped tee positions, the hole lengths nor the map's par tags confirm it): the hole map awaits verification"); }
   else status = "ok";
+  // WCA — what may be SHOWN. "ok", or a "review" whose only findings are about single holes (a hole that fails its row or
+  // is mapped twice is held by itself; a missing hole has nothing to show) while the card as a whole is positively tied
+  // to the ground (a hole that could not be measured has no distance to show, and the proof itself needs most of the
+  // holes). Never: numbers taken from this card, or mapped holes with no number.
+  const validated = status === "ok" || (status === "review" && !!proof && !opt?.numberedFromCard && !unnumbered);
   if (status === "mismatch" && !suggestion && fails) issues.push(`${fails} of ${nJ} mapped holes cannot be the scorecard hole with the same number (likely another course's or layout's holes)`);
   const yardJudged = holes.filter((h) => h.cardMin != null && h.verdict !== "unknown").length;
   // Confidence: how well it fits, discounted when the only evidence is par (no yardages to compare).
   const confidence = status === "unknown" ? 0 : Math.max(0, Math.min(1, (1 - storedCost * 1.6) * (0.55 + 0.45 * (yardJudged / Math.max(1, cardRows.length))) * (nJ / cardRows.length)));
-  return { status, confidence: Math.round(confidence * 100) / 100, holes, issues, storedCost: Math.round(storedCost * 1000) / 1000, bestCost: Math.round(bestCost * 1000) / 1000, fails, measured: nJ, perTee, unit, suggestion, ...(sel ? { selTee: sel } : {}) };
+  return { status, confidence: Math.round(confidence * 100) / 100, holes, issues, storedCost: Math.round(storedCost * 1000) / 1000, bestCost: Math.round(bestCost * 1000) / 1000, fails, measured: nJ, perTee, unit, suggestion, ...(sel ? { selTee: sel } : {}), proof: status === "mismatch" || status === "unknown" ? null : proof, validated };
+}
+
+/** WCA — POSITIVE VALIDATION. The owner's ruling: a map that was merely not rejected ("review") is not proof that these
+ *  are this scorecard's holes, and must not give a golfer distances. Guidance is shown only on positive evidence that
+ *  ties the card to the ground (or after a person verified the map). Three kinds, each independent of the others and
+ *  each measured on the whole fixture corpus (4 official cards, every tee, 18s and nines, against 61 mapped 18s and
+ *  nines of 26 courses, with and without tee boxes; see worker/wca_validation_test.mjs for the counts):
+ *   tee-positions  a printed tee's yardage IS the playing distance of a mapped tee position (or of the centreline)
+ *                  within max(8 yds, 2.5%) on three quarters of the holes where tee boxes are mapped (55% where only
+ *                  centrelines are: fewer distances to hit by chance), or within max(12 yds, 4%) on 85% of them (boxes
+ *                  mapped). Own multi-tee cards: at least 15 of 18 and 7 of 9 with boxes, 11 of 18 and 5 of 9 without.
+ *                  Another course's card that is not already a mismatch: at most 6 of 9 tight and 7 of 9 near with
+ *                  boxes (a synthetic scaled tee; real tees 5 and 6), 3 of 9 without; none on eighteen.
+ *   tee-sequence   on PROOF_SEQ_MIN (12) holes or more, the mapped lengths follow one tee's yardages hole after hole:
+ *                  fewer than TEE_UNFOLLOWED (30%) of the holes off (see teeFits). Another course's card is off on at
+ *                  least 8 of 18. Nine lengths are too few for this (another nine has been within 2 of 9).
+ *   par-tags       every scorecard hole has a mapped hole that carries a par tag in the map source, and every tag equals
+ *                  the card's par (at least nine holes; for a one-tee card the yardage may not be contradicted by the
+ *                  mapped tee positions on more than one hole). The mapper recorded those pars hole by hole,
+ *                  independently of this card: only a hole that carries the map parser's own stamp (`q`) counts, so
+ *                  a hole a golfer pinned or an administrator added, whose par came from a card, never does. It is the
+ *                  only evidence a far-forward (family) tee can offer.
+ *  Nothing here changes a scorecard or a map. */
+export type AssocProof = { kind: "tee-positions" | "tee-sequence" | "par-tags"; hit: number; of: number; tee?: number };
+export const PROOF_TOL_YDS = 8, PROOF_TOL_PCT = 0.025, PROOF_SEQ_MIN = 12, PROOF_BOX_SHARE = 0.75, PROOF_LINE_SHARE = 0.55, PROOF_NEAR_SHARE = 0.85;
+export function assocProof(ms: HoleMeasure[], rows: CardHole[], tf: TeeFit[], sel: SelTeeFit | null): AssocProof | null {
+  const vecs = teeVectors(rows); const byRef = new Map<number, HoleMeasure | null>(); for (const m of ms) if (m.ref != null) byRef.set(m.ref, byRef.has(m.ref) ? null : m); // a number mapped twice anchors nothing
+  let best: AssocProof | null = null;
+  vecs.forEach((v, t) => { let n = 0, hit = 0, boxes = 0, near = 0;
+    rows.forEach((c, i) => { const y = v[i], m = byRef.get(Number(c.num)); const L = m ? (m.lineYds ?? m.straightYds) : null; if (y == null || !(y > 0) || !m || L == null || !(L > 0)) return;
+      n++; if (m.teeLineYds && m.teeLineYds.length) boxes++; const tol = Math.max(PROOF_TOL_YDS, PROOF_TOL_PCT * y); const D = [L, ...(m.teeLineYds || [])]; if (D.some((d) => Math.abs(d - y) <= tol)) hit++; if (D.some((d) => Math.abs(d - y) <= Math.max(12, 0.04 * y))) near++; });
+    if (n < Math.max(5, Math.ceil(rows.length * 0.6))) return;
+    const need = Math.ceil(n * (boxes >= Math.ceil((n * 2) / 3) ? PROOF_BOX_SHARE : PROOF_LINE_SHARE));
+    const boxed = boxes >= Math.ceil((n * 2) / 3);
+    if (hit >= need && (!best || hit > best.hit)) best = { kind: "tee-positions", hit, of: n, tee: t };
+    else if (boxed && near >= Math.ceil(n * PROOF_NEAR_SHARE) && (!best || near > best.hit)) best = { kind: "tee-positions", hit: near, of: n, tee: t }; });
+  if (best) return best;
+  const seq = tf.filter((t) => t.n >= PROOF_SEQ_MIN && t.n >= Math.ceil(rows.length * 0.8) && t.off < t.n * TEE_UNFOLLOWED).sort((a, b) => a.off / a.n - b.off / b.n)[0];
+  if (seq) return { kind: "tee-sequence", hit: seq.n - seq.off, of: seq.n, tee: seq.tee };
+  if (rows.length >= 9 && rows.every((c) => { const m = byRef.get(Number(c.num)); return !!m && m.parTag === true && m.osmPar != null && Number.isInteger(Number(c.par)) && m.osmPar === Number(c.par); }) && (!sel || sel.miss <= 1)) return { kind: "par-tags", hit: rows.length, of: rows.length };
+  return null;
 }
 
 /** P12F — how ONE selected tee's yardages sit against the tee positions mapped on each hole. Per hole, the distances
@@ -465,7 +523,7 @@ export function selectedTeeFit(ms: HoleMeasure[], rows: CardHole[]): SelTeeFit {
 }
 
 /** Compact result for a hole-map response (the golfer never sees per-hole evidence). */
-export const assocSummary = (r: AssocReport) => ({ status: r.status, confidence: r.confidence, fails: r.fails, measured: r.measured, issues: r.issues.slice(0, 4),
+export const assocSummary = (r: AssocReport) => ({ status: r.status, validated: r.validated === true, ...(r.proof ? { proof: r.proof.kind } : {}), confidence: r.confidence, fails: r.fails, measured: r.measured, issues: r.issues.slice(0, 4),
   ...(r.perTee ? { teeOff: r.perTee.off, teeN: r.perTee.n } : {}), ...(r.unit && r.unit.source !== "assumed" ? { unit: r.unit.unit, unitSource: r.unit.source } : {}) });
 
 /** P12R §1 — the card holes whose own geometry cannot be trusted even when the course as a whole passes: the mapped
@@ -486,8 +544,18 @@ export function geoStateOf(r: AssocReport | null | undefined, verified: boolean)
   if (r.status === "unknown" || r.holes.some((h) => h.ref == null) || r.holes.filter((h) => h.verdict === "unknown").length > 1) return "incomplete";
   return "plausible";
 }
-/** Should GPS guidance from this map be withheld? Only a clear mismatch on an unverified map. */
-export const guidanceWithheld = (r: AssocReport | null | undefined, verified: boolean) => !!r && r.status === "mismatch" && !verified;
+/** WCA — may GPS guidance be shown from this map? Only when a person verified it or the scorecard positively validates it
+ *  (AssocReport.validated). No report (no scorecard to judge against) is not a validation. */
+export const guidanceShown = (r: AssocReport | null | undefined, verified: boolean) => verified || (!!r && r.validated === true);
+/** Should GPS guidance from this map be withheld? Whenever it is not positively validated or verified. */
+export const guidanceWithheld = (r: AssocReport | null | undefined, verified: boolean) => !!r && !guidanceShown(r, verified);
+/** WCA — an ADMINISTRATOR tied this course to these holes: the map was built from the nine-to-loop assignment a person
+ *  made in the mapping workspace (`loopBy: "assigned"`, set only by the server from the catalog's stored assignment).
+ *  That is a person's decision about which holes are this course's, so a map the scorecard does not contradict is
+ *  shown without further proof; a scorecard that contradicts it (mismatch) still withholds it. */
+export const adminTied = (map: any): boolean => !!map && map.loopBy === "assigned" && !(map.numbering && map.numbering.by === "card");
+/** Why it is withheld, for the answer and the Mapping Center: "mismatch" (cannot be this scorecard) or "unvalidated". */
+export const withheldWhy = (r: AssocReport | null | undefined): "mismatch" | "unvalidated" => (r && r.status === "mismatch" ? "mismatch" : "unvalidated");
 
 // ---- P12 round 3 — validation bound to exact revisions ----
 // A validation verdict is a statement about ONE scorecard and ONE geometry, judged by ONE version of this engine. It is
@@ -496,7 +564,7 @@ export const guidanceWithheld = (r: AssocReport | null | undefined, verified: bo
 //               yardage, hole numbering, nines or tees changes it; nothing else does.
 //   geoSigOf    signature of stored hole geometry: numbers, tee, green centre and every centerline point (to ~1 m).
 //   ASSOC_ENGINE bumped whenever holeFit / assocReport classify differently.
-export const ASSOC_ENGINE = 8; // 8: on fewer than 12 holes a one-tee card needs a positive tee anchor to be "ok" and a far-forward tee is not excused; a yardage contradicted by the mapped tee positions is a mismatch; numbers taken from the card are never "ok" by that card (review 1) · 7: a multi-tee card none of whose tees is followed or anchored is a mismatch; unnumbered holes numbered from the card only on a decisive margin (GAP1c) · 6: a one-tee card is judged against mapped tee positions; far-forward tees judged on par (P12F) · 4: per-tee wrong-course test + card unit handling (P12R3 universal engine) · 5: unchecked holes are not "ok"; metres inferred only from a constant factor
+export const ASSOC_ENGINE = 9; // 9: "ok" needs positive evidence (assocProof: tee positions, tee sequence on 12+ holes, par tags); a map that is not positively validated gives no guidance; par tags excuse a far-forward tee on few holes (WCA) · 8: on fewer than 12 holes a one-tee card needs a positive tee anchor to be "ok" and a far-forward tee is not excused; a yardage contradicted by the mapped tee positions is a mismatch; numbers taken from the card are never "ok" by that card (review 1) · 7: a multi-tee card none of whose tees is followed or anchored is a mismatch; unnumbered holes numbered from the card only on a decisive margin (GAP1c) · 6: a one-tee card is judged against mapped tee positions; far-forward tees judged on par (P12F) · 4: per-tee wrong-course test + card unit handling (P12R3 universal engine) · 5: unchecked holes are not "ok"; metres inferred only from a constant factor
 const fnv = () => { let h = 2166136261 >>> 0; return { str(s: string) { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } }, out: () => h.toString(36) }; };
 export function cardRevOf(holes: any[] | null | undefined, tees?: any[] | null): string {
   const f = fnv(); const row = (h: any) => `${String(h?.nine ?? "")}#${Number(h?.num) || 0}:${Number(h?.par) || 0}:${Number(h?.si) || 0}:${Number(h?.yards) || 0};`;
@@ -550,6 +618,7 @@ export type MapIssueCode =
   | "duplicate-number"       // a hole number mapped more than once
   | "ambiguous-build"        // the automatic build blended several courses / nines (duplicate numbers in the chosen ground)
   | "course-mismatch"        // the geometry as a whole cannot be this scorecard
+  | "map-unvalidated"        // WCA — not rejected, but nothing positively ties this map to the scorecard (or there is no authoritative scorecard): golfers get no distances from it until it is validated or a person verifies it
   | "numbering-suggestion"   // another numbering would fit (shift / reverse / swap): for an administrator to judge
   | "verified-conflict"      // a VERIFIED map's hole is contradicted by the scorecard: guidance withheld for that hole
   | "verified-conflict-resolved" // ... and an administrator resolved it for this exact scorecard + geometry
@@ -603,6 +672,9 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
   if (!card || card.length < 3) {
     const un = m.holes.filter((h: any) => !Number.isFinite(Number(h?.ref)) || h?.ref == null).length;
     if (un) add("hole-unnumbered", "review", `${un} mapped hole${un > 1 ? "s have" : " has"} no hole number` + numNote(m));
+    // WCA — no authoritative scorecard can validate this map, so no golfer is shown distances from it on the catalog's
+    // word (a golfer's own scorecard may still positively match it, for that golfer only). One task for the layout.
+    if (!i.verified && !amb && cs !== "absent") add("map-unvalidated", "review", cs === "layout" ? "this selection of nines has no validated hole map: golfers are shown distances only where their own scorecard positively matches the mapped holes. Assign each nine its loop, or verify the map" : "no authoritative scorecard validates this hole map: golfers are shown distances only where their own scorecard positively matches the mapped holes. Verify the map, or add the official scorecard");
     return out;
   }
   const byCard = !!(m.numbering && m.numbering.by === "card") && !i.verified;
@@ -621,6 +693,9 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
     }
   }
   if (rep.status === "mismatch" && !i.verified) add("course-mismatch", "block", rep.issues[rep.issues.length - 1] || "the geometry cannot be this scorecard");
+  // WCA — not rejected is not validated: golfers are shown no distances from this map. ONE task for the course and
+  // layout; it closes only when a later check positively validates the map or a person verifies it.
+  else if (!i.verified && !amb && rep.validated !== true && !(adminTied(m) && rep.status !== "unknown")) add("map-unvalidated", "block", `golfers are shown no distances from this map: ${rep.issues.filter((x) => !/^(duplicate mapped|no mapped hole for|\d+ mapped holes? ha)/.test(x)).slice(-1)[0] || "nothing positively ties it to the scorecard"}`);
   if (rep.suggestion) add("numbering-suggestion", "review", rep.suggestion.detail);
   return out;
 }

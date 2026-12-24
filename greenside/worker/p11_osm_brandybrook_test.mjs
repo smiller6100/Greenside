@@ -34,11 +34,14 @@ const PAR = OFF.rows.parMen.holes, SI = OFF.rows.hcpMen.holes;
 const LAT = 43.0068, LNG = -88.3547; // the catalog's location for the course (OSM relation 5338766 centre: 43.0067952, -88.3548170)
 
 // 1. hole generation from real OSM data
-const r1 = await api("/api/holemap", { lat: LAT, lng: LNG, holes: 18, course: OFF.course, card: PAR.map((p, i) => ({ num: i + 1, par: p, si: SI[i] })) });
+const r1 = await api("/api/holemap", { lat: LAT, lng: LNG, holes: 18, course: OFF.course, card: PAR.map((p, i) => ({ num: i + 1, par: p, si: SI[i] })), hv: 1 /* as the app sends: it applies holds itself, so the geometry is in the answer */ });
 const m = r1.body;
 const holes = (m.holes || []).filter((h) => h && h.green);
 ok(r1.status === 200 && m.available === true, `a hole map is generated for Brandybrook (${r1.status} ${m.error || ""})`);
 ok(holes.length === 18, `all 18 holes have a green (${holes.length})`);
+// WCA — this card has par and stroke index only (no yardage), and OSM's par tags disagree with it on two holes (below):
+// nothing positively ties the card to the mapped holes, so the geometry is built and kept but gives no distances.
+ok(m.guidance === "withheld" && m.guidanceWhy === "unvalidated" && m.assoc && m.assoc.validated === false, `a par-only card that the map's par tags do not confirm validates nothing: guidance withheld as unvalidated (${m.guidance}/${m.guidanceWhy})`);
 ok(holes.filter((h) => h.tee || (h.tees && h.tees.length)).length === 18, `all 18 holes have a tee (${holes.filter((h) => h.tee || (h.tees && h.tees.length)).length})`);
 ok(new Set(holes.map((h) => Number(h.ref))).size === 18 && holes.every((h) => Number(h.ref) >= 1 && Number(h.ref) <= 18), "holes are numbered 1..18 once each (from OSM's ref tags)");
 ok(overpassCalls > 0 && osmCalls > 0, `the Overpass error page fell back to the canonical OSM API (overpass ${overpassCalls}, osm ${osmCalls})`);
@@ -56,7 +59,7 @@ const osmPar = Object.fromEntries(raw.elements.filter((e) => e.tags?.golf === "h
 ok(osmPar[8] === 5 && osmPar[13] === 4 && PAR[7] === 4 && PAR[12] === 5, "evidence: OSM's par tags on holes 8 and 13 disagree with the official card");
 // 2. reuse: saved, then served without another OSM fetch
 const calls = osmCalls + overpassCalls;
-const r2 = await api(`/api/holemap?lat=${LAT}&lng=${LNG}&holes=18&course=${encodeURIComponent(OFF.course)}`);
+const r2 = await api(`/api/holemap?lat=${LAT}&lng=${LNG}&holes=18&course=${encodeURIComponent(OFF.course)}&hv=1`);
 ok(r2.body.available === true && (r2.body.holes || []).filter((h) => h && h.green).length === 18 && osmCalls + overpassCalls === calls, `opening the course again reuses the saved map (no OSM call: ${osmCalls + overpassCalls - calls})`);
 // 2b. THE LIVE DEFECT, end to end. Production's saved record "The Legends of Brandybrook" (Wales WI) has NO location
 //     (checked read-only on greensidestrokes.com: c_d2f4a679, lat/lng null), and OSM's name search finds nothing for
@@ -74,7 +77,7 @@ ok(r2.body.available === true && (r2.body.holes || []).filter((h) => h && h.gree
   ok(rr.status === 200 && Math.abs(st.lat - 43.0068) < 0.002 && Math.abs(st.lng + 88.3548) < 0.002, `the round finds the course location from the shortened name form (${st.lat}, ${st.lng}; queries ${JSON.stringify(nomiQs)})`);
   const raw1 = await (await C.fetch(`https://do/getraw?id=${rec.id}`)).json();
   ok(Math.abs(raw1.lat - 43.0068) < 0.002 && raw1.coordSrc === "geocode", `the location is banked on the saved record, marked as a name lookup (never identity evidence) (${raw1.lat}, ${raw1.coordSrc})`);
-  const hm = await api("/api/holemap", { lat: st.lat, lng: st.lng, holes: 18, course: "The Legends of Brandybrook", cid: rec.id, card: card.map((h) => ({ num: h.num, par: h.par, si: h.si })) });
+  const hm = await api("/api/holemap", { lat: st.lat, lng: st.lng, holes: 18, course: "The Legends of Brandybrook", cid: rec.id, card: card.map((h) => ({ num: h.num, par: h.par, si: h.si })), hv: 1 });
   ok(hm.body.available === true && (hm.body.holes || []).filter((h) => h && h.green).length === 18, `the hole view gets all 18 holes for the saved record (${hm.body.error || ""})`);
   const calls2 = osmCalls + overpassCalls;
   const hm2 = await api(`/api/holemap?lat=${st.lat}&lng=${st.lng}&holes=18&course=${encodeURIComponent("The Legends of Brandybrook")}&cid=${rec.id}`);

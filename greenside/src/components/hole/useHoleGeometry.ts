@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
-import { assocReport, holesToHold, selectedTeeRows } from "../../lib/holeAssoc"; // P12 §2
+import { assocReport, holesToHold, selectedTeeRows, ASSOC_ENGINE } from "../../lib/holeAssoc"; // P12 §2
 import { pinOwner, readPins, writePins } from "../../lib/pinStore"; // P12R3 — own pins are per account
 import { authHeaders } from "../../lib/account"; // P12R §3 — the test course's map is for eligible accounts only
 import { courseMapIdent, idCacheKey, mapFitsIdent, type MapIdent } from "../../lib/courseMapIdentity";
@@ -123,7 +123,10 @@ export function useHoleGeometry(opts: {
     // P12R3 (review) — the round's card is ONE tee's yardages: a floor for the mapped length, never a ceiling (a forward
     // tee of the right course is far shorter than a line drawn from the tips). A declared metric card is read in yards.
     const fitsCard = (m: any) => !m || !m.available || trusted(m) || layouted || assocReport(m.holes, selectedTeeRows(cardInYards(card, cardUnitOf(m)))).status !== "mismatch";
-    const readOk = () => { const m: any = readCachedHoleMap(lat, lng, n, scope, ident); return m && m.guidance !== "withheld" && fitsCard(m) ? m : null; };
+    // WCA — a kept copy is shown only if the server allowed its guidance under the CURRENT rules (guidanceEngine): a copy
+    // saved when a merely "not rejected" map was still shown is not flashed, and not used offline, until the server
+    // has judged the course again.
+    const readOk = () => { const m: any = readCachedHoleMap(lat, lng, n, scope, ident); return m && m.guidance !== "withheld" && (trusted(m) || m.guidanceEngine === ASSOC_ENGINE) && fitsCard(m) ? m : null; };
     const early: any = nonce === 0 ? readOk() : null;
     setHoleMap(early && early.available ? { ...early, offline: false, cached: true } : null);
     // The server echoes the identity it accepted (map.cid); a map it served under the name scope is cached there.
@@ -143,7 +146,7 @@ export function useHoleGeometry(opts: {
         // distances are withheld (never another hole's map), and the unreliable copy leaves this device.
         if (d && d.available && d.guidance === "withheld") {
           for (const k of [cacheKeyFor(d), holeMapCacheKey(lat, lng, n, scope), holeMapCacheKey(lat, lng, n)]) { try { localStorage.removeItem(k); } catch { /* */ } }
-          setHoleMap({ available: false, withheld: true });
+          setHoleMap({ available: false, withheld: true, why: d.guidanceWhy === "mismatch" ? "mismatch" : "unvalidated" });
           return;
         }
         setHoleMap(d);

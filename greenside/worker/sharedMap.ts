@@ -20,7 +20,7 @@
 //
 // Dependencies are injected (catalog fetch, live geometry source) so the fail-closed behaviour is testable with a
 // catalog that fails in every way a real one can.
-import { assocReport, assocSummary, guidanceWithheld, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, structuralHolds, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
+import { assocReport, assocSummary, guidanceWithheld, withheldWhy, adminTied, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, structuralHolds, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
 import { idMapKey, validCourseId, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { mapScope, legacyMapKey, scopedMapKey } from "../src/lib/teeAssoc";
 
@@ -181,13 +181,18 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
  *  - `card` + authCard: the catalog's authoritative scorecard. Without it nothing is called plausible or validated.
  *  - a card the client sent (authCard false) only protects that client: a clear mismatch withholds, single holes are
  *    held; the state stays "unchecked".
+ *  - WCA: guidance is shown only from a map a person verified or the card POSITIVELY validates (AssocReport.validated:
+ *    tee positions, a followed tee on 12+ holes, or the map's own par tags). Anything short of that (not rejected but
+ *    not proven, numbers taken from the card, an ambiguous build, no card at all) answers `guidance: "withheld"` with
+ *    `guidanceWhy` ("unvalidated" | "mismatch" | "ambiguous"). The geometry itself is still in the answer for a caller
+ *    that draws it (a mapping workspace, a display); no distance may be read from it. Scoring never depends on it.
  *  - unverified map: a hole that fails its card row, or whose number is mapped twice, is held.
  *  - VERIFIED map: geometry untouched; the holes the authoritative scorecard contradicts are listed in `conflict` and
  *    their guidance withheld (`holdHoles`) unless an administrator resolved them for exactly this scorecard revision
  *    and geometry (`resolvedHoles`, from the catalog). */
 export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean, opt: { authCard?: boolean; integ?: any; cardRev?: string | null; banked?: boolean } = {}) {
   if (!map || !map.available || !Array.isArray(map.holes)) return;
-  for (const k of ["assoc", "guidance", "trusted", "holdHoles", "geoState", "conflict", "resolvedHoles", "validation"]) delete map[k];
+  for (const k of ["assoc", "guidance", "guidanceWhy", "guidanceEngine", "trusted", "holdHoles", "geoState", "conflict", "resolvedHoles", "validation"]) delete map[k];
   if (verified) map.trusted = true; // a person verified this geometry: devices keep it without re-deriving
   // Structural evidence (numbering, routing continuity, containment, missing tee/green), card or no card. A report,
   // except the two findings with positive evidence (structuralHolds: a hole measured well outside the boundary, a hole
@@ -197,14 +202,16 @@ export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean,
   try { const se = structuralEvidence(map); map.struct = structSummary(se); if (!verified) sHold = structuralHolds(se).map((x) => x.num); } catch { delete map.struct; }
   const authCard = !!opt.authCard && !!card;
   const amb = !verified && map.ambiguous ? map.ambiguous : null;
-  if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (amb) map.guidance = "withheld"; if (sHold.length) map.holdHoles = sHold; return; }
+  if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (!verified) { map.guidance = "withheld"; map.guidanceWhy = amb ? "ambiguous" : "unvalidated"; } else map.guidanceEngine = ASSOC_ENGINE; if (sHold.length) map.holdHoles = sHold; return; }
   const rep = assocReport(map.holes, card, { numberedFromCard: !verified && !!(map.numbering && map.numbering.by === "card") }); map.assoc = assocSummary(rep);
   if (!authCard) (map.assoc as any).private = true;
-  if (guidanceWithheld(rep, verified)) map.guidance = "withheld";
+  // (an administrator's own nine-to-loop assignment ties the course to these holes: shown unless the card contradicts it)
+  const tied = authCard && adminTied(map) && (rep.status === "ok" || rep.status === "review");
+  if (guidanceWithheld(rep, verified) && !tied) { map.guidance = "withheld"; map.guidanceWhy = withheldWhy(rep); }
   // GAP1(c) — loops that routing could not separate, where the card was asked and did NOT settle the choice on a decisive
   // margin (map.numbering.by "withheld"): the first-of-each-number set may fit the card and still not be this course's
   // holes (another choice fits nearly as well), so its guidance is withheld even when the fit itself is "ok".
-  if (amb && (rep.status !== "ok" || (map.numbering && map.numbering.by === "withheld"))) map.guidance = "withheld";
+  if (amb && (rep.status !== "ok" || (map.numbering && map.numbering.by === "withheld"))) { map.guidance = "withheld"; map.guidanceWhy = "ambiguous"; }
   const bad = [...new Set([...holesToHold(rep), ...(amb ? amb.dup : []), ...sHold])].map(Number).sort((x, y) => x - y);
   if (verified) {
     const res = (Array.isArray(opt.integ?.resolved) ? opt.integ.resolved.map(Number) : []).filter((h: number) => bad.includes(h));
@@ -213,6 +220,7 @@ export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean,
     if (res.length) map.resolvedHoles = res;
     if (hold.length) map.holdHoles = hold;
   } else if (bad.length) map.holdHoles = bad;
+  if (map.guidance !== "withheld") map.guidanceEngine = ASSOC_ENGINE; // the rule set this answer's guidance was allowed under (a copy kept on a device is shown only while it matches)
   map.geoState = amb && rep.status !== "ok" ? "conflicting" : authCard ? geoStateOf(rep, verified) : rep.status === "mismatch" ? "conflicting" : "unchecked";
-  if (authCard) map.validation = { cardRev: opt.cardRev ?? opt.integ?.cardRev ?? null, geoSig: geoSigOf(map.holes), engine: ASSOC_ENGINE, status: rep.status, stamp: opt.integ?.stamp ?? null, banked: opt.banked ?? null };
+  if (authCard) map.validation = { cardRev: opt.cardRev ?? opt.integ?.cardRev ?? null, geoSig: geoSigOf(map.holes), engine: ASSOC_ENGINE, status: rep.status, validated: rep.validated === true, stamp: opt.integ?.stamp ?? null, banked: opt.banked ?? null };
 }

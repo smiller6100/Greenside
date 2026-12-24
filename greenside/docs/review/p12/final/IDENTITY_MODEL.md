@@ -13,7 +13,7 @@ proposal. File references are to `greenside/`.
 | Tee | the tee's name on the course's card (`teeName`), optional scoring category (`teeCategory`, selects the tee's `byCat` par / stroke-index row) | scorecard | Which row of the card a round or event is scored against. |
 | Card revision | `c<holes>-<hash>` from `cardRevOf(holes, tees)` | `src/lib/holeAssoc.ts` | A hash of every hole row of every tee (nine, number, par, stroke index, yardage, declared unit). Any change to any tee changes it. |
 | Geometry signature | `g<holes>-<hash>` from `geoSigOf(mapHoles)` | `src/lib/holeAssoc.ts` | A hash of each hole's number, tee point, green centre, centreline and (new in this package) mapped tee boxes. |
-| Engine revision | `ASSOC_ENGINE` (now 6) | `src/lib/holeAssoc.ts` | The rule set a verdict was reached under. |
+| Engine revision | `ASSOC_ENGINE` (now 9) | `src/lib/holeAssoc.ts` | The rule set a verdict was reached under. |
 
 ## 2. What each stored thing is keyed by
 
