@@ -375,6 +375,7 @@ run "WSG friends with consent (security)" "node" worker/wsg_friends_test.mjs
 run "WSG event branding validation (sponsors)" "node" worker/wsg_sponsors_test.mjs
 run "WSG registration links stay in their event" "node" worker/wsg_links_test.mjs
 run "WSG GS2 link rules for the scanner (pure)" "node" worker/wsg_gs2link_test.mjs
+run "P12F cross-stream integration (displays x sandbox, Mapping Center one path, league gate x corrections, friends x sandbox, entitlements)" "node" worker/p12f_integration_test.mjs
 run "FINAL geocode miss memo (provider demand)" "node" worker/final_geocode_miss_test.mjs
 run "FINAL capacity: mixed scenario, 3 courses / 60 golfers (local simulation)" "node" worker/capacity_mixed_bench.mjs "CAPM_COURSES=3"
 # RUNNER:SUITES-END
