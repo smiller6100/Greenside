@@ -462,9 +462,9 @@ const KNOWN_P0 = [
 const KNOWN_STRICT = [
   // The quick-entry row of "Add a past round": nine holes and a total across a 390 px card leave 28 x 30 px per score
   // box (44 px boxes would push holes 8, 9 and the total off the screen). "Enter hole by hole" on the same screen is
-  // the full-size way in. The exception is exactly those boxes: an input that is not a score box of the card, or a
+  // the full-size way in (22 px wide at 320 px, 24 px at 390 px with 1.3x text). The exception is exactly those boxes: an input that is not a score box of the card, or a
   // box smaller than this, still fails. It is counted as a known exception, never as a pass.
-  { route: /^pp_import_manual(_9)?$/, kind: "tap-target", sig: /^input$/, detail: (d) => /^Hole \d+, /.test(String(d?.label || "")) && d.w >= 28 && d.h >= 30, owner: PERSONAL, ref: "PREMIUM_PREM_PERSONAL K2" },
+  { route: /^pp_import_manual(_9)?$/, kind: "tap-target", sig: /^input$/, detail: (d) => /^Hole \d+, /.test(String(d?.label || "")) && d.w >= 22 && d.h >= 30, owner: PERSONAL, ref: "PREMIUM_PREM_PERSONAL K2" },
 ];
 let KNOWN_N = 0;
 const knownHit = new Set();

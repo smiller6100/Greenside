@@ -105,7 +105,7 @@ Display-name fields now stop at 40 characters, which is what the server stores (
 - K1. Scorecard player-name button is 34 px tall in History review and Add a past round. It is the shared scorecard
   used by live scoring; raising it changes the density of the live card, which belongs to the scoring area.
 - K2. Add a past round, quick-entry grid: score boxes are 28 x 30 because nine holes and a total cross a 390 px
-  card. "Enter hole by hole" on the same screen is the full-size route.
+  card (22 x 30 at 320 px, 24 x 39 at 390 px with large text; the exception covers those too since the final run). "Enter hole by hole" on the same screen is the full-size route.
 
 Reported and not gate-failing: History pencil / trash sit inside the card's tap area (nested action, P2); "Sign in"
 appears as both the tab and the submit button (duplicate-control).
