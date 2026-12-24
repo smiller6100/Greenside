@@ -518,7 +518,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       inviteOnStartRef.current = false;
       saveProfileFromPayload(payload);
       // B3 — a real course the golfer actually started gets bumped as most-recently-played (one-tap re-pick).
-      if (payload.courseName) recordCourse({ name: payload.courseName, where: payload.courseWhere, lat: payload.lat, lng: payload.lng }, { played: true });
+      if (payload.courseName) recordCourse({ id: payload.courseId || null, name: payload.courseName, where: payload.courseWhere, lat: payload.lat, lng: payload.lng }, { played: true });
       localStorage.removeItem(`gs:ended:${code}`);
       if (adminToken) localStorage.setItem(`gs:admin:${code}`, adminToken);
       if (payload.outing) {

@@ -2,6 +2,7 @@ import { authHeaders } from "../lib/account";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Sheet } from "./ui/Sheet"; // MODAL9
 import { Search, X, MapPin, ChevronRight, Check, Bookmark, RotateCcw } from "lucide-react";
+import { sameForDisplay } from "../lib/courseAlias";
 import { recordCourse, recentlySearched, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
 import { composeNines, ninesFromHoles, type Hole } from "../lib/golf";
 import { validateCard, geometryVsCard, type CardReport, type GeoReport } from "../lib/courseQA";
@@ -62,6 +63,20 @@ type Detail = { id: string; version: string | null; name: string; where: string;
 
 // Load a course's authoritative scorecard. One retry on rate-limit / server error. A non-OK answer reports
 // the most specific status available (the worker may wrap an upstream status in the body).
+/** The catalog listing for a remembered course that has no id: same course by name and place (never a guess between
+ *  two different courses). null when the catalog has none, or search cannot be reached. */
+export async function resolveByName(c: { name: string; where?: string; lat?: number | null; lng?: number | null }): Promise<CourseHit | null> {
+  try {
+    const r = await fetch(`/api/courses/search?q=${encodeURIComponent(c.name)}`, { headers: authHeaders() });
+    if (!r.ok) return null;
+    const list: CourseHit[] = ((await r.json()) as any)?.courses || [];
+    const lc = (v: unknown) => String(v ?? "").trim().toLowerCase();
+    const exact = list.filter((h) => h.id && lc(h.name) === lc(c.name) && (!lc(c.where) || !lc(h.where) || lc(h.where) === lc(c.where)));
+    if (exact.length === 1) return exact[0];
+    const alike = list.filter((h) => h.id && sameForDisplay(h, c));
+    return alike.length === 1 ? alike[0] : null;
+  } catch { return null; }
+}
 export async function fetchCourse(id: string): Promise<{ ok: true; data: any } | { ok: false; status: number }> {
   let r = await fetch(`/api/courses/${id}`, { headers: authHeaders() });
   if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise((res) => setTimeout(res, 650)); r = await fetch(`/api/courses/${id}`, { headers: authHeaders() }); }
@@ -255,9 +270,16 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     searchSeq.current++;
     setLoadingDetail(true); setErr("");
     if (inline) { setResults([]); setQ(""); setSearchState("idle"); }
-    try { recordCourse(hit as any); } catch { /* remembering must never block */ }
     try {
-      const res = await fetchCourse(hit.id);
+      // A course remembered without a catalog id (recorded from a round, or by an older build) is looked up by name
+      // first: the catalog usually has its scorecard, and asking for a scan then is wrong.
+      if (!hit.id) {
+        const found = await resolveByName(hit);
+        if (seq !== detailSeq.current) return;
+        if (found) hit = { ...hit, id: found.id, lat: hit.lat ?? found.lat, lng: hit.lng ?? found.lng };
+      }
+      try { recordCourse(hit as any); } catch { /* remembering must never block */ }
+      const res: { ok: true; data: any } | { ok: false; status: number } = hit.id ? await fetchCourse(hit.id) : { ok: false, status: 404 };
       if (seq !== detailSeq.current) return;  // superseded
       if (!res.ok) {
         const status = res.status;
