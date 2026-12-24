@@ -19,8 +19,9 @@ import { tmpdir } from "node:os";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.PAR9_PORT || 8983), DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.PAR9_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = evidenceDir(ROOT, "par9"); mkdirSync(SHOTS, { recursive: true });
 const OLD = join(ROOT, "_par9_appgate_bundle.mjs");
 await build({ entryPoints: [join(ROOT, "worker/index.ts")], bundle: true, format: "esm", outfile: OLD, logLevel: "silent",

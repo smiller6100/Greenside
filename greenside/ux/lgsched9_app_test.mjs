@@ -20,9 +20,10 @@ import { build } from "esbuild";
 import { tmpdir } from "os";
 import { startApp, BLOCK } from "./lgsched9_harness.mjs";
 import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), PORT = Number(process.env.LGS9_PORT) || 18993;
+const ROOT = process.cwd(), PORT = await freePort(process.env.LGS9_PORT);
 const EVID = evidenceDir(ROOT, "lgsched9"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
 const so = join(tmpdir(), `lgs9_sched_${process.pid}.mjs`); await build({ entryPoints: [join(ROOT, "src/lib/leagueSchedule.ts")], bundle: true, format: "esm", outfile: so, logLevel: "silent" });
 const S = await import(so);

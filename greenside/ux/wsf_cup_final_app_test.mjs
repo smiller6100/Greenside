@@ -18,8 +18,9 @@
 // Port: WSF_CUP_PORT (default 26231).
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import { startApp, sleep, noHScroll, shooter, PARS } from "./wsf_harness.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), PORT = Number(process.env.WSF_CUP_PORT) || 26231;
+const ROOT = process.cwd(), PORT = await freePort(process.env.WSF_CUP_PORT);
 const A = await startApp(ROOT, PORT); const shot = shooter(ROOT);
 console.log("WSF Ryder Cup: setup -> invite -> pairings -> scoring -> final (running app)");
 const until = async (fn, ms = 12000) => { const t = Date.now(); let v; while (Date.now() - t < ms) { v = await fn(); if (v) return v; await sleep(150); } return v; };

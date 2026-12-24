@@ -19,6 +19,7 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = evidenceDir(ROOT, "p12", "final"); mkdirSync(SHOTS, { recursive: true });
@@ -127,9 +128,9 @@ async function run(W, Hh, PORT, dark) {
   ok(dialogs.length === 0 && net.attempts().length === 0, `${tag}: no native dialog; the production site was never contacted (${net.attempts().length})`);
   await ctx.close(); await new Promise((r) => server.close(r)); await mf.dispose();
 }
-await run(390, 844, 8981, false);
-await run(1280, 800, 8982, false);
-await run(390, 844, 8983, true);
+await run(390, 844, await freePort(), false);
+await run(1280, 800, await freePort(), false);
+await run(390, 844, await freePort(), true);
 await browser.close();
 console.log(`\nP12F stored maps check (running app): ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

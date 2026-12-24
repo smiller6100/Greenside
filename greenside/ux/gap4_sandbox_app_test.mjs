@@ -9,11 +9,12 @@
 // Production is never contacted (ux/p12_netguard.mjs). Screenshots: docs/review/p12/final/gap4a_*.png
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/gap4_sandbox_app_test.mjs
 import { join } from "node:path";
-import { startApp, chromium, shotDir, until, T, text, noHScroll } from "./gap4_harness.mjs";
+import { startApp, chromium, shotDir, until, T, text, noHScroll, settledBox } from "./gap4_harness.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const SHOTS = shotDir(), SHOT = process.env.SHOTS !== "0";
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name), fullPage: false }); };
-const app = await startApp(Number(process.env.GAP4S_PORT) || 8991);
+const app = await startApp(await freePort(process.env.GAP4S_PORT));
 const OWNER = await app.signup("g4owner", "Sam"); await app.makeOwner(OWNER);
 const TESTER = await app.signup("g4tester", "Tess"), GOLFER = await app.signup("g4golfer", "Gail");
 const browser = await chromium.launch();
@@ -142,7 +143,7 @@ try {
       let r = await refusal("#/leagues/" + C.league, "league");
       ok(r.n === 1 && /This is a GS2 test league/.test(r.t) && /testers only/.test(r.t) && !/error|denied|forbidden|unauthori|403/i.test(r.t), `${who} (${mode}): the test league's link shows the calm "GS2 test league" panel (${r.t.slice(0, 90)})`);
       ok(acc ? /Nothing is wrong with your account/.test(r.t) && (await G.pg.locator(T("tco-signin")).count()) === 0 : /sign in with your GS2 account/.test(r.t) && (await G.pg.locator(T("tco-signin")).isVisible()), `${who} (${mode}): it says what, if anything, to do (${acc ? "nothing is wrong" : "testers sign in"})`);
-      { const home = await G.pg.locator(T("tco-home")).boundingBox(); ok(home && home.height >= 44 && (await noHScroll(G.pg)), `${who} (${mode}): Back to Home is at least 44px tall and the panel fits a 390px phone (${home && Math.round(home.height)})`); }
+      { const home = await settledBox(G.pg.locator(T("tco-home"))); ok(home && home.height >= 44 && (await noHScroll(G.pg)), `${who} (${mode}): Back to Home is at least 44px tall and the panel fits a 390px phone (${home && Math.round(home.height)})`); }
       if (mode === "coastal") await shot(G.pg, `gap4a_${tag}_league_refused_390.png`); else await shot(G.pg, `gap4a_${tag}_league_refused_apex_390.png`);
       // Ryder Cup link
       r = await refusal("#/cup/" + C.cup, "Ryder Cup");

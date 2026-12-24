@@ -33,12 +33,13 @@ import { extname, join, normalize } from "node:path";
 import { tmpdir } from "node:os";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { freePort } from "./free_port.mjs";
 
 const FULL = process.argv.includes("--full");
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 const COMBO_ONLY = (process.argv.find((a) => a.startsWith("--combos=")) || "").slice(9);
 const SHOTDIR = (process.argv.find((a) => a.startsWith("--shots=")) || "").slice(8);
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.PO_PORT) || 8991, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.PO_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const OUT = process.env.PO_OUT || join(ROOT, "ux", "premium_shots", "ops");
 if (FULL) mkdirSync(join(OUT, "sheets"), { recursive: true }); if (SHOTDIR) mkdirSync(SHOTDIR, { recursive: true });
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };

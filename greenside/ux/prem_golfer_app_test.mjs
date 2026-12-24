@@ -27,13 +27,14 @@ import { extname, join, normalize } from "node:path";
 import { deflateSync } from "node:zlib";
 import { blockProduction } from "./p12_netguard.mjs";
 import { inPageAudit, isConsoleNoise, P0_KINDS, PREM_KINDS, SAFE_INSETS } from "./premium_checks.mjs";
+import { freePort } from "./free_port.mjs";
 const pw = (await import("playwright").catch(() => import("/opt/npm-tools/node_modules/playwright/index.js"))).default; const { chromium } = pw;
 const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/ws/index.js")); const WebSocketServer = wsm.WebSocketServer || wsm.default.WebSocketServer;
 
 const FULL = process.argv.includes("--full"), EVIDENCE = process.argv.includes("--evidence");
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 const TAG = (process.argv.find((a) => a.startsWith("--tag=")) || "").slice(6) || "after";
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.PG_PORT || 18997);
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.PG_PORT);
 const OUT = process.env.PG_OUT || "/tmp/prem_golfer"; const SHOTS = join(OUT, "shots"), SHEETS = join(OUT, "sheets");
 const EVID = evidenceDir(ROOT, "p12", "final", "premium");
 for (const d of [SHOTS, SHEETS]) mkdirSync(d, { recursive: true }); if (EVIDENCE) mkdirSync(EVID, { recursive: true });
