@@ -7181,7 +7181,8 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .st-club-track { background: color-mix(in srgb, var(--pine) 12%, transparent); }
 .st-club-track span { background: var(--pine); }
 /* ==== end PREMIUM (personal area) ==== */
-/* =====================================================================================   PREM-COMPETE — premium audit of the competition surfaces (leagues, Ryder Cups, tournaments, registration,
+/* ============================================================================================
+   PREM-COMPETE — premium audit of the competition surfaces (leagues, Ryder Cups, tournaments, registration,
    spectator and public boards). Each rule below fixes a defect found in the running app and is held by
    ux/prem_compete_app_test.mjs (docs/review/p12/final/PREMIUM_PREM_COMPETE.md lists them).
    ============================================================================================ */
@@ -7270,7 +7271,6 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .tn-sheet-acts:has(> :nth-child(2):last-child) { flex-wrap: nowrap; }
 .tn-sheet-acts:has(> :nth-child(2):last-child) > .tn-btn.primary, .tn-sheet-acts:has(> :nth-child(2):last-child) > .tn-btn.danger { flex: 1 1 0; width: auto; min-width: 0; margin-top: 0; }
 .tn-sheet-acts:has(> :nth-child(2):last-child) > .tn-btn.ghost { flex: none; }
-=======
 /* ===================== PREMIUM (operations) — Course Management, displays, Course Data Admin =====================
    Found by ux/prem_ops_app_test.mjs with the phone emulated WITH its notch and home indicator; each rule below has
    an assertion there (docs/review/p12/final/PREMIUM_PREM_OPS.md lists the defect it closes). */

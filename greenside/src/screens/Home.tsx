@@ -607,7 +607,7 @@ export default function Home() {
 
         {menuOpen && (
           <NavDrawer open={menuOpen} onClose={() => setMenuOpen(false)} label="Menu">
-              <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button></div>
+              <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" aria-label="Close" onClick={() => setMenuOpen(false)}><X size={20} /></button></div>
               {/* [INTEL-NAV] golfer menu: golf only; Course Management (facility dashboards) only for club members. */}
               <GolferNavItems signedIn={signedIn} roundsCount={myRounds.length} onClose={() => setMenuOpen(false)} onAdmin={() => { location.hash = "#/admin"; }} /* P12 §3: the full-screen Course Data Admin workspace */ />
               {/* [CLEAN8] version moved to Settings › About (shown once) */}

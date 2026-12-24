@@ -124,6 +124,7 @@ export function inPageAudit(opts) {
   }
 
   const clipOf = (el) => { const c = { left: -1e9, top: -1e9, right: 1e9, bottom: 1e9 }; for (let n = el; n && n !== document.body; n = n.parentElement) { const cs = cssOf(n); if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { const r = n.getBoundingClientRect(); if (cs.overflowX !== "visible") { c.left = Math.max(c.left, r.left); c.right = Math.min(c.right, r.right); } if (cs.overflowY !== "visible") { c.top = Math.max(c.top, r.top); c.bottom = Math.min(c.bottom, r.bottom); } } } return c; };
+  const paintClip = (el) => { const c = { left: -1e9, top: -1e9, right: 1e9, bottom: 1e9 }; if (cssOf(el).position === "fixed") return c; for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) { const cs = cssOf(n); if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { const r = n.getBoundingClientRect(); if (cs.overflowX !== "visible") { c.left = Math.max(c.left, r.left); c.right = Math.min(c.right, r.right); } if (cs.overflowY !== "visible") { c.top = Math.max(c.top, r.top); c.bottom = Math.min(c.bottom, r.bottom); } } if (cs.position === "fixed") break; } return c; };
   // 2. interactive elements: overlap + tap targets
   const ISEL = 'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=tab],[role=link],[role=switch],[role=checkbox],[role=radio],[role=menuitem],[role=option],summary,[tabindex]:not([tabindex="-1"])';
   const inter = [];
@@ -133,7 +134,9 @@ export function inPageAudit(opts) {
     if (!visible(el)) continue; const r = el.getBoundingClientRect(); if (!inView(r)) continue;
     // A control is only where it PAINTS: `v` is its box cut by every scrolling / clipping ancestor. A row scrolled out
     // of a list box does not overlap the button drawn below that box, and is not under the home indicator either.
-    const cl = clipOf(el.parentElement || el); const v = { left: Math.max(r.left, cl.left), right: Math.min(r.right, cl.right), top: Math.max(r.top, cl.top), bottom: Math.min(r.bottom, cl.bottom) }; v.width = v.right - v.left; v.height = v.bottom - v.top;
+    // (A fixed-position layer is not clipped by the scrollers it sits inside in the DOM: a full-screen map opened from
+    // a scrolling page paints over the whole viewport.)
+    const cl = paintClip(el); const v = { left: Math.max(r.left, cl.left), right: Math.min(r.right, cl.right), top: Math.max(r.top, cl.top), bottom: Math.min(r.bottom, cl.bottom) }; v.width = v.right - v.left; v.height = v.bottom - v.top;
     if (v.width < 4 || v.height < 4) continue;
     // actionable = the element (or something inside it / its wrapping label) is what a tap would hit
     let hit = false; for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]]) { const t = topAt(v.left + v.width * fx, v.top + v.height * fy); if (t && (related(el, t) || (t.tagName === "LABEL" && t.contains(el)) || (el.labels && [...el.labels].includes(t)))) { hit = true; break; } }
