@@ -116,7 +116,14 @@ export function inPageAudit(opts) {
     if (!visible(el)) continue; const r = el.getBoundingClientRect(); if (!inView(r)) continue;
     // actionable = the element (or something inside it / its wrapping label) is what a tap would hit
     let hit = false; for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]]) { const t = topAt(r.left + r.width * fx, r.top + r.height * fy); if (t && (related(el, t) || (t.tagName === "LABEL" && t.contains(el)) || (el.labels && [...el.labels].includes(t)))) { hit = true; break; } }
-    if (!hit) continue; inter.push({ el, r });
+    if (!hit) continue;
+    // PREMIUM (operations): a control is only where it PAINTS. One that is partly scrolled out of its own scroller
+    // (a list row under a pinned dialog footer, a chip leaving a horizontal strip) is clipped there and cannot
+    // overlap what sits beyond the scroller's edge, so the overlap rule compares the visible parts.
+    const v = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) { const cs = cssOf(n); if (cs.overflowX === "visible" && cs.overflowY === "visible") continue; const c = n.getBoundingClientRect();
+      if (cs.overflowX !== "visible") { v.left = Math.max(v.left, c.left); v.right = Math.min(v.right, c.right); } if (cs.overflowY !== "visible") { v.top = Math.max(v.top, c.top); v.bottom = Math.min(v.bottom, c.bottom); } }
+    inter.push({ el, r, v });
   }
   out.interCount = inter.length;
   for (let i = 0; i < inter.length; i++) for (let j = i + 1; j < inter.length; j++) {
@@ -124,9 +131,9 @@ export function inPageAudit(opts) {
     // Content scrolling beneath a fixed/sticky bar (tab bar, header) is normal: only compare elements in the same layer.
     if (layerOf(a.el) !== layerOf(b.el)) continue;
     const la = a.el.closest("label"), lb = b.el.closest("label"); if ((la && la.contains(b.el)) || (lb && lb.contains(a.el))) continue;
-    const iw = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), ih = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+    const iw = Math.min(a.v.right, b.v.right) - Math.max(a.v.left, b.v.left), ih = Math.min(a.v.bottom, b.v.bottom) - Math.max(a.v.top, b.v.top);
     if (iw < 4 || ih < 4) continue;
-    const t = topAt((Math.max(a.r.left, b.r.left) + Math.min(a.r.right, b.r.right)) / 2, (Math.max(a.r.top, b.r.top) + Math.min(a.r.bottom, b.r.bottom)) / 2);
+    const t = topAt((Math.max(a.v.left, b.v.left) + Math.min(a.v.right, b.v.right)) / 2, (Math.max(a.v.top, b.v.top) + Math.min(a.v.bottom, b.v.bottom)) / 2);
     if (!t) continue;
     // A corner action laid entirely INSIDE a tappable card (e.g. a card's "hide" button) is a deliberate
     // nested-action pattern, not a broken layout: reported separately (P2), never as a P0 overlap.

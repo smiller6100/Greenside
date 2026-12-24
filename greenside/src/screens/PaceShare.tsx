@@ -59,7 +59,7 @@ export default function PaceShare() {
 
   return (
     <div className="gs"><div className="frame home">
-      <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={() => { location.hash = ""; }}><ChevronLeft size={20} /></button><h2>Share pace</h2><span /></header>
+      <header className="dash-head dash-head-top"><button className="backbtn" aria-label="Back" onClick={() => { location.hash = ""; }}><ChevronLeft size={20} /></button><h2>Share pace</h2><span /></header>
       <div className="panel">
         {!info ? <p className="hint">Loading…</p> : !info.ok || !info.open ? (
           // PREMIUM (PA-11) — a closed link is a real state with a next action, not one stray line of text.

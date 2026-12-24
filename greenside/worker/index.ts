@@ -4541,6 +4541,13 @@ const app = {
         const r = await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } });
         // [INTEL-NAV] shared rounds' codes never reach staff (links, ranger contacts and sightings carry the alias).
         const gv: any = await r.json().catch(() => ({}));
+        // PREMIUM — the staff roster shows people, not account ids. Only the owner and administrators (who manage the
+        // roster) are sent the display names of the club's own members; nothing else about those accounts is read.
+        if (gv && gv.ok && (gv.role === "owner" || gv.role === "admin") && gv.members && typeof gv.members === "object") {
+          const ids = Object.keys(gv.members).slice(0, 60); const names: Record<string, string> = {};
+          await Promise.all(ids.map(async (id) => { try { const j: any = await (await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(id)).fetch("https://do/ident")).json(); if (j && typeof j.name === "string" && j.name.trim()) names[id] = j.name.trim().slice(0, 60); } catch { /* shown as "Staff member" */ } }));
+          gv.memberNames = names;
+        }
         return Response.json(scrubCodes(gv, await aliasMap(orgId, gv?.paceLinks || [], gv?.events)), { status: r.status });
       }
       if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });

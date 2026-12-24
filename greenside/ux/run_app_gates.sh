@@ -61,6 +61,7 @@ ux/gap1_holeview_app_test.mjs
 ux/gap1_mapdiag_app_test.mjs
 
 ux/gap4_sandbox_app_test.mjs
+ux/prem_ops_app_test.mjs
 ux/gap4_account_app_test.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"
