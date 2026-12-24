@@ -389,6 +389,8 @@ for (const [w, h, tag] of [[1280, 800, "1280"], [390, 844, "390"]]) {
   const o = w === 1280 ? org4 : org; // desktop: a club with nothing set yet; phone: the club whose groups have all finished
   await pg.goto(`${base}/#/org`, { waitUntil: "load" });
   await pg.waitForSelector(".cm-side, .cm-botnav", { timeout: 15000 });
+  // PREMIUM (operations): on a phone the club switcher is in the menu (in the top bar it pushed the title and the exit off the screen)
+  if (w < 720) { await pg.locator(".cm-hamb").click(); }
   const sel = pg.locator('select[aria-label="Club"]'); await sel.waitFor({ timeout: 10000 }); await sel.selectOption(o); await pg.waitForTimeout(600);
   const openSec = async (name) => { if (w < 720 && name === "Clubhouse") { await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(250); } const b = w >= 720 ? pg.locator(".cm-side button, .cm-side a", { hasText: name }).first() : name === "Clubhouse" ? pg.locator(".navdrawer button, .nd-item, [role=dialog] button", { hasText: name }).first() : pg.locator(".cm-botnav button", { hasText: "Live" }); await b.click(); await pg.waitForTimeout(500); };
   if (w === 1280) {

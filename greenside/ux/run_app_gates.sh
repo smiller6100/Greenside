@@ -64,6 +64,7 @@ ux/gap4_sandbox_app_test.mjs
 ux/gap4_account_app_test.mjs
 ux/prem_golfer_app_test.mjs
 ux/prem_compete_app_test.mjs
+ux/prem_ops_app_test.mjs
 ux/prem_personal_app_test.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"

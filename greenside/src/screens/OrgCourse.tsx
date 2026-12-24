@@ -43,7 +43,7 @@ export default function OrgCourse() {
         <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
         <div className="panel">
           <div className="dash-lock"><Shield size={22} /></div>
-          <p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your Greenside account. Sign in or create one first, then come back here.</p>
+          <p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your GS2 account. Sign in or create one first, then come back here.</p>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button>
         </div>
       </div></div>

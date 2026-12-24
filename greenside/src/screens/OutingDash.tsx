@@ -140,7 +140,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
         <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button><h2>Outing dashboard</h2><span /></header>
         <div className="panel">
           <div className="dash-lock"><Shield size={22} /></div>
-          <p className="hint" style={{ textAlign: "center" }}>Sign in with your Greenside account to run an outing. Organizing for a course? Create or join its organization under Course management.</p>
+          <p className="hint" style={{ textAlign: "center" }}>Sign in with your GS2 account to run an outing. Organizing for a course? Create or join its organization under Course management.</p>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button>
         </div>
       </div></div>

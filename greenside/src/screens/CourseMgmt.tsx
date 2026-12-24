@@ -216,7 +216,7 @@ export default function CourseMgmt() {
   const [intel, setIntel] = useState<any>(null);                          // [INTEL-NAV] unified board summary
   // At >=720px the nav is a persistent sidebar; below, it's the shared NavDrawer overlay. Reacting to this
   // live also handles responsive transitions while the drawer is open (rotate/resize swaps the presentation).
-  const isDesktop = useMediaQuery("(min-width: 720px)");
+  const isDesktop = useMediaQuery("(min-width: 720px) and (min-height: 500px)"); // PREMIUM: a phone on its side keeps the phone layout
   const [myOrgs, setMyOrgs] = useState<any[]>([]);
   const [orgId, setOrgId] = useState<string>("");
   const orgRef = useRef("");
@@ -308,13 +308,14 @@ export default function CourseMgmt() {
   // parallel with the membership read, and the org and its board are read in parallel. The membership answer still
   // decides: a club this account no longer belongs to is dropped (and its data cleared) before anything else opens.
   // The server checks every read (FACSEC8 live grants), so a speculative open can never show more than it allows.
+  const [orgsErr, setOrgsErr] = useState(false);       // PREMIUM — the membership read failed (never shown as "you are not in a club")
   const [orgsReady, setOrgsReady] = useState(false);   // LOAD9 — membership known (until then: the branded loader, never the "no club" forms)
   useEffect(() => { if (orgsReady && !orgId) loadClaims(); /* eslint-disable-next-line */ }, [orgsReady, orgId]); // GAP-4i: only the onboarding screen shows them
   const [viewFor, setViewFor] = useState("");          // LOAD9 — the org whose read has answered
   const lastOrgKey = acct ? `gs:cm:lastOrg:${acct.id}` : "";
   const loadOrgs = async () => {
     try {
-      const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []);
+      const r = await fetch("/api/account/me", { headers: authHeaders() }); if (!r.ok && r.status !== 401 && r.status !== 403) throw new Error("unreachable"); const d: any = await r.json(); setMyOrgs(d.orgs || []); setOrgsErr(false);
       // LOAD9 — the speculatively opened club must be one this account belongs to; otherwise drop it and its data.
       if (orgRef.current && !(d.orgs || []).some((o: any) => o.orgId === orgRef.current)) { orgRef.current = ""; setOrgId(""); setView(null); setViewFor(""); clearSensitive(); try { if (lastOrgKey) localStorage.removeItem(lastOrgKey); } catch { /* */ } }
       // If the page was opened on an outing deep link, open THAT org; otherwise the first one.
@@ -323,7 +324,7 @@ export default function CourseMgmt() {
         if (want && (d.orgs || []).some((o: any) => o.orgId === want)) openOrg(want);
         else if ((d.orgs || []).length) openOrg(d.orgs[0].orgId);
       }
-    } catch { /* */ }
+    } catch { setOrgsErr(true); }
     setOrgsReady(true);   // LOAD9
   };
   // Clear all sensitive/derived GPS state (on org/account change, auth failure, or a prolonged outage).
@@ -458,8 +459,8 @@ export default function CourseMgmt() {
   if (!acct) {
     return (
       <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goGolf}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
-        <div className="panel"><p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your Greenside account. Sign in or create one first.</p>
+        <header className="dash-head dash-head-top"><button className="backbtn" aria-label="Back" onClick={goGolf}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
+        <div className="panel"><p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your GS2 account. Sign in or create one first.</p>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button></div>
       </div></div>
     );
@@ -475,7 +476,10 @@ export default function CourseMgmt() {
   // course name share one), so a Cup snapshot or a shared round on the same course lands with the outings.
   const facRounds = resolveFacilities(rounds);
   const courses = Array.from(new Map(facRounds.filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility, { key: r.facility as string, name: r.state.courseName || r.name || "Course", lat: r.state.lat, lng: r.state.lng }])).values());
-  const effCourseKey = (courses.find((c) => c.key === selCourse) || courses[0])?.key || "";
+  // PREMIUM — with several courses on the board the one opened first is the one with golfers on it (it used to be whichever
+  // event the server listed first, so twelve groups could be out while the map said "no groups out").
+  const busy = (k: string) => facRounds.filter((r: any) => r.facility === k).reduce((n: number, r: any) => n + (Array.isArray(r.state?.players) ? r.state.players.length : 0), 0);
+  const effCourseKey = (courses.find((c) => c.key === selCourse) || [...courses].sort((a, b) => busy(b.key) - busy(a.key))[0])?.key || "";
   const courseRounds = effCourseKey ? facRounds.filter((r: any) => r.facility === effCourseKey) : facRounds;
   const nowB = Date.now();
   const board = buildBoard(courseRounds, holePos, paceCfg, nowB, tvMap, seenMap);
@@ -519,7 +523,14 @@ export default function CourseMgmt() {
   // FACSEC8 — say what a revocation actually did: admin access ends at once; open event sessions close per event.
   const revNote = (d: any) => { const rv = d?.revocation; if (!d?.ok || !rv) return; const n = (rv.pending || []).length; setMsg(rv.cleanup === "complete" ? "Access removed. Their club event access ended immediately and their open event sessions are closed." : `Access removed. Their club event access ended immediately; closing their open sessions in ${n} event${n === 1 ? "" : "s"} is still in progress and retries automatically.`); };
   const doRole = async (id: string, r: OrgRole) => { if (!orgId) return; const d = await setRole(orgId, id, r); await openOrg(orgId); revNote(d); };
-  const doRevoke = async (id: string) => { if (!orgId) return; const d = await revokeStaff(orgId, id); await openOrg(orgId); revNote(d); };
+  // PREMIUM — a staff member is shown by name (the server adds it for owners and administrators); never by account id.
+  const staffName = (id: string) => { const n = (view as any)?.memberNames?.[id]; return typeof n === "string" && n.trim() ? n.trim() : "Staff member"; };
+  const doRevoke = async (id: string) => {
+    if (!orgId) return;
+    // PREMIUM — removing someone's access is immediate, so it is confirmed first (one tap used to do it).
+    if (!(await askConfirm(`Remove ${staffName(id)} from this club? They lose access to its events, Live Course and settings straight away. You can invite them again later.`, { title: "Remove staff member", confirmLabel: "Remove", danger: true }))) return;
+    const d = await revokeStaff(orgId, id); await openOrg(orgId); revNote(d);
+  };
   const doBrand = async () => { if (!orgId) return; await setBranding(orgId, { displayName: brandName.trim() }); openOrg(orgId); setMsg("Branding saved."); };
   const doTransferStart = async (id: string) => { if (!orgId) return; await transferInitiate(orgId, id); setMsg("Transfer offered — it applies once they accept and you confirm."); };
   const doTransferApply = async () => { if (!orgId) return; const r = await transferApply(orgId); setMsg(r.ok ? "Ownership transferred." : (r.error || "They haven't accepted yet.")); openOrg(orgId); };
@@ -662,7 +673,7 @@ export default function CourseMgmt() {
         <>
           <div className="cm-hero">
             <div className="crest"><Flag size={24} /></div>
-            <div><h2>{view?.org.name || orgId}</h2>
+            <div><h2>{view?.org.name || "Your club"}</h2>
               <div className="cm-tags"><span className="cm-tag role">{role ? roleLabel[role] : ""}</span>{isTest && <span className="cm-tag env">Sandbox (test)</span>}</div></div>
             {/* [INTEL-NAV] PREMIUM_AUDIT redundancy #2: "Invite staff" / "View Live Course" header buttons removed; the action cards below are the one place */}
           </div>
@@ -919,20 +930,20 @@ export default function CourseMgmt() {
   );
 
   const Staff = () => (
-    <>
+    <div className="cm-measure">
       {!canStaff ? <Empty icon={Users} title="Staff management is limited to owners and admins." sub2="Your current role can view events but not change staff." /> : (
         <>
           <div className="cm-panel"><h3><Users size={15} /> Staff roster</h3>
-            {Object.entries(view?.members || {}).map(([id, r]) => (
-              <div className="cm-roster" key={id}><span className="av">{id === acct.id ? "You"[0] : (id[0] || "?").toUpperCase()}</span>
-                <div style={{ flex: 1 }}><div className="nm">{id === acct.id ? "You" : id.slice(0, 10) + "…"}</div><div className="sub">{roleLabel[r]}</div></div>
-                {canStaff && id !== acct.id && r !== "owner" && (<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <select className="cm-input" aria-label={`Role for ${id === acct.id ? "you" : id.slice(0, 10)}`} /* STATS-CI a11y */ style={{ width: "auto", padding: "6px 8px" }} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(role === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
-                  <button className="cm-btn ghost sm" onClick={() => doRevoke(id)}>Remove</button>
-                  {role === "owner" && <button className="cm-btn ghost sm" onClick={() => doTransferStart(id)}>Make owner…</button>}
+            {Object.entries(view?.members || {}).map(([id, r]) => { const nm = id === acct.id ? (acct.name || "You") : staffName(id); return (
+              <div className="cm-roster cm-staffrow" key={id} data-testid="cm-staffrow"><span className="av" aria-hidden="true">{(nm[0] || "?").toUpperCase()}</span>
+                <div className="who"><div className="nm">{nm}{id === acct.id ? " (you)" : ""}</div><div className="sub">{roleLabel[r]}</div></div>
+                {canStaff && id !== acct.id && r !== "owner" && (<div className="acts">
+                  <select className="cm-input" aria-label={`Role for ${nm}`} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(role === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
+                  <button className="cm-btn ghost sm" aria-label={`Remove ${nm}`} onClick={() => doRevoke(id)}>Remove</button>
+                  {role === "owner" && <button className="cm-btn ghost sm" aria-label={`Make ${nm} the owner`} onClick={() => doTransferStart(id)}>Make owner…</button>}
                 </div>)}
               </div>
-            ))}
+            ); })}
             {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={doTransferApply}>Apply a pending ownership transfer</button>}
             {view?.staffRev?.status === "pending" && <p className="cm-help" role="status" data-fs8="pending">Removed staff can no longer run club events. Closing their open sessions in {view.staffRev.pending.length} event{view.staffRev.pending.length === 1 ? "" : "s"} is in progress and retries automatically.</p>}{/* FACSEC8 */}
           </div>
@@ -948,7 +959,7 @@ export default function CourseMgmt() {
           </div>
         </>
       )}
-    </>
+    </div>
   );
 
   // F-D — clubhouse pace board. Renders the server-built public payload only (tracking number, hole, thru,
@@ -1004,7 +1015,7 @@ export default function CourseMgmt() {
   );
 
   const SettingsSec = () => (
-    <>
+    <div className="cm-measure">
       {/* [DESK8] the "Back to GS2 Golf" row that lived here was a third exit; the shell has exactly one per layout */}
       {canStaff && <div className="cm-sec"><div className="sh">Branding</div>
         <div className="cm-field"><label>Display name shown to golfers</label>
@@ -1059,7 +1070,7 @@ export default function CourseMgmt() {
         </div>}
         {TestLog()}
       </div>}
-    </>
+    </div>
   );
 
 
@@ -1069,6 +1080,8 @@ export default function CourseMgmt() {
     <>
       <div className="cm-brand"><div className="mk"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6l-8-4Z" /></svg></div>
         <div style={{ minWidth: 0 }}><div className="bn">{view?.org.name || "Course management"}</div><div className="bm">Course Mgmt</div></div></div>
+      {/* PREMIUM — on a phone the club switcher lives in the menu (in the top bar it pushed the title and the exit off the screen) */}
+      {!isDesktop && myOrgs.length > 1 && <label className="cm-clubpick"><span>Club</span><select aria-label="Club" value={orgId} onChange={(e) => { setDrawer(false); openOrg(e.target.value); }}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select></label>}
       <div className="cm-nav">
         {NAV.map((n) => (n.admin && !canStaff && orgId) ? null : (
           <div key={n.id} style={{ display: "contents" }}>{n.group && <div className="cm-navlbl">{n.group}</div>}
@@ -1093,7 +1106,7 @@ export default function CourseMgmt() {
           <div className="cm-top">
             <button className="cm-hamb" onClick={() => setDrawer(true)} aria-label="Open course management menu" /* STATS-CI a11y */><Menu size={22} aria-hidden="true" /></button>
             <div><h1>{t}</h1><div className="sub">{sub}</div></div>
-            <div className="right">{myOrgs.length > 1 && <select className="cm-input" aria-label="Club" /* STATS-CI a11y */ style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}
+            <div className="right">{isDesktop && myOrgs.length > 1 && <select className="cm-input" aria-label="Club" /* STATS-CI a11y */ style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}
               {!isDesktop && <button className="cm-btn ghost sm cm-exit" onClick={goGolf} aria-label="Back to GS2 Golf" style={{ whiteSpace: "nowrap" }}><ChevronLeft size={14} /> GS2 Golf</button>}</div>{/* [DESK8] one exit per layout: mobile top bar (the desktop sidebar has its own) */}
           </div>
           {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}
@@ -1105,6 +1118,14 @@ export default function CourseMgmt() {
             {/* LOAD9 — the branded loader while the club (essential) is read: never the "you're not in a club" forms
                 before membership is known, never an empty hero. Course Management's shell and nav stay put. */}
             {!detail && !builder && ((!orgsReady && !orgId) || (!!orgId && (viewFor !== orgId || (!view && !orgsReady)))) ? <GsLoading label="Opening Course Management" onRetry={() => { loadOrgs(); if (orgRef.current) openOrg(orgRef.current); }} /> :
+            /* PREMIUM — the club (or the membership list) could not be read: say so and offer the retry. Never a dashboard of
+               zeros under the club's internal id, and never the "you are not in a club" forms. */
+            (!!orgId && viewFor === orgId && !view) || (!orgId && orgsErr) ? (
+              <div className="cm-fail" role="alert" data-testid="cm-fail"><div className="ic"><Building2 size={24} aria-hidden="true" /></div>
+                <h2>Course Management could not be loaded</h2>
+                <p>GS2 could not reach your club just now. Nothing has been lost, and scoring on the course is not affected.</p>
+                <div className="acts"><button className="cm-btn primary" onClick={() => { setOrgsErr(false); setOrgsReady(false); loadOrgs(); if (orgRef.current) openOrg(orgRef.current); }}><RotateCcw size={15} aria-hidden="true" /> Try again</button></div>
+              </div>) :
             detail ? <OutingDetailView orgId={detail.orgId} code={detail.code} onBack={backToOutings} onOpenLive={openOutingLive} /> : builder ? <CmOutingBuilder orgId={orgId} canEvents={canEvents} onBack={() => { go("outings"); if (orgId) openOrg(orgId); }} /> /* [INTEL-NAV] */ : <>
             {section === "overview" && <Overview />}
             {claimOpen && <ClaimCourse onClose={() => setClaimOpen(false)} onSent={loadClaims} />}
