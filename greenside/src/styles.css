@@ -6232,7 +6232,7 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 .cda-nav::-webkit-scrollbar { display: none; }
 .cda-nav button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border: none; border-radius: 11px; background: transparent; color: var(--mut); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
 .cda-nav button.on { background: var(--sky-soft); color: var(--ink); }
-.cda-main { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 16px calc(28px + env(safe-area-inset-bottom)); width: 100%; max-width: 1080px; margin: 0 auto; }
+.cda-main { overflow-y: auto; padding: 16px 16px calc(28px + env(safe-area-inset-bottom)); width: 100%; max-width: 1080px; margin: 0 auto; }
 .cda-main.wide { max-width: 1680px; }
 .cda-main h1 { margin: 0; font-size: var(--fs-t2); font-weight: 750; letter-spacing: -.01em; }
 .cda-main h2 { margin: 22px 0 10px; font-size: var(--fs-body); font-weight: 700; color: var(--mut); }
@@ -6529,9 +6529,21 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 @media (max-height: 520px) { .mw-canvas { height: calc(100dvh - 24px); min-height: 220px; } }
 @media (min-width: 1100px) { .mw-side { max-height: calc(100vh - 210px); } }
 .mw-canvas[data-img="noloc"] { height: 200px; min-height: 200px; }
-@media (min-width: 1100px) { .mw-canvas { height: calc(100vh - 345px); min-height: 380px; } .mw-strip-nums { flex-wrap: nowrap; overflow-x: auto; } }
+@media (min-width: 1100px) { .mw-canvas { height: calc(100vh - 345px); height: calc(100dvh - 345px); min-height: 380px; } .mw-strip-nums { flex-wrap: nowrap; overflow-x: auto; } }
+/* GAP1(b) — Map diagnostics: the entry under the map, and the report */
+.mw-diagrow { display: flex; justify-content: flex-end; }
+.mw-diagbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; }
+.mw-diagbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mw-stage.mw-full .mw-diagrow { display: none; }
+.m9-dialog.mw-diag { max-width: 560px; }
+.mw-diag-text { display: block; width: 100%; min-height: 240px; padding: 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--card-2); color: var(--ink); font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; resize: vertical; -webkit-user-select: text; user-select: text; }
+.mw-diag-note { margin: 8px 0 0; font-size: 13.5px; color: var(--mut); }
+.mw-diag-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.mw-diag-foot button { width: auto; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; border-radius: 12px; }
 @media (max-width: 700px) { .mw-acts { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .mw-acts > * { flex: 0 0 auto; } }
-.mw-tilebox { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; z-index: 0; }
+/* GAP1(b) — the tile layer is an ordinary full-size box (it was a 0 x 0 box at the centre whose tiles all overflowed it,
+   always under a transform): tiles are placed from its top-left corner and it is transformed only while rotated. */
+.mw-tilebox { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 50%; pointer-events: none; z-index: 0; }
 .mw-tile { position: absolute; display: block; max-width: none; max-height: none; border: 0; padding: 0; margin: 0; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none; pointer-events: none; }
 .mw-tile[data-st="err"] { visibility: hidden; }
 .mw-svg { position: absolute; left: 0; top: 0; z-index: 1; }

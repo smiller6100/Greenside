@@ -379,6 +379,7 @@ run "P12F cross-stream integration (displays x sandbox, Mapping Center one path,
 run "FINAL geocode miss memo (provider demand)" "node" worker/final_geocode_miss_test.mjs
 run "GAP1 map warm-up during a provider outage (provider memo)" "node" worker/gap1_warm_outage_test.mjs
 run "GAP1 identity model: revisions on rounds, tasks and pins" "node" worker/gap1_identity_test.mjs
+run "GAP1 numbering inference (decisive margin) + wrong nine pairs" "node" worker/gap1_numbering_test.mjs
 run "FINAL capacity: mixed scenario, 3 courses / 60 golfers (local simulation)" "node" worker/capacity_mixed_bench.mjs "CAPM_COURSES=3"
 # RUNNER:SUITES-END
 

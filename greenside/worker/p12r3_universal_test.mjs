@@ -124,7 +124,8 @@ const LEG = ["legend_merrill_hills", "legend_brandybrook", "legend_bristlecone",
     if (a === g) { if (af.status === "mismatch") ownBad++; continue; }
     total++; if (b.status !== "mismatch") missedBefore++; if (af.status !== "mismatch") missedAfter++; }
   console.log(`   nine-hole wrong-course comparisons (${total}): the all-tee range alone missed ${missedBefore}; with per-tee association ${missedAfter} are missed; own nines wrongly rejected: ${ownBad}`);
-  ok(missedBefore === 4 && missedAfter === 2 && ownBad === 0, `per-tee association catches wrong nines the range alone let through (${missedBefore} -> ${missedAfter} missed of ${total}) without rejecting a course's own nine; on nine holes two wrong pairs still pass (reported, not solved)`);
+  // GAP1(c): the last two were accepted on rank correlation alone; a multi-tee card none of whose tees is followed (or anchored by a tee box) is now a mismatch.
+  ok(missedBefore === 4 && missedAfter === 0 && ownBad === 0, `per-tee association catches every wrong nine the range alone let through (${missedBefore} -> ${missedAfter} missed of ${total}) without rejecting a course's own nine`);
   // A card that prints ONE tee (what a golfer's device sends: the tee being played). A forward tee of the right course
   // misses the back-tee offsets, so offsets alone would reject the golfer's own course; the shape (rank correlation)
   // must fail too. Every single tee of every Legend card, on its own course and on each other course:

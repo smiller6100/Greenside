@@ -201,7 +201,10 @@ export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean,
   const rep = assocReport(map.holes, card); map.assoc = assocSummary(rep);
   if (!authCard) (map.assoc as any).private = true;
   if (guidanceWithheld(rep, verified)) map.guidance = "withheld";
-  if (amb && rep.status !== "ok") map.guidance = "withheld";
+  // GAP1(c) — loops that routing could not separate, where the card was asked and did NOT settle the choice on a decisive
+  // margin (map.numbering.by "withheld"): the first-of-each-number set may fit the card and still not be this course's
+  // holes (another choice fits nearly as well), so its guidance is withheld even when the fit itself is "ok".
+  if (amb && (rep.status !== "ok" || (map.numbering && map.numbering.by === "withheld"))) map.guidance = "withheld";
   const bad = [...new Set([...holesToHold(rep), ...(amb ? amb.dup : []), ...sHold])].map(Number).sort((x, y) => x - y);
   if (verified) {
     const res = (Array.isArray(opt.integ?.resolved) ? opt.integ.resolved.map(Number) : []).filter((h: number) => bad.includes(h));

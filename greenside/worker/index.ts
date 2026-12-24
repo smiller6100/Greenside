@@ -32,7 +32,7 @@ import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
-import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
+import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
 import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
 import { projectDisplayMap, displayStateOf, displayMarkers, type DisplayCourseRef } from "./displayCourse"; // DISPLAY-B
@@ -773,6 +773,22 @@ function numberHolesFromCard(map: any, card: any[]): number {
   if (!map || !Array.isArray(map.holes) || !Array.isArray(card)) return 0;
   const cardClean = card.filter((c: any) => Number.isFinite(c.num) && Number.isFinite(c.par) && Number.isFinite(c.yards) && c.yards > 0).map((c: any) => ({ num: c.num, par: c.par, yards: c.yards }));
   if (cardClean.length < 3) return 0;
+  // GAP1(c) — the whole numbering is judged first: accepted only on a decisive margin (see inferNumbering). When it is
+  // not decisive NOTHING is numbered — the holes stay unnumbered, their guidance stays withheld and the Mapping Center
+  // task carries the measured margin. (The older rule committed "forced" single holes with no margin; it now runs only
+  // when the card cannot be used for the whole-course test at all.)
+  const openN = map.holes.filter((h: any) => !Number.isFinite(h.ref)).length;
+  if (openN) {
+    let inf: any = null;
+    try { inf = inferNumbering(map.holes.map((h: any) => { const m = measureHole(h); return { tee: Array.isArray(h.tee) ? h.tee : null, green: Array.isArray(h.greenC) ? h.greenC : null, len: m.lineYds ?? m.straightYds ?? (Number.isFinite(h.teeToGreenYds) ? h.teeToGreenYds : null), par: Number.isFinite(h.par) ? h.par : null, ref: Number.isFinite(h.ref) ? h.ref : null }; }), cardClean); } catch { inf = null; }
+    if (inf) {
+      map.numbering = { by: inf.decisive ? "card" : "withheld", holes: openN, margin: inf.margin, need: inf.need, meanFit: inf.meanFit, ...(inf.why ? { why: inf.why } : {}) };
+      if (!inf.decisive) return 0;
+      map.holes.forEach((h: any, i: number) => { if (!Number.isFinite(h.ref) && inf.refs[i] != null) h.ref = inf.refs[i]; });
+      map.holes.sort((a: any, b: any) => (a.ref || 99) - (b.ref || 99));
+      return openN;
+    }
+  }
   const osm = map.holes.map((h: any) => ({ teeC: Array.isArray(h.tee) ? h.tee : null, greenC: Array.isArray(h.greenC) ? h.greenC : null, par: Number.isFinite(h.par) ? h.par : null, len: Number.isFinite(h.teeToGreenYds) ? h.teeToGreenYds : 0, ref: Number.isFinite(h.ref) ? h.ref : null }));
   const { refs, newlyNumbered } = matchHoleNumbers(osm, cardClean, (a, b) => hmYds(hmHav(a, b)), 80);
   if (newlyNumbered > 0) map.holes.forEach((h: any, i: number) => { if (!Number.isFinite(h.ref) && refs[i] != null) h.ref = refs[i]; });
@@ -1082,7 +1098,30 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   const layoutSel = !!nines && !!nines.length && (grouping.groups.length > 1 || (!opt?.group && numberedN > nines.length * 9));
   const multi = (grouping.groups.length > 1 && crossDup) || layoutSel;
   let selected: string[] | null = null, selHow: string | null = null, unresolved: string | null = null;
-  if (!grouping.determined) unresolved = "loops cannot be told apart";
+  let byCard: any = null;
+  if (!grouping.determined) {
+    unresolved = "loops cannot be told apart";
+    // GAP1(c) — loops that share numbers and that routing could not separate at every step: the authoritative card of
+    // the course being played may still say which hole of each number is its own (yardage and par sequence along the
+    // routing; see pickLoopByCard). Accepted only on a decisive margin, for a whole nine / eighteen, and only when no
+    // particular nines were asked for; otherwise the result stays withheld and the measured margin is reported.
+    const rowsC = (card || []).map((c: any) => ({ num: Number(c.num), par: c.par ?? null, yards: c.yardsMax ?? c.yards ?? c.yardsMin ?? null })).filter((c: any) => Number.isInteger(c.num)).sort((a: any, b: any) => a.num - b.num);
+    const numsAll = grouping.nums.filter((v) => v != null) as number[]; const maxN = numsAll.length ? Math.max(...numsAll) : 0;
+    const shape = !nines && !opt?.group && numsAll.length === holeWays.length && rowsC.every((c: any, i: number) => c.num === i + 1) ? (maxN <= 9 && rowsC.length === 9 ? "nine" : maxN <= 9 && rowsC.length === 18 ? "two-nines" : maxN > 9 && maxN <= 18 && rowsC.length === 18 ? "eighteen" : null) : null;
+    if (shape) {
+      const lenOf = (w: any) => { const l = orientLine(hmRing(w.geometry)); let m = 0; for (let i = 1; i < l.length; i++) m += hmHav(l[i - 1], l[i]); return hmYds(m); };
+      const its = holeWays.map((w: any, i: number) => ({ num: grouping.nums[i], tee: gItems[i].tee, green: gItems[i].green, len: lenOf(w), par: parseInt(w.tags.par) || null }));
+      const res = shape === "two-nines" ? [pickLoopByCard(its, rowsC.slice(0, 9)), pickLoopByCard(its, rowsC.slice(9), { numOf: (n: number) => n - 9 })] : [pickLoopByCard(its, rowsC)];
+      const all = res.flatMap((r) => r.pick); const disjoint = new Set(all).size === all.length;
+      const worst = res.slice().sort((a, b) => (a.margin ?? -1) - (b.margin ?? -1))[0];
+      byCard = { by: res.every((r) => r.decisive) && disjoint ? "card" : "withheld", margin: worst.margin, need: worst.need ?? null, meanFit: Math.max(...res.map((r) => r.meanFit ?? 0)), ...(res.every((r) => r.decisive) && !disjoint ? { why: "the two nines of the card chose the same mapped holes" } : worst.why ? { why: worst.why } : {}) };
+      if (byCard.by === "card") {
+        const pos = new Map<any, number>(); res.forEach((r) => r.pick.forEach((i) => pos.set(holeWays[i], r.refs[i] as number)));
+        holeWays = holeWays.filter((w: any) => pos.has(w)); for (const w of holeWays) numOf.set(w, pos.get(w) as number);
+        unresolved = null; grouping.notes.push(`routing alone could not separate the loops; the scorecard chose this course's holes (margin ${byCard.margin ?? "no alternative"}, needed ${byCard.need})`);
+      } else grouping.notes.push(`routing could not separate the loops and the scorecard did not settle it${byCard.margin != null ? ` (margin ${byCard.margin}, needed ${byCard.need})` : ""}${byCard.why ? `: ${byCard.why}` : ""}`);
+    }
+  }
   else if (multi) {
     const byKey = (k: string) => grouping.groups.find((x) => x.key === k)!;
     // P12R3 — an administrator's stored assignment (nine -> loop key) decides before any name is compared. It is honoured
@@ -1191,7 +1230,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   const loops = grouping.groups.length > 1 || grouping.groups.some((x) => x.key) ? grouping.groups.map((x) => ({ key: x.key, label: x.label, source: x.source, holes: x.holes, nums: x.nums, missing: x.missing, dup: x.dup, start: x.start })) : null;
   if (openBoundaries) (counts as any).openBoundaries = openBoundaries; if (stitched) (counts as any).stitchedBoundaries = stitched;
 
-  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(ambiguous ? { ambiguous } : {}),
+  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(ambiguous ? { ambiguous } : {}), ...(byCard ? { numbering: { ...byCard, holes: holes.length, how: "loop" } } : {}),
     ...(loops ? { loops, ...(selected ? { loop: selected, loopBy: selHow } : {}), ...(grouping.notes.length ? { loopNotes: grouping.notes.slice(0, 6) } : {}) } : {}) };
 }
 
@@ -2350,7 +2389,7 @@ const app = {
         const layouts = courseLayouts(rec.holes);
         const layoutIn = (request.method === "POST" ? b.layout : url.searchParams.get("layout")) || null;
         const lay = layouts.find((x) => x.layout === layoutIn); if (!lay) return Response.json({ ok: false, error: "bad-layout" }, { status: 400 });
-        const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1, unit: rec.unit || null, unitRecorded: !!rec.unitRecorded };
+        const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1, unit: rec.unit || null, unitRecorded: !!rec.unitRecorded , coordSrc: rec.coordSrc || null };
         if (wfOp && (rec.lat == null || rec.lng == null)) return Response.json({ ok: false, error: "no-location" }, { status: 400 });
         if (rec.lat == null || rec.lng == null) return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: false, map: null });
         const ident: MapIdent = { cid: rec.id, layout: lay.layout };
