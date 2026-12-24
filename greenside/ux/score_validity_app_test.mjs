@@ -322,7 +322,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   // the hole editor (strokes, putts & fairway) for hole 1
   await pg.locator(".ihe-holebyhole").click(); await pg.waitForTimeout(300);   // opens the first empty hole; go to hole 1 via the card
   if (await pg.locator(ED).count()) await pg.locator(`${ED} .cell-done`).click().catch(() => {});
-  await inputs.nth(0).dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true }); await pg.waitForTimeout(400);
+  await pg.locator(".scard-holebtn").nth(0).click();   // the hole number is the 44 px way into that hole's editor await pg.waitForTimeout(400);
   ok(await pg.locator(ED).count() === 1, "H: the shared editor opens for hole 1");
   await pg.locator(`${ED} .se-pq button[aria-label='3 putts']`).click(); await pg.waitForTimeout(200);
   await pg.locator(`${ED} button[aria-label='set score 2']`).click(); await pg.waitForTimeout(300);
@@ -337,7 +337,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   ok(/sv-fix/.test(tdc || ""), "H: a typed 2 below the 3 putts is flagged on the card");
   ok(await pg.locator(".imp-save").isDisabled() && /Putts are more than strokes on hole 1/.test(await pg.locator(".imp-gate").innerText().catch(() => "")), "H: Save is blocked and names the hole");
   await shot(pg, "historical_draft_flag");
-  await inputs.nth(0).dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true }); await pg.waitForTimeout(400);
+  await pg.locator(".scard-holebtn").nth(0).click();   // the hole number is the 44 px way into that hole's editor await pg.waitForTimeout(400);
   await pg.locator(`${ED} .se-fix button`, { hasText: "Set putts to 2" }).click(); await pg.waitForTimeout(300);
   await pg.locator(`${ED} .cell-done`).click(); await pg.waitForTimeout(300);
   ok(!(await pg.locator(".imp-save").isDisabled()), "H: fixed — Save available");

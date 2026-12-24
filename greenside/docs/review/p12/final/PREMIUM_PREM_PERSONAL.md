@@ -100,12 +100,25 @@ Display-name fields now stop at 40 characters, which is what the server stores (
   the production host three times while I ran it (the session's network refused all three). The guard is now in.
 - `worker/premium_audit_checks_test.mjs`: 6 added assertions for the strict set (59 pass).
 
-## Known exceptions (registered in `KNOWN_STRICT`, printed as KNOWN on every run)
+## Known exceptions
 
-- K1. Scorecard player-name button is 34 px tall in History review and Add a past round. It is the shared scorecard
-  used by live scoring; raising it changes the density of the live card, which belongs to the scoring area.
-- K2. Add a past round, quick-entry grid: score boxes are 28 x 30 because nine holes and a total cross a 390 px
-  card (22 x 30 at 320 px, 24 x 39 at 390 px with large text; the exception covers those too since the final run). "Enter hole by hole" on the same screen is the full-size route.
+None. `KNOWN_STRICT` in `ux/premium_audit.mjs` is empty.
+
+- K1 (closed). The scorecard player-name button is 44 px tall everywhere the shared scorecard is drawn.
+- K2 (closed, P12 acceptance). "Add a past round" and editing a past round no longer squeeze nine score boxes across
+  a phone. The shared scorecard lays an editable nine out in bands sized to the card: nine across where each column
+  can be 46 px (desktop, wide tablet), otherwise holes 1-5 and then 6-9 with the nine total. Every score box, hole
+  button and name button is at least 44 x 44 at 320, 390 (also with 1.3x text), 430, landscape, 768 and 1280; no hole
+  or total is clipped or scrolled. A tap puts the cursor in the box (numeric keypad, auto-advance): 18 scores are 18
+  keystrokes. Each hole number is a 44 px button into that hole's strokes / putts / fairway editor. Held by
+  `ux/hist_entry_app_test.mjs` section 6 (now a registered gate) and this audit with no exception.
+  Before / after: `docs/review/p12/accept/`.
+
+Still open, in other gates (not this area): `ux/prem_golfer_app_test.mjs` `GRID_CELL` lets a live-scorecard cell
+(`button.scard-tap`) and a tee-card number box be narrower than 44 px provided it is 44 px tall. On a portrait phone a
+live cell is about 28 px wide. That is a real undersized target, not something outside the app's control; it was
+left because the only fixes are a taller card (bands, as above, doubles a foursome's card) or a different way to pick
+a hole, which is an owner design decision.
 
 Reported and not gate-failing: History pencil / trash sit inside the card's tap area (nested action, P2); "Sign in"
 appears as both the tab and the submit button (duplicate-control).
