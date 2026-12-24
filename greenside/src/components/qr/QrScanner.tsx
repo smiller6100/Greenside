@@ -23,7 +23,10 @@ export default function QrScanner({ onClose }: { onClose: () => void }) {
   const [manualErr, setManualErr] = useState("");
   const done = useRef(false);
 
-  const open = (hash: string) => { done.current = true; onClose(); setTimeout(() => { location.hash = hash; }, 0); };
+  // Navigate FIRST, then close. Closing a sheet consumes its own Back entry (overlay9: history.back(), which lands a
+  // moment later) unless the close has already navigated; setting the address after the close raced that Back, which
+  // then undid the navigation and left the golfer on Home.
+  const open = (hash: string) => { done.current = true; location.hash = hash; onClose(); };
 
   useEffect(() => {
     let stream: MediaStream | null = null, raf = 0, stop = false, lastBad = "";
