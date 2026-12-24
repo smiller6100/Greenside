@@ -19,7 +19,7 @@
 //              state carries only a short marker (state.cardFix) so History can say the round was corrected.
 // The shared course catalog is never written from here.
 
-import { resolveTeeCard, categoryOptions, cleanCat } from "../src/lib/teeCat"; // tee categories
+import { resolveTeeCard, categoryOptions, cleanCat } from "../src/lib/teeCat.ts"; // tee categories
 
 type Hole = { num: number; par: number; si: number; yards: number; nine?: string };
 const AUDIT_CAP = 50;

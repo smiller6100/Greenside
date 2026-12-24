@@ -15,6 +15,7 @@ import { rateLimited, rateOver } from "./ratelimit";
 import { sha256Hex } from "./registration";
 import { spectatorSeries } from "./tourT6Routes"; // T6
 import { publicWatch, publicTvTour } from "./publicSchemas.ts"; // PRIV8
+import { SANDBOX_ORG_ID } from "./sandboxCourse"; // the test club (its own display key reads its tester-only tournaments)
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -29,11 +30,17 @@ export const tvSid = async (orgId: string, code: string) => (await sha256Hex(`tv
 export function tvCodes(info: { env: string; events: any[] }): string[] {
   return (info.events || []).filter((e: any) => e.type === "tournament" && String(e.env || info.env) === info.env).map((e: any) => String(e.code).toUpperCase()).slice(0, 12);
 }
-export async function tvTourBoards(env: Env, orgId: string, info: { env: string; events: any[] }): Promise<any[]> {
+/** The test club's OWN display key, verified by the caller (tv-key-check answered ok for the test club in the test
+ *  environment): as on /tv, /display, /course-map and /tv-brand, that key may read the test club's tester-only events. */
+export const sbxDisplayKey = (orgId: string, d: any): boolean => orgId === SANDBOX_ORG_ID && !!d && d.ok === true && d.env === "test";
+export async function tvTourBoards(env: Env, orgId: string, info: { env: string; events: any[] }, opts?: { sbxKey?: boolean }): Promise<any[]> {
   const boards: any[] = [];
+  // A test-club tournament's round refuses internal reads (403 sandbox-auth). With a signed-in tester the Worker's scoped
+  // namespace retries for them; with the test club's own verified display key this call site says so itself.
+  const sbx = opts?.sbxKey === true && orgId === SANDBOX_ORG_ID && info.env === "test";
   for (const c of tvCodes(info)) {
     if (boards.length >= 4) break;
-    const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(c)).fetch("https://do/tour/x/display", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId }) }).catch(() => null);
+    const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(c)).fetch("https://do/tour/x/display", { method: "POST", headers: { "content-type": "application/json", ...(sbx ? { "x-sbx-internal": "1" } : {}) }, body: JSON.stringify({ orgId }) }).catch(() => null);
     if (r && r.ok) { const d: any = await r.json().catch(() => null); if (d?.ok) boards.push({ ...d, sid: await tvSid(orgId, c) }); }
   }
   return boards;
@@ -109,21 +116,21 @@ export async function handleTourShareApi(request: Request, env: Env, path: strin
     const ipk = ip(request);
     if ((await rateLimited(env, [{ key: "tvt:ip:" + ipk, windowMs: 60000, max: 30 }])).limited) return J({ ok: false, error: "rate_limited" }, 429);
     const key = request.headers.get("x-tv-key") || "";
-    let info: { env: string; club: string; events: any[] } | null = null;
+    let info: { env: string; club: string; events: any[] } | null = null; let sbxKey = false;
     if (key) {
       const badB = { key: "tvbad:ip:" + ipk, windowMs: 600000, max: 10 };
       if (await rateOver(env, badB)) return J({ ok: false, error: "rate_limited" }, 429);
       const r = key.length > 100 || !/^[A-Za-z0-9]+$/.test(key) ? null : await orgPost(orgId, "tv-key-check", { hash: await sha256Hex("tv:" + key) });
       const d: any = r ? await r.json().catch(() => ({})) : {};
       if (!d.ok) { await rateLimited(env, [badB]).catch(() => null); return J({ ok: false, error: "forbidden" }, 403); }
-      info = { env: String(d.env || "prod"), club: d.club || "", events: d.events || [] };
+      info = { env: String(d.env || "prod"), club: d.club || "", events: d.events || [] }; sbxKey = sbxDisplayKey(orgId, d);
     } else {
       const a = await accountAuth(env, request); if (!a) return J({ ok: false, error: "unauthorized" }, 401);
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
       if (!view.ok) return J({ ok: false, error: "forbidden" }, 403);
       info = { env: String(view.org?.env || "prod"), club: view.org?.branding?.displayName || view.org?.name || "", events: view.events || [] };
     }
-    return J(publicTvTour({ ok: true, club: info.club, boards: await tvTourBoards(env, orgId, info) })); // PRIV8; CUP9 boards carry an opaque socket id
+    return J(publicTvTour({ ok: true, club: info.club, boards: await tvTourBoards(env, orgId, info, { sbxKey }) })); // PRIV8; CUP9 boards carry an opaque socket id
   }
 
   // ---- golfer: name consent, device series pass

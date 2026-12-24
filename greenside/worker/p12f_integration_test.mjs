@@ -25,7 +25,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const { Miniflare } = mfpkg;
-console.log("P12 final: cross-stream integration (displays, sandbox, Mapping Center, league gate, corrections, friends, entitlements)");
+console.log("P12 final: cross-stream integration (displays, sandbox, Mapping Center, league gate, corrections, friends, entitlements, tee categories, branding, account routes)");
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
@@ -318,6 +318,149 @@ console.log("6. a withdrawn entitlement stops creation only (H x B, C, F)");
   const re = await post(`/api/league/${lg.code}/join`, CH, { attachOnly: true }, V2);
   ok(re.ok === true && re.memberId === cj.memberId, `6: (F) and the commissioner's account still re-attaches to its own roster spot on another device (${re.s} ${re.error || ""})`);
   await ent({ action: "clear", subject: "acct:" + CH.id, feature: "league.personal", reason: "integration test: restored" }); }
+
+// ================================================================ 7. tee categories x the round's identity record (gap 2 x gap 1)
+console.log("7. a golfer's category row x what the round records about its course (gap 2 x gap 1)");
+const G_PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4], G_SI = G_PARS.map((_, i) => ((i * 7) % 18) + 1);
+const gRows = (yf) => G_PARS.map((par, i) => ({ num: i + 1, par, si: G_SI[i], yards: Math.round(par * yf) }));
+// The White tee prints a women's row: hole 1 is a par 5, holes 1 and 3 swap stroke index, and it has its own rating.
+const G_WHITE = { name: "White", rating: 70.1, slope: 124, ratings: { M: { rating: 70.1, slope: 124 }, F: { rating: 75.3, slope: 131 } }, holes: gRows(92).map((h, i) => (i === 0 ? { ...h, byCat: { F: { par: 5, si: 15 } } } : i === 2 ? { ...h, byCat: { F: { si: 1 } } } : h)) };
+const G_BLUE = { name: "Blue", rating: 72.4, slope: 130, holes: gRows(100) };
+const GLEN = await cat("upsert", { name: "Category Glen Golf Club", where: "Glen, ON", holes: G_BLUE.holes, tees: [G_BLUE, G_WHITE], defaultTee: "Blue", source: "provider", coordSrc: "provider", lat: 45.5, lng: -75.5 });
+const gWhiteBase = G_WHITE.holes.map(({ byCat, ...h }) => h);
+const stOf = async (code, a = GOLF) => { const r = await get(`/api/round/${code}`, a); return r.state || r; };
+const withRef = (code) => until(async () => { const x = await stOf(code); return x && x.mapRef ? x : null; }, 15000);
+const glenRound = () => post("/api/round", GOLF, { name: "Sat", formats: { net: true, gross: true }, handicapMode: "perHole", courseName: "Category Glen Golf Club", courseWhere: "Glen, ON", courseId: GLEN.id, lat: 45.5, lng: -75.5, teeName: "White", defaultTee: "White", tees: [G_BLUE, G_WHITE], course: gWhiteBase, courseLayout: "18",
+  players: [{ id: "p1", name: "Sam", hcp: 5, cat: "" }, { id: "p2", name: "Ann", hcp: 5, cat: "F" }] });
+const gr1 = await glenRound(); const gs1 = await withRef(gr1.code);
+{ const pc = gs1 && gs1.playerCards ? gs1.playerCards : {}; const ref = gs1 ? gs1.mapRef : {};
+  ok(gr1.s === 200 && !!gs1 && Object.keys(pc).join() === "p2" && pc.p2.src === "catalog" && pc.p2.category === "F" && pc.p2.holes[0].par === 5 && pc.p2.holes[0].si === 15 && pc.p2.holes[2].si === 1 && pc.p2.rating === 75.3 && pc.p2.slope === 131 && gs1.course[0].par === 4 && gs1.course[0].si === 1 && !gs1.teeCategory,
+    `7: an everyday round keeps the round's own card and stores the women's row, resolved from the catalog, for the one golfer who plays it (${gr1.s} ${JSON.stringify(Object.keys(pc))} ${pc.p2 && pc.p2.src})`);
+  ok(ref.cid === GLEN.id && /^c18-[a-z0-9]+$/.test(String(ref.cardRev)) && ref.layout === null && ref.geoSig === null && ref.source === "none",
+    `7: the same round records which scorecard revision of that course it was created against (and no geometry: the provider had nothing) (${JSON.stringify(ref)})`);
+  // an administrator corrects ONLY the women's row (hole 2 is a par 6 for women); the tee's own rows do not change
+  const rec = await get(`/api/courses/${GLEN.id}`, GOLF);
+  const chg = await adm("/api/admin/courses/correct", { id: GLEN.id, baseVersion: rec.version, reason: "women's hole 2 par from the printed card", evidence: "printed card, women's par row", holes: [{ num: 2, tee: "White", category: "F", par: 6 }] });
+  const after = await stOf(gr1.code);
+  ok(chg.ok === true && after.playerCards.p2.holes[1].par === 5 && JSON.stringify(after.playerCards) === JSON.stringify(gs1.playerCards) && JSON.stringify(after.mapRef) === JSON.stringify(ref) && JSON.stringify(after.course) === JSON.stringify(gs1.course),
+    `7: a later correction of the women's row changes nothing on the round already played: its golfers' cards, its own card and its reference are as stored (${chg.s} ${chg.error || ""})`);
+  const gr2 = await glenRound(); const gs2 = await withRef(gr2.code);
+  ok(!!gs2 && gs2.playerCards.p2.holes[1].par === 6 && gs2.playerCards.p2.holes[0].par === 5 && gs2.course[1].par === 5, "7: a round created after the correction scores that golfer on the corrected women's row; the tee's own row is unchanged");
+  // The revision names the tee rows (par, stroke index, yardage of every tee). Category rows are not part of it: the
+  // rows a golfer was scored on are kept in full on the round itself (above), which is the record of what was played.
+  ok(!!gs2 && gs2.mapRef.cardRev === ref.cardRev && gs2.mapRef.cid === GLEN.id, `7: a category-only correction leaves the course's scorecard revision as it was (${gs2 && gs2.mapRef.cardRev} / ${ref.cardRev}); the per-golfer rows on each round tell the two apart`);
+  ok((await post(`/api/round/${gr1.code}/mapref`, GOLF, { cid: GLEN.id, cardRev: "c18-forged", geoSig: null })).s === 404 && (await stOf(gr1.code)).mapRef.cardRev === ref.cardRev, "7: no public route rewrites the reference"); }
+
+// ================================================================ 8. tee categories x tournament boards, displays and branding (gap 2 x gap 3)
+console.log("8. a tournament on the women's row x TV board, spectator page and branding (gap 2 x gap 3)");
+const PNG1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const wsOf = async (code) => { const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } }); const ws = res.webSocket; const inbox = []; ws.accept(); ws.addEventListener("message", (e) => { try { inbox.push(JSON.parse(e.data)); } catch { /* */ } });
+  return { send: (o) => ws.send(JSON.stringify(o)), waitFor: (pred, ms = 4000) => until(() => inbox.find(pred) || null, ms), close: () => { try { ws.close(); } catch { /* */ } } }; };
+const okey2 = (await get(`/api/org/${ORD}/tv-key`, GOLF)).key || okey;
+{ const F_PARS = G_PARS.map((p, i) => (i === 0 ? 5 : i === 1 ? 6 : p)), F_SI = G_SI.map((x, i) => (i === 0 ? 15 : i === 2 ? 1 : x));
+  const tcourse = (o = {}) => ({ id: GLEN.id, name: "Category Glen Golf Club", where: "Glen, ON", teeName: "White", teeCategory: "F", layout: "18", holeNums: G_PARS.map((_, i) => i + 1), pars: F_PARS, si: F_SI, yards: G_WHITE.holes.map((h) => h.yards), rating: 75.3, slope: 131, ...o });
+  const mkT = (name, crs) => post(`/api/org/${ORD}/tournament`, GOLF, { cfg: { name, startsAt: Date.now() + 2 * 3600000, course: crs, format: "gross", rounds: 1, checkin: "none", groupSize: 4 } });
+  const stale = await mkT("Stale Row Open", tcourse({ pars: G_PARS.map((p, i) => (i === 0 ? 5 : p)) }));
+  ok(stale.ok === false && !stale.code, `8: the women's row as it was BEFORE the correction is refused for a competition (the catalog is the authority) (${stale.s} ${stale.error})`);
+  const tr = await mkT("Ladies Open", tcourse()); const tadm = (b) => post(`/api/org/${ORD}/tournament/${tr.code}/admin`, GOLF, b);
+  await tadm({ action: "publish" }); const AVA = await acct("Ava Reed"); await post(`/api/tournament/${tr.code}/register`, AVA, { name: "Ava Reed", hcpIndex: 10 });
+  await tadm({ action: "drawGroups" }); const started = await tadm({ action: "start" });
+  const v = await get(`/api/tournament/${tr.code}`, GOLF);
+  ok(tr.ok === true && started.ok === true && v.frozen?.course?.teeCategory === "F" && v.frozen.course.rating === 75.3, `8: the tournament starts on the corrected women's row (${tr.error || ""} ${started.error || ""})`);
+  const set = await post(`/api/org/${ORD}/event-brand/${tr.code}`, GOLF, { title: "Ladies Open presented by Glen Motors", banner: { name: "Glen Motors", img: PNG1 } });
+  await post(`/api/org/${ORD}/tournament/${tr.code}/share`, GOLF, { action: "settings", display: true });
+  const wkey = (await post(`/api/org/${ORD}/tournament/${tr.code}/share`, GOLF, { action: "create" })).key;
+  // Ava plays hole 1 in five and hole 2 in six: level par on the women's row (5 + 6), two over on the tee's own row (4 + 5)
+  const pl = await post(`/api/tournament/${tr.code}/play`, AVA, {}); const c = await wsOf(tr.code);
+  c.send({ type: "identify", pid: pl.pid, sk: pl.sk, rid: 1 }); await c.waitFor((m) => m.type === "identified");
+  const sc = async (hole, value, seq) => { const opId = "op_" + rnd(8); c.send({ type: "op", op: { opId, kind: "score", player: pl.pid, hole, value, scorer: "dev", seq, basis: 0 } }); return c.waitFor((m) => m.type === "opAck" && m.opId === opId); };
+  const a1 = await sc(1, 5, 1), a2 = await sc(2, 6, 2); c.close();
+  const rowOf = (pay) => { const b = (pay.boards || [])[0]; return b && b.rows ? b.rows[0] : null; };
+  const tvRow = await until(async () => { const t = await get(`/api/org/${ORD}/tv-tour`, null, { "x-tv-key": okey2 }); const r = t.boards && t.boards[0] ? rowOf(t.boards[0]) : null; return r && String(r.thru) === "2" ? { r, t } : null; }, 8000);
+  const w = await get(`/api/tournament/watch/${ORD}`, null, { "x-watch-key": wkey }); const wRow = rowOf(w);
+  ok(!!a1 && a1.applied === true && !!a2 && a2.applied === true && !!tvRow && tvRow.r.toPar === "E" && !!wRow && wRow.toPar === "E" && String(wRow.thru) === "2",
+    `8: the clubhouse TV board and the spectator page both show her level par through two, against the women's par (TV ${JSON.stringify(tvRow && tvRow.r)}, spectator ${JSON.stringify(wRow)})`);
+  const tb = await get(`/api/org/${ORD}/tv-brand`, null, { "x-tv-key": okey2 }); const sid = tvRow ? tvRow.t.boards[0].sid : "";
+  const wx = await get(`/api/org/${ORD}/watch-extras`, null, { "x-watch-key": wkey });
+  ok(set.ok === true && tb.s === 200 && Object.keys(tb.brands).join() === sid && tb.brands[sid].title === "Ladies Open presented by Glen Motors" && wx.s === 200 && wx.brand.banner.name === "Glen Motors" && wx.course.name === "Category Glen Golf Club" && wx.state === "unmapped" && wx.map === null,
+    `8: the same board carries the event's branding on the TV (by its opaque id) and on the spectator page; a course with no drawing is said to be unmapped, never drawn (${tb.s} ${wx.s} ${wx.state})`);
+  ok(![tvRow ? tvRow.t._text : "", w._text, tb._text, wx._text].some((t) => t.includes(tr.code) || /Ava Reed|75\.3|"teeCategory"|"hcp/.test(t)), "8: none of the four public payloads carries the event code, a full name, a handicap, the rating or the category"); }
+
+// ================================================================ 9. the test club: branding, tournament boards, leagues and Cups (gap 4 x gap 3)
+console.log("9. the test club's own display x tester-only tournaments, leagues and Cups, with branding (gap 4 x gap 3)");
+{ const wh = sbxCard.tees.find((t) => t.name === "White");
+  const scourse = { id: tc.course.id, name: SBX_NAME, where: sbxCard.where, teeName: "White", layout: "18", holeNums: white.map((h) => h.num), pars: white.map((h) => h.par), si: white.map((h) => h.si), yards: white.map((h) => h.yards), rating: wh.rating, slope: wh.slope };
+  const str = await post(`/api/org/${SBO}/tournament`, STAFF, { cfg: { name: "Zqx Test Open", startsAt: Date.now() + 2 * 3600000, course: scourse, format: "gross", rounds: 1, checkin: "none", groupSize: 4 } });
+  const sadm = (b) => post(`/api/org/${SBO}/tournament/${str.code}/admin`, STAFF, b);
+  await sadm({ action: "publish" }); await post(`/api/tournament/${str.code}/register`, OWN, { name: "Olive Wren", hcpIndex: 10 }); await sadm({ action: "drawGroups" }); const sst = await sadm({ action: "start" });
+  ok(str.ok === true && str.env === "test" && sst.ok === true, `9 setup: a live tournament of the test club on its synthetic course (${str.error || ""} ${sst.error || ""})`);
+  const brand = { title: "Zqx Test Open presented by Nobody", banner: { name: "Zqx Sponsor", img: PNG1 } };
+  const eb = (a, b) => (b === undefined ? get(`/api/org/${SBO}/event-brand/${str.code}`, a) : post(`/api/org/${SBO}/event-brand/${str.code}`, a, b));
+  const no1 = await eb(GOLF, brand), no2 = await eb(null, brand), no3 = await post(`/api/org/${ORD}/event-brand/${str.code}`, GOLF, brand);
+  ok(no1.s === 403 && no2.s === 401 && no3.s === 403 && (await eb(STAFF)).brand === null, `9: a golfer outside the test club (403), a visitor (401) and another club's owner through their own club (403) cannot brand a test-club event; nothing was stored (${no1.s} ${no2.s} ${no3.s})`);
+  const set = await eb(STAFF, brand), rd = await eb(STAFF);
+  ok(set.s === 200 && set.ok === true && rd.brand.title === brand.title && rd.brand.banner.name === "Zqx Sponsor", `9: test-club staff (a tester) brand the test club's own tournament through the staff sheet's route (${set.s} ${set.error || ""})`);
+  const pubA = await get(`/api/round/${str.code}/sponsors`, null), pubG = await get(`/api/round/${str.code}/sponsors`, GOLF), pubT = await get(`/api/round/${str.code}/sponsors`, OWN);
+  ok(pubA.s === 403 && pubG.s === 403 && !/Zqx/.test(pubA._text + pubG._text) && pubT.s === 200 && pubT.title === brand.title, `9: the branding of a test event is read by testers only (visitor ${pubA.s}, non-tester ${pubG.s}, tester ${pubT.s})`);
+  await post(`/api/org/${SBO}/tournament/${str.code}/share`, STAFF, { action: "settings", display: true });
+  const tt = await get(`/api/org/${SBO}/tv-tour`, null, { "x-tv-key": skey }), tb = await get(`/api/org/${SBO}/tv-brand`, null, { "x-tv-key": skey });
+  const sids = (tt.boards || []).map((b) => b.sid);
+  ok(tt.s === 200 && sids.length === 1 && tt.boards[0].name === "Zqx Test Open" && tt.boards[0].boards[0].rows.length === 1 && tt.boards[0].boards[0].rows[0].name === "O.W.",
+    `9: the test club's own display link shows its tester-only tournament board, as it already shows its pace board (before the merge fix the board list was empty while the branding was sent) (${tt.s} ${JSON.stringify(tt.boards || tt).slice(0, 120)})`);
+  ok(tb.s === 200 && Object.keys(tb.brands).join() === sids.join() && sids.length === 1 && tb.brands[sids[0]].title === brand.title, `9: every branding the display receives belongs to a board it shows (${Object.keys(tb.brands || {}).join()} / ${sids.join()})`);
+  const ttS = await get(`/api/org/${SBO}/tv-tour`, STAFF), ttG = await get(`/api/org/${SBO}/tv-tour`, GOLF), ttO = await get(`/api/org/${SBO}/tv-tour`, null, { "x-tv-key": okey2 }), tbO = await get(`/api/org/${SBO}/tv-brand`, null, { "x-tv-key": okey2 }), tbG = await get(`/api/org/${SBO}/tv-brand`, GOLF);
+  ok(ttS.s === 200 && (ttS.boards || []).length === 1 && ttG.s === 403 && ttO.s === 403 && tbO.s === 403 && tbG.s === 403 && !/Zqx/.test(ttG._text + ttO._text + tbO._text + tbG._text), `9: signed-in staff see the same board; a golfer outside the test club and another club's display key get neither the board nor the branding (${ttS.s} ${ttG.s} ${ttO.s} ${tbO.s} ${tbG.s})`);
+  const oTT = await get(`/api/org/${ORD}/tv-tour`, null, { "x-tv-key": okey2 }), oTB = await get(`/api/org/${ORD}/tv-brand`, null, { "x-tv-key": okey2 });
+  ok(oTT.s === 200 && oTB.s === 200 && !/Zqx/.test(oTT._text + oTB._text) && (oTT.boards || []).every((b) => b.name === "Ladies Open"), "9: an ordinary club's display shows only its own tournament and branding, nothing of the test club");
+  // the spectator link of a test tournament: testers only (the tournament engine answers a non-tester as if it did not exist)
+  const swk = (await post(`/api/org/${SBO}/tournament/${str.code}/share`, STAFF, { action: "create" })).key;
+  const wA = await get(`/api/tournament/watch/${SBO}`, null, { "x-watch-key": swk }), xA = await get(`/api/org/${SBO}/watch-extras`, null, { "x-watch-key": swk }), xG = await get(`/api/org/${SBO}/watch-extras`, GOLF, { "x-watch-key": swk });
+  const wT = await get(`/api/tournament/watch/${SBO}`, OWN, { "x-watch-key": swk }), xT = await get(`/api/org/${SBO}/watch-extras`, OWN, { "x-watch-key": swk });
+  ok(!!swk && wA.s === 403 && xA.s === 403 && xG.s === 403 && !/Zqx/.test(wA._text + xA._text + xG._text), `9: a visitor or a non-tester holding a test tournament's spectator link gets neither the board nor its branding (${wA.s} ${xA.s} ${xG.s})`);
+  ok(wT.s === 200 && wT.name === "Zqx Test Open" && xT.s === 200 && xT.brand.title === brand.title && xT.state === "unset" && xT.course === null && xT.map === null, `9: a tester gets both, and the synthetic test course is never offered as a spectator map (${wT.s} ${xT.s} ${xT.state})`);
+  // leagues and Cups of the test club: the display key is not a golfer's credential
+  const LG = await post(`/api/org/${SBO}/league`, STAFF, { name: "Zqx Test League", tz: "America/Chicago" }), CP = await post(`/api/org/${SBO}/cup`, STAFF, { cfg: { name: "Zqx Test Cup" } });
+  const cK = await get(`/api/cup/${CP.code}`, null, { "x-tv-key": skey }), lK = await get(`/api/league/${LG.code}/info`, null, { "x-tv-key": skey }), cG = await get(`/api/cup/${CP.code}`, GOLF), lG = await get(`/api/league/${LG.code}/info`, GOLF);
+  ok(LG.ok && CP.ok && LG.env === "test" && CP.env === "test" && [cK, lK, cG, lG].every((r) => r.s === 403 && r.error === "sandbox-auth" && !/Zqx/.test(r._text)), `9: a test-club league and Ryder Cup refuse a visitor who holds the test club's display key and a signed-in non-tester alike (${cK.s} ${lK.s} ${cG.s} ${lG.s})`);
+  const cT = await get(`/api/cup/${CP.code}`, OWN), lT = await get(`/api/league/${LG.code}/info`, OWN);
+  ok(cT.s === 200 && lT.s === 200 && /Zqx Test Cup/.test(cT._text) && /Zqx Test League/.test(lT._text), `9: a tester reads both (${cT.s} ${lT.s})`);
+  const tvK = await get(`/api/org/${SBO}/tv`, null, { "x-tv-key": skey }), dK = await get(`/api/org/${SBO}/display`, null, { "x-tv-key": skey }), dO = await get(`/api/org/${ORD}/display`, null, { "x-tv-key": okey2 });
+  ok(tvK.s === 200 && dK.s === 200 && dO.s === 200 && ![tvK, dK, dO, tt, tb].some((r) => r._text.includes(LG.code) || r._text.includes(CP.code) || /Zqx Test (League|Cup)/.test(r._text)), "9: no display payload (pace, course, tournament boards, branding) names a league or Ryder Cup or carries its code");
+  const comps = await get(`/api/org/${SBO}/competitions`, STAFF), compsG = await get(`/api/org/${SBO}/competitions`, GOLF);
+  ok(comps.s === 200 && comps.competitions.map((x) => x.type).sort().join() === "cup,league" && compsG.s === 403 && !/Zqx/.test(compsG._text), "9: test-club staff still manage both from the club; an outsider sees neither"); }
+
+// ================================================================ 10. gap 4's account, claim and administrator routes: one account never reads another's
+console.log("10. account league list, deletion request, course claims and the administrator's views (gap 4)");
+{ const A1 = await acct("Ann Private"), B1 = await acct("Bo Other");
+  const PL = await post("/api/league/create", A1, { name: "Ann's League", creatorName: "Ann" });
+  const p1 = await put("/api/account/league", A1, { code: PL.code, name: "Ann's League" });
+  const mine = await get("/api/account/leagues", A1), theirs = await get("/api/account/leagues", B1), anon = await get("/api/account/leagues", null);
+  ok(PL.ok && p1.ok === true && mine.s === 200 && mine.leagues.length === 1 && mine.leagues[0].code === PL.code && Object.keys(mine.leagues[0]).sort().join() === "code,name,ts" && mine.leagues[0].name === "Ann's League" && theirs.s === 200 && theirs.leagues.length === 0 && anon.s === 401,
+    `10: an account's league list holds the code, the name and when it was added, nothing else; it is read by that account alone, and needs a sign-in (${mine.s} ${JSON.stringify(mine.leagues)} ${theirs.leagues && theirs.leagues.length} ${anon.s})`);
+  // The list is the account's own note of codes: an entry opens nothing. A non-tester who writes a test-club league's
+  // code on their own list is still refused by that league, and learns nothing of it from the list.
+  const LG2 = await post(`/api/org/${SBO}/league`, STAFF, { name: "Zqx Second League", tz: "America/Chicago" });
+  const pS = await put("/api/account/league", B1, { code: LG2.code, name: "my guess" }); const afterS = await get("/api/account/leagues", B1);
+  const viaList = await get(`/api/league/${LG2.code}/info`, B1), attach = await post(`/api/league/${LG2.code}/join`, B1, { attachOnly: true });
+  ok(LG2.ok && pS.s === 200 && afterS.leagues.length === 1 && afterS.leagues[0].name === "my guess" && !/Zqx/.test(afterS._text) && viaList.s === 403 && viaList.error === "sandbox-auth" && attach.s === 403 && attach.error === "sandbox-auth" && !/Zqx/.test(viaList._text + attach._text),
+    `10: a code on a non-tester's own list opens nothing: the test-club league still refuses the read and the re-attach, and its name is never told (${pS.s} ${viaList.s} ${attach.s})`);
+  const d0 = await get("/api/account/deletion-request", A1), dAnon = await get("/api/account/deletion-request", null);
+  const dReq = await post("/api/account/deletion-request", A1, { action: "request", confirm: true });
+  const dA = await get("/api/account/deletion-request", A1), dB = await get("/api/account/deletion-request", B1);
+  ok(d0.s === 200 && d0.request === null && d0.executed === false && dAnon.s === 401 && dReq.s === 200 && dReq.ok === true && !!dA.request && dA.executed === false && dB.request === null,
+    `10: a deletion request is filed by the account itself, deletes nothing, and is invisible to another account (${dReq.s} ${dReq.error || ""} ${JSON.stringify(dA.request).slice(0, 80)})`);
+  const stillThere = await get("/api/account/leagues", A1);
+  ok(stillThere.s === 200 && stillThere.leagues.length === 1 && stillThere.leagues[0].code === PL.code, "10: the account still works after the request (nothing was removed)");
+  const cAnon = await get("/api/course-claims", null), cl = await post("/api/course-claims", A1, { courseId: GLEN.id, courseName: "Category Glen Golf Club", where: "Glen, ON", role: "General manager", contact: "ann@example.com", evidence: "I am the general manager; call the pro shop to confirm." });
+  const cA = await get("/api/course-claims", A1), cB = await get("/api/course-claims", B1);
+  ok(cAnon.s === 401 && cl.s === 200 && cl.ok === true && Array.isArray(cl.granted) && cl.granted.length === 0 && cA.claims.length === 1 && cA.claims[0].course === "Category Glen Golf Club" && cB.claims.length === 0 && !/ann@example\.com/.test(cB._text), `10: a course claim is filed by a signed-in golfer and listed to that golfer only (${cl.s} ${cl.error || ""} ${cA.claims && cA.claims.length})`);
+  const orgView = await get(`/api/org/${ORD}/get`, GOLF);
+  ok(orgView.s === 200 && !JSON.stringify(orgView).includes(A1.id), "10: filing a claim grants nothing: the claimant is a member of no club");
+  const admPaths = ["/api/admin/security-log", "/api/admin/account-deletions", "/api/admin/course-claims"];
+  const refused = []; for (const pth of admPaths) for (const who of [null, A1, GOLF]) { const r = await get(pth, who); if (r.s !== 401 || /ann@example|Ann Private/.test(r._text)) refused.push(`${pth} ${who ? who.name : "anon"} ${r.s}`); }
+  ok(refused.length === 0, `10: the administrator's security log, deletion requests and claims are refused to a visitor, the requester and a club owner (${refused.join("; ") || "all 401"})`);
+  const aDel = await adm("/api/admin/account-deletions"), aCl = await adm("/api/admin/course-claims"), aOwn = await get("/api/admin/course-claims", OWN);
+  ok(aDel.s === 200 && aDel._text.includes(A1.id) && aCl.s === 200 && aCl._text.includes(GLEN.id) && aOwn.s === 401 && !aOwn._text.includes(GLEN.id), `10: the administrator's key reads the request and the claim; a platform owner's account alone does not (administrator accounts are off by default) (${aDel.s} ${aCl.s} ${aOwn.s})`); }
 
 await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch { /* */ }
 console.log(`${pass} passed, ${fail} failed`);
