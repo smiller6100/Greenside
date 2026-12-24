@@ -10,6 +10,9 @@ ux/live_scorecard_app_test.mjs
 ux/hole_parity_test.mjs
 ux/score_ops_integrity_test.mjs
 ux/score_validity_app_test.mjs
+ux/final_sync_report_count_test.mjs
+ux/final_staff_poll_hidden_test.mjs
+ux/wslg_sync_report_test.mjs
 ux/owner5b_round_app_test.mjs
 ux/rshared3_coursepicker_test.mjs
 ux/p3_course_test.mjs

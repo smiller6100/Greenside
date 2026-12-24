@@ -359,15 +359,28 @@ export default function CourseMgmt() {
     if (pre && !orgRef.current) openOrg(pre);
     loadOrgs();
     /* eslint-disable-next-line */ }, []);
-  useEffect(() => { if (!orgId) return; const t = setInterval(poll, 20000); return () => clearInterval(t); /* eslint-disable-next-line */ }, [orgId]);
+  // FINAL §J — poll only while the page can be seen. A console left open in a background tab or on a locked tablet used
+  // to re-read the board every 20 s all day for nobody; now it waits, and re-reads at once when it is shown again (so a
+  // revoked role or a changed board is applied before anyone can act on the old one).
+  useEffect(() => {
+    if (!orgId) return;
+    const seen = () => document.visibilityState !== "hidden";
+    const t = setInterval(() => { if (seen()) poll(); }, 20000);
+    const onVis = () => { if (seen()) poll(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
+    /* eslint-disable-next-line */ }, [orgId]);
   // F-D — the clubhouse board reads the PUBLIC minimal TV endpoint (the same payload a clubhouse display
   // gets), so the staff preview can never show more than the TV does.
   useEffect(() => {
     if (!orgId || section !== "clubhouse") return;
     let live = true; const forOrg = orgId;
     const load = async () => { const r = await fetchTv(forOrg); if (!live || orgRef.current !== forOrg) return; if (r.ok) { setTvData(r.data); setTvErr(""); } else setTvErr(r.status === 403 ? "Your role cannot view this board." : "Couldn't refresh the board. Retrying."); };
-    setTvData(null); load(); const t = setInterval(load, 20000);
-    return () => { live = false; clearInterval(t); };
+    const seen = () => document.visibilityState !== "hidden";   // FINAL §J — as above: no preview polling while hidden
+    const onVis = () => { if (seen()) load(); };
+    setTvData(null); load(); const t = setInterval(() => { if (seen()) load(); }, 20000);
+    document.addEventListener("visibilitychange", onVis);
+    return () => { live = false; clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
   }, [orgId, section]);
   // Keep the outing-detail deep link in sync with the URL (navigation, back/forward, refresh).
   useEffect(() => {

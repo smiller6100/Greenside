@@ -322,6 +322,8 @@ export class CupEvent implements DurableObject {
       if (fail && fail.n > 0 && fail.mode === "ackloss") { await this.ctx.storage.put("__fs8fail", { ...fail, n: fail.n - 1 }); return Response.json({ ok: false, error: "test-ack-lost" }, { status: 500 }); }
       return Response.json({ ok: true, dropped: n, closed });
     }
+    // CAPACITY bench seam (TEST_MODE only): kill THIS object mid-request (simulated individual object failure).
+    if (url.hostname === "do" && url.pathname.endsWith("/__abort") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") { (this.ctx as any).abort("capacity bench: simulated object failure"); return new Response("aborted"); }
     if (url.hostname === "do" && url.pathname.endsWith("/__test_fs8") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
       const b = await request.json<any>().catch(() => ({}));
       if (b.peek) return Response.json({ ok: true, retired: !!(await this.ctx.storage.get("fs8Retired")), legacyIs: b.legacy ? String(b.legacy) === String((await this.ctx.storage.get("adminToken")) || "") : undefined, grants: Object.values((await this.ctx.storage.get<any>("staffGrants")) || {}), audit: (await this.ctx.storage.get<any[]>("staffAudit")) || [], sockets: this.ctx.getWebSockets().map((w) => { try { return w.deserializeAttachment(); } catch { return null; } }) });

@@ -354,6 +354,8 @@ run "CUP9 private tournament child rounds (intel)" "node" worker/cup9_intel_test
 run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_intel_eval_test.mjs
 run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
 run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
+run "FINAL geocode miss memo (provider demand)" "node" worker/final_geocode_miss_test.mjs
+run "FINAL capacity: mixed scenario, 3 courses / 60 golfers (local simulation)" "node" worker/capacity_mixed_bench.mjs "CAPM_COURSES=3"
 # RUNNER:SUITES-END
 
 echo ""
