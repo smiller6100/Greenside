@@ -116,6 +116,7 @@ bundle worker/providerCards.ts     provider_cards_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
 bundle src/lib/account.ts           acct_bundle.mjs
 bundle src/lib/outbox.ts            outbox_bundle.mjs
+bundle src/lib/pickQueue.ts         pickqueue_bundle.mjs
 bundle src/lib/holeNav.ts           holenav_bundle.mjs
 bundle src/lib/gpsPolicy.ts         gpspolicy_bundle.mjs
 bundle src/lib/bag.ts               bag_bundle.mjs
@@ -219,6 +220,7 @@ run "package A acceptance (2acct)"  "node" worker/package_a_acceptance_test.mjs
 run "package A client corrections"  "node" worker/package_a_client_test.mjs
 run "package B1 scoring sync (DO)"   "node" worker/b1_scoring_sync_test.mjs
 run "package B1 durable outbox"      "node" worker/b1_outbox_test.mjs
+run "XG side-game pick queue (wolf / BBB / press intents)" "node" worker/xg_pickqueue_test.mjs
 run "package B1 D-closure (D02/D04)" "node" worker/b1_dclosure_test.mjs
 run "package B2 scoring correctness" "node" worker/b2_scoring_correctness_test.mjs
 run "package B2 account convergence"  "node" worker/b2_account_history_test.mjs

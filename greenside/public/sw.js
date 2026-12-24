@@ -21,8 +21,22 @@ self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))));
 });
 
+// First visit: the page's own script and stylesheet were fetched BEFORE this worker took control, so they never went
+// through the runtime cache below, and a golfer who lost signal during their very first round and reopened the app
+// got a blank page. The page now tells the worker which same-origin static files it has loaded (WARM); any that are
+// not cached yet are fetched (normally straight from the browser's HTTP cache) and stored. /api is never cached.
+function warm(urls) {
+  return caches.open(CACHE).then((c) => Promise.all(urls.slice(0, 120).map((u) => {
+    let url; try { url = new URL(u, self.location.origin); } catch { return null; }
+    if (url.origin !== self.location.origin || url.pathname.startsWith("/api") || url.pathname === "/sw.js") return null;
+    return c.match(url.href).then((hit) => hit || fetch(url.href).then((res) => { if (res && res.ok && res.type === "basic") return c.put(url.href, res); }))
+      .catch(() => {});
+  })));
+}
+
 self.addEventListener("message", (e) => {
   if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
+  if (e.data && e.data.type === "WARM" && Array.isArray(e.data.urls)) e.waitUntil(warm(e.data.urls));
 });
 
 self.addEventListener("activate", (e) => {

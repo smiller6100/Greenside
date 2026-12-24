@@ -5,6 +5,7 @@ import { applyFirWire, validFirWire } from "./fairway";
 import { DeltaTracker } from "./roundDelta"; // WS-DELTA
 import { sbxKnown, sbxTicket, sbxMint, sbxHeaders } from "./sandboxPass"; // P12R §3 / P12R3
 import { getAccount } from "./account";
+import { loadPicks, savePicks, overlayPicks, settlePicks, pickMessage, wolfIntent, bbbIntent, pressIntent, type PickIntent, type PickMap } from "./pickQueue";
 /** localhost / 127.x / [::1]: a locally served copy of the app (never the live site). */
 export const isLoopbackHost = (hostname: string): boolean => /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/i.test(String(hostname || ""));
 
@@ -15,7 +16,7 @@ function deviceId(): string {
   catch { return "dev-ephemeral"; }
 }
 
-export type SyncInfo = { pending: number; pendingList: outbox.OutboxEntry[]; conflicts: outbox.OutboxEntry[]; rejections: outbox.OutboxEntry[]; storageError: boolean; durable: boolean };
+export type SyncInfo = { pending: number; pendingList: outbox.OutboxEntry[]; conflicts: outbox.OutboxEntry[]; rejections: outbox.OutboxEntry[]; storageError: boolean; durable: boolean; /** side-game picks (wolf, BBB, press) made on this phone that the round has not shown back yet */ picks?: number };
 export type CellStatus = "empty" | "pending" | "confirmed" | "conflict" | "rejected";
 
 // Package B B-1/C06 — cache the last round state SCOPED BY IDENTITY (gs:rstate:<code>:<authId>) so an offline
@@ -52,16 +53,22 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // The authorization identity a score is made under; replay is scoped to it so a pending op is never
   // replayed under a different identity after an account switch / logout / credential rotation.
   const authIdOf = () => `${guestAuthId()}:${meRef.current || ""}`;
-  const [state, setState] = useState<RoundState | null>(() => loadCachedState(code, `${guestAuthId()}:${me || ""}`));
+  // Side-game picks kept on the device until the round shows them (src/lib/pickQueue.ts): laid over the cached state
+  // too, so a round reopened with no signal still shows what the golfer tapped.
+  const picksRef = useRef<PickMap>(loadPicks(typeof localStorage === "undefined" ? null : localStorage, code));
+  const pickSentRef = useRef<{ sock: WebSocket | null; at: Record<string, number> }>({ sock: null, at: {} });
+  const [state, setState] = useState<RoundState | null>(() => overlayPicks(loadCachedState(code, `${guestAuthId()}:${me || ""}`), picksRef.current));
   const stateRef = useRef<RoundState | null>(state); stateRef.current = state;
   const storageErrRef = useRef(false);
   const serverBaseRef = useRef<any>(null);   // Fix E — the last authoritative server state (base, before optimistic overlay)
   // 2E — automatic bounded retry/backoff for transiently-deferred ops, so the golfer never has to reconnect
   // or manage sync by hand. Reset on any successful ack; cleared on disconnect (reconnect replays anyway).
   const retryRef = useRef<{ attempts: number; timer: ReturnType<typeof setTimeout> | null }>({ attempts: 0, timer: null });
+  // Ack watchdog bookkeeping: how many score changes are waiting, since when, and when the round last answered one.
+  const pendingNRef = useRef(0), pendingSinceRef = useRef(0), lastAckRef = useRef(0);
   const refreshSync = async () => {
     const who = authIdOf(), g = sessionGen();   // 2E — never apply a stale async read after an identity/session change
-    try { const [pendingList, conflicts, rejections] = await Promise.all([outbox.pending(code, who), outbox.conflicts(code, who), outbox.rejections(code, who)]); if (authIdOf() !== who || sessionGen() !== g) return; setSyncInfo({ pending: pendingList.length, pendingList, conflicts, rejections, storageError: storageErrRef.current, durable: outbox.durable() }); }
+    try { const [pendingList, conflicts, rejections] = await Promise.all([outbox.pending(code, who), outbox.conflicts(code, who), outbox.rejections(code, who)]); if (authIdOf() !== who || sessionGen() !== g) return; if (pendingList.length && !pendingNRef.current) pendingSinceRef.current = Date.now(); pendingNRef.current = pendingList.length; setSyncInfo({ pending: pendingList.length, pendingList, conflicts, rejections, storageError: storageErrRef.current, durable: outbox.durable(), picks: Object.keys(picksRef.current).length }); }
     catch { /* */ }
   };
   // The basis for a new edit is the AUTHORITATIVE server revision last observed for that cell (from broadcast
@@ -178,7 +185,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       wsRef.current = sock;
       // B1-C05/D03 — identify (authenticate) on open; the outbox is replayed ONLY after the server's positive
       // `identified` ack, never on the pre-auth initial state broadcast.
-      sock.onopen = () => { if (alive) { opened = true; fails = 0; setConnected(true); readyRef.current = null; identify(sock); } };
+      sock.onopen = () => { if (alive) { opened = true; fails = 0; setConnected(true); readyRef.current = null; identify(sock); flushPicks(); } };
       sock.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
@@ -232,8 +239,8 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           // retried automatically with bounded backoff — never a terminal rejection, never a false "saved".
           // A1 — on a terminal rejection the display reverts to the authoritative value (server base + the still-
           // pending overlay); the refused attempt stays listed (editor issue + review bar) for Try again / Discard.
-          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) { retryRef.current.attempts = 0; if (d.cellKey && d.rev != null) ackedRevRef.current[String(d.cellKey)] = Number(d.rev) || 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(() => { if (serverBaseRef.current) reconcile(serverBaseRef.current); refreshSync(); }); else refreshSync(); }
-          else if (d.type === "opConflict" && d.opId) { outbox.markConflict(d.opId, Number(d.server?.rev) || 0, d.server?.value).then(refreshSync); }
+          else if (d.type === "opAck" && d.opId) { lastAckRef.current = Date.now(); if (d.applied || d.dup) { retryRef.current.attempts = 0; if (d.cellKey && d.rev != null) ackedRevRef.current[String(d.cellKey)] = Number(d.rev) || 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(() => { if (serverBaseRef.current) reconcile(serverBaseRef.current); refreshSync(); }); else refreshSync(); }
+          else if (d.type === "opConflict" && d.opId) { lastAckRef.current = Date.now(); outbox.markConflict(d.opId, Number(d.server?.rev) || 0, d.server?.value).then(refreshSync); }
         } catch { /* ignore */ }
       };
       sock.onclose = (e) => {
@@ -259,11 +266,28 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     connect();
     // P12R3 — sign-out or account switch (this tab or another): a test-course socket opened for the previous account is
     // closed now; the reconnect then has to earn access for whoever is signed in (nobody: "Round not found").
+    // Ack watchdog. A phone on a poor connection can hold a socket that looks open but carries nothing: scores sat on
+    // "Saving..." until the system noticed, which can take minutes. If score changes have been waiting ACK_WATCH_MS
+    // with no answer on a ready socket, send them again (safe: the round answers a repeat as a duplicate); if that
+    // is not answered either, drop the socket and reconnect, which replays them.
+    const ACK_WATCH_MS = 8000; const wd = { stage: 0, at: 0 };
+    const watch = setInterval(() => {
+      const s = wsRef.current, now = Date.now();
+      if (!alive || !s || !isReady(s) || !pendingNRef.current) { wd.stage = 0; wd.at = 0; return; }
+      const since = Math.max(pendingSinceRef.current, lastAckRef.current, wd.at);
+      if (lastAckRef.current > wd.at) wd.stage = 0;
+      if (now - since < ACK_WATCH_MS) return;
+      if (wd.stage === 0) { wd.stage = 1; wd.at = now; void replayOutbox(s); return; }
+      wd.stage = 0; wd.at = now;
+      const onclose = s.onclose; s.onclose = null; s.onmessage = null; s.onerror = null;
+      try { s.close(); } catch { /* */ }
+      if (onclose) onclose.call(s, { code: 1006 } as CloseEvent);
+    }, 2000);
     const onAcct = () => { if (sbxAcct && getAccount()?.id !== sbxAcct) { sbxAcct = null; probed = false; opened = false; try { wsRef.current?.close(); } catch { /* */ } } };
     const onStore = (e: StorageEvent) => { if (e.key === "gs:account" || e.key === null) onAcct(); };
     window.addEventListener("gs-account", onAcct); window.addEventListener("storage", onStore);
 
-    return () => { window.removeEventListener("gs-account", onAcct); window.removeEventListener("storage", onStore); alive = false; clearTimeout(retry); if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; } wsRef.current?.close(); };
+    return () => { window.removeEventListener("gs-account", onAcct); window.removeEventListener("storage", onStore); alive = false; clearTimeout(retry); clearInterval(watch); if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; } wsRef.current?.close(); };
   }, [code]);
 
   // Re-announce identity when the claimed player or admin token changes mid-session; reload this
@@ -312,10 +336,33 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // B1-C07 — reconcile: set the authoritative server state as the BASE, then re-overlay THIS identity's
   // pending optimistic edits so an incoming broadcast never erases newer local edits. Cache (identity-scoped)
   // for offline reload. Runs async; the overlay is applied on top of the just-set base.
+  const persistPicks = () => { try { savePicks(localStorage, code, picksRef.current); } catch { /* */ } const n = Object.keys(picksRef.current).length; setSyncInfo((x) => (x.picks === n ? x : { ...x, picks: n })); };
+  // Send every pick this connection has not carried yet. Safe to call at any time; does nothing without a live socket.
+  const flushPicks = () => {
+    const s = wsRef.current; if (!s || s.readyState !== 1) return;
+    if (pickSentRef.current.sock !== s) pickSentRef.current = { sock: s, at: {} };
+    const sent = pickSentRef.current.at;
+    for (const p of Object.values(picksRef.current)) {
+      if (sent[p.k] != null) continue;
+      const m = pickMessage(p, serverBaseRef.current); if (!m) continue;
+      try { s.send(JSON.stringify(m)); sent[p.k] = Date.now(); } catch { /* stays queued */ }
+    }
+  };
+  const queuePick = (p: PickIntent) => {
+    picksRef.current = { ...picksRef.current, [p.k]: p }; delete pickSentRef.current.at[p.k];
+    persistPicks(); setState((s) => overlayPicks(s, { [p.k]: p })); flushPicks();
+  };
   const reconcile = (serverState: any) => {
     serverBaseRef.current = serverState;   // Fix E — remember the authoritative base so a discard can restore it
     managedRef.current = !!serverState?.outing;   // 2D — a managed round requires verified identity to be ready
-    setState(serverState);
+    // Side-game picks: done once the round shows them; the rest stay laid over the state and are (re)sent.
+    const sock = wsRef.current;
+    if (Object.keys(picksRef.current).length) {
+      const left = settlePicks(picksRef.current, serverState, pickSentRef.current.sock === sock ? pickSentRef.current.at : {}, Date.now());
+      if (Object.keys(left).length !== Object.keys(picksRef.current).length) { picksRef.current = left; persistPicks(); }
+    }
+    setState(overlayPicks(serverState, picksRef.current));
+    flushPicks();
     try { localStorage.setItem(RSTATE(code, authIdOf()), JSON.stringify(serverState)); } catch { /* */ }
     outbox.pending(code, authIdOf()).then((list) => { for (const e of list) applyOptimistic(e.kind, e.player, e.hole, e.value, e.key, e.group); }).catch(() => {});
   };
@@ -418,39 +465,13 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     return hasValue ? "confirmed" : "empty";
   }, [syncInfo]);
 
-  const sendWolfPick = useCallback((hole: number, partner: string | null) => {
-    wsRef.current?.send(JSON.stringify({ type: "wolfPick", hole, partner }));
-    setState((s) => {
-      if (!s) return s;
-      const wolf = { ...(s.wolf || {}) };
-      if (partner === null) delete wolf[hole]; else wolf[hole] = partner;
-      return { ...s, wolf };
-    });
-  }, []);
-
-  const sendBbb = useCallback((hole: number, which: "bingo" | "bango" | "bongo", player: string | null) => {
-    wsRef.current?.send(JSON.stringify({ type: "bbbPick", hole, which, player }));
-    setState((s) => {
-      if (!s) return s;
-      const bbb = { ...(s.bbb || {}) };
-      const cur = { ...(bbb[hole] || {}) };
-      if (player === null) delete cur[which]; else cur[which] = player;
-      bbb[hole] = cur;
-      return { ...s, bbb };
-    });
-  }, []);
-
+  // Wolf, Bingo Bango Bongo and presses go through the pick queue: kept on the phone until the round shows them,
+  // so a tap made with no signal (or just before the tab is closed) is not lost.
+  const sendWolfPick = useCallback((hole: number, partner: string | null) => { queuePick(wolfIntent(hole, partner)); }, []);
+  const sendBbb = useCallback((hole: number, which: "bingo" | "bango" | "bongo", player: string | null) => { queuePick(bbbIntent(hole, which, player)); }, []);
   const sendPress = useCallback((game: "sixes" | "nassau", hole: number) => {
-    wsRef.current?.send(JSON.stringify({ type: "press", game, hole }));
-    setState((s) => {
-      if (!s) return s;
-      const presses: any = { ...(s.presses || {}) };
-      const arr = [...(presses[game] || [])];
-      const i = arr.indexOf(hole);
-      if (i >= 0) arr.splice(i, 1); else arr.push(hole);
-      presses[game] = arr;
-      return { ...s, presses };
-    });
+    const on = (((stateRef.current as any)?.presses?.[game] || []) as number[]).includes(hole);
+    queuePick(pressIntent(game, hole, !on));
   }, []);
 
   const sendSixesMode = useCallback((mode: "points" | "skins") => {

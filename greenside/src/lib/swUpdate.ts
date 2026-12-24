@@ -88,6 +88,23 @@ function watch(r: ServiceWorkerRegistration) {
   });
 }
 
+// First visit: this page's script and stylesheet loaded before the worker controlled the page, so the worker never
+// cached them and the app could not reopen without signal until a second online visit. Tell the active worker which
+// same-origin static files this page has loaded; it stores the ones it does not have (public/sw.js WARM). Sent once
+// the worker is active and once more a few seconds later (chunks loaded in between).
+function warmShell() {
+  const send = (r: ServiceWorkerRegistration) => {
+    try {
+      const urls = new Set<string>();
+      const add = (u: string | null | undefined) => { if (!u) return; try { const x = new URL(u, location.href); if (x.origin === location.origin && !x.pathname.startsWith("/api") && /\.(js|css|woff2?|svg|png|ico|webmanifest)$/i.test(x.pathname)) urls.add(x.pathname + x.search); } catch { /* */ } };
+      document.querySelectorAll("script[src], link[rel=stylesheet][href], link[rel=modulepreload][href]").forEach((el) => add(el.getAttribute("src") || el.getAttribute("href")));
+      for (const e of performance.getEntriesByType("resource")) add(e.name);
+      if (urls.size) r.active?.postMessage({ type: "WARM", urls: [...urls] });
+    } catch { /* non-fatal */ }
+  };
+  navigator.serviceWorker.ready.then((r) => { send(r); setTimeout(() => send(r), 6000); }).catch(() => { /* */ });
+}
+
 const CHECK_EVERY = 30 * 60 * 1000;
 export function initSwUpdates() {
   if (!("serviceWorker" in navigator)) return;
@@ -102,6 +119,7 @@ export function initSwUpdates() {
     (window as any).__gsSwReg = undefined;
     (early || navigator.serviceWorker.register("/sw.js")).then((r) => {
       watch(r);
+      warmShell();
       // An installed PWA can stay open for days without a navigation, so look for a new version when the app
       // comes back to the foreground (at most every 30 min: one small sw.js request, no recurring cost).
       let lastCheck = Date.now();
