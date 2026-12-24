@@ -7049,8 +7049,8 @@ button.fr-who { cursor: pointer; }
 /* 6. Low power: the round's tab bar is opaque (blur is off in this appearance, so rows showed through it). */
 :root[data-appearance="apex-low"] .tabs { background: var(--cream); }
 
-/* 7. Home clears the home indicator at the end of its scroll. */
-.gs2home > .panel { padding-bottom: calc(40px + var(--sa-b)); }
+/* 7. Home clears the home indicator at the end of its scroll: held by the one ".frame.home" rule in the personal
+   block below, which reserves the inset on every flowing screen (Home, History, Statistics, the Cup and league lists). */
 
 /* 8. Course search: when nothing matched, the message carries the one "scan the scorecard" action; the standing
    scan button and its hint (the same action, twice more) step aside. */
@@ -7086,7 +7086,9 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 /* The sheet is as tall as the space inside the scrim's padding and scrolls within it. (A viewport unit here is
    wrong whenever the page is zoomed for larger text: the sheet outgrew the screen and Remove could not be reached.) */
 .bagsheet { box-sizing: border-box; max-height: 100%; padding-bottom: 18px; }
-.frame.home { padding-bottom: var(--sa-b); }
+/* Every flowing screen ends clear of the home indicator. The Cup's hole view is full-bleed: its map runs to the
+   screen bottom and its own controls pad the inset (WS-A2), so it is not padded twice. */
+.frame.home:not(.hx-cup) { padding-bottom: var(--sa-b); }
 .frame > .mybag.scr { padding-bottom: calc(40px + var(--sa-b)); }
 .s9-method { margin-bottom: 14px; }
 /* MODAL9 defect: a Dialog's BACKDROP carries the class m9-dialog as well as its panel, so ".m9-dialog { max-width:
