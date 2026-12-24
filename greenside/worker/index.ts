@@ -1,6 +1,8 @@
 /// <reference types="@cloudflare/workers-types" />
 import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
 import { sandboxEligibleId, sbxScopedNs } from "./sandboxAccess"; // P12R3
+import { handleGap4, handleGap4Admin, acctLog, type Gap4Deps } from "./gap4Routes"; // GAP STREAM 4
+import { SIGNIN_AUDIT_KEY } from "./platformReq"; // GAP STREAM 4
 import { simRound, normSim } from "./sandboxSim"; // P13 (workstream D)
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { courseAliasKey } from "../src/lib/courseAlias"; // P11
@@ -68,6 +70,26 @@ const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const normUser = (u: any) => String(u || "").trim().toLowerCase();
 const credStub = (env: Env, uname: string) => env.ACCOUNT_CRED.get(env.ACCOUNT_CRED.idFromName("cred:" + uname));
 const clientIp = (request: Request): string => request.headers.get("cf-connecting-ip") || "unknown";
+// GAP-4f — the rate limits added to close the documented gaps (docs/review/p12/final/COMMERCIAL_READINESS.md §11).
+// Rules they all follow:
+//  - generous: sized for a clubhouse network on an outing day, far above what one golfer or one group does;
+//  - FAIL OPEN: if the limiter cannot be reached the request proceeds (rateLimited required:false / rateOver);
+//    none of these may ever be the reason a golfer cannot start or score a round;
+//  - a signed-in caller is counted per ACCOUNT, so golfers sharing one network address do not share one budget;
+//  - an address-keyed limit is applied only when the platform told us a real client address (cf-connecting-ip is
+//    always set in production and is never loopback there). Without one, or on a local harness where every caller
+//    is 127.0.0.1, all callers would fall into one shared bucket, so no address limit is applied.
+const ipKnown = (request: Request): boolean => { const ip = request.headers.get("cf-connecting-ip") || ""; return !!ip && !/^(127\.|::1$|::ffff:127\.)/.test(ip); };
+const softLimited = async (env: Env, buckets: { key: string; windowMs: number; max: number }[]): Promise<boolean> => buckets.length ? (await rateLimited(env, buckets, { required: false })).limited : false;
+const RL_TOO_MANY = (what: string) => Response.json({ ok: false, error: "rate-limited", retryable: true, message: `Too many ${what} from here in the last hour. Try again in a few minutes.` }, { status: 429, headers: { "cache-control": "no-store" } });
+// Outside-provider lookups (course search, geocode, weather, live hole-map build) on a CACHE MISS only: 1,200 per ten
+// minutes per address. Over it, the caller still gets everything already cached or in the catalog; only the new
+// outside request is skipped (and never cached as a miss). Scoring does not depend on any of these.
+// (PROV_LIMIT lowers the figure for the test harness only: it is read only when TEST_MODE is "1".)
+const provBucket = (env: Env, request: Request) => ({ key: "prov:ip:" + clientIp(request), windowMs: 600000, max: ((env as any).TEST_MODE === "1" && Number((env as any).PROV_LIMIT)) || 1200 });
+const provOver = async (env: Env, request: Request): Promise<boolean> => { if (!ipKnown(request)) return false; try { return await rateOver(env, provBucket(env, request)); } catch { return false; } };
+const provCount = (env: Env, ctx: ExecutionContext, request: Request) => { if (ipKnown(request)) ctx.waitUntil(rateLimited(env, [provBucket(env, request)], { required: false }).then(() => null, () => null)); };
+const ipTag = async (request: Request): Promise<string> => { const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("ip:" + clientIp(request)))); return "addr:" + [...d.slice(0, 5)].map((x) => x.toString(16).padStart(2, "0")).join(""); };
 // Shared rate-limit rejection: 503 when the required limiter is unavailable (fail closed), else 429.
 const rlReject = (rl: { unavailable: boolean }) =>
   rl.unavailable
@@ -132,7 +154,7 @@ async function adminPrincipal(env: Env, request: Request): Promise<AdminPrincipa
 }
 // Routes whose own audit row already carries the actor; every other admin write gets a generic "admin-action" row.
 // (mapdraft stores its author on the private draft and mappreview writes nothing: neither is a published change.)
-const ADMIN_SELF_AUDITED = new Set(["/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task", "/api/admin/entitlements"]);
+const ADMIN_SELF_AUDITED = new Set(["/api/admin/account-deletions", "/api/admin/course-claims", "/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task", "/api/admin/entitlements"]);
 /** Returns the authorized principal, or the Response to send. Also answers the three sign-in routes itself. */
 async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path: string): Promise<AdminPrincipal | Response> {
   const cfg = adminCfg(env), method = request.method;
@@ -148,11 +170,23 @@ async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path
     if (!cfg.accounts) return new Response("Not found", { status: 404 });
     const a = await accountAuth(env, request).catch(() => null); if (!a) return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers: noStore });
     const r = await adminAuthCall(env, { op: "issue", account: a.id });
+    ctx.waitUntil(adminAuthCall(env, { op: "audit", auditOp: r && r.ok ? "admin-signin" : "admin-signin-refused", key: SIGNIN_AUDIT_KEY, by: "acct:" + a.id, detail: { how: "account", ...(r && r.ok ? { role: r.role } : { error: r?.error || "forbidden" }) } })); // GAP-4f
     if (!r || !r.ok) return Response.json({ ok: false, error: r?.error === "unavailable" ? "unavailable" : "forbidden" }, { status: r?.error === "unavailable" ? 503 : 403, headers: noStore });
     return Response.json({ ok: true, token: r.token, account: r.account, role: r.role, exp: r.exp, ttlMs: r.ttlMs }, { headers: noStore });
   }
+  // GAP-4f — wrong shared-key attempts: 10 per ten minutes per address, checked BEFORE the key is compared (so the
+  // answer to an eleventh guess says nothing about the key). Fails open; an administrator is never a golfer mid-round.
+  const keyTry = request.headers.get("x-admin-key") || "";
+  const keyGuess = !!keyTry && !keyTry.startsWith(ADMIN_TOKEN_PREFIX) && ipKnown(request);
+  const badKeyB = { key: "adminbad:ip:" + clientIp(request), windowMs: 600000, max: 10 };
+  if (keyGuess && (await rateOver(env, badKeyB).catch(() => false))) return Response.json({ ok: false, error: "rate-limited", message: "Too many wrong attempts. Try again in a few minutes." }, { status: 429, headers: noStore });
   const p = await adminPrincipal(env, request);
-  if (path === "/api/admin/check" && method === "POST") return Response.json({ ok: !("deny" in p), configured: !!env.ADMIN_KEY });
+  const signAudit = async (op: string, by: string, detail: any) => adminAuthCall(env, { op: "audit", auditOp: op, key: SIGNIN_AUDIT_KEY, by, detail });
+  if ("deny" in p && keyGuess) { await rateLimited(env, [badKeyB], { required: false }).catch(() => null); ctx.waitUntil(ipTag(request).then((t) => signAudit("admin-key-refused", t, { route: path.replace("/api/admin/", "") }))); }
+  if (path === "/api/admin/check" && method === "POST") {
+    if (!("deny" in p)) ctx.waitUntil(signAudit("admin-signin", p.actor, { how: p.kind })); // GAP-4f: the sign-in itself is on record
+    return Response.json({ ok: !("deny" in p), configured: !!env.ADMIN_KEY });
+  }
   if ("deny" in p) return Response.json({ ok: false, error: p.deny === 403 ? "forbidden" : "unauthorized" }, { status: p.deny });
   if (adminRouteRole(path, method) === "owner" && p.role !== "owner") return Response.json({ ok: false, error: "forbidden", message: "This needs a platform owner." }, { status: 403 });
   // P12R3 (review) — server-side sign-out: the token presented (and every earlier token of that account) stops working now.
@@ -197,7 +231,7 @@ async function handleAdministrators(path: string, request: Request, env: Env, ad
 // P12 §2: `card` (the played layout's scorecard rows, when the course is a catalog course) lets the parser choose, at a
 // multi-course facility, the course whose holes can actually be that card. It is part of the cache identity.
 const cardSig = (card?: CardHole[] | null) => { if (!card || card.length < 3) return ""; let h = 2166136261; for (const c of card) for (const v of [c.num, c.par || 0, c.yardsMin || c.yards || 0, c.yardsMax || c.yards || 0, ...(c.tees || []).map((t) => t || 0)]) { h ^= Number(v) | 0; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
-async function holeMapFor(lat: number, lng: number, wantHoles: number, courseName?: string | null, card?: CardHole[] | null, layout?: string | null, loops?: { nine: string; loop: string; start: [number, number] | null }[] | null, identNs?: string | null): Promise<Response> {
+async function holeMapFor(lat: number, lng: number, wantHoles: number, courseName?: string | null, card?: CardHole[] | null, layout?: string | null, loops?: { nine: string; loop: string; start: [number, number] | null }[] | null, identNs?: string | null, gate?: { over: boolean; count: () => void } | null): Promise<Response> {
   const sc = mapScope(courseName); const cs = cardSig(card); const lay = layout && validLayout(layout) ? layout : null; // P12R3: the nines asked for select OSM loops
   let sc0 = !!sc;
   // P12R3: the administrator's nine -> loop assignments (from the catalog identity only) select the loops; part of the cache identity
@@ -214,7 +248,11 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
   let nh = 2166136261, nh2 = 5381; if (rawName) for (const ch of rawName.normalize("NFKC").toLowerCase()) { const cp = ch.codePointAt(0) as number; nh ^= cp; nh = Math.imul(nh, 16777619); nh2 = (Math.imul(nh2, 33) ^ cp) >>> 0; }
   if (nl) { sc0 = true; }
   const ns = identNs && /^[A-Za-z0-9_:+\/-]{1,120}$/.test(identNs) ? `,i${identNs.replace(/\//g, "~")}` : ",u";
-  return cachedJson((sc ? `https://cache/holemap/v19s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v19/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`) + (rawName ? `,h${(nh >>> 0).toString(36)}${nh2.toString(36)}` : "") + ns + (cs ? `,c${cs}` : "") + (lay ? `,l${lay}` : "") + (loopMap ? `,m${(lh >>> 0).toString(36)}` : ""), 7 * 86400, async () => {
+  const hmKey = (sc ? `https://cache/holemap/v19s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v19/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`) + (rawName ? `,h${(nh >>> 0).toString(36)}${nh2.toString(36)}` : "") + ns + (cs ? `,c${cs}` : "") + (lay ? `,l${lay}` : "") + (loopMap ? `,m${(lh >>> 0).toString(36)}` : "");
+  // GAP-4f — over the provider budget: only an already-cached build is served; the provider is not asked.
+  if (gate?.over) { const hit = await cachedOnly(hmKey); if (hit) return hit; throw new Error("provider-throttled"); }
+  return cachedJson(hmKey, 7 * 86400, async () => {
+    gate?.count();
     // A course fits inside ~2.5km of its center, so we ask only for that plus nearby water.
     const qFull = `[out:json][timeout:20];(way["golf"](around:2500,${lat},${lng});relation["golf"](around:2500,${lat},${lng});way["leisure"="golf_course"](around:2500,${lat},${lng});relation["leisure"="golf_course"](around:2500,${lat},${lng});way["natural"="water"](around:2000,${lat},${lng});relation["natural"="water"](around:2000,${lat},${lng});node["golf"~"^(pin|green|tee)$"](around:2500,${lat},${lng}););out geom;`;
     const servers = [
@@ -332,9 +370,9 @@ async function overpassJson(q: string): Promise<any | null> {
 
 // P12 round 3 — identifying, loading, validating, banking and stamping a course map all live in ./sharedMap (one path,
 // catalog answers only). These are the Worker's bindings for it.
-const mapDeps = (env: any, ctx: any): MapDeps => ({
+const mapDeps = (env: any, ctx: any, gate?: { over: boolean; count: () => void } | null): MapDeps => ({
   cat: (path, init) => catalog(env).fetch(`https://do/${path}`, init),
-  live: (lat, lng, wantHoles, courseName, card, layout, loops, identNs) => holeMapFor(lat, lng, wantHoles, courseName, card, layout, loops, identNs),
+  live: (lat, lng, wantHoles, courseName, card, layout, loops, identNs) => holeMapFor(lat, lng, wantHoles, courseName, card, layout, loops, identNs, gate),
   number: (map, card) => numberHolesFromCard(map, card as any[]),
   metric: (map, type) => mapMetric(env, ctx, map, type),
 });
@@ -465,7 +503,7 @@ function golfCourseCenters(data: any): { lat: number; lng: number; osmId: string
 // Before, every round start at such a course and every phone opening such a round repeated the whole lookup
 // (several provider requests and seconds of waiting each time). A found location is cached exactly as before.
 const GEO_MISS_TTL_S = 3600, GEO_OUTAGE_TTL_S = 300;
-async function geocodeWithDebug(env: any, name: string, where: string, opt?: { fresh?: boolean }): Promise<{ coords: { lat: number; lng: number } | null; debug: any }> {
+async function geocodeWithDebug(env: any, name: string, where: string, opt?: { fresh?: boolean; noProvider?: boolean; onProvider?: () => void }): Promise<{ coords: { lat: number; lng: number } | null; debug: any }> {
   if (!name) return { coords: null, debug: { reason: "no-name" } };
   // Private clubs that public geocoders can't resolve by name. Matched on a distinctive
   // lowercased phrase in the course name; checked before any network lookup.
@@ -481,6 +519,8 @@ async function geocodeWithDebug(env: any, name: string, where: string, opt?: { f
   const cacheKey = `https://cache/geo/v5/${encodeURIComponent((name + "|" + w).toLowerCase())}`;
   const cache = (caches as any).default;
   try { const hit = await cache.match(cacheKey); if (hit) { const j: any = await hit.json(); if (j && j.lat != null) return { coords: { lat: j.lat, lng: j.lng }, debug: { cached: true } }; if (j && j.miss && !opt?.fresh) return { coords: null, debug: { cached: true, miss: j.miss } }; } } catch { /* */ }
+  if (opt?.noProvider) return { coords: null, debug: { throttled: true } }; // GAP-4f: over the provider budget — nothing asked, nothing memoized
+  opt?.onProvider?.();
   let outage = false; // a provider failed to answer (as opposed to answering "nothing by that name")
 
   const cleaned = name.replace(/\s+[-—/|]\s+/g, " ").trim();
@@ -625,6 +665,8 @@ function simplifyCourse(c: any) {
   return { id: c.id, name, where: [loc.city, loc.state].filter(Boolean).join(", "), lat: loc.latitude ?? null, lng: loc.longitude ?? null, saved: false };
 }
 
+/** GAP-4f — the cached answer if there is one; never asks a provider. */
+async function cachedOnly(cacheUrl: string): Promise<Response | null> { try { return (await (caches as any).default.match(new Request(cacheUrl))) || null; } catch { return null; } }
 async function cachedJson(cacheUrl: string, ttl: number, produce: () => Promise<Response>): Promise<Response> {
   const cache = (caches as any).default;
   const key = new Request(cacheUrl);
@@ -1397,6 +1439,7 @@ const app = {
     // relays round data (card, geometry, history, spectator, registration, leaderboards) is covered without knowing them.
     let sbxCaller: Promise<boolean> | null = null;
     const sbxAsk = () => (sbxCaller ||= sandboxEligible(env0, request).then((x) => !!x, () => false));
+    const g4: Gap4Deps = { accountAuth: (rq) => accountAuth(env0, rq), catalog: () => catalog(env0), profile: (id) => env0.USER_PROFILE.get(env0.USER_PROFILE.idFromName(id)), limited: async (b, required) => (await rateLimited(env0, b, { required })).limited, ip: clientIp(request), later: (p) => ctx.waitUntil(p) };
     // GAP-4a: the same one-retry rule for test-club leagues and Cups (their objects refuse golfer-facing reads the same way).
     let env: Env = env0.GOLF_ROUND ? { ...env0, GOLF_ROUND: sbxScopedNs(env0.GOLF_ROUND, sbxAsk) as any, ...(env0.LEAGUE ? { LEAGUE: sbxScopedNs(env0.LEAGUE, sbxAsk) as any } : {}), ...(env0.CUP_EVENT ? { CUP_EVENT: sbxScopedNs(env0.CUP_EVENT, sbxAsk) as any } : {}) } : env0;
     // P12R3 (review) — internal marker headers are the Worker's own: one sent from outside is removed before any route
@@ -1474,11 +1517,14 @@ const app = {
         try { const sb: any = await (await catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ ensure: true, q }) })).json(); if (sb?.match && sb.course) sandboxHit = { ...sb.course, source: "saved", sandbox: true, verified: true }; } catch { /* */ }
       }
 
+      // GAP-4f — over the provider budget this search still returns the catalog and anything already cached.
+      const sOver = await provOver(env, request); let sCounted = false; const sCount = () => { if (!sCounted) { sCounted = true; provCount(env, ctx, request); } };
+      const provCached = async (key: string, ttl: number, produce: () => Promise<Response>): Promise<Response> => sOver ? ((await cachedOnly(key)) || Response.json({ courses: [] })) : cachedJson(key, ttl, () => { sCount(); return produce(); });
       // GolfCore — primary online source (big coverage + accurate stroke index). Cached 1 day.
       let gc: any[] = [];
       if (env.GOLFCORE_KEY) {
         try {
-          const r = await cachedJson(`https://cache/gcsearch?q=${encodeURIComponent(q.toLowerCase())}`, 86400, async () => {
+          const r = await provCached(`https://cache/gcsearch?q=${encodeURIComponent(q.toLowerCase())}`, 86400, async () => {
             const res = await fetch(`${GOLFCORE}/courses?q=${encodeURIComponent(q)}&limit=10`, { headers: { Authorization: `Bearer ${env.GOLFCORE_KEY}` } });
             if (!res.ok) return Response.json({ courses: [] });
             const d: any = await res.json();
@@ -1491,7 +1537,7 @@ const app = {
       let online: any[] = [];
       if (env.GOLF_API_KEY) {
         try {
-          const r = await cachedJson(`https://cache/csearch?q=${encodeURIComponent(q.toLowerCase())}`, 86400, async () => {
+          const r = await provCached(`https://cache/csearch?q=${encodeURIComponent(q.toLowerCase())}`, 86400, async () => {
             const res = await fetch(`${GOLF_API}/search?search_query=${encodeURIComponent(q)}`, { headers: { Authorization: `Key ${env.GOLF_API_KEY}` } });
             if (!res.ok) return Response.json({ courses: [] });
             const d: any = await res.json();
@@ -1520,7 +1566,7 @@ const app = {
       const name = (url.searchParams.get("name") || "").trim();
       const where = (url.searchParams.get("where") || "").trim();
       if (!name) return Response.json({ lat: null, lng: null });
-      try { const g = await geocodeCourse(env, name, where); return Response.json({ lat: g?.lat ?? null, lng: g?.lng ?? null }); }
+      try { const g = (await geocodeWithDebug(env, name, where, { noProvider: await provOver(env, request), onProvider: () => provCount(env, ctx, request) })).coords; return Response.json({ lat: g?.lat ?? null, lng: g?.lng ?? null }); } // GAP-4f
       catch { return Response.json({ lat: null, lng: null }); }
     }
 
@@ -2002,6 +2048,7 @@ const app = {
       // write audit rows that read as a named administrator's.
       const clientBy = (raw: unknown, dflt: string, max: number) => { if (!adm.legacy || adminCfg(env).accounts) return adm.actor; const v = String(raw || "").trim().slice(0, max); return !v || /^(acct|admin-key|recovery-key|system)\b\s*:?/i.test(v) ? dflt : v; };
       { const r = await handleAdministrators(path, request, env, adm); if (r) return r; }
+      { const r = await handleGap4Admin(path, request, g4, adm.actor); if (r) return r; } // GAP-4g/i/f: deletion requests, course claims, security log (owner only)
       { const r = await handleStoreAdmin(path, request, env as any); if (r) return r; } // STORE2 — storage release registry / downgrade drain
       // P12 final (H) — read-only operational health: counts, queue sizes, provider outcomes, request/error counts.
       if (path === "/api/admin/health" && request.method === "GET") {
@@ -2576,6 +2623,11 @@ const app = {
 
     // ---- Create a round (and save its course to the catalog) ----
     if (path === "/api/round" && request.method === "POST") {
+      // GAP-4f — starting rounds: 120 an hour per signed-in account, or 240 an hour per address for a golfer without
+      // an account. FAILS OPEN (a limiter outage never stops a round) and is far above any real use: a 36-group
+      // outing starting from one clubhouse network inside an hour uses 36.
+      const rAcct = request.headers.get("x-account-id") ? await accountAuth(env, request) : null;
+      if (await softLimited(env, rAcct ? [{ key: "round-create:acct:" + rAcct.id, windowMs: 3600000, max: 120 }] : ipKnown(request) ? [{ key: "round-create:ip:" + clientIp(request), windowMs: 3600000, max: 240 }] : [])) return RL_TOO_MANY("rounds were started");
       const { lgStart: _lg, seatKeys: _sk, ...cfg } = await request.json<any>(); // LGDASH9: league association + seat keys come only from /api/league/:code/start
       // Public/independent path: never org-owned and never test — those only come via org routes.
       cfg.env = "prod";
@@ -2593,7 +2645,7 @@ const app = {
       delete cfg.sbxRound;
       // P12E — the VERIFIED account that started an everyday round is remembered privately by the round (never in its
       // public state), so the same golfer can correct the round's course / tee from any of their devices.
-      const creator = await accountAuth(env, request);
+      const creator = rAcct;
       const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: sandboxRound ? "test" : "prod", owner: null, ...(sandboxRound ? { sbxRound: true } : {}) }, undefined, creator ? creator.id : null); // COURSE-COMP: never a client-declared owner
       let sbx: string | undefined;
       if (sandboxRound) ctx.waitUntil(catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ note: { code, by: sbxBy!.id } }) }).catch(() => {}));
@@ -2629,10 +2681,15 @@ const app = {
     }
 
     // ---- Accounts: optional cross-device profile (passwordless id + secret) ----
+    { const r = await handleGap4(path, request, g4); if (r) return r; } // GAP-4b/g/i
     if (path === "/api/account/create" && request.method === "POST") {
+      // GAP-4f — 120 new device accounts an hour per address (an outing's worth of new phones on one network), fail open.
+      // Everyday golf needs no account, so a refusal here never stops a round.
+      if (ipKnown(request) && (await softLimited(env, [{ key: "acctcreate:ip:" + clientIp(request), windowMs: 3600000, max: 120 }]))) return RL_TOO_MANY("new accounts were made");
       const b = await request.json<any>().catch(() => ({}));
       const id = "a_" + genCode(14), secret = genCode(24);
       await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(id)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret, name: String(b.name || "").slice(0, 40) }) });
+      acctLog(g4, id, "created", { how: "device" });
       return Response.json({ ok: true, accountId: id, secret, name: String(b.name || "").slice(0, 40) });
     }
 
@@ -2663,6 +2720,7 @@ const app = {
       const { hash, salt, pwVer } = await hashPassword(password);
       const cr: any = await (await credStub(env, uname).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: String(b.username).slice(0, 20), accountId: id, secret, pwHash: hash, pwSalt: salt, pwVer }) })).json();
       if (!cr.ok) return Response.json({ ok: false, error: "That username was just taken — try another." });
+      acctLog(g4, id, "created", { how: "signup" });
       return Response.json({ ok: true, accountId: id, secret, name, username: uname });
     }
 
@@ -2698,6 +2756,7 @@ const app = {
         secret = String(cur.secret || "");
         if (secret) await credStub(env, uname).fetch("https://do/setsecret", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, secret }) });
       }
+      acctLog(g4, String(rec.accountId), "signed-in", {});
       return Response.json({ ok: true, accountId: rec.accountId, secret, username: rec.username });
     }
 
@@ -2716,6 +2775,7 @@ const app = {
       if (!cr.ok) return Response.json({ ok: false, error: "That username was just taken — try another." });
       // Record the username on the profile so credential rotation can refresh this credential copy.
       await a.stub.fetch("https://do/setusername", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ username: uname }) });
+      acctLog(g4, a.id, "credentials-set", {});
       return Response.json({ ok: true, username: uname });
     }
     if (path === "/api/account/me" && request.method === "GET") {
@@ -2732,6 +2792,7 @@ const app = {
       const me: any = await (await a.stub.fetch("https://do/me", { headers: { "x-secret": a.secret } })).json().catch(() => null);
       if (!me || !me.ok) return Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
       const { ok: _ok, ...data } = me;
+      acctLog(g4, a.id, "exported", {});
       return new Response(JSON.stringify({ format: "gs2-account-export-1", exportedAt: new Date().toISOString(), accountId: a.id, data }, null, 1), { headers: { "content-type": "application/json", "cache-control": "no-store", "content-disposition": `attachment; filename="gs2-account-export.json"` } });
     }
     if (path === "/api/account/prefs" && request.method === "PUT") {
@@ -2903,6 +2964,7 @@ const app = {
       }
       // credSynced=false ⇒ login would briefly return a stale secret until a retry re-syncs; the new
       // secret below already works on this device, so access is retained.
+      acctLog(g4, a.id, "signed-out-everywhere", {});
       return Response.json({ ok: true, accountId: a.id, secret: newSecret, credSynced });
     }
 
@@ -4270,18 +4332,30 @@ const app = {
       }
       if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
       const b = await request.json<any>().catch(() => ({}));
+      // GAP-4f — club staff changes are on record in the platform audit store (mapaudit, key "org:<club>"): who did
+      // what to whom, never the invite code itself. Written after the answer; a failed write never fails the change.
+      const staffAudit = (op: string, detail: Record<string, unknown>) => ctx.waitUntil(adminAuthCall(env, { op: "audit", auditOp: "staff-" + op, key: "org:" + orgId, by: "acct:" + a.id, detail }));
       if (action === "invite") {
         const r = await orgFwd(orgId, "/invite", a.id, { role: b.role, code: genCode(8), expiresAt: Date.now() + 7 * 86400000 });
-        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+        const txt = await r.text(); let dj: any = null; try { dj = JSON.parse(txt); } catch { /* */ }
+        if (dj && dj.ok) staffAudit("invite", { role: String(b.role || "") });
+        return new Response(txt, { status: r.status, headers: { "content-type": "application/json" } });
       }
       if (action === "accept") {
+        // GAP-4f — wrong invite codes: 10 an hour per account and 100 an hour per club, counted on WRONG codes only
+        // and checked before the code is looked at. Fails open. A correct code is never counted.
+        const badA = { key: "orgacc-bad:acct:" + a.id, windowMs: 3600000, max: 10 }, badO = { key: "orgacc-bad:org:" + orgId, windowMs: 3600000, max: 100 };
+        if ((await rateOver(env, badA).catch(() => false)) || (await rateOver(env, badO).catch(() => false))) return Response.json({ ok: false, error: "rate-limited", message: "Too many wrong invite codes. Try again later, or ask the club for a new invite." }, { status: 429 });
         const r: any = await (await orgStub(orgId).fetch("https://do/accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: b.code, accountId: a.id }) })).json();
+        if (r.ok) staffAudit("accept", { role: String(r.role || "") }); else await rateLimited(env, [badA, badO], { required: false }).catch(() => null);
         if (r.ok) await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ add: { orgId, name: r.name, role: r.role } }) });
         return Response.json(r);
       }
       if (action === "transfer-accept") {
         const r = await orgStub(orgId).fetch("https://do/transfer-accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId: a.id }) });
-        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+        const txt = await r.text(); let dj: any = null; try { dj = JSON.parse(txt); } catch { /* */ }
+        if (dj && dj.ok) staffAudit("transfer-accept", {});
+        return new Response(txt, { status: r.status, headers: { "content-type": "application/json" } });
       }
       // branding | revoke | setrole | transfer-initiate | transfer-apply | event-add | reset | ranger | pace-settings
       // (P5 ranger/pace-settings: the Org DO enforces runBoard / manageEvents for the live actor role.)
@@ -4295,6 +4369,10 @@ const app = {
         return Response.json(scrubCodes(rd, await aliasMap(orgId, rv?.paceLinks || [], rv?.events)), { status: rr.status });
       }
       const r0 = await orgFwd(orgId, "/" + action, a.id, b);
+      if (action === "revoke" || action === "setrole" || action === "transfer-initiate" || action === "transfer-apply") { // GAP-4f
+        const rc = r0.clone();
+        ctx.waitUntil(rc.json().then((dj: any) => (dj && dj.ok ? adminAuthCall(env, { op: "audit", auditOp: "staff-" + action, key: "org:" + orgId, by: "acct:" + a.id, detail: { target: String(b?.accountId || b?.toAccountId || "").slice(0, 80), ...(action === "setrole" ? { role: String(b?.newRole || ""), was: String(priorRole || "") } : action === "revoke" ? { was: String(priorRole || "") } : {}) } }) : null), () => null));
+      }
       // P12R3 — removed from the test club: every test round forgets the account and closes its sockets before this answers.
       let r = r0;
       if (orgId === SANDBOX_ORG_ID && action === "revoke" && typeof b?.accountId === "string" && b.accountId) {
@@ -4455,7 +4533,10 @@ const app = {
     if (path === "/api/weather" && request.method === "GET") {
       const lat = parseFloat(url.searchParams.get("lat") || ""), lng = parseFloat(url.searchParams.get("lng") || "");
       if (!isFinite(lat) || !isFinite(lng)) return Response.json({ ok: false });
-      return cachedJson(`https://cache/wx/${lat.toFixed(3)},${lng.toFixed(3)}`, 600, async () => {
+      const wxKey = `https://cache/wx/${lat.toFixed(3)},${lng.toFixed(3)}`;
+      if (await provOver(env, request)) return (await cachedOnly(wxKey)) || Response.json({ ok: false, throttled: true }, { headers: { "cache-control": "no-store" } }); // GAP-4f
+      return cachedJson(wxKey, 600, async () => {
+        provCount(env, ctx, request);
         try {
           const u = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&temperature_unit=fahrenheit&wind_speed_unit=mph`;
           const r = await fetch(u, { cf: { cacheTtl: 600 } } as any);
@@ -4481,7 +4562,7 @@ const app = {
       if ((gIdent ? (gIdent as IdentAt).sandbox : looksSandbox({ courseName: gCourse, lat, lng })) && !(await sandboxEligible(env, request))) return Response.json({ available: false }, { headers: { "cache-control": "private, no-store" } });
       // P12 round 3 — one path (./sharedMap): the saved map and its integrity verdict come from the catalog, a live
       // build is banked only after the catalog itself validates it, and nothing from this request reaches a shared map.
-      const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: gCourse, ident: gIdent, layoutHint: url.searchParams.get("layout") });
+      const L = await loadCourseMap(mapDeps(env, ctx, { over: await provOver(env, request), count: () => provCount(env, ctx, request) }), { lat, lng, wantHoles, course: gCourse, ident: gIdent, layoutHint: url.searchParams.get("layout") });
       const map: any = L.map, prov = L.prov;
       mcObserve(env, ctx, gIdent, L, "golfer"); // P12R3 — Mapping Center (after the response; catalog identities only)
       if (!map) return Response.json({ available: false });
@@ -4510,7 +4591,7 @@ const app = {
       // P12 round 3 — one path (./sharedMap). Only the CATALOG's authoritative card may steer which course is chosen,
       // discard a saved map, number holes for everyone or decide what is banked. A card sent by the client judges and
       // numbers a private copy of this one response: it withholds, it never banks and never makes a map "plausible".
-      const L = await loadCourseMap(mapDeps(env, ctx), { lat, lng, wantHoles, course: pCourse, ident: pIdent, layoutHint: typeof b.layout === "string" ? b.layout : null });
+      const L = await loadCourseMap(mapDeps(env, ctx, { over: await provOver(env, request), count: () => provCount(env, ctx, request) }), { lat, lng, wantHoles, course: pCourse, ident: pIdent, layoutHint: typeof b.layout === "string" ? b.layout : null });
       mcObserve(env, ctx, pIdent, L, "golfer"); // P12R3 — Mapping Center: judged on the catalog's map and card only (never the client's card)
       let map: any = L.map; const pVerified = L.verified, mk = { scope: L.scope };
       // P12R3 (review) — the client's card is ONE selected tee: its yardage is a floor for the mapped length (see selectedTeeRows)
@@ -4650,6 +4731,7 @@ const app = {
       // P10-A: Ryder Cups require a registered GS2 account (owner decision). Enforced here, not only in the UI.
       const ca = await accountAuth(env, request);
       if (!ca) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to create a Ryder Cup." }, { status: 401, headers: { "cache-control": "no-store" } });
+      if (await softLimited(env, [{ key: "cup-create:acct:" + ca.id, windowMs: 3600000, max: 20 }])) return RL_TOO_MANY("Ryder Cups were created"); // GAP-4f: 20 an hour per account, fail open
       const cfg = await request.json<any>().catch(() => ({}));
       const code = genCode();
       const adminToken = genCode(20);

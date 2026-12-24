@@ -166,8 +166,11 @@ const upQ = await J(await put("/api/account/round", STAFF, { code: Q.code, me: "
   ok(!blob.includes(EV.code) && blob.includes(Q.code), "D: nothing else in the account record (handicap, statistics, preferences) refers to the test event");
   const outsider = await J(await put("/api/account/round", GOLF, { code: EV.code, me: "p1", savedAt: Date.now(), endedAt: Date.now(), name: "Mine", courseName: REAL.courseName, course: white, players: [{ id: "p1", name: "G", hcp: 10 }], scores: { p1: scoresP }, env: "prod", source: "casual" })); const gm = await J(await get("/api/account/me", GOLF));
   ok(outsider.s === 403 && !(gm.rounds || []).some((r) => r.code === EV.code), `D: a golfer who is not a tester cannot put the test event into their own history (${outsider.s})`);
-  await post("/api/account/friends", FRIEND, { add: { id: STAFF.id, name: "Staff" } }); const fc = await J(await get(`/api/account/card/${STAFF.id}`, FRIEND));
-  ok(!fc._text.includes(EV.code) && !fc._text.includes("Zqx"), `D: a friend's view of the tester shows nothing of the test event (${fc.s})`);
+  // GAP-4d — an ACCEPTED friend with rounds and statistics shared (a one-sided partner add answers 403 and proves nothing)
+  const fr = await J(await post("/api/friends/request", FRIEND, { code: STAFF.id })), acc = await J(await post("/api/friends/respond", STAFF, { id: FRIEND.id, accept: true })), pv = await J(await put("/api/friends/privacy", STAFF, { rounds: true, stats: true }));
+  const fv = await J(await get(`/api/friends/view/${STAFF.id}`, FRIEND)), fc = await J(await get(`/api/account/card/${STAFF.id}`, FRIEND));
+  ok(fr.ok === true && acc.ok === true && pv.ok === true && fv.s === 200 && fc.s === 200 && Array.isArray(fv.rounds) && fv.rounds.length === 1 && fv.rounds[0].courseName === REAL.courseName && fv.stats.rounds === 1, `D: (control) an accepted friend with sharing on sees the tester's one real round (${fr.s}/${acc.s}/${fv.s}/${fc.s}; ${JSON.stringify(fv.rounds || fv._text).slice(0, 120)})`);
+  ok(!fv._text.includes(EV.code) && !fv._text.includes("Zqx") && !fc._text.includes(EV.code) && !fc._text.includes("Zqx") && fc._text.includes(REAL.courseName), "D: that friend's view and card show nothing of the test event");
   let s1 = null; const tot = (x, k) => Number((x.totals || {})[k] || 0);
   await until(async () => { s1 = await adm("/api/admin/stats"); return tot(s1, "round") > tot(stats0, "round"); });
   ok(tot(s1, "round") - tot(stats0, "round") === 1 && tot(s1, "players") - tot(stats0, "players") === 1, `D: usage counters moved by the real round only (rounds +${tot(s1, "round") - tot(stats0, "round")}, players +${tot(s1, "players") - tot(stats0, "players")})`);

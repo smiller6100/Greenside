@@ -12,6 +12,7 @@ import { geoMeters, assocReport, cardFromRecord, measureHole, holesToHold, cardR
 import { pinPlausibility, samePin, PIN_CAPS, farNewGeometry, validCoord, GEO_OVERRIDE_MIN, type FarGeo } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
 import { entitlementDO } from "./entitlements"; // P12 final (H)
+import { platformReqDO } from "./platformReq"; // GAP-4
 import { opsFlushDO, opsHealthDO } from "./opsHealth"; // P12 final (H)
 import { mcInit, mapCenterDO, mcApply, mcDirect, buildReport, mcMetaSet, type McHost } from "./mapCenter"; // P12R3 — Mapping Center
 
@@ -975,6 +976,7 @@ export class CourseCatalog implements DurableObject {
     // P12R3 — platform administrator records, admin sessions and the generic admin write record (see adminAuth.ts).
     if (url.pathname === "/adminauth" && request.method === "POST") return adminAuthDO(sql, this.env, await request.json<any>().catch(() => ({})));
     // P12 final (workstream H) — feature entitlements (worker/entitlements.ts) and read-only operational health (worker/opsHealth.ts).
+    if (url.pathname === "/platformreq" && request.method === "POST") return platformReqDO(sql, await request.json<any>().catch(() => ({}))); // GAP-4g/i
     if (url.pathname === "/entitle" && request.method === "POST") return entitlementDO(sql, await request.json<any>().catch(() => ({})));
     if (url.pathname === "/opsflush" && request.method === "POST") return opsFlushDO(sql, await request.json<any>().catch(() => ({})));
     if (url.pathname === "/opshealth" && request.method === "GET") { let bytes: number | null = null; try { bytes = Number(this.ctx.storage.sql.databaseSize); if (!Number.isFinite(bytes)) bytes = null; } catch { bytes = null; } return opsHealthDO(sql, this.env, bytes); }

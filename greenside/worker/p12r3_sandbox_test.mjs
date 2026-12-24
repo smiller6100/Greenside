@@ -261,8 +261,11 @@ ok((me.rounds || []).some((r) => r.code === Q.code && r.env !== "test") && !(me.
 { const list = await adm("/api/admin/courses"); const txt = list._text; const real = await J(await get(`/api/courses/search?q=${encodeURIComponent("Control Park")}`, GOLF));
   ok((real.courses || []).some((c) => c.name === "Control Park") && !(real.courses || []).some((c) => c.sandbox), "E: the real round's course entered the shared catalog; searching it as a golfer shows no test course");
   const dash = await adm("/api/admin/courses/dashboard"); ok(dash.s === 200 && typeof txt === "string", "E: (admin course views still answer)"); }
-{ await post("/api/account/friends", GOLF, { add: { id: STAFF.id, name: "Staff" } }); const fc = await J(await get(`/api/account/card/${STAFF.id}`, GOLF));
-  ok(!fc._text.includes(P.code) && !fc._text.includes(NAME), `E: a friend's view of the tester's card shows no test round (${fc.s})`); }
+{ // GAP-4d — an ACCEPTED friend with rounds and statistics shared (a one-sided partner add answers 403 and proves nothing)
+  const fr = await J(await post("/api/friends/request", GOLF, { code: STAFF.id })), acc = await J(await post("/api/friends/respond", STAFF, { id: GOLF.id, accept: true })), pv = await J(await put("/api/friends/privacy", STAFF, { rounds: true, stats: true }));
+  const fv = await J(await get(`/api/friends/view/${STAFF.id}`, GOLF)), fc = await J(await get(`/api/account/card/${STAFF.id}`, GOLF));
+  ok(fr.ok === true && acc.ok === true && pv.ok === true && fv.s === 200 && fc.s === 200 && Array.isArray(fv.rounds) && fv.rounds.length === 1 && fv.rounds[0].courseName === "Control Park" && fv.stats.rounds === 1, `E: (control) an accepted friend with sharing on sees the tester's one real round (${fr.s}/${acc.s}/${fv.s}/${fc.s}; ${JSON.stringify(fv.rounds || fv._text).slice(0, 120)})`);
+  ok(!fv._text.includes(P.code) && !fv._text.includes(NAME) && !fc._text.includes(P.code) && !fc._text.includes(NAME) && fc._text.includes("Control Park"), "E: that friend's view and card show nothing of the test round"); }
 ok((await J(await get(`/api/courses/search?q=${encodeURIComponent("GS2 Test")}`, STAFF))).courses?.[0]?.id === cid && !((await J(await get(`/api/courses/search?q=${encodeURIComponent("GS2 Test")}`, GOLF))).courses || []).some((c) => c.sandbox || c.id === cid), "E: GS2 Test Golf Club is still found by testers and by nobody else");
 
 // ---------------------------------------------------------------- B (end) restart without OWN2 on the allowlist

@@ -75,6 +75,37 @@ export class UserProfile implements DurableObject {
       return Response.json({ ok: true, secret });
     }
 
+    // GAP-4f/g — Worker-internal (hostname "do"; the Worker builds these URLs itself and no public route forwards a
+    // client path here). /acctlog appends one line to this account's own event log (sign-up, sign-in, credential
+    // change, export, deletion request): who it happened to is the object itself, so nothing global is written per
+    // sign-in. /lifecycle is the read-only inventory the platform owner's deletion PREVIEW is built from: counts and
+    // club roles only, never a score, a name of another golfer or the secret. Nothing here deletes anything.
+    if (url.hostname === "do" && path === "/acctlog" && request.method === "POST") {
+      if (!(await this.ctx.storage.get<string>("secret"))) return Response.json({ ok: false }, { status: 404 });
+      const b = await request.json<any>().catch(() => ({}));
+      const log = (await this.ctx.storage.get<any[]>("acctlog")) || [];
+      log.unshift({ at: Date.now(), op: String(b.op || "event").slice(0, 40), ...(b.detail && typeof b.detail === "object" ? { detail: Object.fromEntries(Object.entries(b.detail).slice(0, 4).map(([k, v]) => [String(k).slice(0, 20), String(v).slice(0, 60)])) } : {}) });
+      await this.ctx.storage.put("acctlog", log.slice(0, 60));
+      return Response.json({ ok: true });
+    }
+    if (url.hostname === "do" && path === "/lifecycle" && request.method === "GET") {
+      if (!(await this.ctx.storage.get<string>("secret"))) return Response.json({ ok: false, error: "no-account" }, { status: 404 });
+      let rounds = 0, shared = 0, testRounds = 0, friends = 0, reqIn = 0, reqOut = 0, blocked = 0, deleted = 0;
+      for (const [, v] of await this.ctx.storage.list<any>({ prefix: "round:" })) { rounds++; if (v && Array.isArray(v.players) && v.players.length > 1) shared++; }
+      for (const _ of await this.ctx.storage.list({ prefix: "troom:" })) testRounds++;
+      for (const _ of await this.ctx.storage.list({ prefix: "fr2:" })) friends++;
+      for (const _ of await this.ctx.storage.list({ prefix: "frq:in:" })) reqIn++;
+      for (const _ of await this.ctx.storage.list({ prefix: "frq:out:" })) reqOut++;
+      for (const _ of await this.ctx.storage.list({ prefix: "blk:" })) blocked++;
+      for (const _ of await this.ctx.storage.list({ prefix: "tomb:" })) deleted++;
+      return Response.json({ ok: true, name: (await this.ctx.storage.get<string>("name")) || "", username: (await this.ctx.storage.get<string>("username")) || null,
+        rounds, sharedRounds: shared, testRounds, friends, requestsIn: reqIn, requestsOut: reqOut, blocked, deletedRounds: deleted,
+        partners: ((await this.ctx.storage.get<any[]>("friends")) || []).length, cups: ((await this.ctx.storage.get<any[]>("cups")) || []).map((c) => String(c.code)),
+        leagues: ((await this.ctx.storage.get<any[]>("leagues")) || []).map((c) => String(c.code)),
+        orgs: ((await this.ctx.storage.get<any[]>("orgs")) || []).map((o) => ({ orgId: String(o.orgId), name: String(o.name || ""), role: String(o.role || "") })),
+        hcpSeed: !!(await this.ctx.storage.get("hcpSeed")), prefs: !!(await this.ctx.storage.get("prefs")), log: ((await this.ctx.storage.get<any[]>("acctlog")) || []).length,
+        delreq: (await this.ctx.storage.get<any>("delreq")) || null });
+    }
     // Everything below requires the right secret.
     const secret = await this.ctx.storage.get<string>("secret");
     if (!secret || request.headers.get("x-secret") !== secret) return new Response("Unauthorized", { status: 401 });
@@ -131,7 +162,8 @@ export class UserProfile implements DurableObject {
       // B3 — cross-device golfer preferences: favorite/recent courses, default formats, handicap mode, recent
       // playing partners. A convenience blob the golfer owns; never authoritative scoring data.
       const prefs = (await this.ctx.storage.get<any>("prefs")) || null;
-      return Response.json({ ok: true, name, friends, rounds, testRounds, cups, username, orgs, hcpSeed, prefs, tombs, deleted });
+      const leagues = (await this.ctx.storage.get<any[]>("leagues")) || []; // GAP-4b
+      return Response.json({ ok: true, name, friends, rounds, testRounds, cups, leagues, username, orgs, hcpSeed, prefs, tombs, deleted });
     }
 
     // B3 — store the golfer's cross-device preferences. The client sends the full merged blob (it reconciles
@@ -226,6 +258,31 @@ export class UserProfile implements DurableObject {
       });
       if (!outcome.ok) return Response.json({ ok: false, error: "stale-rev", hcpSeed: outcome.hcpSeed }, { status: 409 });
       return Response.json({ ok: true, hcpSeed: outcome.hcpSeed });
+    }
+
+    // GAP-4b — the account's own list of leagues ({ code, name, ts } only: never a roster credential). A new device
+    // reads it and re-attaches through the league's own account check (POST /api/league/:code/join attachOnly).
+    if (path.endsWith("/leagues") && request.method === "GET") return Response.json({ ok: true, leagues: (await this.ctx.storage.get<any[]>("leagues")) || [] });
+    if (path.endsWith("/league") && request.method === "PUT") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase();
+      if (!/^[A-Z0-9]{4,8}$/.test(code)) return Response.json({ ok: false, error: "bad-code" }, { status: 400 });
+      const list = ((await this.ctx.storage.get<any[]>("leagues")) || []).filter((c) => c.code !== code);
+      list.unshift({ code, name: String(b.name || "League").slice(0, 60), ts: Date.now() });
+      await this.ctx.storage.put("leagues", list.slice(0, 60));
+      return Response.json({ ok: true });
+    }
+    if (path.endsWith("/league") && request.method === "DELETE") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase();
+      await this.ctx.storage.put("leagues", ((await this.ctx.storage.get<any[]>("leagues")) || []).filter((c) => c.code !== code));
+      return Response.json({ ok: true });
+    }
+    // GAP-4g — the golfer's deletion REQUEST. Recording or withdrawing it changes nothing else in this object.
+    if (path.endsWith("/delreq")) {
+      if (request.method === "GET") return Response.json({ ok: true, request: (await this.ctx.storage.get<any>("delreq")) || null, log: (await this.ctx.storage.get<any[]>("acctlog")) || [] });
+      if (request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const rec = { id: String(b.id || ""), at: Date.now(), status: "requested", reason: String(b.reason || "").slice(0, 300) }; await this.ctx.storage.put("delreq", rec); return Response.json({ ok: true, request: rec }); }
+      if (request.method === "DELETE") { await this.ctx.storage.delete("delreq"); return Response.json({ ok: true, request: null }); }
     }
 
     if (path.endsWith("/cup") && request.method === "PUT") {
