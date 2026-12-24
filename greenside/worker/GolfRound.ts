@@ -1,5 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 
+import { sanitizeSponsors } from "./sponsorSanitize"; // Workstream G
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
@@ -1542,8 +1543,9 @@ export class GolfRound implements DurableObject {
       return Response.json({ ok: true, inRound, player, host, account, conflicts, devicePending, devices }, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname.endsWith("/getsponsors")) {
-      const s = await this.ctx.storage.get("sponsors");
-      return Response.json(s || { banner: null, holes: {} });
+      // Read through the same validation: a record stored by an earlier build is never served unchecked.
+      const s = sanitizeSponsors(await this.ctx.storage.get("sponsors"));
+      return Response.json(s.ok ? s.sponsors : { title: "", banner: null, holes: {} });
     }
     if (url.pathname.endsWith("/setsponsors") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
@@ -1555,8 +1557,12 @@ export class GolfRound implements DurableObject {
       // legacy behavior (the token gates only when one exists).
       const okCoord = st0 && st0.orgId ? (!!stored && b.token === stored) : (!stored || b.token === stored);
       if (!okCoord) return new Response("Unauthorized", { status: 401 });
-      await this.ctx.storage.put("sponsors", b.sponsors || { banner: null, holes: {} });
-      return Response.json({ ok: true });
+      // Workstream G — branding is validated before it is stored (logo type by content, sizes, plain text, hole range).
+      const nHoles = Array.isArray(st0?.course) && st0.course.length ? Math.max(...st0.course.map((h: any) => Number(h?.num) || 0)) : 0;
+      const clean = sanitizeSponsors(b.sponsors, nHoles >= 1 ? nHoles : undefined);
+      if (!clean.ok) return Response.json({ ok: false, error: clean.error, detail: clean.detail }, { status: 400 });
+      await this.ctx.storage.put("sponsors", clean.sponsors);
+      return Response.json({ ok: true, sponsors: clean.sponsors });
     }
 
     // Plain state fetch (used to check a round exists before connecting).

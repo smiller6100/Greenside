@@ -4,6 +4,7 @@ import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode, Play, Lock, Shield, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import QrShare from "../components/qr/QrShare"; // Workstream G
 import { cupTotals, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
 import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../lib/golfStats";
 
@@ -1088,6 +1089,7 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
                   <div className="ci-qr">
                     <div className="qrwrap ci-qrbox" aria-label="Invite QR code" role="img"><QRCodeSVG value={url} size={168} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
                     <span className="ci-qrcap"><QrCode size={14} /> Scan to join — great on the first tee</span>
+                    <QrShare value={url} title={`Join ${state.name}`} />
                   </div>
                   <div className={`ci-acts ${canShare ? "four" : ""}`}>
                     <a className="ci-act ci-sms" href={smsHref}><MessageSquare size={18} /><span>Text</span></a>

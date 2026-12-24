@@ -3,6 +3,7 @@ import { Sheet as M9Sheet } from "../components/ui/Sheet"; // MODAL9
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords, ShieldCheck } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import QrShare from "../components/qr/QrShare"; // Workstream G
 import { getAccount, syncDown, signInThenReturn } from "../lib/account";
 import { AccountRequired } from "../components/AccountRequired";
 import { useHandicap } from "../lib/handicap";
@@ -829,6 +830,7 @@ function MemberSheet({ m, code, season, curFlight, onClose, act, actFull }: { m:
           {invite ? (
             <div className="lgx-invite-box">
               <div className="qrwrap lgx-qr" role="img" aria-label="Invite QR code"><QRCodeSVG value={inviteUrl(code, invite.code)} size={152} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
+              <QrShare value={inviteUrl(code, invite.code)} title={`${m.name} league invite`} />
               <div className="lgx-invite-code" aria-label={`Invite code ${invite.code}`}>{invite.code.replace(/(.{4})(?=.)/g, "$1 ")}</div>
               <button className="ag-done lgx-full" onClick={() => { navigator.clipboard?.writeText(inviteUrl(code, invite.code)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); }}><Link2 size={15} /> {copied ? "Copied" : "Copy invite link"}</button>
               <p className="lgx-help left">Works once, for {m.name} only, until {new Date(invite.expires).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.{m.linked ? " Using it signs out the device currently linked." : ""}</p>

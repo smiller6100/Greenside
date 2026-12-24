@@ -144,6 +144,7 @@ bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
 bundle worker/_stats9_entry.ts       stats9_bundle.mjs   # STATS9
 bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
 bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
+bundle src/lib/gs2Link.ts           gs2link_bundle.mjs   # Workstream G
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
@@ -354,6 +355,10 @@ run "CUP9 private tournament child rounds (intel)" "node" worker/cup9_intel_test
 run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_intel_eval_test.mjs
 run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
 run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
+run "WSG friends with consent (security)" "node" worker/wsg_friends_test.mjs
+run "WSG event branding validation (sponsors)" "node" worker/wsg_sponsors_test.mjs
+run "WSG registration links stay in their event" "node" worker/wsg_links_test.mjs
+run "WSG GS2 link rules for the scanner (pure)" "node" worker/wsg_gs2link_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

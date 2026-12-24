@@ -39,6 +39,9 @@ import { recordCourse } from "../lib/courses";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
 import { QrCode, Briefcase, Users } from "lucide-react";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import { lazy, Suspense } from "react";
+const QrScannerLazy = lazy(() => import("../components/qr/QrScanner")); // Workstream G — loaded only when opened
+const QrScanner = (p: { onClose: () => void }) => <Suspense fallback={null}><QrScannerLazy {...p} /></Suspense>;
 import { Dialog } from "../components/ui/Dialog"; // MODAL9
 
 // [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
@@ -565,6 +568,7 @@ export default function Home() {
       else setQState("none");
     } catch (e: any) { setQState(e && e.code === 1 ? "denied" : "error"); }
   }
+  const [scanOpen, setScanOpen] = useState(false); // Workstream G — in-app QR scanner (opened from the Join panel)
   function join() {
     const c = joinCode.trim().toUpperCase();
     if (c.length < 3) { setErr("Enter the round code."); return; }
@@ -577,6 +581,7 @@ export default function Home() {
 
   return (
     <div className="gs">
+      {scanOpen && <QrScanner onClose={() => setScanOpen(false)} />}{/* Workstream G */}
       <div className="frame home gs2home">
         {/* GS2 top bar — forest-green brand band with safe-area handling; menu no longer floats over the tabs. */}
         <header className="gs-topbar">
@@ -901,7 +906,8 @@ export default function Home() {
             </label>
             {err && <p className="err">{err}</p>}
             <button className="primary" onClick={join}>Join round</button>
-            <p className="hint">Ask whoever started the round for the code.</p>
+            <button className="ghostbtn hm-scan" onClick={() => setScanOpen(true)} data-testid="home-scan"><QrCode size={17} aria-hidden="true" /> Scan a QR code</button>
+            <p className="hint">Ask whoever started the round for the code, or scan the QR code they shared.</p>
           </div>
         )}
 
