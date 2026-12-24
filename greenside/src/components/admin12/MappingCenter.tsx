@@ -6,9 +6,12 @@
 //     shows the official scorecard row, the mapped (estimated) measurements and what OpenStreetMap geometry is there;
 //   - assignment, in progress, resolve / dismiss / reopen (reason required), full history;
 //   - tasks resolve themselves when a correction is published and checked, and re-open if the problem is met again;
-//   - a map provider that could not be reached is listed apart ("Provider outages"): it is retried and clears itself.
+//   - a map provider that could not be reached is listed apart ("Provider outages"): it is retried and clears itself;
+//   - (P12F) "Not in the catalog": courses golfers typed that the catalog does not hold, one row per course, by demand;
+//   - (P12F) "Stored maps check": an administrator re-judges every stored map against the current rules and the
+//     scorecard on record. It reads only: it files tasks here and never changes a stored map.
 import { useEffect, useState } from "react";
-import { RefreshCw, ChevronRight, ChevronDown, AlertTriangle, MapPinned, UserCheck, Play, Check, X, RotateCcw } from "lucide-react";
+import { RefreshCw, ChevronRight, ChevronDown, AlertTriangle, MapPinned, UserCheck, Play, Check, X, RotateCcw, ScanSearch } from "lucide-react";
 import { askText } from "../ui/ask9";
 import { measureHole } from "../../lib/holeAssoc";
 
@@ -18,12 +21,17 @@ export const MC_LABEL: Record<string, string> = {
   "duplicate-number": "Hole number mapped twice", "ambiguous-build": "Several courses or nines blended", "course-mismatch": "Map does not match the scorecard", "numbering-suggestion": "Hole numbers look wrong",
   "verified-conflict": "Verified map and scorecard disagree", "routing-break": "Routing break", "hole-outside": "Hole outside the course boundary", "reversed-suspect": "Hole may be drawn backwards",
   "swap-suspect": "Hole numbers may be swapped", "shift-suspect": "Numbering may be shifted",
-  "loop-unassigned": "Nine not assigned to its mapped loop", "pin-suggestion": "Golfer pin waiting for review", "location-missing": "No saved location: golfers get no map" };
+  "loop-unassigned": "Nine not assigned to its mapped loop", "pin-suggestion": "Golfer pin waiting for review", "location-missing": "No saved location: golfers get no map",
+  "card-conflict": "Scorecards disagree", "identity-duplicate": "Duplicate or ambiguous course record", "provider-failing": "Map provider keeps failing for this course" };
 /** Tasks that are not corrected in the mapping editor: the course page (location, scorecard) is where they are fixed. */
-const COURSE_PAGE = new Set(["location-missing"]);
+const COURSE_PAGE = new Set(["location-missing", "card-conflict", "identity-duplicate"]);
+const COURSE_ACT: Record<string, string> = { "location-missing": "Open the course to set its location", "card-conflict": "Open the course to review its scorecards", "identity-duplicate": "Open the course to reconcile its records" };
 const SEV: Record<string, [string, string]> = { block: ["Distances withheld", "bad"], review: ["Needs review", "warn"], info: ["For information", ""] };
 const HIST: Record<string, string> = { detected: "Detected", reopened: "Met again: reopened", "auto-resolved": "Resolved automatically", assigned: "Assigned", unassigned: "Assignment removed", started: "Work started", stopped: "Work paused", resolved: "Marked resolved", dismissed: "Dismissed", retry: "Checked again" };
-const VIEWS: [string, string][] = [["active", "Outstanding"], ["in-progress", "In progress"], ["resolved", "Completed"], ["dismissed", "Dismissed"], ["outage", "Provider outages"]];
+const VIEWS: [string, string][] = [["active", "Outstanding"], ["in-progress", "In progress"], ["resolved", "Completed"], ["dismissed", "Dismissed"], ["outage", "Provider outages"], ["missing", "Not in the catalog"], ["audit", "Stored maps check"]];
+/** Views that are not a task status: they are drawn from the same response as the outstanding list. */
+const LOCAL = new Set(["missing", "audit"]);
+const AUDIT_KIND: Record<string, string> = { earlier: "Earlier map, not assigned to a course", orphan: "Its course record is gone", inactive: "Course not served to golfers" };
 const when = (t: number | null) => { if (!t) return ""; try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
 const layoutLabel = (l: string | null) => (l ? l.replace(/^n:/, "").split("+").map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(" + ") : "Whole course");
 /** The deep link into the mapping workspace for a task: course, layout, hole, the issue highlighted. */
@@ -45,7 +53,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
   const [note, setNote] = useState("");
   const load = async (v = view) => {
     setErr("");
-    try { const j: any = await (await fetch(`/api/admin/courses/mapcenter?status=${encodeURIComponent(v)}`, { headers: H })).json(); if (j.ok) setD(j); else setErr("Couldn't load the Mapping Center."); }
+    try { const j: any = await (await fetch(`/api/admin/courses/mapcenter?status=${encodeURIComponent(LOCAL.has(v) ? "active" : v)}`, { headers: H })).json(); if (j.ok) setD(j); else setErr("Couldn't load the Mapping Center."); }
     catch { setErr("Couldn't load the Mapping Center — check the connection."); }
   };
   useEffect(() => { setD(null); setOpen(null); void load(view); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [view, adminKey]);
@@ -70,6 +78,30 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
       await load(view);
       if (j.ok) { try { const g: any = await (await fetch(`/api/admin/courses/mapcenter/task?id=${t.id}`, { headers: H })).json(); if (g.ok) setDetail(g); } catch { /* */ } }
     } catch { setNote("Couldn't update the task — check the connection."); } finally { setBusy(false); }
+  };
+  // P12F — the read-only check of stored maps. The server judges one bounded page per request; the pages are asked for
+  // one after another here until it reports the end (or the administrator stops it).
+  const [aud, setAud] = useState<any>(null); // { running, maps, records, filed, rows, unchanged, done, error }
+  const [stop, setStop] = useState(false);
+  const runAudit = async () => {
+    const acc: any = { running: true, maps: 0, records: 0, filed: { created: 0, updated: 0, reopened: 0, resolved: 0, capped: 0 }, rows: [], unchanged: true, done: false, totals: null };
+    setAud({ ...acc }); setStop(false); let cursor = ""; let halted = false;
+    try {
+      for (let page = 0; page < 400; page++) {
+        const j: any = await (await fetch("/api/admin/courses/mapcenter/audit", { method: "POST", headers: H, body: JSON.stringify({ cursor }) })).json();
+        if (!j.ok) { acc.error = "The check could not be completed."; break; }
+        acc.totals = j.totals; if (j.phase === "maps") acc.maps += j.checked; else acc.records += j.checked;
+        for (const k of Object.keys(acc.filed)) acc.filed[k] += Number(j.filed?.[k]) || 0;
+        if (j.unchanged === false) acc.unchanged = false;
+        for (const r of j.results || []) if ((r.kind === "course" && r.issues > 0) || (r.kind === "record" && r.codes.length) || AUDIT_KIND[r.kind]) acc.rows.push(r);
+        if (j.done) { acc.done = true; break; }
+        cursor = j.next; setAud({ ...acc, rows: [...acc.rows] });
+        // eslint-disable-next-line no-loop-func
+        await new Promise<void>((res) => setStop((x) => { halted = x; res(); return x; }));
+        if (halted) break;
+      }
+    } catch { acc.error = "The check could not be completed — check the connection."; }
+    setAud({ ...acc, running: false, stopped: halted && !acc.done }); void load(view);
   };
   const c = d?.counts, caps = d?.caps;
   const who = (a: string | null) => !a ? "" : a === d?.me ? "you" : (d?.admins || []).find((x: any) => x.actor === a)?.label || a;
@@ -116,13 +148,50 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
         <p className="mc-cap" role="status" data-testid="mc-cap"><AlertTriangle size={16} aria-hidden /> {caps.full ? `The queue is full (${caps.active} of ${caps.maxActive} tasks). New problems are not being filed until tasks are completed. ` : ""}{caps.hit ? `${caps.hit.dropped} problem${caps.hit.dropped === 1 ? " was" : "s were"} not filed because a limit was reached (${caps.hit.kind === "course" ? `${caps.perCourse} open tasks per course` : caps.hit.kind === "rate" ? `${caps.newPerHour} new tasks per hour` : `${caps.maxActive} open tasks in all`}), last ${when(caps.hit.at)}. They are filed again when they are next met.` : ""}</p>
       )}
       <div className="cda-filters" role="group" aria-label="Show tasks">
-        {VIEWS.map(([id, label]) => <button key={id} className={view === id ? "on" : ""} aria-pressed={view === id} onClick={() => setView(id)}>{label}{c ? <i>{id === "active" ? c.outstanding : id === "in-progress" ? c.inProgress : id === "resolved" ? c.completed : id === "dismissed" ? c.dismissed : c.outages}</i> : null}</button>)}
+        {VIEWS.map(([id, label]) => <button key={id} className={view === id ? "on" : ""} aria-pressed={view === id} onClick={() => setView(id)}>{label}{c ? <i>{id === "active" ? c.outstanding : id === "in-progress" ? c.inProgress : id === "resolved" ? c.completed : id === "dismissed" ? c.dismissed : id === "outage" ? c.outages : id === "missing" ? (c.missingCourses || 0) : null}</i> : null}</button>)}
       </div>
       {!d && !err && <p className="hint left"><span className="spin xs" /> Loading tasks…</p>}
-      {d && !d.courses.length && <p className="hint left" data-testid="mc-empty">{view === "active" ? "Nothing is outstanding. New problems appear here by themselves when golfers meet them." : view === "outage" ? "No provider outage is open." : "No tasks in this view."}</p>}
-      {d && d.total > d.shown && <p className="hint left">Showing the {d.shown} highest-priority tasks of {d.total}.</p>}
+      {d && view === "missing" && (
+        <section className="mc-course mc-extra" data-testid="mc-missing">
+          <p className="hint left">Courses golfers played that the catalog does not hold as an official record. Golfers are not asked for anything: their round runs on the card they entered. One row per course, most played first; a row leaves by itself once the course has an official record.</p>
+          {!(d.missing || []).length ? <p className="hint left" data-testid="mc-missing-empty">No golfer has played a course the catalog does not hold.</p> : (
+            <ul className="mc-rows">
+              {(d.missing || []).map((m: any, i: number) => (
+                <li key={i} data-missing={m.name}>
+                  <div><b>{m.name}</b><span>{[m.where, `played ${m.n} time${m.n === 1 ? "" : "s"}${m.days > 1 ? ` on ${m.days} days` : ""}`, `last ${when(m.lastAt)}`, m.located ? "" : "no location known"].filter(Boolean).join(" · ")}</span></div>
+                  {m.cid ? <button className="ghostbtn" onClick={() => go(`course/${m.cid}`)} aria-label={`Open the golfer-entered record of ${m.name}`}>Open record</button> : <span className="cda-chip">No record</span>}
+                </li>))}
+            </ul>)}
+          {(c?.missingCourses || 0) > (d.missing || []).length && <p className="hint left">Showing the {(d.missing || []).length} most played of {c.missingCourses}.</p>}
+        </section>)}
+      {d && view === "audit" && (
+        <section className="mc-course mc-extra" data-testid="mc-audit">
+          <p className="hint left">Judges every stored map again against the current rules and the scorecard on record, and files what it finds as tasks here. It only reads: no stored map is changed, verified or not. Nothing is asked of a map provider.</p>
+          <div className="mc-acts">
+            {!aud?.running ? <button className="primary" onClick={() => void runAudit()}><ScanSearch size={15} /> {aud ? "Check again" : "Check stored maps"}</button> : <button className="ghostbtn" onClick={() => setStop(true)}>Stop</button>}
+          </div>
+          {!aud && d.audit && <p className="hint left" data-testid="mc-audit-last">Last run {when(d.audit.at)}{d.audit.done ? "" : " (not finished)"}.</p>}
+          {aud && (
+            <div role="status" data-testid="mc-audit-result" data-done={aud.done ? "1" : "0"}>
+              <p className="mc-audit-sum">{aud.running ? <><span className="spin xs" /> Checking… </> : aud.error ? `${aud.error} ` : aud.stopped ? "Stopped. " : "Finished. "}
+                {aud.maps} of {aud.totals?.maps ?? "…"} stored map{aud.totals?.maps === 1 ? "" : "s"} and {aud.records} of {aud.totals?.courses ?? "…"} course record{aud.totals?.courses === 1 ? "" : "s"} checked · {aud.filed.created} task{aud.filed.created === 1 ? "" : "s"} filed, {aud.filed.reopened} reopened, {aud.filed.resolved} resolved{aud.filed.capped ? `, ${aud.filed.capped} not filed (limit reached)` : ""}.</p>
+              <p className={aud.unchanged ? "hint left" : "err"} data-testid="mc-audit-unchanged">{aud.unchanged ? "No stored map was changed." : "A stored map changed while the check ran. Nothing was written by the check; run it again."}</p>
+              {aud.done && !aud.rows.length && <p className="hint left">Every stored map fits its scorecard under the current rules.</p>}
+              {aud.rows.length > 0 && (
+                <ul className="mc-rows" data-testid="mc-audit-rows">
+                  {aud.rows.slice(0, 200).map((r: any, i: number) => (
+                    <li key={i} data-audit={r.kind} data-cid={r.cid || ""}>
+                      <div><b>{r.name || r.key}</b><span>{r.kind === "course" ? [r.layout ? layoutLabel(r.layout) : "", `${r.holes} holes${r.verified ? " · verified" : ""}`, `${r.issues} problem${r.issues === 1 ? "" : "s"}${r.blocking ? ` (${r.blocking} withholding distances)` : ""}`, r.codes.map((x: string) => MC_LABEL[x] || x).join("; ")].filter(Boolean).join(" · ") : r.kind === "record" ? r.codes.map((x: string) => MC_LABEL[x] || x).join("; ") : `${AUDIT_KIND[r.kind]}${r.holes ? ` · ${r.holes} holes` : ""}${r.verified ? " · verified" : ""}`}</span></div>
+                      {r.kind === "course" ? <button className="ghostbtn" onClick={() => go(`course/${r.cid}/map?from=mapping.audit${r.layout ? `&layout=${encodeURIComponent(r.layout)}` : ""}`)} aria-label={`Open the map of ${r.name}`}><MapPinned size={15} /> Open map</button> : r.kind === "record" ? <button className="ghostbtn" onClick={() => go(`course/${r.cid}`)} aria-label={`Open ${r.name}`}>Open course</button> : null}
+                    </li>))}
+                </ul>)}
+              {aud.rows.length > 200 && <p className="hint left">Showing the first 200 of {aud.rows.length}. Every problem is filed under Outstanding.</p>}
+            </div>)}
+        </section>)}
+      {d && !LOCAL.has(view) && !d.courses.length && <p className="hint left" data-testid="mc-empty">{view === "active" ? "Nothing is outstanding. New problems appear here by themselves when golfers meet them." : view === "outage" ? "No provider outage is open." : "No tasks in this view."}</p>}
+      {d && !LOCAL.has(view) && d.total > d.shown && <p className="hint left">Showing the {d.shown} highest-priority tasks of {d.total}.</p>}
       <div className="mc-list">
-        {(d?.courses || []).map((co: any) => (
+        {(LOCAL.has(view) ? [] : d?.courses || []).map((co: any) => (
           <section key={co.cid} className="mc-course" data-course={co.cid}>
             <header className="mc-course-h">
               <div><b>{co.name}</b><span>{[co.where, `${co.tasks} task${co.tasks === 1 ? "" : "s"}`, co.holes ? `${co.holes} hole${co.holes === 1 ? "" : "s"}` : "", co.demand ? `met by ${co.demand} golfer request${co.demand === 1 ? "" : "s"} in the last ${d.demandDays} days` : ""].filter(Boolean).join(" · ")}</span></div>
@@ -151,7 +220,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
                               {closed && t.resolution && <p className="hint left">{t.status === "resolved" ? "Resolved" : "Dismissed"} {when(t.resolvedAt)} by {t.resolvedBy === "system" ? "the automatic check" : who(t.resolvedBy)}: {t.resolution}</p>}
                               {outage && <p className="hint left">No map source could be reached when this course was last asked for. This says nothing about the course itself.{t.retryN ? ` Asked again automatically ${t.retryN} time${t.retryN === 1 ? "" : "s"}.` : ""}{closed ? "" : t.retryN < (caps?.maxRetry ?? 6) ? (t.retryAt ? ` Next automatic check: the first time the Mapping Center is opened, or a golfer opens this course, after ${when(t.retryAt)} (${t.retryN} of ${caps?.maxRetry ?? 6} automatic checks used). Nothing checks in between.` : "") : ` Automatic checks have stopped after ${t.retryN} attempts. Use "Check again now"; the outage also closes by itself if a golfer's later request for this course gets an answer.`}</p>}
                               <div className="mc-acts">
-                                {!outage && (COURSE_PAGE.has(t.code) ? <button className="primary" onClick={() => go(`course/${t.cid}`)}><MapPinned size={15} /> Open the course to set its location</button> : <button className="primary" onClick={() => go(taskLink(t, view))}><MapPinned size={15} /> Open in the mapping editor</button>)}
+                                {!outage && (COURSE_PAGE.has(t.code) ? <button className="primary" onClick={() => go(`course/${t.cid}`)}><MapPinned size={15} /> {COURSE_ACT[t.code]}</button> : <button className="primary" onClick={() => go(taskLink(t, view))}><MapPinned size={15} /> Open in the mapping editor</button>)}
                                 {outage && !closed && <button className="primary" disabled={busy} onClick={() => void act(t, "retry")}><RefreshCw size={15} /> Check again now</button>}
                                 {!closed && !outage && t.assignee !== d.me && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "assign")}><UserCheck size={15} /> Assign to me</button>}
                                 {!closed && !outage && (d.admins || []).filter((a: any) => a.actor !== d.me).length > 0 && (

@@ -589,7 +589,7 @@ console.log("\n== I. review fixes: hole number from a name, one-letter loops, co
     const exact = assocReport(g.holes, t.holes.map((h) => ({ num: h.num, par: h.par, yardsMin: h.yards, yardsMax: h.yards })));
     if (a === g) { n++; if (exact.status !== "ok") exactBad++; if (rep.status === "mismatch") ownBad.push(`${a.short} ${t.name}`); } else if (rep.status !== "mismatch") crossOk.push(`${a.short} ${t.name} on ${g.short}`); });
   console.log(`   one-tee cards as the device sends them (${n} official tees on their own course): rejected ${ownBad.length} (${ownBad.join(", ") || "none"}); read as an exact length instead, ${exactBad} would not be "ok"; wrong-course pairs accepted: ${crossOk.length}`);
-  ok(typeof selectedTeeRows === "function" && typeof holeFit === "function" && ownBad.length <= 2 && ownBad.every((x) => /Teal|Green/.test(x)) && exactBad > ownBad.length + 4, `I6: forward tees of a course's own official card are no longer rejected by the one-tee check (${ownBad.length} of ${n} still are: ${ownBad.join(", ") || "none"}; ${exactBad} were not ok as exact lengths)`);
+  ok(typeof selectedTeeRows === "function" && typeof holeFit === "function" && ownBad.length === 0 && exactBad > 4, `I6: no tee of a course's own official card is rejected by the one-tee check (P12F: the two far-forward tees that still were are now judged on par) (${ownBad.length} of ${n} are: ${ownBad.join(", ") || "none"}; ${exactBad} were not ok as exact lengths)`);
   ok(crossOk.length === 0, `I6: every tee of a WRONG course's card is still a mismatch under the same reading (${crossOk.length} accepted)`);
 }
 { // I7. a boundary drawn round the first nine only: the second nine is rescued by numbering + routing and then NOT held

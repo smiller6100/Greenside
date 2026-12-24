@@ -1303,6 +1303,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
     ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "round" }) }).catch(() => {}));
     if (players) ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "players", n: players }) }).catch(() => {}));
   }
+  let upId: string | null = null;
   // A test/sandbox round never writes to the SHARED course catalog — it selects existing layouts only,
   // so sandbox play can't create or overwrite real course geometry (or feed AutoMapper datasets).
   // P11 — an explicit custom competition card is the event's own card: it never writes to the shared catalog.
@@ -1315,10 +1316,16 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
         const z = (hs: any) => (Array.isArray(hs) ? hs.map((h: any) => (h && typeof h === "object" ? { ...h, si: 0 } : h)) : hs);
         catHoles = z(catHoles); if (Array.isArray(catTees)) catTees = catTees.map((t: any) => (t && typeof t === "object" ? { ...t, holes: z(t.holes) } : t));
       }
-      await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, courseId: cfg.courseId || null, source: "round", coordsFromName: geocoded }) });
+      const up: any = await (await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, courseId: cfg.courseId || null, source: "round", coordsFromName: geocoded }) })).json().catch(() => null);
+      if (up && typeof up.id === "string") upId = up.id;
     } catch { /* non-fatal */ }
   }
+  // P12F — Mapping Center demand for MISSING courses: a production round at a course the catalog has no authoritative
+  // record of (a typed course, a golfer-created record, an event's own card). The catalog decides (it knows what is
+  // authoritative) and keeps one bounded, deduplicated row per course name + place: a count, never a golfer.
+  if (!isTest && cfg.courseName && cfg.courseSource !== "catalog" && !namesSandbox(cfg.courseName))
+    ctx.waitUntil(catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "missing", name: cfg.courseName, where: cfg.courseWhere || "", lat: geocoded ? null : lat ?? null, lng: geocoded ? null : lng ?? null, cid: upId || (validCourseId(cfg.courseId) ? cfg.courseId : null) }) }).catch(() => {}));
   // Register a PROD round at its course for the near-course clubhouse board. Test rounds are never
   // added, so they can't surface on the public/admin field view.
   if (!isTest && lat != null && lng != null) {
@@ -2151,6 +2158,8 @@ export default {
           }
           return mc({ op: "act", id: Number(b.id), action: b.action, assignee: typeof b.assignee === "string" ? b.assignee : "", reason: b.reason, by: adm.actor });
         }
+        // P12F — read-only audit of every stored map and course record: one bounded page per call (the page's cursor comes back).
+        if (path === "/api/admin/courses/mapcenter/audit" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return mc({ op: "audit", cursor: typeof b.cursor === "string" ? b.cursor.slice(0, 200) : "", limit: Number(b.limit) || 0, dry: b.dry === true, by: adm.actor }); }
         // Check one course again from what the catalog holds (scorecard + saved maps). No provider request.
         if (path === "/api/admin/courses/mapcenter/recheck" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); if (!validCourseId(b.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 }); return mc({ op: "revalidate", cid: b.id }); }
         return Response.json({ ok: false, error: "not-found" }, { status: 404 });

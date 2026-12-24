@@ -317,6 +317,9 @@ run "P12R3 integration (admin gate x shared map x workspace x sandbox x engine)"
 run "P12R3 mapping workspace workflow (draft, preview, publish, revisions)" "node" worker/p12r3_workspace_test.mjs
 run "P12R3 Mapping Center (automatic review tasks, dedup, caps, outage, revalidation)" "node" worker/p12r3_mapcenter_test.mjs
 run "DISPLAY-B course displays (course independent of live activity, markers, privacy, tenants, holds, fallbacks)" "node" worker/display_course_test.mjs
+run "P12F tee distances along the centreline + selected-tee validation (own tees kept, wrong courses rejected)" "node" worker/p12f_teefit_test.mjs
+run "P12F stored-map audit (read-only, paged) + Mapping Center capture (missing courses, card conflicts, duplicates, provider failures)" "node" worker/p12f_mapaudit_test.mjs
+run "P12F league start course validation (catalogued validated, custom card unvalidated)" "node" worker/p12f_league_gate_test.mjs
 run "P12R3 golfer pin suggestions (plausibility, binding, abuse controls, review)" "node" worker/p12r3_pins_test.mjs
 run "P12R3 nine-to-loop assignment (27/36-hole fixtures, banking, admin apply with a loop)" "node" worker/p12r3_loops_test.mjs
 run "P12R3 card unit (recorded per course; metric card end to end)" "node" worker/p12r3_cardunit_test.mjs
