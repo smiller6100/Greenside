@@ -23,7 +23,9 @@ import { askText, askConfirm } from "../components/ui/ask9";
 import { adminSessionEnd, adminKeyGet, adminKeySet, adminKeyClear, adminAccess, adminSignIn, adminWhoGet, adminWhoClear, type AdminAccess, type AdminWho } from "../lib/adminSession";
 
 type Row = any;
-const NAV: [string, string, any][] = [["", "Dashboard", LayoutDashboard], ["courses", "Courses", Database], ["mapping", "Mapping Center", MapPinned], ["review", "Review", ClipboardCheck], ["duplicates", "Duplicates", GitMerge], ["imports", "Imports", DownloadCloud], ["activity", "Activity", HistoryIcon]];
+// [route, label, icon, short label]: on a phone every section is visible at once, icon over the short label
+// (exactly one of the two labels is rendered at any width, so the accessible name is always the words on screen)
+const NAV: [string, string, any, string][] = [["", "Dashboard", LayoutDashboard, "Home"], ["courses", "Courses", Database, "Courses"], ["mapping", "Mapping Center", MapPinned, "Mapping"], ["review", "Review", ClipboardCheck, "Review"], ["duplicates", "Duplicates", GitMerge, "Dupes"], ["imports", "Imports", DownloadCloud, "Imports"], ["activity", "Activity", HistoryIcon, "Activity"]];
 const FILTERS: [string, string, (c: Row) => boolean][] = [
   ["all", "All", (c) => !c.archived],
   ["review", "Needs review", (c) => !c.archived && c.review.length > 0],
@@ -140,14 +142,14 @@ export default function CourseDataAdmin() {
   );
 
   return (
-    <div className="cda" data-testid="course-data-admin">
+    <div className={`cda ${sec === "course" && (route.seg[2] || "scorecard") === "map" ? "cda-map" : ""}`} data-testid="course-data-admin">
       <header className="cda-top">
         <div className="cda-brand"><LogoMark size={22} /><span>GS2</span><em>Course Data Admin</em></div>
-        <span className="cda-who" data-testid="cda-who">{who ? `${who.name || "Signed in"} · ${who.role === "owner" ? "Owner" : "Data admin"}` : "Platform admin password"}</span>
+        <span className="cda-who" data-testid="cda-who">{who ? `${who.name || "Signed in"} · ${who.role === "owner" ? "Owner" : "Data admin"}` : "Admin password"}</span>
         <button className="cda-icon" onClick={exit} aria-label="Exit Course Data Admin"><X size={20} /></button>
       </header>
       <nav className="cda-nav" aria-label="Course Data Admin sections">
-        {NAV.map(([p, label, Icon]) => <button key={p} className={navOn === p ? "on" : ""} aria-current={navOn === p ? "page" : undefined} onClick={() => go(p)}><Icon size={18} /><span>{label}</span></button>)}
+        {NAV.map(([p, label, Icon, short]) => <button key={p} className={navOn === p ? "on" : ""} aria-current={navOn === p ? "page" : undefined} title={label} onClick={() => go(p)}><Icon size={18} aria-hidden /><span className="cda-nav-l">{label}</span><span className="cda-nav-s">{short}</span></button>)}
       </nav>
       <main className={`cda-main ${sec === "course" && (route.seg[2] || "scorecard") === "map" ? "wide" : ""}`}>
         {err && <p className="err" role="alert">{err} <button className="ghostbtn sm" onClick={() => void reload()}>Try again</button></p>}
@@ -274,7 +276,7 @@ function CoursePage({ id, tab, row, adminKey, onChanged, link, from }: { id: str
   };
   const tabs: [string, string][] = [["scorecard", "Scorecard"], ["map", "Map"], ["history", "History"]];
   return (
-    <div data-testid="cda-course">
+    <div data-testid="cda-course" data-tab={tab}>
       {from ? <button className="cda-back" data-testid="cda-back-mapping" onClick={() => go(`mapping${from.view !== "active" ? `?view=${encodeURIComponent(from.view)}` : ""}`)}><ChevronLeft size={18} /> Mapping Center</button>
         : <button className="cda-back" onClick={() => go("courses")}><ChevronLeft size={18} /> Courses</button>}
       <div className="cda-coursehead">

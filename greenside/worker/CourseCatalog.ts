@@ -144,6 +144,9 @@ export class CourseCatalog implements DurableObject {
       // mapdraft: ONE private working copy per map, autosaved by the admin workspace. Golfer reads use holemaps only,
       // so a draft cannot be served. maprev: an append-only snapshot of every published revision (who / when / why).
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS mapdraft (coordkey TEXT PRIMARY KEY, base_version INTEGER, holes TEXT, by_txt TEXT, created INTEGER, updated INTEGER)`);
+      // P12F — `noref`: the editor reports that geometry in this draft was placed or moved while no imagery or street
+      // map was on screen. Publishing such a draft needs a written statement of what it was checked against.
+      try { this.ctx.storage.sql.exec("ALTER TABLE mapdraft ADD COLUMN noref INTEGER DEFAULT 0"); } catch { /* already there */ }
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS maprev (id INTEGER PRIMARY KEY AUTOINCREMENT, coordkey TEXT, version INTEGER, at INTEGER, by_txt TEXT, op TEXT, reason TEXT, evidence TEXT, override TEXT, verified INTEGER DEFAULT 0, assoc TEXT, nholes INTEGER, from_rev INTEGER, map TEXT)`);
       try { this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS maprev_key ON maprev (coordkey, version)"); } catch { /* */ }
       // Each revision also records what it stood on when it was published: the scorecard revision and the geometry
@@ -1268,8 +1271,8 @@ export class CourseCatalog implements DurableObject {
       if (!key || !idn) return Response.json({ ok: false, error: "bad-key" }, { status: 400 });
       const row: any = sql.exec("SELECT map, version, verified FROM holemaps WHERE coordkey = ?", key).toArray()[0];
       const cur = row ? Number(row.version) || 1 : 0;
-      const dr: any = sql.exec("SELECT base_version, holes, by_txt, created, updated FROM mapdraft WHERE coordkey = ?", key).toArray()[0];
-      const draftOut = () => { if (!dr) return null; let holes: any[] = []; try { holes = JSON.parse(dr.holes); } catch { /* */ } return { baseVersion: Number(dr.base_version) || 0, holes, by: dr.by_txt || "", created: Number(dr.created) || null, updated: Number(dr.updated) || null, stale: (Number(dr.base_version) || 0) !== cur }; };
+      const dr: any = sql.exec("SELECT base_version, holes, by_txt, created, updated, noref FROM mapdraft WHERE coordkey = ?", key).toArray()[0];
+      const draftOut = () => { if (!dr) return null; let holes: any[] = []; try { holes = JSON.parse(dr.holes); } catch { /* */ } return { baseVersion: Number(dr.base_version) || 0, holes, by: dr.by_txt || "", created: Number(dr.created) || null, updated: Number(dr.updated) || null, stale: (Number(dr.base_version) || 0) !== cur, noRef: !!Number(dr.noref) }; };
       if (b.op === "get") return Response.json({ ok: true, draft: draftOut(), version: cur });
       if (b.op === "discard") { sql.exec("DELETE FROM mapdraft WHERE coordkey = ?", key); return Response.json({ ok: true, discarded: !!dr }); }
       if (b.op === "save") {
@@ -1277,8 +1280,8 @@ export class CourseCatalog implements DurableObject {
         const c = CourseCatalog.cleanDraftHoles(b.holes); if (!c.holes) return Response.json({ ok: false, ...c }, { status: 400 });
         const txt = JSON.stringify(c.holes); if (txt.length > 1_400_000) return Response.json({ ok: false, error: "draft-too-large" }, { status: 413 });
         const now = Date.now();
-        sql.exec("INSERT INTO mapdraft (coordkey,base_version,holes,by_txt,created,updated) VALUES (?,?,?,?,?,?) ON CONFLICT(coordkey) DO UPDATE SET base_version = excluded.base_version, holes = excluded.holes, by_txt = excluded.by_txt, updated = excluded.updated", key, cur, txt, String(b.by || "admin").slice(0, 60), now, now);
-        return Response.json({ ok: true, baseVersion: cur, updated: now, holes: c.holes.length });
+        sql.exec("INSERT INTO mapdraft (coordkey,base_version,holes,by_txt,created,updated,noref) VALUES (?,?,?,?,?,?,?) ON CONFLICT(coordkey) DO UPDATE SET base_version = excluded.base_version, holes = excluded.holes, by_txt = excluded.by_txt, updated = excluded.updated, noref = excluded.noref", key, cur, txt, String(b.by || "admin").slice(0, 60), now, now, b.noRef ? 1 : 0);
+        return Response.json({ ok: true, baseVersion: cur, updated: now, holes: c.holes.length, noRef: !!b.noRef });
       }
       if (b.op === "build") {
         let pub: any = null; try { pub = row ? JSON.parse(row.map) : null; } catch { return Response.json({ ok: false, error: "map-unreadable" }, { status: 500 }); }
@@ -1302,7 +1305,8 @@ export class CourseCatalog implements DurableObject {
       const row: any = sql.exec("SELECT map, version, verified FROM holemaps WHERE coordkey = ?", key).toArray()[0];
       const cur = row ? Number(row.version) || 1 : 0; const wasVerified = !!(row && Number(row.verified));
       if (Number(b.baseVersion) !== cur) return Response.json({ ok: false, error: "stale-map", version: cur }, { status: 409 });
-      let map: any, changes: any[] = [], verified = 0, fromRev: number | null = null;
+      let map: any, changes: any[] = [], verified = 0, fromRev: number | null = null, noRef = false;
+      const refAck = String(b?.refAck || "").trim().slice(0, 300);
       if (restoring) {
         const rv: any = sql.exec("SELECT id, version, verified, map FROM maprev WHERE id = ? AND coordkey = ?", Number(b.rev) || 0, key).toArray()[0];
         if (!rv || !row) return Response.json({ ok: false, error: "no-revision" }, { status: 404 });
@@ -1311,8 +1315,9 @@ export class CourseCatalog implements DurableObject {
         try { map = JSON.parse(rv.map); } catch { return Response.json({ ok: false, error: "map-unreadable" }, { status: 500 }); }
         fromRev = Number(rv.id); verified = Number(rv.verified) ? 1 : 0; changes = [{ field: "restore", from: `version ${cur}`, to: `version ${Number(rv.version)}` }];
       } else {
-        const dr: any = sql.exec("SELECT base_version, holes FROM mapdraft WHERE coordkey = ?", key).toArray()[0];
+        const dr: any = sql.exec("SELECT base_version, holes, noref FROM mapdraft WHERE coordkey = ?", key).toArray()[0];
         if (!dr) return Response.json({ ok: false, error: "no-draft" }, { status: 404 });
+        noRef = !!Number(dr.noref);
         if ((Number(dr.base_version) || 0) !== cur) return Response.json({ ok: false, error: "stale-map", version: cur }, { status: 409 });
         if ((wasVerified || b.verify) && evidence.length < 8) return Response.json({ ok: false, error: "evidence-required" }, { status: 400 });
         let pub: any = null, dh: any[] = []; try { pub = row ? JSON.parse(row.map) : null; dh = JSON.parse(dr.holes); } catch { return Response.json({ ok: false, error: "map-unreadable" }, { status: 500 }); }
@@ -1329,8 +1334,11 @@ export class CourseCatalog implements DurableObject {
       // P12R3 (acceptance) — what this publish / restore ADDS to the published map is held to the far-from-course rule.
       let pubHoles: any[] = []; try { const pm = row ? JSON.parse(row.map) : null; pubHoles = Array.isArray(pm?.holes) ? pm.holes : []; } catch { pubHoles = []; }
       const geo = this.adminGeoGate(key, pubHoles, Array.isArray(map?.holes) ? map.holes : [], b.geoOverride);
-      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, assoc, override: failsAssoc, ...(geo.found ? { far: geo.found } : {}) });
+      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, assoc, override: failsAssoc, noRef, ...(geo.found ? { far: geo.found } : {}) });
       if (geo.refuse) return geo.refuse;
+      // P12F — geometry placed with no imagery or street map on screen is published only with a statement of what it
+      // was checked against (recorded on the audit entry and the revision). Missing imagery never publishes silently.
+      if (noRef && refAck.length < 12) return Response.json({ ok: false, error: "reference-ack-required", message: "Positions in this draft were placed with no imagery or street map on screen. Publishing them needs a statement of what they were checked against." }, { status: 409 });
       this.revBaseline(key);
       const txt = JSON.stringify(map), now = Date.now();
       if (!row) sql.exec("INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?)", key, "admin", txt, now, "admin", verified ? 0.99 : 0.97, verified);
@@ -1338,18 +1346,18 @@ export class CourseCatalog implements DurableObject {
       if (!restoring) sql.exec("DELETE FROM mapdraft WHERE coordkey = ?", key);
       const by = String(b.by || "admin").slice(0, 60);
       const op = restoring ? (failsAssoc ? "admin-restore-override" : "admin-restore") : failsAssoc ? "admin-publish-override" : "admin-publish";
-      let detail = JSON.stringify({ reason, evidence, ...(failsAssoc ? { override, assoc } : {}), ...(geo.far ? { far: geo.far } : {}), ...(fromRev ? { fromRev } : {}), changes });
-      if (detail.length > 4000) detail = JSON.stringify({ reason, evidence, ...(failsAssoc ? { override, assoc: { status: assoc!.status, fails: assoc!.fails } } : {}), ...(geo.far ? { far: geo.far } : {}), ...(fromRev ? { fromRev } : {}), changes: changes.map((c) => ({ ref: c.ref, field: c.field, ...(c.field === "number" ? { from: c.from, to: c.to } : {}) })).slice(0, 120) }).slice(0, 4000);
+      let detail = JSON.stringify({ reason, evidence, ...(noRef ? { noReference: refAck } : {}), ...(failsAssoc ? { override, assoc } : {}), ...(geo.far ? { far: geo.far } : {}), ...(fromRev ? { fromRev } : {}), changes });
+      if (detail.length > 4000) detail = JSON.stringify({ reason, evidence, ...(noRef ? { noReference: refAck } : {}), ...(failsAssoc ? { override, assoc: { status: assoc!.status, fails: assoc!.fails } } : {}), ...(geo.far ? { far: geo.far } : {}), ...(fromRev ? { fromRev } : {}), changes: changes.map((c) => ({ ref: c.ref, field: c.field, ...(c.field === "number" ? { from: c.from, to: c.to } : {}) })).slice(0, 120) }).slice(0, 4000);
       try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", now, op, key, "admin", by, detail); } catch { /* audit table predates */ }
       const farWhy = geo.far ? `far from the course's location (${(geo.far.maxM / 1000).toFixed(1)} km): ${geo.far.override}` : "";
-      this.revSnap(key, { by, op, reason, evidence, override: [failsAssoc ? override : "", farWhy].filter(Boolean).join("; ").slice(0, 600), assoc, fromRev });
+      this.revSnap(key, { by, op, reason, evidence, override: [failsAssoc ? override : "", farWhy, noRef ? `placed without imagery; checked against: ${refAck}` : ""].filter(Boolean).join("; ").slice(0, 600), assoc, fromRev });
       // Shared-map rules: the published geometry gets a fresh validation stamp (scorecard revision + geometry + engine).
       // Publishing changes nothing about what a golfer is shown per hole: every read still judges the map against the
       // authoritative scorecard, so a hole it contradicts stays held (also on a verified map, until an administrator
       // resolves it for exactly this scorecard revision and this geometry; resolutions for other geometry do not apply).
       try { this.stampMapAssoc(key); } catch { /* diagnostic only */ }
       let integrity: any = null; try { const r2: any = sql.exec("SELECT map,verified,validation,resolved FROM holemaps WHERE coordkey = ?", key).toArray()[0]; integrity = this.integrityOf(key, r2); if (integrity) delete integrity.card; } catch { /* */ }
-      return Response.json({ ok: true, version: cur + 1, verified: !!verified, changes, assoc, override: failsAssoc, integrity, ...(geo.far ? { far: geo.far } : {}) });
+      return Response.json({ ok: true, version: cur + 1, verified: !!verified, changes, assoc, override: failsAssoc, integrity, ...(noRef ? { noRef: true } : {}), ...(geo.far ? { far: geo.far } : {}) });
     }
     // P12R3 — the revision history of one map (newest first); ?rev= adds that revision's map for viewing.
     if (url.pathname.endsWith("/maprevs")) {

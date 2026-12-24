@@ -2292,7 +2292,7 @@ export default {
         const by = adm.actor; // audit identity comes from the authorization actually presented (account id, or a fingerprint of the key), never the body
         if (wfOp === "draft") {
           const op = b.op === "discard" ? "discard" : b.op === "get" ? "get" : "save";
-          const r = await doPost("mapdraft", { coordkey: dkey, op, holes: b.holes, baseVersion: b.baseVersion, by });
+          const r = await doPost("mapdraft", { coordkey: dkey, op, holes: b.holes, baseVersion: b.baseVersion, noRef: b.noRef === true, by });
           return Response.json(r.j, { status: r.status });
         }
         if (wfOp === "preview") {
@@ -2312,7 +2312,7 @@ export default {
             measures: (Array.isArray(g.holes) ? g.holes : []).map((h: any) => ({ ref: h.ref, ...measureHole(h) })) });
         }
         if (wfOp === "publish" || wfOp === "restore") {
-          const r = await doPost(wfOp === "publish" ? "mappublish" : "maprestore", { coordkey: dkey, baseVersion: b.baseVersion, reason: b.reason, evidence: b.evidence, override: b.override, geoOverride: b.geoOverride, verify: !!b.verify, rev: b.rev, preview: !!b.preview, by });
+          const r = await doPost(wfOp === "publish" ? "mappublish" : "maprestore", { coordkey: dkey, baseVersion: b.baseVersion, reason: b.reason, evidence: b.evidence, override: b.override, geoOverride: b.geoOverride, refAck: b.refAck, verify: !!b.verify, rev: b.rev, preview: !!b.preview, by });
           return Response.json(r.j, { status: r.status });
         }
         // "Use this OpenStreetMap course": the Worker re-reads OSM and builds exactly the chosen course's holes.

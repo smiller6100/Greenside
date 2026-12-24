@@ -17,8 +17,16 @@
 // along the centerline, a point per scorecard tee set, point / line marks, the hole's scorecard beside the map, and a
 // deep link (#/admin/course/<id>/map?layout=&hole=&issue=&msg=) that opens a hole with an issue highlighted.
 // Imagery: Esri World Imagery tiles, displayed with attribution and never stored (same terms as the hole view).
+// P12F — the base map is a layer of ordinary <img> tiles positioned in screen pixels UNDER a transparent vector layer
+// (it was SVG <image> elements a thousandth of a unit wide under a 100,000x scale transform, which gives no load or
+// error signal and is the kind of drawing that differs between browser engines). Every tile reports load / error, so
+// the editor always says what it is showing: satellite, street map, a plain grid, imagery loading, imagery
+// unavailable (retry / switch layer / continue on the grid), or "this course has no location" with the means to set
+// one here. Geometry changed while no reference was on screen is flagged on the draft and needs an audited
+// acknowledgement to publish. Full-screen mode, one recentre control, a compact hole readout on the map.
+// Licensing and permitted use: docs/review/p12/final/IMAGERY_LICENSING.md.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Undo2, Redo2, Plus, Minus, RotateCcw, RotateCw, Compass, Maximize2, Ruler, MousePointer2, Flag, CircleDot, Spline, Pentagon, Trash2, Check, X, RefreshCw, Layers, ArrowUp, ChevronLeft, ChevronRight, History, Eye, AlertTriangle, MapPin } from "lucide-react";
+import { Undo2, Redo2, Plus, Minus, RotateCcw, RotateCw, Compass, Maximize2, Ruler, MousePointer2, Flag, CircleDot, Spline, Pentagon, Trash2, Check, X, RefreshCw, Layers, ChevronLeft, ChevronRight, History, Eye, AlertTriangle, MapPin, Minimize2, LocateFixed, Search } from "lucide-react";
 import { MC_LABEL } from "./MappingCenter"; // the readable name of an issue code (the code itself is not shown)
 import ConflictResolve from "./ConflictResolve"; // P12R3 — verified-map conflict resolution
 import EarlierMap from "./EarlierMap"; // P12R3 — assign an earlier, unassigned map
@@ -36,6 +44,18 @@ type Tool = "move" | "tee" | "greenC" | "line" | "measure" | "teept" | ShapeKind
 type Sel = { kind: "line" | "mark" | ShapeKind; idx: number; v: number | null } | null;
 export type MapLink = { layout?: string | null; hole?: number | null; issue?: string | null; msg?: string | null };
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile";
+// The reference layers. Satellite tiles are addressed z/y/x, street-map tiles z/x/y. `maxZ`: deeper views enlarge the
+// deepest tiles rather than request levels the service does not have.
+type Layer = "sat" | "street" | "grid";
+const LAYERS: Record<"sat" | "street", { name: string; maxZ: number; attr: string; url: (z: number, x: number, y: number) => string }> = {
+  sat: { name: "Satellite", maxZ: 19, attr: "Imagery © Esri, Maxar, Earthstar Geographics", url: (z, x, y) => `${ESRI}/${z}/${y}/${x}` },
+  street: { name: "Street map", maxZ: 19, attr: "Base map © OpenStreetMap contributors", url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png` },
+};
+const LAYER_NEXT: Record<Layer, Layer> = { sat: "street", street: "grid", grid: "sat" };
+const LAYER_NAME: Record<Layer, string> = { sat: "Satellite", street: "Street map", grid: "Plain grid" };
+// a coordinate the map may be centred on: finite, on the globe (inside Web Mercator), and not the 0,0 "no value" point
+const okLL = (lat: any, lng: any) => lat != null && lng != null && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat)) <= 85 && Math.abs(Number(lng)) <= 180 && !(Number(lat) === 0 && Number(lng) === 0);
+const parseLL = (t: string): Pt | null => { const m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(t); if (!m) return null; const la = Number(m[1]), ln = Number(m[2]); return okLL(la, ln) ? [la, ln] : null; };
 const TOOL_LABEL: Record<Tool, string> = { move: "Move points", tee: "Tee", greenC: "Green centre", line: "Centerline", measure: "Measure", teept: "Tee set point", green: "Green outline", teebox: "Tee box", fairway: "Fairway", bunker: "Bunker", water: "Water" };
 const D2R = Math.PI / 180;
 const wx = (lng: number) => ((lng + 180) / 360) * 256;
@@ -62,6 +82,7 @@ const holePts = (h: DHole): Pt[] => [...h.line, ...(h.tee ? [h.tee] : []), ...(h
 const serDraft = (hs: DHole[]) => hs.map((h) => ({ ref: h.ref, o: h.o, par: h.par ?? null, tee: h.tee || null, greenC: h.greenC || null, line: h.line.length >= 2 ? h.line : [], green: h.green && h.green.length >= 3 ? h.green : null, tees: h.tees, fairways: h.fairways, hazards: h.hazards, marks: h.marks, teePts: h.teePts }));
 const dirtyOf = (hs: DHole[], base: DHole[]) => { const b = new Map(base.map((h) => [h.o, h])); const seen = new Set<number>(); let n = 0; for (const h of hs) { const o = h.o != null ? b.get(h.o) : null; if (h.o != null) seen.add(h.o); if (!o || o.ref !== h.ref || geomKey(o) !== geomKey(h)) n++; } for (const h of base) if (h.o != null && !seen.has(h.o)) n++; return n; };
 const M2Y = 1.0936133;
+const NOREF = "|noref";
 const ydm = (y: number) => `${Math.round(y)} yds · ${Math.round(y / M2Y)} m`;
 const GEO_LABEL: Record<string, string> = { verified: "Verified map: golfers see distances", plausible: "Golfers see distances", incomplete: "Partly mapped: golfers see distances on the mapped holes", conflicting: "Does not match the scorecard", unavailable: "Golfers get no map", unchecked: "No authoritative scorecard to check against: golfers see distances" };
 const REV_LABEL: Record<string, string> = { baseline: "Earlier map", "admin-publish": "Published", "admin-publish-override": "Published with override", "admin-restore": "Restored", "admin-restore-override": "Restored with override", "admin-edit": "Edited", "admin-verify": "Verified", "admin-create": "Started", "admin-replace": "Replaced from OpenStreetMap" };
@@ -81,7 +102,17 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const [tool, setTool] = useState<Tool>("move");
   const [draw, setDraw] = useState<Pt[]>([]);                       // shape / centerline being drawn
   const [tape, setTape] = useState<Pt[]>([]);
-  const [imagery, setImagery] = useState(true);
+  const [layer, setLayer] = useState<Layer>("sat");
+  const [tileSt, setTileSt] = useState<Record<string, "ok" | "err">>({}); // every tile reports: loaded or failed
+  const [tileGen, setTileGen] = useState(0);                        // "Retry" asks for the tiles again
+  const [slow, setSlow] = useState("");                             // the view whose tiles are still not here after 8 s
+  const [full, setFull] = useState(false);                          // the editor over the whole screen
+  const [blind, setBlind] = useState<boolean[]>([false]);           // per history step: geometry was changed with no reference on screen
+  const [locEdit, setLocEdit] = useState(false);                    // correcting an existing course location
+  const [cand, setCand] = useState<{ from: string } | null>(null);  // a location is being chosen: the cross marks it
+  const [locTxt, setLocTxt] = useState("");
+  const [locBusy, setLocBusy] = useState("");
+  const [locMsg, setLocMsg] = useState("");
   const [osm, setOsm] = useState<any>(null);
   const [review, setReview] = useState<any>(null);            // the server's preview of the draft (what golfers would get)
   const [revs, setRevs] = useState<any>(null);                // revision history panel
@@ -122,8 +153,8 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       if (!d.ok) { if (d.error === "bad-layout" && lay) { setLayout(null); return; } setView(null); setMsg("Couldn't open that course."); return; }
       const hasDraft = !!(d.draft && Array.isArray(d.draft.holes));
       const dr = hasDraft ? toDraft(d.draft.holes, true) : toDraft(d.saved?.map?.holes || (!d.saved && d.live?.holes) || []);
-      savedRef.current = hasDraft ? JSON.stringify(serDraft(dr)) : ""; setStale(hasDraft && d.draft.stale ? { from: Number(d.draft.baseVersion) || 0 } : null); setDraftInfo(hasDraft ? { state: "saved", at: d.draft.updated } : { state: "" });
-      setView(d); setHist([dr]); setHi(0); setLive(null); setSel(null); setDraw([]); setTape([]); setTool("move"); setReview(null);
+      savedRef.current = hasDraft ? JSON.stringify(serDraft(dr)) + (d.draft.noRef ? NOREF : "") : ""; setStale(hasDraft && d.draft.stale ? { from: Number(d.draft.baseVersion) || 0 } : null); setDraftInfo(hasDraft ? { state: "saved", at: d.draft.updated } : { state: "" });
+      setView(d); setHist([dr]); setBlind([!!(hasDraft && d.draft.noRef)]); setHi(0); setLive(null); setSel(null); setDraw([]); setTape([]); setTool("move"); setReview(null);
       if (!keepCam) { setSelHole(null); fitTo(dr.flatMap(holePts), 0, d.course); }
       if (linkHole.current != null) { const want = linkHole.current; linkHole.current = null; const h = dr.find((x) => x.ref === want); if (h) { setSelHole(h.uid); refit.current = false; setTimeout(() => holeUpRef.current(h), 0); } }
     } catch { setMsg("Couldn't open the map — check the connection."); } finally { setBusy(""); }
@@ -135,6 +166,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     ro.observe(el); return () => ro.disconnect();
   }, []);
   const sizeRef = useRef(size); sizeRef.current = size;
+  // The last automatic framing, and whether the administrator has moved the camera since. While they have not, a
+  // change in the map's size (first layout, full screen, turning the phone) frames the same thing again.
+  const lastFit = useRef<{ pts: Pt[]; rot: number; course?: any } | null>(null);
+  const moved = useRef(false);
+  useEffect(() => { const f = lastFit.current; if (f && !moved.current && !refit.current && size.w > 100) fitTo(f.pts, f.rot, f.course); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [size.w, size.h]);
   const refit = useRef(true);
   useEffect(() => { if (refit.current && view && size.w > 100) { refit.current = false; fitTo((hist[hi] || []).flatMap(holePts), 0, view.course); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [size.w, size.h, view]);
 
@@ -142,27 +178,39 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const cos = Math.cos(cam.rot * D2R), sin = Math.sin(cam.rot * D2R);
   const S = (p: Pt): [number, number] => { const dx = (wx(p[1]) - cam.cx) * cam.k, dy = (wy(p[0]) - cam.cy) * cam.k; return [size.w / 2 + dx * cos - dy * sin, size.h / 2 + dx * sin + dy * cos]; };
   const U = (x: number, y: number): Pt => { const dx = x - size.w / 2, dy = y - size.h / 2; const X = (dx * cos + dy * sin) / cam.k + cam.cx, Y = (-dx * sin + dy * cos) / cam.k + cam.cy; return [Number(latOf(Y).toFixed(7)), Number(lngOf(X).toFixed(7))]; };
-  function fitTo(pts: Pt[], rot: number, course?: any) {
+  // Centring uses validated coordinates only: a point that is not on the globe is ignored, and with nothing mapped the
+  // course's own stored location is used. With neither, the camera is left alone (the "no location" state says so).
+  function fitTo(pts0: Pt[], rot: number, course?: any) {
     const { w, h } = sizeRef.current;
-    if (!pts.length) { if (course && course.lat != null) setCam({ cx: wx(Number(course.lng)), cy: wy(Number(course.lat)), k: 2 ** 16, rot: 0 }); return; }
+    lastFit.current = { pts: pts0, rot, course }; moved.current = false;
+    const pts = pts0.filter((p) => okLL(p[0], p[1]));
+    if (!pts.length) { if (course && okLL(course.lat, course.lng)) setCam({ cx: wx(Number(course.lng)), cy: wy(Number(course.lat)), k: 2 ** 16, rot: 0 }); return; }
     const c = Math.cos(rot * D2R), s = Math.sin(rot * D2R);
     const rp = pts.map((p) => { const X = wx(p[1]), Y = wy(p[0]); return [X * c - Y * s, X * s + Y * c]; });
     const x0 = Math.min(...rp.map((p) => p[0])), x1 = Math.max(...rp.map((p) => p[0])), y0 = Math.min(...rp.map((p) => p[1])), y1 = Math.max(...rp.map((p) => p[1]));
     const k = Math.min(2 ** 21, Math.min(w / Math.max(1e-9, (x1 - x0) * 1.25), h / Math.max(1e-9, (y1 - y0) * 1.25)));
     const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-    setCam({ cx: mx * c + my * s, cy: -mx * s + my * c, k, rot });
+    const next = { cx: mx * c + my * s, cy: -mx * s + my * c, k, rot };
+    if ([next.cx, next.cy, next.k, next.rot].every(Number.isFinite) && next.k > 0) setCam(next);
   }
-  const zoomAt = (f: number, x = size.w / 2, y = size.h / 2) => setCam((c0) => {
+  const zoomAt = (f: number, x = size.w / 2, y = size.h / 2) => { moved.current = true; setCam((c0) => {
     const k = Math.max(2 ** 10, Math.min(2 ** 22, c0.k * f)); const c = Math.cos(c0.rot * D2R), s = Math.sin(c0.rot * D2R);
     const dx = x - size.w / 2, dy = y - size.h / 2; const X = (dx * c + dy * s), Y = (-dx * s + dy * c);
     return { ...c0, k, cx: c0.cx + X / c0.k - X / k, cy: c0.cy + Y / c0.k - Y / k };
-  });
+  }); };
   const holeUpRef = useRef<(h: DHole) => void>(() => {});
   const holeUp = (h: DHole) => { const a = h.tee || h.line[0], b = h.greenC || h.line[h.line.length - 1]; const rot = a && b ? -bearingDeg(a, b) : 0; fitTo(holePts(h), rot); };
 
   holeUpRef.current = holeUp;
   // ---- draft
-  const commit = (next: DHole[]) => { setHist((H) => [...H.slice(0, hi + 1), next].slice(-60)); setHi((i) => Math.min(i + 1, 59)); setLive(null); setReview(null); };
+  // A step that changes geometry while no reference (imagery or street map) is painted is remembered as such; undo
+  // steps back out of it. Renumbering or removing a hole changes no position and is not counted.
+  const commit = (next: DHole[]) => {
+    const prev = hist[hi]; const geo = next.some((h) => { const p = prev.find((x) => x.uid === h.uid); return holePts(h).length > 0 && (!p || geomKey(p) !== geomKey(h)); });
+    const b = !!blind[hi] || (geo && !refOkRef.current);
+    setHist((H) => [...H.slice(0, hi + 1), next].slice(-60)); setBlind((B) => [...B.slice(0, hi + 1), b].slice(-60)); setHi((i) => Math.min(i + 1, 59)); setLive(null); setReview(null);
+  };
+  const refOkRef = useRef(false);
   const patch = (uid: string, f: (h: DHole) => DHole, into: DHole[] = hist[hi]) => into.map((h) => (h.uid === uid ? f(h) : h));
   const undo = () => { if (hi > 0) { setHi(hi - 1); setLive(null); setReview(null); } };
   const redo = () => { if (hi < hist.length - 1) { setHi(hi + 1); setReview(null); } };
@@ -176,10 +224,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     try {
       // (an untouched OpenStreetMap build is stored as a draft only for the moment it is previewed or published)
       if (dirtyOf(hs, base) === 0 && !(forPublish && liveShown)) { if (savedRef.current) { await wf("mapdraft", { op: "discard" }); savedRef.current = ""; } setDraftInfo({ state: "" }); return true; }
-      const body = serDraft(hs), txt = JSON.stringify(body);
+      const noRef = !!blind[hi];
+      const body = serDraft(hs), txt = JSON.stringify(body) + (noRef ? NOREF : "");
       if (txt === savedRef.current) return true;
       setDraftInfo((d) => ({ ...d, state: "saving" }));
-      const d: any = await wf("mapdraft", { op: "save", baseVersion, holes: body });
+      const d: any = await wf("mapdraft", { op: "save", baseVersion, holes: body, noRef });
       if (d.ok) { savedRef.current = txt; setDraftInfo({ state: "saved", at: d.updated }); return true; }
       setDraftInfo({ state: "error" }); if (d.error === "stale-map") { setMsg("Someone published this map meanwhile. Reloading; your draft is kept."); await load(layout, true); } return false;
     } catch { setDraftInfo({ state: "error" }); return false; }
@@ -189,7 +238,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     if (!view || !view.location || live || stale || busy === "load") return;
     const hs = hist[hi]; const t = setTimeout(() => { void saveDraftRef.current(hs); }, 700);
     return () => clearTimeout(t);
-  }, [hist, hi, view, live, stale, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hist, hi, view, live, stale, busy, blind]); // eslint-disable-line react-hooks/exhaustive-deps
   const discardDraft = async () => {
     if (!(await askConfirm("Discard this draft? The published map is not changed.", { confirmLabel: "Discard draft" }))) return;
     try { await wf("mapdraft", { op: "discard" }); } catch { /* reload decides */ }
@@ -252,7 +301,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     if (mod || e.altKey) return;
     if (e.key === "ArrowRight" || e.key === "]" || e.key === "PageDown") { e.preventDefault(); stepHole(1); }
     else if (e.key === "ArrowLeft" || e.key === "[" || e.key === "PageUp") { e.preventDefault(); stepHole(-1); }
-    else if (e.key === "Escape") { if (draw.length || tool !== "move") { setDraw([]); setTape([]); setTool("move"); } else if (cur) wholeCourse(); }
+    else if (e.key === "Escape") { if (full) setFull(false); else if (draw.length || tool !== "move") { setDraw([]); setTape([]); setTool("move"); } else if (cur) wholeCourse(); }
   };
   useEffect(() => { const on = (e: KeyboardEvent) => keyRef.current(e); window.addEventListener("keydown", on); return () => window.removeEventListener("keydown", on); }, []);
 
@@ -270,11 +319,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     if (!ptrs.current.has(e.pointerId)) return; const p = local(e); ptrs.current.set(e.pointerId, p); const g = gest.current; if (!g) return;
     if (g.type === "pinch" && ptrs.current.size >= 2) {
       const [a, b] = [...ptrs.current.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
-      setCam({ ...g.cam, k: Math.max(2 ** 10, Math.min(2 ** 22, g.cam.k * (d / Math.max(1, g.d)))), rot: g.cam.rot + ((ang - g.ang) / D2R) }); return;
+      moved.current = true; setCam({ ...g.cam, k: Math.max(2 ** 10, Math.min(2 ** 22, g.cam.k * (d / Math.max(1, g.d)))), rot: g.cam.rot + ((ang - g.ang) / D2R) }); return;
     }
     if (g.type === "pan") {
       const dx = p.x - g.start.x, dy = p.y - g.start.y; if (Math.hypot(dx, dy) > 5) g.moved = true;
-      if (g.moved) { const c = Math.cos(g.cam.rot * D2R), s = Math.sin(g.cam.rot * D2R); setCam({ ...g.cam, cx: g.cam.cx - (dx * c + dy * s) / g.cam.k, cy: g.cam.cy - (-dx * s + dy * c) / g.cam.k }); }
+      if (g.moved) { moved.current = true; const c = Math.cos(g.cam.rot * D2R), s = Math.sin(g.cam.rot * D2R); setCam({ ...g.cam, cx: g.cam.cx - (dx * c + dy * s) / g.cam.k, cy: g.cam.cy - (-dx * s + dy * c) / g.cam.k }); }
       return;
     }
     if (g.type === "handle" && cur) {
@@ -313,7 +362,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const onWheel = (e: React.WheelEvent) => { const p = local(e); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, p.x, p.y); };
 
   // ---- server
-  const errText = (d: any) => d.error === "stale-map" ? "Someone changed this map meanwhile. It has been reloaded; your draft is kept." : d.error === "evidence-required" ? "Evidence is required for a verified map (at least a few words on what you checked)." : d.error === "no-changes" ? "Nothing to publish." : d.error === "no-draft" ? "There is no draft to publish." : d.error === "far-override-short" ? "Not saved: the override reason needs at least 12 characters." : d.error === "assoc-override-required" ? "Not published: this map does not match the scorecard and no override reason was given." : d.error === "far-from-course" ? `Not saved: ${d.far?.holes?.length ? `hole${d.far.holes.length > 1 ? "s" : ""} ${d.far.holes.slice(0, 12).join(", ")}` : "part of the map"} would be ${d.far?.maxM ? (d.far.maxM / 1000).toFixed(1) + " km" : "a long way"} from this course's stored location. Correct the location, or save again and give an override reason.` : d.error === "renumber-collision" ? "Two holes would share a number — give each hole its own number." : d.error === "provider-unavailable" ? "Couldn't reach OpenStreetMap just now — try again in a minute." : d.error === "no-geometry" ? "OpenStreetMap has no golf holes drawn here." : d.error === "bad-shape" || d.error === "bad-point" ? `Hole ${d.ref}: that ${d.field || "point"} isn't a valid shape.` : "Couldn't save the map.";
+  const errText = (d: any) => d.error === "stale-map" ? "Someone changed this map meanwhile. It has been reloaded; your draft is kept." : d.error === "evidence-required" ? "Evidence is required for a verified map (at least a few words on what you checked)." : d.error === "reference-ack-required" ? "Not published: this draft has changes made with no imagery or street map on screen, and no statement of what they were checked against was given." : d.error === "no-location" ? "This course has no location yet. Set it first." : d.error === "no-changes" ? "Nothing to publish." : d.error === "no-draft" ? "There is no draft to publish." : d.error === "far-override-short" ? "Not saved: the override reason needs at least 12 characters." : d.error === "assoc-override-required" ? "Not published: this map does not match the scorecard and no override reason was given." : d.error === "far-from-course" ? `Not saved: ${d.far?.holes?.length ? `hole${d.far.holes.length > 1 ? "s" : ""} ${d.far.holes.slice(0, 12).join(", ")}` : "part of the map"} would be ${d.far?.maxM ? (d.far.maxM / 1000).toFixed(1) + " km" : "a long way"} from this course's stored location. Correct the location, or save again and give an override reason.` : d.error === "renumber-collision" ? "Two holes would share a number — give each hole its own number." : d.error === "provider-unavailable" ? "Couldn't reach OpenStreetMap just now — try again in a minute." : d.error === "no-geometry" ? "OpenStreetMap has no golf holes drawn here." : d.error === "bad-shape" || d.error === "bad-point" ? `Hole ${d.ref}: that ${d.field || "point"} isn't a valid shape.` : "Couldn't save the map.";
   const post = async (body: any) => (await fetch("/api/admin/courses/mapedit", { method: "POST", headers: H8, body: JSON.stringify(body) })).json();
   // Preview: the server builds what the draft would publish and stamps it exactly as a golfer's request is stamped.
   const doReview = async () => {
@@ -325,6 +374,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   // The far-from-course rule (the one a golfer's pin is held to): a save that places geometry over the limit from the
   // course's stored location is refused until the administrator gives a reason, which is recorded with the revision.
   const askFar = (far: any) => askText(`${far?.holes?.length ? `Hole${far.holes.length > 1 ? "s" : ""} ${far.holes.slice(0, 12).join(", ")}` : "Part of this map"} would be ${far?.maxM ? (far.maxM / 1000).toFixed(1) + " km" : "a long way"} from this course's stored location (the limit is ${far?.limitM ? far.limitM / 1000 : 5} km). If the position is right, say why (for example: the stored location is wrong and is being corrected). The reason is recorded.`, { required: true, confirmLabel: "Save with override" });
+  const askRef = () => askText("Some positions in this draft were placed or moved while no satellite imagery or street map was on screen, so they could not be checked by eye. To publish them, state what they were checked against (for example: a GPS survey, the club's yardage book, coordinates from the course). This is recorded with the revision.", { required: true, confirmLabel: "Publish without imagery" });
   const withFar = async (send: (geoOverride: string) => Promise<any>): Promise<any> => {
     let d: any = await send("");
     if (!d.ok && d.error === "far-from-course") { setBusy(""); const why = ((await askFar(d.far)) || "").trim(); if (why.length < 12) { if (why) d = { ...d, error: "far-override-short" }; return d; } setBusy("save"); d = await send(why); }
@@ -340,11 +390,16 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     if (verify || view.saved?.verified) { evidence = (await askText(verify ? "Evidence for verifying (e.g. walked the course, club yardage book, survey)" : "This map is verified. Evidence for the change:", { required: true, confirmLabel: verify ? "Publish verified" : "Publish" })) || ""; if (!evidence) return; }
     let override = "";
     if (rep?.status === "mismatch") { override = (await askOverride(rep.holes.filter((h) => h.verdict === "fails").map((h) => h.num))) || ""; if (!override) return; }
+    // P12F — positions placed or moved with no imagery or street map on screen: the server refuses the publish until
+    // the administrator states what they were checked against. The statement is recorded with the revision.
+    let refAck = "";
+    if (blind[hi]) { refAck = ((await askRef()) || "").trim(); if (refAck.length < 12) { setMsg(refAck ? "Not published: say what the positions were checked against (at least 12 characters)." : "Not published."); return; } }
     setBusy("save"); setMsg("");
     try {
-      let d: any = await withFar((geoOverride) => wf("mappublish", { baseVersion, reason, evidence, override, verify, geoOverride }));
-      if (!d.ok && d.error === "assoc-override-required" && !override) { setBusy(""); override = (await askOverride(d.assoc?.failing || [])) || ""; if (!override) { setMsg(errText(d)); return; } setBusy("save"); d = await withFar((geoOverride) => wf("mappublish", { baseVersion, reason, evidence, override, verify, geoOverride })); }
-      if (d.ok) { await load(layout, true); onChanged?.(); setMsg(`Published version ${d.version}${d.verified ? ", verified" : ""}${d.override ? ", with an override (recorded)" : ""}.`); }
+      let d: any = await withFar((geoOverride) => wf("mappublish", { baseVersion, reason, evidence, override, verify, geoOverride, refAck }));
+      if (!d.ok && d.error === "reference-ack-required" && !refAck) { setBusy(""); refAck = ((await askRef()) || "").trim(); if (refAck.length < 12) { setMsg(errText(d)); return; } setBusy("save"); d = await withFar((geoOverride) => wf("mappublish", { baseVersion, reason, evidence, override, verify, geoOverride, refAck })); }
+      if (!d.ok && d.error === "assoc-override-required" && !override) { setBusy(""); override = (await askOverride(d.assoc?.failing || [])) || ""; if (!override) { setMsg(errText(d)); return; } setBusy("save"); d = await withFar((geoOverride) => wf("mappublish", { baseVersion, reason, evidence, override, verify, geoOverride, refAck })); }
+      if (d.ok) { await load(layout, true); onChanged?.(); setMsg(`Published version ${d.version}${d.verified ? ", verified" : ""}${d.override ? ", with an override (recorded)" : ""}${d.noRef ? ", placed without imagery (recorded)" : ""}.`); }
       else { setMsg(errText(d)); if (d.error === "stale-map") await load(layout, true); }
     } catch { setMsg("Couldn't publish — check the connection."); } finally { setBusy(""); }
   };
@@ -388,32 +443,83 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   };
   const useOsm = async (c: any) => {
     if (dirty && !(await askConfirm("Replace the draft with this OpenStreetMap course? Your unsaved changes will be lost.", { confirmLabel: "Replace" }))) return;
-    setHist([base]); setHi(0);
+    setHist([base]); setBlind([false]); setHi(0);
     await save({ useOsm: { osmId: c.osmId, sig: c.sig, ...(c.loop ? { loop: c.loop } : {}) } });
     setOsm(null);
   };
 
   // ---- render helpers
   const path = (r: Pt[], close = true) => r.map((p, i) => { const [x, y] = S(p); return `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`; }).join(" ") + (close ? "Z" : "");
-  const z = Math.max(1, Math.min(19, Math.round(Math.log2(cam.k))));
+  // ---- the reference layer. Tiles are plain images placed in SCREEN pixels around the camera centre (double
+  // precision arithmetic here, small numbers in the page), inside a box that carries only the rotation.
+  const hasLoc = !!view?.location;
+  const mapOn = hasLoc || !!cand;                         // there is somewhere to show: a stored or a candidate location
   const tiles = useMemo(() => {
-    if (!imagery || size.w < 50) return [] as { key: string; x: number; y: number; s: number; href: string }[];
+    type T = { key: string; l: number; t: number; s: number; src: string };
+    if (layer === "grid" || !mapOn || size.w < 50) return [] as T[];
+    const L = LAYERS[layer];
     const corners = [[0, 0], [size.w, 0], [0, size.h], [size.w, size.h]].map(([x, y]) => { const dx = x - size.w / 2, dy = y - size.h / 2; return [(dx * cos + dy * sin) / cam.k + cam.cx, (-dx * sin + dy * cos) / cam.k + cam.cy]; });
-    const ts = 256 / 2 ** z, n = 2 ** z;
-    const x0 = Math.max(0, Math.floor(Math.min(...corners.map((c) => c[0])) / ts)), x1 = Math.min(n - 1, Math.floor(Math.max(...corners.map((c) => c[0])) / ts));
-    const y0 = Math.max(0, Math.floor(Math.min(...corners.map((c) => c[1])) / ts)), y1 = Math.min(n - 1, Math.floor(Math.max(...corners.map((c) => c[1])) / ts));
-    const out: { key: string; x: number; y: number; s: number; href: string }[] = [];
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 120) return out;
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push({ key: `${z}/${x}/${y}`, x: x * ts, y: y * ts, s: ts, href: `${ESRI}/${z}/${y}/${x}` });
-    return out;
-  }, [imagery, cam.cx, cam.cy, cam.k, cam.rot, size.w, size.h, z]); // eslint-disable-line react-hooks/exhaustive-deps
+    // (a high-density screen takes the next level sooner, so imagery stays sharp enough to trace a green on a phone)
+    const dense = typeof window !== "undefined" && window.devicePixelRatio >= 2 ? 0.5 : 0;
+    for (let z = Math.max(1, Math.min(L.maxZ, Math.round(Math.log2(cam.k) + dense))); z >= 1; z--) {
+      const ts = 256 / 2 ** z, n = 2 ** z;
+      const x0 = Math.max(0, Math.floor(Math.min(...corners.map((c) => c[0])) / ts)), x1 = Math.min(n - 1, Math.floor(Math.max(...corners.map((c) => c[0])) / ts));
+      const y0 = Math.max(0, Math.floor(Math.min(...corners.map((c) => c[1])) / ts)), y1 = Math.min(n - 1, Math.floor(Math.max(...corners.map((c) => c[1])) / ts));
+      if (x1 < x0 || y1 < y0) return [] as T[];
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) continue;   // too many at this level (a large rotated view): use a coarser one
+      const out: T[] = [];
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push({ key: `${layer}/${z}/${x}/${y}`, l: (x * ts - cam.cx) * cam.k, t: (y * ts - cam.cy) * cam.k, s: ts * cam.k, src: L.url(z, x, y) });
+      return out;
+    }
+    return [] as T[];
+  }, [layer, mapOn, cam.cx, cam.cy, cam.k, cam.rot, size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tOk = tiles.filter((t) => tileSt[t.key] === "ok").length, tErr = tiles.filter((t) => tileSt[t.key] === "err").length;
+  const tSig = tiles.length ? `${tileGen}|${tiles[0].key}|${tiles.length}` : "";
+  // What the reference layer is doing, in words the screen shows. Never an unexplained blank:
+  //   noloc: nothing to centre on · grid: the plain grid was chosen · ok: tiles are painted · loading / slow: on
+  //   their way · unavailable: every tile in view failed (the grid is drawn instead, with the way out).
+  const imgState: "noloc" | "grid" | "ok" | "loading" | "slow" | "unavailable" = !view ? "loading" : !mapOn ? "noloc" : layer === "grid" ? "grid" : tOk > 0 ? "ok" : tiles.length > 0 && tErr === tiles.length ? "unavailable" : slow && slow === tSig ? "slow" : "loading";
+  const refOk = imgState === "ok";
+  refOkRef.current = refOk;
+  useEffect(() => { if (!tSig || tOk > 0) return; const t = setTimeout(() => setSlow(tSig), 8000); return () => clearTimeout(t); }, [tSig, tOk > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const markTile = (key: string, st: "ok" | "err") => setTileSt((m) => { if (m[key] === st) return m; const keys = Object.keys(m); const base = keys.length > 900 ? Object.fromEntries(keys.slice(-300).map((k) => [k, m[k]])) : m; return { ...base, [key]: st }; });
+  const retryTiles = () => { setTileSt({}); setSlow(""); setTileGen((g) => g + 1); };
+  const pickLayer = (l: Layer) => { setLayer(l); setSlow(""); setMsg(l === "grid" ? "Plain grid: no imagery or street map. Positions cannot be checked by eye; publishing them needs a statement of what they were checked against." : `${LAYER_NAME[l]} shown.`); };
+  const recentre = () => { if (cur && holePts(cur).length) holeUp(cur); else if (cand) return; else fitTo(holes.flatMap(holePts), 0, view?.course); };
+
+  // ---- the course's location (P12F): a course with none cannot be mapped, found by GPS or centred. It is set HERE:
+  // find the course by name, or type its coordinates, move the map until the cross is on the course, then save.
+  // The server keeps it audited (reason + evidence) and refuses a change made against a location that moved meanwhile.
+  const locating = !!view && (!hasLoc || locEdit);
+  const goCand = (p: Pt, from: string) => { lastFit.current = null; setCand({ from }); setCam({ cx: wx(p[1]), cy: wy(p[0]), k: 2 ** 16, rot: 0 }); setLocMsg(""); };
+  const findByName = async () => {
+    if (!course) return; setLocBusy("find"); setLocMsg("");
+    try { const d: any = await (await fetch(`/api/geocode?name=${encodeURIComponent(course.name || "")}&where=${encodeURIComponent(course.where || "")}`)).json();
+      if (okLL(d?.lat, d?.lng)) goCand([Number(d.lat), Number(d.lng)], "name"); else setLocMsg("No golf course of that name was found. Type its coordinates instead (for example from the club's website or a map app)."); }
+    catch { setLocMsg("Couldn't search just now. Check the connection, or type the coordinates."); } finally { setLocBusy(""); }
+  };
+  const goTyped = () => { const p = parseLL(locTxt); if (!p) { setLocMsg("Type a latitude and a longitude, for example 43.0731, -89.4012."); return; } goCand(p, "typed"); };
+  const saveLocation = async () => {
+    if (!view || !cand) return; const p = U(size.w / 2, size.h / 2);
+    const reason = await askText(`Set this course's location to ${p[0].toFixed(5)}, ${p[1].toFixed(5)} (where the cross is)? Say why. Golfers' maps, GPS matching and this editor are centred on it.`, { required: true, confirmLabel: "Continue" });
+    if (!reason) return;
+    const evidence = await askText("What shows this is the right place? (for example: the clubhouse and holes are visible in the imagery here; the club's published address)", { required: true, confirmLabel: "Save location" });
+    if (!evidence) return;
+    setLocBusy("save"); setLocMsg("");
+    try {
+      const expect = okLL(view.course?.lat, view.course?.lng) ? { lat: Number(view.course.lat), lng: Number(view.course.lng) } : null;
+      const d: any = await (await fetch("/api/admin/courses/location", { method: "POST", headers: H8, body: JSON.stringify({ id: courseId, lat: p[0], lng: p[1], expect, reason, evidence, opId: `loc${Date.now()}` }) })).json();
+      if (d.ok) { setCand(null); setLocEdit(false); setLocTxt(""); refit.current = true; await load(layout); onChanged?.(); setMsg("Course location saved. The map is centred on it."); }
+      else setLocMsg(d.error === "evidence-required" ? "Not saved: the evidence needs at least a few words." : d.error === "reason-required" ? "Not saved: a reason is required." : d.error === "location-conflict" ? "Not saved: someone else changed this course's location meanwhile. Reopen the map." : d.error === "invalid-coords" ? "Not saved: that is not a valid position." : "Couldn't save the location.");
+    } catch { setLocMsg("Couldn't save the location. Check the connection."); } finally { setLocBusy(""); }
+  };
   const tapeSegs = tape.slice(1).map((p, i) => geoYards(tape[i], p));
   const tapeYds = tape.length > 1 ? Math.round(tapeSegs.reduce((a, b) => a + b, 0)) : null;
   const tapeM = tape.length > 1 ? Math.round(tape.slice(1).reduce((a, p, i) => a + geoMeters(tape[i], p), 0)) : null;
   const teeNames: string[] = useMemo(() => [...new Set(((view?.course?.tees || []) as any[]).map((t) => String(t?.name || "").trim()).filter(Boolean))].slice(0, 12), [view]);
   const teeSel = teeNames.includes(teeName) ? teeName : teeNames[0] || "";
   // a scale bar: the fallback map (no imagery) still shows how far things are
-  const scale = (() => { if (size.w < 120) return null; const per = geoYards(U(size.w / 2 - 50, size.h / 2), U(size.w / 2 + 50, size.h / 2)) / 100; if (!(per > 0)) return null; const nice = [5, 10, 25, 50, 100, 200, 500, 1000, 2000].reduce((a, b) => (Math.abs(b / per - 90) < Math.abs(a / per - 90) ? b : a)); return { px: nice / per, yds: nice }; })();
+  const scale = (() => { if (size.w < 120 || !mapOn || cam.k < 2 ** 11) return null; const per = geoYards(U(size.w / 2 - 50, size.h / 2), U(size.w / 2 + 50, size.h / 2)) / 100; if (!(per > 0)) return null; const nice = [5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].reduce((a, b) => (Math.abs(b / per - 90) < Math.abs(a / per - 90) ? b : a)); return { px: nice / per, yds: nice }; })();
   const holeNums = useMemo(() => { const n = new Set<number>(); cardHoles.forEach((c: any, i: number) => n.add(view?.layout ? i + 1 : Number(c.num))); holes.forEach((h) => n.add(h.ref)); return [...n].filter((x) => Number.isInteger(x) && x > 0).sort((a, b) => a - b); }, [cardHoles, holes, view]);
   const shown = cur ? [cur] : holes;
   const handle = (id: string, p: Pt, cls: string, on = false) => { const [x, y] = S(p); return <g key={id}><circle cx={x} cy={y} r={17} className="mw-hit" data-h={id} /><circle cx={x} cy={y} r={on ? 8 : 6} className={`mw-handle ${cls} ${on ? "on" : ""}`} data-h={id} /></g>; };
@@ -457,6 +563,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           {rep && rep.status !== "unknown" && <span className={`cda-chip ${rep.status === "ok" ? "ok" : rep.status === "mismatch" ? "bad" : "warn"}`} data-testid="mw-assoc">{rep.status === "ok" ? "Matches the scorecard" : rep.status === "mismatch" ? "Does not match the scorecard" : "Check against the scorecard"}</span>}
           {dirty > 0 && <span className="cda-chip warn" data-testid="mw-dirty">{dirty} unsaved hole{dirty > 1 ? "s" : ""}</span>}
           {dirty > 0 && <span className={`cda-chip ${draftInfo.state === "error" ? "bad" : ""}`} data-testid="mw-draft" data-state={draftInfo.state}>{draftInfo.state === "saved" ? `Draft saved${draftInfo.at ? ` ${whenTxt(draftInfo.at)}` : ""}` : draftInfo.state === "error" ? "Draft not saved" : "Saving draft…"}</span>}
+          {dirty > 0 && blind[hi] && <span className="cda-chip warn" data-testid="mw-noref">Placed without imagery</span>}
           {dirty > 0 && <button className="cda-link mw-discard" onClick={() => void discardDraft()}>Discard draft</button>}
         </div>
         <div className="mw-acts">
@@ -543,24 +650,52 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           <p className="hint left">Restoring publishes that revision again as a new version. Nothing is deleted.</p>
         </div>
       )}
-      {view?.location && (
-        <div className="mw-strip" role="group" aria-label="Holes" data-testid="mw-strip">
-          <button className="cda-icon" onClick={() => stepHole(-1)} disabled={!holes.length} aria-label="Previous hole"><ChevronLeft size={18} /></button>
-          <div className="mw-strip-nums">
-            <button className={`mw-hbtn all ${!cur ? "on" : ""}`} aria-pressed={!cur} onClick={wholeCourse}>All</button>
-            {holeNums.map((n) => { const h = holes.find((x) => x.ref === n); const f = fitOf(n);
-              return <button key={n} className={`mw-hbtn ${cur && h && cur.uid === h.uid ? "on" : ""} ${h ? "" : "none"} ${f?.verdict === "fails" ? "bad" : ""} ${issue?.hole === n ? "issue" : ""}`} aria-pressed={!!(cur && h && cur.uid === h.uid)} aria-label={`Hole ${n}${h ? "" : ", not mapped: add it"}${issue?.hole === n ? ", has an issue" : ""}`} onClick={() => (h ? openHole(h) : addHole(n))}>{n}</button>; })}
-          </div>
-          <button className="cda-icon" onClick={() => stepHole(1)} disabled={!holes.length} aria-label="Next hole"><ChevronRight size={18} /></button>
-        </div>
-      )}
       <div className="mw-main">
-        <div className="mw-stage">
-          <div className="mw-canvas" ref={boxRef}>
+        <div className={`mw-stage ${full ? "mw-full" : ""}`} data-testid="mw-stage" data-full={full ? "1" : undefined}>
+          {locating && (
+            <div className="mw-noloc" data-testid="mw-noloc" role="group" aria-label="Course location">
+              <div className="mw-noloc-h"><MapPin size={18} aria-hidden /><b>{hasLoc ? "Move this course's location" : "This course has no location yet"}</b>{hasLoc && <button className="cda-icon" onClick={() => { setLocEdit(false); setCand(null); setLocMsg(""); refit.current = true; fitTo(holes.flatMap(holePts), 0, view?.course); }} aria-label="Close"><X size={18} /></button>}</div>
+              <p>{cand ? "Move the map until the cross is on the course (the clubhouse or the middle of the holes), then save." : hasLoc ? "Find the course by name or type its coordinates. Nothing changes until you save." : "Without a location the map cannot be centred, golfers get no hole map and the course is not found by GPS. Find it by name, or type its coordinates."}</p>
+              <div className="mw-noloc-row">
+                <button className="mw-tool" disabled={!!locBusy} onClick={() => void findByName()} data-testid="mw-loc-find"><Search size={15} /> {locBusy === "find" ? "Searching…" : "Find by name"}</button>
+                <input className="mw-loc-in" aria-label="Latitude, longitude" placeholder="Latitude, longitude" inputMode="text" autoCapitalize="none" autoCorrect="off" value={locTxt} onChange={(e) => setLocTxt(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") goTyped(); }} />
+                <button className="mw-tool" disabled={!locTxt.trim()} onClick={goTyped}>Go there</button>
+                {cand && <button className="mw-tool go" disabled={!!locBusy} onClick={() => void saveLocation()} data-testid="mw-loc-save"><Check size={15} /> {locBusy === "save" ? "Saving…" : "Save this location"}</button>}
+              </div>
+              {locMsg && <p className="mw-noloc-msg" role="status">{locMsg}</p>}
+            </div>
+          )}
+          {view && (imgState === "unavailable" || imgState === "slow" || imgState === "grid") && (
+            <div className={`mw-imgbar ${imgState}`} data-testid="mw-imgbar" data-state={imgState} role="status">
+              <AlertTriangle size={16} aria-hidden />
+              <span>{imgState === "grid" ? "Plain grid: no imagery. Positions cannot be checked by eye." : imgState === "slow" ? `${LAYER_NAME[layer]} is taking a long time to load.` : `${LAYER_NAME[layer]} could not be loaded. A plain grid is shown instead; positions cannot be checked by eye.`}</span>
+              {imgState !== "grid" && <button className="mw-tool" onClick={retryTiles}><RefreshCw size={15} /> Retry</button>}
+              {layer !== "sat" && <button className="mw-tool" onClick={() => pickLayer("sat")}>Satellite</button>}
+              {layer !== "street" && <button className="mw-tool" onClick={() => pickLayer("street")}>Street map</button>}
+              {layer !== "grid" && <button className="mw-tool" onClick={() => pickLayer("grid")}>Continue on a plain grid</button>}
+            </div>
+          )}
+          {view?.location && (
+            <div className="mw-strip" role="group" aria-label="Holes" data-testid="mw-strip">
+              <button className="cda-icon" onClick={() => stepHole(-1)} disabled={!holes.length} aria-label="Previous hole"><ChevronLeft size={18} /></button>
+              <div className="mw-strip-nums">
+                <button className={`mw-hbtn all ${!cur ? "on" : ""}`} aria-pressed={!cur} onClick={wholeCourse}>All</button>
+                {holeNums.map((n) => { const h = holes.find((x) => x.ref === n); const f = fitOf(n);
+                  return <button key={n} className={`mw-hbtn ${cur && h && cur.uid === h.uid ? "on" : ""} ${h ? "" : "none"} ${f?.verdict === "fails" ? "bad" : ""} ${issue?.hole === n ? "issue" : ""}`} aria-pressed={!!(cur && h && cur.uid === h.uid)} aria-label={`Hole ${n}${h ? "" : ", not mapped: add it"}${issue?.hole === n ? ", has an issue" : ""}`} onClick={() => (h ? openHole(h) : addHole(n))}>{n}</button>; })}
+              </div>
+              <button className="cda-icon" onClick={() => stepHole(1)} disabled={!holes.length} aria-label="Next hole"><ChevronRight size={18} /></button>
+            </div>
+          )}
+          <div className="mw-canvas" ref={boxRef} data-img={imgState} data-layer={layer}>
+            {tiles.length > 0 && (
+              <div className="mw-tilebox" aria-hidden style={{ transform: `rotate(${cam.rot}deg)` }} data-testid="mw-tilebox">
+                {tiles.map((t) => <img key={`${tileGen}/${t.key}`} className="mw-tile" alt="" draggable={false} decoding="async" src={t.src} data-k={t.key} data-st={tileSt[t.key] || "wait"} style={{ left: t.l, top: t.t, width: t.s + 0.6, height: t.s + 0.6 }} onLoad={(e) => markTile(t.key, (e.currentTarget.naturalWidth || 0) > 0 ? "ok" : "err")} onError={() => markTile(t.key, "err")} />)}
+              </div>
+            )}
             <svg ref={svgRef} className={`mw-svg ${tool !== "move" ? "placing" : ""}`} width={size.w} height={size.h} role="application" aria-label={cur ? `Hole ${cur.ref} map editor` : "Whole course map"}
               onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel}>
-              <rect width={size.w} height={size.h} className="mw-bg" />
-              {imagery && <g transform={`translate(${size.w / 2} ${size.h / 2}) rotate(${cam.rot}) scale(${cam.k}) translate(${-cam.cx} ${-cam.cy})`} className="mw-tiles">{tiles.map((t) => <image key={t.key} href={t.href} x={t.x} y={t.y} width={t.s} height={t.s} preserveAspectRatio="none" />)}</g>}
+              {!refOk && (() => { const sp = scale ? Math.max(24, scale.px) : 48; const [ox, oy] = mapOn && view?.course && okLL(view.course.lat, view.course.lng) ? S([Number(view.course.lat), Number(view.course.lng)]) : [size.w / 2, size.h / 2];
+                return <><defs><pattern id="mw-gridp" width={sp} height={sp} patternUnits="userSpaceOnUse" patternTransform={`translate(${(ox % sp).toFixed(2)} ${(oy % sp).toFixed(2)}) rotate(${cam.rot})`}><path d={`M${sp} 0H0V${sp}`} className="mw-gridl" /></pattern></defs><rect width={size.w} height={size.h} fill="url(#mw-gridp)" className="mw-grid" data-testid="mw-grid" /></>; })()}
               {osm && (osm.courses || []).map((c: any) => (c.outline || []).map((h: any) => h.line && h.line.length > 1 ? <path key={`o${c.i}_${h.ref}`} d={path(h.line, false)} className={`mw-osm ${c.assoc?.status === "mismatch" ? "bad" : ""}`} /> : null))}
               {shown.map((h) => (
                 <g key={h.uid} className={`mw-hole ${cur ? "on" : ""}`}>
@@ -585,17 +720,35 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
               )}
               {draw.length > 0 && <><path d={path(draw, false)} className="mw-draw" />{draw.map((p, i) => { const [x, y] = S(p); return <circle key={i} cx={x} cy={y} r={5} className="mw-drawpt" />; })}</>}
               {tape.length > 0 && <><path d={path(tape, false)} className="mw-tape" />{tape.map((p, i) => { const [x, y] = S(p); return <circle key={i} cx={x} cy={y} r={5} className="mw-tapept" />; })}</>}
+              {cand && <g className="mw-cross" data-testid="mw-cross" pointerEvents="none"><circle cx={size.w / 2} cy={size.h / 2} r={15} /><path d={`M${size.w / 2 - 26} ${size.h / 2}H${size.w / 2 + 26}M${size.w / 2} ${size.h / 2 - 26}V${size.h / 2 + 26}`} /></g>}
             </svg>
+            {mapOn && <>
             <div className="mw-ctl" role="group" aria-label="Map view">
               <button className="cda-icon" onClick={() => zoomAt(1.5)} aria-label="Zoom in"><Plus size={18} /></button>
               <button className="cda-icon" onClick={() => zoomAt(1 / 1.5)} aria-label="Zoom out"><Minus size={18} /></button>
-              <button className="cda-icon" onClick={() => setCam((c) => ({ ...c, rot: c.rot - 15 }))} aria-label="Rotate left"><RotateCcw size={18} /></button>
-              <button className="cda-icon" onClick={() => setCam((c) => ({ ...c, rot: c.rot + 15 }))} aria-label="Rotate right"><RotateCw size={18} /></button>
-              <button className="cda-icon" onClick={() => setCam((c) => ({ ...c, rot: 0 }))} aria-label="North up"><Compass size={18} /></button>
-              {cur && <button className="cda-icon" onClick={() => holeUp(cur)} aria-label="Hole up: tee at the bottom"><ArrowUp size={18} /></button>}
-              <button className="cda-icon" onClick={wholeCourse} aria-label="Whole course"><Maximize2 size={18} /></button>
-              <button className={`cda-icon ${imagery ? "on" : ""}`} onClick={() => setImagery(!imagery)} aria-label={imagery ? "Hide satellite imagery" : "Show satellite imagery"} aria-pressed={imagery}><Layers size={18} /></button>
+              <button className="cda-icon" onClick={recentre} disabled={!mapOn} aria-label={cur ? `Recentre on hole ${cur.ref}` : "Recentre on the course"} data-testid="mw-recentre"><LocateFixed size={18} /></button>
+              <button className={`cda-icon ${layer !== "grid" ? "on" : ""}`} onClick={() => pickLayer(LAYER_NEXT[layer])} aria-label={`Map layer: ${LAYER_NAME[layer]}. Switch to ${LAYER_NAME[LAYER_NEXT[layer]].toLowerCase()}`} data-testid="mw-layer" data-layer={layer}><Layers size={18} /></button>
+              <button className={`cda-icon ${full ? "on" : ""}`} onClick={() => setFull(!full)} aria-label={full ? "Exit full screen" : "Full screen"} aria-pressed={full} data-testid="mw-full">{full ? <Minimize2 size={18} /> : <Maximize2 size={18} />}</button>
             </div>
+            <div className="mw-ctl mw-ctl-rot" role="group" aria-label="Map rotation">
+              <button className="cda-icon" onClick={() => { moved.current = true; setCam((c) => ({ ...c, rot: c.rot - 15 })); }} aria-label="Rotate left"><RotateCcw size={18} /></button>
+              <button className="cda-icon" onClick={() => { moved.current = true; setCam((c) => ({ ...c, rot: c.rot + 15 })); }} aria-label="Rotate right"><RotateCw size={18} /></button>
+              <button className="cda-icon" onClick={() => { moved.current = true; setCam((c) => ({ ...c, rot: 0 })); }} disabled={cam.rot % 360 === 0} aria-label="North up"><Compass size={18} style={{ transform: `rotate(${cam.rot - 45}deg)` }} /></button>
+            </div>
+            </>}
+            {cur && curCard && tape.length === 0 && (
+              <div className="mw-readout" data-testid="mw-readout">
+                <b>Hole {cur.ref}</b>
+                {curCard.c && <span>Par {curCard.c.par ?? "—"}</span>}
+                {(() => { const cy = curCard.tees.find((t) => t.yards != null)?.yards ?? (curCard.c && Number(curCard.c.yards) > 0 ? Number(curCard.c.yards) : null); return cy != null ? <span>Card {cy} {cardUnit.abbr}</span> : null; })()}
+                <span>{curCard.m.lineYds != null ? `Mapped ${inCard(curCard.m.lineYds)} ${cardUnit.abbr}` : "Not measured yet"}</span>
+                {curCard.f && curCard.f.verdict !== "unknown" && <em className={curCard.f.verdict === "fits" ? "ok" : curCard.f.verdict === "fails" ? "bad" : "warn"}>{curCard.f.verdict === "fits" ? "Fits" : curCard.f.verdict === "fails" ? "Does not fit" : "Loose"}</em>}
+              </div>
+            )}
+            {view && imgState !== "ok" && imgState !== "noloc" && <div className="mw-imgnote" data-testid="mw-imgnote" data-state={imgState}>{imgState === "loading" || imgState === "slow" ? <><span className="spin xs" /> Loading {LAYER_NAME[layer].toLowerCase()}…</> : imgState === "grid" ? `Plain grid${scale ? `: squares are ${scale.yds} yds` : ""}` : `${LAYER_NAME[layer]} unavailable: plain grid${scale ? `, squares are ${scale.yds} yds` : ""}`}</div>}
+            {view && imgState === "noloc" && <div className="mw-empty" data-testid="mw-empty-noloc">No location: nothing can be shown here yet. Use "Find by name" or type the coordinates above.</div>}
+            {view && mapOn && !cand && cur && holePts(cur).length === 0 && <div className="mw-empty sm" data-testid="mw-empty-hole">Hole {cur.ref} has nothing mapped yet. {tool === "tee" ? "Tap the map where its tee is." : "Choose Tee, then tap the map."}</div>}
+            {view && mapOn && !cand && !cur && holes.length === 0 && busy !== "load" && <div className="mw-empty sm" data-testid="mw-empty-course">No holes are mapped here yet. Tap a hole number above to start.</div>}
             {tape.length > 0 && (
               <div className="mw-tapeout" data-testid="mw-tape">
                 <span className="mw-tape-tot">{tapeYds != null ? `${tapeYds} yds · ${tapeM} m` : "Tap the next point"}</span>
@@ -604,9 +757,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
                 {tapeSegs.length > 1 && <ol className="mw-tape-segs" data-testid="mw-tape-segs">{tapeSegs.map((y, i) => <li key={i}>{ydm(y)}</li>)}</ol>}
               </div>
             )}
-            {scale && <div className="mw-scale" style={{ width: Math.round(scale.px) }} data-testid="mw-scale">{scale.yds} yds · {Math.round(scale.yds / M2Y)} m</div>}
             {busy === "load" && <div className="mw-wait"><span className="spin sm" /> Opening the map…</div>}
-            <div className="mw-attr">{imagery ? "Imagery © Esri, Maxar, Earthstar Geographics · " : ""}© OpenStreetMap contributors</div>
+            <div className="mw-foot">
+              {scale && <div className="mw-scale" style={{ width: Math.round(scale.px) }} data-testid="mw-scale">{scale.yds} yds · {Math.round(scale.yds / M2Y)} m</div>}
+              <div className="mw-attr" data-testid="mw-attr">{layer !== "grid" && (imgState === "ok" || imgState === "loading" || imgState === "slow") ? `${LAYERS[layer].attr} · ` : ""}Map data © OpenStreetMap contributors</div>
+            </div>
           </div>
           <div className="mw-tools" role="toolbar" aria-label="Editing tools">
             {cur ? (
@@ -629,9 +784,10 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
             ) : (
               <>
                 <button className={`mw-tool ${tool === "measure" ? "on" : ""}`} aria-pressed={tool === "measure"} onClick={() => pickTool(tool === "measure" ? "move" : "measure")}><Ruler size={15} /> Measure</button>
-                <button className="mw-tool" onClick={() => addHole()}><Plus size={15} /> Add a hole</button>
+                <button className="mw-tool" disabled={!hasLoc || locEdit} onClick={() => addHole()}><Plus size={15} /> Add a hole</button>
+                {hasLoc && !locEdit && <button className="mw-tool" onClick={() => { setLocEdit(true); setSelHole(null); }} data-testid="mw-loc-edit"><MapPin size={15} /> Course location</button>}
                 <button className="mw-tool" disabled={!!busy || !view?.location} onClick={() => void loadOsm()}><RefreshCw size={15} /> {busy === "osm" ? "Checking OpenStreetMap…" : "OpenStreetMap courses here"}</button>
-                <span className="mw-hint">{holes.length ? "Tap a hole to edit it." : view && !view.location ? "This course has no saved location yet — set it on the Scorecard tab first." : "No holes yet: find them in OpenStreetMap, or tap a hole number to place its tee and green on the map."}</span>
+                <span className="mw-hint">{holes.length ? "Tap a hole to edit it." : view && !view.location ? "This course has no location yet: set it above to start mapping." : "No holes yet: find them in OpenStreetMap, or tap a hole number to place its tee and green on the map."}</span>
               </>
             )}
           </div>

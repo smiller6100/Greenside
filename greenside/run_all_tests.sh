@@ -324,6 +324,7 @@ run "P12R3 integration 2 (Mapping Center x pins x structural holds x loop assign
 run "P12R3 Mapping Center store (large queue order and totals, met again, golfer-driven outage re-check, no-location task)" "node" worker/p12r3_mcstore_test.mjs
 run "P12R3 upgrade paths (Package 11 banked map that fails the card; round-2 pin suggestions)" "node" worker/p12r3_upgrade_test.mjs
 run "P12R3 administrator geometry (far-from-course rule, audited override)" "node" worker/p12r3_admingeo_test.mjs
+run "P12F publish without imagery (audited acknowledgement) + course location from the workspace" "node" worker/p12f_noref_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

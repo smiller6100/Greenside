@@ -248,7 +248,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     ok(new RegExp(`Hole ${K}: tee moved`).test(tx) && /Nothing is published yet/.test(tx) && st === "plausible" && await ap.locator(".mw-pv-hole.held").count() === 0 && await ap.locator('[data-testid="mw-pv-holes"] .mw-pv-hole').count() === 18, `${tag}: the preview shows the change and that golfers would get a distance on all 18 holes (${st})`); }
   await ap.locator('[data-testid="mw-review"]').scrollIntoViewIfNeeded(); await shot(ap, `mapcenter_preview_${tag}`);
   await ap.getByRole("button", { name: "Close preview" }).click();
-  await ap.getByRole("button", { name: /^Publish$/ }).click(); await answer(ap, `hole ${K} tee point moved back to the tee`);
+  await ap.getByRole("button", { name: /^Publish$/ }).click(); await answer(ap, `hole ${K} tee point moved back to the tee`); await ap.waitForTimeout(200); await answer(ap, "checked against the club yardage book"); // P12F: imagery is blocked in this browser, so the publish asks what the position was checked against
   await ap.locator(".mw-msg", { hasText: /Published version 2/ }).waitFor({ timeout: 10000 });
 
   // ---- 6. the task resolved by itself
