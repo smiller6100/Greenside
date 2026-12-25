@@ -7430,6 +7430,11 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .hcpin { min-height: var(--tap); }
 /* A pill sized by its label is as narrow as the label: "Red" was 43px wide in a narrower font. */
 .cqa-tees button, .lgs-chip, .tn-tpl-chip, .st-seed-btn, .mw-discard, .mw-diagbtn, .hist-undo, .cmx-cand, .bagf-mv { min-width: var(--tap); }
+/* The same in a still narrower font (Carlito, close to Calibri): the "All" course filter was 42px wide, the tournament
+   "Details" link 41px, and "Hole" in the round's Hole / Scorecard / Games switch 43px where the switch is not stretched
+   across the screen (desktop). These already never shrink below their label; now never below a tap target either. */
+.cda-filters button, .tn-link.subtle, .seg.wrap .seg-btn { min-width: var(--tap); }
+.cda-filters button { justify-content: center; }
 /* The sign-in card of Course Data Admin sits in a fixed full-screen layer. When the card is taller than the screen
    (a phone on its side; one more line of text in a wider font) the layer scrolls, so "Back to GS2" is never left
    under the home indicator with no way to reach it. */

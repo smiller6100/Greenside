@@ -193,6 +193,10 @@ for (const [w, h] of [[390, 844], [320, 568], [1280, 900]]) for (const ap of ["c
     if (SHOTS) await p.screenshot({ path: join(SHOTS, "after_excluded_entry_history_390_signature.png") });
     await p.goto(`${base}/#/stats`); await p.waitForSelector(".s9-info-btn"); await sleep(300);
     const info = p.locator(".s9-info-btn"); await info.focus(); await p.keyboard.press("Enter"); await p.waitForSelector(".s9-sheet .s9-close", { timeout: 5000 }).catch(() => {}); await sleep(150);
+    // The sheet slides up for 350 ms. Measured part-way through, the X is 44px placed at a fractional offset and the browser
+    // reports 43.99999 or 44.00001 depending on the frame (seen in a font where the sheet's height is not a whole pixel).
+    // So measure it at rest: wait (bounded) for the sheet's entrance animation to end. The assertion is unchanged.
+    await p.waitForFunction(() => { const s = document.querySelector(".s9-sheet"); return !!s && s.getAnimations().every((a) => a.playState === "finished" || !Number.isFinite(a.effect?.getComputedTiming().endTime)); }, null, { timeout: 4000 }).catch(() => {});
     const x = await p.locator(".s9-sheet .s9-close").boundingBox();
     ok(await p.locator(".s9-sheet[role='dialog']").count() === 1 && x && x.width >= 44 && x.height >= 44 && await p.locator(".s9-close").getAttribute("aria-label") === "Close", "3: methodology sheet opens with a visible 44x44 X labelled Close");
     if (SHOTS) await p.screenshot({ path: join(SHOTS, "after_method_sheet_390_signature.png") });

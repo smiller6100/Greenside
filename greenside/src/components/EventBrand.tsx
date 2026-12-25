@@ -30,10 +30,14 @@ export function EventBrandSheet({ orgId, code, onClose, onSaved }: { orgId: stri
   const [title, setTitle] = useState(""); const [name, setName] = useState(""); const [img, setImg] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [ready, setReady] = useState(false);
   const fileIn = useRef<HTMLInputElement>(null);
-  useEffect(() => { let live = true; void fetchEventBrand(orgId, code).then((b) => { if (!live) return; setTitle(b?.title || ""); setName(b?.banner?.name || ""); setImg(b?.banner?.img || ""); setReady(true); }); return () => { live = false; }; }, [orgId, code]);
+  // The saved branding arrives after the sheet is open and its fields are already editable. It fills only the fields
+  // nobody has touched yet: on a slow connection it used to wipe a title or sponsor name typed before it arrived, and
+  // Save then stored the branding without them.
+  const touched = useRef({ title: false, name: false, img: false });
+  useEffect(() => { let live = true; void fetchEventBrand(orgId, code).then((b) => { if (!live) return; const t = touched.current; if (!t.title) setTitle(b?.title || ""); if (!t.name) setName(b?.banner?.name || ""); if (!t.img) setImg(b?.banner?.img || ""); setReady(true); }); return () => { live = false; }; }, [orgId, code]);
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
-    try { setErr(""); setImg(await fileToPngDataUrl(f)); } catch (er: any) { setErr(SPONSOR_ERR[er?.message] || SPONSOR_ERR["logo-type"]); }
+    try { setErr(""); const u = await fileToPngDataUrl(f); touched.current.img = true; setImg(u); } catch (er: any) { setErr(SPONSOR_ERR[er?.message] || SPONSOR_ERR["logo-type"]); }
   };
   const save = async () => {
     setBusy(true); setErr("");
@@ -52,16 +56,16 @@ export function EventBrandSheet({ orgId, code, onClose, onSaved }: { orgId: stri
       <p className="spm-err" role="alert" data-testid="evb-err">{err}</p>
       <div className="spm-sec">
         <label className="spm-lbl" htmlFor="evb-title-in">Event title banner</label>
-        <input id="evb-title-in" className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="e.g. Members Charity Classic" maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} data-testid="evb-title-in" />
+        <input id="evb-title-in" className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="e.g. Members Charity Classic" maxLength={60} value={title} onChange={(e) => { touched.current.title = true; setTitle(e.target.value); }} data-testid="evb-title-in" />
       </div>
       <div className="spm-sec">
         <label className="spm-lbl" htmlFor="evb-name-in">Leaderboard sponsor</label>
-        <input id="evb-name-in" className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="Sponsor name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} data-testid="evb-name-in" />
+        <input id="evb-name-in" className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="Sponsor name" maxLength={60} value={name} onChange={(e) => { touched.current.name = true; setName(e.target.value); }} data-testid="evb-name-in" />
         <input ref={fileIn} type="file" accept="image/png,image/jpeg,image/webp" onChange={onFile} style={{ display: "none" }} data-testid="evb-file" />
         <div className="spm-row">
           <button className="addp" onClick={() => fileIn.current?.click()}><Camera size={14} /> {img ? "Change logo" : "Add logo"}</button>
           {img && <img className="spm-prev" src={img} alt="" data-testid="evb-prev" />}
-          {img && <button className="linkbtn" onClick={() => setImg("")}>Remove logo</button>}
+          {img && <button className="linkbtn" onClick={() => { touched.current.img = true; setImg(""); }}>Remove logo</button>}
         </div>
       </div>
     </Sheet>
