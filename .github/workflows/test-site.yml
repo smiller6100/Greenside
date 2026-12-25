@@ -1,0 +1,54 @@
+name: Test site (never the live site)
+
+# Publishes a release candidate to a SEPARATE Cloudflare Worker, `greenside-test`, with its own empty storage, so it can
+# be tried on a real phone before anything goes live. Runs only on a push to the branch `test-site`, which is pushed only
+# with the owner's authorization. It cannot change the live site: it deploys wrangler.test.jsonc and nothing else, after
+# tools/test_site.mjs has refused any configuration that has the live Worker's name, storage or domain.
+# The commit must already have passed the full release gate on its review branch (regression.yml): the gate is not run a
+# second time here, its result for this exact commit is looked up.
+on:
+  push:
+    branches: [test-site]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: test-site
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: greenside
+    steps:
+      - uses: actions/checkout@v4
+      - name: The release gate passed for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/actions/workflows/regression.yml/runs?head_sha=${{ github.sha }}&status=success" --jq .total_count)
+          echo "green regression runs for ${{ github.sha }}: $n"
+          test "$n" -ge 1
+      - name: Privacy guard
+        run: bash tools/privacy_deploy_guard.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Mark the build as the test site
+        run: node tools/test_site.mjs stamp
+      - name: Separate Worker, separate storage, no domain
+        run: node tools/test_site.mjs check
+      - name: Publish to the test Worker
+        run: npx wrangler deploy --config wrangler.test.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Two test courses (one with a validated map, one whose map must be withheld)
+        run: sleep 20 && node tools/test_site.mjs seed https://greenside-test.smiller6100.workers.dev

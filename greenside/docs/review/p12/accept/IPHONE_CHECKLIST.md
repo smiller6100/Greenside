@@ -6,6 +6,42 @@ on a computer; none of it has been checked on an iPhone, so this list is that ch
 For any step that goes wrong, send back: the step number, a screenshot, and what you tapped just before. Use test
 rounds and the test club, so nothing real is changed.
 
+## Before you start: the test site
+
+These steps are for a separate test site, `https://greenside-test.smiller6100.workers.dev`. It exists only after the
+owner has approved creating it. It has its own empty storage: nothing you do there can reach the live site or a real
+golfer, and no live account, round or course appears there. Every page carries a small "TEST SITE" label and its Home
+Screen icon is named "GS2 TEST", so it cannot be mistaken for the live app.
+
+Set up once, about 10 minutes:
+
+- a. In Cloudflare, open the Worker named `greenside-test` (not `greenside`), Settings, Variables and Secrets. Add
+  `ADMIN_KEY` as a secret: a new password that is not the live one. Do not send it to anyone, including Claude.
+- b. On the iPhone, open the address in Safari and create an account with a username and password. On the Friends
+  screen, copy "Your friend code" (it starts with `a_`).
+- c. In the same Cloudflare screen add `PLATFORM_OWNERS` with that code. Reload the test site, open Course Management
+  and tap "Set up / open the test club".
+- d. In Safari tap Share, Add to Home Screen. Sign in again from the icon: iPhone keeps the two separate.
+
+Two courses are already there: "Test Map Verified" for step 3 and "Test Map Withheld" for step 4. For step 3, away
+from the course the distances are measured from the tee. Search finds fewer real courses than the live site, and reading
+a scorecard from a photo is switched off.
+
+## If time is short: these first
+
+Only a real iPhone can answer these. A computer's browser cannot stand in for them.
+
+| Order | Steps | Why it needs the phone |
+|---|---|---|
+| 1 | 16, 17, 18 | Scores entered in Airplane Mode must survive closing the app and send themselves later. iPhone storage and app closing are its own. |
+| 2 | 1, 2 | The blank map was reported on an iPhone and never reproduced elsewhere. |
+| 3 | 5, 6 | Whether your thumb hits the right score cell, and whether the home bar covers a control. |
+| 4 | 14, 24 | The iPhone's own font, text size and rotation. |
+| 5 | 3, 4 | Location permission and distances where you stand. |
+
+The other steps were exercised in a computer's browser and are less likely to differ on the phone, but the acceptance
+is all 25.
+
 ## A. Mapping
 
 1. In Safari, sign in and open Course Data Admin. Open a course and its map.
