@@ -56,8 +56,8 @@
   function step(s) {
     var r = get(KEY, {}), v = r[s.n], box = el("div", { "class": "c", id: "s" + s.n });
     var mark = function (x) { return function () { var a = get(KEY, {}); a[s.n] = a[s.n] === x ? undefined : x; put(KEY, a); put(Y, s.n); box.replaceWith(step(s)); tally(); prepare(); }; };
-    var links = s.links || (s.open && D.links[s.open] ? [["Open it", s.open]] : []);
-    [el("h3", { text: s.n + ". " + s.title }), el("ol", {}, s.do.map(function (d) { return el("li", { text: d }); })),
+    var waits = D.waits.indexOf(s.n) >= 0, links = waits ? [] : s.links || (s.open && D.links[s.open] ? [["Open it", s.open]] : []);
+    [el("h3", { text: s.n + ". " + s.title }), waits && el("p", { "class": "r", text: "Waits for the test site password. Skip it for now." }), el("ol", {}, s.do.map(function (d) { return el("li", { text: d }); })),
       el("p", {}, [el("span", { "class": "r", text: "Should happen: " }), document.createTextNode(s.expect)]), el("p", {}, [el("span", { "class": "r", text: "It fails if: " }), document.createTextNode(s.fail)])]
       .concat(links.map(function (l) { return el("button", { "class": "go", text: l[0], on: function () { put(Y, s.n); go(l[1]); } }); }),
         [el("div", {}, [el("button", { "class": v === "pass" ? "on-pass" : "", "aria-pressed": String(v === "pass"), text: "Passed", on: mark("pass") }), el("button", { "class": v === "bad" ? "on-bad" : "", "aria-pressed": String(v === "bad"), text: "Problem", on: mark("bad") })]),

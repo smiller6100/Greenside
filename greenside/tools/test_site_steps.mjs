@@ -10,6 +10,16 @@ export const SETUP = [
   "Open the GS2 TEST icon and sign in once more. Do all the other steps from this icon.",
   "Tap the brown TEST SITE label on the left edge of any screen to come back to this list.",
 ];
+// Until the owner has chosen a password there are no practice sign-ins to give out: the owner uses an account of their own,
+// and the steps in WAITS (admin password, the test club, or the practice golfer's own history and events) wait for it.
+export const OWN_SETUP = [
+  "Open the test address in Safari on your iPhone.",
+  "Tap Safari's Share button, Add to Home Screen, Add. The icon is named GS2 TEST. Do everything from this icon.",
+  "Tap the round button at the top right, then Create account. Choose a username and a new password just for this test site. Use Pat Tester as your name.",
+  "Tap the brown TEST SITE label on the left edge of any screen to come back to this list.",
+  "Steps marked Waits need the test site password, which has not been set yet. Skip them for now.",
+];
+export const WAITS = [1, 2, 8, 9, 10, 13, 19, 20, 21, 22, 23, 25];
 const JOIN = "Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.";
 export const STEPS = [
   { n: 1, must: true, open: "adminMap", title: "The map opens in Safari", do: ["Do this one in Safari, not from the Home Screen icon.", "Tap Open it. Type your test site password and tap Log in."], expect: "Within about 10 seconds you see a satellite picture with a golf hole drawn on it.", fail: "The map stays blank, grey or loading. If a Map diagnostics button is there, tap it, tap Copy, and paste that into your report too." },
@@ -54,6 +64,12 @@ Test address (works only after the owner has approved creating it): ${url}
 ## Get ready (about 3 minutes)
 
 ${SETUP.map((s, i) => `${i + 1}. ${s}`).join("\n")}
+
+### Before the test site password is set
+
+The practice sign-ins and Course Data Admin do not exist yet. On the test site, tap the round button at the top right,
+then Create account, and use Pat Tester as your name. Skip steps ${WAITS.join(", ")} until the password is set. The other
+steps, ${STEPS.filter((s) => s.must && !WAITS.includes(s.n)).length} of the ${STEPS.filter((s) => s.must).length} must-pass ones among them, can be done now.
 
 ## If something goes wrong
 

@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STEPS, SETUP, checklistDoc } from "./test_site_steps.mjs";
+import { STEPS, SETUP, OWN_SETUP, WAITS, checklistDoc } from "./test_site_steps.mjs";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const TEST_WORKER = "greenside-test", TEST_URL = `https://${TEST_WORKER}.smiller6100.workers.dev`;
 export const jsonc = (s) => JSON.parse(s.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, (m) => (m[0] === '"' ? m : "")));
@@ -36,7 +36,7 @@ export function configProblems(test, live) {
 export function stamp(html, manifest, { sha = "unknown", links = {} } = {}) {
   const once = (s, a, b) => { if (s.split(a).length !== 2) throw new Error(`expected exactly one ${a}`); return s.replace(a, () => b); };
   if (html.includes("TEST SITE")) throw new Error("already marked");
-  const data = JSON.stringify({ sha: sha.slice(0, 7), steps: STEPS, setup: SETUP, links }).replace(/</g, "\\u003c");
+  const data = JSON.stringify({ sha: sha.slice(0, 7), steps: STEPS, setup: links.own ? OWN_SETUP : SETUP, waits: links.own ? WAITS : [], links }).replace(/</g, "\\u003c");
   const panel = once(readFileSync(join(ROOT, "tools/test_site_panel.js"), "utf8"), "/*DATA*/null", data);
   if (/<\/script/i.test(panel)) throw new Error("the panel would end its own script");
   let h = once(html, '<meta name="apple-mobile-web-app-title" content="GS2" />', '<meta name="apple-mobile-web-app-title" content="GS2 TEST" />');
@@ -85,9 +85,9 @@ async function main() {
       writeFileSync(join(d, files[0]), r.html); writeFileSync(join(d, files[1]), r.manifest); console.log(`build marked as the test site${b ? ", with the checklist's links" : ""}`);
     } else if (cmd === "accounts" || cmd === "seed") {
       if (!a || !b) throw new Error(`usage: test_site.mjs ${cmd} <url> <file>`);
-      const D = await import("./test_site_data.mjs"), c = D.client(a, process.env.TEST_SITE_PASSWORD), who = await D.accounts(c);
+      const D = await import("./test_site_data.mjs"), own = process.env.TEST_SITE_OWN_ACCOUNT === "1", c = D.client(a, process.env.TEST_SITE_PASSWORD), who = await D.accounts(c, own ? D.setupNames(c.password) : undefined);
       if (cmd === "accounts") { writeFileSync(b, who.pat.id); console.log("the two practice accounts are ready"); }
-      else { console.log(JSON.stringify(await seed(a))); const links = await D.practice(c, who); writeFileSync(b, JSON.stringify(links)); console.log(`practice data ready: ${Object.keys(links).join(", ")}`); }
+      else { console.log(JSON.stringify(await seed(a))); const links = await D.practice(c, who, { club: !own }); if (own) links.own = true; writeFileSync(b, JSON.stringify(links)); console.log(`practice data ready: ${Object.keys(links).join(", ")}`); }
     } else if (cmd === "doc") { writeFileSync(join(ROOT, "docs/review/p12/accept/IPHONE_CHECKLIST.md"), checklistDoc(TEST_URL, a || "")); console.log("checklist written"); }
     else throw new Error("usage: test_site.mjs check | stamp | accounts | seed | doc");
   } catch (e) { console.error(String(e.message || e)); process.exit(1); }

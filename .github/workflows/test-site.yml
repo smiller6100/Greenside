@@ -33,11 +33,20 @@ jobs:
       run:
         working-directory: greenside
     steps:
-      - name: The owner has chosen a test password (12 characters or more)
+      # No password yet: a one-time one, masked and thrown away, makes the practice data. Course Data Admin then stays locked
+      # (no ADMIN_KEY is set) and the owner uses an account of their own. A password that is too short still stops here.
+      - name: The owner's test password (12 characters or more), or none yet
         working-directory: ${{ github.workspace }}
         env:
           TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD }}
-        run: test "${#TEST_SITE_PASSWORD}" -ge 12
+        run: |
+          if [ -z "$TEST_SITE_PASSWORD" ]; then
+            once=$(openssl rand -hex 24)
+            echo "::add-mask::$once"
+            printf 'ONE_TIME=%s\nTEST_SITE_OWN_ACCOUNT=1\n' "$once" >> "$GITHUB_ENV"
+          else
+            test "${#TEST_SITE_PASSWORD}" -ge 12
+          fi
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
@@ -69,9 +78,10 @@ jobs:
       - name: Practice accounts
         run: sleep 20 && node tools/test_site.mjs accounts "$TEST_URL" "$RUNNER_TEMP/owner"
         env:
-          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD }}
+          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD || env.ONE_TIME }}
       - name: Administrator password and test club owner, on the test Worker only
         run: |
+          if [ "$TEST_SITE_OWN_ACCOUNT" = 1 ]; then echo "no password yet: administration stays locked"; exit 0; fi
           cd "$TEST_APP"
           printf %s "$TEST_SITE_PASSWORD" | npx wrangler secret put ADMIN_KEY --config wrangler.test.jsonc
           npx wrangler secret put PLATFORM_OWNERS --config wrangler.test.jsonc < "$RUNNER_TEMP/owner"
@@ -81,7 +91,7 @@ jobs:
       - name: Test courses, practice rounds and events
         run: sleep 20 && node tools/test_site.mjs seed "$TEST_URL" "$RUNNER_TEMP/links.json"
         env:
-          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD }}
+          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD || env.ONE_TIME }}
       - name: Add the checklist's links to the page
         run: node tools/test_site.mjs stamp "$CANDIDATE" "$RUNNER_TEMP/links.json" && node tools/test_site.mjs check
       - name: Publish the page with its links

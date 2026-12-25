@@ -1,6 +1,7 @@
 // The practice accounts, rounds and events on the test site (tools/test_site.mjs seed). Everything is made through the
 // app's own public API, as a golfer or an organizer would make it. Runs against the test Worker's address or this machine
 // and nothing else (`seedable`). The password comes from the environment, is never printed, and is never in this repository.
+import { createHash } from "node:crypto";
 import { seedable, seedRounds } from "./test_site.mjs";
 import { LOGIN, LOGIN2 } from "./test_site_steps.mjs";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,18 +19,20 @@ export function client(url, password, { f = fetch, WS = globalThis.WebSocket } =
   const socket = (path) => new Promise((res, rej) => { const w = new WS(base.replace(/^http/, "ws") + path); w.onopen = () => res(w); w.onerror = () => rej(new Error(`no connection: ${path.split("/").slice(0, 3).join("/")}`)); });
   return { base, call, need, socket, password };
 }
+/** Before the owner has chosen a password: sign-ins nobody uses, with a one-time password, so pattest stays free for later. */
+export const setupNames = (password) => { const h = createHash("sha256").update(password).digest("hex").slice(0, 10); return [`setupa_${h}`, `setupb_${h}`]; };
 /** The two sign-ins: made on the first publish, signed in to afterwards. */
-export async function accounts(c) {
+export async function accounts(c, [first, second] = [LOGIN, LOGIN2]) {
   const one = async (username, name) => {
     let r = await c.call("/api/account/signup", null, { username, password: c.password, name });
-    const first = r.d.error || ""; if (!r.d.ok) r = await c.call("/api/account/login", null, { username, password: c.password });
-    if (!r.d.ok) throw new Error(`${username}: cannot sign up (${first}) or sign in (${r.d.error || r.status}). Was the test password changed after the first publish?`);
+    const why = r.d.error || ""; if (!r.d.ok) r = await c.call("/api/account/login", null, { username, password: c.password });
+    if (!r.d.ok) throw new Error(`${username}: cannot sign up (${why}) or sign in (${r.d.error || r.status}). Was the test password changed after the first publish?`);
     return { id: r.d.accountId, secret: r.d.secret, name };
   };
-  return { pat: await one(LOGIN, "Pat Tester"), robin: await one(LOGIN2, "Robin Tester") };
+  return { pat: await one(first, "Pat Tester"), robin: await one(second, "Robin Tester") };
 }
 /** A fresh set of practice rounds and events. Returns the screens the checklist's buttons open. */
-export async function practice(c, { pat, robin }, now = Date.now()) {
+export async function practice(c, { pat, robin }, { now = Date.now(), club = true } = {}) {
   const L = {}, [V, W] = seedRounds(), G = { p1: "Pat Tester", p2: "Robin Tester", p3: "Alex Example", p4: "Jo Sample" };
   const four = Object.entries(G).map(([id, name], i) => ({ id, name, hcp: 8 + i * 4, group: "1" })), pars = V.course.map((h) => h.par);
   const find = async (n) => ((await c.need("course search", `/api/courses/search?q=${encodeURIComponent(n)}`)).courses || []).find((x) => x.name === n) || {};
@@ -53,16 +56,8 @@ export async function practice(c, { pat, robin }, now = Date.now()) {
     await c.need("practice history", "/api/account/round", pat, { code, me: "p1", name: `Practice Round ${i}`, courseName: V.courseName, courseId: vid, teeName: V.teeName, course: V.course, players: [{ id: "p1", name: G.p1 }],
       scores: { p1: Object.fromEntries(s.map((v, h) => [h + 1, v])) }, stats: { p1: Object.fromEntries(st.map((v, h) => [h + 1, v])) }, source: "casual", endedAt: at, savedAt: at }, "PUT");
   }
-  // the test club (this account is the test site's platform owner): a TV, an outing and a tournament on its own course
-  let club; for (let i = 0; ; i++) { club = await c.call("/api/org/test-club", pat, {}); if (club.d.ok) break; if (i >= 30) throw new Error(`test club: ${club.status} ${club.d.error || ""}`); await wait(4000); }   // a new setting takes a moment to reach every server
-  const org = club.d.orgId, got = club.d.course && await c.need("test club course", `/api/courses/${club.d.course.id}`, pat), cc = got && { ...club.d.course, ...(got.course || got) }; if (!cc?.holes?.length) throw new Error("the test club has no course");
-  L.tv = `#/tv/${org}/${(await c.need("TV key", `/api/org/${org}/tv-key`, pat, {})).key}`;
-  const out = await c.need("outing", `/api/org/${org}/outing`, pat, { name: "Practice Outing", courseName: cc.name, courseId: cc.id, course: cc.holes, tees: cc.tees, teeName: cc.tees?.[0]?.name, lat: cc.lat, lng: cc.lng, players: four, formats: { gross: true }, handicapMode: "gross", teamMode: false });
-  L.outing = "#/r/" + out.code;
-  const T = cc.tees?.[0] || {}, th = T.holes || cc.holes, tour = await c.need("tournament", `/api/org/${org}/tournament`, pat, { cfg: { name: "Practice Tournament", startsAt: now + 86400000, course: { id: cc.id, name: cc.name, where: cc.where || "", teeName: T.name || "", layout: "18", holeNums: th.map((h) => h.num), pars: th.map((h) => h.par), si: th.map((h) => h.si), yards: th.map((h) => h.yards), rating: T.rating, slope: T.slope }, checkin: "off", format: "gross" }, lat: cc.lat, lng: cc.lng });
-  await c.need("tournament opening", `/api/org/${org}/tournament/${tour.code}/admin`, pat, { action: "publish" });
-  await c.need("tournament entry", `/api/tournament/${tour.code}/register`, pat, { name: G.p1, hcpIndex: 8 });
-  L.tournament = "#/t/" + tour.code;
+  // the first account to open the test club owns it for good, so it waits for the practice sign-in the owner will have
+  if (club) await testClub(c, pat, L, { four, G, now });
 
   const day = (n) => new Date(now + n * 86400000).toISOString().slice(0, 10), y = new Date(now).getUTCFullYear();
   const lg = await c.need("league", "/api/league/create", pat, { name: "Practice League", tz: "America/Chicago" }), adm = (b) => c.need("league " + b.op, `/api/league/${lg.code}/admin`, pat, b, "POST", { "x-league-admin": lg.adminSecret });
@@ -81,4 +76,16 @@ export async function practice(c, { pat, robin }, now = Date.now()) {
   L.cup = "#/cup/" + cup.code;
   await score(L.roundLive.slice(4), [["p1", pars.slice(0, 2)], ["p2", pars.slice(0, 2).map((p) => p + 1)]]);
   return L;
+}
+async function testClub(c, pat, L, { four, G, now }) {
+  // the test club (this account is the test site's platform owner): a TV, an outing and a tournament on its own course
+  let club; for (let i = 0; ; i++) { club = await c.call("/api/org/test-club", pat, {}); if (club.d.ok) break; if (i >= 30) throw new Error(`test club: ${club.status} ${club.d.error || ""}`); await wait(4000); }   // a new setting takes a moment to reach every server
+  const org = club.d.orgId, got = club.d.course && await c.need("test club course", `/api/courses/${club.d.course.id}`, pat), cc = got && { ...club.d.course, ...(got.course || got) }; if (!cc?.holes?.length) throw new Error("the test club has no course");
+  L.tv = `#/tv/${org}/${(await c.need("TV key", `/api/org/${org}/tv-key`, pat, {})).key}`;
+  const out = await c.need("outing", `/api/org/${org}/outing`, pat, { name: "Practice Outing", courseName: cc.name, courseId: cc.id, course: cc.holes, tees: cc.tees, teeName: cc.tees?.[0]?.name, lat: cc.lat, lng: cc.lng, players: four, formats: { gross: true }, handicapMode: "gross", teamMode: false });
+  L.outing = "#/r/" + out.code;
+  const T = cc.tees?.[0] || {}, th = T.holes || cc.holes, tour = await c.need("tournament", `/api/org/${org}/tournament`, pat, { cfg: { name: "Practice Tournament", startsAt: now + 86400000, course: { id: cc.id, name: cc.name, where: cc.where || "", teeName: T.name || "", layout: "18", holeNums: th.map((h) => h.num), pars: th.map((h) => h.par), si: th.map((h) => h.si), yards: th.map((h) => h.yards), rating: T.rating, slope: T.slope }, checkin: "off", format: "gross" }, lat: cc.lat, lng: cc.lng });
+  await c.need("tournament opening", `/api/org/${org}/tournament/${tour.code}/admin`, pat, { action: "publish" });
+  await c.need("tournament entry", `/api/tournament/${tour.code}/register`, pat, { name: G.p1, hcpIndex: 8 });
+  L.tournament = "#/t/" + tour.code;
 }

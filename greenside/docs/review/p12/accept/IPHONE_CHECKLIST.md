@@ -16,6 +16,12 @@ Test address (works only after the owner has approved creating it): https://gree
 5. Open the GS2 TEST icon and sign in once more. Do all the other steps from this icon.
 6. Tap the brown TEST SITE label on the left edge of any screen to come back to this list.
 
+### Before the test site password is set
+
+The practice sign-ins and Course Data Admin do not exist yet. On the test site, tap the round button at the top right,
+then Create account, and use Pat Tester as your name. Skip steps 1, 2, 8, 9, 10, 13, 19, 20, 21, 22, 23, 25 until the password is set. The other
+steps, 10 of the 12 must-pass ones among them, can be done now.
+
 ## If something goes wrong
 
 Take a screenshot (side button and volume up together). On the step, tap Problem, then Send report. Send the screenshot
