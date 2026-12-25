@@ -4,6 +4,11 @@
 #   bash ux/run_app_gates.sh            (JOBS=n to run n at a time; default 1. Every gate takes a free port from
 #                                        ux/free_port.mjs, so gates no longer clash on a port; n is limited by CPU, since
 #                                        each gate drives its own Chromium and worker. GATES_ONLY="ux/a.mjs ..." = a subset.)
+#   SHARD=<i>/<n> runs only shard i of n (CI: .github/workflows/gate.yml). The split is deterministic and balanced by
+#     measured duration (node tools/ci_plan.mjs gplan <n>); SHARD and GATES_ONLY cannot be combined.
+#   GATE_MANIFEST=<path> writes one row per gate (status, file, passed, failed, seconds, name), a "# shard" and a
+#     "# commit" header and a final "# exit <code>" line: the input of `node tools/ci_plan.mjs gverify`, which proves
+#     that the shards together ran every registered gate exactly once, each green with at least one check.
 # Screenshots are skipped (SHOTS=0). Logs: $GATE_LOG_DIR (default /tmp/gs2_app_gates). Exit 1 if any gate fails.
 # Add a journey's test here when it becomes established; never drop one because behaviour changed: update its setup.
 GATES="
@@ -88,7 +93,22 @@ if [ -n "${GATES_ONLY:-}" ]; then
   for g in $GATES_ONLY; do echo "$LIST" | grep -qxF "$g" || { echo "== running-app gates: FAIL - not a registered gate: $g =="; exit 1; }; done
   LIST=$(echo "$LIST" | grep -xF -f <(printf '%s\n' $GATES_ONLY))
 fi
+if [ -n "${SHARD:-}" ]; then
+  [ -n "${GATES_ONLY:-}" ] && { echo "== running-app gates: FAIL - SHARD and GATES_ONLY cannot be combined =="; exit 1; }
+  case "$SHARD" in [1-9]*/[1-9]*) ;; *) echo "== running-app gates: FAIL - SHARD must be <i>/<n> (got '$SHARD') =="; exit 1;; esac
+  SEL=$(node tools/ci_plan.mjs gshard "${SHARD%/*}" "${SHARD#*/}") || { echo "== running-app gates: FAIL - no shard plan for SHARD=$SHARD =="; exit 1; }
+  LIST=$(echo "$LIST" | grep -xF -f <(printf '%s\n' "$SEL"))
+  echo "== running-app gates: shard $SHARD, $(echo "$LIST" | grep -c .) of $(echo "$GATES" | grep -c '^ux/') registered gates =="
+fi
 WANT=$(echo "$LIST" | grep -c .)
+MAN="${GATE_MANIFEST:-}"
+if [ -n "$MAN" ]; then
+  mkdir -p "$(dirname "$MAN")"
+  { echo "# shard ${SHARD:-1/1}"; echo "# commit ${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"; } > "$MAN"
+fi
+# a selection of zero gates is a failure, never a green run
+if [ "$WANT" -eq 0 ]; then echo "== running-app gates: FAIL - no gate selected =="; [ -n "$MAN" ] && echo "# exit 1" >> "$MAN"; exit 1; fi
+for g in $LIST; do rm -f "$LOGS/$(basename "$g" .mjs).row"; done
 # One gate: OK only if it exits 0 AND its last summary line says N passed (N > 0), 0 failed. Exit 0 with no summary
 # line, or with nothing asserted, is a failure (it used to count as green). The seconds are printed for the next plan.
 one_gate() {
@@ -96,13 +116,19 @@ one_gate() {
   SHOTS=0 timeout 1800 node "$f" > "$LOGS/$b.log" 2>&1; r=$?
   s=$(grep -E "[0-9]+ passed, [0-9]+ failed" "$LOGS/$b.log" | tail -1); d=$(( $(date +%s) - t0 ))
   p=$(printf '%s' "$s" | grep -oE "[0-9]+ passed" | tail -1 | grep -oE "[0-9]+"); x=$(printf '%s' "$s" | grep -oE "[0-9]+ failed" | tail -1 | grep -oE "[0-9]+")
-  if [ $r -eq 0 ] && [ "${p:-0}" -gt 0 ] && [ "${x:-1}" -eq 0 ]; then echo "  OK   $b  $s (${d}s)"
-  elif [ $r -eq 0 ]; then echo "  FAIL $b  ${s:-no summary line} [exit 0 without a clean summary] (${d}s)"
-  else echo "  FAIL $b  ${s:-exit $r} (${d}s)"; fi
+  if [ $r -eq 0 ] && [ "${p:-0}" -gt 0 ] && [ "${x:-1}" -eq 0 ]; then st=OK; echo "  OK   $b  $s (${d}s)"
+  elif [ $r -eq 0 ]; then st=FAIL; echo "  FAIL $b  ${s:-no summary line} [exit 0 without a clean summary] (${d}s)"
+  else st=FAIL; echo "  FAIL $b  ${s:-exit $r} (${d}s)"; fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$st" "$f" "${p:-0}" "${x:-0}" "$d" "$b" > "$LOGS/$b.row"   # the manifest row of this gate
 }
 export -f one_gate; export LOGS
 echo "$LIST" | xargs -P "$JOBS" -I{} bash -c 'one_gate {}' | tee "$LOGS/summary.txt"
 P=$(grep -oE "[0-9]+ passed" "$LOGS/summary.txt" | awk '{s+=$1} END {print s+0}'); F=$(grep -c "^  FAIL" "$LOGS/summary.txt"); G=$(grep -c '^  OK' "$LOGS/summary.txt")
 echo "== running-app gates: $G green, $F failing, $P checks passed =="
 # every selected gate must have reported, and green means green: no gate may be missing from the summary
-[ "$F" -eq 0 ] && [ "$G" -eq "$WANT" ] && [ "$G" -gt 0 ]
+RC=1; [ "$F" -eq 0 ] && [ "$G" -eq "$WANT" ] && [ "$G" -gt 0 ] && RC=0
+if [ -n "$MAN" ]; then
+  for g in $LIST; do cat "$LOGS/$(basename "$g" .mjs).row" 2>/dev/null; done >> "$MAN"   # a gate that never reported has no row
+  echo "# exit $RC" >> "$MAN"
+fi
+exit $RC

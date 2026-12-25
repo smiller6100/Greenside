@@ -301,3 +301,31 @@ What would close the gap, in order of value per hour:
 - `tools/ci_wait.sh` was exercised against a stand-in `gh` for the pass, fail, none and error outcomes. It was not
   run against GitHub.
 - Gates were run in Chromium on Linux only. That is not iPhone verification.
+
+## 10. Release gate extended (2026-12-25)
+
+Before this change a deploy needed only the suite shards. The accessibility audit, the premium audit and the
+running-app gates ran on review branches (the gates in no workflow at all), so the commit that went live had not
+itself passed them. Now one reusable gate (`.github/workflows/gate.yml`) runs on the exact commit, for review
+branches and for a deploy alike:
+
+| Job | What | Runners |
+|---|---|---|
+| suites | every registered suite, exactly once | 4 |
+| app-gates | every registered running-app gate, exactly once (`SHARD=i/8 bash ux/run_app_gates.sh`) | 8 |
+| audits | accessibility audit, premium audit gate (`tools/ci_audit.sh`) | 2 |
+| complete | all three results are "success"; the manifests prove exactly-once, at least one check each, exit 0, this commit; then the verdict `green:<commit>` | 1 |
+
+The deploy job runs only when the gate ended in success and its verdict names the commit being deployed, so a job
+that failed, was cancelled or was skipped cannot let a deploy through. Deploys still queue and are never cancelled.
+
+Gate shards are balanced from one measured sequential run of all 72 gates (30,377 checks, 3,456 s): 429 to 435 s
+per shard, so the gates should add little to the wall clock once Chromium is cached (the slowest gate alone is
+422 s). Cost: about 8 more runners per push. `node tools/ci_plan.mjs gplan 8` shows the split;
+`node tools/ci_plan.mjs record-gates <summary.txt>` refreshes the timings.
+
+Not yet known: how the gates behave on GitHub runners. They have never run there. They load Playwright and `ws` from
+two fixed paths of the development machine, which `tools/ci_tool_paths.sh` points at the lockfile install on a
+runner; and the 708 fixed waits (section 4 of this document) may flake on a slower machine. A flaky gate now blocks a deploy, which
+is the intended direction, but it means the first runs should be on a review branch, not on the live branch.
+

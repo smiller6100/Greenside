@@ -28,7 +28,7 @@ self.addEventListener("install", (e) => {
 function warm(urls) {
   return caches.open(CACHE).then((c) => Promise.all(urls.slice(0, 120).map((u) => {
     let url; try { url = new URL(u, self.location.origin); } catch { return null; }
-    if (url.origin !== self.location.origin || url.pathname.startsWith("/api") || url.pathname === "/sw.js") return null;
+    if (url.origin !== self.location.origin || url.pathname.startsWith("/api") || url.pathname === "/sw.js" || url.pathname === "/version.json") return null;
     return c.match(url.href).then((hit) => hit || fetch(url.href).then((res) => { if (res && res.ok && res.type === "basic") return c.put(url.href, res); }))
       .catch(() => {});
   })));
@@ -50,6 +50,9 @@ self.addEventListener("fetch", (e) => {
   try { url = new URL(req.url); } catch { return; }
   if (req.method !== "GET" || url.origin !== self.location.origin) return;   // only same-origin GET
   if (url.pathname.startsWith("/api")) return;                              // never cache authenticated API (privacy)
+  // The build stamp says which revision is live, so it always comes from the network: never from this cache, and
+  // opening it in the browser never replaces the cached app shell (the navigation rule below would store it as one).
+  if (url.pathname === "/version.json") return;
 
   if (req.mode === "navigate") {
     // D05 — network-first; on a successful online fetch REFRESH the cached shell so an offline reopen after
