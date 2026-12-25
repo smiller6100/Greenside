@@ -62,6 +62,33 @@ const sw = readFileSync("public/sw.js", "utf8");
 ok(/const CACHE = "gss-shell-" \+ VERSION/.test(sw) && /k\.startsWith\("gss-"\)/.test(sw), "sw.js keeps the gss- cache scope and only cleans gss- caches");
 ok(!/skipWaiting\(\)\)\s*\)/.test(sw) && /e\.data\.type === "SKIP_WAITING"\) self\.skipWaiting\(\)/.test(sw), "sw.js never skips waiting on install; only on the app's SKIP_WAITING message");
 ok(/url\.pathname\.startsWith\("\/api"\)\) return/.test(sw), "sw.js still never caches /api (privacy)");
+// The worker's own source, run against a stand-in for the browser's cache and for the host. The host behaves as the
+// configured static hosting does: "/index.html" is redirected to "/", and a file it does not have is answered with the
+// app's page (200, text/html).
+{ const site = "https://app.test", HTML = "text/html; charset=utf-8", JS = "text/javascript";
+  const res = (body, type, redirected = false) => ({ ok: true, type: "basic", redirected, body, headers: { get: (h) => (h === "content-type" ? type : null) }, clone() { return this; } });
+  const run = (stored, host) => {
+    const at = (r) => { const u = new URL(typeof r === "string" ? r : r.url, site); return u.origin + u.pathname; };
+    const store = new Map(Object.entries(stored).map(([k, v]) => [at(k), v])), on = {}, deny = () => { throw new Error("skipWaiting on install"); };
+    const get = async (r) => { const p = new URL(at(r)).pathname; return p === "/index.html" ? res(host["/"], HTML, true) : p === "/" ? res(host["/"], HTML) : host[p] ? res(host[p], JS) : res(host["/"], HTML); };
+    const c = { match: async (r) => store.get(at(r)), put: async (r, v) => { store.set(at(r), v); }, add: async (r) => { store.set(at(r), await get(r)); }, keys: async () => [...store.keys()].map((url) => ({ url })), delete: async (r) => store.delete(at(r)) };
+    new Function("self", "caches", "fetch", sw)({ location: { origin: site }, addEventListener: (t, f) => { on[t] = f; }, skipWaiting: deny, clients: { claim() {} } }, { open: async () => c, match: c.match, keys: async () => [], delete: async () => true }, get);
+    const fire = async (type, ev = {}) => { const w = []; on[type]({ ...ev, waitUntil: (p) => w.push(p), respondWith: (p) => w.push(p) }); const out = await Promise.all(w); await new Promise((r) => setTimeout(r, 5)); return out[0]; };
+    return { fire, body: (k) => store.get(at(k))?.body, redirected: (k) => store.get(at(k))?.redirected, has: (k) => store.has(at(k)) };
+  };
+  const first = run({}, { "/": "page 1", "/assets/a1.js": "a1" }); await first.fire("install");
+  ok(first.body("/index.html") === "page 1" && first.redirected("/index.html") === false && first.body("/") === "page 1", "sw.js: a first install stores the page itself, not the host's redirect (a browser refuses a redirected copy offline)");
+  const up = run({ "/index.html": res("page 1", HTML), "/": res("page 1", HTML), "/assets/a1.js": res("a1", JS) }, { "/": "page 2", "/assets/a2.js": "a2" }); await up.fire("install");
+  ok(up.body("/index.html") === "page 1" && up.body("/") === "page 1" && up.body("/assets/a1.js") === "a1", "sw.js: installing an update leaves the stored page and its files in place (the previous version may still be in a round and be reopened with no signal)");
+  await up.fire("fetch", { request: { url: site + "/", method: "GET", mode: "navigate" } });
+  ok(up.body("/index.html") === "page 2", "sw.js: the next page load with signal stores the new page");
+  const bad = run({ "/index.html": res("page 1", HTML, true) }, { "/": "page 2" }); await bad.fire("install");
+  ok(bad.body("/index.html") === "page 2" && bad.redirected("/index.html") === false, "sw.js: a stored redirected copy, which can never be opened, is replaced");
+  const gone = run({ "/index.html": res("page 2", HTML) }, { "/": "page 2", "/assets/a2.js": "a2" });
+  await gone.fire("fetch", { request: { url: site + "/assets/a1.js", method: "GET", mode: "cors" } }); await gone.fire("message", { data: { type: "WARM", urls: ["/assets/a0.js", "/assets/a2.js"] } });
+  ok(!gone.has("/assets/a1.js") && !gone.has("/assets/a0.js") && gone.body("/assets/a2.js") === "a2", "sw.js: a script the host no longer has is answered with a page, and that is never stored as the script");
+  const heal = run({ "/index.html": res("page 2", HTML), "/assets/a1.js": res("page 2", HTML), "/assets/a2.js": res("a2", JS) }, { "/": "page 2" }); await heal.fire("install");
+  ok(!heal.has("/assets/a1.js") && heal.body("/assets/a2.js") === "a2" && heal.body("/index.html") === "page 2", "sw.js: a page an earlier version stored under a script's name is removed on install, nothing else is"); }
 const man = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8"));
 ok(man.short_name === "GS2" && man.display === "standalone" && man.start_url === "/" && man.scope === "/", "manifest: GS2, standalone, start_url/scope '/'");
 ok(man.icons.some((i) => i.purpose === "maskable" && i.sizes === "512x512") && man.icons.some((i) => i.purpose === "any" && i.sizes === "192x192"), "manifest: any + maskable icons");
