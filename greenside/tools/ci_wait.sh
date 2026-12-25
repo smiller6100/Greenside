@@ -17,8 +17,8 @@ command -v gh >/dev/null 2>&1 || { echo "$SHORT CI: UNKNOWN - the gh CLI is not 
 T0=$(date +%s); LAST=""
 while :; do
   NOW=$(( $(date +%s) - T0 ))
-  if OUT=$(gh run list --commit "$FULL" --limit 50 --json name,status,conclusion,url \
-      --jq '[.[] | "\(.status)\t\(.conclusion // "")\t\(.name)\t\(.url)"] | .[]' 2>&1); then
+  if OUT=$(gh api "repos/${GH_REPO:-smiller6100/Greenside}/actions/runs?head_sha=$FULL&per_page=50" \
+      --jq '.workflow_runs[] | "\(.status)\t\(.conclusion // "")\t\(.name)\t\(.html_url)"' 2>&1); then
     LAST="$OUT"
     N=$(printf '%s\n' "$OUT" | grep -c .)
     PENDING=$(printf '%s\n' "$OUT" | grep . | grep -vc '^completed	')

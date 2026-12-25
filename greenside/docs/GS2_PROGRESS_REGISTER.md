@@ -558,3 +558,33 @@ No physical-device acceptance claimed.
 | Independent review: 30 findings | 28 fixed, 1 partly (one-tee nines), 1 informational |
 | Shot Tracker / Swing Sim | Roadmap only, not built |
 | Owner-reported defects (blank admin map, Clubhouse/TV map, History edit and buttons, Stats chart, Recently searched) | All six reproduced on the production build `19749e4` in the running app; 1-5 already fixed, 6 fixed here; gate `ux/owner_defects_app_test.mjs`; table in `docs/review/p12/accept/OWNER_DEFECTS.md`. No iPhone verification |
+
+### Package 12 — DEPLOYED: live `41550ee` = dev `92690e7` (owner: "Deploy to live"; Deploy run 51663217013 success)
+
+### Package 12 — release acceptance (report `docs/review/p12/accept/RELEASE_ACCEPTANCE.md`; NOT deployed)
+
+Done in development: privacy closure on every account route plus patched rollback build; distances only for
+positively validated maps; quick-entry redesign (exception removed); owner defect 6 fixed (the other five confirmed
+fixed in the live build, Chromium only); offline queue for side-game picks; Course Management permission fixes;
+CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
+
+## Outstanding-work register (kept between packages)
+
+| Item | State |
+|---|---|
+| Physical iPhone acceptance (admin map, clubhouse/TV, History, Stats, quick entry) | Awaiting owner; send Map diagnostics text if the map is blank |
+| League, Ryder Cup and outing-specific TV displays | Not built |
+| Branding: per-hole sponsors for club outings; branding outside outings and tournaments | Not built |
+| Staff invite links (paste-in codes today) | Not built |
+| Account deletion (request flow only) | Owner policy decision, then build |
+| Course ownership verification; club creation not tied to an approved claim; club names not unique | Owner decision on method |
+| TypeScript: 113 errors | Not started |
+| Mapping: par-order proof weakness; 13 one-tee pairings and 2 far-forward nines withheld; unlabelled adjacent nines; no-scorecard courses withheld | Open; administrator verification clears individual courses |
+| Offline: Edit round, add player, contests, chat not queued | P1, open |
+| Live scoring card cell width (28 px) and tee-card number boxes | Owner decision |
+| Imagery: Esri licence and tracing permission; OSM share-alike | Not approved; owner to establish |
+| Billing | Inactive by instruction |
+| Administrator accounts mode | Inactive until owner access and recovery are confirmed |
+| Running-app gates in CI; WebKit run; test-quality items (skip branches, fixed waits) | Recommended in `docs/PROCESS_EFFICIENCY.md` |
+| Legacy verified-map sweep; Brandybrook correction; official scorecards for Greywalls, Heritage, Wanaki, Timber Ridge | Earlier owner decisions still open |
+| Shot Tracker / Swing Sim | Deferred |
