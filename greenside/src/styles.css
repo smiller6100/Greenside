@@ -207,6 +207,11 @@ body { font-family: var(--font-sans); }
 .conflict-acts .cf-use { background: #fff; color: #6b4f00; }   /* the bar is always light: fixed light button (contrast in every appearance) */
 .conflict-acts button { min-height: 36px; }
 .cup-opsbar { margin: 0 0 10px; }
+/* An action that needs the live connection was tried without one (round settings, roster, chat, contest entry): said
+   plainly, above any open sheet, until dismissed or the connection returns. Always light, like the recovery bars. */
+.livenote { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); z-index: 130; max-width: 520px; margin: 0 auto; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #e7cf9a; background: #fff9ec; color: #3a2f12; border-radius: 12px; font-size: 13px; line-height: 1.35; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.livenote span { flex: 1 1 auto; }
+.livenote button { flex: 0 0 auto; min-height: 36px; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 5px 10px; border: 1px solid #d9c38a; background: #fff; color: #6b4f00; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(47,125,84,.5);} 70% { box-shadow: 0 0 0 7px rgba(47,125,84,0);} 100% { box-shadow: 0 0 0 0 rgba(47,125,84,0);} }
 
 .head { padding: 2px 22px 9px; border-bottom: 1px solid var(--line); }
