@@ -610,9 +610,10 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   // whatever its seat or state: Home sends the golfer to this screen for it.
   const heldName = (id: string) => state?.players?.find((p) => p.id === id)?.name || "A golfer";
   const closedOps = (syncInfo?.pendingList || []).filter((e) => e.unavailable && e.unavailable !== SEAT_UNCONFIRMED), otherSeatOps = syncInfo?.otherSeat || [];
-  const heldClosed = <HeldRoundScores list={closedOps} why={closedOps[0]?.unavailable} nameOf={heldName} onDiscard={discardHeld} />;
+  const ended = syncInfo?.ended || null;   // the round takes nothing any more: changes under another seat belong in the same list
+  const heldClosed = <HeldRoundScores list={ended ? [...closedOps, ...otherSeatOps.filter((e) => e.kind !== "pick" || e.acked)] : closedOps} why={ended || closedOps[0]?.unavailable} nameOf={heldName} onDiscard={discardHeld} />;
   const heldAll = [...(syncInfo?.pendingList || []), ...(syncInfo?.conflicts || []), ...(syncInfo?.rejections || []), ...otherSeatOps];
-  const heldNoRound = <HeldRoundScores list={heldAll} why={testOnly ? "no-access" : closedOps[0]?.unavailable || "round-gone"} nameOf={heldName} onDiscard={discardHeld} />;
+  const heldNoRound = <HeldRoundScores list={heldAll} why={testOnly ? "no-access" : ended || closedOps[0]?.unavailable || "round-gone"} nameOf={heldName} onDiscard={discardHeld} />;
   if (missing && testOnly) return <><TestClubOnly what="round" />{heldNoRound}</>; // GAP-4a
   if (missing) {
     return (
@@ -630,7 +631,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     );
   }
   if (!state) {
-    return <Shell>{closedOps.length > 0 && heldNoRound}<GsLoading label="Opening round" home /></Shell>;   // LOAD9 — branded loader (only with nothing cached for this round)
+    return <Shell>{(ended || closedOps.length > 0) && heldNoRound}<GsLoading label="Opening round" home /></Shell>;   // LOAD9 — branded loader (only with nothing cached for this round)
   }
 
   const course = state.course;
@@ -1153,7 +1154,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         )}
 
         {heldClosed}
-        <HeldRoundScores list={otherSeatOps.filter((e) => e.kind !== "pick" || e.acked)} otherSeat nameOf={heldName} onDiscard={discardHeld} />
+        <HeldRoundScores list={ended ? [] : otherSeatOps.filter((e) => e.kind !== "pick" || e.acked)} otherSeat nameOf={heldName} onDiscard={discardHeld} />
         {syncInfo?.seatUnconfirmed && (syncInfo?.pending || 0) + (syncInfo?.picks || 0) > 0 && (
           <div className="conflictbar" data-testid="seat-unconfirmed" role="alert">
             <div className="conflictbar-h">Not sent: this phone is not confirmed for this seat</div>

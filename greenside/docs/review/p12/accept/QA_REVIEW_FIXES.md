@@ -97,9 +97,11 @@ Nothing here is deployed. Everything was checked in Chromium and in the worker t
 | Phone drops its storage connection in the background | Nothing could be stored until a reload, and the screen said LIVE | Opened again; the score is saved. If storage stays unreadable, the round and Home say so |
 | Score entered without a seat, or under an earlier seat | Never sent in the background | Sent after leaving the round; listed until then |
 | Change to review on a round that is gone; "Keep mine" on a closed round | A notice leading nowhere; "Saving" for good | Listed with Discard |
+| Older score held under an earlier seat, sent after a newer one was saved for the same hole | Replaced the newer score, with no notice | The newer score stays; the older ones are listed to review |
+| Phone storage that never answers | Shown as entered, under LIVE; stored nowhere | "Save error" within seconds, naming the score |
 
-`ux/held_scores_app_test.mjs` covers each row (50 checks). The last four rows came from an independent review of the first
-version of this work, which reproduced them on the running app.
+`ux/held_scores_app_test.mjs` covers each row (56 checks). The last six rows came from two rounds of independent
+review of this work, which reproduced them on the running app.
 
 ### 2. TypeScript
 

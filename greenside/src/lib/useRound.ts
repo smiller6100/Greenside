@@ -26,6 +26,7 @@ export type SyncInfo = { pending: number; pendingList: outbox.OutboxEntry[]; con
   /** the round answered, but not for this seat (an assigned seat this phone holds no key for): nothing is being sent */ seatUnconfirmed?: boolean;
   /** score changes for this round held under ANOTHER identity: a count only, never sent or shown under this one */ scoresElsewhere?: number;
   /** this sign-in's own unsettled changes for this round made under another seat */ otherSeat?: outbox.OutboxEntry[];
+  /** why the round takes no changes any more (gone, closed), once it has said so */ ended?: string | null;
   /** score changes the phone could not store: taken off the display, NOT sent; listed until entered again or dismissed */ notStored?: NotStored[] };
 export type NotStored = { cell: string; authId: string; kind: outbox.OutboxEntry["kind"]; player: string; hole: number; key?: string; group?: string; value: any };
 export type CellStatus = "empty" | "pending" | "confirmed" | "conflict" | "rejected";
@@ -99,7 +100,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       const waiting = pendingList.filter((e) => !e.unavailable).length + pickList.length;   // the ack watchdog covers picks too
       if (waiting && !pendingNRef.current) pendingSinceRef.current = Date.now(); pendingNRef.current = waiting;
       pickHeldRef.current = pickMapOf(pickList); pendingListRef.current = pendingList;
-      setSyncInfo({ pending: pendingList.length, pendingList, conflicts, rejections, storageError: storageErrRef.current, durable: outbox.durable(), picks: pickList.length, pickRefused, picksElsewhere, pickStoreError: pickErrRef.current, scoresElsewhere, otherSeat, notStored: notStoredRef.current, seatUnconfirmed: seatUnconfirmed() });
+      setSyncInfo({ pending: pendingList.length, pendingList, conflicts, rejections, storageError: storageErrRef.current, durable: outbox.durable(), picks: pickList.length, pickRefused, picksElsewhere, pickStoreError: pickErrRef.current, scoresElsewhere, otherSeat, ended: endedRef.current, notStored: notStoredRef.current, seatUnconfirmed: seatUnconfirmed() });
     }
     catch {
       // The phone's storage cannot be read. What is known without it is still said (a score that was not kept, above all),
@@ -395,7 +396,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // The round is gone or closed for good: flag what this identity still holds for it, so the golfer is told.
   // Score changes are only MARKED (they stay queued, in case the round can take them again) and the golfer is told, on
   // this screen and on Home. They used to wait for good without a word.
-  const endRound = (why: string) => { endedRef.current = why; if (why !== "no-access") endPicks(why); outbox.markUnavailable(code, authIdOf(), why).then((n) => { if (n) refreshSync(); }).catch(() => { /* storage unreadable: they stay held */ }); };
+  const endRound = (why: string) => { endedRef.current = why; if (why !== "no-access") endPicks(why); outbox.markUnavailable(code, authIdOf(), why).then(refreshSync).catch(() => { refreshSync(); /* storage unreadable: they stay held */ }); };
   // The round answered. Ready: a mark left by an earlier answer goes. Not ready (seat not confirmed): the mark says that,
   // so Home gives the reason, and the background sender leaves the round for later instead of holding a connection.
   const settleMarks = () => { const why = seatUnconfirmed() ? SEAT_UNCONFIRMED : null; outbox.markUnavailable(code, authIdOf(), why).then((n) => { if (n) refreshSync(); }).catch(() => { /* the mark only affects a notice */ }); };
@@ -523,6 +524,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       applyOptimistic(entry.kind, entry.player, entry.hole, entry.value, entry.key, entry.group);
       const op = await outbox.enqueueOp({ code, env: String((stateRef.current as any)?.env || "prod"), scorer: devRef.current, authId, kind: entry.kind, player: entry.player, hole: entry.hole, value: entry.value, key: entry.key, group: entry.group, basis });
       await outbox.resolveConflict(entry.opId);                   // replacement durable -> now safe to drop the old record
+      storageErrRef.current = notStoredRef.current.length > 0;
       if (authIdOf() === authId) markIfBlocked();
       const s = wsRef.current;
       if (isReady(s) && authIdOf() === authId) { try { s.send(JSON.stringify({ type: "op", op })); } catch { /* */ } }
@@ -552,6 +554,8 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // could not remove them; they are still held then.
   const discardHeld = useCallback(async (list: outbox.OutboxEntry[]): Promise<boolean> => {
     try { await outbox.discardOwn(list.map((e) => e.opId), authIdOf()); } catch { return false; }
+    // As with "Use theirs": the round's record of an unresolved conflict is closed too (league eligibility reads it).
+    const s = wsRef.current; if (isReady(s)) for (const e of list) if (e.conflict) { try { s!.send(JSON.stringify({ type: "conflictAck", opId: e.opId })); } catch { /* */ } }
     for (const e of list) if (e.authId === authIdOf()) revertCell(e);
     await refreshSync(); for (const e of pendingListRef.current) applyOptimistic(e.kind, e.player, e.hole, e.value, e.key, e.group);
     return true;
@@ -595,7 +599,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     const p = intentOfEntry(entry);
     if (p) await queuePick({ ...p, at: Date.now() }); else { await outbox.discardRejected(entry.opId); refreshSync(); }
   }, []);
-  const dismissPickStoreError = useCallback(() => { pickErrRef.current = false; refreshSync(); }, []);
+  const dismissPickStoreError = useCallback(() => { pickErrRef.current = false; if (!notStoredRef.current.length) storageErrRef.current = false; refreshSync(); }, []);
 
   // Actions that are NOT queued (round settings, roster changes, chat, contest entries): they need the live socket.
   // With no connection they used to be echoed on screen and silently dropped. sendLive sends only on an open socket;

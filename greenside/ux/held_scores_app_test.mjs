@@ -20,6 +20,9 @@
 //      was taken on this phone.
 //  11  THREE UNCONFIRMED SEATS do not stop another round's score; Home says what those three need.
 //  12  "Keep mine" on a round that was closed meanwhile is listed as not saved, not "Saving".
+//  13  OLDER NEVER BEATS NEWER: scores held under an earlier seat, sent after a newer one was saved for the same hole under
+//      the present seat, do not replace it: Home asks the golfer to review them.
+//  14  STORAGE THAT NEVER ANSWERS: said within seconds; not on the card as entered under LIVE.
 // The answers "not found" and "closed" are given on the socket exactly as the round gives them (close code 4404; a
 // "retired" message). Chromium only: this is not an iPhone verification.
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
@@ -222,6 +225,30 @@ section("c (12) keep mine on a closed round", async () => {
   await P.L.goUp(); await until(async () => await pill(pg) === "Review 1", 15000); P.L.retired.add(r.code); P.L.cut(); await sleep(2500);
   await pg.locator("button.cf-keep", { hasText: "Keep mine" }).click();
   ok(await until(async () => await pill(pg) === "1 not sent" && /closed by its organizer.*Sam Golfer · Hole 1 5/.test(await txt(pg, "held-closed"))), `12: said at once as not saved (${await pill(pg)}; ${await txt(pg, "held-closed")})`);
+  await P.ctx.close();
+}),
+section("d (13) older never beats newer", async () => {
+  for (const first of ["", "p1"]) {
+    const r = await mk(), P = await phone({ [`gs:claimed:${r.code}`]: "1", ...(first ? { [`gs:me:${r.code}`]: first } : {}) }), pg = P.pg; await open(P, r.code);
+    P.L.sockDown(); await until(async () => /^(···|Saved)/.test(await pill(pg))); for (const n of [4, 5, 6]) { await set(pg, "Sam Golfer", n); await sleep(250); } await until(async () => /3 offline/.test(await pill(pg)));
+    await pg.evaluate((c) => localStorage.setItem("gs:me:" + c, "p2"), r.code); await pg.reload({ waitUntil: "domcontentloaded" }); await P.L.goUp(); await play(pg); await until(async () => await pill(pg) === "LIVE");
+    await set(pg, "Sam Golfer", 3); ok(await until(async () => (await srv(r.code)).scores?.p1?.["1"] === 3), "13: (setup: the newer score is saved)");
+    await home(pg); await until(async () => /3 changes to review/.test(await txt(pg, "held-row")), 35000);
+    ok((await srv(r.code)).scores?.p1?.["1"] === 3 && /3 changes to review/.test(await txt(pg, "held-row")), `13: older scores ${first ? "from an earlier seat" : "from before a seat was taken"} do not replace it, and are kept for review (${(await srv(r.code)).scores?.p1?.["1"]}; ${await txt(pg, "held-row")})`);
+    await P.ctx.close();
+  }
+}),
+section("e (14) storage that never answers", async () => {
+  const r = await mk(), P = await phone(seat(r.code, "p1")), pg = P.pg; await P.ctx.addInitScript(() => { IDBFactory.prototype.open = function () { return {}; }; });
+  await pg.goto(`${A.base}/#/r/${r.code}`); await play(pg); await set(pg, "Sam Golfer", 6);
+  ok(await until(async () => /not saved: this phone could not store it Sam Golfer · Hole 1 tried 6/.test(await txt(pg, "score-not-stored")) && await pill(pg) === "Save error", 15000), `14: said, with the score (${await pill(pg)}; ${await txt(pg, "score-not-stored")})`);
+  await P.ctx.close();
+}),
+section("f (15) closed round, seat changed, nothing cached", async () => {
+  const r = await mk(), P = await phone(seat(r.code, "p1")), pg = P.pg; await open(P, r.code);
+  P.L.sockDown(); await until(async () => /^(···|Saved)/.test(await pill(pg))); await set(pg, "Sam Golfer", 5); await until(async () => /1 offline/.test(await pill(pg)));
+  P.L.retired.add(r.code); await pg.evaluate((c) => localStorage.setItem("gs:me:" + c, "p2"), r.code); await pg.reload({ waitUntil: "domcontentloaded" }); await P.L.goUp();
+  ok(await until(async () => /closed by its organizer.*Hole 1 5/.test(await txt(pg, "held-closed")), 15000), `15: the change is listed although the round cannot be shown (${await txt(pg, "held-closed")})`);
   await P.ctx.close();
 }),
 ]);

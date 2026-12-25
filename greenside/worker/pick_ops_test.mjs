@@ -246,9 +246,15 @@ console.log("Side-game picks: desired-state operations (real GolfRound object)")
     const from = B.inbox.length; press5(A); press5(B); await settled(A); await settled(B);
     ok(await nas(code) === "[5]" && rev(await round(code), "pick:p:nassau:5") === 1, `11: two old phones press the same hole at once: one press, on (round holds ${await nas(code)}; two flips cancelled out)`);
     ok(JSON.stringify(lastState(B, from)?.state?.presses?.nassau) === "[5]", "11: the second phone's last state shows the press on (what it asked for)");
-    // the second golfer's phone was showing the press ON-then-flipped-OFF: the tap that was not taken is answered with the state
-    const f2 = B.inbox.length; press5(B); await settled(B);
-    ok(await nas(code) === "[5]" && B.inbox.slice(f2).some((m) => m.type === "state" && JSON.stringify(m.state?.presses?.nassau) === "[5]"), "11: a tap that is not taken is answered with the state that stands, to that phone (it had already shown its own flip)");
+    A.close(); B.close(); }
+  // Which of two taps at the same instant arrives first is not fixed, and it decides whose press it is. So each order is made:
+  for (const own of [false, true]) {
+    const { code } = await casual(); const A = await open(code, "p1", "devA11"), B = await open(code, "p2", "devB11"), [first, second] = own ? [B, A] : [A, B];
+    press5(first); await settled(first); press5(second); await settled(second); ok(await nas(code) === "[5]", `11: ${own ? "the second" : "the first"} golfer's tap arrives first: one press, on`);
+    // B's phone was showing the press on, then flipped it off when tapped again
+    const f2 = B.inbox.length; press5(B); await settled(B); const shows = JSON.stringify(lastState(B, f2)?.state?.presses?.nassau || null), holds = await nas(code);
+    if (own) ok(holds === "[]" && shows === "[]", `11: it was that phone's own press: its next tap takes it off (${holds}, shown ${shows})`);
+    else ok(holds === "[5]" && shows === "[5]", `11: a tap that is not taken is answered with the state that stands, to that phone (it had already shown its own flip) (${holds}, shown ${shows})`);
     A.close(); B.close(); }
   // an updated phone and an old phone press at once
   { const { code } = await casual(); const N = await phone(code, { pid: "p1", dev: "devN11" }), B = await open(code, "p2", "devB11");

@@ -76,17 +76,21 @@ function memBackend(): Backend {
 }
 
 // ---- IndexedDB backend (browser). Resolves on COMMIT; surfaces abort/error/blocked. ----
+const OPEN_TIMEOUT_MS = 6000;
 function idbBackend(): Backend {
   const DB = "gss-outbox", STORE = "kv";
   let dbp: Promise<IDBDatabase> | null = null;
   let broken = false;   // P0-CUP — IndexedDB can't be opened here (private mode / disabled): report NOT durable
   const open = () => (dbp ||= new Promise<IDBDatabase>((resolve, reject) => {
-    let req: IDBOpenDBRequest;
+    let req: IDBOpenDBRequest, late = false;
     try { req = indexedDB.open(DB, 1); } catch (e) { broken = true; reject(e); return; }
+    // Storage that never answers is a failure too: the change waited for good while the card showed it as entered.
+    // Nothing has been written yet, so giving up here cannot lose or double anything.
+    const slow = setTimeout(() => { late = true; reject(new Error("idb-open-timeout")); }, OPEN_TIMEOUT_MS);
     req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE); };
-    req.onsuccess = () => { const db = req.result; broken = false; db.onclose = () => { dbp = null; }; resolve(db); };
-    req.onerror = () => { broken = true; reject(req.error || new Error("idb-open-error")); };
-    req.onblocked = () => reject(new Error("idb-blocked"));
+    req.onsuccess = () => { clearTimeout(slow); const db = req.result; if (late) { db.close(); return; } broken = false; db.onclose = () => { dbp = null; }; resolve(db); };
+    req.onerror = () => { clearTimeout(slow); broken = true; reject(req.error || new Error("idb-open-error")); };
+    req.onblocked = () => { clearTimeout(slow); late = true; reject(new Error("idb-blocked")); };
   }).catch((e) => { dbp = null; throw e; }));   // a refusal is not remembered: the next change asks again
   return {
     get durable() { return !broken; },
@@ -145,8 +149,15 @@ export type EnqueueArgs = { code: string; env: string; scorer: string; authId: s
 async function putNewOp(s: KV, args: EnqueueArgs): Promise<OutboxEntry> {
   const ck = cellKeyFor(args.kind, args.player, args.hole, args.key, args.group);
   const mk = cellMetaKey(args.code, args.env, args.authId, args.scorer, ck);
-  const cell = (await s.get(mk)) || { seq: 0 };
-  const seq = cell.seq + 1;
+  // The round knows this phone as ONE author, whatever seat or sign-in the change was made under, and the author's highest
+  // sequence wins. So a new change is numbered above every change this phone still holds for the cell: when an older one
+  // from an earlier seat is sent later, it conflicts and the golfer is asked, instead of replacing the newer score.
+  let top = ((await s.get(mk)) || { seq: 0 }).seq;
+  for (const r of await s.getAll()) {
+    const e = r.val as OutboxEntry;
+    if (r.key.startsWith("op:") && e && e.code === args.code && e.env === args.env && e.scorer === args.scorer && cellKeyFor(e.kind, e.player, e.hole, e.key, e.group) === ck) top = Math.max(top, Number(e.seq) || 0);
+  }
+  const seq = top + 1;
   const opId = `${args.code}:${args.env}:${args.authId}:${ck}:${args.scorer}:${seq}:${Math.random().toString(36).slice(2, 8)}`;
   const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: Date.now(), ...(args.extra ? { extra: args.extra } : {}), ...(args.ctx ? { ctx: args.ctx } : {}) };
   s.put(opKey(opId), entry);

@@ -138,6 +138,16 @@ async function run() {
     ok(!(await OB.rejections(C3, A3)).some((e) => e.opId === r.opId), "10: discarding a rejection clears it");
   }
 
+  // 12. One phone is one author to the round: a new change is numbered above every change it still holds for that cell,
+  //     whatever seat or sign-in those were made under, so an older one sent later can never win.
+  {
+    OB.__setBackend(mkBackend()); const base = { code: "SEATS", env: "prod", scorer: "d", player: "p1", basis: 0, kind: "score", hole: 1 };
+    for (const v of [4, 5, 6]) await OB.enqueueOp({ ...base, authId: "guest:", value: v });
+    const newer = await OB.enqueueOp({ ...base, authId: "guest:p2", value: 3 }), hole2 = await OB.enqueueOp({ ...base, authId: "guest:p2", hole: 2, value: 3 }), acct = await OB.enqueueOp({ ...base, authId: "acctA:p1", value: 7 });
+    ok(newer.seq === 4 && acct.seq === 5 && hole2.seq === 1, `12: newer changes are numbered above the held ones, per hole (${newer.seq}, ${acct.seq}, ${hole2.seq})`);
+    const pick = { code: "SEATS", env: "prod", scorer: "d", hole: 1, key: "w:1", basis: 0 }; await OB.enqueuePick({ ...pick, authId: "guest:", value: "a" }); ok((await OB.enqueuePick({ ...pick, authId: "guest:p2", value: "b" })).seq === 2, "12: side-game picks the same way");
+  }
+
   // 11. A round that cannot take changes (gone, closed): marked, still queued, never dropped; discarded only by its owner.
   {
     OB.__setBackend(mkBackend()); const c = "GONE1", me = "acctA:p1", other = "acctB:p1", base = { code: c, env: "prod", scorer: "d", player: "p1", basis: 0, kind: "score" };

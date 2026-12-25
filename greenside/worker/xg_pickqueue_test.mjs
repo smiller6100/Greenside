@@ -72,10 +72,11 @@ const enq = (p, authId, code = "ABCD", basis = 0) => { const f = pickOpFields(p)
   ok((await OB.pending("ABCD", A)).length === 0 && (await OB.pendingCount("ABCD", A)) === 0 && (await OB.unsettledRoundCodes()).length === 0, "picks are not scores: the scorecard's pending list, count and statistics gate leave them out");
   ok((await OB.pending("ABCD", A, "all")).length === 3 && (await OB.pendingRoundCodes()).some((r) => r.code === "ABCD" && r.authId === A) && (await OB.unsettledRoundCodes(true)).join() === "ABCD", "the replay and the background flush do include them");
   // a newer pick for the same key replaces the older one, for this identity only
-  await enq(wolfIntent(2, "p2"), B);
+  // (both are one phone, so one author to the round: each newer tap is numbered above every one still held for the key)
+  const eB = await enq(wolfIntent(2, "p2"), B);
   const e1b = await enq(wolfIntent(2, null), A);
   const pa2 = await OB.pending("ABCD", A, "picks");
-  ok(pa2.length === 3 && pa2.filter((e) => e.key === "w:2").length === 1 && pa2.find((e) => e.key === "w:2").value === null && e1b.seq === 2, "tapping the same pick again keeps only the newest wish, with the next sequence");
+  ok(pa2.length === 3 && pa2.filter((e) => e.key === "w:2").length === 1 && pa2.find((e) => e.key === "w:2").value === null && eB.seq === 2 && e1b.seq === 3, "tapping the same pick again keeps only the newest wish, numbered above every tap this phone still holds for it");
   ok((await OB.pending("ABCD", B, "picks")).length === 1 && (await OB.pending("ABCD", B, "picks"))[0].value === "p2", "the other identity's pick for the same key is untouched");
   // rapid on / off / on for one press: one entry, the last wish
   await enq(pressIntent("nassau", 5, false), A); const last = await enq(pressIntent("nassau", 5, true), A);
