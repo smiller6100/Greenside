@@ -157,6 +157,8 @@ add("setup_longcourse", "in", "#/", { act: async (pg) => { await pick(pg, "legen
 add("setup_tees", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); await pg.locator("button.addp", { hasText: /Select Tee/ }).click(); await pg.waitForSelector(".cardgrid table.cg"); }, expect: count(".cardgrid th.cg-rl.tee", 10) });
 add("setup_players8", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); for (const p of P8.slice(1)) { await pg.locator("button.addgolfers").click(); await pg.locator(".ag-search input").fill(p.name); await pg.getByRole("button", { name: `Add \u201c${p.name}\u201d as a guest` }).click(); await pg.getByRole("button", { name: "Add 1 golfer", exact: true }).click(); await pg.waitForSelector(".ag-search", { state: "detached" }); } }, expect: count(".selp .selp-nm", 7) });
 add("setup_addgolfers", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); await pg.locator("button.addgolfers").click(); await pg.waitForSelector(".ag-search input"); }, expect: count(".ag-search input", 1) });
+// the sheet with golfers already picked: the chips that take a golfer back out are controls like any other
+add("setup_golferchips", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); await pg.locator("button.addgolfers").click(); for (const p of P8.slice(1, 4)) { await pg.locator(".ag-search input").fill(p.name); await pg.getByRole("button", { name: `Add \u201c${p.name}\u201d as a guest` }).click(); } await pg.waitForSelector("button.ag-chip >> nth=2"); }, expect: count("button.ag-chip", 3) });
 // Hole view
 const HOLE = { openScore: true, ready: ".glmap-dock, [data-testid=no-distances], [data-testid=map-withheld], [data-testid=hole-withheld], .holemap-empty" };
 add("hole_mapped", "in", "#/r/LIVE", { ...HOLE, tiles: "ok", img: "ok", expect: all(count(".glmap .gp-dist .dist-row b", 3), has(/Esri/)) });
@@ -194,7 +196,10 @@ const FULL_COMBOS = [...GATE_COMBOS, ["390", "system"], ["land", "apex"], ["land
 const COMBOS = FULL ? FULL_COMBOS : GATE_COMBOS;
 const cname = ([v, ap]) => `${v}-${ap}`;
 
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+// PG_ARGS / PG_PROBE are for the stall probe (.github/workflows/stall_probe.yml) only: other browser arguments, and one
+// line per cell with the longest gap between drawn frames, the longest main-thread block and the WebGL contexts asked for.
+const PROBE = process.env.PG_PROBE === "1";
+const browser = await chromium.launch({ args: process.env.PG_ARGS ? process.env.PG_ARGS.split(" ").filter(Boolean) : ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
 // A step that timed out says why: Playwright's own call log, what the screen was showing, whether the page was still
 // drawing frames, and the longest time this process (it is also the web server) stopped answering. Nothing here decides
 // pass or fail; without it a job log only says "Timeout 8000ms exceeded".
@@ -236,6 +241,8 @@ async function openState(st, [vk, ap]) {
     } catch { /* */ }
   }, [id, ap, !!st.openScore]);
   await ctx.addInitScript(() => { window.__pg = { cls: 0, shifts: [], armed: false }; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput && window.__pg.armed) { window.__pg.cls += e.value; window.__pg.shifts.push(Math.round(e.value * 1000) / 1000); } }).observe({ type: "layout-shift", buffered: true }); } catch { /* */ } });
+  if (PROBE) await ctx.addInitScript(() => { const g = window.__g = { gap: 0, block: 0, gl: 0 }; let l = performance.now(), m = l; const f = () => { const n = performance.now(); g.gap = Math.max(g.gap, n - l); l = n; requestAnimationFrame(f); }; requestAnimationFrame(f);
+    setInterval(() => { const n = performance.now(); g.block = Math.max(g.block, n - m - 50); m = n; }, 50); const o = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { if (/webgl/.test(t)) g.gl++; return o.call(this, t, ...a); }; });
   const pg = await ctx.newPage(); pg.setDefaultTimeout(8000);
   // an iPhone's safe area (notch / home indicator / landscape sides): the app's env(safe-area-inset-*) must respond
   const safe = phone ? (w > h ? SAFE_INSETS.landscape : SAFE_INSETS.portrait) : null;
@@ -265,6 +272,7 @@ async function auditOne(st, combo) {
   const cn = cname(combo); const F = (kind, sig, detail) => findings.push({ state: st.id, combo: cn, kind, sig, detail });
   let o; try { o = await openState(st, combo); } catch (e) { F("page-error", "harness", { text: String(e).slice(0, 200) }); return; }
   const { ctx, pg, errs, actErr, safe } = o;
+  if (PROBE) { const g = await Promise.race([pg.evaluate(() => window.__g).catch(() => null), sleep(4000).then(() => null)]); console.log(`PROBE ${new Date().toISOString()} ${st.id} ${cn} ${g ? `frame-gap ${Math.round(g.gap)} main-block ${Math.round(g.block)} webgl ${g.gl}` : "no answer"}${actErr ? " STEP-FAILED" : ""}`); }
   try {
     if (actErr) F("flow-step-failed", "act", { text: actErr });
     if (st.expect && !actErr) { const m = await st.expect(pg).catch((e) => String(e).slice(0, 160)); if (m) F("expectation", "expect", { text: m }); }

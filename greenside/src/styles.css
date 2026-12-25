@@ -2664,7 +2664,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .ag-search input { flex: 1; border: none; background: transparent; font: inherit; font-size: 16px; color: var(--pine); padding: 12px 0; outline: none; }
 .ag-clr { border: none; background: transparent; color: var(--mut); cursor: pointer; display: flex; padding: 6px; }
 .ag-staged { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
-.ag-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--pine); color: var(--cream); border: none; font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 10px 8px 13px; border-radius: 999px; cursor: pointer; min-height: 36px; }
+.ag-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--pine); color: var(--cream); border: none; font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 10px 8px 13px; border-radius: 999px; cursor: pointer; min-height: var(--tap); }
 .ag-chip svg { opacity: .85; }
 .ag-note { margin-top: 10px; font-size: 12.5px; color: var(--mut); font-weight: 600; }
 .ag-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 6px -4px 0; padding: 6px 4px; }
