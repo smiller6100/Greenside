@@ -1,0 +1,429 @@
+{
+ "course": {
+  "id": "t5qtw9te",
+  "club_name": "Ridge Hollow Golf Club",
+  "course_name": "Ridge Hollow",
+  "location": {
+   "address": "1 Ridge Rd, Hollow, WI 53000, USA",
+   "city": "Hollow",
+   "state": "WI",
+   "country": "United States",
+   "latitude": 43.01,
+   "longitude": -88.35
+  },
+  "tees": {
+   "male": [
+    {
+     "tee_name": "Blue",
+     "course_rating": 72.4,
+     "slope_rating": 131,
+     "bogey_rating": 97.4,
+     "total_yards": 6800,
+     "total_meters": 6218,
+     "number_of_holes": 18,
+     "par_total": 72,
+     "holes": [
+      {
+       "par": 4,
+       "yardage": 380,
+       "handicap": 7
+      },
+      {
+       "par": 5,
+       "yardage": 520,
+       "handicap": 3
+      },
+      {
+       "par": 3,
+       "yardage": 165,
+       "handicap": 17
+      },
+      {
+       "par": 4,
+       "yardage": 430,
+       "handicap": 1
+      },
+      {
+       "par": 4,
+       "yardage": 395,
+       "handicap": 11
+      },
+      {
+       "par": 3,
+       "yardage": 180,
+       "handicap": 15
+      },
+      {
+       "par": 5,
+       "yardage": 540,
+       "handicap": 5
+      },
+      {
+       "par": 4,
+       "yardage": 410,
+       "handicap": 9
+      },
+      {
+       "par": 4,
+       "yardage": 365,
+       "handicap": 13
+      },
+      {
+       "par": 4,
+       "yardage": 400,
+       "handicap": 8
+      },
+      {
+       "par": 3,
+       "yardage": 175,
+       "handicap": 16
+      },
+      {
+       "par": 5,
+       "yardage": 555,
+       "handicap": 2
+      },
+      {
+       "par": 4,
+       "yardage": 385,
+       "handicap": 12
+      },
+      {
+       "par": 4,
+       "yardage": 420,
+       "handicap": 6
+      },
+      {
+       "par": 3,
+       "yardage": 150,
+       "handicap": 18
+      },
+      {
+       "par": 4,
+       "yardage": 405,
+       "handicap": 10
+      },
+      {
+       "par": 5,
+       "yardage": 530,
+       "handicap": 4
+      },
+      {
+       "par": 4,
+       "yardage": 395,
+       "handicap": 14
+      }
+     ]
+    },
+    {
+     "tee_name": "White",
+     "course_rating": 70.6,
+     "slope_rating": 127,
+     "bogey_rating": 95.6,
+     "total_yards": 6385,
+     "total_meters": 5838,
+     "number_of_holes": 18,
+     "par_total": 72,
+     "holes": [
+      {
+       "par": 4,
+       "yardage": 360,
+       "handicap": 7
+      },
+      {
+       "par": 5,
+       "yardage": 495,
+       "handicap": 3
+      },
+      {
+       "par": 3,
+       "yardage": 150,
+       "handicap": 17
+      },
+      {
+       "par": 4,
+       "yardage": 405,
+       "handicap": 1
+      },
+      {
+       "par": 4,
+       "yardage": 370,
+       "handicap": 11
+      },
+      {
+       "par": 3,
+       "yardage": 160,
+       "handicap": 15
+      },
+      {
+       "par": 5,
+       "yardage": 510,
+       "handicap": 5
+      },
+      {
+       "par": 4,
+       "yardage": 385,
+       "handicap": 9
+      },
+      {
+       "par": 4,
+       "yardage": 345,
+       "handicap": 13
+      },
+      {
+       "par": 4,
+       "yardage": 380,
+       "handicap": 8
+      },
+      {
+       "par": 3,
+       "yardage": 155,
+       "handicap": 16
+      },
+      {
+       "par": 5,
+       "yardage": 525,
+       "handicap": 2
+      },
+      {
+       "par": 4,
+       "yardage": 360,
+       "handicap": 12
+      },
+      {
+       "par": 4,
+       "yardage": 395,
+       "handicap": 6
+      },
+      {
+       "par": 3,
+       "yardage": 135,
+       "handicap": 18
+      },
+      {
+       "par": 4,
+       "yardage": 380,
+       "handicap": 10
+      },
+      {
+       "par": 5,
+       "yardage": 505,
+       "handicap": 4
+      },
+      {
+       "par": 4,
+       "yardage": 370,
+       "handicap": 14
+      }
+     ]
+    }
+   ],
+   "female": [
+    {
+     "tee_name": "Red",
+     "course_rating": 71.1,
+     "slope_rating": 124,
+     "bogey_rating": 96.1,
+     "total_yards": 5415,
+     "total_meters": 4951,
+     "number_of_holes": 18,
+     "par_total": 73,
+     "holes": [
+      {
+       "par": 4,
+       "yardage": 300,
+       "handicap": 5
+      },
+      {
+       "par": 5,
+       "yardage": 430,
+       "handicap": 1
+      },
+      {
+       "par": 3,
+       "yardage": 120,
+       "handicap": 17
+      },
+      {
+       "par": 5,
+       "yardage": 380,
+       "handicap": 3
+      },
+      {
+       "par": 4,
+       "yardage": 310,
+       "handicap": 11
+      },
+      {
+       "par": 3,
+       "yardage": 125,
+       "handicap": 15
+      },
+      {
+       "par": 5,
+       "yardage": 440,
+       "handicap": 7
+      },
+      {
+       "par": 4,
+       "yardage": 320,
+       "handicap": 9
+      },
+      {
+       "par": 4,
+       "yardage": 290,
+       "handicap": 13
+      },
+      {
+       "par": 4,
+       "yardage": 320,
+       "handicap": 6
+      },
+      {
+       "par": 3,
+       "yardage": 130,
+       "handicap": 16
+      },
+      {
+       "par": 5,
+       "yardage": 450,
+       "handicap": 2
+      },
+      {
+       "par": 4,
+       "yardage": 300,
+       "handicap": 12
+      },
+      {
+       "par": 4,
+       "yardage": 330,
+       "handicap": 8
+      },
+      {
+       "par": 3,
+       "yardage": 110,
+       "handicap": 18
+      },
+      {
+       "par": 4,
+       "yardage": 320,
+       "handicap": 10
+      },
+      {
+       "par": 5,
+       "yardage": 430,
+       "handicap": 4
+      },
+      {
+       "par": 4,
+       "yardage": 310,
+       "handicap": 14
+      }
+     ]
+    },
+    {
+     "tee_name": "White",
+     "course_rating": 75.9,
+     "slope_rating": 135,
+     "bogey_rating": 100.9,
+     "total_yards": 6385,
+     "total_meters": 5838,
+     "number_of_holes": 18,
+     "par_total": 72,
+     "holes": [
+      {
+       "par": 4,
+       "yardage": 360,
+       "handicap": 5
+      },
+      {
+       "par": 5,
+       "yardage": 495,
+       "handicap": 1
+      },
+      {
+       "par": 3,
+       "yardage": 150,
+       "handicap": 17
+      },
+      {
+       "par": 4,
+       "yardage": 405,
+       "handicap": 3
+      },
+      {
+       "par": 4,
+       "yardage": 370,
+       "handicap": 11
+      },
+      {
+       "par": 3,
+       "yardage": 160,
+       "handicap": 15
+      },
+      {
+       "par": 5,
+       "yardage": 510,
+       "handicap": 7
+      },
+      {
+       "par": 4,
+       "yardage": 385,
+       "handicap": 9
+      },
+      {
+       "par": 4,
+       "yardage": 345,
+       "handicap": 13
+      },
+      {
+       "par": 4,
+       "yardage": 380,
+       "handicap": 6
+      },
+      {
+       "par": 3,
+       "yardage": 155,
+       "handicap": 16
+      },
+      {
+       "par": 5,
+       "yardage": 525,
+       "handicap": 2
+      },
+      {
+       "par": 4,
+       "yardage": 360,
+       "handicap": 12
+      },
+      {
+       "par": 4,
+       "yardage": 395,
+       "handicap": 8
+      },
+      {
+       "par": 3,
+       "yardage": 135,
+       "handicap": 18
+      },
+      {
+       "par": 4,
+       "yardage": 380,
+       "handicap": 10
+      },
+      {
+       "par": 5,
+       "yardage": 505,
+       "handicap": 4
+      },
+      {
+       "par": 4,
+       "yardage": 370,
+       "handicap": 14
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

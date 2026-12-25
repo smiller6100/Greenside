@@ -1,0 +1,189 @@
+{
+  "config": {
+    "mode": "poll",
+    "bundle": "before_spect_bundle.mjs",
+    "spectators": 200,
+    "signed": 0.5,
+    "link_viewers": 10,
+    "poll_ms": 15000,
+    "sustained_holes": 6,
+    "pace_ms": 1500,
+    "idle_ms": 20000
+  },
+  "phase_ms": {
+    "join": 0,
+    "sustained": 37479,
+    "burst": 9178,
+    "paced": 42134,
+    "idle": 20002
+  },
+  "ack": {
+    "sustained": {
+      "n": 864,
+      "p50": 12,
+      "p95": 36,
+      "p99": 56,
+      "max": 83
+    },
+    "burst": {
+      "n": 1718,
+      "p50": 642,
+      "p95": 1163,
+      "p99": 1372,
+      "max": 1439
+    }
+  },
+  "freshness": {
+    "sustained": {
+      "n": 172800,
+      "p50": 7591,
+      "p95": 14475,
+      "p99": 15175,
+      "max": 16632
+    },
+    "burst": {
+      "n": 343600,
+      "p50": 7692,
+      "p95": 14487,
+      "p99": 15028,
+      "max": 15371
+    },
+    "paced": {
+      "n": 2000,
+      "p50": 7371,
+      "p95": 14567,
+      "p99": 14878,
+      "max": 14995
+    }
+  },
+  "paced_wire": {
+    "bytes_per_spectator": 277765,
+    "frames": 0
+  },
+  "ack_paced": {
+    "n": 10,
+    "p50": 12,
+    "p95": 24,
+    "p99": 24,
+    "max": 24
+  },
+  "do_requests": {
+    "join": 0,
+    "sustained": 2052,
+    "burst": 1441,
+    "paced": 2292,
+    "idle": 1142
+  },
+  "do_requests_by_path": {
+    "join": {},
+    "sustained": {
+      "RATE_LIMIT /hit": 508,
+      "RATE_LIMIT /peek": 16,
+      "ORG /tour-spec-get": 16,
+      "GOLF_ROUND /": 508,
+      "GOLF_ROUND /tour/x/spectate": 16,
+      "USER_PROFILE /auth": 248,
+      "ORG /meta": 248,
+      "GOLF_ROUND /tour/view": 492
+    },
+    "burst": {
+      "RATE_LIMIT /hit": 359,
+      "GOLF_ROUND /": 359,
+      "GOLF_ROUND /tour/view": 354,
+      "USER_PROFILE /auth": 177,
+      "ORG /meta": 177,
+      "RATE_LIMIT /peek": 5,
+      "ORG /tour-spec-get": 5,
+      "GOLF_ROUND /tour/x/spectate": 5
+    },
+    "paced": {
+      "RATE_LIMIT /hit": 570,
+      "GOLF_ROUND /": 570,
+      "GOLF_ROUND /tour/view": 555,
+      "USER_PROFILE /auth": 276,
+      "ORG /meta": 276,
+      "RATE_LIMIT /peek": 15,
+      "ORG /tour-spec-get": 15,
+      "GOLF_ROUND /tour/x/spectate": 15
+    },
+    "idle": {
+      "RATE_LIMIT /hit": 282,
+      "GOLF_ROUND /": 282,
+      "GOLF_ROUND /tour/view": 273,
+      "USER_PROFILE /auth": 139,
+      "ORG /meta": 139,
+      "RATE_LIMIT /peek": 9,
+      "ORG /tour-spec-get": 9,
+      "GOLF_ROUND /tour/x/spectate": 9
+    }
+  },
+  "http": {
+    "sustained": {
+      "watch-view": 16,
+      "event-view": 493
+    },
+    "burst": {
+      "event-view": 353,
+      "watch-view": 5
+    },
+    "paced": {
+      "event-view": 555,
+      "watch-view": 15
+    },
+    "idle": {
+      "event-view": 273,
+      "watch-view": 9
+    }
+  },
+  "spectator_bytes": {
+    "spect": 175715795,
+    "frames": 0,
+    "snaps": 0,
+    "deltas": 0
+  },
+  "hub": {
+    "join": null,
+    "sustained": null,
+    "burst": null,
+    "paced": null,
+    "idle": null
+  },
+  "storage": {
+    "join": {
+      "getKeys": 0,
+      "putKeys": 0,
+      "deleteKeys": 0,
+      "listRows": 0,
+      "alarmSets": 0
+    },
+    "sustained": {
+      "getKeys": 7423,
+      "putKeys": 3032,
+      "deleteKeys": 0,
+      "listRows": 1,
+      "alarmSets": 1
+    },
+    "burst": {
+      "getKeys": 14105,
+      "putKeys": 6024,
+      "deleteKeys": 1582,
+      "listRows": 0,
+      "alarmSets": 0
+    },
+    "paced": {
+      "getKeys": 652,
+      "putKeys": 42,
+      "deleteKeys": 10,
+      "listRows": 0,
+      "alarmSets": 1
+    },
+    "idle": {
+      "getKeys": 282,
+      "putKeys": 0,
+      "deleteKeys": 0,
+      "listRows": 0,
+      "alarmSets": 0
+    }
+  },
+  "reconnect": null
+}

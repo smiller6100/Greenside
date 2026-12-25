@@ -1,0 +1,13 @@
+{
+  "_comment": "POST /api/admin/courses/location (admin key entered in the admin screen, never in chat). Fill id after step 1. Preview first.",
+  "body": {
+    "id": "c_d2f4a679",
+    "reason": "Saved record had no location, so no hole map could be generated",
+    "evidence": "OpenStreetMap relation 5338766 'The Legend at Brandybrook' (leisure=golf_course), centre 43.0067952,-88.3548170; provider listing at 43.0065636,-88.3545162",
+    "expect": null,
+    "lat": 43.0067952,
+    "lng": -88.354817,
+    "opId": "brandybrook-2026-location",
+    "preview": true
+  }
+}

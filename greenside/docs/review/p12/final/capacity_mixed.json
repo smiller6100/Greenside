@@ -1,0 +1,1313 @@
+{
+  "syncReports": "settled",
+  "environment": "LOCAL SIMULATION: miniflare (workerd) in one process on one machine, TEST_MODE + DO_METER bound. Not Cloudflare production; not a production measurement.",
+  "bundle": "worker_bundle.mjs",
+  "scenario": {
+    "courses": 20,
+    "clubs": 20,
+    "golfers": 400,
+    "golferSockets": 400,
+    "everydayRounds": 20,
+    "outings": 20,
+    "leagueRounds": 20,
+    "leagues": 20,
+    "tournaments": 20,
+    "cups": 20,
+    "cupMatches": 40,
+    "spectatorSockets": 40,
+    "displaySockets": 20,
+    "staffConsoles": 20,
+    "holes": 18,
+    "scoreOperations": 7200
+  },
+  "timings": {
+    "setupMs": 7497,
+    "joinMs": 3417,
+    "playMs": 29178,
+    "registrationMs": {
+      "n": 400,
+      "p50": 405.2,
+      "p95": 471.1,
+      "p99": 475.1,
+      "max": 475.1
+    },
+    "scoreAckMs": {
+      "n": 7344,
+      "p50": 461.2,
+      "p95": 2061.4,
+      "p99": 2480.9,
+      "max": 2550.1
+    },
+    "reconnectStormMs": {
+      "n": 400,
+      "p50": 1047,
+      "p95": 1167,
+      "p99": 1173.3,
+      "max": 1173.3
+    },
+    "staffBoardMs": {
+      "n": 260,
+      "p50": 436.7,
+      "p95": 870.4,
+      "p99": 959.8,
+      "max": 960.9
+    },
+    "displayPaceBoardMs": {
+      "n": 259,
+      "p50": 345.3,
+      "p95": 967.8,
+      "p99": 974.3,
+      "max": 974.8
+    },
+    "opsPerSec": 246.8
+  },
+  "integrity": {
+    "scoringObjects": {
+      "operations": 5760,
+      "sends": 7198,
+      "firstApplicationsSeen": 5120,
+      "firstApplicationAckLost": 640,
+      "duplicateAcks": 1280,
+      "appliedTwice": 0,
+      "ackAtLaterRevision": 0,
+      "refused": 0
+    },
+    "cups": {
+      "operations": 1440,
+      "sends": 1808,
+      "firstApplicationsSeen": 1280,
+      "answeredAsAlreadyApplied": 320,
+      "appliedTwice": 0,
+      "refused": 0
+    },
+    "gaveUp": 0,
+    "objectFailures": {
+      "objectsAborted": 20,
+      "abortsEach": 3,
+      "golfersOnAbortedObjects": 80,
+      "reconnectsByTheirGolfers": 222,
+      "reconnectsByOtherGolfers": 0
+    },
+    "runtimeOutage": {
+      "outageMs": 1013,
+      "reconnectAllGolfersMs": 757
+    },
+    "league": {
+      "filed": 80,
+      "duplicateSubmissionsReplayed": 80
+    },
+    "crossTenant": [
+      {
+        "label": "club A owner reads club B staff board",
+        "status": 403,
+        "want": [
+          403
+        ]
+      },
+      {
+        "label": "club A owner creates an outing in club B",
+        "status": 403,
+        "want": [
+          403
+        ]
+      },
+      {
+        "label": "club A owner administers club B tournament",
+        "status": 403,
+        "want": [
+          403
+        ]
+      },
+      {
+        "label": "club A owner mints club B display key",
+        "status": 403,
+        "want": [
+          403
+        ]
+      },
+      {
+        "label": "club A display key on club B display",
+        "status": 403,
+        "want": [
+          403
+        ]
+      },
+      {
+        "label": "signed-out read of club B staff board",
+        "status": 401,
+        "want": [
+          401
+        ]
+      },
+      {
+        "label": "club A display key on club B live board socket",
+        "status": 403,
+        "want": [
+          403
+        ]
+      },
+      {
+        "label": "club B board id asked through club A display",
+        "status": 404,
+        "want": [
+          404
+        ]
+      },
+      {
+        "label": "club A league commissioner administers club B league",
+        "status": 403,
+        "want": [
+          403
+        ]
+      },
+      {
+        "label": "club A league member files a card in club B league",
+        "status": 403,
+        "want": [
+          403
+        ]
+      }
+    ]
+  },
+  "providerOutage": {
+    "outboundRequests": 100,
+    "byHost": {
+      "overpass.private.coffee": 40,
+      "overpass.kumi.systems": 40,
+      "overpass-api.de": 40,
+      "api.openstreetmap.org": 80,
+      "api.golfcourseapi.com": 80,
+      "nominatim.openstreetmap.org": 40,
+      "api.golfcore.org": 40,
+      "api.open-meteo.com": 20
+    },
+    "statuses": {
+      "refused course search:200": 20,
+      "refused weather:200": 20,
+      "refused saved course:200": 20,
+      "network-down course search:200": 20,
+      "network-down weather:200": 20,
+      "network-down saved course:200": 20
+    },
+    "slowestMs": 1101
+  },
+  "usage": {
+    "note": "Counts for the whole stress scenario, faults included (duplicates, cuts, aborts, restarts). Staff and display polling is compressed to every 1.5 s. See usage.baseline for a clean round and a display.",
+    "whileScoring": {
+      "doRequests": 4975,
+      "wsToServer": 17694,
+      "wsFromServer": 29734,
+      "roundStoragePutCalls": 15356,
+      "roundStoragePutKeys": 32246
+    },
+    "totals": {
+      "doRequests": 9972,
+      "doByBinding": {
+        "USER_PROFILE": 1416,
+        "ORG": 1992,
+        "COURSE_CATALOG": 580,
+        "GOLF_ROUND": 4037,
+        "RATE_LIMIT": 1123,
+        "LEAGUE": 322,
+        "CUP_EVENT": 502
+      },
+      "http": {
+        "tv": 259,
+        "staff": 260,
+        "golfer-connect": 1840,
+        "spectator": 88,
+        "spectator-connect": 88,
+        "tv-connect": 44,
+        "golfer": 280,
+        "setup": 310
+      },
+      "wsToServer": {
+        "golfer": 17694
+      },
+      "wsFromServer": {
+        "golfer": 28852,
+        "spectator": 588,
+        "tv": 294
+      },
+      "wsFromServerBytes": {
+        "golfer": 27275268,
+        "spectator": 1263320,
+        "tv": 203187
+      },
+      "outboundProviderRequests": 380,
+      "outboundByHost": {
+        "overpass.private.coffee": 40,
+        "overpass.kumi.systems": 40,
+        "overpass-api.de": 40,
+        "api.openstreetmap.org": 80,
+        "api.golfcourseapi.com": 80,
+        "nominatim.openstreetmap.org": 40,
+        "api.golfcore.org": 40,
+        "api.open-meteo.com": 20
+      }
+    },
+    "phases": {
+      "setup+join": {
+        "ms": 791,
+        "doRequests": 3611,
+        "doByBinding": {
+          "USER_PROFILE": 800,
+          "ORG": 440,
+          "COURSE_CATALOG": 460,
+          "GOLF_ROUND": 1080,
+          "RATE_LIMIT": 500,
+          "LEAGUE": 140,
+          "CUP_EVENT": 191
+        },
+        "doByPath": {
+          "USER_PROFILE /create": 220,
+          "USER_PROFILE /auth": 560,
+          "ORG /init": 20,
+          "USER_PROFILE /orgs": 20,
+          "COURSE_CATALOG /issandbox": 60,
+          "GOLF_ROUND /init": 80,
+          "COURSE_CATALOG /bump": 120,
+          "COURSE_CATALOG /upsert": 80,
+          "COURSE_CATALOG /field/add": 40,
+          "COURSE_CATALOG /courseident": 40,
+          "COURSE_CATALOG /getmap": 40,
+          "ORG /meta": 280,
+          "COURSE_CATALOG /compcheck": 40,
+          "ORG /event-add": 40,
+          "COURSE_CATALOG /mc": 40,
+          "RATE_LIMIT /hit": 500,
+          "LEAGUE /create": 20,
+          "LEAGUE /admin": 40,
+          "ORG /event-schedule": 20,
+          "GOLF_ROUND /tour/create": 20,
+          "GOLF_ROUND /": 280,
+          "GOLF_ROUND /tour/admin": 80,
+          "CUP_EVENT /init": 20,
+          "GOLF_ROUND /api/round/CWRM/connect": 4,
+          "GOLF_ROUND /api/round/3SDK/connect": 4,
+          "GOLF_ROUND /api/round/HRE4/connect": 4,
+          "GOLF_ROUND /api/round/F495/connect": 4,
+          "GOLF_ROUND /api/round/58FE/connect": 4,
+          "GOLF_ROUND /api/round/CXZT/connect": 4,
+          "GOLF_ROUND /api/round/423U/connect": 4,
+          "GOLF_ROUND /api/round/8CA4/connect": 4,
+          "GOLF_ROUND /api/round/S6H8/connect": 4,
+          "GOLF_ROUND /api/round/5Y43/connect": 4,
+          "GOLF_ROUND /api/round/64GW/connect": 4,
+          "GOLF_ROUND /api/round/SBNM/connect": 4,
+          "GOLF_ROUND /api/round/RETP/connect": 4,
+          "GOLF_ROUND /api/round/XQKP/connect": 4,
+          "GOLF_ROUND /api/round/PVXN/connect": 4,
+          "GOLF_ROUND /api/round/UH7D/connect": 4,
+          "GOLF_ROUND /api/round/AR45/connect": 4,
+          "GOLF_ROUND /api/round/SECU/connect": 4,
+          "GOLF_ROUND /api/round/5VZX/connect": 4,
+          "GOLF_ROUND /api/round/F9HZ/connect": 4,
+          "GOLF_ROUND /api/round/YJ8A/connect": 4,
+          "GOLF_ROUND /api/round/CM38/connect": 4,
+          "GOLF_ROUND /api/round/28U2/connect": 4,
+          "GOLF_ROUND /api/round/BG37/connect": 4,
+          "GOLF_ROUND /api/round/RT6Y/connect": 4,
+          "GOLF_ROUND /api/round/EDHJ/connect": 4,
+          "GOLF_ROUND /api/round/WYZH/connect": 4,
+          "GOLF_ROUND /api/round/VMPM/connect": 4,
+          "GOLF_ROUND /api/round/7A99/connect": 4,
+          "GOLF_ROUND /api/round/FA3H/connect": 4,
+          "GOLF_ROUND /api/round/F9XN/connect": 4,
+          "GOLF_ROUND /api/round/W6V5/connect": 4,
+          "GOLF_ROUND /api/round/C695/connect": 4,
+          "GOLF_ROUND /api/round/YGSM/connect": 4,
+          "GOLF_ROUND /api/round/GHBH/connect": 4,
+          "GOLF_ROUND /api/round/9DVE/connect": 4,
+          "GOLF_ROUND /api/round/P4K7/connect": 4,
+          "GOLF_ROUND /api/round/MR55/connect": 4,
+          "GOLF_ROUND /api/round/T9PU/connect": 4,
+          "GOLF_ROUND /api/round/P3V5/connect": 4,
+          "GOLF_ROUND /api/round/B32H/connect": 4,
+          "GOLF_ROUND /api/round/HJY3/connect": 4,
+          "GOLF_ROUND /api/round/BKNT/connect": 4,
+          "GOLF_ROUND /api/round/M24E/connect": 4,
+          "GOLF_ROUND /api/round/7MP5/connect": 4,
+          "GOLF_ROUND /api/round/J6ZN/connect": 4,
+          "GOLF_ROUND /api/round/4B4Y/connect": 4,
+          "GOLF_ROUND /api/round/JR3J/connect": 4,
+          "GOLF_ROUND /api/round/WUVP/connect": 4,
+          "GOLF_ROUND /api/round/JAHY/connect": 4,
+          "GOLF_ROUND /api/round/2K3X/connect": 4,
+          "GOLF_ROUND /api/round/9HKZ/connect": 4,
+          "GOLF_ROUND /api/round/BWVG/connect": 4,
+          "GOLF_ROUND /api/round/3TUZ/connect": 4,
+          "GOLF_ROUND /api/round/6CJZ/connect": 4,
+          "GOLF_ROUND /api/round/NHHB/connect": 4,
+          "GOLF_ROUND /api/round/XKH3/connect": 4,
+          "GOLF_ROUND /api/round/BGVB/connect": 4,
+          "GOLF_ROUND /api/round/F94P/connect": 4,
+          "GOLF_ROUND /api/round/35TB/connect": 4,
+          "LEAGUE /join": 80,
+          "GOLF_ROUND /tour/register": 80,
+          "ORG /tv-key": 20,
+          "ORG /get": 20,
+          "GOLF_ROUND /spect/tv-revoke": 20,
+          "GOLF_ROUND /tour/play": 80,
+          "GOLF_ROUND /api/round/HSJC/connect": 4,
+          "GOLF_ROUND /api/round/5CYP/connect": 4,
+          "GOLF_ROUND /api/round/TK76/connect": 4,
+          "GOLF_ROUND /api/round/XYV5/connect": 4,
+          "GOLF_ROUND /api/round/BBZE/connect": 4,
+          "GOLF_ROUND /api/round/WV4J/connect": 4,
+          "GOLF_ROUND /api/round/FJNZ/connect": 4,
+          "CUP_EVENT /api/cup/4X2B": 9,
+          "CUP_EVENT /api/cup/GQKZ": 9,
+          "CUP_EVENT /api/cup/43CK": 8,
+          "CUP_EVENT /api/cup/M29G": 8,
+          "GOLF_ROUND /api/round/2WNQ/connect": 4,
+          "GOLF_ROUND /api/round/ZWTD/connect": 4,
+          "CUP_EVENT /api/cup/8CME": 8,
+          "CUP_EVENT /api/cup/KBYJ": 8,
+          "CUP_EVENT /api/cup/ZJXA": 8,
+          "GOLF_ROUND /api/round/G85V/connect": 4,
+          "GOLF_ROUND /api/round/JSM9/connect": 4,
+          "GOLF_ROUND /api/round/9DWC/connect": 4,
+          "GOLF_ROUND /api/round/H7VR/connect": 4,
+          "GOLF_ROUND /api/round/8BJT/connect": 4,
+          "GOLF_ROUND /api/round/Q9FS/connect": 4,
+          "GOLF_ROUND /api/round/GKQU/connect": 4,
+          "GOLF_ROUND /api/round/G9CV/connect": 4,
+          "GOLF_ROUND /api/round/AJWU/connect": 4,
+          "GOLF_ROUND /api/round/HFNQ/connect": 4,
+          "GOLF_ROUND /api/round/75R3/connect": 4,
+          "CUP_EVENT /api/cup/PA9R": 8,
+          "CUP_EVENT /api/cup/V2QY": 8,
+          "CUP_EVENT /api/cup/28XX": 9,
+          "CUP_EVENT /api/cup/GBEX": 7,
+          "CUP_EVENT /api/cup/JRC6": 9,
+          "CUP_EVENT /api/cup/BNEK": 9,
+          "CUP_EVENT /api/cup/JPD6": 9,
+          "CUP_EVENT /api/cup/TRGG": 9,
+          "CUP_EVENT /api/cup/Z9VZ": 9,
+          "CUP_EVENT /api/cup/J54P": 9,
+          "CUP_EVENT /api/cup/S4W4": 9,
+          "CUP_EVENT /api/cup/ETZG": 9,
+          "CUP_EVENT /api/cup/TDMR": 9,
+          "GOLF_ROUND /tour/view": 40,
+          "GOLF_ROUND /spect/connect": 60,
+          "ORG /tv-key-check": 40,
+          "GOLF_ROUND /tour/x/display": 20
+        },
+        "http": {},
+        "wsToServer": {},
+        "wsFromServer": {},
+        "wsFromServerBytes": {},
+        "roundStorage": {
+          "putCalls": 1840,
+          "putKeys": 1840,
+          "getCalls": 3380,
+          "getKeys": 3380,
+          "deleteCalls": 0,
+          "listCalls": 160
+        },
+        "outboundProviderRequests": 0
+      },
+      "A burst": {
+        "ms": 3133,
+        "doRequests": 273,
+        "doByBinding": {
+          "USER_PROFILE": 21,
+          "ORG": 126,
+          "GOLF_ROUND": 84,
+          "RATE_LIMIT": 42
+        },
+        "doByPath": {
+          "USER_PROFILE /auth": 21,
+          "ORG /get": 21,
+          "GOLF_ROUND /pace-read": 84,
+          "ORG /pace-wd-since": 42,
+          "ORG /tv-assign": 42,
+          "RATE_LIMIT /hit": 21,
+          "RATE_LIMIT /peek": 21,
+          "ORG /tv-key-check": 21
+        },
+        "http": {
+          "tv": 38,
+          "staff": 39
+        },
+        "wsToServer": {
+          "golfer": 2160
+        },
+        "wsFromServer": {
+          "golfer": 4476,
+          "spectator": 46,
+          "tv": 23
+        },
+        "wsFromServerBytes": {
+          "golfer": 3976132,
+          "spectator": 93276,
+          "tv": 16861
+        },
+        "roundStorage": {
+          "putCalls": 2160,
+          "putKeys": 5040,
+          "getCalls": 7670,
+          "getKeys": 7670,
+          "deleteCalls": 0,
+          "listCalls": 260
+        },
+        "outboundProviderRequests": 0
+      },
+      "B duplicates": {
+        "ms": 2390,
+        "doRequests": 287,
+        "doByBinding": {
+          "USER_PROFILE": 30,
+          "ORG": 130,
+          "GOLF_ROUND": 80,
+          "RATE_LIMIT": 47
+        },
+        "doByPath": {
+          "USER_PROFILE /auth": 30,
+          "ORG /get": 30,
+          "GOLF_ROUND /pace-read": 80,
+          "ORG /pace-wd-since": 40,
+          "ORG /tv-assign": 40,
+          "RATE_LIMIT /hit": 27,
+          "RATE_LIMIT /peek": 20,
+          "ORG /tv-key-check": 20
+        },
+        "http": {
+          "tv": 20,
+          "staff": 20
+        },
+        "wsToServer": {
+          "golfer": 2240
+        },
+        "wsFromServer": {
+          "golfer": 3732,
+          "spectator": 74,
+          "tv": 37
+        },
+        "wsFromServerBytes": {
+          "golfer": 2601932,
+          "spectator": 142220,
+          "tv": 27185
+        },
+        "roundStorage": {
+          "putCalls": 1440,
+          "putKeys": 3360,
+          "getCalls": 6949,
+          "getKeys": 6949,
+          "deleteCalls": 0,
+          "listCalls": 208
+        },
+        "outboundProviderRequests": 0
+      },
+      "C lost-ack": {
+        "ms": 4896,
+        "doRequests": 1320,
+        "doByBinding": {
+          "GOLF_ROUND": 800,
+          "CUP_EVENT": 160,
+          "USER_PROFILE": 40,
+          "ORG": 240,
+          "RATE_LIMIT": 80
+        },
+        "doByPath": {
+          "GOLF_ROUND /api/round/CWRM/connect": 8,
+          "GOLF_ROUND /api/round/UH7D/connect": 8,
+          "GOLF_ROUND /api/round/F9XN/connect": 8,
+          "GOLF_ROUND /api/round/J6ZN/connect": 8,
+          "GOLF_ROUND /api/round/HSJC/connect": 8,
+          "GOLF_ROUND /api/round/3SDK/connect": 8,
+          "GOLF_ROUND /api/round/AR45/connect": 8,
+          "GOLF_ROUND /api/round/W6V5/connect": 8,
+          "GOLF_ROUND /api/round/4B4Y/connect": 8,
+          "GOLF_ROUND /api/round/G85V/connect": 8,
+          "CUP_EVENT /api/cup/JRC6": 8,
+          "CUP_EVENT /api/cup/ZJXA": 8,
+          "CUP_EVENT /api/cup/GBEX": 8,
+          "GOLF_ROUND /api/round/5CYP/connect": 8,
+          "GOLF_ROUND /api/round/TK76/connect": 8,
+          "GOLF_ROUND /api/round/JSM9/connect": 8,
+          "GOLF_ROUND /api/round/HRE4/connect": 8,
+          "GOLF_ROUND /api/round/SECU/connect": 8,
+          "GOLF_ROUND /api/round/C695/connect": 8,
+          "GOLF_ROUND /api/round/JR3J/connect": 8,
+          "GOLF_ROUND /api/round/BBZE/connect": 8,
+          "CUP_EVENT /api/cup/BNEK": 8,
+          "GOLF_ROUND /api/round/XYV5/connect": 8,
+          "GOLF_ROUND /api/round/F495/connect": 8,
+          "GOLF_ROUND /api/round/5VZX/connect": 8,
+          "GOLF_ROUND /api/round/YGSM/connect": 8,
+          "GOLF_ROUND /api/round/WUVP/connect": 8,
+          "GOLF_ROUND /api/round/9DWC/connect": 8,
+          "CUP_EVENT /api/cup/JPD6": 8,
+          "GOLF_ROUND /api/round/H7VR/connect": 8,
+          "GOLF_ROUND /api/round/58FE/connect": 8,
+          "GOLF_ROUND /api/round/F9HZ/connect": 8,
+          "GOLF_ROUND /api/round/GHBH/connect": 8,
+          "GOLF_ROUND /api/round/JAHY/connect": 8,
+          "CUP_EVENT /api/cup/TRGG": 8,
+          "GOLF_ROUND /api/round/CXZT/connect": 8,
+          "GOLF_ROUND /api/round/YJ8A/connect": 8,
+          "GOLF_ROUND /api/round/9DVE/connect": 8,
+          "GOLF_ROUND /api/round/2K3X/connect": 8,
+          "GOLF_ROUND /api/round/WV4J/connect": 8,
+          "GOLF_ROUND /api/round/8BJT/connect": 8,
+          "GOLF_ROUND /api/round/423U/connect": 8,
+          "GOLF_ROUND /api/round/CM38/connect": 8,
+          "GOLF_ROUND /api/round/P4K7/connect": 8,
+          "GOLF_ROUND /api/round/9HKZ/connect": 8,
+          "GOLF_ROUND /api/round/GKQU/connect": 8,
+          "CUP_EVENT /api/cup/J54P": 8,
+          "CUP_EVENT /api/cup/Z9VZ": 8,
+          "GOLF_ROUND /api/round/FJNZ/connect": 8,
+          "GOLF_ROUND /api/round/Q9FS/connect": 8,
+          "GOLF_ROUND /api/round/G9CV/connect": 8,
+          "GOLF_ROUND /api/round/8CA4/connect": 8,
+          "GOLF_ROUND /api/round/28U2/connect": 8,
+          "GOLF_ROUND /api/round/MR55/connect": 8,
+          "GOLF_ROUND /api/round/BWVG/connect": 8,
+          "CUP_EVENT /api/cup/4X2B": 8,
+          "CUP_EVENT /api/cup/S4W4": 8,
+          "GOLF_ROUND /api/round/S6H8/connect": 8,
+          "GOLF_ROUND /api/round/BG37/connect": 8,
+          "GOLF_ROUND /api/round/T9PU/connect": 8,
+          "GOLF_ROUND /api/round/3TUZ/connect": 8,
+          "CUP_EVENT /api/cup/GQKZ": 8,
+          "CUP_EVENT /api/cup/ETZG": 8,
+          "GOLF_ROUND /api/round/5Y43/connect": 8,
+          "GOLF_ROUND /api/round/RT6Y/connect": 8,
+          "GOLF_ROUND /api/round/P3V5/connect": 8,
+          "GOLF_ROUND /api/round/6CJZ/connect": 8,
+          "CUP_EVENT /api/cup/43CK": 8,
+          "GOLF_ROUND /api/round/AJWU/connect": 8,
+          "CUP_EVENT /api/cup/TDMR": 8,
+          "GOLF_ROUND /api/round/HFNQ/connect": 8,
+          "GOLF_ROUND /api/round/75R3/connect": 8,
+          "GOLF_ROUND /api/round/64GW/connect": 8,
+          "GOLF_ROUND /api/round/EDHJ/connect": 8,
+          "GOLF_ROUND /api/round/B32H/connect": 8,
+          "GOLF_ROUND /api/round/NHHB/connect": 8,
+          "GOLF_ROUND /api/round/2WNQ/connect": 8,
+          "GOLF_ROUND /api/round/ZWTD/connect": 8,
+          "GOLF_ROUND /api/round/SBNM/connect": 8,
+          "GOLF_ROUND /api/round/WYZH/connect": 8,
+          "GOLF_ROUND /api/round/HJY3/connect": 8,
+          "GOLF_ROUND /api/round/XKH3/connect": 8,
+          "GOLF_ROUND /api/round/RETP/connect": 8,
+          "GOLF_ROUND /api/round/VMPM/connect": 8,
+          "GOLF_ROUND /api/round/BKNT/connect": 8,
+          "GOLF_ROUND /api/round/BGVB/connect": 8,
+          "CUP_EVENT /api/cup/M29G": 8,
+          "CUP_EVENT /api/cup/PA9R": 8,
+          "GOLF_ROUND /api/round/XQKP/connect": 8,
+          "GOLF_ROUND /api/round/7A99/connect": 8,
+          "GOLF_ROUND /api/round/M24E/connect": 8,
+          "GOLF_ROUND /api/round/F94P/connect": 8,
+          "CUP_EVENT /api/cup/8CME": 8,
+          "CUP_EVENT /api/cup/V2QY": 8,
+          "GOLF_ROUND /api/round/PVXN/connect": 8,
+          "GOLF_ROUND /api/round/FA3H/connect": 8,
+          "GOLF_ROUND /api/round/7MP5/connect": 8,
+          "GOLF_ROUND /api/round/35TB/connect": 8,
+          "CUP_EVENT /api/cup/KBYJ": 8,
+          "CUP_EVENT /api/cup/28XX": 8,
+          "USER_PROFILE /auth": 40,
+          "ORG /get": 40,
+          "RATE_LIMIT /hit": 40,
+          "GOLF_ROUND /pace-read": 160,
+          "RATE_LIMIT /peek": 40,
+          "ORG /pace-wd-since": 80,
+          "ORG /tv-key-check": 40,
+          "ORG /tv-assign": 80
+        },
+        "http": {
+          "golfer-connect": 800,
+          "tv": 40,
+          "staff": 40
+        },
+        "wsToServer": {
+          "golfer": 3520
+        },
+        "wsFromServer": {
+          "golfer": 2980,
+          "spectator": 80,
+          "tv": 40
+        },
+        "wsFromServerBytes": {
+          "golfer": 3932136,
+          "spectator": 122510,
+          "tv": 26104
+        },
+        "roundStorage": {
+          "putCalls": 2720,
+          "putKeys": 4640,
+          "getCalls": 9811,
+          "getKeys": 9811,
+          "deleteCalls": 640,
+          "listCalls": 320
+        },
+        "outboundProviderRequests": 0
+      },
+      "D reconnect storm": {
+        "ms": 3678,
+        "doRequests": 900,
+        "doByBinding": {
+          "GOLF_ROUND": 540,
+          "CUP_EVENT": 80,
+          "RATE_LIMIT": 120,
+          "ORG": 140,
+          "USER_PROFILE": 20
+        },
+        "doByPath": {
+          "GOLF_ROUND /api/round/CWRM/connect": 4,
+          "GOLF_ROUND /api/round/3SDK/connect": 4,
+          "GOLF_ROUND /api/round/HRE4/connect": 4,
+          "GOLF_ROUND /api/round/F495/connect": 4,
+          "GOLF_ROUND /api/round/58FE/connect": 4,
+          "GOLF_ROUND /api/round/CXZT/connect": 4,
+          "GOLF_ROUND /api/round/423U/connect": 4,
+          "GOLF_ROUND /api/round/8CA4/connect": 4,
+          "GOLF_ROUND /api/round/S6H8/connect": 4,
+          "GOLF_ROUND /api/round/5Y43/connect": 4,
+          "GOLF_ROUND /api/round/64GW/connect": 4,
+          "GOLF_ROUND /api/round/SBNM/connect": 4,
+          "GOLF_ROUND /api/round/RETP/connect": 4,
+          "GOLF_ROUND /api/round/XQKP/connect": 4,
+          "GOLF_ROUND /api/round/PVXN/connect": 4,
+          "GOLF_ROUND /api/round/UH7D/connect": 4,
+          "GOLF_ROUND /api/round/AR45/connect": 4,
+          "GOLF_ROUND /api/round/SECU/connect": 4,
+          "GOLF_ROUND /api/round/5VZX/connect": 4,
+          "GOLF_ROUND /api/round/F9HZ/connect": 4,
+          "GOLF_ROUND /api/round/YJ8A/connect": 4,
+          "GOLF_ROUND /api/round/CM38/connect": 4,
+          "GOLF_ROUND /api/round/28U2/connect": 4,
+          "GOLF_ROUND /api/round/BG37/connect": 4,
+          "GOLF_ROUND /api/round/RT6Y/connect": 4,
+          "GOLF_ROUND /api/round/EDHJ/connect": 4,
+          "GOLF_ROUND /api/round/WYZH/connect": 4,
+          "GOLF_ROUND /api/round/VMPM/connect": 4,
+          "GOLF_ROUND /api/round/7A99/connect": 4,
+          "GOLF_ROUND /api/round/FA3H/connect": 4,
+          "GOLF_ROUND /api/round/F9XN/connect": 4,
+          "GOLF_ROUND /api/round/W6V5/connect": 4,
+          "GOLF_ROUND /api/round/C695/connect": 4,
+          "GOLF_ROUND /api/round/YGSM/connect": 4,
+          "GOLF_ROUND /api/round/GHBH/connect": 4,
+          "GOLF_ROUND /api/round/9DVE/connect": 4,
+          "GOLF_ROUND /api/round/P4K7/connect": 4,
+          "GOLF_ROUND /api/round/MR55/connect": 4,
+          "GOLF_ROUND /api/round/T9PU/connect": 4,
+          "GOLF_ROUND /api/round/P3V5/connect": 4,
+          "GOLF_ROUND /api/round/B32H/connect": 4,
+          "GOLF_ROUND /api/round/HJY3/connect": 4,
+          "GOLF_ROUND /api/round/BKNT/connect": 4,
+          "GOLF_ROUND /api/round/M24E/connect": 4,
+          "GOLF_ROUND /api/round/7MP5/connect": 4,
+          "GOLF_ROUND /api/round/J6ZN/connect": 4,
+          "GOLF_ROUND /api/round/4B4Y/connect": 4,
+          "GOLF_ROUND /api/round/JR3J/connect": 4,
+          "GOLF_ROUND /api/round/WUVP/connect": 4,
+          "GOLF_ROUND /api/round/JAHY/connect": 4,
+          "GOLF_ROUND /api/round/2K3X/connect": 4,
+          "GOLF_ROUND /api/round/9HKZ/connect": 4,
+          "GOLF_ROUND /api/round/BWVG/connect": 4,
+          "GOLF_ROUND /api/round/3TUZ/connect": 4,
+          "GOLF_ROUND /api/round/6CJZ/connect": 4,
+          "GOLF_ROUND /api/round/NHHB/connect": 4,
+          "GOLF_ROUND /api/round/XKH3/connect": 4,
+          "GOLF_ROUND /api/round/BGVB/connect": 4,
+          "GOLF_ROUND /api/round/F94P/connect": 4,
+          "GOLF_ROUND /api/round/35TB/connect": 4,
+          "GOLF_ROUND /api/round/HSJC/connect": 4,
+          "GOLF_ROUND /api/round/5CYP/connect": 4,
+          "GOLF_ROUND /api/round/TK76/connect": 4,
+          "GOLF_ROUND /api/round/XYV5/connect": 4,
+          "GOLF_ROUND /api/round/BBZE/connect": 4,
+          "GOLF_ROUND /api/round/WV4J/connect": 4,
+          "GOLF_ROUND /api/round/FJNZ/connect": 4,
+          "CUP_EVENT /api/cup/4X2B": 4,
+          "CUP_EVENT /api/cup/GQKZ": 4,
+          "CUP_EVENT /api/cup/43CK": 4,
+          "GOLF_ROUND /api/round/2WNQ/connect": 4,
+          "GOLF_ROUND /api/round/ZWTD/connect": 4,
+          "CUP_EVENT /api/cup/M29G": 4,
+          "CUP_EVENT /api/cup/8CME": 4,
+          "CUP_EVENT /api/cup/KBYJ": 4,
+          "CUP_EVENT /api/cup/ZJXA": 4,
+          "GOLF_ROUND /api/round/G85V/connect": 4,
+          "GOLF_ROUND /api/round/JSM9/connect": 4,
+          "GOLF_ROUND /api/round/9DWC/connect": 4,
+          "GOLF_ROUND /api/round/H7VR/connect": 4,
+          "GOLF_ROUND /api/round/8BJT/connect": 4,
+          "GOLF_ROUND /api/round/Q9FS/connect": 4,
+          "GOLF_ROUND /api/round/GKQU/connect": 4,
+          "GOLF_ROUND /api/round/G9CV/connect": 4,
+          "GOLF_ROUND /api/round/AJWU/connect": 4,
+          "GOLF_ROUND /api/round/HFNQ/connect": 4,
+          "GOLF_ROUND /api/round/75R3/connect": 4,
+          "CUP_EVENT /api/cup/PA9R": 4,
+          "CUP_EVENT /api/cup/V2QY": 4,
+          "CUP_EVENT /api/cup/28XX": 4,
+          "CUP_EVENT /api/cup/GBEX": 4,
+          "CUP_EVENT /api/cup/JRC6": 4,
+          "CUP_EVENT /api/cup/BNEK": 4,
+          "CUP_EVENT /api/cup/JPD6": 4,
+          "CUP_EVENT /api/cup/TRGG": 4,
+          "CUP_EVENT /api/cup/Z9VZ": 4,
+          "CUP_EVENT /api/cup/J54P": 4,
+          "CUP_EVENT /api/cup/S4W4": 4,
+          "CUP_EVENT /api/cup/ETZG": 4,
+          "CUP_EVENT /api/cup/TDMR": 4,
+          "RATE_LIMIT /hit": 100,
+          "GOLF_ROUND /": 40,
+          "GOLF_ROUND /tour/view": 40,
+          "ORG /tv-key-check": 40,
+          "GOLF_ROUND /spect/connect": 60,
+          "USER_PROFILE /auth": 20,
+          "ORG /get": 20,
+          "GOLF_ROUND /pace-read": 80,
+          "RATE_LIMIT /peek": 20,
+          "ORG /pace-wd-since": 40,
+          "ORG /tv-assign": 40
+        },
+        "http": {
+          "golfer-connect": 400,
+          "spectator": 40,
+          "spectator-connect": 40,
+          "tv": 40,
+          "tv-connect": 20,
+          "staff": 40
+        },
+        "wsToServer": {
+          "golfer": 1360
+        },
+        "wsFromServer": {
+          "golfer": 2320,
+          "spectator": 80,
+          "tv": 40
+        },
+        "wsFromServerBytes": {
+          "golfer": 2383432,
+          "spectator": 229424,
+          "tv": 19113
+        },
+        "roundStorage": {
+          "putCalls": 1360,
+          "putKeys": 2320,
+          "getCalls": 4460,
+          "getKeys": 4460,
+          "deleteCalls": 320,
+          "listCalls": 296
+        },
+        "outboundProviderRequests": 0
+      },
+      "E object failures": {
+        "ms": 4719,
+        "doRequests": 1066,
+        "doByBinding": {
+          "USER_PROFILE": 60,
+          "ORG": 364,
+          "GOLF_ROUND": 458,
+          "RATE_LIMIT": 136,
+          "CUP_EVENT": 48
+        },
+        "doByPath": {
+          "USER_PROFILE /auth": 60,
+          "ORG /get": 60,
+          "GOLF_ROUND /pace-read": 240,
+          "ORG /pace-wd-since": 120,
+          "ORG /tv-assign": 120,
+          "RATE_LIMIT /hit": 76,
+          "RATE_LIMIT /peek": 60,
+          "ORG /tv-key-check": 64,
+          "CUP_EVENT /api/cup/J54P": 12,
+          "GOLF_ROUND /api/round/F9HZ/connect": 12,
+          "GOLF_ROUND /api/round/F9XN/connect": 12,
+          "GOLF_ROUND /api/round/GHBH/connect": 12,
+          "GOLF_ROUND /api/round/T9PU/connect": 12,
+          "GOLF_ROUND /api/round/J6ZN/connect": 12,
+          "GOLF_ROUND /api/round/JAHY/connect": 12,
+          "GOLF_ROUND /api/round/3TUZ/connect": 12,
+          "GOLF_ROUND /api/round/2WNQ/connect": 12,
+          "CUP_EVENT /api/cup/ZJXA": 12,
+          "GOLF_ROUND /api/round/JSM9/connect": 12,
+          "GOLF_ROUND /api/round/Q9FS/connect": 12,
+          "CUP_EVENT /api/cup/JRC6": 12,
+          "GOLF_ROUND /api/round/BG37/connect": 12,
+          "GOLF_ROUND /api/round/5CYP/connect": 12,
+          "CUP_EVENT /api/cup/GQKZ": 12,
+          "GOLF_ROUND /api/round/CWRM/connect": 10,
+          "GOLF_ROUND /api/round/58FE/connect": 12,
+          "GOLF_ROUND /api/round/S6H8/connect": 12,
+          "GOLF_ROUND /api/round/UH7D/connect": 12,
+          "GOLF_ROUND /": 8,
+          "GOLF_ROUND /spect/connect": 12,
+          "GOLF_ROUND /tour/view": 8
+        },
+        "http": {
+          "golfer-connect": 238,
+          "spectator": 8,
+          "spectator-connect": 8,
+          "tv": 40,
+          "tv-connect": 4,
+          "staff": 40
+        },
+        "wsToServer": {
+          "golfer": 2730
+        },
+        "wsFromServer": {
+          "golfer": 4664,
+          "spectator": 108,
+          "tv": 54
+        },
+        "wsFromServerBytes": {
+          "golfer": 4438120,
+          "spectator": 198800,
+          "tv": 39983
+        },
+        "roundStorage": {
+          "putCalls": 1992,
+          "putKeys": 4482,
+          "getCalls": 7202,
+          "getKeys": 7202,
+          "deleteCalls": 0,
+          "listCalls": 340
+        },
+        "outboundProviderRequests": 0
+      },
+      "F provider outage": {
+        "ms": 2719,
+        "doRequests": 642,
+        "doByBinding": {
+          "GOLF_ROUND": 162,
+          "COURSE_CATALOG": 120,
+          "USER_PROFILE": 40,
+          "ORG": 240,
+          "RATE_LIMIT": 80
+        },
+        "doByPath": {
+          "GOLF_ROUND /api/round/CWRM/connect": 2,
+          "COURSE_CATALOG /search": 40,
+          "USER_PROFILE /auth": 40,
+          "ORG /get": 40,
+          "GOLF_ROUND /pace-read": 160,
+          "ORG /pace-wd-since": 80,
+          "ORG /tv-assign": 80,
+          "RATE_LIMIT /hit": 40,
+          "RATE_LIMIT /peek": 40,
+          "ORG /tv-key-check": 40,
+          "COURSE_CATALOG /issandbox": 40,
+          "COURSE_CATALOG /get": 40
+        },
+        "http": {
+          "golfer-connect": 2,
+          "golfer": 120,
+          "tv": 40,
+          "staff": 40
+        },
+        "wsToServer": {
+          "golfer": 1444
+        },
+        "wsFromServer": {
+          "golfer": 2912,
+          "spectator": 40,
+          "tv": 20
+        },
+        "wsFromServerBytes": {
+          "golfer": 2468412,
+          "spectator": 65164,
+          "tv": 14894
+        },
+        "roundStorage": {
+          "putCalls": 1444,
+          "putKeys": 3364,
+          "getCalls": 5472,
+          "getKeys": 5472,
+          "deleteCalls": 0,
+          "listCalls": 320
+        },
+        "outboundProviderRequests": 100
+      },
+      "G runtime restart": {
+        "ms": 5185,
+        "doRequests": 111,
+        "doByBinding": {
+          "USER_PROFILE": 8,
+          "ORG": 51,
+          "GOLF_ROUND": 34,
+          "RATE_LIMIT": 18
+        },
+        "doByPath": {
+          "USER_PROFILE /auth": 8,
+          "ORG /get": 8,
+          "GOLF_ROUND /pace-read": 34,
+          "ORG /pace-wd-since": 17,
+          "ORG /tv-assign": 17,
+          "RATE_LIMIT /hit": 9,
+          "RATE_LIMIT /peek": 9,
+          "ORG /tv-key-check": 9
+        },
+        "http": {
+          "setup": 120,
+          "golfer-connect": 400,
+          "spectator": 40,
+          "spectator-connect": 40,
+          "tv": 19,
+          "tv-connect": 20,
+          "staff": 20
+        },
+        "wsToServer": {
+          "golfer": 1360
+        },
+        "wsFromServer": {
+          "golfer": 2104,
+          "spectator": 80,
+          "tv": 40
+        },
+        "wsFromServerBytes": {
+          "golfer": 2620544,
+          "spectator": 275394,
+          "tv": 29467
+        },
+        "roundStorage": {
+          "putCalls": 1360,
+          "putKeys": 2320,
+          "getCalls": 4580,
+          "getKeys": 4580,
+          "deleteCalls": 0,
+          "listCalls": 312
+        },
+        "outboundProviderRequests": 0
+      },
+      "H finish": {
+        "ms": 5761,
+        "doRequests": 376,
+        "doByBinding": {
+          "USER_PROFILE": 30,
+          "RATE_LIMIT": 56,
+          "ORG": 174,
+          "GOLF_ROUND": 116
+        },
+        "doByPath": {
+          "USER_PROFILE /auth": 30,
+          "RATE_LIMIT /hit": 28,
+          "ORG /get": 30,
+          "GOLF_ROUND /pace-read": 116,
+          "RATE_LIMIT /peek": 28,
+          "ORG /tv-key-check": 28,
+          "ORG /pace-wd-since": 58,
+          "ORG /tv-assign": 58
+        },
+        "http": {
+          "tv": 22,
+          "staff": 21
+        },
+        "wsToServer": {
+          "golfer": 2880
+        },
+        "wsFromServer": {
+          "golfer": 5664,
+          "spectator": 80,
+          "tv": 40
+        },
+        "wsFromServerBytes": {
+          "golfer": 4854560,
+          "spectator": 136532,
+          "tv": 29580
+        },
+        "roundStorage": {
+          "putCalls": 2880,
+          "putKeys": 6720,
+          "getCalls": 9760,
+          "getKeys": 9760,
+          "deleteCalls": 0,
+          "listCalls": 176
+        },
+        "outboundProviderRequests": 0
+      },
+      "league filing": {
+        "ms": 908,
+        "doRequests": 960,
+        "doByBinding": {
+          "USER_PROFILE": 320,
+          "GOLF_ROUND": 480,
+          "LEAGUE": 160
+        },
+        "doByPath": {
+          "USER_PROFILE /auth": 320,
+          "GOLF_ROUND /state": 160,
+          "GOLF_ROUND /league-verify": 160,
+          "LEAGUE /submit-round": 160,
+          "GOLF_ROUND /pace-tag-league": 160
+        },
+        "http": {
+          "golfer": 160
+        },
+        "wsToServer": {},
+        "wsFromServer": {},
+        "wsFromServerBytes": {},
+        "roundStorage": {
+          "putCalls": 0,
+          "putKeys": 0,
+          "getCalls": 640,
+          "getKeys": 640,
+          "deleteCalls": 0,
+          "listCalls": 0
+        },
+        "outboundProviderRequests": 0
+      },
+      "verification+cross-tenant": {
+        "ms": 1257,
+        "doRequests": 426,
+        "doByBinding": {
+          "GOLF_ROUND": 203,
+          "RATE_LIMIT": 44,
+          "ORG": 87,
+          "CUP_EVENT": 23,
+          "USER_PROFILE": 47,
+          "LEAGUE": 22
+        },
+        "doByPath": {
+          "GOLF_ROUND /api/round/CWRM": 1,
+          "GOLF_ROUND /api/round/3SDK": 1,
+          "GOLF_ROUND /api/round/HRE4": 1,
+          "GOLF_ROUND /api/round/F495": 1,
+          "GOLF_ROUND /api/round/58FE": 1,
+          "GOLF_ROUND /api/round/CXZT": 1,
+          "GOLF_ROUND /api/round/423U": 1,
+          "GOLF_ROUND /api/round/8CA4": 1,
+          "GOLF_ROUND /api/round/S6H8": 1,
+          "GOLF_ROUND /api/round/5Y43": 1,
+          "GOLF_ROUND /api/round/64GW": 1,
+          "GOLF_ROUND /api/round/SBNM": 1,
+          "GOLF_ROUND /api/round/RETP": 1,
+          "GOLF_ROUND /api/round/XQKP": 1,
+          "GOLF_ROUND /api/round/PVXN": 1,
+          "GOLF_ROUND /api/round/UH7D": 1,
+          "GOLF_ROUND /api/round/AR45": 1,
+          "GOLF_ROUND /api/round/SECU": 1,
+          "GOLF_ROUND /api/round/5VZX": 1,
+          "GOLF_ROUND /api/round/F9HZ": 1,
+          "GOLF_ROUND /api/round/YJ8A": 1,
+          "GOLF_ROUND /api/round/CM38": 1,
+          "GOLF_ROUND /api/round/28U2": 1,
+          "GOLF_ROUND /api/round/BG37": 1,
+          "GOLF_ROUND /api/round/RT6Y": 1,
+          "GOLF_ROUND /api/round/EDHJ": 1,
+          "GOLF_ROUND /api/round/WYZH": 1,
+          "GOLF_ROUND /api/round/VMPM": 1,
+          "GOLF_ROUND /api/round/7A99": 1,
+          "GOLF_ROUND /api/round/FA3H": 1,
+          "GOLF_ROUND /api/round/F9XN": 1,
+          "GOLF_ROUND /api/round/W6V5": 1,
+          "GOLF_ROUND /api/round/C695": 1,
+          "GOLF_ROUND /api/round/YGSM": 1,
+          "GOLF_ROUND /api/round/GHBH": 1,
+          "GOLF_ROUND /api/round/9DVE": 1,
+          "GOLF_ROUND /api/round/P4K7": 1,
+          "GOLF_ROUND /api/round/MR55": 1,
+          "GOLF_ROUND /api/round/T9PU": 1,
+          "GOLF_ROUND /api/round/P3V5": 1,
+          "GOLF_ROUND /api/round/B32H": 1,
+          "GOLF_ROUND /api/round/HJY3": 1,
+          "GOLF_ROUND /api/round/BKNT": 1,
+          "GOLF_ROUND /api/round/M24E": 1,
+          "GOLF_ROUND /api/round/7MP5": 1,
+          "GOLF_ROUND /api/round/J6ZN": 1,
+          "GOLF_ROUND /api/round/4B4Y": 1,
+          "GOLF_ROUND /api/round/JR3J": 1,
+          "GOLF_ROUND /api/round/WUVP": 1,
+          "GOLF_ROUND /api/round/JAHY": 1,
+          "GOLF_ROUND /api/round/2K3X": 1,
+          "GOLF_ROUND /api/round/9HKZ": 1,
+          "GOLF_ROUND /api/round/BWVG": 1,
+          "GOLF_ROUND /api/round/3TUZ": 1,
+          "GOLF_ROUND /api/round/6CJZ": 1,
+          "GOLF_ROUND /api/round/NHHB": 1,
+          "GOLF_ROUND /api/round/XKH3": 1,
+          "GOLF_ROUND /api/round/BGVB": 1,
+          "GOLF_ROUND /api/round/F94P": 1,
+          "GOLF_ROUND /api/round/35TB": 1,
+          "RATE_LIMIT /hit": 43,
+          "GOLF_ROUND /": 40,
+          "GOLF_ROUND /tour/view": 40,
+          "ORG /tv-key-check": 23,
+          "GOLF_ROUND /tour/x/display": 20,
+          "CUP_EVENT /api/cup/KBYJ": 1,
+          "CUP_EVENT /api/cup/8CME": 4,
+          "CUP_EVENT /api/cup/V2QY": 1,
+          "CUP_EVENT /api/cup/43CK": 1,
+          "CUP_EVENT /api/cup/ZJXA": 1,
+          "CUP_EVENT /api/cup/4X2B": 1,
+          "CUP_EVENT /api/cup/M29G": 1,
+          "CUP_EVENT /api/cup/JPD6": 1,
+          "CUP_EVENT /api/cup/PA9R": 1,
+          "CUP_EVENT /api/cup/J54P": 1,
+          "CUP_EVENT /api/cup/S4W4": 1,
+          "CUP_EVENT /api/cup/28XX": 1,
+          "CUP_EVENT /api/cup/TDMR": 1,
+          "CUP_EVENT /api/cup/TRGG": 1,
+          "CUP_EVENT /api/cup/GQKZ": 1,
+          "CUP_EVENT /api/cup/ETZG": 1,
+          "CUP_EVENT /api/cup/Z9VZ": 1,
+          "CUP_EVENT /api/cup/BNEK": 1,
+          "CUP_EVENT /api/cup/GBEX": 1,
+          "CUP_EVENT /api/cup/JRC6": 1,
+          "USER_PROFILE /auth": 47,
+          "LEAGUE /state": 20,
+          "ORG /get": 21,
+          "ORG /meta": 2,
+          "ORG /tv-key": 1,
+          "RATE_LIMIT /peek": 1,
+          "GOLF_ROUND /api/round/FJNZ/connect": 1,
+          "LEAGUE /admin": 1,
+          "GOLF_ROUND /state": 1,
+          "GOLF_ROUND /league-verify": 1,
+          "LEAGUE /submit-round": 1,
+          "GOLF_ROUND /pace-read": 40,
+          "ORG /pace-wd-since": 20,
+          "ORG /tv-assign": 20
+        },
+        "http": {
+          "setup": 190
+        },
+        "wsToServer": {},
+        "wsFromServer": {},
+        "wsFromServerBytes": {},
+        "roundStorage": {
+          "putCalls": 0,
+          "putKeys": 0,
+          "getCalls": 265,
+          "getKeys": 265,
+          "deleteCalls": 0,
+          "listCalls": 80
+        },
+        "outboundProviderRequests": 0
+      }
+    },
+    "baseline": {
+      "everydayRound": {
+        "syncReports": "settled",
+        "golfers": 4,
+        "holes": 18,
+        "scores": 72,
+        "exact": true,
+        "perRound": {
+          "workerRequests": 4,
+          "doRequests": 4,
+          "wsMessagesToServer": 156,
+          "wsMessagesFromServer": 134,
+          "wsBytesFromServer": 36795,
+          "storagePutCalls": 160,
+          "storagePutKeys": 376,
+          "storageGetCalls": 457,
+          "storageGetKeys": 457
+        },
+        "perGolferRound": {
+          "workerRequests": 1,
+          "doRequests": 1,
+          "wsMessagesToServer": 39,
+          "wsMessagesFromServer": 33.5,
+          "wsKBFromServer": 9,
+          "storagePutCalls": 40,
+          "storagePutKeys": 94,
+          "storageGetKeys": 114.25
+        }
+      },
+      "everydayRoundBeforeFix": {
+        "syncReports": "per-change",
+        "golfers": 4,
+        "holes": 18,
+        "scores": 72,
+        "exact": true,
+        "perRound": {
+          "workerRequests": 4,
+          "doRequests": 4,
+          "wsMessagesToServer": 228,
+          "wsMessagesFromServer": 130,
+          "wsBytesFromServer": 36543,
+          "storagePutCalls": 232,
+          "storagePutKeys": 448,
+          "storageGetCalls": 601,
+          "storageGetKeys": 601
+        },
+        "perGolferRound": {
+          "workerRequests": 1,
+          "doRequests": 1,
+          "wsMessagesToServer": 57,
+          "wsMessagesFromServer": 32.5,
+          "wsKBFromServer": 8.9,
+          "storagePutCalls": 58,
+          "storagePutKeys": 112,
+          "storageGetKeys": 150.25
+        }
+      },
+      "display": {
+        "boardListRead": {
+          "doRequests": 2,
+          "doByPath": {
+            "ORG /tv-key-check": 1,
+            "GOLF_ROUND /tour/x/display": 1
+          }
+        },
+        "paceBoardRead": {
+          "doRequests": 7,
+          "doByPath": {
+            "RATE_LIMIT /hit": 1,
+            "RATE_LIMIT /peek": 1,
+            "ORG /tv-key-check": 1,
+            "GOLF_ROUND /pace-read": 2,
+            "ORG /pace-wd-since": 1,
+            "ORG /tv-assign": 1
+          }
+        },
+        "liveSocketConnect": {
+          "doRequests": 2,
+          "doByPath": {
+            "ORG /tv-key-check": 1,
+            "GOLF_ROUND /spect/connect": 1
+          }
+        },
+        "staffBoardRead": {
+          "doRequests": 6,
+          "doByPath": {
+            "USER_PROFILE /auth": 1,
+            "ORG /get": 1,
+            "GOLF_ROUND /pace-read": 2,
+            "ORG /pace-wd-since": 1,
+            "ORG /tv-assign": 1
+          }
+        },
+        "idleSocketFor2s": {
+          "doRequests": 0,
+          "doByPath": {}
+        },
+        "eventsOnTheBoard": 2
+      },
+      "perHour": {
+        "assumptions": "timers from src/screens/ClubTv.tsx (list 300 s, pace 60 s active / 300 s idle) and src/screens/CourseMgmt.tsx (board 20 s, visible only); 2 events on the board; one tournament board socket",
+        "displayActive": {
+          "workerRequests": 73,
+          "doRequests": 446
+        },
+        "displayIdle": {
+          "workerRequests": 25,
+          "doRequests": 110
+        },
+        "staffConsoleVisible": {
+          "workerRequests": 180,
+          "doRequests": 1080
+        },
+        "staffConsoleHidden": {
+          "workerRequests": 0,
+          "doRequests": 0,
+          "beforeFix": {
+            "workerRequests": 180,
+            "doRequests": 1080
+          }
+        }
+      }
+    }
+  }
+}

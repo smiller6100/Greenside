@@ -1,107 +1,262 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
-import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw } from "lucide-react";
+import { askConfirm } from "../components/ui/ask9"; // GAP-4c
+import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
+import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode, Lock } from "lucide-react";
+import { Flag as R8Flag, LogOut as R8LogOut } from "lucide-react"; // ROUND8 (#11) tab icons
+import { QRCodeSVG } from "qrcode.react";
 import { LogoMark } from "../components/Logo";
-import HoleMap from "../components/HoleMap";
+import GsLoading from "../components/GsLoading"; // LOAD9
+import { warmHoleMap, preconnectImagery, preloadHoleMap } from "../lib/mapWarm"; // LOAD9
+import { pushRoundIfChanged } from "../lib/pushDurable"; // LOAD9
+import { whenIdle } from "../lib/lazyScreen"; // LOAD9
+import ScorePad from "../components/ScorePad";
+import ScoreEditor, { type OpState, type EditorIssue } from "../components/ScoreEditor";
+import FairwayPick from "../components/FairwayPick";   // STATS9
+import { fairwayOf, firWire, fairwayLabel } from "../lib/fairway";
+import type { OutboxEntry } from "../lib/outbox";
+import { validHoleStat, statIssueOf } from "../lib/statValidity";   // WS-SV
+import { fixActionsFor, integrityWhy, statLockReason } from "../lib/statFix";    // WS-SV
+import { puttsCap, strokesBlock } from "../lib/dockGuard";    // SV2
+
+// A1 — plain-language labels for an outbox op shown in the editor's issue list and the review bar.
+const opWhat = (e: OutboxEntry) => e.kind === "stat" ? (e.key === "putts" ? "Putts" : "Fairway") : e.kind === "teamScore" ? "Team score" : "Strokes";
+const opVal = (e: { kind: string; key?: string; value: any }) => e.kind === "clear" || e.value == null ? "—" : e.kind === "stat" && e.key === "fir" ? fairwayLabel(e.value === true ? "hit" : e.value === "L" ? "left" : e.value === "R" ? "right" : "miss") : String(e.value);
+const roundRejectWhy = (r?: string) => r === "forbidden" ? "you can't change this golfer's card" : r === "bad-strokes" ? "invalid score" : r === "no-player" ? "player not in round" : r === "putts-exceed" ? "putts can't be more than strokes" : r === "strokes-below-putts" ? "strokes can't be fewer than the putts recorded" : r === "stat-owner" ? "only the golfer (or an organizer) can change a stat they recorded" : "the round didn't accept it";
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
 // downloaded when a player actually opens a hole map.
-const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 import { useRound } from "../lib/useRound";
-import { pushRound } from "../lib/account";
-import { getLeagues, submitToLeague } from "../lib/leagues";
-import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
+import { intentOfEntry, pickWhat, pickWhy, pickRetryable } from "../lib/pickQueue";
+import { outingGroupLimit, outingGroupOpen } from "../lib/outingGroups";
+import { pushRoundNow, getAccount } from "../lib/account"; // LOAD9: routine pushes go through lib/pushDurable; STATS9: End round pushes now
+import { validateFixForShot } from "../lib/useShotTracking";
+import HoleExperience from "../components/hole/HoleExperience";
+import { useFocusReturn } from "../components/hole/useHoleViewport";
+import { useHoleGeometry } from "../components/hole/useHoleGeometry";
+import { useHoleNav } from "../components/hole/useHoleNav";
+import { useHoleGps } from "../components/hole/useHoleGps";
+import type { HoleFormatAdapter } from "../components/hole/types";
+import Scorecard, { ScorecardStats } from "../components/Scorecard";
+import { dispDist, dispUnit } from "../lib/prefs";
+import { getLeagues, submitRoundToLeague, fetchReadiness } from "../lib/leagues";
+import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
+import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; // T6 — live match line in the totals card
+import { resumeHoleIdx } from "../lib/resumeHole"; // OWNER5B (PREMIUM #10)
+import TourJoinSheet from "../components/tournament/TourJoinSheet"; // OWNER5B (TOUR7)
+import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import { useOverlay } from "../lib/overlay9"; // MODAL9
+import { markLeagueFiled } from "../lib/homeResume"; // ROUND8 (#27)
+import LeagueRoundLink from "../components/league/dash/LeagueRoundLink"; // LGDASH9
+import TourEventLink from "../components/tournament/TourEventLink"; // ROUND8 — the one return path to the event
+import GameBoard from "../components/games/GameBoard"; // GAMES9
+import GamesField from "../components/games/GamesField"; // GAMES9
+import { roundBoards, gamesFromRound, payloadFromGames, type RoundGames } from "../lib/games/round"; // GAMES9
+import { estimateHandicap, roundDiffs, computeStandings, computeGames, computeTeams, computeFieldSkins, popsOn, playerHole, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
+import { playerCardLabel } from "../lib/teeCat";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
 
 const GROUP_COLORS = ["#e8833a", "#1f9d6b", "#d24b6a", "#8b5cf6", "#0ea5a4", "#d4a017", "#2563eb", "#db2777", "#65a30d", "#c2410c"];
 
-// Shot tracking: distance between two lat/lng points in yards, and the club list.
-const havM = (a: number[], b: number[]) => { const R = 6371000, d = Math.PI / 180; const dLa = (b[0] - a[0]) * d, dLn = (b[1] - a[1]) * d; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * d) * Math.cos(b[0] * d) * Math.sin(dLn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
-const toYds = (m: number) => Math.round(m * 1.09361);
-const CLUBS = ["Dr", "3w", "5w", "Hyb", "3i", "4i", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"];
-
 // Resize an uploaded logo to a small PNG data URL (keeps transparency, stays out of the live state).
-async function fileToPngDataUrl(file: File, max = 240): Promise<string> {
-  const img = await createImageBitmap(file);
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
-  const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
-  const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
-  canvas.getContext("2d")!.drawImage(img, 0, 0, w, h);
-  return canvas.toDataURL("image/png");
-}
+// Workstream G — only PNG, JPEG and WebP photos are taken (an SVG can carry script and is refused here and by the
+// server), the source file is capped, and the result is re-encoded on a canvas (which drops any metadata) and stepped
+// down in size until it fits the server's per-logo limit.
+import { fileToPngDataUrl, SPONSOR_ERR } from "../lib/logoFile"; // GAP3: shared with the staff branding sheet
 
-export default function Round({ code, joinGroup }: { code: string; joinGroup?: string | null }) {
+export default function Round({ code, joinGroup: joinGroupIn }: { code: string; joinGroup?: string | null }) {
   // Identity is read first so it can be handed to the live hook for server-side scoping.
   const [me, setMe] = useState<string | null>(() => localStorage.getItem(`gs:me:${code}`));
   const [claimed, setClaimed] = useState(() => localStorage.getItem(`gs:claimed:${code}`) === "1");
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendPos, sendPosClear, sendChat, sendStat, sendContest } = useRound(code, me, adminToken);
-  const [tab, setTab] = useState<"board" | "score">("board");
+  const { state, connected, missing, testOnly, joinRefused, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, dismissPick, retryPick, dismissPickStoreError, liveBlocked, clearLiveBlocked, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
+  // A refused self-join: the seat taken on this screen is given back and the join sheet returns with the reason.
+  const [joinErr, setJoinErr] = useState("");
+  useEffect(() => {
+    if (!joinRefused) return;
+    try { localStorage.removeItem(`gs:me:${code}`); localStorage.removeItem(`gs:claimed:${code}`); } catch { /* */ }
+    setMe(null); setClaimed(false);
+    setJoinErr(joinRefused.reason === "no-such-group" ? "That foursome is not part of this outing. Pick another." : "This outing's groups are set by the club, so you were not added. Find your name to check in with your group.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinRefused]);
+  // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
+  // The flag is only READ while rendering and is cleared once this screen is on the page. Clearing it inside the
+  // initializer lost it whenever React started this render twice (a first pass interrupted on a busy device is thrown
+  // away and run again): the second pass found no flag and the golfer landed on the Leaderboard instead of the scorecard.
+  const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) return "score"; } catch { /* */ } return "board"; });
+  useEffect(() => { try { sessionStorage.removeItem(`gs:openScore:${code}`); } catch { /* */ } }, [code]);
+  // LOAD9 — the hole map's code and the imagery connection start now (after this first render), overlapping the socket
+  // connect, rather than only once the hole view renders. Opening on the Leaderboard only DOWNLOADS the map code at idle
+  // time (no evaluation: that cost the leaderboard up to 0.5 s of main thread on a mid-range phone).
+  useEffect(() => { preconnectImagery(); if (tab === "score") warmHoleMap(); else return whenIdle(preloadHoleMap); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
+  const [playKept, setPlayKept] = useState(false); // LOAD9 — Play has been opened: its hole view stays mounted (parked) under the Leaderboard
+  useEffect(() => { if (tab === "score") setPlayKept(true); }, [tab]);
   const [holeIdx, setHoleIdx] = useState(0);
+  // OWNER-3 — the shared ScoreEditor target. `seq` = sequential personal entry (own ball, hole not yet scored
+  // when opened) → "Save & next hole"; otherwise an isolated correction → "Done". `from` keeps the hole view in
+  // step when advancing from the hole view.
+  const [editCell, setEditCell] = useState<{ pid: string; hole: number; seq?: boolean; from?: "hole" | "card" } | null>(null);
+  const editOpenerRef = useRef<HTMLElement | null>(null); // 2C — element to restore focus to when the edit dialog closes
+  const openEditCell = (pid: string, hole: number, from: "hole" | "card" = "card") => { try { editOpenerRef.current = (document.activeElement as HTMLElement) || null; } catch { editOpenerRef.current = null; } const has = state?.scores?.[pid]?.[hole] != null; setEditCell({ pid, hole, seq: pid === me && !has, from }); };
+  // WS-H — the card cell that opened the editor can be re-rendered while the editor is open (the scorecard
+  // re-keys on a score change), leaving the remembered node detached and focus on <body>. Fall back to the SAME
+  // cell by its stable data-cell key, so keyboard/screen-reader users always land back where they were.
+  const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; const key = el?.getAttribute?.("data-cell"); setTimeout(() => { try { const target = el && document.contains(el) ? el : key ? document.querySelector<HTMLElement>(`.scard-tap[data-cell="${key}"]`) : null; target?.focus(); } catch { /* */ } }, 0); };
+  const [svNote, setSvNote] = useState<{ pid: string; hole: number; text: string } | null>(null);   // SV2 — no-map stepper refusal, inline
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
-  // Shot tracking (device-local, personal): { holeNum: [{club, lat, lng, ts, dist}] }
-  const [shots, setShots] = useState<Record<number, any[]>>(() => { try { return JSON.parse(localStorage.getItem(`gs:shots:${code}`) || "{}"); } catch { return {}; } });
-  const [club, setClub] = useState("Dr");
-  const [shotsOpen, setShotsOpen] = useState(false);
+  // Shot tracking lives in the shared hole experience (useHoleShots); the storage key stays identity-scoped
+  // (account if signed in, else this round's player) + round, exactly as before.
+  const shotIdentity = getAccount()?.id || me || "guest";
   const [contestVal, setContestVal] = useState("");
+  // OWNER-3: the outing Long drive / Closest-to-pin entry lives behind the hole's gear menu (a compact sheet), never
+  // as a card under the map — the hole surface stays identical to everyday play.
+  const [contestOpen, setContestOpen] = useState(false);
+  useEffect(() => { setContestOpen(false); }, [holeIdx]);
   const lastCloudPush = useRef(0);
   const [leagueSheet, setLeagueSheet] = useState(false);
+  const [leagueDone, setLeagueDone] = useState<string[]>([]); // leagues this card was filed with while the sheet is open
   const [leagueMsg, setLeagueMsg] = useState("");
+  const [leagueReady, setLeagueReady] = useState<any>(null); const [leagueAck, setLeagueAck] = useState(""); // LGCID
   // Sponsor logos (outing, admin-managed). Kept in a separate store, not the live round state.
-  const [sponsors, setSponsors] = useState<any>({ banner: null, holes: {} });
+  const [sponsors, setSponsors] = useState<any>({ title: "", banner: null, holes: {} });
   const [sponsorsOpen, setSponsorsOpen] = useState(false);
   const [spHole, setSpHole] = useState(1);
   const [spName, setSpName] = useState("");
   const [spImg, setSpImg] = useState("");
   const spFileIn = useRef<HTMLInputElement>(null);
   const spTarget = useRef<"banner" | "hole">("hole");
-  useEffect(() => { fetch(`/api/round/${code}/sponsors`).then((r) => r.json()).then((d) => { if (d && (d.holes || d.banner !== undefined)) setSponsors({ banner: d.banner || null, holes: d.holes || {} }); }).catch(() => {}); }, [code]);
+  // PERF8 — sponsors exist only on outings (the only place they can be managed), so an everyday round no longer
+  // spends a request on them: fetched once the round state says it is an outing.
+  const isOuting = !!state?.outing;
+  useEffect(() => { if (!isOuting) return; fetch(`/api/round/${code}/sponsors`).then((r) => r.json()).then((d: any) => { if (d && (d.holes || d.banner !== undefined)) setSponsors({ title: typeof d.title === "string" ? d.title : "", banner: d.banner || null, holes: d.holes || {} }); }).catch(() => {}); }, [code, isOuting]);
+
+  // ---- Desktop keyboard map (C): fast, mouse-free score entry on the Hole view. It mirrors the on-screen
+  // ScorePad exactly — it never does anything the buttons can't, and it defers to the SAME durable send path
+  // (sendScore / sendTeamScore / clear), so conflict-gating, undo and offline behaviour are identical. Ignored
+  // while typing in a field or when an edit popover/dialog is open. 1–9/0 enter a score (two-digit within a
+  // brief window for 10+), + / = / ↑ and − / ↓ adjust by one, Backspace/Delete/C clear, [ ] (or , .) change
+  // holes. Installed ONCE at mount — before any early return — so hook order is stable regardless of loading
+  // state; it reads the live hole/round through kbRef (refreshed every full render). The visible hint below
+  // the cards documents the map for desktop users.
+  const kbRef = useRef<any>(null);
+  // The digit buffer captures its full target (round, subject, hole) at the FIRST keystroke (Correction 2),
+  // so a delayed multi-digit commit always lands on the hole/golfer it was typed for — never redirected by a
+  // hole change, player switch or view change during the commit window.
+  const kbBufRef = useRef<{ digits: string; t: ReturnType<typeof setTimeout> | null; ctx: any }>({ digits: "", t: null, ctx: null });
+  useEffect(() => {
+    const commit = () => {
+      const b = kbBufRef.current;
+      if (b.t) { clearTimeout(b.t); b.t = null; }
+      const n = parseInt(b.digits, 10); const ctx = b.ctx; b.digits = ""; b.ctx = null;
+      if (!ctx || !Number.isFinite(n) || n < 1) return;
+      const v = Math.max(1, Math.min(30, n));            // keyboard entry stays in the 1–30 scoring range
+      if (ctx.scramble) sendTeamScore(ctx.g, ctx.holeNum, v); else if (ctx.me) sendScore(ctx.me, ctx.holeNum, v);
+    };
+    const cancelBuffer = () => { const b = kbBufRef.current; if (b.t) { clearTimeout(b.t); b.t = null; } b.digits = ""; b.ctx = null; };
+    const onKey = (e: KeyboardEvent) => {
+      const s = kbRef.current;
+      // Only on the scoring Hole view of this round, with a scoring subject; never on the Leaderboard tab,
+      // the Full Card / Games sub-views, or any other screen.
+      if (!s || s.tab !== "score" || s.scView !== "hole" || (!s.scramble && !s.me)) { cancelBuffer(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement as HTMLElement | null; const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
+      if (document.querySelector(".cellcard, [role=dialog]")) { cancelBuffer(); return; }   // a dialog owns the keyboard
+      const k = e.key;
+      // Never intercept activation keys (Enter / Space) when a real control is focused — let the button, link
+      // or tab the golfer tabbed to activate normally. Flush any pending score first so it isn't lost.
+      const interactive = !!el && (tag === "BUTTON" || tag === "A" || el.getAttribute?.("role") === "button" || el.hasAttribute?.("tabindex"));
+      if (interactive && (k === "Enter" || k === " " || k === "Spacebar")) { commit(); return; }
+      const adj = (d: number) => {   // adjust acts immediately on the CURRENT hole/subject, clamped to 1–30
+        if (s.scramble) { const cur = (s.teamScores?.[s.g] || {})[s.holeNum]; sendTeamScore(s.g, s.holeNum, Math.max(1, Math.min(30, (cur ?? s.par) + d))); }
+        else { const cur = (s.scores?.[s.me] || {})[s.holeNum]; sendScore(s.me, s.holeNum, Math.max(1, Math.min(30, (cur ?? s.par) + d))); }
+      };
+      const clear = () => { if (s.scramble) sendTeamClear(s.g, s.holeNum); else sendClear(s.me, s.holeNum); };
+      if (/^[0-9]$/.test(k)) {
+        const b = kbBufRef.current;
+        if (!b.ctx) b.ctx = { scramble: s.scramble, g: s.g, me: s.me, holeNum: s.holeNum, par: s.par };   // bind to THIS hole/subject
+        b.digits = (b.digits + k).slice(-2);
+        if (b.t) clearTimeout(b.t);
+        const ext = b.digits.length === 1 && (b.digits === "1" || b.digits === "2" || b.digits === "3");
+        b.t = setTimeout(commit, ext ? 650 : 240);
+        e.preventDefault(); return;
+      }
+      if (k === "Enter") { commit(); e.preventDefault(); return; }
+      if (k === "+" || k === "=" || k === "ArrowUp") { commit(); adj(1); e.preventDefault(); return; }
+      if (k === "-" || k === "_" || k === "ArrowDown") { commit(); adj(-1); e.preventDefault(); return; }
+      if (k === "Backspace" || k === "Delete" || k === "c" || k === "C") { cancelBuffer(); clear(); e.preventDefault(); return; }
+      // Hole navigation flushes the buffer to its captured hole FIRST, then moves — the score can never bleed
+      // onto the hole navigated to.
+      if (k === "[" || k === "," || k === "p" || k === "P") { commit(); hnavRef.current.prev(); e.preventDefault(); return; } // WS-T5 play order
+      if (k === "]" || k === "." || k === "n" || k === "N") { commit(); hnavRef.current.next(); e.preventDefault(); return; }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); const b = kbBufRef.current; if (b.t) clearTimeout(b.t); };
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [spErr, setSpErr] = useState("");
+  const spSeq = useRef(0);
   const saveSponsors = async (next: any) => {
-    setSponsors(next);
-    try { await fetch(`/api/round/${code}/sponsors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: adminToken, sponsors: next }) }); } catch { /* */ }
+    const prev = sponsors, seq = ++spSeq.current;
+    setSponsors(next); setSpErr("");
+    // Workstream G — the server validates the branding; a refusal is shown and the screen goes back to what is stored.
+    try {
+      const r = await fetch(`/api/round/${code}/sponsors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: adminToken, sponsors: next }) });
+      if (seq !== spSeq.current) return;                       // a newer edit is already on its way
+      if (r.ok) return;
+      const d: any = await r.json().catch(() => null);
+      setSponsors(prev); setSpErr(SPONSOR_ERR[r.status === 401 ? "denied" : (d && d.error) || "bad-shape"] || SPONSOR_ERR["bad-shape"]);
+    } catch { if (seq === spSeq.current) setSpErr(SPONSOR_ERR.offline); }
   };
   const pickSpImg = (target: "banner" | "hole") => { spTarget.current = target; spFileIn.current?.click(); };
   const onSpFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]; if (!f) return;
-    try { const url = await fileToPngDataUrl(f); if (spTarget.current === "banner") saveSponsors({ ...sponsors, banner: { name: sponsors.banner?.name || "", img: url } }); else setSpImg(url); } catch { /* */ }
+    try { setSpErr(""); const url = await fileToPngDataUrl(f); if (spTarget.current === "banner") saveSponsors({ ...sponsors, banner: { name: sponsors.banner?.name || "", img: url } }); else setSpImg(url); } catch (er: any) { setSpErr(SPONSOR_ERR[er?.message] || SPONSOR_ERR["logo-type"]); }
     if (spFileIn.current) spFileIn.current.value = "";
   };
   const addHoleSponsor = () => { if (!spName && !spImg) return; saveSponsors({ ...sponsors, holes: { ...sponsors.holes, [spHole]: { name: spName, img: spImg } } }); setSpName(""); setSpImg(""); };
   const removeHoleSponsor = (h: number) => { const holes = { ...sponsors.holes }; delete holes[h]; saveSponsors({ ...sponsors, holes }); };
-  const submitLeague = async (code: string) => {
-    const net = computeStandings(state, "net").filter((s: any) => s.thru > 0);
-    const entries = net.map((s: any) => ({ name: s.name, netToPar: s.toParNet, gross: s.gross }));
-    if (!entries.length) { setLeagueMsg("No scores to submit yet."); return; }
+  const submitLeague = async (leagueCode: string, ack = false) => {
+    if (!computeStandings(state, "net").some((s: any) => s.thru > 0)) { setLeagueMsg("No scores to submit yet."); return; }
+    // Integrity 3: the league files the round's AUTHORITATIVE card, so never submit while this phone still holds
+    // scores the round hasn't accepted (the card would be filed without them) or unresolved conflicts/rejections.
+    const unsynced = syncInfo?.pending || 0, unresolved = (syncInfo?.conflicts?.length || 0) + (syncInfo?.rejections?.length || 0);
+    if (unsynced > 0) { setLeagueMsg(`${unsynced} score${unsynced === 1 ? " hasn't" : "s haven't"} reached the round yet. Submit once they sync${connected ? "" : " (you're offline)"}.`); return; }
+    if (unresolved > 0) { setLeagueMsg("Resolve the scores marked Review or Fix on the card first."); return; }
     setLeagueMsg("Submitting…");
-    const matched = await submitToLeague(code, code, Date.now(), entries);
-    setLeagueMsg(matched >= 0 ? `Submitted — ${matched} member${matched === 1 ? "" : "s"} matched by name.` : "Couldn't submit. Try again.");
-    setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 1800);
+    const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now(), { ack, eventId: lgStart?.code === leagueCode ? lgStart.eventId : null }); // the server reads this round's own scores (LGDASH9: + its league week)
+    setLeagueMsg(res.message);
+    if (res.readiness) setLeagueReady(res.readiness); setLeagueAck(res.canAck ? leagueCode : ""); // LGCID
+    if (res.ok && !res.partial) { setLeagueDone((d) => (d.includes(leagueCode) ? d : [...d, leagueCode])); setLgFiled(true); }
+    if (res.ok && !res.partial) markLeagueFiled(code); // ROUND8 (#27) — Home stops offering a filed card
+    // A card filed with the league is a finished round in the golfer's own history: it shows its score, not
+    // "In progress / Discard round". (The day it was played is kept; the round can still be opened and corrected.)
+    if (res.ok && !res.partial) { try { const list = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); const i = list.findIndex((r: any) => r.code === code); if (i >= 0 && !list[i].endedAt) { list[i].endedAt = Date.now(); list[i].savedAt = Math.max(Date.now(), Number(list[i].savedAt) || 0); localStorage.setItem("gs:rounds", JSON.stringify(list)); pushRoundNow(list[i]); } } catch { /* the record is written again on the next state */ } }
+    if (res.ok && !res.partial) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600); // WS-LG: keep "Not filed yet" reasons on screen
   };
-  const saveShots = (s: Record<number, any[]>) => { try { localStorage.setItem(`gs:shots:${code}`, JSON.stringify(s)); } catch { /* */ } };
-  const markShot = (teePos: number[] | null) => {
-    if (!gps) return;
-    const list = shots[holeNumRef.current] || [];
-    const prev = list.length ? [list[list.length - 1].lat, list[list.length - 1].lng] : teePos;
-    const dist = prev ? toYds(havM(prev, [gps.lat, gps.lng])) : null;
-    const next = { ...shots, [holeNumRef.current]: [...list, { club, lat: gps.lat, lng: gps.lng, ts: Date.now(), dist }] };
-    setShots(next); saveShots(next);
-  };
-  const undoShot = (h: number) => {
-    const list = shots[h] || []; if (!list.length) return;
-    const next = { ...shots, [h]: list.slice(0, -1) };
-    setShots(next); saveShots(next);
-  };
+  // LGDASH9 — a round started from a league week files to THAT league and week only; the dashboard's "Submit my card"
+  // opens this sheet directly (gs:lgSubmit:<code>), so filing keeps this phone's outbox check and LGCID readiness.
+  const lgStart: { code: string; eventId: string } | null = (state as any)?.lgStart?.code ? (state as any).lgStart : null;
+  const lgList = () => getLeagues().filter((l) => !lgStart || l.code === lgStart.code);
+  const [lgFiled, setLgFiled] = useState(() => { try { return localStorage.getItem(`gs:leagueFiled:${code}`) === "1"; } catch { return false; } });
+  const openLeagueSheet = () => { setLeagueSheet(true); setLeagueDone([]); setLeagueReady(null); setLeagueAck(""); const l0 = lgList()[0]; if (l0) fetchReadiness(l0.code, code).then(setLeagueReady); };
+  useEffect(() => { if (!state) return; try { if (sessionStorage.getItem(`gs:lgSubmit:${code}`)) { sessionStorage.removeItem(`gs:lgSubmit:${code}`); openLeagueSheet(); } } catch { /* */ } /* eslint-disable-next-line */ }, [!!state, code]);
   const [grp, setGrp] = useState<string | null>(null);
+  const [showInvite, setShowInvite] = useState(false);
+  // A.3 Phase 3 — the group check-in locator (orgId~pub), stashed when a golfer entered via the check-in
+  // QR. Lets the scorecard show a "share with your group" QR that routes others through check-in + access.
+  const gciLoc = useMemo(() => { try { const [orgId, pub] = (localStorage.getItem(`gs:gci:${code}`) || "").split("~"); return orgId && pub ? { orgId, pub } : null; } catch { return null; } }, [code]);
   const [editing, setEditing] = useState(false);
   const [edFormats, setEdFormats] = useState<Record<string, boolean>>({});
   const [edGames, setEdGames] = useState<Record<string, boolean>>({});
   const [edHcp, setEdHcp] = useState("perHole");
   const [edStakes, setEdStakes] = useState<Record<string, string>>({});
   const [edTeams, setEdTeams] = useState<string[]>([]);
+  const [edG, setEdG] = useState<RoundGames | null>(null); // GAMES9 — Edit round's format + side games
   const openEdit = () => {
     if (!state) return;
     setEdFormats({ ...(state.formats as any) });
@@ -111,8 +266,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     setEdStakes(Object.fromEntries(Object.entries(st).map(([k, v]) => [k, String(v)])));
     const t = (state.teams as string[]) || [];
     setEdTeams(t.length === 2 ? t : (state.players.slice(0, 2).map((p) => p.id)));
+    const g0 = state.outing ? null : gamesFromRound(state);
+    edBase.current = JSON.stringify([{ ...(state.formats as any) }, { ...((state.games as any) || {}) }, state.handicapMode || "perHole", Object.fromEntries(Object.entries(st).map(([k, v]) => [k, String(v)])), t.length === 2 ? t : (state.players.slice(0, 2).map((p) => p.id)), g0]); // MODAL9 (+ GAMES9 picker state)
+    setEdG(g0); // GAMES9
     setEditing(true);
   };
+  const edBase = useRef(""); // MODAL9 — honest unsaved-changes check for the Edit round sheet
   const toggleEdTeam = (id: string) => setEdTeams((cur) => {
     if (cur.includes(id)) return cur.filter((x) => x !== id);
     if (cur.length >= 2) return [cur[1], id]; // keep last picked + new, drop oldest
@@ -122,7 +281,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (!Object.values(edFormats).some(Boolean)) return; // keep at least one format
     const stakes: Record<string, number> = {};
     for (const [k, v] of Object.entries(edStakes)) { const num = parseFloat(v); if (isFinite(num) && num > 0) stakes[k] = num; }
-    sendSetRules(adminToken, { handicapMode: edHcp, formats: edFormats, games: state?.outing ? undefined : edGames, stakes, teams: edTeams.length === 2 ? edTeams : [] });
+    const g9 = edG && !state?.outing ? payloadFromGames(edG, (state as any) || {}) : null; // GAMES9
+    // No connection: nothing is sent and the sheet stays open with the golfer's changes (the notice says why).
+    if (!sendSetRules(adminToken, { handicapMode: edHcp, formats: g9 ? g9.formats : edFormats, games: state?.outing ? undefined : (g9 ? g9.games : edGames), stakes, teams: edTeams.length === 2 ? edTeams : [],
+      ...(g9 ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}) } as any)) return;
     setEditing(false);
   };
   const editFlag = useRef(false);
@@ -134,54 +296,90 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   }, [state]);
   const [copied, setCopied] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  // B3 — invite-at-setup: when a round is started from the setup form with "invite others", open the invite
+  // sheet (QR + code + link) first thing, so inviting is part of starting the round.
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const inviteFlag = useRef(false);
+  useEffect(() => {
+    if (state && !inviteFlag.current && sessionStorage.getItem("gs:inviteOnOpen") === code) {
+      inviteFlag.current = true; sessionStorage.removeItem("gs:inviteOnOpen");
+      if (!state.outing) setInviteOpen(true);
+    }
+  }, [state]);
+  // MODAL9 — explicit exits shared by the invite sheet and the leave sheet (never triggered by a plain close).
+  const [inviteCancel, setInviteCancel] = useState(false);
+  const leaveKeep = () => { location.replace(location.pathname + location.search); };
+  const endRoundAndExit = () => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = list[i].endedAt || Date.now(); /* P12 §5: re-ending a round opened to correct a score keeps the day it was played */ list[i].savedAt = Math.max(Date.now(), Number(list[i].savedAt) || 0); localStorage.setItem("gs:rounds", JSON.stringify(list)); pushRoundNow(list[i]); /* STATS9 */ } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); };
   // self-join (outings)
-  const [joinName, setJoinName] = useState("");
-  const [joinHcp, setJoinHcp] = useState("12");
-  const [pickGroup, setPickGroup] = useState<string>(joinGroup || "1");
+  // The join sheet starts from what is known about THIS golfer and invents nothing: the signed-in name (a guest's
+  // remembered name), and their own handicap (history estimate, else the index they entered). No handicap known =
+  // blank, which plays as scratch: never a made-up figure that would decide a Net result unnoticed.
+  const [joinSeed] = useState(() => {
+    let name = "", hcp = "";
+    try { name = String(getAccount()?.name || localStorage.getItem("gs:selfName") || "").trim().slice(0, 24); } catch { /* */ }
+    try { const h = estimateHandicap(roundDiffs(JSON.parse(localStorage.getItem("gs:rounds") || "[]"))); if (h) hcp = String(Math.max(0, Math.round(h.index))); } catch { /* */ }
+    if (!hcp) { try { const sd = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); if (sd && Number(sd.index) >= 0) hcp = String(Math.round(Number(sd.index))); } catch { /* */ } }
+    return { name, hcp };
+  });
+  const [joinName, setJoinName] = useState(joinSeed.name);
+  const [joinHcp, setJoinHcp] = useState(joinSeed.hcp);
+  const [pickGroup, setPickGroup] = useState<string>(joinGroupIn || "1");
   const [shareGrp, setShareGrp] = useState(1);
   const [gCopied, setGCopied] = useState(false);
-  const [holeMap, setHoleMap] = useState<any>(null);
-  const [satView, setSatView] = useState(true); // satellite map vs. the vector diagram
-  const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number } | null>(null);
-  const [gpsErr, setGpsErr] = useState("");
+  // satellite map vs. the vector diagram. Defaults to satellite (the premium production experience). A
+  // `nomap` flag (query or hash) forces the diagram + ScorePad entry layer — a deterministic, testable
+  // presentation of the SAME scoring controls that does NOT replace the satellite experience for real users.
+  const [satView, setSatView] = useState(() => { try { return !(location.search + location.hash).includes("nomap"); } catch { return true; } });
   const [share, setShare] = useState(false);
-  const watchId = useRef<number | null>(null);
   const shareRef = useRef(false);
   const lastSent = useRef(0);
   const holeNumRef = useRef(1); // current hole #, read by the GPS ping (kept fresh each render)
-  const startWatch = () => {
-    if (watchId.current != null) return;
-    if (!("geolocation" in navigator)) { setGpsErr("Location isn't available on this device."); return; }
-    setGpsErr("locating");
-    watchId.current = navigator.geolocation.watchPosition(
-      (p) => {
-        const c = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
-        setGpsErr(""); setGps(c);
-        if (shareRef.current && me) { const now = Date.now(); if (now - lastSent.current > 4000) { lastSent.current = now; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current); } }
-      },
-      (e) => { setGpsErr(e.code === 1 ? "Location permission denied." : "Couldn't get your location."); if (watchId.current != null) { navigator.geolocation.clearWatch(watchId.current); watchId.current = null; } },
-      { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
-    );
-  };
-  const stopWatch = () => {
-    if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
-    watchId.current = null;
-  };
+  // R-SHARED-1 — ONE shared GPS lifecycle (see useGps): battery-aware watch (ambient when the map isn't the
+  // focus, paused when backgrounded), validated fixes, original-fix-time freshness, teleport guard, and
+  // time-based stale expiry. Everyday golf additionally BROADCASTS the golfer's position to playing partners
+  // — that stays here via onFix, because who shares a position is a format concern, not the hole experience.
+  const geo = useHoleGps({
+    mapVisible: tab === "score" && scView === "hole" && satView,
+    sharing: share,
+    // Freshness at point of use: only broadcast a CURRENT-quality fix to partners (same rule as shot
+    // recording), so a stale/weak fix is never shared as the golfer's live position.
+    onFix: (c) => { if (shareRef.current && me && validateFixForShot(c).ok && c.ts - lastSent.current > 4000) { lastSent.current = c.ts; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current, c.ts); } },
+  });
+  const gps = geo.gps;
   const toggleGps = () => {
-    if (gps || watchId.current != null) {
-      stopWatch(); setGps(null); setGpsErr("");
-      if (shareRef.current && me) sendPosClear(me);
-      shareRef.current = false; setShare(false);
-      return;
-    }
-    startWatch();
+    const wasActive = geo.gpsOn || !!geo.gps;
+    geo.toggle();
+    if (wasActive) { if (shareRef.current && me) sendPosClear(me); shareRef.current = false; setShare(false); }
   };
   const toggleShare = () => {
     if (share) { shareRef.current = false; setShare(false); if (me) sendPosClear(me); return; }
     shareRef.current = true; setShare(true); lastSent.current = 0;
-    if (gps && me) { lastSent.current = Date.now(); sendPos(me, gps.lat, gps.lng, gps.acc, holeNumRef.current); }
+    if (me) sendShareStart(me); // authorize sharing — server bumps the generation; positions flow once acked
   };
-  useEffect(() => () => { stopWatch(); if (shareRef.current && me) sendPosClear(me); }, []);
+  useEffect(() => () => { if (shareRef.current && me) sendPosClear(me); }, []);
+  // Permission revocation or a GPS shutdown (useGps drops gpsOn) must not leave location sharing active —
+  // otherwise the UI would still read "sharing" with no live fix behind it. Leaving the round unmounts and
+  // clears sharing (above); sharing is scoped to this round's player, so it ends when the round view ends.
+  useEffect(() => {
+    if (!geo.gpsOn && (share || shareRef.current)) { shareRef.current = false; setShare(false); if (me) sendPosClear(me); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geo.gpsOn]);
+
+  // B-4 — Course Intelligence seam (device-local, privacy-safe: hole number + timestamp only, no position,
+  // no identity). A lightweight log of when the golfer moved to each hole, capped, so future Course
+  // Intelligence can learn pace/timing without any new backend or data collection now. Placed in the top
+  // hook block (before any early return) so hook order is stable; reads the current hole from state.
+  const curHoleNum = state?.course?.[holeIdx]?.num ?? null;
+  useEffect(() => {
+    if (curHoleNum == null) return;
+    try {
+      const key = `gs:holetimes:${code}`;
+      const log = JSON.parse(localStorage.getItem(key) || "[]");
+      if (log.length && log[log.length - 1].num === curHoleNum) return; // same hole, no new transition
+      log.push({ num: curHoleNum, ts: Date.now() });
+      localStorage.setItem(key, JSON.stringify(log.slice(-60)));
+    } catch { /* storage unavailable */ }
+  }, [curHoleNum, code]);
 
   // Keep a device-local log of this round (no account) so it shows up under "My rounds".
   useEffect(() => {
@@ -191,18 +389,45 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       const list = raw ? JSON.parse(raw) : [];
       const prev = list.find((r: any) => r.code === code);
       const snap = {
-        code, savedAt: Date.now(), me: me || "",
+        // P12E — a device that already knows which golfer this record belongs to (a round synced from the account and
+        // reopened from History on a second device, where no seat was ever claimed) keeps that identity. Writing ""
+        // here turned the round into a second, scoreless history record on the next sync.
+        code, savedAt: Date.now(), me: me || prev?.me || "",
         name: state.name, courseName: (state as any).courseName || "",
         course: state.course, players: state.players, scores: (state as any).scores || {},
         stats: (state as any).stats || {},
         formats: state.formats, handicapMode: state.handicapMode,
+        // P12E — the round AS PLAYED travels with the history record: the tee and its rating / slope, the course
+        // identity and layout, and the game settings (format, side games, stakes, teams, presses). History keeps
+        // showing what was played even if the course's catalog card or the golfer's defaults change later.
+        teeName: (state as any).teeName || "", rating: (state as any).rating ?? null, slope: (state as any).slope ?? null,
+        courseId: (state as any).courseId ?? null, courseLayout: (state as any).courseLayout ?? null,
+        ...((state as any).cardFix ? { cardFix: (state as any).cardFix } : {}),
+        ...((state as any).playerCards ? { playerCards: (state as any).playerCards } : {}), ...((state as any).teeCategory ? { teeCategory: (state as any).teeCategory } : {}), // tee categories
+        played: { games: (state as any).games ?? null, gameId: (state as any).gameId ?? null, gameConfig: (state as any).gameConfig ?? null, sideGames: (state as any).sideGames ?? null,
+          stakes: (state as any).stakes ?? null, teams: (state as any).teams ?? null, presses: (state as any).presses ?? null, sixesMode: (state as any).sixesMode ?? null },
         endedAt: prev?.endedAt || 0, // preserved across live updates; set when the round is ended
+        ...(prev?.playedAt != null ? { playedAt: prev.playedAt } : {}), // P12 §5: a corrected play date survives live updates
+        // Package A — provenance + eligibility for the unified history projection (see
+        // docs/GSS_HISTORY_ARCHITECTURE.md). Casual rounds default to source=casual, env=prod, no event.
+        source: (state as any).tournament ? "tournament" : state.outing ? "outing" : "casual",
+        // A round started from a league week: listed as a League round (history.playedAsOf). Label only.
+        ...((state as any).lgStart?.code ? { league: { code: String((state as any).lgStart.code), eventId: (state as any).lgStart.eventId ?? null, name: (state as any).lgStart.league ?? null } } : {}),
+        outing: !!state.outing,
+        teamMode: (state as any).teamMode ?? null,          // scramble -> participation only (no individual gross)
+        env: (state as any).env === "test" ? "test" : "prod",
+        eventId: (state as any).orgId || "-",
+        acct: getAccount()?.id,                             // a round played while signed in is account-owned from the start
       };
       const i = list.findIndex((r: any) => r.code === code);
       if (i >= 0) list[i] = snap; else list.unshift(snap);
-      localStorage.setItem("gs:rounds", JSON.stringify(list.slice(0, 60)));
+      // A-08 — retain a full playing history (2000), consistent with the sync merge cap. The old 60-round
+      // cap silently discarded an active golfer's older rounds; a season of golf must never be truncated.
+      localStorage.setItem("gs:rounds", JSON.stringify(list.slice(0, 2000)));
       const now = Date.now(); // if signed in, sync to the cloud at most every 20s
-      if (now - lastCloudPush.current > 20000) { lastCloudPush.current = now; pushRound(snap); }
+      // LOAD9 — skipped when the server already CONFIRMED this exact content for this account (lib/pushDurable.ts);
+      // the 20 s window starts only when a push is actually sent.
+      if (now - lastCloudPush.current > 20000 && pushRoundIfChanged(snap)) lastCloudPush.current = now;
     } catch { /* storage full or unavailable */ }
   }, [state]);
 
@@ -218,12 +443,20 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (n > chatLen.current) { if (!chatOpen) setChatUnread((u) => u + (n - chatLen.current!)); }
     chatLen.current = n;
   }, [chatMsgs.length]);
-  useEffect(() => { if (chatOpen) chatEnd.current?.scrollIntoView({ block: "end" }); }, [chatOpen, chatMsgs.length]);
+  useEffect(() => { if (chatOpen) chatEnd.current?.scrollIntoView({ block: "nearest" }); }, [chatOpen, chatMsgs.length]);
+  // WS-A2 — closing chat or the contest sheet (opened from the hole view's gear menu) returns focus to the control
+  // that opened it; the gear button when the menu item is gone.
+  useFocusReturn(chatOpen, () => document.querySelector(".chatbtn"));
+  useFocusReturn(contestOpen, () => document.querySelector(".hx .glmap-gearbtn"));
+  // MODAL9 — the floating contest card is non-modal (the hole stays usable) but follows the same close contract:
+  // 44px X, Escape and Back close it, nothing is posted on close.
+  const contestRef = useRef<HTMLDivElement>(null);
+  useOverlay({ open: contestOpen, onClose: () => setContestOpen(false), panel: contestRef, lockScroll: false, trapFocus: false });
   const myName = () => { const p = state?.players.find((x) => x.id === me); return p ? p.name : "Guest"; };
   const sendChatMsg = () => {
     const t = chatText.trim();
     if (!t) return;
-    sendChat(myName(), t);
+    if (!sendChat(myName(), t)) return;   // no connection: the text stays in the box
     setChatText("");
   };
 
@@ -257,43 +490,51 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const hmLat = rawLat ?? geoLoc?.lat ?? null;
   const hmLng = rawLng ?? geoLoc?.lng ?? null;
   const hmN = Array.isArray((state as any)?.course) ? (state as any).course.length : 0;
-  useEffect(() => {
-    if (!state) return;
-    if (hmLat == null || hmLng == null) { setHoleMap({ available: false, counts: null }); return; }
-    setHoleMap(null);
-    let done = false;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => { if (!done) ctrl.abort(); }, 60000);
-    // Send the scorecard so the worker can number any unlabeled OSM holes from it.
-    const card = Array.isArray((state as any).course) ? (state as any).course.map((h: any) => ({ num: h.num, par: h.par, yards: h.yards })) : [];
-    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat: hmLat, lng: hmLng, holes: hmN, card }) })
-      .then((r) => r.json())
-      .then((d) => { done = true; setHoleMap(d); })
-      .catch(() => { done = true; setHoleMap({ available: false, error: "timeout", retry: true }); })
-      .finally(() => clearTimeout(timer));
-    return () => { clearTimeout(timer); ctrl.abort(); };
-  }, [hmLat, hmLng, hmN, hmReload]);
-
-  // Progressive assisted mapping: save one hole's green center (tap or GPS), banked for everyone.
-  const [savingHole, setSavingHole] = useState(false);
-  // Holes the golfer chose to skip mapping on (per hole number) — scoring is never blocked by mapping.
-  const [skipMap, setSkipMap] = useState<Set<number>>(() => new Set());
-  // Save one or both confirmed endpoints for a hole (two-point mapping). Each endpoint already carries
-  // its lat/lng, how it was placed (tap/gps) and GPS accuracy; the worker gates accuracy and separation.
-  const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
-    if (hmLat == null || hmLng == null) return;
-    if (!ends.tee && !ends.green) return;
-    setSavingHole(true);
-    try {
-      const body = { lat: hmLat, lng: hmLng, holeNum, par, courseName: (state as any)?.courseName || (state as any)?.course_name || "crowd", tee: ends.tee, green: ends.green };
-      const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const d = await r.json();
-      if (d && d.ok) setHmReload((n) => n + 1);
-      else if (d && d.reason === "low-accuracy") setGpsErr("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
-      else if (d && d.reason === "bad-separation") setGpsErr("Those tee and green pins look too far apart (or too close) — double-check them.");
-    } catch { /* */ }
-    setSavingHole(false);
-  };
+  // R-SHARED-1 — the shared hole-geometry lifecycle (fetch + timeout + offline cache + two-point mapping) and
+  // hole navigation (prev/next + confirmed GPS hole suggestion), consumed by the shared <HoleExperience>.
+  const hcard = useMemo(() => (Array.isArray((state as any)?.course) ? (state as any).course : []), [state?.course]);
+  const hgeoRaw = useHoleGeometry({ lat: hmLat, lng: hmLng, card: hcard, enabled: !!state, courseName: courseName || "crowd", /* WS-CID */ courseId: (state as any)?.courseId ?? null, courseLayout: (state as any)?.courseLayout ?? null, nines: (state as any)?.nines ?? null, saveExtra: { code: (state as any)?.code }, gpsReliable: geo.reliable, reloadKey: hmReload });
+  // "Try again" also retries the course-location geocode (hmReload drives both), as before.
+  const hgeo = { ...hgeoRaw, reload: () => setHmReload((n) => n + 1) };
+  const holeMap = hgeo.holeMap;
+  // LOAD9 — round-open layout stability. While the hole map is on its way (holeMap null) the satellite view used to
+  // render the diagram header and the below-map player cards, then remove them when the map arrived: PERF8's CLS
+  // ~0.08 on every round open. Now the map's frame is reserved instead (HoleExperience shows the branded loader in it).
+  // Scoring is never held hostage: if the hole map is still not here after 2.5 s (a dead course network), the
+  // fallback header + scoring cards appear exactly as before.
+  const [hmLong, setHmLong] = useState(false);
+  useEffect(() => { if (holeMap != null) { setHmLong(false); return; } const t = setTimeout(() => setHmLong(true), 2500); return () => clearTimeout(t); }, [holeMap == null]);
+  // P12R3 — once the map HAS arrived, a hole it holds back (no on-map selector / scoring) or has no distances for shows
+  // the same header + below-map scoring. Both are false while the map is on its way (hgeo.held is empty and
+  // hgeo.unmapped answers false without a map), so the reserved frame above is untouched: nothing appears and vanishes.
+  const holeFallbackFor = (num: number | undefined) => (holeMap == null ? hmLong : !holeMap.available || (num != null && (hgeo.held.has(num) || hgeo.unmapped(num))));   // LOAD9 — show the diagram header / below-map scoring
+  const tourMatchHead = useTourMatchHead(code, state, me); // T6
+  // WS-T5 — a tournament group that starts on another hole (shotgun / two tees) navigates in its own play order:
+  // next after the last card hole wraps to the first, and the round ends on the hole before the start.
+  const tourStartIdx = useMemo(() => {
+    const st: any = state; if (!st?.tournament || !me) return 0;
+    const myG = st.players?.find((p: any) => p.id === me)?.group;
+    const sh = Number((String(myG != null ? st.groupStarts?.[myG] || "" : "").match(/^(\d+)/) || [])[1]);
+    const i = sh ? hcard.findIndex((h: any) => h.num === sh) : -1;
+    return i > 0 ? i : 0;
+  }, [state, me, hcard]);
+  // P12 §4 — TEST ROUNDS ONLY (a round on the GS2 Test Golf Club's synthetic course; the server sets env=test).
+  // An optional, clearly labeled simulated position so distances and the hole view can be exercised away from a
+  // course. It feeds the hole view only: it is never broadcast to partners and never exists in a real round.
+  const isSandboxRound = (state as any)?.env === "test";
+  const [simAt, setSimAt] = useState<"" | "tee" | "mid" | "green">("");
+  const simFix = useMemo(() => {
+    if (!isSandboxRound || !simAt) return null;
+    const num = hcard[holeIdx]?.num; const h: any = (holeMap?.holes || []).find((x: any) => Number(x.ref) === Number(num)); if (!h) return null;
+    const line: number[][] = Array.isArray(h.line) && h.line.length >= 2 ? h.line : h.tee && h.greenC ? [h.tee, h.greenC] : [];
+    if (line.length < 2) return null;
+    const a = line[line.length - 2], g = line[line.length - 1];
+    const p = simAt === "tee" ? line[0] : simAt === "mid" ? (line.length > 2 ? line[Math.floor(line.length / 2)] : [(line[0][0] + g[0]) / 2, (line[0][1] + g[1]) / 2]) : [g[0] + (a[0] - g[0]) * 0.12, g[1] + (a[1] - g[1]) * 0.12];
+    return { lat: p[0], lng: p[1], acc: 4, ts: Date.now() };
+  }, [isSandboxRound, simAt, holeIdx, holeMap, hcard]);
+  const geoView: typeof geo = simFix ? { ...geo, gps: simFix, gpsErr: "", gpsOn: true, mode: "current", modeLabel: "Simulated position", reliable: true, accState: "good", ctl: "on" } as typeof geo : geo;
+  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geoView.gps, reliable: geoView.reliable, startIdx: tourStartIdx });
+  const hnavRef = useRef(hnav); hnavRef.current = hnav; // WS-T5 — keyboard shortcuts follow the same play order
 
   // Current weather at the course, refreshed every 10 min, for the rangefinder "plays like".
   const [weather, setWeather] = useState<any>(null);
@@ -307,26 +548,50 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return () => { alive = false; clearInterval(id); };
   }, [(state as any)?.lat, (state as any)?.lng]);
 
+  const boards = useMemo(() => (state && !(state as any).tournament ? roundBoards(state) : []), [state]); // GAMES9 — catalog game boards
   const enabledFormats = useMemo(
-    () => (state ? Object.keys(state.formats).filter((k) => state.formats[k as keyof typeof state.formats]) : []),
+    () => (state ? Object.keys(state.formats || {}).filter((k) => (state.formats as any)[k]) : []),
     [state]
   );
 
   const didInit = useRef(false);
   useEffect(() => {
-    if (state && !didInit.current) { didInit.current = true; if (state.outing) setView("teams"); }
+    if (state && !didInit.current) {
+      didInit.current = true; if (state.outing && !(state as any).tournament) setView("teams");
+      else if ((state as any).gameId && !(state as any).tournament) setView(`g:${(state as any).gameId}`); // GAMES9 — open on the round's own format
+      // WS-C T3 — a tournament golfer in a split-tee / shotgun group opens on their group's starting hole (first visit).
+      const st: any = state; const myG = me ? st.players?.find((p: any) => p.id === me)?.group : null;
+      const lbl = st.tournament && myG != null ? String(st.groupStarts?.[myG] || "") : "";
+      const sh = Number((lbl.match(/^(\d+)/) || [])[1]);
+      if (sh && !Object.keys(st.scores?.[me as string] || {}).length) { const i = (st.course || []).findIndex((h: any) => h.num === sh); if (i > 0) setHoleIdx(i); }
+      // OWNER5B (PREMIUM #10) — a golfer reopening a round they have scored on resumes on the Scorecard tab, on their
+      // next unscored hole in play order. Spectators, fresh rounds and complete cards (P7) keep the default (Leaderboard).
+      const ri = me ? resumeHoleIdx(st.course, st.scores?.[me], tourStartIdx) : null;
+      if (ri != null) { setHoleIdx(ri); setScView("hole"); setTab("score"); }
+    }
   }, [state]);
+  // OWNER5B (TOUR7) — "I'm playing in this event" from the tournament sheet on THIS round's code: once the entrant
+  // flow has stored the identity, open my card on my next hole (same landing as a resume / a shotgun first visit).
+  const resumeAfterClaim = useRef(false);
+  useEffect(() => {
+    if (!resumeAfterClaim.current || !state || !me) return;
+    resumeAfterClaim.current = false;
+    const ri = resumeHoleIdx((state as any).course, (state as any).scores?.[me], tourStartIdx);
+    setHoleIdx(ri ?? tourStartIdx); setScView("hole"); setTab("score");
+  }, [me, tourStartIdx, state]);
 
   useEffect(() => {
+    if (view.startsWith("g:") && boards.some((b) => b.key === view)) return; // GAMES9 — a catalog board tab
+    if (view.startsWith("g:") && boards.length) { setView(boards[0].key); return; } // GAMES9 — a removed / changed board falls back to the round's first board
     if (enabledFormats.length && view !== "teams" && !enabledFormats.includes(view)) setView(enabledFormats[0]);
-  }, [enabledFormats, view]);
+  }, [enabledFormats, view, boards]);
 
   // remember this round so Home can offer to resume it
   useEffect(() => {
     if (state) { localStorage.setItem("gs:lastRound", code); localStorage.setItem("gs:lastRoundName", state.name || code); }
   }, [state, code]);
 
-  const standings = useMemo(() => (state && !["card", "teams", "fieldskins", "contests", "flights", "results"].includes(view) ? computeStandings(state, view) : []), [state, view]);
+  const standings = useMemo(() => (state && !["card", "teams", "fieldskins", "contests", "flights", "results"].includes(view) ? computeStandings(state, view.startsWith("g:") ? "net" : view) : []), [state, view]); // GAMES9: a catalog view never reaches computeStandings as a format
   const games = useMemo(() => (state ? computeGames(state) : null), [state]);
   const settle = useMemo(() => {
     if (!state) return null;
@@ -339,27 +604,45 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return { byGame, net, tx };
   }, [state]);
 
+  if (missing && testOnly) return <TestClubOnly what="round" />; // GAP-4a
   if (missing) {
     return (
       <Shell>
         <div className="empty"><LogoMark size={40} /><h2>Round not found</h2><p>Double-check the code, or start a new round.</p>
+          {(syncInfo?.pickRefused?.length || 0) > 0 && (
+            <div className="conflictbar" data-testid="pickbar" role="status">
+              <div className="conflictbar-h">{syncInfo.pickRefused!.length} side-game {syncInfo.pickRefused!.length === 1 ? "pick" : "picks"} made on this phone could not be saved: {pickWhy(syncInfo.pickRefused![0].rejected)}.</div>
+              <div className="conflictrow"><span className="conflict-acts"><button className="cf-use" onClick={() => { for (const r of syncInfo.pickRefused || []) void dismissPick(r); }}>Dismiss</button></span></div>
+            </div>
+          )}
           <button className="primary" onClick={() => { location.replace(location.pathname + location.search); }}>Back to start</button></div>
       </Shell>
     );
   }
   if (!state) {
-    return <Shell><div className="empty loadwrap"><LogoMark size={88} className="loadmark" /><p>Connecting to {code}…</p></div></Shell>;
+    return <Shell><GsLoading label="Opening round" home /></Shell>;   // LOAD9 — branded loader (only with nothing cached for this round)
   }
 
   const course = state.course;
   const hole = course[holeIdx];
+  const holeFallback = holeFallbackFor(hole?.num);
   holeNumRef.current = hole?.num || holeIdx + 1;
   const useHcp = state.handicapMode !== "gross";
+  // OWNER-3 — client mirror of the server's canEditWho (GolfRound): casual rounds = anyone; managed/outing/
+  // tournament = the coordinator, or a golfer in the SAME group. The server stays authoritative.
+  const groupOfP = (pid: string | null) => (pid ? (state.players.find((p) => p.id === pid)?.group || "1") : null);
+  const canEditPid = (pid: string) => !state.outing || isAdmin || (!!me && groupOfP(me) === groupOfP(pid));
   const nameOf = (id: string) => state.players.find((p) => p.id === id)?.name || "?";
   const enabledGames = state.games ? Object.keys(state.games).filter((k) => (state.games as any)[k]) : [];
   const myGroup = state.players.find((p) => p.id === me)?.group;
   const groups = state.outing ? Array.from(new Set(state.players.map((p) => p.group || "1"))).sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0) || a.localeCompare(b)) : [];
+  // The foursomes on offer at sign-up are the organizer's (outingGroupLimit); a link to a group beyond them is treated
+  // as a plain join link, so the golfer picks one that exists.
+  const maxGroups = outingGroupLimit(state as any);
+  const joinGroup = joinGroupIn && outingGroupOpen(state as any, joinGroupIn) ? joinGroupIn : null;
+  const pickG = outingGroupOpen(state as any, pickGroup) ? pickGroup : "1";
   const effGrp = grp ?? myGroup ?? joinGroup ?? groups[0] ?? null;
+  const viewOnlyGroup = !!state.outing && !isAdmin && !(!!me && (effGrp || "1") === groupOfP(me));
 
   const FieldSkinsPanel = () => {
     const useNet = state.handicapMode !== "gross";
@@ -465,19 +748,20 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   };
 
   const ContestCard = () => {
-    if (!state.outing || !me) return null;
+    if (!state.outing || !me || !contestOpen) return null;
     const kind: "ctp" | "long" = hole.par === 3 ? "ctp" : "long";
     const label = kind === "ctp" ? "Closest to the pin" : "Long drive";
     const unit = kind === "ctp" ? "ft" : "yds";
     const cur = (state as any).contests?.[kind]?.[hole.num] || null;
     const leaderName = cur ? (state.players.find((p) => p.id === cur.id)?.name || "—") : null;
     return (
-      <div className="contest">
-        <div className="contest-h"><Target size={14} /> {label} <span className="contest-hole">Par {hole.par}</span></div>
+      <div className="contest contest-sheet" ref={contestRef} role="dialog" aria-label={`${label} — hole ${hole.num}`}>
+        <div className="contest-h"><Target size={14} /> {label} <span className="contest-hole">Hole {hole.num} · Par {hole.par}</span>
+          <button className="contest-x" onClick={() => setContestOpen(false)} aria-label="Close"><X size={18} /></button></div>
         {cur ? <div className="contest-lead"><b>{leaderName}{cur.id === me ? " (you)" : ""}</b><span>{cur.dist} {unit}</span></div> : <div className="contest-lead none">No entry yet — post the first</div>}
         <div className="contest-entry">
           <input className="contest-in" inputMode="numeric" placeholder={`Your ${unit}`} value={contestVal} onChange={(e) => setContestVal(e.target.value.replace(/[^0-9]/g, ""))} />
-          <button className="contest-post" disabled={!contestVal} onClick={() => { const d = parseInt(contestVal); if (d > 0) { sendContest(kind, hole.num, me, d); setContestVal(""); } }}>Post mine</button>
+          <button className="contest-post" disabled={!contestVal} onClick={() => { const d = parseInt(contestVal); if (d > 0 && sendContest(kind, hole.num, me, d)) { setContestVal(""); setContestOpen(false); } }}>Post mine</button>
         </div>
       </div>
     );
@@ -501,7 +785,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     const rows = computeTeams(state);
     const tm = state.teamMode || "best2";
     const foot = tm === "bestball" ? "Each foursome scored on its low ball per hole"
-      : tm === "scramble" ? "Each foursome plays one ball — enter the team score on the Scorecard tab"
+      : tm === "scramble" ? "Each foursome plays one ball — enter the team score on the Play tab"
       : "Each foursome’s 2 best net scores per hole";
     return (
       <>
@@ -554,7 +838,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {ranked(games.wolf.points).map((p) => (
               <div className="grow" key={p.id}><span className={p.id === me ? "me" : ""}>{p.name}</span><b>{games.wolf.points[p.id]} pts</b></div>
             ))}
-            <p className="ghint">Wolf rotates each hole — set the pick on the Scorecard tab.</p>
+            <p className="ghint">Wolf rotates each hole — set the pick on the Play tab.</p>
           </div>
         ) : need("Wolf", "3 or 4"))}
         {state.games?.nines && (games.nines ? (
@@ -619,7 +903,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {ranked(games.bbb.points).map((p) => (
               <div className="grow" key={p.id}><span className={p.id === me ? "me" : ""}>{p.name}</span><b>{games.bbb.points[p.id]} pts</b></div>
             ))}
-            <p className="ghint">3 points per hole — Bingo (first on green), Bango (closest once all are on), Bongo (first in the hole). Award them on the Scorecard tab.</p>
+            <p className="ghint">3 points per hole — Bingo (first on green), Bango (closest once all are on), Bongo (first in the hole). Award them on the Play tab.</p>
           </div>
         )}
       </div>
@@ -634,9 +918,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const doJoin = () => {
     const nm = joinName.trim();
     if (!nm) return;
+    // B3 — duplicate-player prevention: if a player with this name already exists (e.g. the host pre-entered
+    // the foursome), CLAIM that slot instead of adding a second "Dana" — so scoring ownership stays correct.
+    const dup = state.players.find((p) => (p.name || "").trim().toLowerCase() === nm.toLowerCase());
+    if (dup) { if (state.outing && joinGroup) setGrp(String(joinGroup)); claim(dup.id); return; }
     const id = "u" + Math.random().toString(36).slice(2, 9);
-    const g = state.outing ? String(pickGroup || joinGroup || "1") : undefined;
-    sendAddPlayer({ id, name: nm, hcp: Math.max(0, Math.min(54, parseInt(joinHcp) || 0)), group: g });
+    const g = state.outing ? String(joinGroup || pickG) : undefined;
+    if (!sendAddPlayer({ id, name: nm, hcp: Math.max(0, Math.min(54, parseInt(joinHcp) || 0)), group: g })) return;   // no connection: not joined, nothing claimed
     if (g) setGrp(g);
     claim(id);
   };
@@ -660,7 +948,15 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     sendScore(pid, hole.num, Math.max(1, (cur ?? hole.par) + delta));
   };
   const setPar = (pid: string) => { if ((state.scores[pid] || {})[hole.num] == null) sendScore(pid, hole.num, hole.par); };
+
+  // Keep the desktop keyboard map (installed once at mount, before any early return — see kbRef effect near
+  // the top) pointed at the live hole + round state. A plain assignment, not a hook, so it never affects hook
+  // order; it refreshes on every full render so the key handler always acts on the current hole/scores.
+  kbRef.current = { tab, scView, me, holeNum: hole.num, par: hole.par, g: effGrp || "1", scramble: !!state.outing && state.teamMode === "scramble", nHoles: course.length, scores: state.scores, teamScores: state.teamScores };
   const totalThru = Math.max(0, ...standings.map((r) => r.thru));
+  // A tournament's round is that tournament's card: it is never offered for filing as a league week as well.
+  const canFileLeague = lgList().length > 0 && !((state as any).tournament && !lgStart);
+  const myCardDone = !!me && course.length > 0 && course.every((h: any) => { const v: any = (state.scores as any)?.[me]?.[h.num]; return v != null && v !== ""; });
   const valueFor = (r: any) => {
     if (view === "net") return { txt: fmtToPar(r.toParNet), cls: toParClass(r.toParNet), unit: "" };
     if (view === "gross") return { txt: fmtToPar(r.toParGross), cls: toParClass(r.toParGross), unit: "" };
@@ -669,154 +965,99 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return { txt: `${r.skins}`, cls: "pts", unit: "skins" };
   };
 
-  // ---- full scorecard grid ----
-  const front = course.filter((h) => h.num <= 9);
-  const back = course.filter((h) => h.num > 9);
-  // Group holes into nines for the scorecard: by nine name when present (27-hole / mix-and-match
-  // courses), otherwise in plain blocks of 9. Supports 9, 18 and 27 hole rounds.
+  // ---- full scorecard: the ONE shared <Scorecard> (R-SHARED-1 P2) ----
+  // Grouping into nines: by nine name when present (27-hole / mix-and-match courses), otherwise blocks of 9.
   const nineChunks = (() => {
     const labeled = course.some((h) => (h as any).nine);
     const fallback = (i: number, len: number) => (len <= 9 ? "Out" : ["Out", "In", "Third"][i] || `Holes ${i * 9 + 1}-${i * 9 + 9}`);
     if (labeled) {
-      const order: string[] = []; const map = new Map<string, typeof course>();
-      course.forEach((h) => { const k = (h as any).nine || ""; if (!map.has(k)) { map.set(k, []); order.push(k); } map.get(k)!.push(h); });
-      return order.map((k, i) => ({ label: k || fallback(i, course.length), holes: map.get(k)! }));
+      const order: string[] = []; const map = new Map<string, number[]>();
+      course.forEach((h, i) => { const k = (h as any).nine || ""; if (!map.has(k)) { map.set(k, []); order.push(k); } map.get(k)!.push(i); });
+      return order.map((k, i) => ({ label: k || fallback(i, course.length), idx: map.get(k)! }));
     }
-    const out: { label: string; holes: typeof course }[] = [];
-    for (let i = 0; i < course.length; i += 9) out.push({ label: fallback(i / 9, course.length), holes: course.slice(i, i + 9) });
+    const out: { label: string; idx: number[] }[] = [];
+    for (let i = 0; i < course.length; i += 9) out.push({ label: fallback(i / 9, course.length), idx: course.slice(i, i + 9).map((_, k) => i + k) });
     return out;
   })();
   const shortLabel = (s: string) => (s === "Out" || s === "In" || s === "Third" ? s : s.replace(/^the\s+/i, "").slice(0, 6));
+  // Contiguous chunks map straight to <Scorecard> nines (course order is preserved; labeled nines are contiguous).
+  const cardNines = nineChunks.map((c) => ({ label: shortLabel(c.label), start: c.idx[0], len: c.idx.length }));
   const sp = (pid: string, n: number) => (state.scores[pid] || {})[n];
   const sumPar = (arr: typeof course) => arr.reduce((s, h) => s + h.par, 0);
   const sumYards = (arr: typeof course) => arr.reduce((s, h) => s + (h.yards || 0), 0);
-  const sumSc = (pid: string, arr: typeof course) => arr.reduce((s, h) => s + (sp(pid, h.num) || 0), 0);
-
-  const nineTable = (holes: typeof course, label: string) => (
-    <table className="nine">
-      <thead>
-        <tr><th className="stik">Hole</th>{holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">{label}</th></tr>
-        <tr className="yardrow"><th className="stik">Yds</th>{holes.map((h) => <th key={h.num}>{h.yards || "–"}</th>)}<th className="tot">{sumYards(holes) || "–"}</th></tr>
-        <tr className="parrow"><th className="stik">Par</th>{holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{sumPar(holes)}</th></tr>
-        <tr className="sirow"><th className="stik">S.I.</th>{holes.map((h) => <th key={h.num}>{h.si || "–"}</th>)}<th className="tot" /></tr>
-      </thead>
-      <tbody>
-        {state.players.map((p) => (
-          <tr key={p.id} className={p.id === me ? "meRow" : ""}>
-            <th className="stik">{p.name}</th>
-            {holes.map((h) => {
-              const v = sp(p.id, h.num);
-              const pops = useHcp ? strokesOn(p.hcp, h.si) : 0;
-              return (
-                <td key={h.num} className={`popcell ${v != null ? scoreTone(v - h.par) : ""}`}>
-                  {pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, i) => <i key={i} />)}</span>}
-                  {v ?? ""}
-                </td>
-              );
-            })}
-            <td className="tot">{sumSc(p.id, holes) || ""}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+  const holeNumsAll = course.map((h) => h.num);
+  const parsAll = course.map((h) => h.par);
+  const yardsAll = course.map((h) => h.yards || null);
+  const sisAll = course.map((h) => h.si || null);
+  const cardCaption = (
+    <>
+      {courseName ? <b>{courseName}</b> : <b>{(state.name || "Scorecard").split(" — ")[0]}</b>}
+      {(state as any).teeName ? ` · ${(state as any).teeName} tees` : ""}
+      {sumYards(course) > 0 ? ` · ${sumYards(course).toLocaleString()} yds` : ""}
+      {` · Par ${sumPar(course)}`}
+    </>
   );
 
-  const FullCard = () => (
-    <div className="cardstack">
-      {((state as any).teeName || sumYards(course) > 0) && (
-        <div className="cardtee">{(state as any).teeName ? `${(state as any).teeName} tees` : "Scorecard"}{sumYards(course) > 0 ? ` · ${sumYards(course).toLocaleString()} yds · Par ${sumPar(course)}` : ""}</div>
-      )}
-      {nineChunks.map((c, i) => <div key={i}>{nineTable(c.holes, shortLabel(c.label))}</div>)}
-      <table className="nine totals">
-        <thead><tr><th className="stik">Totals</th>{nineChunks.map((c, i) => <th key={i}>{shortLabel(c.label)}</th>)}<th className="tot">Gross</th></tr></thead>
-        <tbody>
-          {state.players.map((p) => (
-            <tr key={p.id} className={p.id === me ? "meRow" : ""}>
-              <th className="stik">{p.name}</th>
-              {nineChunks.map((c, i) => <td key={i}>{sumSc(p.id, c.holes) || "–"}</td>)}
-              <td className="tot grand">{sumSc(p.id, course) || "–"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {(() => {
-        const stats = (state as any).stats || {};
-        const anyStats = state.players.some((p) => Object.keys(stats[p.id] || {}).length);
-        if (!anyStats) return null;
-        const ps = (pid: string) => {
-          const st = stats[pid] || {};
-          let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, puttsTot = 0, puttsHoles = 0;
-          for (const h of course) {
-            const cell = st[h.num] || {}; const sc = sp(pid, h.num);
-            if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
-            if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= h.par - 2) girC++; }
-            if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
-          }
-          return { fwHit, fwAtt, girC, girElig, puttsTot, puttsHoles };
-        };
-        return (
-          <table className="nine statsum">
-            <thead><tr><th className="stik">Stats</th><th>Fairways</th><th>GIR</th><th className="tot">Putts</th></tr></thead>
-            <tbody>
-              {state.players.map((p) => { const s = ps(p.id); return (
-                <tr key={p.id} className={p.id === me ? "meRow" : ""}>
-                  <th className="stik">{p.name}</th>
-                  <td>{s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–"}</td>
-                  <td>{s.girElig ? `${s.girC}/${s.girElig}` : "–"}</td>
-                  <td className="tot">{s.puttsHoles ? s.puttsTot : "–"}</td>
-                </tr>
-              ); })}
-            </tbody>
-          </table>
-        );
-      })()}
-      {nineChunks.length > 1 && nineChunks.some((c) => c.label !== "Out" && c.label !== "In") && (
-        <p className="foot">{nineChunks.map((c) => c.label).join(" · ")}</p>
-      )}
-      {useHcp && <p className="foot dotlegend"><span className="popdemo"><i /></span> a dot marks a hole where that player gets a handicap stroke</p>}
-    </div>
-  );
+  const FullCard = () => {
+    const stats = (state as any).stats || {};
+    const anyStats = state.players.some((p) => Object.keys(stats[p.id] || {}).length);
+    const ps = (pid: string) => {
+      const st = stats[pid] || {};
+      let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, puttsTot = 0, puttsHoles = 0;
+      for (const h of course) {
+        const sc = sp(pid, h.num);
+        const vh = validHoleStat(sc, st[h.num]); if (vh.excluded) continue; const cell = vh.cell || {}; // WS-SV — unresolved hole: no stats
+        const hp = playerHole(state, pid, h).par;
+        if (hp >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
+        if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= hp - 2) girC++; }
+        if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
+      }
+      return { fwHit, fwAtt, girC, girElig, puttsTot, puttsHoles };
+    };
+    return (
+      <div className="cardstack">
+        <Scorecard
+          caption={cardCaption}
+          holeNums={holeNumsAll} pars={parsAll} yards={yardsAll} sis={sisAll} nines={cardNines}
+          showNet={useHcp}
+          players={state.players.map((p) => ({
+            key: p.id, name: p.name, isMe: p.id === me,
+            sub: [useHcp && p.hcp != null ? `Handicap ${p.hcp}` : null, playerCardLabel(state, p.id)].filter(Boolean).join(" \u00b7 ") || undefined,
+            scores: course.map((h) => sp(p.id, h.num) ?? null),
+            pops: course.map((h) => popsOn(state, p, h)),
+            cardLabel: playerCardLabel(state, p.id) || undefined,
+            pars: (state as any).playerCards?.[p.id] ? course.map((h) => playerHole(state, p.id, h).par) : undefined,
+            // 2C — editing ONLY for an authorized scoring subject (casual: anyone; managed: own card or a
+            // coordinator). Other golfers' scores stay readable, never editable.
+            canEdit: !state.outing || p.id === me || isAdmin,
+            // A1 — the cell badge covers the hole's strokes AND its stats: an unresolved stat refusal stays visible
+            // on the card after the editor closes.
+            cellStatus: (hi: number) => { const h = course[hi]; const cs = [cellStatus("score", p.id, h.num, sp(p.id, h.num) != null), cellStatus("stat", p.id, h.num, false, "putts"), cellStatus("stat", p.id, h.num, false, "fir")]; return cs.some((c) => c === "conflict" || c === "rejected") ? "attn" : statIssueOf(sp(p.id, h.num), stats[p.id]?.[h.num]) ? "fix" : cs.includes("pending") ? "pending" : undefined; },   // WS-SV — "fix": putts exceed strokes
+          }))}
+          onCellActivate={(pi, hi) => openEditCell(state.players[pi].id, course[hi].num, "card")}
+          notes={nineChunks.length > 1 && nineChunks.some((c) => c.label !== "Out" && c.label !== "In") ? <p className="scard-note">{nineChunks.map((c) => c.label).join(" · ")}</p> : null}
+        />
+        {anyStats && (
+          <ScorecardStats rows={state.players.map((p) => { const s = ps(p.id); return {
+            key: p.id, name: p.name, isMe: p.id === me,
+            fw: s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–", gir: s.girElig ? `${s.girC}/${s.girElig}` : "–", putts: s.puttsHoles ? String(s.puttsTot) : "–",
+          }; })} />
+        )}
+      </div>
+    );
+  };
 
-  // Scramble: one row per foursome (team ball)
+  // Scramble: one row per foursome (team ball) — read-only here; team balls are entered on the hole view.
   const tsp = (g: string, n: number) => (state.teamScores?.[g] || {})[n];
-  const sumTs = (g: string, arr: typeof course) => arr.reduce((s, h) => s + (tsp(g, h.num) || 0), 0);
-  const nineTeam = (holes: typeof course, label: string) => (
-    <table className="nine">
-      <thead>
-        <tr><th className="stik">Hole</th>{holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">{label}</th></tr>
-        <tr className="parrow"><th className="stik">Par</th>{holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{sumPar(holes)}</th></tr>
-      </thead>
-      <tbody>
-        {groups.map((g) => (
-          <tr key={g} className={g === myGroup ? "meRow" : ""}>
-            <th className="stik">Group {g}</th>
-            {holes.map((h) => { const v = tsp(g, h.num); return <td key={h.num} className={`popcell ${v != null ? scoreTone(v - h.par) : ""}`}>{v ?? ""}</td>; })}
-            <td className="tot">{sumTs(g, holes) || ""}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
   const ScrambleCard = () => (
     <div className="cardstack">
-      {sumYards(course) > 0 && <div className="cardtee">Scramble · Par {sumPar(course)} · one team ball per hole</div>}
-      {groups.length === 0 ? <p className="foot">No foursomes have joined yet.</p> : (<>
-        {nineTeam(front, "Out")}
-        {back.length > 0 && nineTeam(back, "In")}
-        <table className="nine totals">
-          <thead><tr><th className="stik">Totals</th><th>Out</th>{back.length > 0 && <th>In</th>}<th className="tot">Gross</th></tr></thead>
-          <tbody>
-            {groups.map((g) => (
-              <tr key={g} className={g === myGroup ? "meRow" : ""}>
-                <th className="stik">Group {g}</th>
-                <td>{sumTs(g, front) || "–"}</td>
-                {back.length > 0 && <td>{sumTs(g, back) || "–"}</td>}
-                <td className="tot grand">{sumTs(g, course) || "–"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </>)}
+      {groups.length === 0 ? <p className="foot">No foursomes have joined yet.</p> : (
+        <Scorecard
+          caption={<>{courseName ? <b>{courseName}</b> : <b>Scramble</b>}{` · one team ball per hole · Par ${sumPar(course)}`}</>}
+          holeNums={holeNumsAll} pars={parsAll} yards={yardsAll} sis={sisAll} nines={cardNines} rowLabel="team"
+          players={groups.map((g) => ({ key: g, name: `Group ${g}`, isMe: g === myGroup, canEdit: false, scores: course.map((h) => tsp(g, h.num) ?? null) }))}
+        />
+      )}
     </div>
   );
 
@@ -827,16 +1068,175 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     <div className="gs">
       <div className="frame">
         <div className="topbar">
-          <div className="mark"><LogoMark size={22} /><span>GREENSIDE</span></div>
+          <div className="mark"><LogoMark size={22} /><span>GS2</span></div>
           <div className="topbar-right">
             <button className="gearbtn" onClick={shareRound} aria-label="Share scorecard"><Share2 size={18} /></button>
-            <button className="gearbtn chatbtn" onClick={() => { setChatOpen(true); setChatUnread(0); }} aria-label="Group chat">
+            {/* TOUR7b: a tournament round sends chat only to its golfers, so a visitor gets no chat button */}
+            {!((state as any).tournament && !isAdmin && !(me && state.players.some((p) => p.id === me))) && <button className="gearbtn chatbtn" onClick={() => { setChatOpen(true); setChatUnread(0); }} aria-label="Group chat">
               <MessageCircle size={18} />{chatUnread > 0 && <span className="chatbadge">{chatUnread > 9 ? "9+" : chatUnread}</span>}
-            </button>
+            </button>}
             {(!state.outing || isAdmin) && <button className="gearbtn" onClick={openEdit} aria-label="Edit round"><Settings size={18} /></button>}
-            <div className={`live ${connected ? "on" : ""}`}><span className="dot" />{connected ? "LIVE" : "···"}</div>
+            {(() => {
+              // Package B B-1 — subtle, honest sync state: conflict/failure > saved-on-device (offline) >
+              // waiting-to-sync (online) > confirmed. Never alarming during normal play.
+              const conflictN = syncInfo?.conflicts?.length || 0;
+              const rejectN = syncInfo?.rejections?.length || 0;
+              const pend = (syncInfo?.pending || 0) + (syncInfo?.picks || 0);   // score changes + side-game picks not yet shown back by the round
+              if (syncInfo?.storageError) return <div className="live sync err" title="Couldn't save on this device"><span className="dot" />Save error</div>;
+              // Obligation 3 — a terminal rejection is unresolved work; never show LIVE while one is outstanding.
+              if (rejectN > 0) return <div className="live sync err" title="Some scores were rejected by the server and need attention"><span className="dot" />Fix {rejectN}</div>;
+              if (conflictN > 0) return <div className="live sync warn" title="A newer score exists on the server"><span className="dot" />Review {conflictN}</div>;
+              // A side-game pick the round refused is unresolved work too: never LIVE while one is waiting for the golfer.
+              if ((syncInfo?.pickRefused?.length || 0) > 0) return <div className="live sync warn" title="A side-game pick was not saved"><span className="dot" />Review {syncInfo.pickRefused!.length}</div>;
+              // Honest durability: on the in-memory fallback (no IndexedDB) an offline score is NOT durable
+              // across a reload, so never show a "saved" indication for it.
+              if (pend > 0 && !connected && syncInfo?.durable === false) return <div className="live sync warn" title="Scores can't be stored durably on this device while offline"><span className="dot" />{pend} unsynced</div>;
+              if (pend > 0 && !connected) return <div className="live sync dev" title="Saved on this device; will sync when back online"><span className="dot" />Saved · {pend} offline</div>;
+              if (pend > 0) return <div className="live sync wait on"><span className="dot" />Saving {pend}…</div>;
+              return <div className={`live ${connected ? "on" : ""}`}><span className="dot" />{connected ? "LIVE" : "···"}</div>;
+            })()}
           </div>
         </div>
+
+        {(syncInfo?.conflicts?.length || 0) > 0 && (
+          <div className="conflictbar">
+            <div className="conflictbar-h">Review {syncInfo.conflicts.length} score{syncInfo.conflicts.length === 1 ? "" : "s"} changed elsewhere</div>
+            {syncInfo.conflicts.slice(0, 4).map((c) => {
+              const nm = state.players.find((p) => p.id === c.player)?.name?.split(" ")[0] || (c.kind === "teamScore" ? `Team ${c.group}` : "Player");
+              const label = c.kind === "stat" ? `${nm} H${c.hole} ${c.key}` : `${nm} · Hole ${c.hole}`;
+              return (
+                <div className="conflictrow" key={c.opId}>
+                  <span className="conflict-what">{label}</span>
+                  <span className="conflict-vals">yours <b>{String(c.value ?? "—")}</b> · theirs <b>{String(c.serverValue ?? "—")}</b></span>
+                  <span className="conflict-acts">
+                    <button className="cf-keep" onClick={() => keepMine(c)}>Keep mine</button>
+                    <button className="cf-use" onClick={() => useServer(c)}>Use theirs</button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {(syncInfo?.rejections?.length || 0) > 0 && (
+          <div className="conflictbar">
+            <div className="conflictbar-h">Fix {syncInfo.rejections.length} score{syncInfo.rejections.length === 1 ? "" : "s"} the server couldn't accept</div>
+            {syncInfo.rejections.slice(0, 4).map((r) => {
+              const nm = state.players.find((p) => p.id === r.player)?.name?.split(" ")[0] || (r.kind === "teamScore" ? `Team ${r.group}` : "Player");
+              const label = r.kind === "stat" ? `${nm} H${r.hole} ${r.key}` : `${nm} · Hole ${r.hole}`;
+              const why = roundRejectWhy(r.rejected);
+              return (
+                <div className="conflictrow" key={r.opId}>
+                  <span className="conflict-what">{label}</span>
+                  <span className="conflict-vals">tried <b>{String(r.value ?? "—")}</b> · {why}</span>
+                  <span className="conflict-acts">
+                    <button className="cf-keep" onClick={() => retryRejected(r)}>Try again</button>
+                    <button className="cf-use" onClick={() => discardRejected(r)}>Discard</button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {((syncInfo?.pickRefused?.length || 0) > 0 || syncInfo?.pickStoreError || (syncInfo?.picksElsewhere || 0) > 0) && (() => {
+          // Side-game picks (wolf partner, Bingo Bango Bongo, presses) that did not reach the round as tapped. Nothing
+          // is dropped quietly: each refused pick stays here, with the reason, until the golfer dismisses or retries it.
+          const nameOf = (id: string) => state.players.find((p) => p.id === id)?.name || "a golfer";
+          const refused = syncInfo.pickRefused || [], held = syncInfo.picksElsewhere || 0;
+          return (
+            <div className="conflictbar" data-testid="pickbar" role="status">
+              {(refused.length > 0 || syncInfo.pickStoreError) && <div className="conflictbar-h">Side-game {refused.length + (syncInfo.pickStoreError ? 1 : 0) === 1 ? "pick" : "picks"} not saved</div>}
+              {syncInfo.pickStoreError && (
+                <div className="conflictrow" data-testid="pick-store-error">
+                  <span className="conflict-what">This phone could not store your last pick, so it was not kept.</span>
+                  <span className="conflict-vals">Check the phone's storage, then tap it again.</span>
+                  <span className="conflict-acts"><button className="cf-use" onClick={dismissPickStoreError}>Dismiss</button></span>
+                </div>
+              )}
+              {refused.slice(0, 6).map((r) => {
+                const p = intentOfEntry(r);
+                return (
+                  <div className="conflictrow" key={r.opId} data-testid="pick-refused">
+                    <span className="conflict-what">{p ? pickWhat(p, nameOf) : `Side-game pick on hole ${r.hole}`}</span>
+                    <span className="conflict-vals">Not saved: {pickWhy(r.rejected)}.</span>
+                    <span className="conflict-acts">
+                      {p && pickRetryable(r.rejected) && <button className="cf-keep" onClick={() => retryPick(r)}>Try again</button>}
+                      <button className="cf-use" onClick={() => dismissPick(r)}>Dismiss</button>
+                    </span>
+                  </div>
+                );
+              })}
+              {refused.length > 6 && <div className="conflictrow"><span className="conflict-vals">and {refused.length - 6} more</span></div>}
+              {held > 0 && (
+                <div className="conflictrow" data-testid="pick-held-elsewhere">
+                  <span className="conflict-vals">{held} side-game {held === 1 ? "pick" : "picks"} made on this phone under a different sign-in or seat {held === 1 ? "is" : "are"} kept, and will be sent only when that golfer opens this round here again.</span>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {editCell && (() => {
+          // OWNER-3 — the ONE shared score-and-statistics editor (strokes + putts + fairway), opened from the
+          // hole view dock and from any editable Full Card cell. Every change goes through the durable outbox.
+          const ep = state.players.find((p) => p.id === editCell.pid);
+          const eIdx = course.findIndex((h) => h.num === editCell.hole);
+          const eh = course[eIdx] || { num: editCell.hole, par: 4, yards: 0, si: 0 } as any;
+          const ev = (state.scores[editCell.pid] || {})[editCell.hole];
+          const est = ((state as any).stats?.[editCell.pid] || {})[editCell.hole] || {};
+          const allowed = canEditPid(editCell.pid);
+          const scSt = cellStatus("score", editCell.pid, editCell.hole, ev != null);
+          const next = eIdx >= 0 && eIdx < course.length - 1 ? course[eIdx + 1] : null;
+          // A1 — honest per-field operation state + this cell's unresolved refusals/conflicts with recovery.
+          const opOf = (st: string, has: boolean): OpState => st === "rejected" || st === "conflict" ? "rejected" : st === "pending" ? (!connected ? (syncInfo?.durable === false ? "local" : "offline") : "saving") : has ? "saved" : "none";
+          const ops = allowed ? { score: opOf(scSt, ev != null), putts: opOf(cellStatus("stat", editCell.pid, editCell.hole, est.putts != null, "putts"), est.putts != null), fairway: opOf(cellStatus("stat", editCell.pid, editCell.hole, est.fir != null, "fir"), est.fir != null) } : undefined;
+          const mine = (e: OutboxEntry) => e.player === editCell.pid && e.hole === editCell.hole && (e.kind === "score" || e.kind === "clear" || e.kind === "stat");
+          // WS-SV — who may change this golfer's recorded putts (score permission != stat permission).
+          const svLock = statLockReason({ recorded: est.putts != null, isSelf: editCell.pid === me, isAdmin, by: (state as any).statBy?.[editCell.pid]?.[editCell.hole]?.putts, myTag: "g:" + (me || "-"), golferName: ep?.name });
+          const svSetPutts = (v: number | null) => sendStat(editCell.pid, editCell.hole, "putts", v);
+          const issues: EditorIssue[] = !allowed ? [] : [
+            ...(syncInfo?.rejections || []).filter(mine).map((r) => ({ id: r.opId, what: opWhat(r),
+              why: `tried ${opVal(r)} · ${integrityWhy(r.rejected, { strokes: ev ?? null, putts: est.putts ?? null, value: r.value }) || roundRejectWhy(r.rejected)}`,
+              actions: fixActionsFor(r, { strokes: ev ?? null, putts: est.putts ?? null, locked: svLock, setPutts: svSetPutts, retry: () => retryRejected(r), discard: () => discardRejected(r) })
+                || [{ label: "Try again", onClick: () => retryRejected(r), primary: true }, { label: "Discard", onClick: () => discardRejected(r) }] })),
+            ...(syncInfo?.conflicts || []).filter(mine).map((c) => ({ id: c.opId, what: opWhat(c), why: `changed elsewhere — yours ${opVal(c)}, theirs ${opVal({ ...c, value: c.serverValue })}`,
+              actions: [{ label: "Keep mine", onClick: () => keepMine(c), primary: true }, { label: "Use theirs", onClick: () => useServer(c) }] })),
+          ];
+          const saveNote = !allowed ? null : syncInfo?.storageError ? { tone: "err" as const, text: "Couldn't store this on the device — check storage, then try again." } : undefined;
+          return (
+            <ScoreEditor
+              hole={(() => { const ph = ep ? playerHole(state, ep.id, eh) : eh; return { num: eh.num, par: ph.par, yards: ph.yards || eh.yards, si: ph.si }; })()}
+              entity={{ name: ep?.name || "Player", kind: "golfer", isMe: editCell.pid === me, sub: state.outing && ep?.group ? `Group ${ep.group}` : undefined }}
+              pops={ep ? popsOn(state, ep, eh) : 0}
+              cellId={`${code}:${editCell.pid}:${editCell.hole}:score`}
+              value={ev ?? null}
+              status={scSt}
+              rev={cellBasis("score", editCell.pid, editCell.hole)}
+              ackRev={cellAckedRev("score", editCell.pid, editCell.hole)}
+              onAdjust={(d) => sendScore(editCell.pid, editCell.hole, Math.max(1, (ev ?? eh.par) + d))}
+              onSet={(val) => sendScore(editCell.pid, editCell.hole, val)}
+              onClear={() => sendClear(editCell.pid, editCell.hole)}
+              onUndo={(val, exp) => val == null ? sendUndo("clear", editCell.pid, editCell.hole, null, exp) : sendUndo("score", editCell.pid, editCell.hole, val, exp)}
+              scoreTone={scoreTone}
+              stats={{
+                putts: (est.putts ?? null) as number | null,
+                fairway: fairwayOf(est),
+                onPutts: (v) => sendStat(editCell.pid, editCell.hole, "putts", v),
+                onFairway: (v) => sendStat(editCell.pid, editCell.hole, "fir", firWire(v)),
+              }}
+              ops={ops}
+              issues={issues}
+              puttsLocked={svLock}
+              readOnly={!allowed}
+              readOnlyNote={state.outing ? "View only — you can score your own group's card." : undefined}
+              saveNote={saveNote}
+              onClose={closeEditCell}
+              onNext={editCell.seq && next ? () => { setEditCell({ ...editCell, hole: next.num, seq: (state.scores[editCell.pid] || {})[next.num] == null }); if (editCell.from === "hole") setHoleIdx(eIdx + 1); } : undefined}
+              nextLabel={next ? `Save & next · Hole ${next.num}` : undefined}
+            />
+          );
+        })()}
 
         {settleOpen && settle && (() => {
           const nameOf = (id: string) => state.players.find((p) => p.id === id)?.name || "Player";
@@ -847,12 +1247,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           };
           const netSorted = Object.entries(settle.net).sort((a, b) => b[1] - a[1]);
           return (
-            <div className="chatwrap" onClick={() => setSettleOpen(false)}>
-              <div className="settlecard" onClick={(e) => e.stopPropagation()}>
-                <div className="chathead">
-                  <div><h3>Settle up</h3><span className="chatsub">{Object.keys(settle.byGame).length} game{Object.keys(settle.byGame).length === 1 ? "" : "s"} · live as scores come in</span></div>
-                  <button className="xbtn" onClick={() => setSettleOpen(false)}>✕</button>
-                </div>
+            <Sheet title="Settle up" subtitle={`${Object.keys(settle.byGame).length} game${Object.keys(settle.byGame).length === 1 ? "" : "s"} · live as scores come in`} backdropClassName="chatwrap" className="settlecard" bodyClassName="m9-flex" headClassName="chathead" closeClassName="xbtn" onClose={() => setSettleOpen(false)}>
                 <div className="settlebody">
                   <div className="set-h">Who pays whom <span>{settle.tx.length} payment{settle.tx.length === 1 ? "" : "s"}</span></div>
                   {settle.tx.length === 0 ? <div className="set-allsquare">All square — nobody owes anything yet.</div> : settle.tx.map((t, i) => {
@@ -890,18 +1285,18 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   ))}
                   <div className="set-note">Venmo opens prefilled with the amount — pick the person there — or use Mark paid for cash. Updates live; settle once the round's done.</div>
                 </div>
-              </div>
-            </div>
+            </Sheet>
           );
         })()}
 
+        {liveBlocked && (
+          <div className="livenote" role="alert" data-testid="live-blocked">
+            <span><b>No connection.</b> {liveBlocked.what} was not sent, and nothing was changed. Do it again when this phone is back online.</span>
+            <button onClick={clearLiveBlocked}>Dismiss</button>
+          </div>
+        )}
         {chatOpen && (
-          <div className="chatwrap" onClick={() => setChatOpen(false)}>
-            <div className="chatcard" onClick={(e) => e.stopPropagation()}>
-              <div className="chathead">
-                <div><h3>Group chat</h3><span className="chatsub">Everyone in {code} · keep it quick</span></div>
-                <button className="xbtn" onClick={() => setChatOpen(false)}>✕</button>
-              </div>
+          <Sheet title="Group chat" subtitle={`Everyone in ${code} · keep it quick`} backdropClassName="chatwrap" className="chatcard" bodyClassName="m9-flex" headClassName="chathead" closeClassName="xbtn" onClose={() => setChatOpen(false)}>{/* an unsent message stays as a draft */}
               <div className="chatlog">
                 {chatMsgs.length === 0 && <div className="chatempty">No messages yet. Say hi to the group, share where you are, or wave the foursome behind through.</div>}
                 {chatMsgs.map((m: any) => {
@@ -922,29 +1317,23 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <button onClick={sendChatMsg} disabled={!me || !chatText.trim()} aria-label="Send"><Send size={18} /></button>
               </div>
               {!me && <div className="chatclaim">Pick your name on the scorecard to join the chat.</div>}
-            </div>
-          </div>
+          </Sheet>
         )}
 
         {editing && (
-          <div className="editwrap" onClick={() => setEditing(false)}>
-            <div className="editcard" onClick={(e) => e.stopPropagation()}>
-              <div className="edithead"><h3>Edit round</h3><button className="xbtn" onClick={() => setEditing(false)}>✕</button></div>
+          <Sheet title="Edit round" backdropClassName="editwrap" className="editcard" onClose={() => setEditing(false)} dirty={JSON.stringify([edFormats, edGames, edHcp, edStakes, edTeams, edG]) !== edBase.current} dirtyMessage="Discard your changes to this round?">
               <p className="hint left">Changes apply to everyone in this round, live. The course can't be changed here.</p>
 
-              <label className="edlabel">Scoring</label>
-              <div className="chiprow">
-                {FORMAT_DEFS.map((f) => (
-                  <button key={f.id} className={`chip ${edFormats[f.id] ? "on" : ""}`} onClick={() => setEdFormats({ ...edFormats, [f.id]: !edFormats[f.id] })}>{f.label}</button>
-                ))}
-              </div>
-
-              {!state.outing && (
+              {edG && !state.outing ? (
+                /* GAMES9 — the same Format + Side games fields as round setup (searchable picker, rules & settings). */
+                <GamesField value={edG} players={state.players.map((p) => ({ id: p.id, name: p.name }))}
+                  onChange={(v) => { setEdG(v); const gp = payloadFromGames(v, state as any); setEdFormats(gp.formats); setEdGames(gp.games); }} />
+              ) : (
                 <>
-                  <label className="edlabel">Side games</label>
+                  <label className="edlabel">Scoring</label>
                   <div className="chiprow">
-                    {GAME_DEFS.map((f) => (
-                      <button key={f.id} className={`chip ${edGames[f.id] ? "on" : ""}`} onClick={() => setEdGames({ ...edGames, [f.id]: !edGames[f.id] })}>{f.label}</button>
+                    {FORMAT_DEFS.map((f) => (
+                      <button key={f.id} className={`chip ${edFormats[f.id] ? "on" : ""}`} onClick={() => setEdFormats({ ...edFormats, [f.id]: !edFormats[f.id] })}>{f.label}</button>
                     ))}
                   </div>
                 </>
@@ -1010,14 +1399,19 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <button className="ghostbtn" onClick={() => setEditing(false)}>Cancel</button>
                 <button className="primary" onClick={saveEdit} disabled={!Object.values(edFormats).some(Boolean)}>Save changes</button>
               </div>
-            </div>
-          </div>
+          </Sheet>
         )}
 
-        {tab === "board" ? (
+        {/* LOAD9 — Leaderboard <-> Play keeps the hole map (PERF8 kept it only across Hole <-> Scorecard): once Play has
+            been opened, its view stays mounted but hidden under the Leaderboard, so going back to Play doesn't rebuild
+            the satellite map (2.6 s on a slow phone) and the golfer's pan and selected golfer survive. */}
+        {tab === "board" && (
           <main className="body">
+            <TourEventLink code={code} state={state} />{/* ROUND8 — the one way back to the tournament event */}
+            <LeagueRoundLink state={state} />{/* LGDASH9 — the way back to the league week */}
+            {sponsors.title && <div className="event-title-banner" data-testid="event-title">{sponsors.title}</div>}{/* Workstream G */}
             {sponsors.banner && (sponsors.banner.img || sponsors.banner.name) && (
-              <div className="sponsor-banner">{sponsors.banner.img && <img src={sponsors.banner.img} alt="" />}{sponsors.banner.name && <span>{sponsors.banner.name}</span>}</div>
+              <div className="sponsor-banner" data-testid="sponsor-banner">{sponsors.banner.img && <img src={sponsors.banner.img} alt="" />}{sponsors.banner.name && <span>{sponsors.banner.name}</span>}</div>
             )}
             {settle && (
               <button className="settlebtn" onClick={() => setSettleOpen(true)}>
@@ -1025,65 +1419,105 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               </button>
             )}
             <div className="seg wrap">
+              {boards.filter((b) => b.gameId === (state as any).gameId).map((b) => <button key={b.key} className={`seg-btn ${view === b.key ? "on" : ""}`} onClick={() => setView(b.key)}>{b.name}</button>)}{/* GAMES9 */}
               {enabledFormats.map((f) => (
                 <button key={f} className={`seg-btn ${view === f ? "on" : ""}`} onClick={() => setView(f)}>{FORMAT_LABELS[f]}</button>
               ))}
-              {state.outing && <button className={`seg-btn ${view === "teams" ? "on" : ""}`} onClick={() => setView("teams")}>Teams</button>}
-              {state.outing && <button className={`seg-btn ${view === "fieldskins" ? "on" : ""}`} onClick={() => setView("fieldskins")}>Skins</button>}
-              {state.outing && <button className={`seg-btn ${view === "contests" ? "on" : ""}`} onClick={() => setView("contests")}>Contests</button>}
-              {state.outing && <button className={`seg-btn ${view === "flights" ? "on" : ""}`} onClick={() => setView("flights")}>Flights</button>}
-              {state.outing && <button className={`seg-btn ${view === "results" ? "on" : ""}`} onClick={() => setView("results")}>Results</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "teams" ? "on" : ""}`} onClick={() => setView("teams")}>Teams</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "fieldskins" ? "on" : ""}`} onClick={() => setView("fieldskins")}>Skins</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "contests" ? "on" : ""}`} onClick={() => setView("contests")}>Contests</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "flights" ? "on" : ""}`} onClick={() => setView("flights")}>Flights</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "results" ? "on" : ""}`} onClick={() => setView("results")}>Results</button>}
+              {boards.filter((b) => b.gameId !== (state as any).gameId).map((b) => <button key={b.key} className={`seg-btn ${view === b.key ? "on" : ""}`} onClick={() => setView(b.key)}>{b.name}</button>)}{/* GAMES9 side games */}
             </div>
 
-            {getLeagues().length > 0 && totalThru > 0 && (
-              <button className="leaguesubmit" onClick={() => setLeagueSheet(true)}><Trophy size={15} /> Submit to league</button>
+            {canFileLeague && totalThru > 0 && (
+              <button className="leaguesubmit" onClick={openLeagueSheet}><Trophy size={15} /> Submit to league</button>
             )}
 
-            {view === "teams" ? <TeamsPanel /> : view === "fieldskins" ? <FieldSkinsPanel /> : view === "contests" ? <ContestsPanel /> : view === "flights" ? <FlightsPanel /> : view === "results" ? <ResultsPanel /> : (
+            {/* PERF8 — panels are CALLED, not mounted as <Panel />: a component defined inside render is a new type on
+                every render, so each score/socket update tore the whole panel down and rebuilt it. */}
+            {view.startsWith("g:") && boards.some((b) => b.key === view) ? <GameBoard board={boards.find((b) => b.key === view)!} me={me} /> /* GAMES9 */ : view === "teams" ? TeamsPanel() : view === "fieldskins" ? FieldSkinsPanel() : view === "contests" ? ContestsPanel() : view === "flights" ? FlightsPanel() : view === "results" ? ResultsPanel() : (
               <>
                 <div className="board">
+                  {/* R2-F7 — a net-based view with an UNSET handicap shows the net as PROVISIONAL. */}
                   {standings.map((r, i) => {
                     const v = valueFor(r);
+                    const netView = view !== "gross" && state.handicapMode !== "gross";
+                    const prov = netView && !r.hcpSet; // handicap not set → this net value is provisional
                     return (
                       <div key={r.id} className={`row ${i === 0 && r.thru > 0 ? "lead" : ""} ${r.id === me ? "self" : ""}`} style={{ animationDelay: `${i * 60}ms` }}>
                         <div className="pos">{i === 0 && r.thru > 0 ? <Crown size={16} strokeWidth={2.2} /> : i + 1}</div>
-                        <div className="who"><div className="nm">{r.name}{r.id === me && <em>You</em>}</div><div className="mt">Hcp {r.hcp} · Thru {r.thru === 18 ? "F" : r.thru}</div></div>
-                        <div className={`val ${v.cls}`}>{r.thru === 0 ? "–" : v.txt}{r.thru > 0 && v.unit && <span className="unit">{v.unit}</span>}</div>
+                        <div className="who"><div className="nm">{r.name}{r.id === me && <em>You</em>}{prov && <span className="prov-tag" title="Handicap not set — net is provisional">PROVISIONAL</span>}</div><div className="mt">Hcp {r.hcpSet ? r.hcp : "—"} · Thru {r.thru === 18 ? "F" : r.thru}</div></div>
+                        <div className={`val ${v.cls} ${prov ? "prov" : ""}`}>{r.thru === 0 ? "–" : v.txt}{r.thru > 0 && v.unit && <span className="unit">{v.unit}</span>}</div>
                       </div>
                     );
                   })}
                 </div>
-                <p className="foot">{totalThru === 0 ? "No scores yet — head to the scorecard" : "Updates the instant anyone logs a score"}</p>
+                <p className="foot">{totalThru === 0 ? (me ? "No scores yet. Tap Play to start scoring." : "No scores yet.") : standings.length > 0 && standings.every((r) => r.thru >= (state.course?.length || 18)) ? "Final: every hole is scored" : "Updates the instant anyone logs a score"}</p>
+                {view !== "gross" && state.handicapMode !== "gross" && standings.some((r) => !r.hcpSet) && (
+                  <p className="foot prov-note">Net is provisional for players marked PROVISIONAL — their handicap isn't set yet.</p>
+                )}
               </>
             )}
           </main>
-        ) : (
-          <main className="body">
+        )}
+        {(tab === "score" || playKept) && (
+          <main className="body" style={tab === "score" ? undefined : { display: "none" }} aria-hidden={tab === "score" ? undefined : true}>
+            {/* A league week's card with every hole scored says so where the golfer is scoring, with the way to file it
+                (it used to be offered only on the Leaderboard tab, and nothing followed the last hole). */}
+            {lgStart && canFileLeague && myCardDone && !lgFiled && (
+              <button className="leaguesubmit lg-cardready" data-testid="lg-card-ready" onClick={openLeagueSheet}><Trophy size={15} /> All holes scored. Submit your card to {(state as any).lgStart.league || "the league"}</button>
+            )}
             <div className="seg wrap">
               <button className={`seg-btn ${scView === "hole" ? "on" : ""}`} onClick={() => setScView("hole")}>Hole</button>
-              <button className={`seg-btn ${scView === "card" ? "on" : ""}`} onClick={() => setScView("card")}>Full Card</button>
+              <button className={`seg-btn ${scView === "card" ? "on" : ""}`} onClick={() => setScView("card")}>Scorecard</button>{/* ROUND8 (#11): was "Full Card" */}
               {enabledGames.length > 0 && <button className={`seg-btn ${scView === "games" ? "on" : ""}`} onClick={() => setScView("games")}>Games</button>}
             </div>
-            {scView === "card" ? (state.outing && state.teamMode === "scramble" ? <ScrambleCard /> : <FullCard />) : scView === "games" ? <GamesPanel /> : (
-              <>
+            {/* PERF8 — (1) the Full Card / Games are CALLED, not mounted (see the leaderboard note): opening the score
+                editor or any live update used to remount the whole card. (2) The hole view stays MOUNTED while the Full
+                Card or Games show (parked, display:none): switching back no longer rebuilds the satellite map, and
+                its camera (a golfer's pan) and the selected golfer survive the switch. */}
+            {tab !== "score" ? null /* LOAD9 — parked under the Leaderboard: only the hole view stays */ : scView === "card" ? (state.outing && state.teamMode === "scramble" ? ScrambleCard() : FullCard()) : scView === "games" ? GamesPanel() : null}
+            {(
+              <div className="perf8-holekeep" style={scView === "hole" ? undefined : { display: "none" }}>
             {/* When the satellite map is up it carries the hole selector itself; show this header
                 only for the diagram view or while the map is still loading. */}
-            {(!satView || !holeMap?.available) && (<>
+            {(!satView || holeFallback /* LOAD9 */) && (<>
             <div className="holehead">
-              <button className="nav" disabled={holeIdx === 0} onClick={() => setHoleIdx((i) => Math.max(0, i - 1))}><ChevronLeft size={20} /></button>
-              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {hole.yards} yds · SI {hole.si}</div></div>
-              <button className="nav" disabled={holeIdx === course.length - 1} onClick={() => setHoleIdx((i) => Math.min(course.length - 1, i + 1))}><ChevronRight size={20} /></button>
+              <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
+              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par}{hole.yards ? <> · {dispDist(hole.yards)} {dispUnit()}</> : null} · SI {hole.si}</div></div>
+              <button className="nav" aria-label="Next hole" disabled={!hnav.canNext} onClick={hnav.next}><ChevronRight size={20} /></button>
             </div>
-            <div className="prog"><span style={{ width: `${((holeIdx + 1) / course.length) * 100}%` }} /></div>
+            <div className="prog"><span style={{ width: `${(hnav.pos / course.length) * 100}%` }} /></div>
             </>)}
             {state.outing && groups.length > 1 && (
               <div className="grpswitch">
                 {groups.map((gname) => (
-                  <button key={gname} className={effGrp === gname ? "on" : ""} onClick={() => setGrp(gname)}>Group {gname}</button>
+                  <button key={gname} className={effGrp === gname ? "on" : ""} onClick={() => setGrp(gname)}>Group {gname}{me && gname === groupOfP(me) ? " · You" : ""}</button>
                 ))}
               </div>
             )}
+            {viewOnlyGroup && (
+              <div className="rd-viewonly" role="status"><Lock size={14} /> <b>Group {effGrp} — view only.</b>{me && groupOfP(me) ? <button onClick={() => setGrp(groupOfP(me) as string)}>Back to Group {groupOfP(me)}</button> : null}</div>
+            )}
+            {state.outing && gciLoc && (
+              <div className="rd-invite">
+                <button className="rd-invite-btn" onClick={() => setShowInvite((v) => !v)} aria-expanded={showInvite}><QrCode size={14} /> {showInvite ? "Hide group QR" : "Invite your group"}</button>
+                {showInvite && (
+                  <div className="rd-invite-panel">
+                    <QRCodeSVG value={`${location.origin}${location.pathname}#/gci/${gciLoc.orgId}/${gciLoc.pub}/${effGrp || "1"}`} size={150} level="M" title="Scan to join this group" />
+                    <div className="rd-invite-cap">Others scan to check in and open this same scorecard.</div>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="hole-body">
+            {/* §3 — ONE authoritative scoring surface. The below-map player scorecards render only in the
+                diagram/card view or while the map is still loading; in the satellite view the on-map controls
+                (score, fairway, putts, par entry, group chips) are the single scoring interface — no duplicate
+                scoring cards underneath, no long page scroll. */}
+            {(!satView || holeFallback /* LOAD9 */) && (<>
             {state.outing && state.teamMode === "scramble" ? (
               <div className="cards">
                 {(() => {
@@ -1105,11 +1539,21 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           </span>
                         )}</div>
                         <div className="dots"><span className="ph">one ball · scramble</span></div></div>
-                      <div className="stepper">
-                        <button onClick={() => adjustTeam(-1)} aria-label="minus"><Minus size={18} strokeWidth={2.4} /></button>
-                        <button className={`num ${ts != null ? scoreTone(rel as number) : ""}`} onClick={setTeamPar}><span className={ts == null ? "ghost" : ""}>{ts ?? hole.par}</span>{rel != null && <small className={toParClass(rel)}>{fmtToPar(rel)}</small>}</button>
-                        <button onClick={() => adjustTeam(1)} aria-label="plus"><Plus size={18} strokeWidth={2.4} /></button>
-                      </div>
+                      <ScorePad
+                        cellId={`${code}:team:${g}:${hole.num}`}
+                        label={`Group ${g} team`}
+                        value={ts ?? null}
+                        par={hole.par}
+                        rel={rel as number | null}
+                        status={cellStatus("teamScore", "", hole.num, ts != null, undefined, g)}
+                        rev={cellBasis("teamScore", "", hole.num, undefined, g)}
+                        ackRev={cellAckedRev("teamScore", "", hole.num, undefined, g)}
+                        onAdjust={(d) => adjustTeam(d)}
+                        onSet={(v) => sendTeamScore(g, hole.num, v)}
+                        onClear={() => sendTeamClear(g, hole.num)}
+                        onUndo={(v, exp) => sendUndo("teamScore", "", hole.num, v, exp, undefined, g)}
+                        scoreTone={scoreTone}
+                      />
                     </div>
                   );
                 })()}
@@ -1117,16 +1561,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             ) : (
             <>
             <div className="statline">
-              <button className={`statstoggle ${trackStats ? "on" : ""}`} onClick={toggleStats}>{trackStats ? "Tracking fairways & putts" : "Track fairways & putts"}</button>
+              {/* OWNER5B (PREMIUM #38) — a real switch: the control reads as one, its state is the switch, the label never changes */}
+              <button type="button" role="switch" aria-checked={!!trackStats} className={`statstoggle ${trackStats ? "on" : ""}`} onClick={toggleStats}><span className="st-sw" aria-hidden="true"><i /></span>Track fairways &amp; putts</button>
             </div>
             <div className="cards">
               {state.players.filter((p) => !state.outing || (p.group || "1") === effGrp).map((p) => {
-                const rec = useHcp ? strokesOn(p.hcp, hole.si) : 0;
+                const rec = popsOn(state, p, hole);
                 const val = (state.scores[p.id] || {})[hole.num];
-                const rel = val != null ? val - hole.par : null;
+                const rel = val != null ? val - playerHole(state, p.id, hole).par : null; // this golfer's own par (tee / category)
                 const sc = state.scores[p.id] || {};
                 const ppPlayed = course.filter((h) => sc[h.num] != null);
-                const toPar = ppPlayed.reduce((s, h) => s + (sc[h.num] - h.par), 0);
+                const toPar = ppPlayed.reduce((s, h) => s + (sc[h.num] - playerHole(state, p.id, h).par), 0);
                 return (
                   <div key={p.id} className={`pcard ${p.id === me ? "self" : ""}`}>
                     <div className="pinfo"><div className="pn">{p.name}{p.id === me && <em>You</em>}
@@ -1136,15 +1581,27 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {fmtToPar(toPar)}
                         </span>
                       )}</div>
-                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? "scratch here" : "gross")}</span></div></div>
-                    <div className="stepper">
-                      <button onClick={() => adjust(p.id, -1)} aria-label="minus"><Minus size={18} strokeWidth={2.4} /></button>
-                      <button className={`num ${val != null ? scoreTone(rel as number) : ""}`} onClick={() => setPar(p.id)}><span className={val == null ? "ghost" : ""}>{val ?? hole.par}</span>{rel != null && <small className={toParClass(rel)}>{fmtToPar(rel)}</small>}</button>
-                      <button onClick={() => adjust(p.id, 1)} aria-label="plus"><Plus size={18} strokeWidth={2.4} /></button>
-                    </div>
+                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? (p.hcp ? "no stroke here" : "scratch") : "gross") /* OWNER5B (PREMIUM #38) — "scratch" only for a 0 handicap */}</span>
+                        {(() => { const oh = playerHole(state, p.id, hole); if (oh === hole || (oh.par === hole.par && oh.si === hole.si)) return null; // tee categories: say why this golfer's par / strokes differ here
+                          return <span className="ph" data-testid={`own-row-${p.id}`}>{` \u00b7 ${playerCardLabel(state, p.id) || "Own card"}: par ${oh.par}, SI ${oh.si}`}</span>; })()}</div></div>
+                    <ScorePad
+                      cellId={`${code}:${p.id}:${hole.num}:score`}
+                      label={p.name}
+                      value={val ?? null}
+                      par={playerHole(state, p.id, hole).par}
+                      rel={rel as number | null}
+                      status={cellStatus("score", p.id, hole.num, val != null)}
+                      rev={cellBasis("score", p.id, hole.num)}
+                      ackRev={cellAckedRev("score", p.id, hole.num)}
+                      onAdjust={(d) => { const t = Math.max(1, (val ?? hole.par) + d); const m = strokesBlock(t, (state as any).stats?.[p.id]?.[hole.num]?.putts ?? null, p.id === me && trackStats); if (m) { setSvNote({ pid: p.id, hole: hole.num, text: m }); return; } setSvNote(null); adjust(p.id, d); }}
+                      onSet={(v) => { const m = strokesBlock(v, (state as any).stats?.[p.id]?.[hole.num]?.putts ?? null, p.id === me && trackStats); if (m) { setSvNote({ pid: p.id, hole: hole.num, text: m }); return; } setSvNote(null); sendScore(p.id, hole.num, v); }}
+                      onClear={() => sendClear(p.id, hole.num)}
+                      onUndo={(v, exp) => v == null ? sendUndo("clear", p.id, hole.num, null, exp) : sendUndo("score", p.id, hole.num, v, exp)}
+                      scoreTone={scoreTone}
+                    />
+                    {svNote && svNote.pid === p.id && svNote.hole === hole.num && <p className="sv2-step-note" role="alert">{svNote.text}</p>}
                     {trackStats && (() => {
                       const stc = (state.stats?.[p.id] || {})[hole.num] || {};
-                      const firV = stc.fir as boolean | undefined;
                       const puttsV = stc.putts as number | undefined;
                       const gir = val != null && puttsV != null ? val - puttsV <= hole.par - 2 : null;
                       return (
@@ -1152,15 +1609,15 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {hole.par >= 4 && (
                             <div className="statgrp">
                               <span className="stat-lbl">FW</span>
-                              <button className={`fwb ${firV === true ? "hit" : ""}`} onClick={() => sendStat(p.id, hole.num, "fir", firV === true ? null : true)} aria-label="fairway hit"><Check size={13} strokeWidth={3} /></button>
-                              <button className={`fwb ${firV === false ? "miss" : ""}`} onClick={() => sendStat(p.id, hole.num, "fir", firV === false ? null : false)} aria-label="fairway miss"><X size={13} strokeWidth={3} /></button>
+                              {/* STATS9 — Left · Hit · Right, the same choices + wire value as the map dock and the score editor (was hit / miss only: the direction was lost at the source) */}
+                              <FairwayPick value={fairwayOf(stc)} onChange={(v) => sendStat(p.id, hole.num, "fir", firWire(v))} />
                             </div>
                           )}
                           <div className="statgrp">
                             <span className="stat-lbl">Putts</span>
                             <button className="pbtn" onClick={() => { if (puttsV == null) return; const n = puttsV - 1; sendStat(p.id, hole.num, "putts", n < 0 ? null : n); }} aria-label="putts minus"><Minus size={13} strokeWidth={2.6} /></button>
                             <span className="pnum">{puttsV ?? "–"}</span>
-                            <button className="pbtn" onClick={() => sendStat(p.id, hole.num, "putts", Math.min(10, (puttsV ?? 0) + 1))} aria-label="putts plus"><Plus size={13} strokeWidth={2.6} /></button>
+                            <button className={`pbtn${val != null && (puttsV ?? 0) >= puttsCap(val) ? " sv2-capped" : ""}`} aria-disabled={(val != null && (puttsV ?? 0) >= puttsCap(val)) || undefined} title={val != null && (puttsV ?? 0) >= puttsCap(val) ? "Putts can't be more than strokes" : undefined} onClick={() => { if (val != null && (puttsV ?? 0) >= puttsCap(val)) return; sendStat(p.id, hole.num, "putts", Math.min(puttsCap(val), (puttsV ?? 0) + 1)); }} aria-label="putts plus"><Plus size={13} strokeWidth={2.6} /></button>
                           </div>
                           {gir != null && <span className={`girb ${gir ? "on" : ""}`}>GIR</span>}
                         </div>
@@ -1172,40 +1629,27 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             </div>
             </>
             )}
+            </>)}
             {sponsors.holes?.[hole.num] && (
-              <div className="sponsor-hole">
+              <div className="sponsor-hole" data-testid="sponsor-hole">
                 {sponsors.holes[hole.num].img && <img src={sponsors.holes[hole.num].img} alt="" />}
                 <span>Hole {hole.num} sponsored by <b>{sponsors.holes[hole.num].name || "our partner"}</b></span>
               </div>
             )}
-            <ContestCard />
+            <div className="kbd-hint" aria-hidden="true">
+              <span className="kbd-hint-lbl">Keyboard</span>
+              <span><kbd>1</kbd>–<kbd>9</kbd> score</span>
+              <span><kbd>+</kbd> <kbd>−</kbd> adjust</span>
+              <span><kbd>⌫</kbd> clear</span>
+              <span><kbd>[</kbd> <kbd>]</kbd> hole</span>
+            </div>
+            {/* WS-A2 — called, not mounted as <ContestCard />: a component defined inside render is a NEW type on every
+                render, so each keystroke remounted the input and dropped focus (and the phone keyboard). */}
+            {ContestCard()}
+            <div className="hole-map-col">
             {(() => {
-              if (geoLoading && (hmLat == null || hmLng == null)) return <div className="holemap-empty"><span className="spin sm" /> Finding {courseName || "this course"} on the map…</div>;
-              if (holeMap == null) return <div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>;
-              if (holeMap.retry) return (
-                <div className="holemap-empty">
-                  Couldn't load the hole map — the map service is slow right now.
-                  <button className="hm-maplink" onClick={() => setHmReload((n) => n + 1)}><RefreshCw size={13} /> Try again</button>
-                </div>
-              );
-              let hm = holeMap.available && Array.isArray(holeMap.holes) ? holeMap.holes.find((h: any) => h.ref === hole.num) : null;
-              const canCapture = !hm && hmLat != null && hmLng != null && Number.isFinite(hmLat) && Number.isFinite(hmLng);
-              if (!hm && !canCapture) {
-                return (
-                  <div className="holemap-empty">
-                    {courseName ? `Couldn't find ${courseName} on the map automatically.` : "No course location to map from."} You can still enter scores on the Full Card.
-                    <button className="hm-maplink" onClick={() => setHmReload((n) => n + 1)}><RefreshCw size={13} /> Try again</button>
-                  </div>
-                );
-              }
-              // A hole is "playable" once it has a green; until then we offer two-point mapping (seeding
-              // the tee pin from any stored tee). Skip dismisses mapping for this hole without blocking play.
-              const needsGreen = !hm || !Array.isArray(hm.greenC);
-              const capture = needsGreen && !skipMap.has(hole.num);
-              if (!hm) {
-                hm = { ref: hole.num, par: hole.par, line: [], tee: null, green: null, greenC: null, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0, endpoints: { tee: false, green: false } };
-              }
-              const hasHole = hm && Array.isArray(hm.greenC);
+              // R-SHARED-1 — the everyday (stroke-play / outing / league / tournament) HoleFormatAdapter. Rules and
+              // permissions only; the whole personal hole experience is the shared <HoleExperience>.
               const fresh = Date.now() - 30000;
               const groupOthers = Object.entries(positions)
                 .filter(([id, p]) => id !== me && (p as any).ts >= fresh)
@@ -1215,82 +1659,87 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   return { lat: (p as any).lat, lng: (p as any).lng, name: state.players[pi].name.split(" ")[0], color: GROUP_COLORS[pi % GROUP_COLORS.length] };
                 })
                 .filter(Boolean) as { lat: number; lng: number; name: string; color: string }[];
-              // Group scores for the on-map right rail (you first, then the rest of your group).
+              // Group scores for the on-map totals (you first, then the rest of your group).
               const glPlayers = state.players
                 .filter((p) => !state.outing || (p.group || "1") === effGrp)
                 .map((p) => {
                   const sc = state.scores[p.id] || {};
                   const ppPlayed = course.filter((h) => sc[h.num] != null);
                   const toPar = ppPlayed.reduce((s, h) => s + (sc[h.num] - h.par), 0);
-                  return { id: p.id, name: p.name, isMe: p.id === me, val: sc[hole.num] ?? null, toParTxt: ppPlayed.length > 0 ? fmtToPar(toPar) : "", toParCls: toParClass(toPar) };
+                  return { id: p.id, name: p.name, isMe: p.id === me, val: sc[hole.num] ?? null, putts: ((state as any).stats?.[p.id]?.[hole.num]?.putts ?? null) as number | null /* SV2 */, toParTxt: ppPlayed.length > 0 ? fmtToPar(toPar) : "", toParCls: toParClass(toPar) };
                 })
                 .sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
               const myHcp = state.players.find((p: any) => p.id === me)?.hcp ?? 0;
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
-              return (
-                <div className="holemap-wrap">
-                  {capture
-                    ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key={`h${hole.num}-c`} hole={hm} me={gps}
-                        capture center={[hmLat, hmLng]} saving={savingHole} expectedYards={hole.yards}
-                        onSaveHole={(ends) => saveHole(hole.num, hole.par, ends)}
-                        onSkip={() => setSkipMap((s) => new Set(s).add(hole.num))}
-                        nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }} /></Suspense>
-                    : hasHole
-                      ? (satView
-                          ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key={`h${hole.num}-m`} hole={hm} me={gps} saving={savingHole}
-                              nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }}
-                              track={me ? { on: trackStats, strokes: useHcp ? strokesOn(myHcp, hole.si) : 0, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined}
-                              players={glPlayers}
-                              onAdjust={(id, d) => adjust(id, d)}
-                              onScorePar={(id) => setPar(id)} /></Suspense>
-                          : <HoleMap hole={hm} me={gps} others={groupOthers} weather={weather} shots={shots[hole.num] || []} />)
-                      : <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => setSkipMap((s) => { const n = new Set(s); n.delete(hole.num); return n; })}><MapPin size={13} /> Map this hole</button>You can still enter scores on the Full Card.</div>}
-                  {hasHole && !capture && (<>
-                  <div className="holemap-legend">
-                    <span className="lg lg-t">Tee</span><span className="lg lg-f">Fairway</span>
-                    <span className="lg lg-r">Rough</span><span className="lg lg-g">Green</span>
-                    <span className="lg lg-b">Bunker</span><span className="lg lg-w">Water</span>
-                  </div>
-                  <button className={`locbtn ${gps ? "on" : ""}`} onClick={toggleGps}>
-                    <MapPin size={15} />{gps ? "Stop tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}
-                  </button>
-                  {gps && me && (
+              const myPops = me ? popsOn(state, { id: me, hcp: myHcp }, hole) : 0;
+              // Tournament / outing: another group's hole is view-only (the server refuses those writes).
+              const scoreHere = !viewOnlyGroup;
+              // A scramble outing plays ONE ball per group: the on-map dock is that group's team score (the same
+              // cell the diagram view's team card writes), never a golfer's individual score, and it carries no
+              // per-golfer handicap strokes, putts or fairway.
+              const scr = !!state.outing && state.teamMode === "scramble";
+              const scrG = effGrp || "1", scrMap: Record<number, number> = (scr && state.teamScores?.[scrG]) || {}, scrTs = scrMap[hole.num];
+              const scrPlayed = course.filter((h) => scrMap[h.num] != null), scrToPar = scrPlayed.reduce((t, h) => t + (scrMap[h.num] - h.par), 0);
+              const scrPlayers = [{ id: `team:${scrG}`, name: `Group ${scrG}`, isMe: !!me, val: scrTs ?? null, toParTxt: scrPlayed.length > 0 ? fmtToPar(scrToPar) : "", toParCls: toParClass(scrToPar) }];
+              const adapter: HoleFormatAdapter = scr ? {
+                kind: "outing",
+                label: "Scramble",
+                ballMode: "team",
+                players: scrPlayers,
+                canScore: scoreHere && !!me,
+                selectableScoreTarget: false,
+                onAdjust: (_id, d) => sendTeamScore(scrG, hole.num, Math.max(1, (scrTs ?? hole.par) + d)),
+                onScorePar: () => { if (scrTs == null) sendTeamScore(scrG, hole.num, hole.par); },
+                pops: { [`team:${scrG}`]: 0 },
+                readOnlyNote: `Group ${effGrp} — view only. You can score your own group.`,
+                adviceRestricted: !!(state as any)?.noClubAssist,
+                menuExtras: <>
+                  {me && <button onClick={() => { setContestVal(""); setContestOpen(true); }}><Trophy size={16} />{hole.par === 3 ? "Closest to the pin" : "Long drive"}</button>}
+                  {geo.gps && me ? <button className={share ? "on" : ""} onClick={toggleShare}><Users size={16} />{share ? "Stop sharing my spot" : "Share my spot"}</button> : null}
+                </>,
+              } : {
+                kind: (state as any).tournament ? "tournament" : state.outing ? "outing" : "everyday",
+                label: "Stroke play",
+                ballMode: "individual",
+                players: glPlayers,
+                totalsHead: tourMatchHead || undefined, // T6 — "2 UP · thru 7" for a tournament match
+                canScore: scoreHere,
+                selectableScoreTarget: false,
+                onAdjust: (id, d) => adjust(id, d),
+                onScorePar: (id) => setPar(id),
+                // Pops are shown in the dock caption only alongside stat tracking, exactly as before.
+                pops: me && trackStats ? { [me]: myPops } : {},
+                track: me ? { on: trackStats, strokes: myPops, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), fairway: fairwayOf(myStats), onFairway: (v) => sendStat(me, hole.num, "fir", firWire(v)), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined,
+                readOnlyNote: `Group ${effGrp} — view only. You can score your own group.`,
+                adviceRestricted: !!(state as any)?.noClubAssist,
+                menuExtras: <>
+                  {me && <button className={trackStats ? "on" : ""} onClick={toggleStats}><Target size={16} />{trackStats ? "Hide putts & fairway" : "Track putts & fairway"}</button>}
+                  {state.outing && me && <button onClick={() => { setContestVal(""); setContestOpen(true); }}><Trophy size={16} />{hole.par === 3 ? "Closest to the pin" : "Long drive"}</button>}
+                  {geo.gps && me ? <button className={share ? "on" : ""} onClick={toggleShare}><Users size={16} />{share ? "Stop sharing my spot" : "Share my spot"}</button> : null}
+                </>,
+                diagramExtras: <>
+                  {geo.gps && me && (
                     <button className={`sharebtn ${share ? "on" : ""}`} onClick={toggleShare}>
-                      <Users size={14} />{share ? "Sharing my spot — tap to stop" : "Share my spot with the group"}
+                      <Users size={14} />{!share ? "Share my spot with the group" : shareStatus === "active" ? "Sharing my spot — tap to stop" : shareStatus === "pending" ? "Starting to share… — tap to stop" : "Sharing (reconnecting…) — tap to stop"}
                     </button>
                   )}
-                  {gps && !me && <div className="loc-err" style={{ color: "#6a7c6d" }}>Claim your name on the scorecard to share your spot with the group.</div>}
-                  {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
-                  {groupOthers.length > 0 && <div className="hm-note">{groupOthers.length} other{groupOthers.length > 1 ? "s" : ""} sharing position live</div>}
-                  {gps && (
-                    <div className="shots">
-                      <button className="shots-toggle" onClick={() => setShotsOpen((o) => !o)}>
-                        <Target size={15} /> {shotsOpen ? "Hide shot tracking" : "Track my shots"}{(shots[hole.num]?.length || 0) > 0 ? ` · ${shots[hole.num].length}` : ""}
-                      </button>
-                      {shotsOpen && (
-                        <div className="shots-body">
-                          <div className="clubrow">
-                            {CLUBS.map((c) => <button key={c} className={`clubchip ${club === c ? "on" : ""}`} onClick={() => setClub(c)}>{c}</button>)}
-                          </div>
-                          <button className="markbtn" onClick={() => markShot(hm.tee)}><MapPin size={15} /> Mark {club} at my spot</button>
-                          {(shots[hole.num]?.length || 0) > 0 && (
-                            <div className="shotlist">
-                              {shots[hole.num].map((s: any, i: number) => (
-                                <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${s.dist} yds` : "–"}</span></div>
-                              ))}
-                              <button className="shotundo" onClick={() => undoShot(hole.num)}>Undo last shot</button>
-                            </div>
-                          )}
-                          <div className="hm-note">Mark your ball after each shot, picking the club you hit — it builds your club distances over time.</div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  </>)}
-                  {(capture || hasHole) && <div className="hm-note">{(satView || capture) ? "Satellite © Esri · course features © OpenStreetMap" : `Diagram from OpenStreetMap · straight-line yards${gps ? " · live GPS, ±accuracy varies" : ""}`}</div>}
-                </div>
-              );
+                  {geo.gps && !me && <div className="loc-err" style={{ color: "var(--mut)" }}>Claim your name on the scorecard to share your spot with the group.</div>}
+                </>,
+              };
+              return (<>
+                {isSandboxRound && (
+                  <div className="sim-bar" data-testid="sim-bar" role="group" aria-label="Test round: simulated position">
+                    <span className="sim-bar-l"><b>Test round</b>{simAt ? " · simulated position" : " · not counted in your stats"}</span>
+                    <span className="sim-bar-b">{([["", "Off"], ["tee", "Tee"], ["mid", "Mid-hole"], ["green", "Green"]] as const).map(([k, l]) => <button key={k || "off"} className={simAt === k ? "on" : ""} aria-pressed={simAt === k} onClick={() => setSimAt(k)}>{l}</button>)}</span>
+                  </div>
+                )}
+                <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geoView}
+                  shotsKey={`gs:shots:${code}:${shotIdentity}`} satView={satView} gpsToggle={toggleGps}
+                  locating={geoLoading} courseName={courseName} teeName={(state as any).teeName || null}
+                  others={groupOthers} weather={weather} parked={scView !== "hole" || tab !== "score" /* PERF8, LOAD9 */} />
+              </>);
             })()}
+            </div>
             </div>
             {(state.games?.sixes || state.games?.nassau) && state.players.length === 4 && (() => {
               const blocks: any[] = [];
@@ -1374,55 +1823,87 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 </div>
               );
             })()}
-            <p className="foot">Tap the number to log par · everyone sees it immediately</p>
-              </>
+            {!satView && <p className="foot">Tap the number to log par · everyone sees it immediately</p>}
+              </div>
             )}
           </main>
         )}
 
         <nav className="tabs">
-          <button onClick={() => setLeaving(true)}><Home size={17} /><span>Home</span></button>
+          {/* ROUND8 (#11, PREMIUM §2.6) — "Play" is the scoring destination (Hole | Scorecard inside); "Leave" says what the
+              first tab does (it opens the leave / end sheet, it never went straight Home). */}
+          <button onClick={() => setLeaving(true)} aria-label="Leave round"><R8LogOut size={17} /><span>Leave</span></button>
           <button className={tab === "board" ? "on" : ""} onClick={() => setTab("board")}><Trophy size={17} /><span>Leaderboard</span></button>
-          <button className={tab === "score" ? "on" : ""} onClick={() => setTab("score")}><ClipboardList size={17} /><span>Scorecard</span></button>
+          <button className={tab === "score" ? "on" : ""} onClick={() => setTab("score")}><R8Flag size={17} /><span>Play</span></button>
         </nav>
 
-        {!claimed && (
-          <div className="modal"><div className="sheet">
-            {state.outing ? (
+        {!claimed && (state as any).tournament && (
+          <TourJoinSheet code={code} state={state} onWatch={() => claim(null)} onEntered={() => { // OWNER5B (TOUR7)
+            const pid = localStorage.getItem(`gs:me:${code}`);
+            if (pid && localStorage.getItem(`gs:claimed:${code}`) === "1") { try { sessionStorage.removeItem(`gs:openScore:${code}`); } catch { /* */ } resumeAfterClaim.current = true; setMe(pid); setClaimed(true); }
+          }} />
+        )}
+        {!claimed && !(state as any).tournament && (
+          /* MODAL9 — a required step: closing never joins or claims a seat ("Just watching" stays an explicit
+             choice). X / Escape / Back leave to Home with nothing changed; a typed name asks before it is discarded. */
+          <Sheet title={state.outing ? (joinGroup ? `Join Group ${joinGroup}` : "Join the outing") : "Join this round"} onClose={() => { location.hash = "#/"; }} backdropClose={false} dirty={!!joinName.trim() && joinName.trim() !== joinSeed.name} dirtyMessage="Leave without joining? Your name isn't saved yet." testId="join-sheet">
+            {state.outing && (state as any).regManaged && !isCreator ? (
+              /* A club-run outing with registration: groups come from the club's list, so nobody adds themselves here
+                 (the server refuses it). The golfer finds their name and checks in with their group instead. */
+              <div data-testid="join-managed">
+                <p>The club sets the groups for this outing. Find your name to check in with your group and open its scorecard.</p>
+                {joinErr && <p className="err" role="alert">{joinErr}</p>}
+                <button className="primary" onClick={() => { location.hash = `#/join/${code}`; }}>Find my name</button>
+                <button className="ghostbtn" onClick={() => claim(null)}>Just watching</button>
+              </div>
+            ) : state.outing ? (
               <>
-                <h3>{joinGroup ? `Join Group ${joinGroup}` : "Join the outing"}</h3>
                 <p>{joinGroup ? "Add yourself to this foursome." : "Pick your foursome and add yourself."}</p>
+                {joinErr && <p className="err" role="alert" data-testid="join-err">{joinErr}</p>}
                 {!joinGroup && (
                   <label className="joinrow">Foursome
-                    <select className="hcpin" value={pickGroup} onChange={(e) => setPickGroup(e.target.value)}>
-                      {Array.from({ length: 36 }, (_, i) => String(i + 1)).map((n) => <option key={n} value={n}>Group {n}</option>)}
+                    <select className="hcpin" value={pickG} onChange={(e) => setPickGroup(e.target.value)} data-testid="join-group">
+                      {Array.from({ length: maxGroups }, (_, i) => String(i + 1)).map((n) => <option key={n} value={n}>Group {n}</option>)}
                     </select>
                   </label>
                 )}
                 <input className="admin-pw" placeholder="Your name" value={joinName} onChange={(e) => setJoinName(e.target.value)} />
                 <label className="joinrow">Handicap
-                  <input className="hcpin" type="number" inputMode="numeric" value={joinHcp} onChange={(e) => setJoinHcp(e.target.value)} />
+                  <input className="hcpin" type="number" inputMode="numeric" min={0} max={54} placeholder="None" aria-label="Handicap" data-testid="join-hcp" value={joinHcp} onChange={(e) => setJoinHcp(e.target.value)} />
                 </label>
-                <button className="primary" disabled={!joinName.trim()} onClick={doJoin}>Join{joinGroup ? ` Group ${joinGroup}` : ` Group ${pickGroup}`}</button>
+                <button className="primary" disabled={!joinName.trim()} onClick={doJoin}>Join{joinGroup ? ` Group ${joinGroup}` : ` Group ${pickG}`}</button>
                 <button className="ghostbtn" onClick={() => claim(null)}>{isCreator ? "Just organizing" : "Just watching"}</button>
               </>
             ) : (
               <>
-                <h3>Which player are you?</h3><p>So we can highlight you on the board.</p>
-                <div className="claimlist">{state.players.map((p) => (<button key={p.id} onClick={() => claim(p.id)}>{p.name}<span>Hcp {p.hcp}</span></button>))}</div>
+                <p>Pick your name, or add yourself.</p>
+                {state.players.length > 0 && (
+                  <div className="claimlist">{state.players.map((p) => (<button key={p.id} onClick={() => claim(p.id)}>{p.name}<span>Hcp {p.hcp}</span></button>))}</div>
+                )}
+                <div className="joinadd">
+                  <input className="admin-pw" placeholder="Your name" value={joinName} onChange={(e) => setJoinName(e.target.value)} />
+                  <label className="joinrow">Handicap
+                    <input className="hcpin" type="number" inputMode="numeric" min={0} max={54} placeholder="None" aria-label="Handicap" data-testid="join-hcp" value={joinHcp} onChange={(e) => setJoinHcp(e.target.value)} />
+                  </label>
+                  <button className="primary" disabled={!joinName.trim()} onClick={doJoin}>Add me</button>
+                </div>
                 <button className="ghostbtn" onClick={() => claim(null)}>Just watching</button>
               </>
             )}
-          </div></div>
+          </Sheet>
         )}
 
-        <input ref={spFileIn} type="file" accept="image/*" onChange={onSpFile} style={{ display: "none" }} />
+        <input ref={spFileIn} type="file" accept="image/png,image/jpeg,image/webp" onChange={onSpFile} style={{ display: "none" }} data-testid="spm-file" />
         {sponsorsOpen && (
-          <div className="modal" onClick={() => setSponsorsOpen(false)}><div className="sheet sponsor-sheet" onClick={(e) => e.stopPropagation()}>
-            <h3>Sponsors</h3>
+          <Sheet title="Event branding" className="sheet sponsor-sheet" onClose={() => setSponsorsOpen(false)} testId="sponsor-sheet">
+            <p className="spm-err" role="alert" data-testid="spm-err">{spErr}</p>
+            <div className="spm-sec">
+              <label className="spm-lbl" htmlFor="spm-title">Event title banner</label>
+              <input id="spm-title" className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="e.g. Members Charity Classic" maxLength={60} defaultValue={sponsors.title || ""} onBlur={(e) => { if (e.target.value.trim() !== (sponsors.title || "")) saveSponsors({ ...sponsors, title: e.target.value.trim() }); }} data-testid="spm-title" />
+            </div>
             <div className="spm-sec">
               <label className="spm-lbl">Leaderboard banner</label>
-              <input className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="Sponsor name" value={sponsors.banner?.name || ""} onChange={(e) => saveSponsors({ ...sponsors, banner: { ...(sponsors.banner || {}), name: e.target.value } })} />
+              <input className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="Sponsor name" maxLength={60} aria-label="Leaderboard sponsor name" key={"bn" + (sponsors.banner ? 1 : 0)} defaultValue={sponsors.banner?.name || ""} onBlur={(e) => { if (e.target.value.trim() !== (sponsors.banner?.name || "")) saveSponsors({ ...sponsors, banner: { ...(sponsors.banner || {}), name: e.target.value.trim() } }); }} data-testid="spm-banner-name" />
               <div className="spm-row">
                 <button className="addp" onClick={() => pickSpImg("banner")}><Camera size={14} /> {sponsors.banner?.img ? "Change logo" : "Add logo"}</button>
                 {sponsors.banner?.img && <img className="spm-prev" src={sponsors.banner.img} alt="" />}
@@ -1433,41 +1914,82 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <label className="spm-lbl">Hole sponsors</label>
               <div className="spm-row">
                 <select className="admin-pw" style={{ margin: 0, flex: 1 }} value={spHole} onChange={(e) => setSpHole(Number(e.target.value))}>{course.map((h) => <option key={h.num} value={h.num}>Hole {h.num}</option>)}</select>
-                <button className="addp" onClick={() => pickSpImg("hole")}><Camera size={14} /> {spImg ? "Logo ✓" : "Logo"}</button>
+                <button className="addp" onClick={() => pickSpImg("hole")}><Camera size={14} /> {spImg ? "Logo added" : "Logo"}</button>
               </div>
-              <input className="admin-pw" style={{ margin: "8px 0" }} placeholder={`Sponsor name for hole ${spHole}`} value={spName} onChange={(e) => setSpName(e.target.value)} />
+              <input className="admin-pw" style={{ margin: "8px 0" }} placeholder={`Sponsor name for hole ${spHole}`} maxLength={60} aria-label={`Sponsor name for hole ${spHole}`} value={spName} onChange={(e) => setSpName(e.target.value)} data-testid="spm-hole-name" />
               <button className="primary" disabled={!spName && !spImg} onClick={addHoleSponsor}>Add to hole {spHole}</button>
               {Object.keys(sponsors.holes || {}).length > 0 && (
                 <div className="spm-list">
                   {Object.keys(sponsors.holes).map(Number).sort((a, b) => a - b).map((h) => (
-                    <div className="spm-item" key={h}>{sponsors.holes[h].img && <img src={sponsors.holes[h].img} alt="" />}<b>Hole {h}</b><span>{sponsors.holes[h].name}</span><button onClick={() => removeHoleSponsor(h)} aria-label="remove"><X size={14} /></button></div>
+                    <div className="spm-item" key={h}>{sponsors.holes[h].img && <img src={sponsors.holes[h].img} alt="" />}<b>Hole {h}</b><span>{sponsors.holes[h].name}</span><button onClick={() => removeHoleSponsor(h)} aria-label={`Remove the hole ${h} sponsor`}><X size={16} /></button></div>
                   ))}
                 </div>
               )}
             </div>
             <button className="ghostbtn" onClick={() => setSponsorsOpen(false)}>Done</button>
-          </div></div>
+          </Sheet>
         )}
 
         {leagueSheet && (
-          <div className="modal" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}><div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <h3>Submit to a league</h3>
-            <p style={{ fontSize: 13.5, color: "#62756a", margin: "0 0 10px" }}>Credits this round's net scores to the league. Members are matched by the names on the scorecard.</p>
-            {getLeagues().map((l) => (
-              <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
+          <Sheet title={lgStart ? `Submit to ${(state as any).lgStart.league || "the league"}` : "Submit to a league"} onClose={() => { setLeagueSheet(false); setLeagueMsg(""); }} testId="league-submit-sheet">{/* LGDASH9 + MODAL9: shared Sheet — X / Escape / Back close; closing files nothing */}
+            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>{lgStart ? `Files your card for ${(state as any).lgStart.eventName || "this league week"}. ` : "Files this round as the league result for its date. "} Your card is recorded; playing partners and substitutes confirm theirs in Leagues. A card is filed once every hole is scored and synced.</p>{/* WS-LG: names never attribute a card */}
+            {lgList().map((l) => (
+              <button className="sharebig" key={l.code} disabled={leagueDone.includes(l.code) || leagueMsg === "Submitting…"} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}>{leagueDone.includes(l.code) ? <Check size={16} /> : <Trophy size={16} />} {l.name}{leagueDone.includes(l.code) ? " · submitted" : ""}</button>
             ))}
+            <LeagueReadiness r={leagueReady} compact />{/* LGCID */}
             {leagueMsg && <p className="hint" style={{ textAlign: "center" }}>{leagueMsg}</p>}
-            <button className="ghostbtn" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}>Cancel</button>
-          </div></div>
+            {leagueAck && <button className="lgr-ack" onClick={() => submitLeague(leagueAck, true)}>File anyway: a phone hasn't checked in (noted in the week's history)</button>}
+            <button className="ghostbtn" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}>{leagueDone.length ? "Done" : "Cancel"}</button>
+          </Sheet>
         )}
 
+        {inviteOpen && !state.outing && (
+          /* MODAL9 (owner A5) — "Invite your group" had no way out but "Start scoring"; the owner had to force-close
+             the app. Now: the shared Sheet's X / Escape / Back close it and show the round (nothing is scored or
+             started by closing), plus explicit "Back to Home" (round kept, resumable) and "Cancel round" exits. */
+          <Sheet title="Invite your group" className="sheet m9-invite" onClose={() => setInviteOpen(false)} testId="invite-sheet">
+            {inviteCancel ? (
+              <>
+                <p className="m9-msg">Cancel this round? {Object.values((state as any).scores || {}).some((m: any) => m && Object.keys(m).length > 0) ? "Scores already entered stay in your history as an ended round." : "Nobody has scored yet."} Partners who joined will see it ended.</p>
+                <button className="dangerbtn" onClick={endRoundAndExit}>Cancel round</button>
+                <button className="ghostbtn" onClick={() => setInviteCancel(false)}>Keep the round</button>
+              </>
+            ) : (
+              <>
+                <p>Partners scan this (or use the code) to join and score on the same card — no sign-in needed.</p>
+                <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
+                  <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={150} level="M" title="Scan to join this round" />
+                </div>
+                <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
+                <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share join link</button>
+                <button className="primary" onClick={() => setInviteOpen(false)} style={{ marginTop: 10 }}>Start scoring</button>
+                <div className="m9-invite-row">
+                  <button className="ghostbtn m9-invite-home" onClick={leaveKeep}>Back to Home</button>
+                  <button className="ghostbtn m9-invite-cancel" onClick={() => setInviteCancel(true)}>Cancel round</button>
+                </div>
+                <p className="m9-invite-note">The round is saved — resume it any time from Home.</p>
+              </>
+            )}
+          </Sheet>
+        )}
         {leaving && (
-          <div className="modal"><div className="sheet">
-            <h3>{roundTitle}</h3>
+          <Sheet title={roundTitle} onClose={() => setLeaving(false)} testId="leave-sheet">{/* MODAL9 — X / Escape / Back = Stay */}
+            {/* ROUND8 (PREMIUM §2.6) — the leave choices come first, so they are never scrolled below the share / outing tools. */}
+            <p>Leave keeps the round so you can resume it from Home. End it when you’re done for the day.</p>
+            <button className="primary" onClick={leaveKeep}>Leave — keep it</button>
+            <button className="dangerbtn" onClick={endRoundAndExit}>End round</button>
+            <button className="ghostbtn" onClick={() => setLeaving(false)}>Stay</button>
+            <div className="r8-leave-sep" aria-hidden="true" />
             <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
             <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share live scorecard</button>
+            {!state.outing && (
+              <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
+                <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={148} level="M" title="Scan to join this round" />
+                <span className="rd-qr-cap">Playing partners scan this to join and score on the same card — no sign-in needed.</span>
+              </div>
+            )}
             {state.outing && isAdmin && (
-              <button className="sharebig" onClick={() => { setLeaving(false); setSponsorsOpen(true); }} style={{ marginTop: 8 }}><Camera size={16} /> Manage sponsors</button>
+              <button className="sharebig" onClick={() => { setLeaving(false); setSponsorsOpen(true); }} style={{ marginTop: 8 }}><Camera size={16} /> Event branding and sponsors</button>
             )}
             {state.outing && (
               <div className="grouplink">
@@ -1499,12 +2021,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       return (
                         <div className="admingroup" key={g}>
                           <div className="ag-head"><b>Group {g}</b>
-                            <button className="ag-del" onClick={() => { if (window.confirm(`Delete Group ${g} and its scores?`)) sendDeleteGroup(adminToken, g); }}>Delete</button>
+                            <button className="ag-del" onClick={async () => { if (await askConfirm(`Group ${g} and every score entered for it will be removed for everyone.`, { title: `Delete Group ${g}?`, confirmLabel: "Delete group", danger: true })) sendDeleteGroup(adminToken, g); }}>Delete</button>
                           </div>
                           <div className="ag-members">
                             {members.map((p) => (
                               <span className="ag-chip" key={p.id}>{p.name}
-                                <button onClick={() => { if (window.confirm(`Remove ${p.name}?`)) sendRemovePlayer(adminToken, p.id); }} aria-label="remove">×</button>
+                                <button onClick={async () => { if (await askConfirm(`${p.name} and their scores will be removed from this round.`, { title: `Remove ${p.name}?`, confirmLabel: "Remove", danger: true })) sendRemovePlayer(adminToken, p.id); }} aria-label={`Remove ${p.name}`}>×</button>
                               </span>
                             ))}
                             {members.length === 0 && <em className="gl-hint">empty</em>}
@@ -1516,11 +2038,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 )}
               </div>
             )}
-            <p>Leaving keeps this round on your phone so you can jump back in. Ending it removes it from your Resume when you’re done for the day.</p>
-            <button className="primary" onClick={() => { location.replace(location.pathname + location.search); }}>Leave — keep it</button>
-            <button className="dangerbtn" onClick={() => { try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); }}>End round</button>
-            <button className="ghostbtn" onClick={() => setLeaving(false)}>Stay</button>
-          </div></div>
+          </Sheet>
         )}
       </div>
     </div>
@@ -1530,7 +2048,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="gs"><div className="frame">
-      <div className="topbar"><div className="mark"><LogoMark size={22} /><span>GREENSIDE</span></div></div>
+      <div className="topbar"><div className="mark"><LogoMark size={22} /><span>GS2</span></div></div>
       {children}
     </div></div>
   );
