@@ -90,8 +90,15 @@ ok(gw.holes.length === 18 && new Set(gw.holes.map((h) => h.ref)).size === 18, "1
 ok(yd(gw, 7) > 300 && yd(gw, 13) > 480, `AFTER: hole 7 measures ${yd(gw, 7)} yds and hole 13 ${yd(gw, 13)} yds (card: 347 and 514 from the owner's tee)`);
 ok(gw.assoc && gw.assoc.status !== "mismatch" && !gw.guidance, `the association check passes (${gw.assoc?.status}, ${gw.assoc?.fails} failing) and guidance is not withheld`);
 ok(gw.holes.every((h) => h.tee[0] < 46.5312), "every mapped hole is one of the southern (Greywalls) holes");
-const ht = await hm(HT.id, "Marquette Gc — Heritage");
+// (hv=1: a client that applies holds itself is sent the geometry of a withheld map, so the choice of boundary can be checked)
+const ht = await get(`/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Gc — Heritage")}&cid=${HT.id}&hv=1`);
 ok(ht.available && ht.osmName === "Marquette Golf Club" && ht.holes.every((h) => h.tee[0] >= 46.5312) && ht.assoc.status !== "mismatch", `Heritage still resolves to the northern 18 (${ht.osmName})`);
+// QA4 — par order alone establishes nothing. Greywalls' card here prints two yardages; what shows its map is identity
+// evidence (the OpenStreetMap boundary carries the course's own name, it is the only one that does, it is one whole
+// course at the catalog's place, and every par tag agrees). Heritage's card prints no yardage and its boundary carries
+// only the FACILITY's name: nothing but par ties it to the ground, so its guidance waits for a person.
+ok(gw.assoc.proof === "identity" && gw.assoc.validated === true, `Greywalls is shown on identity evidence, not on par order (${gw.assoc?.proof})`);
+ok(ht.guidance === "withheld" && ht.guidanceWhy === "unvalidated" && ht.assoc.validated === false && /prints no yardages, and par alone cannot tell this course from another/.test(ht.assoc.issues.join(" | ")), `Heritage (pars only, boundary named for the facility): withheld until verified (${ht.guidance}/${ht.guidanceWhy})`);
 // without a catalog id (a typed course name): the graded name match alone picks the right 18
 {
   const A = await get(`/api/holemap?lat=${CLUB.lat + 0.0001}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Golf Club Greywalls 2")}`);

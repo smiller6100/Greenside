@@ -20,14 +20,14 @@
 //
 // Dependencies are injected (catalog fetch, live geometry source) so the fail-closed behaviour is testable with a
 // catalog that fails in every way a real one can.
-import { assocReport, assocSummary, guidanceWithheld, withheldWhy, adminTied, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, structuralHolds, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
+import { assocReport, assocSummary, identityFor, guidanceWithheld, withheldWhy, adminTied, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, structuralHolds, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
 import { idMapKey, validCourseId, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { mapScope, legacyMapKey, scopedMapKey } from "../src/lib/teeAssoc";
 
 /** A catalog-confirmed identity with everything a shared map is built from. */
 /** An administrator's assignment of a catalog nine ("" = the whole course) to one OpenStreetMap loop of the ground. */
 export type LoopLink = { nine: string; loop: string; start: [number, number] | null };
-export type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean; name?: string | null; holes?: number; cardRev?: string | null; loops?: LoopLink[] | null };
+export type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean; name?: string | null; holes?: number; cardRev?: string | null; loops?: LoopLink[] | null; /** QA4 — the catalog's identity key (name + a coordinate that was not derived from the name), or null */ idKey?: string | null };
 export type CatalogFetch = (path: string, init?: RequestInit) => Promise<Response>;
 export type MapDeps = {
   cat: CatalogFetch;
@@ -83,7 +83,7 @@ export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, 
     const wantN = lay ? lay.slice(2).split("+") : [""];
     const ll: LoopLink[] = (Array.isArray(d.loops) ? d.loops : []).filter((x: any) => x && typeof x.nine === "string" && typeof x.loop === "string" && x.loop && x.loop.length <= 60).map((x: any) => ({ nine: x.nine, loop: x.loop, start: Array.isArray(x.start) && num(x.start[0]) != null && num(x.start[1]) != null ? [Number(x.start[0]), Number(x.start[1])] as [number, number] : null }));
     const loops = ll.length === wantN.length && wantN.every((n) => ll.some((x) => x.nine === n)) ? ll : null;
-    return { cid: d.cid, layout: lay, at, sandbox: d.sandbox === true, auth: d.auth === true, name: d.name, holes, cardRev: typeof d.cardRev === "string" ? d.cardRev : null, loops };
+    return { cid: d.cid, layout: lay, at, sandbox: d.sandbox === true, auth: d.auth === true, name: d.name, holes, cardRev: typeof d.cardRev === "string" ? d.cardRev : null, loops, idKey: typeof d.idKey === "string" && d.idKey.length <= 200 ? d.idKey : null };
   };
   if (!validCourseId(courseId)) {
     // No id (older round, typed name): the catalog may still resolve it when the name is unambiguous at this facility.
@@ -106,6 +106,8 @@ export type MapLoad = {
   /** Mapping Center: where the catalog's scorecard stands for this identity, and how many review tasks are open for it
    *  (null = the catalog did not say). Only ever set with a catalog identity. */
   cardState: "authoritative" | "not-authoritative" | "absent" | "layout" | null; tasks: number | null;
+  /** QA4 — the catalog identity key this load was made for (see holeAssoc identityFor); null = none */
+  idKey: string | null;
 };
 
 /** Load the map for a request. Everything shared is decided from catalog answers only. */
@@ -122,7 +124,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
   const want = ident ? (ident.holes || 0) : q.wantHoles;
   const mk = keysForRequest(ident, q.lat, q.lng, q.course, q.wantHoles);
   const bankable = !!(ident && ident.auth && ident.at && !ident.sandbox);
-  const out: MapLoad = { map: null, verified: false, prov: "osm", card: null, cardRev: null, integ: null, source: "none", banked: false, adopted: false, catalogOk: true, scope: mk.scope, key: mk.key, cardState: null, tasks: null };
+  const out: MapLoad = { map: null, verified: false, prov: "osm", card: null, cardRev: null, integ: null, source: "none", banked: false, adopted: false, catalogOk: true, scope: mk.scope, key: mk.key, cardState: null, tasks: null, idKey: ident && ident.auth && !ident.layout && typeof ident.idKey === "string" ? ident.idKey : null };
 
   let sm: any = await catJson(deps.cat, `getmap?${mk.q}`);
   if (!sm || typeof sm.found !== "boolean") { sm = null; out.catalogOk = false; }
@@ -167,7 +169,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
       out.map = lm; out.source = "live"; out.verified = false; out.prov = "osm"; out.integ = null;
       // Unnumbered OSM holes may be numbered for everyone only from the catalog's card.
       if (out.card && deps.number && lm.holes.some((h: any) => !Number.isFinite(h?.ref))) { try { deps.number(lm, out.card.map((c) => ({ num: c.num, par: c.par, yards: c.yardsMax ?? c.yards ?? c.yardsMin }))); } catch { /* */ } }
-      if (bankable && out.card && out.catalogOk && !lm.ambiguous && assocReport(lm.holes, out.card, { numberedFromCard: !!(lm.numbering && lm.numbering.by === "card") }).status === "ok") { // (a map numbered from this card is never "ok" by it: not banked)
+      if (bankable && out.card && out.catalogOk && !lm.ambiguous && assocReport(lm.holes, out.card, { numberedFromCard: !!(lm.numbering && lm.numbering.by === "card"), identity: identityFor(lm, out.idKey) }).status === "ok") { // (a map numbered from this card is never "ok" by it: not banked)
         const sv = await catJson(deps.cat, "savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map: lm, cardRev: out.cardRev, by: "system" }) });
         out.banked = !!(sv && sv.ok === true);
       }
@@ -182,7 +184,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
  *  - a card the client sent (authCard false) only protects that client: a clear mismatch withholds, single holes are
  *    held; the state stays "unchecked".
  *  - WCA: guidance is shown only from a map a person verified or the card POSITIVELY validates (AssocReport.validated:
- *    tee positions, a followed tee on 12+ holes, or the map's own par tags). Anything short of that (not rejected but
+ *    the card's yardages are the playing distances measured on this map; par agreement alone never is). Anything short of that (not rejected but
  *    not proven, numbers taken from the card, an ambiguous build, no card at all) answers `guidance: "withheld"` with
  *    `guidanceWhy` ("unvalidated" | "mismatch" | "ambiguous"). The geometry itself is still in the answer for a caller
  *    that draws it (a mapping workspace, a display); no distance may be read from it. Scoring never depends on it.
@@ -190,7 +192,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
  *  - VERIFIED map: geometry untouched; the holes the authoritative scorecard contradicts are listed in `conflict` and
  *    their guidance withheld (`holdHoles`) unless an administrator resolved them for exactly this scorecard revision
  *    and geometry (`resolvedHoles`, from the catalog). */
-export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean, opt: { authCard?: boolean; integ?: any; cardRev?: string | null; banked?: boolean } = {}) {
+export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean, opt: { authCard?: boolean; integ?: any; cardRev?: string | null; banked?: boolean; idKey?: string | null } = {}) {
   if (!map || !map.available || !Array.isArray(map.holes)) return;
   for (const k of ["assoc", "guidance", "guidanceWhy", "guidanceEngine", "trusted", "holdHoles", "geoState", "conflict", "resolvedHoles", "validation"]) delete map[k];
   if (verified) map.trusted = true; // a person verified this geometry: devices keep it without re-deriving
@@ -203,7 +205,8 @@ export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean,
   const authCard = !!opt.authCard && !!card;
   const amb = !verified && map.ambiguous ? map.ambiguous : null;
   if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (!verified) { map.guidance = "withheld"; map.guidanceWhy = amb ? "ambiguous" : "unvalidated"; } else map.guidanceEngine = ASSOC_ENGINE; if (sHold.length) map.holdHoles = sHold; return; }
-  const rep = assocReport(map.holes, card, { numberedFromCard: !verified && !!(map.numbering && map.numbering.by === "card") }); map.assoc = assocSummary(rep);
+  // QA4 — identity evidence counts only for the catalog's own authoritative card and the catalog identity the map was built for
+  const rep = assocReport(map.holes, card, { numberedFromCard: !verified && !!(map.numbering && map.numbering.by === "card"), identity: authCard && !verified && identityFor(map, opt.idKey) }); map.assoc = assocSummary(rep);
   if (!authCard) (map.assoc as any).private = true;
   // (an administrator's own nine-to-loop assignment ties the course to these holes: shown unless the card contradicts it)
   const tied = authCard && adminTied(map) && (rep.status === "ok" || rep.status === "review");

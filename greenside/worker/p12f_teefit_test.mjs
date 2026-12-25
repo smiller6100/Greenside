@@ -70,7 +70,12 @@ console.log("B. a course's own tees");
   console.log(`   earlier rule rejected on its own course: ${was.join("; ") || "none"}`);
   ok(n === 27 && was.length === 2 && was.every((x) => /Teal/.test(x)), `reproduced: the earlier rule rejected the shortest forward tee of two courses on their own course (${was.length} of ${n})`);
   ok(now.length === 0, `now no tee of a course's own official card is rejected, with tee boxes or with centrelines only (${now.length} of ${n * 2}: ${now.join(", ") || "none"})`);
-  ok(review.length > 0 && review.every((x) => /Gold|Red|Teal|Green|Orange/.test(x)), `the forward tees are not rejected and not called validated where nothing positive ties them to the map (WCA: never a Black, Blue or White tee) (${[...new Set(review)].join(", ")})`);
+  // QA4 (engine 10) — "never a Black, Blue or White tee" held while par tags counted as proof. Par order establishes
+  // nothing, so ONE tee is validated only by its own yardages: the back tee always is (with tee boxes or centrelines), a
+  // second tee where the lengths follow it closely; the rest are "review" (withheld until verified), never rejected.
+  const okNow = []; for (const g of LEG) for (const t of g.tees) if (assocReport(g.holes, one(t)).status === "ok") okNow.push(`${g.short} ${t.name}`);
+  ok(LEG.every((g) => okNow.includes(`${g.short} ${g.tees[0].name}`)) && [...new Set(review)].every((x) => !/Black/.test(x)), `every course's own BACK tee is "ok" on its own eighteen, with tee boxes and on centrelines alone (ok with tee boxes: ${okNow.join(", ")})`);
+  ok(okNow.length === 8 && review.length === 39 && review.every((x) => !/Black/.test(x)), `the other tees are not rejected and not called validated where their yardages are not the mapped distances (${okNow.length} of 27 "ok" with tee boxes; ${review.length} of 54 comparisons "review": ${[...new Set(review)].join(", ")})`);
 }
 
 // ---------------------------------------------------------------------------------------------- C. wrong courses
@@ -102,7 +107,7 @@ console.log("E. multi-tee cards nine by nine (wrong nine-hole loops)");
 { let total = 0, missBoxes = [], missLines = [], ownBad = [];
   for (const a of LEG) for (const g of LEG) for (const half of [0, 9]) { const rows = a.rows.slice(half, half + 9), hs = g.holes.filter((h) => h.ref > half && h.ref <= half + 9);
     const r = assocReport(hs, rows), rl = assocReport(linesOnly(hs), rows);
-    if (a === g) { if (r.status !== "ok" || rl.status !== "ok") ownBad.push(`${a.short} ${half ? "back" : "front"}`); continue; }
+    if (a === g) { if (r.status !== "ok" || rl.status !== "ok") ownBad.push(`${a.short} ${half ? "back" : "front"} ${r.status}/${rl.status}`); continue; }
     total++; if (r.status !== "mismatch") missBoxes.push(`${a.short} card / ${g.short} ${half ? "back" : "front"}`); if (rl.status !== "mismatch") missLines.push(`${a.short} card / ${g.short} ${half ? "back" : "front"}`); }
   console.log(`   wrong nine-vs-nine pairs (${total}): not rejected with centrelines only: ${missLines.join("; ") || "none"}; with mapped tee boxes: ${missBoxes.join("; ") || "none"}`);
   // GAP1(c) — these two (Brandybrook card / Merrill Hills back, Bergamont card / Bristlecone back) were accepted on centrelines alone
@@ -111,7 +116,11 @@ console.log("E. multi-tee cards nine by nine (wrong nine-hole loops)");
   ok(total === 24 && missLines.length === 0, `on centrelines alone every wrong nine is rejected too (${total - missLines.length} of ${total}; 22 of 24 before)`);
   { const rb = assocReport(linesOnly(LEG[2].holes.filter((h) => h.ref > 9)), LEG[3].rows.slice(9)); ok(rb.status === "mismatch" && rb.issues.some((x) => /no tee of the scorecard is followed by the mapped hole lengths \(closest: tee \d+, 5 of 9 holes off\) and no mapped tee position anchors one/.test(x)), `the reason is stated for the pair that used to be "ok" (${rb.issues[rb.issues.length - 1]})`); }
   ok(missBoxes.length === 0, `with mapped tee boxes every wrong nine is rejected (${total - missBoxes.length} of ${total})`);
-  ok(ownBad.length === 0, `no course's own nine is rejected or downgraded (${ownBad.join(", ") || "none"})`);
+  // QA4 (engine 10) — every proof now has to hold against another course's holes re-ordered to this map's par order. With
+  // its tee boxes mapped every own nine is still "ok" (several printed tees on several mapped positions). With the tee
+  // boxes REMOVED, a nine is "ok" only when a printed tee is the centreline itself on 6 of 9 holes: Brandybrook's back
+  // tee is on 5 and 4, so its two nines are "review" there (withheld, never rejected). Stated cost, pinned exactly.
+  ok(ownBad.join("; ") === "brandybrook front ok/review; brandybrook back ok/review", `no course's own nine is rejected; with tee boxes all eight are "ok"; on centrelines alone Brandybrook's two are "review" (${ownBad.join("; ") || "none"})`);
   const whole = LEG.every((g) => assocReport(g.holes, g.rows).status === "ok"); ok(whole, "every course's own 18 is still ok against its full official card");
   const r = assocReport(LEG[2].holes.filter((h) => h.ref > 9), LEG[3].rows.slice(9)); ok(r.issues.some((x) => /no tee of the scorecard is the playing distance of the mapped tee positions/.test(x)), `the reason is stated (${r.issues[r.issues.length - 1]})`);
 }
@@ -147,6 +156,6 @@ console.log("F. tee association by playing distance");
   const dropped = JSON.parse(JSON.stringify(g)); dropped.find((x) => (x.tees || []).length).tees = [];
   ok(ENG.geoSigOf(g) === ENG.geoSigOf(JSON.parse(JSON.stringify(g))) && ENG.geoSigOf(moved) !== ENG.geoSigOf(g) && ENG.geoSigOf(dropped) !== ENG.geoSigOf(g), "the geometry signature covers the mapped tee boxes: moving or removing one makes a stored validation stamp stale");
   ok(ENG.geoSigOf(linesOnly(g)) === ENG.geoSigOf(linesOnly(g).map((x) => ({ ...x, tees: [] }))), "a hole without tee boxes signs the same with or without an empty list"); }
-ok(ASSOC_ENGINE === 9, "the engine revision is bumped, so stored validation stamps made under the earlier rule are judged again");
+ok(ASSOC_ENGINE === 10, "the engine revision is bumped, so stored validation stamps made under the earlier rule are judged again");
 console.log(`\nP12F tee fit: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

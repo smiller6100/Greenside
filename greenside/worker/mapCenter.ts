@@ -64,7 +64,7 @@ const SEV_W: Record<string, number> = { block: 3, review: 2, info: 1 };
 
 /** PURE: what is wrong with this course's map, from facts already computed. `map` is the hole-map answer (or the saved
  *  map); `card` the catalog's authoritative scorecard rows or null. */
-export function buildReport(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any; cardRev?: string | null }): McReport {
+export function buildReport(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any; cardRev?: string | null; idKey?: string | null }): McReport {
   const r = buildReport0(i); const m = i.map;
   let geoSig: string | null = null; try { geoSig = m && m.available && Array.isArray(m.holes) && m.holes.length ? geoSigOf(m.holes) : null; } catch { geoSig = null; }
   r.rev = { cardRev: revTxt(i.cardRev), geoSig: revTxt(geoSig) };
@@ -89,7 +89,7 @@ function buildReport0(i: { cid: string; layout: string | null; src: McReport["sr
   const amb = avail && !i.verified && m.ambiguous && typeof m.ambiguous === "object" ? m.ambiguous : null;
   const loopTask = !!(amb && amb.loopChoice === true && Array.isArray(m.loops) && m.loops.length > 1);
   if (loopTask) add("loop-unassigned", "block", `${m.loops.length} loops are mapped on this ground (${m.loops.slice(0, 6).map((l: any) => String(l?.label || l?.key || "?").slice(0, 24)).join(", ")}) and none is assigned to ${i.layout ? "each nine of this selection" : "this course"}${amb.why ? `: ${String(amb.why).slice(0, 110)}` : ""}`);
-  const raw = cs ? mapIssues({ map: avail ? m : null, card, cardState: cs, verified: !!i.verified, resolved: i.resolved || [], stamp: i.stamp, banked: true }) : [];
+  const raw = cs ? mapIssues({ map: avail ? m : null, card, cardState: cs, verified: !!i.verified, resolved: i.resolved || [], stamp: i.stamp, banked: true, idKey: i.idKey ?? null }) : [];
   for (const x of raw) {
     if (x.code === "map-missing") { if (none) add("map-missing", "review", m.detail === "no-holes-mapped" ? `OpenStreetMap has the course${m.osmName ? ` (${String(m.osmName).slice(0, 60)})` : ""} but no holes drawn in it` : "OpenStreetMap has no golf holes mapped here"); continue; } // an unknown "no map" is not evidence of anything
     // On a VERIFIED map a contradicted hole is one task, `verified-conflict` (it closes when an administrator corrects the

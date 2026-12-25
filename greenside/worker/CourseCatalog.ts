@@ -9,7 +9,7 @@ import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
-import { geoMeters, assocReport, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, geoSigV1Of, geoSigMatches, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
+import { geoMeters, assocReport, identityKey, identityFor, cardFromRecord, measureHole, holesToHold, cardRevOf, geoSigOf, geoSigV1Of, geoSigMatches, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
 import { pinPlausibility, samePin, PIN_CAPS, farNewGeometry, validCoord, GEO_OVERRIDE_MIN, type FarGeo } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
 import { entitlementDO } from "./entitlements"; // P12 final (H)
@@ -274,7 +274,7 @@ export class CourseCatalog implements DurableObject {
       // (An administrator's own action on the earlier map — "admin" — adopts it as it is, audited with who and why;
       // it stays subject to the same validation on every read.)
       const ci = this.cardInfo(ident.cid, ident.layout);
-      const rep = ci.card ? assocReport(Array.isArray(lmap?.holes) ? lmap.holes : [], ci.card) : null;
+      const rep = ci.card ? assocReport(Array.isArray(lmap?.holes) ? lmap.holes : [], ci.card, this.assocOpt(ident.cid, ident.layout, lmap)) : null;
       if (!byAdmin && (!rep || rep.status !== "ok" || (lmap && lmap.ambiguous))) { lastReason = !ci.card ? `not validated: ${ci.state === "authoritative" ? "scorecard incomplete" : "no authoritative scorecard"}` : `not validated: association ${rep ? rep.status : "unknown"}`; return { row: lrow, migrated: false, via, reason: lastReason, unadopted: true }; }
       const m = lmap && typeof lmap === "object" ? { ...lmap, cid: ident.cid, layout: ident.layout } : lmap;
       sql.exec("INSERT OR IGNORE INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified,legacy_of) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -330,6 +330,19 @@ export class CourseCatalog implements DurableObject {
   // P12 round 3 — the scorecard a shared map of this course is judged against, with its content revision. `card` is
   // non-null only for an AUTHORITATIVE whole-course scorecard with at least three holes; every other state is "not
   // validated" (never "valid"): absent, golfer-created, a selection of nines, or too little to judge.
+  // QA4 — the identity key of a catalog course (see holeAssoc identityFor): its name and coordinate, and only when
+  // the coordinate was NOT derived from the name (a geocode, an estimate, or a legacy record that does not say): a
+  // place found by looking the name up cannot confirm the name. A selection of nines has no key (its loops are assigned).
+  idKeyOf(cid: string, layout: string | null = null): string | null {
+    if (layout) return null;
+    const r: any = this.ctx.storage.sql.exec("SELECT name,lat,lng,coord_src FROM courses WHERE id = ?", cid).toArray()[0];
+    if (!r || r.lat == null || r.lng == null || !["admin", "geometry", "provider", "user"].includes(String(r.coord_src || ""))) return null;
+    return identityKey(r.name, r.lat, r.lng);
+  }
+  /** assocReport options for a stored / incoming map of a catalog identity. */
+  assocOpt(cid: string, layout: string | null, map: any): { numberedFromCard: boolean; identity: boolean } {
+    return { numberedFromCard: !!(map?.numbering && map.numbering.by === "card"), identity: identityFor(map, this.idKeyOf(cid, layout)) };
+  }
   cardInfo(cid: string, layout: string | null): { state: "authoritative" | "not-authoritative" | "absent" | "layout"; card: CardHole[] | null; cardRev: string | null; n: number; auth: boolean } {
     const c: any = this.ctx.storage.sql.exec("SELECT holes,tees,provenance,verified FROM courses WHERE id = ?", cid).toArray()[0];
     if (!c) return { state: "absent", card: null, cardRev: null, n: 0, auth: false };
@@ -388,8 +401,8 @@ export class CourseCatalog implements DurableObject {
     const stamp = !stored ? "none" : validationCurrent(stored, ci.cardRev, geoSig) && stored.cardState === ci.state ? "current" : "stale";
     let status = "unknown", conflict: number[] = [];
     if (ci.card) {
-      if (stamp === "current" && typeof stored.status === "string" && Array.isArray(stored.hold)) { status = stored.status; conflict = stored.hold.map(Number); }
-      else { const rep = assocReport(holes, ci.card); status = rep.status; conflict = holesToHold(rep); }
+      if (stamp === "current" && typeof stored.status === "string" && Array.isArray(stored.hold) && !(stored.ident && !verified && !this.assocOpt(idn.cid, idn.layout, map).identity)) { status = stored.status; conflict = stored.hold.map(Number); }
+      else { const rep = assocReport(holes, ci.card, verified ? undefined : this.assocOpt(idn.cid, idn.layout, map)); status = rep.status; conflict = holesToHold(rep); }
     }
     let rl: HoleResolution[] = []; try { rl = row.resolved ? JSON.parse(row.resolved) : []; } catch { rl = []; }
     const resolved = verified ? activeResolutions(rl, ci.cardRev, geoSig, geoSigV1Of(holes)).filter((h) => conflict.includes(h)) : []; // also a resolution signed by a build that did not sign tee boxes
@@ -558,8 +571,10 @@ export class CourseCatalog implements DurableObject {
     // P12 round 3 — the validation stamp: exactly which scorecard revision, geometry and engine this verdict is about.
     try {
       const ci = this.cardInfo(idn.cid, idn.layout); let holes: any[] = []; try { holes = JSON.parse(row.map)?.holes || []; } catch { /* */ }
-      const rep = ci.card ? assocReport(holes, ci.card) : null;
-      sql.exec("UPDATE holemaps SET validation = ? WHERE coordkey = ?", JSON.stringify({ cardRev: ci.cardRev, geoSig: geoSigOf(holes), engine: ASSOC_ENGINE, status: rep ? rep.status : "unknown", hold: rep ? holesToHold(rep) : [], cardState: ci.state, at: Date.now() }), key);
+      let smap: any = null; try { smap = JSON.parse(row.map); } catch { /* */ }
+      const rep = ci.card ? assocReport(holes, ci.card, Number(row.verified) ? undefined : this.assocOpt(idn.cid, idn.layout, smap)) : null;
+      // (a verdict that rests on identity evidence says so: it is honoured only while that evidence still holds)
+      sql.exec("UPDATE holemaps SET validation = ? WHERE coordkey = ?", JSON.stringify({ cardRev: ci.cardRev, geoSig: geoSigOf(holes), engine: ASSOC_ENGINE, status: rep ? rep.status : "unknown", hold: rep ? holesToHold(rep) : [], cardState: ci.state, ...(rep && rep.proof && rep.proof.kind === "identity" ? { ident: 1 } : {}), at: Date.now() }), key);
     } catch { /* stamp only */ }
     return out;
   }
@@ -793,7 +808,7 @@ export class CourseCatalog implements DurableObject {
       const row = rows.get(lay) || null, ci = this.cardInfo(cid, lay || null);
       let map: any = null, it: any = null;
       if (row) { try { map = JSON.parse(row.map); } catch { map = null; } it = this.integrityOf(String(row.coordkey), row); }
-      const rep = buildReport({ cid, layout: lay || null, src, map: map && map.available !== false && Array.isArray(map.holes) ? { ...map, available: true, struct: undefined } : null, card: ci.card, cardRev: ci.cardRev, cardState: ci.state, verified: !!Number(row?.verified), resolved: it?.resolved || [], stamp: it?.stamp });
+      const rep = buildReport({ cid, layout: lay || null, idKey: this.idKeyOf(cid, lay || null), src, map: map && map.available !== false && Array.isArray(map.holes) ? { ...map, available: true, struct: undefined } : null, card: ci.card, cardRev: ci.cardRev, cardState: ci.state, verified: !!Number(row?.verified), resolved: it?.resolved || [], stamp: it?.stamp });
       out.layouts.push({ layout: lay || null, ...mcApply(sql as any, host, rep, now) });
     }
     return out;
@@ -879,7 +894,7 @@ export class CourseCatalog implements DurableObject {
         if (!c) { results.push({ key, kind: "orphan", cid: idn.cid, layout: idn.layout, holes: nH, verified, note: "its course record is no longer in the catalog" }); continue; }
         if (!c.ok) { results.push({ key, kind: "inactive", cid: idn.cid, layout: idn.layout, name: c.name, holes: nH, verified, note: "its course is archived, merged away or the test course: not served to golfers, nothing filed" }); continue; }
         const ci = this.cardInfo(c.id, idn.layout), it = this.integrityOf(key, r);
-        const rep = buildReport({ cid: c.id, layout: idn.layout, src: "system", map: map && map.available !== false && nH ? { ...map, available: true, struct: undefined } : null, card: ci.card, cardRev: ci.cardRev, cardState: ci.state, verified, resolved: it?.resolved || [], stamp: it?.stamp });
+        const rep = buildReport({ cid: c.id, layout: idn.layout, idKey: this.idKeyOf(c.id, idn.layout), src: "system", map: map && map.available !== false && nH ? { ...map, available: true, struct: undefined } : null, card: ci.card, cardRev: ci.cardRev, cardState: ci.state, verified, resolved: it?.resolved || [], stamp: it?.stamp });
         const filed = dry ? null : mcApply(sql as any, host, rep, now); add(filed);
         results.push({ key, kind: "course", cid: c.id, layout: idn.layout, name: c.name, where: c.where, holes: nH, verified, cardState: ci.state, status: it?.status || "unknown", stamp: it?.stamp || "none", hold: it?.hold || [],
           issues: rep.issues.length, blocking: rep.issues.filter((x) => x.severity === "block").length, codes: [...new Set(rep.issues.map((x) => x.code))].slice(0, 12), ...(filed ? { filed: { created: filed.created, updated: filed.updated, reopened: filed.reopened, resolved: filed.resolved, capped: filed.capped } } : {}) });
@@ -1012,7 +1027,7 @@ export class CourseCatalog implements DurableObject {
         const idn0 = CourseCatalog.identOf(coordkey);
         if (!idn0) return Response.json({ ok: false, skipped: "bad-key" });
         const ci = this.cardInfo(idn0.cid, idn0.layout);
-        const rep = ci.card ? assocReport(Array.isArray(b.map?.holes) ? b.map.holes : [], ci.card, { numberedFromCard: !!(b.map?.numbering && b.map.numbering.by === "card") }) : null; // numbers taken from the card are never validated by it
+        const rep = ci.card ? assocReport(Array.isArray(b.map?.holes) ? b.map.holes : [], ci.card, this.assocOpt(idn0.cid, idn0.layout, b.map)) : null; // numbers taken from the card are never validated by it
         if (!rep || rep.status !== "ok" || b.map?.ambiguous || !b.map?.available) return Response.json({ ok: false, skipped: "not-validated", cardState: ci.state, status: rep ? rep.status : "unknown" });
         if (b.cardRev && b.cardRev !== ci.cardRev) return Response.json({ ok: false, skipped: "card-changed", cardRev: ci.cardRev });
         gateOk = true;
@@ -1057,7 +1072,7 @@ export class CourseCatalog implements DurableObject {
       let incoming: any = b.map; let carriedRefs: number[] = [], carriedFrom = 0;
       if (!prev && gateOk) { try { const cr = this.carryPersonEnds(coordkey, incoming); const idc = CourseCatalog.identOf(coordkey); const cc = cr && idc ? this.cardInfo(idc.cid, idc.layout).card : null;
         // the result must still fit the authoritative scorecard, or the build is banked as built (the ends stay in the history)
-        if (cr && cc && assocReport(cr.map.holes, cc).status === "ok") { incoming = cr.map; carriedRefs = cr.carried; carriedFrom = cr.rev; } } catch { /* banked as built */ } }
+        if (cr && cc && assocReport(cr.map.holes, cc, this.assocOpt(idc!.cid, idc!.layout, cr.map)).status === "ok") { incoming = cr.map; carriedRefs = cr.carried; carriedFrom = cr.rev; } } catch { /* banked as built */ } }
       const v0 = this.versionFloor(coordkey) + 1;
       if (prev && incoming && Array.isArray(incoming.holes)) {
         const old: any = sql.exec("SELECT map FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0];
@@ -1201,7 +1216,7 @@ export class CourseCatalog implements DurableObject {
         if (near.length !== 1) return Response.json({ ok: false, reason: near.length ? "ambiguous-name" : "no-match" });
         let holes: any[] = []; try { holes = JSON.parse(near[0].holes || "[]"); } catch { /* */ }
         if (holes.some((h: any) => h && h.nine)) return Response.json({ ok: false, reason: "nines-unknown" });
-        { const ci = this.cardInfo(near[0].id, null); return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]), sandbox: !!Number(near[0].sandbox), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state }); }
+        { const ci = this.cardInfo(near[0].id, null); return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]), sandbox: !!Number(near[0].sandbox), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, idKey: this.idKeyOf(near[0].id, null) }); }
       }
       // P12R §1 — the identity returned is the CANONICAL one: a merged record resolves to its survivor, the catalog's own
       // coordinate (never the caller's) is what a shared map is fetched at, and a facility with more than two named
@@ -1223,7 +1238,7 @@ export class CourseCatalog implements DurableObject {
       // P12R3 — the administrator's nine -> loop assignments for exactly what is being played (all of its nines, or none).
       const lk = this.loopLinks(r.id), wantN = layout ? layout.slice(2).split("+") : [""];
       const loops = wantN.every((n) => lk.has(n)) ? wantN.map((n) => ({ nine: n, loop: lk.get(n)!.loop, start: lk.get(n)!.start })) : null;
-      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, layout: layout || null, loops });
+      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, layout: layout || null, loops, idKey: this.idKeyOf(r.id, layout || null) });
     }
     // P12R3 — nine -> OpenStreetMap loop assignments (administrator, audited). The Worker has already checked that the
     // loop exists on this course's ground and supplies its label and first tee.
@@ -1550,6 +1565,10 @@ export class CourseCatalog implements DurableObject {
         changes.push({ field: "holes", from: `${holes.length} holes`, to: `${rh.length} holes from OpenStreetMap${b.replace.osmName ? ` (${String(b.replace.osmName).slice(0, 80)})` : ""}` });
         holes = rh.map((h: any) => ({ ...h, ref: Number(h.ref) }));
         if (b.replace.osmName) map.osmName = String(b.replace.osmName).slice(0, 120); else delete map.osmName;
+        // QA4 — an administrator chose WHICH OpenStreetMap course is this catalog course (audited above as "admin-replace"):
+        // a person's decision about the ground, like a nine-to-loop assignment (holeAssoc adminTied). Identity evidence of
+        // an automatic build does not carry over to a map a person replaced.
+        map.tiedBy = "admin-osm"; delete map.idev; delete map.loopBy;
       }
       // renumber: a one-to-one reassignment of hole numbers (a swap is two entries)
       if (b.renumber && typeof b.renumber === "object") {
@@ -1681,7 +1700,7 @@ export class CourseCatalog implements DurableObject {
       const ciG = idnG ? this.cardInfo(idnG.cid, idnG.layout) : null;
       // `mc`: how many Mapping Center tasks are open for this course + layout (so a healthy course costs no extra call)
       let mcN = 0; if (idnG) { try { mcN = Number((sql.exec("SELECT COUNT(*) AS c FROM mc_task WHERE cid = ? AND layout = ? AND status IN ('open','in-progress')", idnG.cid, idnG.layout || "").toArray()[0] as any)?.c) || 0; } catch { mcN = 0; } }
-      const cardOut = ciG ? { cardState: ciG.state, card: ciG.card, cardRev: ciG.cardRev, mc: mcN } : {};
+      const cardOut = ciG ? { cardState: ciG.state, card: ciG.card, cardRev: ciG.cardRev, mc: mcN, idKey: this.idKeyOf(idnG!.cid, idnG!.layout) } : {};
       if (!res.row) return Response.json({ found: false, reason: res.reason || null, ...cardOut });
       const r = res.row as any;
       try {

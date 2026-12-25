@@ -190,7 +190,11 @@ ok((await call("/api/admin/courses/maprestore", { body: { id: HAND.id, rev: REV2
 
 // ---- 10. a map that predates revision history keeps its first state restorable
 mode = "ok";
-const OLD = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(Object.fromEntries(holeWays.filter((w) => w.geometry[0].lat >= 46.5312).map((w) => [Number(w.tags.ref), Number(w.tags.par)]))), source: "provider", coordSrc: "provider", ...CLUB });
+// QA4 — par order alone no longer validates a map: Heritage's card carries the yardages measured on its own mapped holes
+// (hv=1 lookup by name), so a normal lookup still validates and banks its automatic map.
+const { mappedYards } = await import(join(ROOT, "worker/_qa4_yards.mjs"));
+const OLD_YDS = mappedYards((await (await mf.dispatchFetch(`${B}/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Golf Club")}&hv=1`)).json()).holes);
+const OLD = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(Object.fromEntries(holeWays.filter((w) => w.geometry[0].lat >= 46.5312).map((w) => [Number(w.tags.ref), Number(w.tags.par)])), OLD_YDS), source: "provider", coordSrc: "provider", ...CLUB });
 const og = await golfer(OLD, "Marquette Gc — Heritage");
 let ov = await view(OLD.id);
 ok(og.available && ov.saved && ov.saved.provenance !== "admin" && (await call(`/api/admin/courses/maprevs?id=${OLD.id}`)).j.revisions.length === 0, "setup: an automatically saved map with no revisions yet");
