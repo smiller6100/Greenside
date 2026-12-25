@@ -61,3 +61,20 @@ The first run on GitHub (`f5d4ddc`, run 51732777391) failed 6 of 73 running-app 
 | Premium audit | 16,808 passed, 0 failed |
 
 Open: one map-editor check failed once in about 40 runs and is unexplained (register). San Francisco and Roboto metrics are untested. The small visual changes above have not been seen on a device.
+
+## 6. Addendum: later GitHub runs
+
+| Commit (run) | Gates failing | Cause |
+|---|---|---|
+| `0d12799` (51807128639) | `p12r3_pins`, `prem_golfer` | A test race, and clicks timing out. Tracing the first showed that a pin lost to a dropped connection was not reported: fixed in the app. |
+| `be44ee5` (51812169550) | `prem_golfer` | The test browser stopped drawing for 10 to 86 seconds under a graphics switch the tests set. Switch removed, with a guard against its return. |
+| `7b3973f` (51825608345) | `wsf_league_season` | The test read the week card before the round had answered. Reproduced with a slow answer. The test now waits. |
+
+All 73 gates were then run on a deliberately overloaded machine to find the remaining timing faults in one pass. It found one more, a real one: the Ryder Cup hole view said "Distances aren't available for this course yet" while it was still looking up the course's location. Fixed in the app; the gate now checks the order of the messages (5 failures without the fix, none with it).
+
+| Check on this revision, in GitHub's font | Result |
+|---|---|
+| Running-app gates | 73 green, 30,573 checks |
+| Related suites | 1,719 passed, 0 failed |
+| Accessibility audit | 145 passed, 0 failed |
+| Premium audit | 9,168 passed, 0 failed |

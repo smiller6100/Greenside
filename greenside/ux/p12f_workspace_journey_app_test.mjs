@@ -163,7 +163,8 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   { const t = await centres(pg, ".mw-handle.tee"), g = await centres(pg, ".mw-handle.pin");
     ok(t.length === 1 && near(t[0], pT, 1.5) && g.length === 1 && near(g[0], pG, 1.5), `${tag}: the tee and the green are drawn exactly where they were tapped on the imagery`); }
   await pg.locator(".mw-tool.mw-t-line").click(); await tap(pg, b, pT); await tap(pg, b, pD); await tap(pg, b, pG); await pg.getByRole("button", { name: /Finish centerline/ }).click();
-  { const ln = await centres(pg, ".mw-handle.ln"); ok(ln.length === 3 && near(ln[0], pT, 1.5) && near(ln[1], pD, 1.5) && near(ln[2], pG, 1.5), `${tag}: the centreline runs tee -> dogleg point -> green through the three markers`);
+  await pg.waitForFunction(() => document.querySelectorAll(".mw-handle.ln").length === 3, null, { timeout: 5000 }).catch(() => {}); // the finished line is drawn
+  { const ln = await centres(pg, ".mw-handle.ln"); ok(ln.length === 3 && near(ln[0], pT, 1.5) && near(ln[1], pD, 1.5) && near(ln[2], pG, 1.5), `${tag}: the centreline runs tee -> dogleg point -> green through the three markers (${ln.map((q) => `${Math.round(q.x)},${Math.round(q.y)}`).join(" ")} for ${[pT, pD, pG].map((q) => `${Math.round(q.x)},${Math.round(q.y)}`).join(" ")})`);
     const { img: shotImg } = await canvasPng(pg);
     const at = shotImg.px(pT.x, pT.y), gp = shotImg.px(pG.x, pG.y);
     ok(at[2] > 220 && at[0] < 170 && gp[0] > 220 && gp[1] > 180 && gp[2] < 90, `${tag}: pixels: the tee handle (blue ${at}) and the flag (yellow ${gp}) are painted over the imagery`);

@@ -102,7 +102,7 @@ export function useHoleGeometry(opts: {
 
   useEffect(() => {
     if (!enabled) return;
-    if (lat == null || lng == null) { setHoleMap({ available: false, counts: null }); return; }
+    if (lat == null || lng == null) { setHoleMap({ available: false, counts: null, noPlace: true }); return; }
     let alive = true; // a superseded (aborted/slow) fetch must never overwrite a newer map
     let done = false;
     const ctrl = new AbortController();
@@ -242,12 +242,15 @@ export function useHoleGeometry(opts: {
   }, [holeMap, cardSig, opts.courseLayout, (opts.nines || []).join("+"), pins]);
   // The map this golfer sees: the shared map with their own pins laid over it (never over a map a person verified).
   const viewMap = useMemo(() => {
+    // "No map" because the course had no location is out of date the moment a location arrives: the lookup is about to
+    // start, so this is "loading" (null), not one frame of "Distances aren't available" with a pin link.
+    if (holeMap?.noPlace && lat != null && lng != null) return null;
     const mine = Object.values(pins).map((p) => p.hole).filter((h) => h && Number.isFinite(h.ref));
     if (!mine.length || holeMap == null || holeMap.retry || holeMap.withheld || holeMap.trusted === true) return holeMap;
     const base: any[] = holeMap.available && Array.isArray(holeMap.holes) ? holeMap.holes : [];
     const refs = new Set(mine.map((h) => h.ref));
     return { ...holeMap, available: true, holes: [...base.filter((h: any) => !refs.has(h.ref)), ...mine], minePins: [...refs] };
-  }, [holeMap, pins]);
+  }, [holeMap, pins, lat, lng]);
   const find = (num: number) => (!held.has(num) && viewMap?.available && Array.isArray(viewMap.holes) ? viewMap.holes.find((x: any) => x.ref === num) || null : null);
   return {
     cardUnit: cardUnitOf(holeMap),

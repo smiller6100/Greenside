@@ -121,6 +121,8 @@ try {
   const rc1 = ap.url().split("#/r/")[1].split(/[-?/]/)[0];
   ok(await until(async () => { const d = await A.get(`/api/round/${rc1}`); const s = d.state || d; return Number(s?.scores?.p1?.[1] ?? s?.scores?.p1?.["1"]) === 4; }), "hole 1 scored on the pad reaches the server");
   await openLeague(ap);
+  // the card first says "Saved on the round", then how far once the round itself has answered
+  await until(async () => (await ap.locator("[data-testid=lg9-card-state]").count()) === 1 && /thru/.test(await txt(ap.locator("[data-testid=lg9-card-state]"))));
   ok(await until(async () => (await ap.locator("[data-testid=lg9-resume]").count()) === 1) && /Resume My Round/.test(await txt(ap.locator("[data-testid=lg9-resume]"))) && /In progress Saved · thru 1 of 18/.test(await txt(ap.locator("[data-testid=lg9-card-state]"))), `back in the league the one action is Resume My Round, thru 1 of 18 ("${await txt(ap.locator("[data-testid=lg9-week]").first()).catch(() => "")}")`);
   ok(await ap.locator("[data-testid=lg9-start]").count() === 0, "Start My Round is gone once the round exists (never two rounds for one week)");
   await ap.locator("[data-testid=lg9-resume]").click(); await ap.waitForURL(new RegExp(`#/r/${rc1}`));

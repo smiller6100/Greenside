@@ -128,10 +128,14 @@ const openHole9 = async (mode = "coastal", shotName = null) => {
   const ctx = await newCtx(390, 844, { acc: JACC, mode });
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg);
+  await pg.evaluate(() => { const seq = window.__seq = []; const look = () => { const k = document.querySelector('[data-testid="no-distances"]') ? "none" : document.querySelector(".gsl-holewait, .holemap-empty .spin") ? "loading" : ""; if (k && seq[seq.length - 1] !== k) seq.push(k); }; new MutationObserver(look).observe(document.body, { childList: true, subtree: true }); });
   await pg.locator(".cuph-next").click();
   // P12R3: an unmapped hole no longer opens in pinning mode; the optional "Add my own pin" link opens it
-  await pg.waitForSelector(".hm-pinlink, .glmap-top", { timeout: 10000 }).catch(() => {});
+  // The first thing on the hole view must be the loader or the settled screen, never "no distances" and then a loader.
+  await pg.waitForSelector(".hm-pinlink, .cap-skip", { timeout: 15000 }).catch(() => {});
+  { const seq = await pg.evaluate(() => window.__seq || []); ok(seq.filter((x) => x === "none").length === 1 && seq[seq.length - 1] === "none", `${mode}: the hole view never says "no distances" before it has looked for the course and its map (${seq.join(" > ") || "nothing seen"})`); }
   if (await pg.locator(".hm-pinlink").count()) await pg.locator(".hm-pinlink").first().click();
+  await pg.waitForSelector(".cap-skip", { timeout: 10000 }).catch(() => {});
   await pg.waitForSelector(".glmap-top", { timeout: 10000 }).catch(() => {});
   await pg.waitForTimeout(900);
   const txt = async (sel, attr) => (await pg.locator(sel).count()) ? ((attr ? await pg.locator(sel).first().getAttribute(attr) : await pg.locator(sel).first().textContent()) || "") : "";
