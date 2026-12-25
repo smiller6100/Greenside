@@ -152,10 +152,12 @@ async function run() {
   {
     const be = mkBackend(); OB.__setBackend(be); const base = { code: "OLDQ", env: "prod", scorer: "d", player: "p1", basis: 0, kind: "score", hole: 1 };
     for (const v of [4, 5, 6]) await OB.enqueueOp({ ...base, authId: "guest:", value: v }); await OB.enqueueOp({ ...base, authId: "guest:", hole: 2, value: 7 }); await OB.enqueueOp({ ...base, authId: "guest:p2", value: 3 });
-    ok((await OB.toSend("OLDQ", "guest:")).map((e) => `${e.value}#${e.seq}`).join() === "4#1,5#2,6#3,7#1", "13: this build's changes go in order, as numbered");
+    // per hole: two holes entered in the same millisecond have no order between them
+    const by = (l) => [1, 2].map((h) => l.filter((e) => e.hole === h).map((e) => `${e.value}#${e.seq}`).join()).join(" | ");
+    ok(by(await OB.toSend("OLDQ", "guest:")) === "4#1,5#2,6#3 | 7#1", "13: this build's changes go in order, as numbered");
     await be.tx("readwrite", async (s) => { for (const r of await s.getAll()) if (r.key.startsWith("op:") && r.val.authId === "guest:") { delete r.val.across; s.put(r.key, r.val); } });
-    ok((await OB.toSend("OLDQ", "guest:")).map((e) => `${e.value}#${e.seq}`).join() === "7#1,6#0,5#0,4#0", `13: an earlier build's: lowest number where another seat wrote the cell, unchanged elsewhere (${(await OB.toSend("OLDQ", "guest:")).map((e) => `${e.value}#${e.seq}`).join()})`);
-    ok((await OB.pending("OLDQ", "guest:")).map((e) => e.seq).join() === "1,2,3,1", "13: and nothing stored is altered");
+    ok(by(await OB.toSend("OLDQ", "guest:")) === "6#0,5#0,4#0 | 7#1", `13: an earlier build's: lowest number where another seat wrote the cell, unchanged elsewhere (${by(await OB.toSend("OLDQ", "guest:"))})`);
+    ok(by(await OB.pending("OLDQ", "guest:")) === "4#1,5#2,6#3 | 7#1", "13: and nothing stored is altered");
   }
 
   // 11. A round that cannot take changes (gone, closed): marked, still queued, never dropped; discarded only by its owner.
