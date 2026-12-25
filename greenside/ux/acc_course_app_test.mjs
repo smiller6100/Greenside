@@ -170,6 +170,8 @@ await sect("registration screens when the connection drops", async () => {
   ok(/Cal Solo/.test(await text(M)), "and works from the same page once the connection is back");
   await R.ctx.route("**/api/reg/manage", (r) => r.abort("failed")); await cancel.click();
   ok(await until(async () => /Couldn't confirm the cancellation/.test(await text(M)), 5000), "a cancellation that did not get through is not silent");
+  await R.ctx.unroute("**/api/reg/manage"); await R.ctx.route("**/api/reg/manage", (r) => r.fulfill({ status: 429, contentType: "application/json", body: '{"ok":false,"error":"rate-limited"}' })); await cancel.click();
+  ok(await until(async () => /was not cancelled/.test(await text(M)), 5000) && !/cancelled/i.test(await M.locator(".ps-status").innerText()), "a cancellation the server refused says it was not cancelled, and the status still says registered");
   await R.ctx.unroute("**/api/reg/manage"); await cancel.click();
   ok(await until(async () => /cancelled/i.test(await M.locator(".ps-status").innerText()) && !/Couldn't confirm/.test(await text(M)), 5000), "trying again cancels it and clears the message");
   await R.ctx.close();

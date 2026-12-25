@@ -1,6 +1,6 @@
 // PERF8 (#32) — running-app PWA gate: manifest + icons served, install metadata, and the SAFE update experience.
 //
-//   node ux/perf8_pwa_test.mjs        (needs dist/ + worker_bundle.mjs; port PP_PORT, default 8961)
+//   node ux/perf8_pwa_test.mjs        (needs dist/ + worker_bundle.mjs; PP_PORT pins the port)
 //
 // The static server can publish a "new version" of the service worker at any time (same file, bumped cache
 // VERSION), exactly like a deploy. Checks:
@@ -16,13 +16,20 @@
 //      connection returns.
 //   6. With the queue drained the prompt comes back; tapping Update activates the new worker and reloads once
 //      (the old gss- cache is gone, the new one is present: the gss- scope is kept).
+//   7. Reopened with NO signal, against the hosting's real behaviour (/index.html redirects to "/"; a script a deploy
+//      removed is answered with the app's page): after the very first visit, and after a deploy picked up in a round.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
+import { blockProduction } from "./p12_netguard.mjs";
+import { mkdirSync } from "node:fs";
 const pw = (await import("playwright").catch(() => import("/opt/npm-tools/node_modules/playwright/index.js"))).default; const { chromium } = pw;
 const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/ws/index.js")); const WebSocketServer = wsm.WebSocketServer || wsm.default.WebSocketServer;
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.PP_PORT || 8961);
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.PP_PORT);
+const SHOTS = evidenceDir(ROOT, "perf8"); mkdirSync(SHOTS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; console.log("  ok  ", m); } else { FAIL++; console.log("  FAIL", m); } };
 
@@ -31,11 +38,12 @@ const mf = new Miniflare({ outboundService: () => new Response("no network in te
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
-let swVersion = 0, wsBlocked = false, ipn = 0; const live = new Set();
+let swVersion = 0, wsBlocked = false, ipn = 0, dead = false, nextPage = false; const live = new Set();
 const blockSockets = () => { wsBlocked = true; for (const c of live) { try { c.terminate(); } catch { /* */ } } live.clear(); };
 const server = createServer(async (req, res) => {
   try {
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
+    if (dead) { req.socket.destroy(); return; }   // no signal
     if (u.pathname.startsWith("/api")) {
       const c = []; for await (const x of req) c.push(x);
       const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { method: req.method, headers: { ...req.headers, "cf-connecting-ip": `198.51.100.${(++ipn) % 250 + 1}` }, body: (req.method === "GET" || req.method === "HEAD") ? undefined : Buffer.concat(c) });
@@ -44,7 +52,14 @@ const server = createServer(async (req, res) => {
     }
     if (u.pathname === "/sw.js") {   // a "deploy" = the same worker with a bumped cache VERSION
       let src = readFileSync(join(DIST, "sw.js"), "utf8"); if (swVersion) src = src.replace(/const VERSION = "([^"]+)"/, (_m, v) => `const VERSION = "${v}-t${swVersion}"`);
+      if (nextPage) src += "\n// next release";
       res.setHeader("content-type", "text/javascript"); res.setHeader("cache-control", "no-cache"); res.end(src); return;
+    }
+    if (u.pathname === "/index.html") { res.statusCode = 307; res.setHeader("location", "/"); res.end(); return; }   // as the hosting does
+    if (nextPage) {   // the next release: the page names another entry script, and the previous one is no longer there
+      const page = () => { res.setHeader("content-type", "text/html"); res.end(readFileSync(join(DIST, "index.html"), "utf8").replaceAll(ENTRY, ENTRY.replace(".js", ".next.js"))); };
+      if (u.pathname === "/" || u.pathname === ENTRY) { page(); return; }
+      if (u.pathname === ENTRY.replace(".js", ".next.js")) { res.setHeader("content-type", "text/javascript"); res.end(readFileSync(join(DIST, ENTRY))); return; }
     }
     let p = normalize(join(DIST, decodeURIComponent(u.pathname)));
     if (!p.startsWith(DIST) || !existsSync(p) || !statSync(p).isFile()) p = join(DIST, "index.html");
@@ -58,6 +73,7 @@ server.on("upgrade", (req, socket, head) => {
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+const ENTRY = (readFileSync(join(DIST, "index.html"), "utf8").match(/<script type="module"[^>]*src="([^"]+\.js)"/) || [])[1];
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
 async function serverScores(code) { const r = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept(); const st = await new Promise((res) => { const to = setTimeout(() => res(null), 2000); ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.type === "state") { clearTimeout(to); res(d.state); } } catch { /* */ } }); }); try { ws.close(); } catch { /* */ } return st?.scores || {}; }
 
@@ -91,6 +107,7 @@ const CODE = round.code;
 // ---------------- 2-6. update experience ----------------
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "allow" });
+await blockProduction(ctx);
 await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|nominatim|\/api\/weather|\/api\/holemap/, (r) => r.abort());
 await ctx.addInitScript(([c, t]) => { if (localStorage.getItem("__pp")) return; localStorage.setItem("__pp", "1"); localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, t); }, [CODE, round.adminToken]);
 const pg = await ctx.newPage(); pg.setDefaultTimeout(15000);
@@ -112,11 +129,11 @@ await pg.locator(".perf8-update").waitFor({ timeout: 8000 }).catch(() => {});
 ok(await pg.locator(".perf8-update").isVisible().catch(() => false), "idle on Home, online, nothing queued: 'Update available' prompt shown");
 const box = await pg.locator(".perf8-update-go").boundingBox().catch(() => null);
 ok(!!box && box.height >= 44 && box.width >= 44, "Update button is a >=44 px tap target");
-await pg.screenshot({ path: join(ROOT, "docs", "review", "perf8", "pwa_update_prompt_390_signature.png") });
+await pg.screenshot({ path: join(SHOTS, "pwa_update_prompt_390_signature.png") });
 await pg.evaluate(() => localStorage.setItem("gs:appearance", "apex")); await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await sleep(150);
-await pg.screenshot({ path: join(ROOT, "docs", "review", "perf8", "pwa_update_prompt_390_daylight.png") });
+await pg.screenshot({ path: join(SHOTS, "pwa_update_prompt_390_daylight.png") });
 await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "lowpower")); await sleep(150);
-await pg.screenshot({ path: join(ROOT, "docs", "review", "perf8", "pwa_update_prompt_390_battery.png") });
+await pg.screenshot({ path: join(SHOTS, "pwa_update_prompt_390_battery.png") });
 await pg.evaluate(() => { localStorage.removeItem("gs:appearance"); document.documentElement.removeAttribute("data-appearance"); });
 
 // a round is open -> scoring -> deferred
@@ -174,6 +191,27 @@ const after = await pg.evaluate(async () => ({ marker: window.__noReload || null
 ok(after.marker === null && !after.waiting && after.caches.some((k) => /-t2$/.test(k)), `Update: new worker active and the app reloaded once (${after.caches.join(", ")})`);
 ok(!(await pg.locator(".perf8-update").count()), "no prompt after updating");
 ok(errs.length === 0, `no page errors (${errs.join(" | ")})`);
+
+// ---------------- 7. reopened with no signal ----------------
+async function phone() {
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "allow" }); await blockProduction(c);
+  await c.addInitScript(([k, t]) => { localStorage.setItem(`gs:me:${k}`, "p1"); localStorage.setItem(`gs:claimed:${k}`, "1"); localStorage.setItem(`gs:creator:${k}`, "1"); localStorage.setItem(`gs:admin:${k}`, t); }, [CODE, round.adminToken]);
+  const p = await c.newPage(); await p.goto(`${base}/#/r/${CODE}`, { waitUntil: "load" }); await p.evaluate(() => navigator.serviceWorker.ready); await p.locator("nav.tabs").waitFor({ timeout: 15000 }); await sleep(2500);
+  return { c, p };
+}
+async function reopen({ c, p }) {   // the app is closed, there is no signal, the golfer taps the icon
+  blockSockets(); dead = true; await c.setOffline(true); await p.close(); const q = await c.newPage();
+  const err = await q.goto(`${base}/#/r/${CODE}`, { waitUntil: "load", timeout: 15000 }).then(() => "", (e) => String(e.message).split("\n")[0]);
+  const seen = await q.locator("nav.tabs").waitFor({ timeout: 10000 }).then(() => true, () => false);
+  await c.close(); dead = false; wsBlocked = false; return { seen, err };
+}
+const first = await reopen(await phone());
+ok(first.seen, `after the very first visit the app reopens with no signal and shows the round (${first.err})`);
+const mid = await phone(); nextPage = true;
+await mid.p.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r && r.update())); await mid.p.waitForFunction(() => window.__gsUpdate && window.__gsUpdate.waiting, null, { timeout: 15000 }).catch(() => {}); await sleep(500);
+ok(await mid.p.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting), "a deploy arrives while the round is open, and waits");
+const after7 = await reopen(mid);
+ok(after7.seen, `the app closed after that still reopens with no signal and shows the round (${after7.err})`);
 
 await browser.close(); server.close(); await mf.dispose();
 console.log(`\n${PASS} passed, ${FAIL} failed`);

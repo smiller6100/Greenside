@@ -219,15 +219,18 @@ export default function PublicSignup() {
       const r = await fetch("/api/reg/recover", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + s.mgmtSecret }, body: JSON.stringify({ orgId: s.orgId, pub: s.pub }) });
       const d = await r.json();
       if (d.ok) { setManaged(d.registration); setStored({ ...s, regId: d.regId }); setView("manage"); }
+      else setFormErr("Your registration couldn't be opened. Please try again in a few minutes, or contact the organizer.");
     } catch { setFormErr("Couldn't reach the server. Please try again."); }
   }, []);
 
   const cancelReg = useCallback(async () => {
     if (!stored) return;
     setFormErr(null);
-    try { await fetch("/api/reg/manage", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + stored.mgmtSecret }, body: JSON.stringify({ orgId: stored.orgId, pub: stored.pub, regId: stored.regId, action: "cancel" }) }); }
+    let done = false;
+    try { const r = await fetch("/api/reg/manage", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + stored.mgmtSecret }, body: JSON.stringify({ orgId: stored.orgId, pub: stored.pub, regId: stored.regId, action: "cancel" }) }); done = r.ok; }
     catch { setFormErr("Couldn't confirm the cancellation. Check your connection and try again."); return; }
-    await refreshManage(stored);
+    await refreshManage(stored);   // shows the status the server holds, whatever it answered
+    if (!done) setFormErr("The registration was not cancelled. Please try again in a few minutes, or contact the organizer.");
   }, [stored, refreshManage]);
 
   const copyLink = useCallback(() => { if (!stored) return; try { navigator.clipboard?.writeText(manageUrl(stored)); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* */ } }, [stored, manageUrl]);

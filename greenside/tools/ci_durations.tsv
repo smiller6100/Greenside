@@ -311,4 +311,5 @@ gate	ux/owner_defects_app_test.mjs	135	292
 gate	ux/xg_golfer_offline_app_test.mjs	36	27
 gate	ux/acc_course_app_test.mjs	6	45
 gate	ux/pickq_identity_app_test.mjs	107	68
-gate	ux/held_scores_app_test.mjs	25	31
+gate	ux/held_scores_app_test.mjs	26	31
+gate	ux/perf8_pwa_test.mjs	45	36
