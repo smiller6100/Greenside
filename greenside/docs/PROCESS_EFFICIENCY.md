@@ -350,3 +350,15 @@ failing check lines of its log, so a job log alone says what failed and in which
 `FONTCONFIG_FILE=$PWD/tools/ci_font.conf bash ux/run_app_gates.sh` runs the gates locally in the runner's font
 (the machine's own font configuration with Inter removed; it reproduced the runner's pass and fail counts of five
 gates exactly). A change that touches layout should be run once that way before it is pushed.
+
+## 12. The browser setting that stalled the runner (2026-12-25)
+
+`prem_golfer` failed on GitHub three times running with "Timeout 8000ms exceeded" and never on the development machine.
+Eight files started Chromium with `--use-angle=swiftshader --ignore-gpu-blocklist`, which moves all drawing, not only
+the map, onto software emulation. The browser on the development machine is started through a wrapper that drops that
+switch, so it was never in force here; on a runner it was. A six-run probe on GitHub measured gaps of 10 to 86 seconds
+between drawn frames, on five processor types, almost always with a sheet open over a page (its backdrop is blurred).
+With the unwrapped browser it reproduced here: 4 failures, 91 s, a 30 s gap; without the switch 0 failures, 24 s, about 1 s.
+The switch is gone, `--enable-unsafe-swiftshader` alone still gives the map its WebGL, and `ux/netguard_static_test.mjs`
+refuses it in any gate. The assertions, the 8 s limit and four screens at a time are unchanged.
+To run a browser here with the switches exactly as given: `CHROMIUM_KEEP_GL_SWITCHES=1`.

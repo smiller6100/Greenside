@@ -196,10 +196,12 @@ const FULL_COMBOS = [...GATE_COMBOS, ["390", "system"], ["land", "apex"], ["land
 const COMBOS = FULL ? FULL_COMBOS : GATE_COMBOS;
 const cname = ([v, ap]) => `${v}-${ap}`;
 
-// PG_ARGS / PG_PROBE are for the stall probe (.github/workflows/stall_probe.yml) only: other browser arguments, and one
-// line per cell with the longest gap between drawn frames, the longest main-thread block and the WebGL contexts asked for.
+// WebGL (the hole map) may run in software; ordinary drawing must NOT be moved onto that emulation. With
+// --use-angle=swiftshader every blur and shadow was emulated: on a GitHub runner a sheet over a page stopped the browser
+// drawing for 10 to 86 seconds and clicks timed out (docs/PROCESS_EFFICIENCY.md section 12).
+// PG_PROBE=1 prints per cell the longest gap between drawn frames, the longest main-thread block and the WebGL contexts.
 const PROBE = process.env.PG_PROBE === "1";
-const browser = await chromium.launch({ args: process.env.PG_ARGS ? process.env.PG_ARGS.split(" ").filter(Boolean) : ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 // A step that timed out says why: Playwright's own call log, what the screen was showing, whether the page was still
 // drawing frames, and the longest time this process (it is also the web server) stopped answering. Nothing here decides
 // pass or fail; without it a job log only says "Timeout 8000ms exceeded".

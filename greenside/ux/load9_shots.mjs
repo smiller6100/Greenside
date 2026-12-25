@@ -73,7 +73,7 @@ const mkRound = async () => post("/api/round", null, { name: "Saturday Group", c
 const acctOf = (a, name) => ({ id: a.accountId, secret: a.secret, name, username: name.toLowerCase().replace(/ /g, "") });
 
 
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 async function page({ w, h, ap, acct = null, round = null, openScore = false, tiles = "ok" }) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: "block" });
   const T = { mode: tiles };

@@ -33,6 +33,9 @@ const FIXED_PORT = /\bPORT\w*\s*=\s*[1-9]\d{3,4}\b|\|\|\s*"?[1-9]\d{3,4}\b"?\s*[
 const portFiles = [...new Set(gates.flatMap((g) => (existsSync(join(here, g)) ? [g, ...reaches(g)] : [])))];
 const fixed = portFiles.filter((f) => src(f).split("\n").some((l) => !/^\s*\/\//.test(l) && /port|listen|startApp/i.test(l) && FIXED_PORT.test(l)));
 ok("no registered gate has a fixed (or guessed-at-random) default port", fixed.length === 0, fixed.join(" "));
+// Software WebGL is fine (the hole map needs it); moving ALL drawing onto it is not. See prem_golfer_app_test.mjs.
+const emulated = portFiles.filter((f) => f !== "netguard_static_test.mjs" && src(f).split("\n").some((l) => !/^\s*\/\//.test(l) && /--use-(angle|gl)=|--ignore-gpu-blocklist/.test(l)));
+ok("no registered gate moves the browser's ordinary drawing onto software emulation", emulated.length === 0, emulated.join(" "));
 const browser = await blockProductionAll(await chromium.launch());
 const ctx = await browser.newContext(); const pg = await ctx.newPage();
 await pg.goto("about:blank");

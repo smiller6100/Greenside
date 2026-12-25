@@ -35,7 +35,7 @@ const HOLES = PAR.map((par, i) => ({ num: i + 1, par, si: i + 1, yards: 380 }));
 const offs = (p, b, y) => [p[0] + (y * Math.cos(b * Math.PI / 180)) / YD, p[1] + (y * Math.sin(b * Math.PI / 180)) / (YD * Math.cos(p[0] * Math.PI / 180))];
 const HOLEMAP = { available: true, counts: { holes: 18 }, holes: HOLES.map((h, i) => { const tee = [LAT0 + (i % 6) * 0.009, LNG0 + Math.floor(i / 6) * 0.014], g = offs(tee, 30, 370); return { ref: h.num, par: h.par, tee, greenC: g, green: [offs(g, 30, -14), offs(g, 120, 11), offs(g, 30, 14), offs(g, -60, 11)], line: [tee, g], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 370 }; }) };
 const r = await (await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.9" }, body: JSON.stringify({ name: "Saturday Group", courseName: "Pinecrest Golf Club", lat: LAT0, lng: LNG0, players: [{ id: "p1", name: "Sam Rivera", hcp: 11 }, { id: "p2", name: "Bo Lee", hcp: 4 }], course: HOLES, formats: { net: true }, handicapMode: "full" }) })).json();
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 async function page(w, h, ap, opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w < 1000 ? 2 : 1, serviceWorkers: "block" });
   await ctx.route(/fonts\.|openstreetmap|overpass|tile\.|arcgisonline|basemaps|nominatim|\/api\/weather/, (x) => x.abort());
