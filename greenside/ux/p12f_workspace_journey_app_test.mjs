@@ -290,6 +290,38 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     await shot(g, `workspace_golfer_hole_${tag}`); }
   await gctx.close();
 
+  // ---- the map holds still while a point is being tapped
+  // The autosave answers about 0.8 s after a change, often as the next point is tapped. "Draft saved <date, time>" is wider
+  // than "Saving draft...": where the bar above the map had room for one and not the other, the map moved 50 px at that
+  // moment and the point was stored 50 px from where it was tapped. Here the bar is given just that much room (so the check
+  // does not depend on the font or the hour), the save's answer is held, and it is let through between finding the point
+  // and pressing on it. The browser's own scroll compensation is off: not every engine has it.
+  { const nineT = Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 380 }));
+    const K = await up({ name: `Steady Tap ${W}`, where: "Gridtown, WI", holes: nineT, tees: [{ name: "White", holes: nineT }], source: "provider", coordSrc: "provider", lat: OUT[W][0] + 0.3, lng: OUT[W][1] });
+    const kctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1, hasTouch: !desktop }); await serveTiles(kctx);
+    let hold = true; const held = []; const letThrough = () => { hold = false; held.splice(0).forEach((f) => f()); };
+    await kctx.route(/\/api\/admin\/courses\/mapdraft/, async (r) => { const resp = await r.fetch(); if (hold) await new Promise((f) => held.push(f)); await r.fulfill({ response: resp }); });
+    const kp = await kctx.newPage(); kp.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR steady", String(e).slice(0, 200)); });
+    await kp.goto(`${base}/#/admin/course/${K.id}/map`, { waitUntil: "load" }); await kp.locator(".cda-authcard").waitFor({ timeout: 8000 }); await kp.locator(".admin-pw").fill("K"); await kp.getByRole("button", { name: "Log in" }).click();
+    await kp.locator('[data-testid="map-workspace"]').waitFor({ timeout: 10000 }); await waitImg(kp, "ok"); await tilesIn(kp); await kp.addStyleTag({ content: ".cda-main{overflow-anchor:none}" });
+    await kp.locator(".mw-hbtn", { hasText: /^1$/ }).click(); const kb = await box(kp); const at = (fx, fy) => ({ x: Math.round(kb.width * fx), y: Math.round(kb.height * fy) });
+    const T = at(0.45, 0.72), D1 = at(0.52, 0.5), D2 = at(0.5, 0.38), G = at(0.42, 0.26), say = (l) => l.map((q) => `${Math.round(q.x)},${Math.round(q.y)}`).join(" ");
+    await tap(kp, kb, T); await tap(kp, kb, G); await kp.locator(".mw-tool.mw-t-line").click(); await tap(kp, kb, T); await tap(kp, kb, D1);
+    await until(() => held.length > 0, 8000); // the save has reached the server; its answer is on the way
+    if (desktop) await kp.evaluate(() => { const w = (q) => document.querySelector(q).getBoundingClientRect().width; const bar = document.querySelector(".mw-bar"); bar.style.maxWidth = `${Math.ceil(w(".mw-status") + w(".mw-acts") + parseFloat(getComputedStyle(bar).columnGap) + 12)}px`; });
+    const q = await box(kp), chip = () => kp.locator('[data-testid="mw-draft"]').evaluate((e) => ({ t: e.textContent, w: e.getBoundingClientRect().width })), c0 = await chip();
+    letThrough(); await kp.locator('[data-testid="mw-draft"][data-state="saved"]').waitFor({ timeout: 8000 });
+    const q1 = await kp.locator(".mw-canvas").boundingBox(), c1 = await chip(); await kp.mouse.click(q.x + D2.x, q.y + D2.y);
+    ok(/^Saving draft/.test(c0.t) && /^Draft saved .*\d/.test(c1.t) && Math.abs(c1.w - c0.w) < 0.5 && Math.abs(q1.y - q.y) < 0.5, `${tag}: the map does not move when the autosave answers (the map's top ${q.y.toFixed(0)} -> ${q1.y.toFixed(0)}; the status ${c0.w.toFixed(0)} -> ${c1.w.toFixed(0)} px wide)`);
+    // anything else that arrives above the map DURING a press: still a tap, at the point that was pressed, and the map is not dragged
+    const q2 = await box(kp); await kp.mouse.move(q2.x + G.x, q2.y + G.y); await kp.mouse.down();
+    await kp.evaluate(() => { const d = document.createElement("div"); d.style.height = "40px"; d.id = "late"; document.querySelector(".mw-bar").before(d); }); const q3 = await kp.locator(".mw-canvas").boundingBox();
+    await kp.mouse.move(q2.x + G.x + 1, q2.y + G.y); await kp.mouse.up(); await kp.evaluate(() => document.getElementById("late").remove());
+    await kp.getByRole("button", { name: /Finish centerline/ }).click(); const kl = await centres(kp, ".mw-handle.ln"), kt = await centres(kp, ".mw-handle.tee");
+    ok(kl.length === 4 && near(kl[0], T, 1.5) && near(kl[1], D1, 1.5) && near(kl[2], D2, 1.5), `${tag}: a point tapped as the autosave answers is stored where it was tapped (${say(kl)} for ${say([T, D1, D2, G])})`);
+    ok(q3.y - q2.y > 30 && kl.length === 4 && near(kl[3], G, 2) && near(kt[0], T, 1.5), `${tag}: a press during which the page moves (${(q3.y - q2.y).toFixed(0)} px) is still a tap at the point pressed, and does not drag the map (${say(kl.slice(3))} for ${say([G])}; the tee ${say(kt)} for ${say([T])})`);
+    await kctx.close(); }
+
   // ---- imagery outage: said plainly, recoverable, and never a silent publish
   const nine = Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 380 }));
   const O = await up({ name: `Outage Meadows ${W}`, where: "Gridtown, WI", holes: nine, tees: [{ name: "White", holes: nine }], source: "provider", coordSrc: "provider", lat: OUT[W][0], lng: OUT[W][1] });

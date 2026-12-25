@@ -88,6 +88,9 @@ const NOREF = "|noref";
 const ydm = (y: number) => `${Math.round(y)} yds · ${Math.round(y / M2Y)} m`;
 const GEO_LABEL: Record<string, string> = { verified: "Verified map: golfers see distances", plausible: "Golfers see distances", incomplete: "Partly mapped: golfers see distances on the mapped holes", conflicting: "Does not match the scorecard", unavailable: "Golfers get no map", unchecked: "No authoritative scorecard to check against: golfers see distances" };
 const REV_LABEL: Record<string, string> = { baseline: "Earlier map", "admin-publish": "Published", "admin-publish-override": "Published with override", "admin-restore": "Restored", "admin-restore-override": "Restored with override", "admin-edit": "Edited", "admin-verify": "Verified", "admin-create": "Started", "admin-replace": "Replaced from OpenStreetMap" };
+// The widest text the autosave status can show today (a two-digit hour). The status keeps that width through "Saving" and
+// "Saved": when it did not, the bar above the map could wrap as the save answered, and the map moved 50 px under a tap.
+const draftFit = () => { const d = new Date(); d.setHours(d.getHours() < 12 ? 10 : 22, 58); return `Draft saved ${whenTxt(d.getTime())}`; };
 const whenTxt = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
 
 export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { adminKey: string; courseId: string; onChanged?: () => void; link?: MapLink | null }) {
@@ -326,13 +329,16 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
 
   // ---- pointer
   const local = (e: { clientX: number; clientY: number }) => { const r = svgRef.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  // How far a finger moved is measured on the screen, and a tap lands where it was pressed: if content above the map
+  // arrives and moves the map during the press, the tap is not taken for a drag and its point does not move with it.
+  const pressed = (g: any, e: { clientX: number; clientY: number }) => { const dx = e.clientX - g.at.x, dy = e.clientY - g.at.y; return { dx, dy, x: g.start.x + dx, y: g.start.y + dy }; };
   const onDown = (e: React.PointerEvent) => {
-    const p = local(e); ptrs.current.set(e.pointerId, p);
+    const p = local(e), at = { x: e.clientX, y: e.clientY }; ptrs.current.set(e.pointerId, p);
     try { svgRef.current?.setPointerCapture(e.pointerId); } catch { /* */ }
     if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; gest.current = { type: "pinch", d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x), cam }; setLive(null); return; }
     const t = e.target as Element; const hd = t.getAttribute?.("data-h");
-    if (hd && cur && tool === "move") { gest.current = { type: "handle", hd, moved: false, start: p }; e.preventDefault(); return; }
-    gest.current = { type: "pan", start: p, cam, moved: false, hole: t.getAttribute?.("data-hole") || null, shape: t.getAttribute?.("data-s") || null };
+    if (hd && cur && tool === "move") { gest.current = { type: "handle", hd, moved: false, start: p, at }; e.preventDefault(); return; }
+    gest.current = { type: "pan", start: p, at, cam, moved: false, hole: t.getAttribute?.("data-hole") || null, shape: t.getAttribute?.("data-s") || null };
   };
   const onMove = (e: React.PointerEvent) => {
     if (!ptrs.current.has(e.pointerId)) return; const p = local(e); ptrs.current.set(e.pointerId, p); const g = gest.current; if (!g) return;
@@ -341,12 +347,12 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
       moved.current = true; setCam({ ...g.cam, k: Math.max(2 ** 10, Math.min(2 ** 22, g.cam.k * (d / Math.max(1, g.d)))), rot: g.cam.rot + ((ang - g.ang) / D2R) }); return;
     }
     if (g.type === "pan") {
-      const dx = p.x - g.start.x, dy = p.y - g.start.y; if (Math.hypot(dx, dy) > 5) g.moved = true;
+      const { dx, dy, x, y } = pressed(g, e); g.tap = { x, y }; if (Math.hypot(dx, dy) > 5) g.moved = true;
       if (g.moved) { moved.current = true; const c = Math.cos(g.cam.rot * D2R), s = Math.sin(g.cam.rot * D2R); setCam({ ...g.cam, cx: g.cam.cx - (dx * c + dy * s) / g.cam.k, cy: g.cam.cy - (-dx * s + dy * c) / g.cam.k }); }
       return;
     }
     if (g.type === "handle" && cur) {
-      if (Math.hypot(p.x - g.start.x, p.y - g.start.y) > 3) g.moved = true; if (!g.moved) return;
+      const d = pressed(g, e); if (Math.hypot(d.dx, d.dy) > 3) g.moved = true; if (!g.moved) return;
       const ll = U(p.x, p.y); const [kind, a, b] = String(g.hd).split(":");
       setLive(patch(cur.uid, (h) => {
         if (kind === "tee") return moveTee(h, ll);
@@ -358,7 +364,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     }
   };
   const onUp = (e: React.PointerEvent) => {
-    const p = ptrs.current.get(e.pointerId) || local(e); ptrs.current.delete(e.pointerId); const g = gest.current;
+    ptrs.current.delete(e.pointerId); const g = gest.current;
     if (ptrs.current.size > 0) return; gest.current = null; if (!g) return;
     if (g.type === "handle") {
       const [kind, a, b] = String(g.hd).split(":");
@@ -368,7 +374,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     }
     if (g.type !== "pan" || g.moved) return;
     // a tap
-    const ll = U(p.x, p.y);
+    const { x, y } = g.tap || g.start, ll = U(x, y);
     if (tool === "measure") { setTape((t) => [...t, ll]); return; }
     if (cur && tool === "tee") { commit(patch(cur.uid, (h) => moveTee(h, ll))); setTool(cur.greenC ? "move" : "greenC"); return; }
     if (cur && tool === "teept") { if (teeSel) commit(patch(cur.uid, (h) => ({ ...h, teePts: { ...h.teePts, [teeSel]: ll } }))); return; }
@@ -615,7 +621,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           {view && <span className={`cda-chip ${view.saved?.verified ? "ok" : view.saved ? "" : "warn"}`} data-testid="mw-state">{view.saved ? `${view.saved.verified ? "Verified" : "Not verified"} · version ${view.saved.version}` : "No map yet"}</span>}
           {rep && rep.status !== "unknown" && <span className={`cda-chip ${rep.status === "ok" ? "ok" : rep.status === "mismatch" ? "bad" : "warn"}`} data-testid="mw-assoc">{rep.status === "ok" ? "Matches the scorecard" : rep.status === "mismatch" ? "Does not match the scorecard" : "Check against the scorecard"}</span>}
           {dirty > 0 && <span className="cda-chip warn" data-testid="mw-dirty">{dirty} unsaved hole{dirty > 1 ? "s" : ""}</span>}
-          {dirty > 0 && <span className={`cda-chip ${draftInfo.state === "error" ? "bad" : ""}`} data-testid="mw-draft" data-state={draftInfo.state}>{draftInfo.state === "saved" ? `Draft saved${draftInfo.at ? ` ${whenTxt(draftInfo.at)}` : ""}` : draftInfo.state === "error" ? "Draft not saved" : "Saving draft…"}</span>}
+          {dirty > 0 && <span className={`cda-chip mw-draft ${draftInfo.state === "error" ? "bad" : ""}`} data-testid="mw-draft" data-state={draftInfo.state} data-fit={draftFit()}>{draftInfo.state === "saved" ? `Draft saved${draftInfo.at ? ` ${whenTxt(draftInfo.at)}` : ""}` : draftInfo.state === "error" ? "Draft not saved" : "Saving draft…"}</span>}
           {dirty > 0 && blind[hi] && <span className="cda-chip warn" data-testid="mw-noref">Placed without imagery</span>}
           {dirty > 0 && <button className="cda-link mw-discard" onClick={() => void discardDraft()}>Discard draft</button>}
         </div>
