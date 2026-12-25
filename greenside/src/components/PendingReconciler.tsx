@@ -10,6 +10,9 @@ import { pendingRoundCodes } from "../lib/outbox";
 // and terminal rejections are never auto-flushed here (they need the golfer; surfaced in History/Stats).
 
 const MAX_CONCURRENT = 3;   // bound simultaneous background connections
+// A round that answered "gone" or "closed" is asked again only this often. It used to be asked on every sweep, and three
+// such rounds took all the background connections, so changes for every other round were never sent.
+const RECHECK_CLOSED_MS = 10 * 60 * 1000;
 
 function guestAuthId(): string {
   try { return (JSON.parse(localStorage.getItem("gs:account") || "null")?.id) || "guest"; } catch { return "guest"; }
@@ -58,6 +61,7 @@ export default function PendingReconciler({ currentCode }: { currentCode?: strin
         if (!r.authId.startsWith(prefix)) continue;           // only this account/guest can replay its own ops
         const code = r.code; const pid = r.authId.slice(prefix.length);
         if (!code || !pid || code === currentCode) continue;  // the open round flushes itself; skip it here
+        if (r.unavailableAt && Date.now() - r.unavailableAt < RECHECK_CLOSED_MS) continue;
         if (seen.has(code)) continue; seen.add(code);
         out.push({ code, pid, authId: r.authId });
         if (out.length >= MAX_CONCURRENT) break;               // bound concurrent background connections

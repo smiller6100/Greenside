@@ -50,6 +50,8 @@ const tee = [43.1, -88.1], green = [43.103, -88.1], mid = [43.1015, -88.1004];
   ok("a first tee with nothing else draws no line", eq(M.moveTee({ line: [] }, tee).line, [])); }
 
 // ---- D
-ok("loopback hosts", ["localhost", "127.0.0.1", "127.8.9.1", "[::1]", "::1", "LOCALHOST"].every((h) => M.isLoopbackHost(h)));
-ok("public hosts are not loopback", ["greenside.example.com", "localhost.example.com", "127.0.0.1.example.com", "192.168.1.20", "10.0.0.5", "", undefined].every((h) => !M.isLoopbackHost(h)));
+const LIVE = "greenside.smiller6100.workers.dev";
+ok("local copies never fall back to the live service", ["localhost", "127.0.0.1", "127.8.9.1", "[::1]", "::1", "LOCALHOST"].every((h) => eq(M.roundHosts(h + ":8931", h), [h + ":8931"])));
+ok("the public site may fall back to it", ["greensidestrokes.com", "www.greensidestrokes.com", "GreensideStrokes.com"].every((h) => eq(M.roundHosts(h, h), [h, LIVE])));
+ok("the live service itself, a test site, a preview, a look-alike or no host: only where it was served from", [LIVE, "greenside-test.smiller6100.workers.dev", "abc123-greenside.smiller6100.workers.dev", "greensidestrokes.com.example.org", "test.greensidestrokes.com", "192.168.1.20", ""].every((h) => eq(M.roundHosts(h, h), [h])));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

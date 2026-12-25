@@ -30,6 +30,12 @@ ok((await M.updateSafety("#/r/AB12", null, false)).reason === "scoring", "scorin
 const base = { env: "prod", scorer: "p1", authId: "guest", player: "p1", basis: 0 };
 const e1 = await M.ob.enqueueOp({ ...base, code: "AB12", kind: "score", hole: 3, value: 5 });
 ok((await M.updateSafety("#/history", null, true)).reason === "queued", "an unsent round op -> deferred (queued)");
+await M.ob.markUnavailable("AB12", "guest", "round-gone");
+ok((await M.updateSafety("#/history", null, true)).reason === "not-durable", "held for a round that is gone: no longer 'queued', and this non-durable phone still defers (the reload would lose it)");
+await M.ob.markUnavailable("AB12", "guest", null);
+{ const other = await M.ob.enqueueOp({ ...base, authId: "acctB:p1", code: "CD34", kind: "score", hole: 3, value: 5 }); await M.ob.markAcked(e1.opId);
+  ok((await M.updateSafety("#/history", null, true)).reason === "not-durable", "held for another sign-in: not 'queued' for this one; a non-durable phone still defers");
+  await M.ob.markAcked(other.opId); }
 await M.ob.markAcked(e1.opId);
 ok((await M.updateSafety("#/history", null, true)).safe, "op acknowledged -> safe again");
 const e2 = await M.ob.enqueueOp({ ...base, code: M.ob.CUP_PREFIX + "G9MY", kind: "score", hole: 1, value: 4 });

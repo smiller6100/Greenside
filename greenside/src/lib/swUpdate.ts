@@ -7,12 +7,13 @@
 // while reloading could cost anything:
 //   - an everyday round, Ryder Cup or tournament screen is open (active scoring),
 //   - the device is offline,
-//   - any queued operation is unsent: round score/stat ops and Ryder Cup ops in the durable outbox,
+//   - an operation this sign-in queued is still on its way: round score/stat ops and Ryder Cup ops in the durable outbox,
 //   - the outbox is the in-memory fallback (no IndexedDB) and holds anything at all (it would not survive),
 //   - a write to the server (a league submission, account sync, any POST/PUT/PATCH/DELETE) is in flight.
 // When the state becomes safe again (round left, back online, queue drained) the prompt appears. Applying the
 // update only swaps the service worker and reloads once; the outbox lives in IndexedDB, so queued work
 // survives the reload either way (verified by ux/perf8_pwa_test.mjs).
+import { currentAccountPart, isAccountOp } from "./heldScores";
 import { pendingRoundCodes, cupEntries, durable, unsettledRoundCodes } from "./outbox";
 
 export type UpdateState = { waiting: boolean; safe: boolean; reason: string | null };
@@ -37,8 +38,12 @@ export async function updateSafety(hash: string, code: string | null, online: bo
   if (!online) return { safe: false, reason: "offline" };
   if (inflightWrites > 0) return { safe: false, reason: "writing" };
   try {
-    if ((await pendingRoundCodes()).length) return { safe: false, reason: "queued" };
-    if ((await cupEntries()).some((e) => !e.acked && !e.conflict && e.rejected == null)) return { safe: false, reason: "queued" };
+    // Only what THIS sign-in still has on its way holds the update back. A change kept for another sign-in, or for a round
+    // that is gone, may wait for ever: it is stored on the phone, survives the reload, and must not pin the phone to an
+    // old version. (On a phone that cannot store, the check below still defers for anything held at all.)
+    const me = currentAccountPart();
+    if ((await pendingRoundCodes()).some((r) => isAccountOp(r, me) && !r.unavailableAt)) return { safe: false, reason: "queued" };
+    if ((await cupEntries()).some((e) => isAccountOp(e, me) && !e.acked && !e.conflict && e.rejected == null)) return { safe: false, reason: "queued" };
     if (!durable() && (await unsettledRoundCodes(true)).length) return { safe: false, reason: "not-durable" };
   } catch { return { safe: false, reason: "unknown" }; }   // can't read the queue: fail safe (no prompt)
   return { safe: true, reason: null };

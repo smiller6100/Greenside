@@ -17,6 +17,9 @@ export type OutboxEntry = {
   kind: "score" | "clear" | "stat" | "teamScore" | "pick"; player: string; hole: number; key?: string; group?: string;
   value: any; seq: number; basis: number; savedAt: number;
   acked?: boolean; conflict?: boolean; serverRev?: number; serverValue?: any;
+  /** Why the round could not take this change when last asked ("round-gone", "round-ended", "no-access"). It stays queued:
+      this is what the golfer is told, not a refusal, and it is cleared as soon as the round answers again. */
+  unavailable?: string; unavailableAt?: number;
   rejected?: string;   // Obligation 3 — a TERMINAL server rejection (e.g. forbidden/bad-strokes): kept, never replayed, surfaced for discard
   // A1 — format-specific wire fields that must travel with the op on replay (e.g. a Ryder Cup op's
   // expectedCourseId and a finalized-Cup correction reason). Opaque to the outbox.
@@ -191,6 +194,40 @@ export async function refusePendingPicks(code: string, authId: string, error: st
   });
 }
 
+// The round said it cannot take changes (gone, closed for good, not open to this sign-in): this identity's waiting
+// changes for it are marked with the reason and STAY queued. `why` null clears the mark (the round answered again).
+// Resolves to how many entries were changed. THROWS on storage failure.
+export async function markUnavailable(code: string, authId: string, why: string | null): Promise<number> {
+  if (!authId) return 0;
+  return backend.tx("readwrite", async (s) => {
+    let n = 0;
+    for (const r of await s.getAll()) {
+      const e = r.val as OutboxEntry;
+      if (!r.key.startsWith("op:") || !e || e.code !== code || e.authId !== authId || e.acked) continue;
+      if (why) { e.unavailable = why; e.unavailableAt = Date.now(); } else if (e.unavailable) { delete e.unavailable; delete e.unavailableAt; } else continue;
+      s.put(r.key, e); n++;
+    }
+    return n;
+  });
+}
+// How many score changes for this round this DEVICE holds under some OTHER identity. Only the count is given.
+export async function scoresHeldElsewhere(code: string, authId: string): Promise<number> {
+  return (await entries(code)).filter((e) => !isPick(e) && !e.acked && e.authId !== authId).length;
+}
+// The golfer's own decision to give up changes that could not be delivered: exactly the ones they were shown, and only
+// while they are still this identity's and still undelivered. THROWS on storage failure (nothing is removed then).
+export async function discardOwn(opIds: string[], authId: string): Promise<number> {
+  return backend.tx("readwrite", async (s) => {
+    let n = 0;
+    for (const id of opIds) { const e: OutboxEntry = await s.get(opKey(id)); if (e && authId && e.authId === authId && !e.acked) { s.del(opKey(id)); n++; } }
+    return n;
+  });
+}
+// Everything this device holds, all rounds and identities. Callers must filter by identity before showing anything.
+export async function allEntries(): Promise<OutboxEntry[]> {
+  return backend.tx("readonly", async (s) => (await s.getAll()).filter((r) => r.key.startsWith("op:") && r.val).map((r) => r.val as OutboxEntry));
+}
+
 // P0-CUP — retry a refused op as a NEW op ATOMICALLY: the replacement is persisted and the original refusal is
 // removed in ONE transaction, so the original is dropped only if the replacement is durable. A storage failure
 // (unavailable, quota, abort) leaves the original refusal exactly as it was. THROWS on storage failure.
@@ -273,15 +310,17 @@ export async function pendingCount(code: string, authId: string): Promise<number
 // golfer, not terminally rejected). Used by the app-level reconciler to flush a round's durable outbox to the
 // authoritative GolfRound after the golfer has left/finished it, WITHOUT reopening it manually. Conflicts and
 // rejections are excluded here (they need the golfer and are surfaced in History/Stats, never auto-promoted).
-export async function pendingRoundCodes(): Promise<{ code: string; authId: string }[]> {
+// `unavailableAt` is set when the round last answered that it cannot take changes (gone, closed): the caller asks such a
+// round again only now and then.
+export async function pendingRoundCodes(): Promise<{ code: string; authId: string; unavailableAt?: number }[]> {
   return backend.tx("readonly", async (s) => {
-    const seen = new Set<string>(); const out: { code: string; authId: string }[] = [];
+    const seen = new Set<string>(); const out: { code: string; authId: string; unavailableAt?: number }[] = [];
     for (const r of await s.getAll()) {
       const e = r.val as OutboxEntry;
       // A1 — Ryder Cup ops replay over the CupEvent socket (lib/cupOps), never through a GolfRound worker.
       if (r.key.startsWith("op:") && e && !e.acked && !e.conflict && !e.rejected && e.code && e.authId && !isCupCode(e.code)) {
         const k = e.code + "|" + e.authId;
-        if (!seen.has(k)) { seen.add(k); out.push({ code: String(e.code), authId: String(e.authId) }); }
+        if (!seen.has(k)) { seen.add(k); out.push({ code: String(e.code), authId: String(e.authId), ...(e.unavailable ? { unavailableAt: Number(e.unavailableAt) || 0 } : {}) }); }
       }
     }
     return out;

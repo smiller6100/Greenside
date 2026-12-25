@@ -138,6 +138,20 @@ async function run() {
     ok(!(await OB.rejections(C3, A3)).some((e) => e.opId === r.opId), "10: discarding a rejection clears it");
   }
 
+  // 11. A round that cannot take changes (gone, closed): marked, still queued, never dropped; discarded only by its owner.
+  {
+    OB.__setBackend(mkBackend()); const c = "GONE1", me = "acctA:p1", other = "acctB:p1", base = { code: c, env: "prod", scorer: "d", player: "p1", basis: 0, kind: "score" };
+    const a = await OB.enqueueOp({ ...base, authId: me, hole: 1, value: 5 }), b = await OB.enqueueOp({ ...base, authId: me, hole: 2, value: 4 }), x = await OB.enqueueOp({ ...base, authId: other, hole: 3, value: 9 });
+    ok(await OB.markUnavailable(c, me, "round-gone") === 2, "11: both of this identity's changes are marked");
+    const p = await OB.pending(c, me); ok(p.length === 2 && p.every((e) => e.unavailable === "round-gone" && !e.acked && !e.rejected), "11: they are still queued for sending, not refused");
+    ok((await OB.pending(c, other))[0].unavailable === undefined, "11: another identity's change is not touched");
+    const codes = await OB.pendingRoundCodes(); ok(codes.find((r) => r.authId === me).unavailableAt > 0 && codes.find((r) => r.authId === other).unavailableAt === undefined, "11: the background sender can tell which rounds to leave for later");
+    ok(await OB.scoresHeldElsewhere(c, me) === 1 && await OB.scoresHeldElsewhere(c, other) === 2, "11: what is held for others is a count");
+    ok(await OB.discardOwn([a.opId, x.opId], me) === 1 && (await OB.pending(c, me)).length === 1 && (await OB.pending(c, other)).length === 1, "11: discard removes only the listed changes of the identity asking");
+    ok(await OB.markUnavailable(c, me, null) === 1 && (await OB.pending(c, me))[0].unavailable === undefined && (await OB.pending(c, me))[0].opId === b.opId, "11: when the round answers again the mark goes and the change is still there");
+    ok(await OB.markUnavailable(c, "", "round-gone") === 0 && await OB.discardOwn([b.opId], "") === 0, "11: no identity, no effect");
+  }
+
   console.log(`Package B B-1 outbox: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 }

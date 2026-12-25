@@ -1,3 +1,4 @@
+import { HeldScoresIndicator } from "../components/HeldScores";
 import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
 import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -625,6 +626,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
           </div>
         )}
 
+        <HeldScoresIndicator />{/* everyday rounds: changes waiting, refused, undeliverable, or held for another sign-in */}
         <CupOpsIndicator />{/* P0-CUP — unsaved Ryder Cup changes across every Cup, one tap to the match */}
 
         <div className="seg big">

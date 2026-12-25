@@ -1774,7 +1774,7 @@ export class GolfRound implements DurableObject {
       // TOUR7 — a tournament round sends nothing before identify; now send this socket its own view (also on a
       // re-identify: account switch, sign-out, a different golfer), before `identified` so the state is in place.
       { const st7: any = await this.ctx.storage.get("state"); if (st7?.tournament) this.delta.rebind(ws, st7); }
-      try { ws.send(JSON.stringify({ type: "identified", pid, verified, rid: data.rid ?? null })); } catch { /* */ }
+      try { ws.send(JSON.stringify({ type: "identified", pid, verified, coord, rid: data.rid ?? null })); /* coord: this socket holds the round's organizer token, so the app may send scores without a seat of its own */ } catch { /* */ }
       return;
     }
 
