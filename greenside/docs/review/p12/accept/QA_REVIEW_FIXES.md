@@ -100,7 +100,7 @@ Nothing here is deployed. Everything was checked in Chromium and in the worker t
 | Older score held under an earlier seat, sent after a newer one was saved for the same hole | Replaced the newer score, with no notice | The newer score stays; the older ones are listed to review, also when they were queued by an earlier build |
 | Phone storage that never answers | Shown as entered, under LIVE; stored nowhere | "Save error" within seconds, naming the score |
 
-`ux/held_scores_app_test.mjs` covers each row (58 checks). The last six rows came from two rounds of independent
+`ux/held_scores_app_test.mjs` covers each row (58 checks). The last six rows came from independent
 review of this work, which reproduced them on the running app.
 
 ### 2. TypeScript
@@ -146,4 +146,16 @@ green. Setup and the order of the steps: `IPHONE_CHECKLIST.md`.
 
 The live build `41550ee` stays the rollback target. The privacy guard accepts it only through its deliberate
 `--earlier-consent-build` option. After a rollback, scores queued on the new build are delivered; side-game picks queued
-on it are refused and listed, not applied. The reopening defect above would come back with it.
+on it are refused and listed, not applied. The reopening defect above would come back with it. So would
+the live build's numbering per seat: on a phone that changed seats, a score held from the new build could then replace a
+later one.
+
+### 8. What is left
+
+- Two seats on one phone that both queued a score for the same hole on the old build: the phone cannot tell which is
+  newer. One is saved and the others are listed to review.
+- A new check of the old-phone press rule failed in about 1 run of 10: it assumed which of two simultaneous taps arrives
+  first. Both orders are now made, and it passed 60 of 60 runs under load.
+- The premium audit passes and lists the same 7 P1 notes as on `32a4929`: three are server errors the audit causes on
+  purpose, two are menu steps at desktop width and two are screens it takes for dead ends (a wrong join code, the
+  tournament watch page). The last four were not looked into again here.
