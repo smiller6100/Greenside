@@ -29,7 +29,10 @@ import { join } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } };
-const PORT = await freePort(process.env.P12F_PORT), TPORT = PORT + 1;
+// The tile server gets a port of its own from the operating system. It used to take PORT + 1, which nothing had
+// reserved: when another gate or an outgoing connection already held it the gate died with EADDRINUSE before its
+// first check. A pinned P12F_PORT still puts the tile server on the next port.
+const PORT = await freePort(process.env.P12F_PORT), TPORT = process.env.P12F_PORT ? PORT + 1 : await freePort();
 const SHOTS = evidenceDir(ROOT, "p12", "final"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 console.log("P12F mapping workspace: the acceptance journey (search -> locate -> imagery -> map a hole -> measure -> compare -> publish -> golfer)");
 
