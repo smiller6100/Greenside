@@ -78,3 +78,56 @@ All 73 gates were then run on a deliberately overloaded machine to find the rema
 | Related suites | 1,719 passed, 0 failed |
 | Accessibility audit | 145 passed, 0 failed |
 | Premium audit | 9,168 passed, 0 failed |
+
+## 7. Release closeout after the review of `32a4929`
+
+Nothing here is deployed. Everything was checked in Chromium and in the worker test runtime; none of it on an iPhone.
+
+### 1. Offline scores
+
+| Situation | Before | Now |
+|---|---|---|
+| Round gone, or closed by its organizer | "Saving" for good, no reason | The round lists golfer, hole and score, with Try again and Discard; Home names the round. Sent by itself if the round answers again |
+| Another account signed in | The score stayed on the card, uncounted | Off the card, never sent under the other account. Round and Home say only that something is kept: no name, round, hole or value |
+| Sign out with scores held | No warning | Asks first, and says they stay on the phone |
+| Phone storage full | Shown as entered; the warning went away with the next score that saved | Taken off the card, listed until entered again |
+| Outing organizer without a seat; golfer whose phone lost its seat key | "Saving" for good although the round would have taken the score | Saved |
+| Seat assigned by the club, phone not confirmed for it | "Saving" for good | Says it was not sent, with Find my name |
+| Three dead rounds on one phone | Blocked sending for every other round | They no longer do |
+
+`ux/held_scores_app_test.mjs` covers each row: 18 failures on `32a4929`, none now.
+
+### 2. TypeScript
+
+113 client errors, and 38 on the server, which had never been type-checked. None affects scoring, sign-in, map choice or
+payments. The ones that could misbehave are fixed, chiefly: an account save with an unreadable answer counted as saved.
+Now 107 and 19, held by a baseline in the release gate that refuses any new error. `docs/TYPESCRIPT_HEALTH.md` has every
+category and the remaining plan. No error was suppressed or cast away.
+
+### 4. Withheld maps
+
+The rule is unchanged. `ux/wca_wrongcourse_app_test.mjs` walks it on the running app: the round is created, scores save
+hole by hole, the scorecard is the official one, no distance is shown, and one Mapping Center task is waiting.
+
+### 5. Phones still on the live build after a deploy
+
+- The real live client was run against the new server, and one browser profile was upgraded and rolled back. No score was
+  lost, doubled or given to someone else; the golfer stayed signed in.
+- The old press message only says "flip". The server now refuses it over another phone's change to the same press made
+  under 5 seconds earlier, and sends that phone the true state. A flip delayed longer is still applied.
+- **Found on the way, and present on the live site today:** after its first visit, or after a deploy arrived during a
+  round, the app could not be reopened without signal. Fixed. The update test missed it because its server did not
+  redirect as the hosting does, and it was not in the release gate. Both corrected.
+- Nothing forces an update: a page left open can stay on the old build.
+
+### 6. Test site
+
+Prepared, not created. A second Worker, `greenside-test`, with its own empty storage. `tools/test_site.mjs` refuses to
+publish anything carrying the live name, storage or domain, and the workflow runs only for a commit whose release gate is
+green. Setup and the order of the steps: `IPHONE_CHECKLIST.md`.
+
+### 7. Rollback
+
+The live build `41550ee` stays the rollback target. The privacy guard accepts it only through its deliberate
+`--earlier-consent-build` option. After a rollback, scores queued on the new build are delivered; side-game picks queued
+on it are refused and listed, not applied. The reopening defect above would come back with it.

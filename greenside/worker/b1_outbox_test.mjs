@@ -149,6 +149,10 @@ async function run() {
     ok(await OB.scoresHeldElsewhere(c, me) === 1 && await OB.scoresHeldElsewhere(c, other) === 2, "11: what is held for others is a count");
     ok(await OB.discardOwn([a.opId, x.opId], me) === 1 && (await OB.pending(c, me)).length === 1 && (await OB.pending(c, other)).length === 1, "11: discard removes only the listed changes of the identity asking");
     ok(await OB.markUnavailable(c, me, null) === 1 && (await OB.pending(c, me))[0].unavailable === undefined && (await OB.pending(c, me))[0].opId === b.opId, "11: when the round answers again the mark goes and the change is still there");
+    const seatless = await OB.enqueueOp({ ...base, authId: "acctA:", hole: 4, value: 3 }), otherSeat = await OB.enqueueOp({ ...base, authId: "acctA:p2", hole: 5, value: 3 }); await OB.markConflict(otherSeat.opId, 2, 4);
+    ok((await OB.heldUnderOtherSeats(c, me)).map((e) => e.opId).join() === [seatless.opId, otherSeat.opId].join(), "11: the same sign-in's changes under another seat, waiting or to review, are given to it");
+    ok((await OB.heldUnderOtherSeats(c, other)).length === 0 && await OB.scoresHeldElsewhere(c, me) === 1, "11: another sign-in gets none of them, and is only counted");
+    ok(await OB.discardOwn([otherSeat.opId, x.opId], me) === 1 && (await OB.heldUnderOtherSeats(c, me)).length === 1, "11: and can be discarded by that sign-in only");
     ok(await OB.markUnavailable(c, "", "round-gone") === 0 && await OB.discardOwn([b.opId], "") === 0, "11: no identity, no effect");
   }
 

@@ -12,6 +12,8 @@ export function currentAccountPart(): string {
 export const isAccountOp = (e: { authId: string }, acct: string): boolean => e.authId === acct || String(e.authId || "").startsWith(acct + ":");
 
 export type HeldRow = { code: string; waiting: number; review: number; closed: number; why: string | null; name: string };
+/** The round is there, but its club assigns the seats and this phone holds no key for this one. */
+export const SEAT_UNCONFIRMED = "seat-unconfirmed";
 export const WAITING_NOTICE_MS = 60000;   // a change on its way for less than this is not news
 
 function roundName(code: string, authId: string): string {
@@ -41,4 +43,4 @@ export async function undeliveredCount(acct: string): Promise<number> {
   return (await outbox.allEntries()).filter((e) => !e.acked && isAccountOp(e, acct)).length;
 }
 
-export const closedWhy = (why: string | null | undefined): string => why === "round-ended" ? "the round was closed by its organizer" : why === "no-access" ? "this sign-in can't open the round" : "the round can't be found";
+export const closedWhy = (why: string | null | undefined): string => why === "round-ended" ? "the round was closed by its organizer" : why === "no-access" ? "this sign-in can't open the round" : why === SEAT_UNCONFIRMED ? "this phone is not confirmed for your seat" : "the round can't be found";

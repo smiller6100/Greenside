@@ -137,8 +137,9 @@ export default function Profile() {
   const saveName = async () => { await setAccountName(name.trim()); setAcc(getAccount()); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); };
   const signOut = async () => {
     // Scores entered here and not sent yet stay on this phone for this account; say so before the account goes.
-    const n = acc ? await undeliveredCount(acc.id).catch(() => 0) : 0;
-    if (n && !(await askConfirm(`${n} ${n === 1 ? "change" : "changes"} you made on this phone ${n === 1 ? "has" : "have"} not been sent yet. ${n === 1 ? "It stays" : "They stay"} on this phone and will be sent only when you sign in here again.`, { title: "Sign out with unsent changes?", confirmLabel: "Sign out" }))) return;
+    const n = acc ? await undeliveredCount(acc.id).catch(() => -1) : 0;
+    if (n < 0 && !(await askConfirm("This phone's storage can't be read right now, so unsent scores can't be checked. Any that exist stay on this phone and are sent only when you sign in here again.", { title: "Sign out anyway?", confirmLabel: "Sign out" }))) return;
+    if (n > 0 && !(await askConfirm(`${n} ${n === 1 ? "change" : "changes"} you made on this phone ${n === 1 ? "has" : "have"} not been sent yet. ${n === 1 ? "It stays" : "They stay"} on this phone and will be sent only when you sign in here again.`, { title: "Sign out with unsent changes?", confirmLabel: "Sign out" }))) return;
     clearAccount(); setAcc(null); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); setSection(""); };
   // Seed save goes through the shared validated+synced path — strict validation (empty/blank/non-finite
   // never becomes 0), honest status (never reports Saved without persistence), supports plus handicaps.

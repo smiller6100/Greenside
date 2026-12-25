@@ -84,18 +84,19 @@ function idbBackend(): Backend {
     let req: IDBOpenDBRequest;
     try { req = indexedDB.open(DB, 1); } catch (e) { broken = true; reject(e); return; }
     req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE); };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => { const db = req.result; broken = false; db.onclose = () => { dbp = null; }; resolve(db); };
     req.onerror = () => { broken = true; reject(req.error || new Error("idb-open-error")); };
     req.onblocked = () => reject(new Error("idb-blocked"));
-  }));
+  }).catch((e) => { dbp = null; throw e; }));   // a refusal is not remembered: the next change asks again
   return {
     get durable() { return !broken; },
     async tx(mode, fn) {
-      const db = await open();
+      let db = await open(), t: IDBTransaction;
+      // The phone can drop the connection while the app is in the background; every later use then throws. It used to be
+      // kept for good, so nothing could be stored or read until a reload. Opened again, once per use.
+      try { t = db.transaction(STORE, mode); } catch { dbp = null; db = await open(); t = db.transaction(STORE, mode); }
       // Collect pending writes and apply them within the transaction; resolve on oncomplete (COMMIT).
       return new Promise<any>((resolve, reject) => {
-        let t: IDBTransaction;
-        try { t = db.transaction(STORE, mode); } catch (e) { reject(e); return; }
         const store = t.objectStore(STORE);
         let result: any; let failed = false;
         const req = <T>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -210,16 +211,23 @@ export async function markUnavailable(code: string, authId: string, why: string 
     return n;
   });
 }
-// How many score changes for this round this DEVICE holds under some OTHER identity. Only the count is given.
+const accountOf = (authId: string) => String(authId || "").split(":")[0];
+const unsettled = (e: OutboxEntry) => !e.acked || !!e.conflict || e.rejected != null;
+// How many score changes for this round this DEVICE holds under some OTHER sign-in. Only the count is given.
 export async function scoresHeldElsewhere(code: string, authId: string): Promise<number> {
-  return (await entries(code)).filter((e) => !isPick(e) && !e.acked && e.authId !== authId).length;
+  return (await entries(code)).filter((e) => !isPick(e) && !e.acked && accountOf(e.authId) !== accountOf(authId)).length;
+}
+// This sign-in's own unsettled changes for this round made under another seat (or before a seat was taken).
+export async function heldUnderOtherSeats(code: string, authId: string): Promise<OutboxEntry[]> {
+  if (!authId) return [];
+  return (await entries(code)).filter((e) => unsettled(e) && e.authId !== authId && accountOf(e.authId) === accountOf(authId)).sort((a, b) => a.savedAt - b.savedAt);
 }
 // The golfer's own decision to give up changes that could not be delivered: exactly the ones they were shown, and only
-// while they are still this identity's and still undelivered. THROWS on storage failure (nothing is removed then).
+// while they are still this sign-in's (any seat) and still unsettled. THROWS on storage failure (nothing is removed then).
 export async function discardOwn(opIds: string[], authId: string): Promise<number> {
   return backend.tx("readwrite", async (s) => {
     let n = 0;
-    for (const id of opIds) { const e: OutboxEntry = await s.get(opKey(id)); if (e && authId && e.authId === authId && !e.acked) { s.del(opKey(id)); n++; } }
+    for (const id of opIds) { const e: OutboxEntry = await s.get(opKey(id)); if (e && authId && accountOf(e.authId) === accountOf(authId) && unsettled(e)) { s.del(opKey(id)); n++; } }
     return n;
   });
 }

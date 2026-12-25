@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
 import { askConfirm } from "../components/ui/ask9"; // GAP-4c
 import { HeldRoundScores } from "../components/HeldScores"; // changes a closed round could not take
+import { SEAT_UNCONFIRMED } from "../lib/heldScores";
 import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode, Lock } from "lucide-react";
 import { Flag as R8Flag, LogOut as R8LogOut } from "lucide-react"; // ROUND8 (#11) tab icons
@@ -605,13 +606,19 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     return { byGame, net, tx };
   }, [state]);
 
-  const heldClosed = <HeldRoundScores list={syncInfo?.pendingList || []} nameOf={(id) => state?.players?.find((p) => p.id === id)?.name || "A golfer"} onDiscard={discardHeld} />;
-  if (missing && testOnly) return <><TestClubOnly what="round" />{heldClosed}</>; // GAP-4a
+  // Changes the round has not taken. When it cannot be shown at all, everything this sign-in holds for it is listed here,
+  // whatever its seat or state: Home sends the golfer to this screen for it.
+  const heldName = (id: string) => state?.players?.find((p) => p.id === id)?.name || "A golfer";
+  const closedOps = (syncInfo?.pendingList || []).filter((e) => e.unavailable && e.unavailable !== SEAT_UNCONFIRMED), otherSeatOps = syncInfo?.otherSeat || [];
+  const heldClosed = <HeldRoundScores list={closedOps} why={closedOps[0]?.unavailable} nameOf={heldName} onDiscard={discardHeld} />;
+  const heldAll = [...(syncInfo?.pendingList || []), ...(syncInfo?.conflicts || []), ...(syncInfo?.rejections || []), ...otherSeatOps];
+  const heldNoRound = <HeldRoundScores list={heldAll} why={testOnly ? "no-access" : closedOps[0]?.unavailable || "round-gone"} nameOf={heldName} onDiscard={discardHeld} />;
+  if (missing && testOnly) return <><TestClubOnly what="round" />{heldNoRound}</>; // GAP-4a
   if (missing) {
     return (
       <Shell>
         <div className="empty"><LogoMark size={40} /><h2>Round not found</h2><p>Double-check the code, or start a new round.</p>
-          {heldClosed}
+          {heldNoRound}
           {(syncInfo?.pickRefused?.length || 0) > 0 && (
             <div className="conflictbar" data-testid="pickbar" role="status">
               <div className="conflictbar-h">{syncInfo.pickRefused!.length} side-game {syncInfo.pickRefused!.length === 1 ? "pick" : "picks"} made on this phone could not be saved: {pickWhy(syncInfo.pickRefused![0].rejected)}.</div>
@@ -623,7 +630,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     );
   }
   if (!state) {
-    return <Shell><GsLoading label="Opening round" home /></Shell>;   // LOAD9 — branded loader (only with nothing cached for this round)
+    return <Shell>{closedOps.length > 0 && heldNoRound}<GsLoading label="Opening round" home /></Shell>;   // LOAD9 — branded loader (only with nothing cached for this round)
   }
 
   const course = state.course;
@@ -1086,7 +1093,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
               const rejectN = syncInfo?.rejections?.length || 0;
               const pend = (syncInfo?.pending || 0) + (syncInfo?.picks || 0);   // score changes + side-game picks not yet shown back by the round
               if (syncInfo?.storageError || syncInfo?.notStored?.length) return <div className="live sync err" title="Couldn't save on this device"><span className="dot" />Save error</div>;
-              const closedN = (syncInfo?.pendingList || []).filter((e) => e.unavailable).length;   // the round is closed: never "Saving", never LIVE
+              const closedN = closedOps.length;   // the round is closed: never "Saving", never LIVE
               if (closedN > 0) return <div className="live sync err" title="The round could not take these changes"><span className="dot" />{closedN} not sent</div>;
               // Obligation 3 — a terminal rejection is unresolved work; never show LIVE while one is outstanding.
               if (rejectN > 0) return <div className="live sync err" title="Some scores were rejected by the server and need attention"><span className="dot" />Fix {rejectN}</div>;
@@ -1146,6 +1153,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         )}
 
         {heldClosed}
+        <HeldRoundScores list={otherSeatOps.filter((e) => e.kind !== "pick" || e.acked)} otherSeat nameOf={heldName} onDiscard={discardHeld} />
         {syncInfo?.seatUnconfirmed && (syncInfo?.pending || 0) + (syncInfo?.picks || 0) > 0 && (
           <div className="conflictbar" data-testid="seat-unconfirmed" role="alert">
             <div className="conflictbar-h">Not sent: this phone is not confirmed for this seat</div>
@@ -1165,7 +1173,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
           </div>
         )}
         {(syncInfo?.scoresElsewhere || 0) > 0 && (
-          <div className="conflictbar" data-testid="scores-held-elsewhere" role="status"><div className="conflict-vals">{syncInfo.scoresElsewhere} score {syncInfo.scoresElsewhere === 1 ? "change" : "changes"} for this round {syncInfo.scoresElsewhere === 1 ? "was" : "were"} made on this phone under a different sign-in or seat. {syncInfo.scoresElsewhere === 1 ? "It is" : "They are"} kept, and sent only when that golfer opens this round here again.</div></div>
+          <div className="conflictbar" data-testid="scores-held-elsewhere" role="status"><div className="conflict-vals">{syncInfo.scoresElsewhere} score {syncInfo.scoresElsewhere === 1 ? "change" : "changes"} for this round {syncInfo.scoresElsewhere === 1 ? "was" : "were"} made on this phone under a different sign-in. {syncInfo.scoresElsewhere === 1 ? "It is" : "They are"} kept, and sent only when that golfer signs in here again.</div></div>
         )}
         {((syncInfo?.pickRefused?.length || 0) > 0 || syncInfo?.pickStoreError || (syncInfo?.picksElsewhere || 0) > 0) && (() => {
           // Side-game picks (wolf partner, Bingo Bango Bongo, presses) that did not reach the round as tapped. Nothing

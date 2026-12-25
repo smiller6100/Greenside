@@ -12,6 +12,14 @@
 //   6  STORAGE FAILURE: the score is not on the card and not sent, and the notice names it until it is entered again.
 //   7  OUTINGS: an organizer without a seat, and a phone without its seat key, can save scores (they stayed on "Saving"
 //      for good); where the club assigns the seats, an unconfirmed phone says so instead.
+//   8  STORAGE LOST: the phone drops its storage connection in the background: the next score is stored and sent all the
+//      same. Storage refused altogether: the golfer is told which score was not kept, on the round and on Home; never LIVE.
+//   9  NOTHING ON HOME LEADS NOWHERE: a change to review, or one made under another seat, on a round that is gone is
+//      listed on the round's screen and can be discarded there.
+//  10  WITHOUT A SEAT: a score entered while only watching or organizing is delivered in the background, also after a seat
+//      was taken on this phone.
+//  11  THREE UNCONFIRMED SEATS do not stop another round's score; Home says what those three need.
+//  12  "Keep mine" on a round that was closed meanwhile is listed as not saved, not "Saving".
 // The answers "not found" and "closed" are given on the socket exactly as the round gives them (close code 4404; a
 // "retired" message). Chromium only: this is not an iPhone verification.
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
@@ -112,7 +120,7 @@ section("5 another sign-in", async () => {
   ok(await pg.evaluate(() => !!localStorage.getItem("gs:account")), "5: Cancel keeps the golfer signed in");
   await pg.evaluate((c) => { location.hash = "#/r/" + c; }, r.code); await play(pg);
   await setAcct(pg, b);
-  ok(await until(async () => /1 score change for this round was made on this phone under a different sign-in or seat/.test(await txt(pg, "scores-held-elsewhere"))), `5: another account signs in: the round says a score is kept (${await txt(pg, "scores-held-elsewhere")})`);
+  ok(await until(async () => /1 score change for this round was made on this phone under a different sign-in/.test(await txt(pg, "scores-held-elsewhere"))), `5: another account signs in: the round says a score is kept (${await txt(pg, "scores-held-elsewhere")})`);
   ok(/score 7/.test(before) && await until(async () => /tap to log par/.test(await shown(pg, "Sam Golfer"))), `5: and it is off the card (was "${before}", now "${await shown(pg, "Sam Golfer")}")`);
   await P.L.goUp(); ok(await until(async () => await pill(pg) === "LIVE", 15000), `5: signal back: LIVE, nothing counted as this golfer's (${await pill(pg)})`);
   await home(pg); const h = await until(async () => { const t = await txt(pg, "held-scores"); return /1 change on this phone was made under a different sign-in/.test(t) && t; });
@@ -129,6 +137,8 @@ section("6 storage failure", async () => {
   ok(/tap to log par/.test(await shown(pg, "Sam Golfer")) && (await srv(r.code)).scores?.p1?.["1"] == null, `6: it is not shown as entered (${await shown(pg, "Sam Golfer")}) and was not sent`);
   await pg.evaluate(() => { window.__full = false; }); await set(pg, "Bo Birdie", 4);
   ok(await until(async () => (await srv(r.code)).scores?.p2?.["1"] === 4) && /Sam Golfer · Hole 1/.test(await txt(pg, "score-not-stored")) && await pill(pg) === "Save error", "6: another score that does save does not hide the one that did not");
+  await pg.locator('[data-testid="score-not-stored"] button', { hasText: "Dismiss" }).click();
+  ok(await until(async () => await txt(pg, "score-not-stored") === "" && await pill(pg) === "LIVE"), `6: dismissed: the notice and "Save error" go together (${await pill(pg)})`);
   await set(pg, "Sam Golfer", 6);
   ok(await until(async () => (await srv(r.code)).scores?.p1?.["1"] === 6 && await txt(pg, "score-not-stored") === "" && await pill(pg) === "LIVE"), "6: entered again, it is saved and the notice is gone");
   await P.ctx.close();
@@ -149,6 +159,70 @@ section("7 outings", async () => {
   ok((await srv(m.code)).teamScores?.["1"]?.["1"] == null && await un.pg.locator('[data-testid="seat-unconfirmed"] button', { hasText: "Find my name" }).count() === 1, "7: the round took nothing, and checking in again is one tap away");
   await un.ctx.close();
   await host.ctx.close(); await nokey.ctx.close();
+}),
+section("8 storage lost", async () => {
+  const r = await mk(), P = await phone(seat(r.code, "p1")), pg = P.pg; await open(P, r.code);
+  await pg.evaluate(() => { const dead = new WeakSet(), tx = IDBDatabase.prototype.transaction, open = IDBFactory.prototype.open; window.__opens = 0; window.__first = true; IDBFactory.prototype.open = function (...a) { window.__opens++; window.__first = false; return open.apply(this, a); }; IDBDatabase.prototype.transaction = function (...a) { if (window.__first || dead.has(this)) { dead.add(this); throw new DOMException("Connection to Indexed Database server lost", "UnknownError"); } return tx.apply(this, a); }; });
+  await set(pg, "Sam Golfer", 6);
+  ok(await until(async () => (await srv(r.code)).scores?.p1?.["1"] === 6 && await pill(pg) === "LIVE") && await pg.evaluate(() => window.__opens) >= 1, `8: the storage connection was lost: it is opened again and the score is saved (${await pill(pg)})`);
+  await P.ctx.close();
+  const r2 = await mk(), Q = await phone(seat(r2.code, "p1")); await Q.ctx.addInitScript(() => { IDBFactory.prototype.open = function () { throw new DOMException("denied", "SecurityError"); }; });
+  await Q.pg.goto(`${A.base}/#/r/${r2.code}`); await play(Q.pg); await set(Q.pg, "Bo Birdie", 7);
+  ok(await until(async () => /not saved: this phone could not store it Bo Birdie · Hole 1 tried 7/.test(await txt(Q.pg, "score-not-stored")) && await pill(Q.pg) === "Save error"), `8: storage refused: the golfer is told which score was not kept (${await txt(Q.pg, "score-not-stored")}; ${await pill(Q.pg)})`);
+  ok(/tap to log par/.test(await shown(Q.pg, "Bo Birdie")) && (await srv(r2.code)).scores?.p2?.["1"] == null, "8: and it is neither on the card nor sent");
+  await Q.pg.locator('[data-testid="score-not-stored"] button', { hasText: "Dismiss" }).click(); ok(await until(async () => await txt(Q.pg, "score-not-stored") === ""), "8: the notice goes when the golfer dismisses it");
+  await home(Q.pg); ok(await until(async () => /storage can't be read right now/.test(await txt(Q.pg, "held-unreadable"))), "8: Home says scores cannot be kept on this phone");
+  await Q.ctx.close();
+}),
+section("9 round gone with changes to review", async () => {
+  const r = await mk(), P = await phone(seat(r.code, "p1")), pg = P.pg; await open(P, r.code);
+  P.L.sockDown(); await until(async () => /^(···|Saved)/.test(await pill(pg))); await set(pg, "Sam Golfer", 5); await until(async () => /1 offline/.test(await pill(pg)));
+  const s = await A.scorer(r.code, "p2", ""); await s.score("p1", 1, 4); s.close();
+  await P.L.goUp(); ok(await until(async () => await pill(pg) === "Review 1", 15000), `9: (setup: another phone's score conflicts) ${await pill(pg)}`);
+  P.L.gone.add(r.code); P.L.cut(); await until(async () => /Round not found/.test(await pg.locator("body").innerText()), 15000); await home(pg);
+  await until(async () => /1 change to review/.test(await txt(pg, "held-row"))); await pg.locator('[data-testid="held-row"]').click();
+  ok(await until(async () => /1 score change not saved to the round: the round can't be found. A golfer|1 score change not saved to the round: the round can't be found. Sam Golfer · Hole 1 5/.test(await txt(pg, "held-closed"))), `9: Home's "to review" leads to the score itself (${await txt(pg, "held-closed")})`);
+  await pg.locator('[data-testid="held-closed"] button', { hasText: "Discard" }).click(); await pg.locator('[role="alertdialog"] button, [role="dialog"] button', { hasText: /^Discard$/ }).last().click();
+  ok(await until(async () => (await ops(pg)).length === 0 && await txt(pg, "held-closed") === ""), "9: and it can be discarded there"); await P.ctx.close();
+
+  const r2 = await mk(), Q = await phone(seat(r2.code, "p1")), q = Q.pg; await open(Q, r2.code);
+  Q.L.sockDown(); await until(async () => /^(···|Saved)/.test(await pill(q))); await set(q, "Sam Golfer", 6); await until(async () => /1 offline/.test(await pill(q)));
+  await q.evaluate((c) => localStorage.setItem("gs:me:" + c, "p2"), r2.code); await q.reload({ waitUntil: "domcontentloaded" }); await Q.L.goUp(); await play(q);
+  ok(await until(async () => /1 change made on this phone under another seat is not saved to the round Sam Golfer · Hole 1 6/.test(await txt(q, "held-other-seat"))), `9: made under this phone's earlier seat: the open round lists it (${await txt(q, "held-other-seat")})`);
+  Q.L.gone.add(r2.code); Q.L.cut();
+  ok(await until(async () => /Sam Golfer · Hole 1 6|A golfer · Hole 1 6/.test(await txt(q, "held-closed")), 15000), `9: the round is gone: still listed (${await txt(q, "held-closed")})`);
+  await q.locator('[data-testid="held-closed"] button', { hasText: "Discard" }).click(); await q.locator('[role="alertdialog"] button, [role="dialog"] button', { hasText: /^Discard$/ }).last().click();
+  ok(await until(async () => (await ops(q)).length === 0), "9: and can be discarded"); await Q.ctx.close();
+}),
+section("a (10) without a seat", async () => {
+  const r = await mk(), P = await phone({ [`gs:claimed:${r.code}`]: "1" }), pg = P.pg; await open(P, r.code);
+  P.L.sockDown(); await until(async () => /^(···|Saved)/.test(await pill(pg))); await set(pg, "Sam Golfer", 5); await until(async () => /1 offline/.test(await pill(pg)));
+  ok((await ops(pg))[0]?.authId === "guest:", `10: (setup: entered without a seat) ${JSON.stringify(await ops(pg))}`);
+  await pg.evaluate((c) => localStorage.setItem("gs:me:" + c, "p1"), r.code); await pg.reload({ waitUntil: "domcontentloaded" }); await P.L.goUp(); await play(pg);
+  ok(await until(async () => /sent after you leave this round/.test(await txt(pg, "held-other-seat"))), "10: a seat was taken since: the round says when it is sent");
+  await home(pg);
+  ok(await until(async () => (await srv(r.code)).scores?.p1?.["1"] === 5, 35000), "10: and after leaving the round it is");
+  ok(await until(async () => (await ops(pg)).length === 0), "10: nothing is left on the phone"); await P.ctx.close();
+}),
+section("b (11) three unconfirmed seats", async () => {
+  const boss = await A.acct("Event Manager"), org = (await A.post("/api/org/create", boss, { name: "Kestrel Ridge Golf Club" })).orgId, rs = [];
+  for (let i = 0; i < 3; i++) { const m = await A.post(`/api/org/${org}/outing`, boss, { name: "Member Guest " + i, courseName: "Heron Point GC", customCard: { reason: "test scorecard" }, course: card, players: players.map((p) => ({ ...p, group: "1" })), formats: { gross: true } }); await A.post(`/api/org/${org}/outing/${m.code}/registration`, boss, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 40, collectEmail: "optional" } }); rs.push(m); }
+  const last = await mk(); const P = await phone(Object.assign({}, ...rs.map((m) => seat(m.code, "p2")), seat(last.code, "p1"))), pg = P.pg;
+  for (const m of rs) { await pg.goto(`${A.base}/#/r/${m.code}`); await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.getByLabel("set score 6").first().click(); await until(async () => await pill(pg) === "1 not sent"); }
+  await open(P, last.code); P.L.sockDown(); await until(async () => /^(···|Saved)/.test(await pill(pg))); await set(pg, "Sam Golfer", 4); await until(async () => /1 offline/.test(await pill(pg)));
+  await home(pg); await P.L.goUp();
+  ok(await until(async () => (await srv(last.code)).scores?.p1?.["1"] === 4, 30000), "11: three rounds wait for a check-in: another round's score is still delivered in the background");
+  ok(await until(async () => await pg.locator('[data-testid="held-row"]', { hasText: "this phone is not confirmed for your seat" }).count() === 3), `11: and Home says what the three need (${await txt(pg, "held-scores")})`);
+  await P.ctx.close();
+}),
+section("c (12) keep mine on a closed round", async () => {
+  const r = await mk(), P = await phone(seat(r.code, "p1")), pg = P.pg; await open(P, r.code);
+  P.L.sockDown(); await until(async () => /^(···|Saved)/.test(await pill(pg))); await set(pg, "Sam Golfer", 5); await until(async () => /1 offline/.test(await pill(pg)));
+  const s = await A.scorer(r.code, "p2", ""); await s.score("p1", 1, 4); s.close();
+  await P.L.goUp(); await until(async () => await pill(pg) === "Review 1", 15000); P.L.retired.add(r.code); P.L.cut(); await sleep(2500);
+  await pg.locator("button.cf-keep", { hasText: "Keep mine" }).click();
+  ok(await until(async () => await pill(pg) === "1 not sent" && /closed by its organizer.*Sam Golfer · Hole 1 5/.test(await txt(pg, "held-closed"))), `12: said at once as not saved (${await pill(pg)}; ${await txt(pg, "held-closed")})`);
+  await P.ctx.close();
 }),
 ]);
 await browser.close(); await A.close();
