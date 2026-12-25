@@ -7,8 +7,10 @@
 //  2. Geometry comes through the one shared-map path golfers use (worker/sharedMap.ts loadCourseMap + stampAssoc +
 //     enforceHolds, catalog identity only). A display never names a coordinate or a course of its own, so it cannot be
 //     handed another course's holes; a hole the catalog holds is not drawn; a map withheld because it cannot be
-//     this scorecard (or blends several courses) is not drawn at all. WCA: a map that is merely not positively
-//     validated yet IS drawn here (golfers get no distances from it; a drawing carries none).
+//     this scorecard (or blends several courses) is not drawn at all. QA4: a map that is not positively validated
+//     yet is drawn ONLY when it is clearly this course's own ground (displayDrawsUnvalidated: the map source names the
+//     same course, and nothing measured speaks against the scorecard); otherwise the display says the map is being
+//     checked. A drawing carries no distance, but a club's wall must not show another course.
 //  3. What leaves the server is a drawing: hole numbers, pars, centre lines, tees, greens, fairways, bunkers and water.
 //     No yardage and no distance is sent (a display measures nothing).
 //  4. A group gets a MARKER only when (a) it is on the public pace board already (anonymous tracking number), (b) its
@@ -17,6 +19,7 @@
 //     number and the hole: no coordinate, name, group id or round code is added to the public payload.
 import { courseMapIdent } from "../src/lib/courseMapIdentity";
 import { mapScope } from "../src/lib/teeAssoc";
+import { nameTokens } from "../src/lib/courseIdentify";
 
 export type DisplayCourseRef = { cid: string; name: string; at: [number, number] | null; auto?: boolean; layout?: string | null };
 export type DisplayHole = {
@@ -70,12 +73,34 @@ export function projectDisplayMap(map: any, cardHoles: number): DisplayMap {
   return out;
 }
 
+/** QA4 — may a display draw a map that is NOT positively validated (and not verified)? Only when it is clearly this
+ *  course's own ground and not another course's geometry:
+ *    - the map source's course (the OpenStreetMap boundary the holes were taken from) carries the SAME name as the
+ *      catalog course, word for word once generic words ("golf", "club", "course" ...) are set aside. A map with no
+ *      source name (drawn by hand, or holes found without a named boundary) does not qualify; nor does a facility
+ *      name that is only part of the course's name (the other eighteen of the same club);
+ *    - where an authoritative scorecard was compared, no mapped hole fails its row and the verdict is not a rejection;
+ *    - the build did not blend several courses and its numbers were not taken from the scorecard.
+ *  Anything else is "checking": the display says the map is being checked and draws nothing. */
+export function displayDrawsUnvalidated(served: any, courseName: string | null | undefined, byAdmin = false): boolean {
+  if (!served || served.ambiguous || (served.numbering && (served.numbering.by === "card" || served.numbering.by === "withheld"))) return false;
+  const a0 = served.assoc; if (a0 && (a0.status === "mismatch" || Number(a0.fails) > 0)) return false;
+  // a map an administrator saved under THIS course's record (drawn or corrected by a person for this course) is not
+  // another course's geometry by accident; it is drawn although no scorecard has validated it yet, also while it is
+  // too incomplete to be judged at all ("unknown": a few holes published so far)
+  if (byAdmin) return true;
+  if (a0 && a0.status === "unknown") return false;
+  const A = [...new Set(nameTokens(courseName))].sort(), B = [...new Set(nameTokens(typeof served.osmName === "string" ? served.osmName : ""))].sort();
+  if (!A.length || A.length !== B.length || A.some((t, i) => t !== B[i])) return false;
+  const a = served.assoc; if (a && (a.status === "mismatch" || a.status === "unknown" || Number(a.fails) > 0)) return false;
+  return true;
+}
 /** What a display is told about the course's map. `checking`: geometry exists but the catalog withholds it. */
-export function displayStateOf(served: any | null, drawn: DisplayMap): DisplayState {
+export function displayStateOf(served: any | null, drawn: DisplayMap, courseName?: string | null, byAdmin = false): DisplayState {
   if (served && served.available && Array.isArray(served.holes)) {
-    // WCA — a map that is only "not validated yet" is still drawn (a drawing carries no distance); one that cannot be
-    // this scorecard, or blends several courses, is not.
-    if (served.serverHeld === "all" || (served.guidance === "withheld" && served.guidanceWhy !== "unvalidated")) return "checking";
+    // A map that cannot be this scorecard, or blends several courses, is never drawn. One that is only "not validated
+    // yet" is drawn when it is clearly this course's own ground (see displayDrawsUnvalidated), and not otherwise.
+    if (served.serverHeld === "all" || (served.guidance === "withheld" && (served.guidanceWhy !== "unvalidated" || !displayDrawsUnvalidated(served, courseName, byAdmin)))) return "checking";
     return drawn.holes.length ? "mapped" : drawn.held.length ? "checking" : "unmapped";
   }
   return served && served.reason === "provider-unavailable" ? "unavailable" : "unmapped";

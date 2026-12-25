@@ -94,3 +94,14 @@ A task closes itself only when a later check positively finds the problem gone. 
 4. Two wrong nine-against-nine pairs are not rejected when the map has no tee boxes.
 5. Unlabelled adjacent nines and holes with no number in OpenStreetMap are still withheld and filed as tasks rather
    than resolved; no new evidence was added for them in this package.
+
+## 8. Engine 10 (QA4): par order is not identity
+
+Since `ASSOC_ENGINE` 10 a map is validated by the scorecard's yardages being the distances measured on it, never by
+par order; par agreement is a necessary condition only. A card the yardages cannot prove is shown only on identity
+evidence the server establishes itself (catalog name = the map boundary's name, catalog coordinate at that boundary
+and not derived from the name, one whole course there, every par tag equal) or on a person's audited choice. The map
+builder records that evidence on the map as `idev`, bound to the catalog identity by `identityKey(name, lat, lng)`;
+the catalog returns the key (`idKey`) only for the base course and only for a coordinate whose provenance is admin,
+geometry, provider or user. Measurements, costs and owner decisions: `docs/review/qa4/PAR_ORDER_IDENTITY.md`.
+

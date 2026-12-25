@@ -38,7 +38,7 @@ for (const c of CARDED) { const osm = J(`worker/fixtures/osm/${c.slug}.json`), c
   LEG.push({ ...c, short: c.slug.replace("legend_", ""), osm, tees, holes: (m.holes || []).slice().sort((a, b) => a.ref - b.ref) }); }
 const G = (s) => LEG.find((x) => x.short === s);
 ok(LEG.every((g) => g.holes.length === 18 && g.holes.every((h, i) => h.ref === i + 1 && (h.tees || []).length > 0)), "setup: four courses, 18 numbered holes each, a tee box mapped on every hole");
-ok(ASSOC_ENGINE === 9, "the engine revision is 9: stored validation stamps made under the earlier rules are judged again");
+ok(ASSOC_ENGINE === 10, "the engine revision is 10: stored validation stamps made under the earlier rules are judged again");
 const inp = (hs) => hs.map((h) => { const m = measureHole(h); return { tee: h.tee, green: h.greenC, len: m.lineYds ?? m.straightYds, par: Number.isFinite(h.par) ? h.par : null, ref: null }; });
 const NINES = [[0, 9], [9, 18]];
 const nineOf = (g, [lo, hi]) => g.holes.filter((h) => h.ref > lo && h.ref <= hi);
@@ -110,7 +110,9 @@ const build = { catalog: (th, name) => cardFromRecord(th, [{ name, holes: th }])
     if (r2.issues.some((s) => /is the playing distance of none of them/.test(s))) contra++; if (seg[1] - seg[0] === 9) maxMiss9 = Math.max(maxMiss9, r2.selTee.miss); else maxMiss18 = Math.max(maxMiss18, r2.selTee.miss);
     if (t === g.tees[0] && seg[1] - seg[0] === 9 && r2.status === "ok") backOk++; }
   ok(own === 162 && contra === 0 && maxMiss9 === 2 && maxMiss18 === 3, `on its own course no tee is contradicted by the mapped tee positions (${contra} of ${own}; most holes missed: ${maxMiss9} of 9, ${maxMiss18} of 18; the rule needs 4 of 9, 8 of 18)`);
-  ok(backOk === 14, `a nine's own back tee is "ok" on 7 of the 8 nines, by either route (${backOk} of 16). WCA, stated cost: Brandybrook's back nine is not (its Black tee is the distance of a mapped tee position on 7 of 9 holes within 4%, short of the proof, and the map's par tags disagree with its card on hole 13)`);
+  // QA4 (engine 10) — a one-tee nine is "ok" only when that tee IS the mapped centreline on 6 of 9 holes (measured against
+  // other courses' holes re-ordered to the map's par order: none reaches 6). Brandybrook's back tee is on 5 and 4 of 9.
+  ok(backOk === 12, `a nine's own back tee is "ok" on 6 of the 8 nines, by either route (${backOk} of 16). QA4, stated cost: Brandybrook's two nines are not (its Black tee is within 8 yds of the mapped centreline on 5 and 4 of 9 holes, short of the proof; they are "review", withheld until verified)`);
   let m18 = 0, n18 = 0; for (const g of LEG) for (const t of g.tees) { n18++; if (assocReport(g.holes, selectedTeeRows(t.holes)).status === "mismatch") m18++; }
   ok(n18 === 27 && m18 === 0, `no own tee is rejected on its own eighteen (${m18} of ${n18})`);
 }
@@ -122,14 +124,18 @@ console.log("E. a far-forward one-tee card");
   ok(r.selTee.farForward === true && r.selTee.match === 0 && r.status === "mismatch" && guidanceWithheld(r, false) && r.issues.some((s) => /stands far forward of every mapped tee and 9 holes of par alone cannot tell this course from another/.test(s)), `Brandybrook's Orange back nine at 70% on Merrill Hills' back nine (it was "review", shown): ${r.status}, guidance withheld`);
   let n = 0, shown = 0; for (const boxes of [true, false]) for (const sc of [1, 0.9, 0.8, 0.7, 0.6, 0.5]) for (const a of LEG) for (const g of LEG) for (const an of NINES) for (const gn of NINES) { if (a === g && an[0] === gn[0]) continue; for (const t of a.tees) { const hs = renum(nineOf(g, gn), gn[0]); const r2 = assocReport(boxes ? hs : noBoxes(hs), selectedTeeRows(nineCard(t, an, sc))); if (r2.selTee && r2.selTee.farForward && !r2.selTee.follows) { n++; if (!guidanceWithheld(r2, false)) shown++; } } }
   ok(n > 500 && shown === 0, `no far-forward card of another nine is shown, real tees and tees scaled 0.5 to 0.9, with and without tee boxes (${shown} of ${n})`);
-  // eighteen holes: par over 18 holes does tell courses apart (measured), so the far-forward tee keeps its guidance
+  // eighteen holes
   let o18 = 0, oShown = 0, w18 = 0, wShown = 0;
   for (const a of LEG) for (const g of LEG) for (const sc of [1, 0.6, 0.5]) for (const t of a.tees) { const r3 = assocReport(g.holes, selectedTeeRows(t.holes.map((h) => ({ ...h, yards: Math.round(h.yards * sc) })))); if (!(r3.selTee && r3.selTee.farForward && !r3.selTee.follows)) continue; if (a === g) { o18++; if (r3.status === "review" && !guidanceWithheld(r3, false) && holesToHold(r3).length === 0) oShown++; } else { w18++; if (!guidanceWithheld(r3, false)) wShown++; } }
-  ok(o18 === 58 && oShown === 43, `on eighteen holes an own far-forward tee is shown (as "review") where the map's own par tags confirm the card: ${oShown} of ${o18}; WCA, stated cost: the other 15 are Brandybrook's, whose map par tags disagree with its card on three holes`);
+  // QA4 (engine 10) — that was the par-tags proof, and par order alone establishes nothing: a tee whose yardages are the
+  // distance of nothing mapped is not shown on its own course either (0 of 58), until a person verifies the map or the
+  // catalog holds a card that prints a tee the map does carry. None is rejected: every one is "review".
+  let oRej = 0; for (const g of LEG) for (const sc of [1, 0.6, 0.5]) for (const t of g.tees) { const r5 = assocReport(g.holes, selectedTeeRows(t.holes.map((h) => ({ ...h, yards: Math.round(h.yards * sc) })))); if (r5.selTee && r5.selTee.farForward && !r5.selTee.follows && r5.status === "mismatch") oRej++; }
+  ok(o18 === 58 && oShown === 0 && oRej === 0, `on eighteen holes an own far-forward tee is no longer shown on the map's par tags (${oShown} of ${o18}; 43 before): withheld as "review", none rejected (${oRej})`);
   ok(w18 > 100 && wShown === 0, `and no other course's far-forward card is (${wShown} of ${w18})`);
   // the honest cost: a family tee on its OWN nine is withheld too; nine pars cannot tell it from the pairs above
   let f9 = 0, f9held = 0; for (const g of LEG) for (const gn of NINES) for (const t of g.tees) { const r4 = assocReport(renum(nineOf(g, gn), gn[0]), selectedTeeRows(nineCard(t, gn))); if (r4.selTee.farForward && !r4.selTee.follows) { f9++; if (guidanceWithheld(r4, false)) f9held++; } }
-  ok(f9 === 7 && f9held === 2, `WCA: of the ${f9} far-forward family-tee nines of the corpus, 5 are shown again on their own course (every mapped hole's par tag equals the card's); the ${f9held} still withheld are Brandybrook's two, whose map par tags disagree with its card`);
+  ok(f9 === 7 && f9held === 7, `QA4: all ${f9} far-forward family-tee nines of the corpus are withheld on their own course too (${f9held}; 2 before): nine pars agreeing with the map's par tags is exactly what another course's card can do`);
 }
 
 await mf.dispose();

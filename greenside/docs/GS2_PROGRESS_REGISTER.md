@@ -592,3 +592,15 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 | Legacy verified-map sweep; Brandybrook correction; official scorecards for Greywalls, Heritage, Wanaki, Timber Ridge | Earlier owner decisions still open |
 | Shot Tracker / Swing Sim | Deferred |
 | `p0_tour_integrity_test` A1 (interrupted projection apply) failed 2 checks in CI shard 2 on `8af667b`, twice in a row, then passed on a re-run of the job; not reproducible locally at first (3 single runs, one full shard run). EXPLAINED: a test race, not an integrity defect. The injected fault is consumed by the intended apply and the parent does not acknowledge it; the parent's retry alarm then re-delivers 250 ms later (TOUR_RETRY_MS in the test; the designed recovery), and on a stalled runner that happened before the test read the interrupted state. Reproduced deterministically (`P0_STEP_DELAY_MS=400 node worker/p0_tour_integrity_test.mjs` on the old test: the same two A1 checks plus A2, F1, E1) and under CPU load (15 of 40 runs failed before, 0 of 40 after). Fix: the test holds the retry alarm (TEST_MODE flag `__tourHoldAlarm`) while it inspects an interrupted state and releases it afterwards; no assertion removed. The same race was found and closed in `tour4_integrity_test` (R1, R3, R9) and `integrity3_tour_gate_test` (S11) | Closed in development (not deployed) |
+
+### QA4 finding 4 — par order alone does not establish course identity (NOT deployed; local commit on the review worktree)
+- Engine 10 (`src/lib/holeAssoc.ts`): the "par-tags" proof is removed; par agreement is necessary, never sufficient.
+  Validation rests on yardage measured on the map, or on server-established identity evidence, or on a person's choice.
+- Measured (`worker/qa4_parorder_test.mjs`, registered): re-ordered wrong pairings shown 51,235 of 76,250 before, 0 after.
+- Cost: more own one-tee, far-forward and centreline-only nine cards are withheld pending verification (table in
+  `docs/review/qa4/PAR_ORDER_IDENTITY.md`). Scoring is unaffected; one Mapping Center task per course and layout.
+- Club displays never draw a rejected map; an unvalidated one only when its source carries exactly the course's name.
+- Open owner decisions (same document, section 6): accept the withheld cost; accept identity evidence for pars-only
+  cards; accept drawing an unvalidated same-named map on displays.
+- Not verified on a physical iPhone; Chromium only.
+

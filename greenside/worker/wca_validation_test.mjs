@@ -50,7 +50,7 @@ const noBoxes = (hs) => hs.map((h) => { const c = { ...h }; delete c.tees; retur
 const part = (t, [lo, hi], sc = 1) => t.holes.slice(lo, hi).map((h, i) => ({ num: i + 1, par: h.par, si: h.si, yards: Math.round(h.yards * sc) }));
 const geoOf = (slug, seg) => GEOS.find((g) => g.slug === slug && g.seg[0] === seg[0] && g.seg[1] === seg[1]);
 ok(MAPS.length === 28 && MAPS.filter((m) => m.map.available).length === 26 && GEOS.length === 61 && CARDED.every((s) => geoOf(s, [0, 18]).holes.every((h) => (h.tees || []).length > 0 && h.q && Number.isFinite(h.par))), `setup: ${MAPS.length} fixtures, ${GEOS.length} complete mapped 18s and nines; the four carded courses have a tee box and a par tag on every hole`);
-ok(ASSOC_ENGINE === 9, `the engine revision is 9 (${ASSOC_ENGINE}): stored stamps made under the earlier rules are judged again`);
+ok(ASSOC_ENGINE === 10, `the engine revision is 10 (${ASSOC_ENGINE}): stored stamps made under the earlier rules are judged again`);
 
 // ------------------------------------------------------------------------------------------ A. the measurement
 console.log("A. the whole fixture corpus: what is shown");
@@ -72,38 +72,55 @@ const T = {}; const WRONG_SHOWN = [], OWN_HELD = [];
   ok(wr.n === 11716 && wr.shown === 0, `no wrong pairing of a real scorecard is shown with guidance: ${wr.shown} of ${wr.n} (multi-tee, catalog one-tee and selected-tee cards; 18s and nines; with and without tee boxes) ${WRONG_SHOWN.slice(0, 3).join(" · ")}`);
   ok(ws.n === 27270 && ws.shown === 0, `nor of a tee scaled to 50-90% (a forward tee that is not on any card): ${ws.shown} of ${ws.n}`);
   const g = (k) => `${T[k].shown}/${T[k].n}`;
-  ok(g("own multi 18 boxes") === "4/4" && g("own multi 18 lines") === "4/4" && g("own multi 9 boxes") === "8/8" && g("own multi 9 lines") === "8/8", `a course's own OFFICIAL multi-tee card is shown on every 18 and every nine, with tee boxes and with centrelines only (${g("own multi 18 boxes")}, ${g("own multi 9 boxes")}, ${g("own multi 18 lines")}, ${g("own multi 9 lines")})`);
-  // one tee alone (all a golfer's device sends for a course the catalog has no official card for). Before: 27/27, 45/54, 27/27, 44/54.
-  ok(g("own selected 18 boxes") === "24/27" && g("own selected 9 boxes") === "44/54" && g("own selected 18 lines") === "24/27" && g("own selected 9 lines") === "41/54", `own ONE-tee cards shown: eighteen ${g("own selected 18 boxes")} (lines ${g("own selected 18 lines")}), nines ${g("own selected 9 boxes")} (lines ${g("own selected 9 lines")})`);
+  // QA4 (engine 10): the proofs now hold against other courses' holes re-ordered to the map's par order (see
+  // worker/qa4_parorder_test.mjs). The fixtures as mapped (tee boxes): every own official card is still shown. With the
+  // tee boxes REMOVED, Brandybrook's two nines are not (no printed tee is the centreline itself on 6 of 9 holes).
+  ok(g("own multi 18 boxes") === "4/4" && g("own multi 18 lines") === "4/4" && g("own multi 9 boxes") === "8/8" && g("own multi 9 lines") === "6/8", `a course's own OFFICIAL multi-tee card is shown on every 18 and every nine as mapped, and on every 18 with centrelines only; nines on centrelines only: 6 of 8 (${g("own multi 18 boxes")}, ${g("own multi 9 boxes")}, ${g("own multi 18 lines")}, ${g("own multi 9 lines")})`);
+  // one tee alone (all a golfer's device sends for a course the catalog has no official card for). Engine 8: 27/27, 45/54,
+  // 27/27, 44/54. Engine 9 (par tags counted as proof): 24/27, 44/54, 24/27, 41/54. Engine 10 (par order proves nothing):
+  ok(g("own selected 18 boxes") === "8/27" && g("own selected 9 boxes") === "6/54" && g("own selected 18 lines") === "7/27" && g("own selected 9 lines") === "6/54", `own ONE-tee cards shown: eighteen ${g("own selected 18 boxes")} (lines ${g("own selected 18 lines")}), nines ${g("own selected 9 boxes")} (lines ${g("own selected 9 lines")})`);
   const heldSel = OWN_HELD.filter((x) => x.startsWith("selected") && !/lines/.test(x));
   console.log(`   own selected-tee cards withheld (tee boxes mapped): ${heldSel.map((x) => x.replace("selected legend_", "")).join(", ")}`);
-  ok(heldSel.length === 13 && heldSel.filter((x) => /brandybrook/.test(x)).length === 11 && heldSel.filter((x) => /bristlecone/.test(x)).length === 2 && !heldSel.some((x) => /Blue|White/.test(x)),
-    `stated cost: 13 own one-tee pairings are withheld: 11 are Brandybrook's (its map's par tags disagree with its card on three holes and its forward tees are not mapped), 2 are Bristlecone's forward nines; never a Blue or White tee`);
+  ok(heldSel.length === 67 && heldSel.filter((x) => /Black/.test(x)).map((x) => x.replace("selected legend_", "")).join(" ") === "brandybrook[0,9]/Black brandybrook[9,18]/Black",
+    `stated cost: ${heldSel.length} of the 81 own ONE-tee pairings are withheld (13 under engine 9). One tee's yardages validate a map only where they ARE its measured distances: every back tee does on eighteen holes and on six of the eight nines; a forward or middle tee mostly cannot, and par agreement no longer stands in for it`);
 }
 
 // ------------------------------------------------------------------------------------------ B. the proofs
 console.log("B. what counts as positive evidence");
 { const bg = CARDS.find((c) => c.slug === "legend_bergamont"), g18 = geoOf("legend_bergamont", [0, 18]).holes;
   const full = assocReport(g18, cardFromRecord(bg.tees[0].holes, bg.tees));
-  ok(full.status === "ok" && full.validated === true && full.proof.kind === "tee-positions" && full.proof.hit >= 16, `the official card on its own course: a printed tee is the playing distance of the mapped tee positions (${full.proof.kind} ${full.proof.hit}/${full.proof.of})`);
-  // lengths that follow a tee at a common scale, no tee position hit: centrelines only, a middle tee
-  const mid = assocReport(noBoxes(g18).map((h) => ({ ...h, par: undefined, q: undefined })), selectedTeeRows(bg.tees[2].holes));
-  ok(mid.validated === true && mid.proof.kind === "tee-sequence", `a middle tee against centrelines alone, no par tags: the mapped lengths follow its yardages hole after hole (${mid.proof.kind} ${mid.proof.hit}/${mid.proof.of})`);
-  // far-forward: par tags only
+  ok(full.status === "ok" && full.validated === true && full.proof.kind === "tee-positions" && full.proof.hit >= 2 * full.proof.of && full.proof.of === 18, `the official card on its own course: its printed tees are the playing distances of the mapped tee positions, at least two a hole (${full.proof.kind}: ${full.proof.hit} matches on ${full.proof.of} holes)`);
+  // lengths that follow a tee at one scale, no tee position hit: centrelines only, a second tee, no par tags at all
+  const mhc = CARDS.find((c) => c.slug === "legend_merrill_hills"), mh18 = geoOf("legend_merrill_hills", [0, 18]).holes;
+  const mid = assocReport(noBoxes(mh18).map((h) => ({ ...h, par: undefined, q: undefined })), selectedTeeRows(mhc.tees[1].holes));
+  ok(mid.validated === true && mid.proof.kind === "tee-sequence" && mid.proof.hit >= 16, `a second tee against centrelines alone, no par tags: the mapped lengths follow its yardages hole after hole (${mid.proof.kind} ${mid.proof.hit}/${mid.proof.of})`);
+  const back = assocReport(noBoxes(g18), selectedTeeRows(bg.tees[0].holes));
+  ok(back.validated === true && back.proof.kind === "tee-line", `the back tee against centrelines alone: it IS the centreline (${back.proof.kind} ${back.proof.hit}/${back.proof.of})`);
+  // QA4 — PAR ORDER ALONE ESTABLISHES NOTHING. A far-forward tee has no yardage that is the distance of anything mapped;
+  // every par tag agreeing with its card used to show it (engine 9, "par-tags"). It is withheld now.
   const fwd = bg.tees[bg.tees.length - 1], g9 = geoOf("legend_bergamont", [9, 18]).holes;
   const ff = assocReport(g9, selectedTeeRows(part(fwd, [9, 18])));
-  ok(ff.selTee.farForward && ff.status === "review" && ff.validated === true && ff.proof.kind === "par-tags", `the far-forward ${fwd.name} tee on its own back nine: shown, on the map's own par tags (${ff.status}, ${ff.proof && ff.proof.kind})`);
-  const noStamp = assocReport(g9.map((h) => { const c = { ...h }; delete c.q; return c; }), selectedTeeRows(part(fwd, [9, 18])));
-  ok(noStamp.validated === false && guidanceWithheld(noStamp, false), `the same holes without the map parser's stamp (a hole a golfer pinned or an administrator added carries the CARD's par): par proves nothing, withheld (${noStamp.status})`);
-  const onePar = assocReport(g9.map((h) => (h.ref === 4 ? { ...h, par: h.par === 4 ? 5 : 4 } : h)), selectedTeeRows(part(fwd, [9, 18])));
-  ok(onePar.validated === false, "one disagreeing par tag is enough to lose that proof");
+  ok(ff.selTee.farForward && g9.every((h, i) => h.par === part(fwd, [9, 18])[i].par) && ff.validated === false && ff.proof == null && guidanceWithheld(ff, false), `the far-forward ${fwd.name} tee on its own back nine, every par tag equal to its card: withheld (${ff.status}); it was shown on "par-tags" before`);
+  const parsOnly = assocReport(g18, cardFromRecord(bg.tees[0].holes.map((h) => ({ num: h.num, par: h.par, si: h.si })), null));
+  ok(parsOnly.status === "review" && parsOnly.validated === false && parsOnly.proof == null && /prints no yardages, and par alone cannot tell this course from another/.test(parsOnly.issues.join(" | ")), `the official PARS with no yardage, on the course's own map, all 18 par tags equal: not validated (${parsOnly.status})`);
+  // ... unless the IDENTITY of the ground is established some other way (the caller's part: name + place + one whole
+  // course, or an administrator's choice). Par is then one factor of three, and still necessary:
+  const idOk = assocReport(g18, cardFromRecord(bg.tees[0].holes.map((h) => ({ num: h.num, par: h.par, si: h.si })), null), { identity: true });
+  ok(idOk.status === "ok" && idOk.validated === true && idOk.proof.kind === "identity", `with identity evidence the same card is validated (${idOk.proof && idOk.proof.kind})`);
+  const noStamp = assocReport(g18.map((h) => { const c = { ...h }; delete c.q; return c; }), cardFromRecord(bg.tees[0].holes.map((h) => ({ num: h.num, par: h.par })), null), { identity: true });
+  ok(noStamp.validated === false, "identity evidence without the map source's own par tags (a hole a golfer pinned or an administrator added carries the CARD's par): not validated");
+  const onePar = assocReport(g18.map((h) => (h.ref === 4 ? { ...h, par: h.par === 4 ? 5 : 4 } : h)), cardFromRecord(bg.tees[0].holes.map((h) => ({ num: h.num, par: h.par })), null), { identity: true });
+  ok(onePar.validated === false, "one disagreeing par tag is enough to lose it");
+  // par as a NECESSARY condition of the yardage proofs: the official card on its own map, with five par tags changed
+  const fivePar = assocReport(g18.map((h) => (h.ref <= 5 ? { ...h, par: h.par === 4 ? 5 : 4 } : h)), cardFromRecord(bg.tees[0].holes, bg.tees));
+  ok(fivePar.validated === false && fivePar.proof == null && /the map's own par tags disagree with the scorecard on holes 1, 2, 3, 4, 5/.test(fivePar.issues.join(" | ")), `the right yardages on a map whose par tags contradict the card on 5 holes: no proof is accepted (${fivePar.status})`);
   // the seven far-forward family-tee nines of the corpus
-  let f9 = 0, f9shown = 0; const still = [];
-  for (const c of CARDS) for (const seg of [[0, 9], [9, 18]]) for (const t of c.tees) { const r = assocReport(geoOf(c.slug, seg).holes, selectedTeeRows(part(t, seg))); if (r.selTee.farForward && !r.selTee.follows) { f9++; if (shownBy(r)) f9shown++; else still.push(`${c.slug.replace("legend_", "")}[${seg[0]}]/${t.name}`); } }
-  ok(f9 === 7 && f9shown === 5 && still.every((x) => /brandybrook/.test(x)), `of the 7 genuine far-forward family-tee nines (all withheld before), ${f9shown} are shown again; still withheld: ${still.join(", ")} (the map's par tags disagree with the card there)`);
+  let f9 = 0, f9shown = 0;
+  for (const c of CARDS) for (const seg of [[0, 9], [9, 18]]) for (const t of c.tees) { const r = assocReport(geoOf(c.slug, seg).holes, selectedTeeRows(part(t, seg))); if (r.selTee.farForward && !r.selTee.follows) { f9++; if (shownBy(r)) f9shown++; } }
+  ok(f9 === 7 && f9shown === 0, `of the 7 genuine far-forward family-tee nines, ${f9shown} are shown (5 under engine 9, on par tags): withheld until a person verifies the map`);
   // no card at all, numbers taken from the card
   ok(guidanceWithheld(assocReport(g18, cardFromRecord(bg.tees[0].holes, bg.tees), { numberedFromCard: true }), false), "a map numbered from the card is not validated by that card: withheld");
-  ok(ENG.adminTied({ loopBy: "assigned" }) && !ENG.adminTied({ loopBy: "name" }) && !ENG.adminTied({ loopBy: "assigned", numbering: { by: "card" } }), "an administrator's own nine-to-loop assignment ties a course to its holes; a name match or card-chosen numbers do not");
+  ok(ENG.adminTied({ loopBy: "assigned" }) && ENG.adminTied({ tiedBy: "admin-osm" }) && !ENG.adminTied({ loopBy: "name" }) && !ENG.adminTied({ loopBy: "assigned", numbering: { by: "card" } }), "an administrator's own nine-to-loop assignment, or choice of the OpenStreetMap course, ties a course to its holes; a name match or card-chosen numbers do not");
 }
 
 // ------------------------------------------------------------------------------------------ C. through the worker
