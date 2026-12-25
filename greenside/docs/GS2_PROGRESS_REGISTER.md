@@ -588,3 +588,4 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 | Running-app gates in CI; WebKit run; test-quality items (skip branches, fixed waits) | Recommended in `docs/PROCESS_EFFICIENCY.md` |
 | Legacy verified-map sweep; Brandybrook correction; official scorecards for Greywalls, Heritage, Wanaki, Timber Ridge | Earlier owner decisions still open |
 | Shot Tracker / Swing Sim | Deferred |
+| `p0_tour_integrity_test` A1 (interrupted projection apply) failed 2 checks in CI shard 2 on `8af667b`, twice in a row, then passed on a re-run of the job; not reproducible locally (3 single runs, one full shard run). Cause not found: either the injected fault is consumed by another apply (test race) or an intermittent integrity fault | Open, P1 until explained |
