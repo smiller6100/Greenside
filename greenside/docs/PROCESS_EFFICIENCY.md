@@ -323,6 +323,7 @@ Gate shards are balanced from one measured sequential run of all 72 gates (30,37
 per shard, so the gates should add little to the wall clock once Chromium is cached (the slowest gate alone is
 422 s). Cost: about 8 more runners per push. `node tools/ci_plan.mjs gplan 8` shows the split;
 `node tools/ci_plan.mjs record-gates <summary.txt>` refreshes the timings.
+A 73rd gate (`ux/pickq_identity_app_test.mjs`, 107 s measured alone) was added at integration; the plan is now 442 to 449 s per shard.
 
 Not yet known: how the gates behave on GitHub runners. They have never run there. They load Playwright and `ws` from
 two fixed paths of the development machine, which `tools/ci_tool_paths.sh` points at the lockfile install on a

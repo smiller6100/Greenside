@@ -588,7 +588,7 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 | Imagery: Esri licence and tracing permission; OSM share-alike | Not approved; owner to establish |
 | Billing | Inactive by instruction |
 | Administrator accounts mode | Inactive until owner access and recovery are confirmed |
-| Running-app gates in CI | Wired into the release gate (`.github/workflows/gate.yml`: 72 gates in 8 shards, exactly-once proof, required before a deploy). Not yet run on GitHub Actions: the first push is the first real run, and the 708 fixed waits may flake on slower runners |
+| Running-app gates in CI | Wired into the release gate (`.github/workflows/gate.yml`: 73 gates in 8 shards (72 measured in one sequential run, plus the side-game pick gate added at integration), exactly-once proof, required before a deploy). Not yet run on GitHub Actions: the first push is the first real run, and the 708 fixed waits may flake on slower runners |
 | WebKit run of the gates (Playwright WebKit; closer to Safari, still not an iPhone) | Not started; recommended in `docs/PROCESS_EFFICIENCY.md` |
 | Test quality: 12 files with pass-on-skip branches, 75 conditional assertions in 21 files, 708 fixed waits in 51 gate files | Open; listed in `docs/PROCESS_EFFICIENCY.md` section 5 |
 | Conflict panel: the "Recorded" confirmation can vanish on reload | P2, open |
@@ -601,7 +601,7 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 | Shot Tracker / Swing Sim | Deferred |
 | `p0_tour_integrity_test` A1 (interrupted projection apply) failed 2 checks in CI shard 2 on `8af667b`, twice in a row, then passed on a re-run of the job; not reproducible locally at first (3 single runs, one full shard run). EXPLAINED: a test race, not an integrity defect. The injected fault is consumed by the intended apply and the parent does not acknowledge it; the parent's retry alarm then re-delivers 250 ms later (TOUR_RETRY_MS in the test; the designed recovery), and on a stalled runner that happened before the test read the interrupted state. Reproduced deterministically (`P0_STEP_DELAY_MS=400 node worker/p0_tour_integrity_test.mjs` on the old test: the same two A1 checks plus A2, F1, E1) and under CPU load (15 of 40 runs failed before, 0 of 40 after). Fix: the test holds the retry alarm (TEST_MODE flag `__tourHoldAlarm`) while it inspects an interrupted state and releases it afterwards; no assertion removed. The same race was found and closed in `tour4_integrity_test` (R1, R3, R9) and `integrity3_tour_gate_test` (S11) | Closed in development (not deployed) |
 
-### QA4 finding 4 — par order alone does not establish course identity (NOT deployed; local commit on the review worktree)
+### QA4 finding 4 — par order alone does not establish course identity (NOT deployed; integrated in development)
 - Engine 10 (`src/lib/holeAssoc.ts`): the "par-tags" proof is removed; par agreement is necessary, never sufficient.
   Validation rests on yardage measured on the map, or on server-established identity evidence, or on a person's choice.
 - Measured (`worker/qa4_parorder_test.mjs`, registered): re-ordered wrong pairings shown 51,235 of 76,250 before, 0 after.
@@ -612,3 +612,11 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
   cards; accept drawing an unvalidated same-named map on displays.
 - Not verified on a physical iPhone; Chromium only.
 
+### QA review integration (NOT deployed; development branch, local only)
+- Four streams merged: tournament integrity test race, side-game pick operations, par-order identity (assoc engine 10),
+  release gate. One conflict (this register); no source conflict.
+- After the merge: typecheck 113 errors (baseline, unchanged); suite plan 236 of 236 in one shard each; gate plan 73 of 73
+  in one shard each; workflows load as YAML; 36 targeted suites and 25 targeted running-app gates green (Chromium).
+- Not done here: the full suite and full gate run on the merged commit. The release gate runs them on the first push;
+  that run is the required evidence before any deploy.
+- Not verified on a physical iPhone.

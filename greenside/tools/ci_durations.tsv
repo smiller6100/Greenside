@@ -230,6 +230,13 @@ suite	worker/rv1_mapping_test.mjs	3	33
 suite	worker/rv1_units_test.mjs	0	24
 suite	worker/rv2_units_test.mjs	0	42
 suite	worker/rv2_league_guard_test.mjs	9	13
+suite	scripts/check_merge_markers.sh	0	1
+suite	worker/xg_pickqueue_test.mjs	0	49
+suite	worker/pick_ops_test.mjs	1	54
+suite	worker/privx_matrix_test.mjs	5	97
+suite	worker/wca_validation_test.mjs	7	38
+suite	worker/qa4_parorder_test.mjs	17	47
+suite	worker/release_guard_test.mjs	4	133
 gate	ux/round8_round_home_test.mjs	48	167
 gate	ux/live_scorecard_app_test.mjs	33	107
 gate	ux/hole_parity_test.mjs	422	2100
@@ -302,3 +309,4 @@ gate	ux/rv2_club_app_test.mjs	45	33
 gate	ux/owner_defects_app_test.mjs	135	292
 gate	ux/xg_golfer_offline_app_test.mjs	36	27
 gate	ux/acc_course_app_test.mjs	6	45
+gate	ux/pickq_identity_app_test.mjs	107	68
