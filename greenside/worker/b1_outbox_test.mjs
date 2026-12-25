@@ -148,6 +148,16 @@ async function run() {
     const pick = { code: "SEATS", env: "prod", scorer: "d", hole: 1, key: "w:1", basis: 0 }; await OB.enqueuePick({ ...pick, authId: "guest:", value: "a" }); ok((await OB.enqueuePick({ ...pick, authId: "guest:p2", value: "b" })).seq === 2, "12: side-game picks the same way");
   }
 
+  // 13. Changes queued by an earlier build carry their own seat's number, which cannot be compared with another seat's.
+  {
+    const be = mkBackend(); OB.__setBackend(be); const base = { code: "OLDQ", env: "prod", scorer: "d", player: "p1", basis: 0, kind: "score", hole: 1 };
+    for (const v of [4, 5, 6]) await OB.enqueueOp({ ...base, authId: "guest:", value: v }); await OB.enqueueOp({ ...base, authId: "guest:", hole: 2, value: 7 }); await OB.enqueueOp({ ...base, authId: "guest:p2", value: 3 });
+    ok((await OB.toSend("OLDQ", "guest:")).map((e) => `${e.value}#${e.seq}`).join() === "4#1,5#2,6#3,7#1", "13: this build's changes go in order, as numbered");
+    await be.tx("readwrite", async (s) => { for (const r of await s.getAll()) if (r.key.startsWith("op:") && r.val.authId === "guest:") { delete r.val.across; s.put(r.key, r.val); } });
+    ok((await OB.toSend("OLDQ", "guest:")).map((e) => `${e.value}#${e.seq}`).join() === "7#1,6#0,5#0,4#0", `13: an earlier build's: lowest number where another seat wrote the cell, unchanged elsewhere (${(await OB.toSend("OLDQ", "guest:")).map((e) => `${e.value}#${e.seq}`).join()})`);
+    ok((await OB.pending("OLDQ", "guest:")).map((e) => e.seq).join() === "1,2,3,1", "13: and nothing stored is altered");
+  }
+
   // 11. A round that cannot take changes (gone, closed): marked, still queued, never dropped; discarded only by its owner.
   {
     OB.__setBackend(mkBackend()); const c = "GONE1", me = "acctA:p1", other = "acctB:p1", base = { code: c, env: "prod", scorer: "d", player: "p1", basis: 0, kind: "score" };

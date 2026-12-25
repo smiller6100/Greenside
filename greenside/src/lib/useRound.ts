@@ -358,7 +358,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       const authId = authIdOf();
       const gen = sessionGen();                                   // D03 — capture the session generation
       if (!isReady(sock)) return;                                 // Obligation 2 — must be authorized-ready on THIS socket
-      const list = await outbox.pending(code, authId, "all");   // score changes and side-game picks, oldest first
+      const list = await outbox.toSend(code, authId);   // score changes and side-game picks, oldest first
       // D03 — REVALIDATE the current identity + session generation AFTER the async read, not just per entry:
       // an account switch / logout / relogin during the await invalidates the whole replay.
       if (authIdOf() !== authId || sessionGen() !== gen || wsRef.current !== sock || !isReady(sock)) return;

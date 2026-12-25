@@ -228,13 +228,15 @@ section("c (12) keep mine on a closed round", async () => {
   await P.ctx.close();
 }),
 section("d (13) older never beats newer", async () => {
-  for (const first of ["", "p1"]) {
+  for (const [first, oldBuild] of [["", false], ["p1", false], ["", true]]) {
     const r = await mk(), P = await phone({ [`gs:claimed:${r.code}`]: "1", ...(first ? { [`gs:me:${r.code}`]: first } : {}) }), pg = P.pg; await open(P, r.code);
     P.L.sockDown(); await until(async () => /^(···|Saved)/.test(await pill(pg))); for (const n of [4, 5, 6]) { await set(pg, "Sam Golfer", n); await sleep(250); } await until(async () => /3 offline/.test(await pill(pg)));
     await pg.evaluate((c) => localStorage.setItem("gs:me:" + c, "p2"), r.code); await pg.reload({ waitUntil: "domcontentloaded" }); await P.L.goUp(); await play(pg); await until(async () => await pill(pg) === "LIVE");
     await set(pg, "Sam Golfer", 3); ok(await until(async () => (await srv(r.code)).scores?.p1?.["1"] === 3), "13: (setup: the newer score is saved)");
+    // as an earlier build left them: no mark, and numbers higher than the newer score's
+    if (oldBuild) await pg.evaluate(() => new Promise((res) => { const q = indexedDB.open("gss-outbox", 1); q.onsuccess = () => { const s = q.result.transaction("kv", "readwrite").objectStore("kv"), c = s.openCursor(); c.onsuccess = () => { const k = c.result; if (!k) { q.result.close(); res(); return; } if (k.value?.opId && k.value.authId === "guest:") { const v = { ...k.value, seq: k.value.seq + 10 }; delete v.across; k.update(v); } k.continue(); }; }; }));
     await home(pg); await until(async () => /3 changes to review/.test(await txt(pg, "held-row")), 35000);
-    ok((await srv(r.code)).scores?.p1?.["1"] === 3 && /3 changes to review/.test(await txt(pg, "held-row")), `13: older scores ${first ? "from an earlier seat" : "from before a seat was taken"} do not replace it, and are kept for review (${(await srv(r.code)).scores?.p1?.["1"]}; ${await txt(pg, "held-row")})`);
+    ok((await srv(r.code)).scores?.p1?.["1"] === 3 && /3 changes to review/.test(await txt(pg, "held-row")), `13: older scores ${oldBuild ? "queued by an earlier build" : first ? "from an earlier seat" : "from before a seat was taken"} do not replace it, and are kept for review (${(await srv(r.code)).scores?.p1?.["1"]}; ${await txt(pg, "held-row")})`);
     await P.ctx.close();
   }
 }),

@@ -16,6 +16,8 @@ export type OutboxEntry = {
   opId: string; code: string; env: string; scorer: string; authId: string;
   kind: "score" | "clear" | "stat" | "teamScore" | "pick"; player: string; hole: number; key?: string; group?: string;
   value: any; seq: number; basis: number; savedAt: number;
+  /** Numbered above every change the phone held for the cell under any seat (putNewOp). Absent: queued by an earlier build. */
+  across?: boolean;
   acked?: boolean; conflict?: boolean; serverRev?: number; serverValue?: any;
   /** Why the round could not take this change when last asked ("round-gone", "round-ended", "no-access"). It stays queued:
       this is what the golfer is told, not a refusal, and it is cleared as soon as the round answers again. */
@@ -159,7 +161,7 @@ async function putNewOp(s: KV, args: EnqueueArgs): Promise<OutboxEntry> {
   }
   const seq = top + 1;
   const opId = `${args.code}:${args.env}:${args.authId}:${ck}:${args.scorer}:${seq}:${Math.random().toString(36).slice(2, 8)}`;
-  const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: Date.now(), ...(args.extra ? { extra: args.extra } : {}), ...(args.ctx ? { ctx: args.ctx } : {}) };
+  const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: Date.now(), across: true, ...(args.extra ? { extra: args.extra } : {}), ...(args.ctx ? { ctx: args.ctx } : {}) };
   s.put(opKey(opId), entry);
   s.put(mk, { seq });
   return entry;
@@ -313,6 +315,19 @@ async function entries(code: string): Promise<OutboxEntry[]> {
 export async function pending(code: string, authId: string, scope: OpScope = "scores"): Promise<OutboxEntry[]> {
   if (!authId) return [];
   return (await entries(code)).filter((e) => !e.acked && e.authId === authId && inScope(e, scope)).sort((a, b) => a.savedAt - b.savedAt || a.seq - b.seq);
+}
+
+// What the replay sends, in order. A change queued by an EARLIER build carries its own seat's number; if another seat of
+// this phone has written the cell too, that number says nothing about which came last, and the newer change may already be
+// delivered and gone from here. Such a change goes with the lowest number, newest first: it still fills a cell nobody has
+// written, and otherwise it is put up for review. It can never replace a newer score. Nothing stored is altered.
+export async function toSend(code: string, authId: string): Promise<OutboxEntry[]> {
+  const list = await pending(code, authId, "all");
+  if (!list.some((e) => !e.across)) return list;
+  const metas = await backend.tx("readonly", async (s) => (await s.getAll()).map((r) => r.key).filter((k) => k.startsWith("cell:")));
+  const unsure = (e: OutboxEntry) => { if (e.across) return false; const ck = cellKeyFor(e.kind, e.player, e.hole, e.key, e.group), own = cellMetaKey(e.code, e.env, e.authId, e.scorer, ck);
+    return metas.some((k) => k !== own && k.startsWith(`cell:${e.code}:${e.env}:`) && k.endsWith(`:${e.scorer}:${ck}`)); };
+  return [...list.filter((e) => !unsure(e)), ...list.filter(unsure).reverse().map((e) => ({ ...e, seq: 0 }))];
 }
 
 // Unresolved conflicts for this round AND identity (B1-C06 — authorization-scoped, for the recovery UI).
