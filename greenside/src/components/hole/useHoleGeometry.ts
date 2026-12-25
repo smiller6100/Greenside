@@ -203,7 +203,8 @@ export function useHoleGeometry(opts: {
       else if (d && d.reason === "bad-coordinate") setSaveMsg("That position could not be read. Tap the spot on the map again.");
       else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
       else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");
-    } catch { /* */ }
+      else setSaveMsg("That pin was not saved. Try again.");
+    } catch { setSaveMsg("No connection. That pin was not saved. Try again when you are back online."); } // never lost without a word
     setSaving(false);
   };
 

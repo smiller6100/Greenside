@@ -195,6 +195,16 @@ const COMBOS = FULL ? FULL_COMBOS : GATE_COMBOS;
 const cname = ([v, ap]) => `${v}-${ap}`;
 
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+// A step that timed out says why: Playwright's own call log, what the screen was showing, whether the page was still
+// drawing frames, and the longest time this process (it is also the web server) stopped answering. Nothing here decides
+// pass or fail; without it a job log only says "Timeout 8000ms exceeded".
+let lagMax = 0, lagAt = Date.now(); setInterval(() => { const n = Date.now(); lagMax = Math.max(lagMax, n - lagAt - 250); lagAt = n; }, 250).unref();
+async function describeStep(pg, e) {
+  const log = String(e.message || e).replace(/\u001b\[[0-9;]*m/g, "").split("\n").map((l) => l.trim()).filter(Boolean).join(" / ");
+  const page = await Promise.race([pg.evaluate(() => new Promise((res) => { const t = performance.now(); let f = -1; requestAnimationFrame(() => { f = Math.round(performance.now() - t); });
+    setTimeout(() => res({ frameMs: f, dialogs: document.querySelectorAll("[role=dialog]").length, text: (document.body.innerText || "").replace(/\s+/g, " ").slice(0, 160) }), 1000); })).catch((x) => ({ gone: String(x).slice(0, 80) })), sleep(4000).then(() => ({ unresponsive: true }))]);
+  return `${log.length > 560 ? log.slice(0, 280) + " ... " + log.slice(-280) : log} | page ${JSON.stringify(page)} | longest server stall ${lagMax} ms`;
+}
 async function openState(st, [vk, ap]) {
   const [w, h] = V[vk]; let id = IDS[st.who]; const phone = Math.min(w, h) < 500; let hash = fill(st.hash);
   // a state that WRITES a score gets its own round, so every cell starts from the same card (hole 7, par 5, unscored)
@@ -237,7 +247,7 @@ async function openState(st, [vk, ap]) {
   await pg.waitForFunction(() => !document.getElementById("boot") && (document.body.innerText || "").trim().length > 20, null, { timeout: 15000 }).catch(() => {});
   if (st.offline) { await Promise.race([pg.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready.then(() => true)).catch(() => {}), sleep(3000)]); await sleep(400); await ctx.setOffline(true); await sleep(600); }
   let actErr = "";
-  if (st.act) { try { await st.act(pg); } catch (e) { actErr = String(e.message || e).split("\n")[0].slice(0, 200); } }
+  if (st.act) { try { await st.act(pg); } catch (e) { actErr = await describeStep(pg, e); } }
   if (st.ready) await pg.waitForSelector(st.ready, { timeout: 25000 }).catch(() => { actErr = actErr || `never ready: ${st.ready}`; });
   if (st.img) await pg.waitForFunction((x) => [...document.querySelectorAll(".glmap")].some((e) => e.getBoundingClientRect().height > 0 && e.getAttribute("data-img") === x), st.img, { timeout: 15000 }).catch(() => { actErr = actErr || `imagery never ${st.img}`; });
   await pg.waitForFunction(() => ![...document.querySelectorAll("p,span,div,em,small")].some((e) => e.children.length === 0 && /^(Loading|Connecting|Fetching)\b/i.test((e.textContent || "").trim()) && e.getBoundingClientRect().height > 0), null, { timeout: 8000 }).catch(() => {});
@@ -307,7 +317,7 @@ const kinds = [...FAIL_KINDS];
 for (const s of STATES) for (const c of COMBOS) { const cn = cname(c);
   if (!cells.some((x) => x.state === s.id && x.combo === cn)) { FAIL++; console.log(`  FAIL ${s.id} ${cn}: state did not open`); continue; }
   for (const k of kinds) { const hit = findings.filter((f) => f.state === s.id && f.combo === cn && f.kind === k);
-    ok(hit.length === 0, `${s.id} ${cn} ${k} x${hit.length}: ${hit.slice(0, 3).map((h) => h.sig + " " + JSON.stringify(h.detail).slice(0, 150)).join(" | ")}`); } }
+    ok(hit.length === 0, `${s.id} ${cn} ${k} x${hit.length}: ${hit.slice(0, 3).map((h) => h.sig + " " + JSON.stringify(h.detail).slice(0, k === "flow-step-failed" ? 1000 : 150)).join(" | ")}`); } }
 const by = {}; for (const f of findings) by[f.kind] = (by[f.kind] || 0) + 1;
 writeFileSync(join(OUT, "results.json"), JSON.stringify({ at: new Date().toISOString(), mode: FULL ? "full" : "gate", combos: COMBOS.map(cname), states: STATES.map((s) => s.id), cells: cells.length, byKind: by, findings }, null, 1));
 console.log("findings by kind:", JSON.stringify(by), "(reported only: truncated, duplicate-control, nested-action)");
