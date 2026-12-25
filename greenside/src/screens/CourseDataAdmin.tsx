@@ -125,10 +125,11 @@ export default function CourseDataAdmin() {
   const sec = route.seg[0] || "";
   const navOn = sec === "course" ? (route.from ? "mapping" : "courses") : sec;
 
-  if (!key && !access) return <div className="cda cda-auth"><div className="cda-authcard"><div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div><h1>Course Data Admin</h1><p className="hint left"><span className="spin xs" /> Checking your access…</p></div></div>;
+  if (!key && !access) return <div className="cda cda-auth"><div className="cda-authscroll"><div className="cda-authcard"><div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div><h1>Course Data Admin</h1><p className="hint left"><span className="spin xs" /> Checking your access…</p></div></div></div>;
   if (!key) return (
     <div className="cda cda-auth" data-testid="cda-auth">
-      <div className="cda-authcard">
+      {/* the card scrolls inside the fixed layer when it is taller than the screen (a phone on its side) */}
+      <div className="cda-authscroll"><div className="cda-authcard">
         <div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div>
         <h1>Course Data Admin</h1>
         {access && access.key ? <>
@@ -138,7 +139,7 @@ export default function CourseDataAdmin() {
         {authMsg && <p className="err" role="alert">{authMsg}</p>}
         {access && access.key && <button className="primary" onClick={() => void login()}>Log in</button>}
         <button className="ghostbtn" onClick={() => { location.hash = "#/"; }}>Back to GS2</button>
-      </div>
+      </div></div>
     </div>
   );
 

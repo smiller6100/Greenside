@@ -100,10 +100,13 @@ export function CupMatchStatus({ view, teams, sideANames, sideBNames, mySide, st
             {/* OWNER5-HOLE — the detail and its disclosure chevron wrap together (never a lone chevron line) */}
             <span className="hx-ms-dtg">
               <span className="hx-ms-dt">{compactDetail}</span>
-              <span className="hx-ms-segtap" aria-hidden="true">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
             </span>
           </span>
-          <span className="hx-ms-sides">
+          {/* The disclosure chevron sits at the end of the names row, in a slot that row reserves. On the status line it
+              took 22px of a line that has none to spare: in a wider system font "Nassau 2–0" and "thru 7 · 11 left" no
+              longer fitted side by side, the detail wrapped and the header pushed the map down. */}
+          <span className="hx-ms-sides has-tap">
+            <span className="hx-ms-segtap" aria-hidden="true">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
             {(["A", "B"] as const).map((s, i) => (
               <span key={s} className={`hx-ms-side ${mySide === s ? "me" : ""}`}>
                 {i === 1 && <span className="hx-ms-v" aria-hidden="true">v</span>}

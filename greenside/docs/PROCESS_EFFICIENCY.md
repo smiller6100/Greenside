@@ -330,3 +330,23 @@ two fixed paths of the development machine, which `tools/ci_tool_paths.sh` point
 runner; and the 708 fixed waits (section 4 of this document) may flake on a slower machine. A flaky gate now blocks a deploy, which
 is the intended direction, but it means the first runs should be on a review branch, not on the live branch.
 
+## 11. The font the gates run in (2026-12-25)
+
+The first run of the gate on GitHub (run 51732777391) failed 6 of 73 running-app gates that all pass on the
+development machine. Five of the six were the font: the app is set in the system font, the development machine
+resolves `system-ui` to Inter, a stock Ubuntu runner resolves it to DejaVu Sans, which is about 6% wider, and sizes
+that followed the text moved (a `<select>` 43px tall, a scorecard column too narrow for "Out", a Cup header line
+that wrapped, a sign-in card one line taller than a phone on its side, an admin page 3px wider than the screen).
+The sixth, `prem_golfer_app_test` (9 checks), was not the font but a race in the app that a busy machine exposes:
+the "open on the scorecard" flag was cleared inside a React state initializer, so a first render that React threw
+away and ran again landed the golfer on the Leaderboard. It reproduced here on two cores shared with four busy
+processes. All six were fixed in the app, not in the tests.
+
+Decision: CI is not pinned to Inter, and no font is installed on the runner. The gate keeps running in the runner's
+stock font, because a font the development machine does not favour is the cheapest check we have that a size does
+not depend on a glyph; iPhones (San Francisco) and Android (Roboto) are different again. To make that usable:
+`ux/run_app_gates.sh` prints what `system-ui` resolves to at the top of every run and, for each failing gate, the
+failing check lines of its log, so a job log alone says what failed and in which font; and
+`FONTCONFIG_FILE=$PWD/tools/ci_font.conf bash ux/run_app_gates.sh` runs the gates locally in the runner's font
+(the machine's own font configuration with Inter removed; it reproduced the runner's pass and fail counts of five
+gates exactly). A change that touches layout should be run once that way before it is pushed.

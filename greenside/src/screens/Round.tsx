@@ -81,7 +81,11 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [joinRefused]);
   // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
-  const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) { sessionStorage.removeItem(`gs:openScore:${code}`); return "score"; } } catch { /* */ } return "board"; });
+  // The flag is only READ while rendering and is cleared once this screen is on the page. Clearing it inside the
+  // initializer lost it whenever React started this render twice (a first pass interrupted on a busy device is thrown
+  // away and run again): the second pass found no flag and the golfer landed on the Leaderboard instead of the scorecard.
+  const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) return "score"; } catch { /* */ } return "board"; });
+  useEffect(() => { try { sessionStorage.removeItem(`gs:openScore:${code}`); } catch { /* */ } }, [code]);
   // LOAD9 — the hole map's code and the imagery connection start now (after this first render), overlapping the socket
   // connect, rather than only once the hole view renders. Opening on the Leaderboard only DOWNLOADS the map code at idle
   // time (no evaluation: that cost the leaderboard up to 0.5 s of main thread on a mid-range phone).

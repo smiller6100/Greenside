@@ -136,6 +136,12 @@ export default function Scorecard(props: ScorecardProps) {
   const anyFix = players.some((p) => !!p.cellStatus && holeNums.some((_, hi) => p.cellStatus!(hi) === "fix"));
   const anyIndicator = model.some((m) => m.scores.some((s, i) => s != null && m.pars[i] != null && s !== m.pars[i]));
   const showToPar = model.some((m) => m.toPar != null);
+  // Totals table: each column's share of the 69% beside the name column follows its heading ("Gross" needs twice what
+  // "In" does). As equal columns the headings ran into each other at a larger text size or in a wider system font.
+  const totLabels = [...(groups.length > 1 ? groups.map((g) => g.label) : []), "Gross", ...(showNet ? ["Net"] : []), ...(showToPar ? ["±Par"] : []), "Thru"];
+  const totWeight = (l: string) => Math.max(2, 0.55 * l.length + 0.5);
+  const totSum = totLabels.reduce((t, l) => t + totWeight(l), 0);
+  const totW = (l: string) => ({ width: `${((69 * totWeight(l)) / totSum).toFixed(2)}%` });
   const canEditP = (p: ScorecardPlayer) => p.canEdit !== false;
   const inputMode = !!editable && !!onScore;
   // Editable cards measure their own width (before paint, then on resize) to choose the band layout.
@@ -241,7 +247,7 @@ export default function Scorecard(props: ScorecardProps) {
         return (
         <div className="scard-nine" key={`${g.label}-${gi}`}>
           {bands.map((b, bi) => (
-          <table className={`scard-grid ${bands.length > 1 ? "scard-band" : ""}`} key={bi}>
+          <table className={`scard-grid ${bands.length > 1 ? "scard-band" : ""}`} key={bi} style={{ ["--scard-cols" as any]: lay.cols }}>
             <caption className="sr-only">{b.len ? `${g.label}: holes ${holeNums[b.start]} to ${holeNums[b.start + b.len - 1]}` : `${g.label} total`}</caption>
             <thead>
               <tr className="scard-hrow">
@@ -313,11 +319,11 @@ export default function Scorecard(props: ScorecardProps) {
           <thead>
             <tr className="scard-hrow">
               <th className="scard-pl-h" scope="col">Totals</th>
-              {groups.length > 1 && groups.map((g, gi) => <th key={`${g.label}-${gi}`} className="scard-tot-h" scope="col">{g.label}</th>)}
-              <th className="scard-tot-h scard-gross" scope="col">Gross</th>
-              {showNet && <th className="scard-tot-h" scope="col">Net</th>}
-              {showToPar && <th className="scard-tot-h" scope="col"><abbr title="relative to par">±Par</abbr></th>}
-              <th className="scard-tot-h" scope="col">Thru</th>
+              {groups.length > 1 && groups.map((g, gi) => <th key={`${g.label}-${gi}`} className="scard-tot-h" scope="col" style={totW(g.label)}>{g.label}</th>)}
+              <th className="scard-tot-h scard-gross" scope="col" style={totW("Gross")}>Gross</th>
+              {showNet && <th className="scard-tot-h" scope="col" style={totW("Net")}>Net</th>}
+              {showToPar && <th className="scard-tot-h" scope="col" style={totW("±Par")}><abbr title="relative to par">±Par</abbr></th>}
+              <th className="scard-tot-h" scope="col" style={totW("Thru")}>Thru</th>
             </tr>
           </thead>
           <tbody>

@@ -1527,7 +1527,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* ---- Clubhouse satellite command-center map ---- */
 .cm-gl { width: 100%; height: 48vh; min-height: 320px; max-height: 580px; border-radius: 14px; overflow: hidden; background: #303740; }
-.cm-gl-load { height: 48vh; min-height: 320px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--mut); background: #f0f1f3; border-radius: 14px; }
+.cm-gl-load { height: 48vh; min-height: 320px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--mut); background: var(--card-2); border-radius: 14px; }
 .cm-gl-green {
   width: 22px; height: 22px; border-radius: 50%;
   background: rgba(148,181,230,0.6); border: 1.5px solid rgba(255,255,255,0.85);
@@ -2856,7 +2856,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
    (under) / square (over) indicators, handicap-stroke dots, and a written key.
    ============================================================================ */
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.scard { display: flex; flex-direction: column; gap: 10px; }
+.scard { display: flex; flex-direction: column; gap: 10px; --scard-yfs: clamp(9px, 2.7vw, 10.5px); }
 .scard-cap { font-size: 13px; font-weight: 700; color: var(--mut); padding: 0 4px; letter-spacing: .01em; }
 .scard-cap b { color: var(--ink); font-weight: 800; }
 .scard-nine { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--elev-top); }
@@ -2865,7 +2865,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .scard-grid tr:last-child th, .scard-grid tr:last-child td { border-bottom: none; }
 .scard-grid thead th, .scard-grid thead td { height: 24px; background: var(--card-2); }
 .scard-hrow th { color: var(--pine); font-weight: 800; font-size: 12.5px; height: 28px !important; }
-.scard-grid .scard-yrow td, .scard-grid .scard-sirow td { color: var(--mut); font-size: clamp(9px, 2.7vw, 10.5px); font-weight: 600; letter-spacing: -.03em; }
+.scard-grid .scard-yrow td, .scard-grid .scard-sirow td { color: var(--mut); font-size: var(--scard-yfs); font-weight: 600; letter-spacing: -.03em; }
 .scard-grid .scard-yrow td.scard-tot { color: var(--ink); font-weight: 700; }
 .scard-parrow td { color: var(--ink); font-size: 12px; font-weight: 700; }
 .scard-grid thead th.scard-pl-h { color: var(--mut); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
@@ -6308,7 +6308,7 @@ button.cda-tile { cursor: pointer; }
 .cda-authcard h1 { margin: 6px 0 0; font-size: var(--fs-t2); }
 .cda-authcard p { margin: 0; color: var(--mut); font-size: 14.5px; line-height: 1.45; }
 @media (min-width: 960px) {
-  .cda { grid-template-columns: 208px 1fr; grid-template-rows: auto 1fr; }
+  .cda { grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .cda-top { grid-column: 1 / -1; }
   .cda-nav { flex-direction: column; gap: 2px; padding: 12px 10px; overflow: visible; border-bottom: none; border-right: 1px solid var(--line); }
   .cda-nav button { justify-content: flex-start; width: 100%; }
@@ -6519,7 +6519,7 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 }
 @media (max-width: 380px) { .cda-nav button { font-size: 9.5px; } .cda-who { display: none; } }
 @media (min-width: 960px) {
-  .cda.cda-map { grid-template-columns: 64px 1fr; }
+  .cda.cda-map { grid-template-columns: 64px minmax(0, 1fr); }
   .cda.cda-map .cda-nav button { justify-content: center; padding: 0; }
   .cda.cda-map .cda-nav button .cda-nav-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .cda.cda-map .cda-nav button { position: relative; }
@@ -7420,3 +7420,43 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
   .t5-lock { min-height: 44px; min-width: 68px; }
   .t5-golfer { min-height: 44px; }
 }
+
+/* ==== Sizes that must not follow the device's font. The app is set in the system font (San Francisco, Roboto, Segoe,
+   DejaVu ...), so a control or a column that is sized by its text is a different size on every platform. The rules
+   below pin what the first CI run on a machine without Inter found (ux gates under DejaVu, Liberation and FreeSans):
+   a size that matters is stated, never inherited from a glyph. ==== */
+/* A <select> ignores the inherited line-height (the browser lays a menulist out at the font's own line height), so
+   padding alone gave the join sheet's group picker 41 to 44px depending on the font. */
+.hcpin { min-height: var(--tap); }
+/* A pill sized by its label is as narrow as the label: "Red" was 43px wide in a narrower font. */
+.cqa-tees button, .lgs-chip, .tn-tpl-chip, .st-seed-btn, .mw-discard, .mw-diagbtn, .hist-undo, .cmx-cand, .bagf-mv { min-width: var(--tap); }
+/* The sign-in card of Course Data Admin sits in a fixed full-screen layer. When the card is taller than the screen
+   (a phone on its side; one more line of text in a wider font) the layer scrolls, so "Back to GS2" is never left
+   under the home indicator with no way to reach it. */
+.cda-auth { display: block; padding: 0; }
+.cda-authscroll { height: 100%; overflow-y: auto; overscroll-behavior: contain; display: grid; place-items: center; grid-template-rows: 1fr; padding: 20px calc(20px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px)); }
+/* Scorecard: the nine-total column holds the widest text of a nine ("Out", a four-digit yardage). As one of ten equal
+   columns it was 23px on a small phone and the text ran past the card edge in a wide font, which made the nine scroll
+   sideways. It now takes the equal share (the card's own width, less the name column, over the column count) or the
+   room four yardage digits need in the widest common font, whichever is larger. */
+.scard-nine { container-type: inline-size; }
+.scard:not([data-editable="1"]) .scard-nine:not(.scard-totals) .scard-hrow .scard-tot-h { width: max(calc((100cqw - clamp(54px, 18vw, 96px)) / var(--scard-cols, 10)), calc(var(--scard-yfs) * 3 + 2px)); }
+/* Totals table: column widths follow the headings (Scorecard.tsx), and on a narrow card the headings are set a little
+   smaller, relative to the card's own width so it also holds at a larger text size. */
+.scard-totals .scard-hrow th.scard-tot-h { font-size: clamp(10.5px, 4cqw, 12.5px); }
+/* Cup header: the chevron's slot at the end of the names row (cupAdapter.tsx), and no side padding on the Cup pill
+   column, so the status line keeps every pixel beside the pill. */
+.hx-mstat.compact .hx-ms-head > .hx-ms-sides.has-tap { position: relative; padding-right: 22px; box-sizing: border-box; }
+.hx-mstat.compact .hx-ms-sides.has-tap > .hx-ms-segtap { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; }
+.hx-mstat.compact .hx-ms-main > .hx-ms-cup { padding-left: 0; padding-right: 0; }
+/* Course Data Admin: its one column is the screen, never the widest thing in it. As an automatic track it grew to the
+   top bar's unbreakable text (title + "Admin password" + exit), which in a wide font is 393px on a 390px phone: the
+   whole admin page, map canvas included, was then 3px wider than the screen and the map's centre cross sat off
+   centre. The phone top bar and the seven-section bar under it give their text a few more pixels, so the title, the
+   signed-in line and every section label still show whole at that width. */
+@media (max-width: 959px) {
+  .cda { grid-template-columns: minmax(0, 1fr); }
+  .cda-top { gap: 6px; padding-left: calc(14px + env(safe-area-inset-left)); }
+  .cda-nav { gap: 1px; padding-left: calc(4px + var(--sa-l)); padding-right: calc(4px + var(--sa-r)); }
+}
+@media (min-width: 381px) and (max-width: 430px) { .cda-nav button { font-size: 10px; } .cda-who { font-size: 11.5px; } }

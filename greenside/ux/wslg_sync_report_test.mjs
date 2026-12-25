@@ -80,6 +80,9 @@ try {
   const after = reports.slice(n0);
   ok(after.some((r) => (r.pend?.p1 || 0) >= 1), `on reconnect the phone reports its unsynced scores for p1 before they are acknowledged (${after.map((r) => JSON.stringify(r.pend)).join(" ")})`);
   ok(after.length && JSON.stringify(after[after.length - 1].pend) === "{}", "…and clears the report once the round holds them");
+  // `reports` records a frame when the browser SENDS it; the round has it only after the proxy has passed it on and the
+  // round has applied it. So wait (bounded) for the round itself to show the cleared report, then assert the same thing.
+  await until(() => verify(code), (v) => !(v?.devicePending || []).length, 400);
   ok(!((await verify(code)).devicePending || []).length, "the round ends with no report for this phone");
 
   // ---- 2. an unresolved cross-device conflict stays reported ----

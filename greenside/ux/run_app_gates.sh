@@ -122,8 +122,24 @@ one_gate() {
   else st=FAIL; echo "  FAIL $b  ${s:-exit $r} (${d}s)"; fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$st" "$f" "${p:-0}" "${x:-0}" "$d" "$b" > "$LOGS/$b.row"   # the manifest row of this gate
 }
+# What a failing gate failed on, for a job log that is the only thing a reader can open: the lines of its log that name
+# a failed check or an error (at most 40), and the last 15 lines when the gate never printed its summary line.
+gate_detail() {
+  b="$1"; l="$LOGS/$b.log"
+  echo "  ---- $b: failing checks (full log: $l) ----"
+  [ -f "$l" ] || { echo "       (no log was written)"; return; }
+  n=$(grep -cE "FAIL|[1-9][0-9]* failed|Error" "$l")
+  grep -E "FAIL|[1-9][0-9]* failed|Error" "$l" | head -40 | cut -c1-600 | sed 's/^/       /'
+  [ "$n" -gt 40 ] && echo "       ... $((n - 40)) more matching lines in the log"
+  if [ "$n" -eq 0 ] || ! grep -qE "[0-9]+ passed, [0-9]+ failed" "$l"; then
+    echo "       last 15 lines of the log:"; tail -15 "$l" | cut -c1-600 | sed 's/^/       | /'
+  fi
+}
 export -f one_gate; export LOGS
+# The font the browser lays text out in decides the size of every control that is sized by its label, so name it.
+command -v fc-match >/dev/null 2>&1 && echo "== fonts: system-ui -> $(fc-match system-ui 2>/dev/null), sans-serif -> $(fc-match sans-serif 2>/dev/null) =="
 echo "$LIST" | xargs -P "$JOBS" -I{} bash -c 'one_gate {}' | tee "$LOGS/summary.txt"
+for g in $LIST; do b=$(basename "$g" .mjs); grep -q "^FAIL" "$LOGS/$b.row" 2>/dev/null && gate_detail "$b"; done
 P=$(grep -oE "[0-9]+ passed" "$LOGS/summary.txt" | awk '{s+=$1} END {print s+0}'); F=$(grep -c "^  FAIL" "$LOGS/summary.txt"); G=$(grep -c '^  OK' "$LOGS/summary.txt")
 echo "== running-app gates: $G green, $F failing, $P checks passed =="
 # every selected gate must have reported, and green means green: no gate may be missing from the summary
