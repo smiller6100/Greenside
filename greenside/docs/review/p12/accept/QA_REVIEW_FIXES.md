@@ -44,3 +44,20 @@ All checks are Chromium or miniflare on Linux. Nothing here is a physical iPhone
 ## 4. Recommendation
 
 Do not deploy until the new release gate is green on GitHub for the pushed commit and the owner has decided the mapping trade-off. Deployment needs explicit owner authorisation.
+
+## 5. Addendum: first GitHub run of the new release gate
+
+The first run on GitHub (`f5d4ddc`, run 51732777391) failed 6 of 73 running-app gates. Suites, accessibility and premium audits passed there. All six were reproduced and fixed in the app; no assertion was weakened and no exception added.
+
+- Five followed the system font. The development machine uses Inter, GitHub uses DejaVu Sans, iPhones use San Francisco: control sizes and column widths must not depend on it. Fixed: join-sheet group picker, nine-hole totals column, Cup header line, admin sign-in on a phone on its side, admin page width at 390 px, and label-sized buttons in narrow fonts.
+- One was a real defect on slow devices: Resume or Edit scores could open the Leaderboard instead of the scorecard.
+- Found while checking: event branding typed before the saved branding loaded was overwritten (fixed); three test timing or port faults (fixed).
+
+| Check on `152c57c`, in GitHub's font | Result |
+|---|---|
+| Full regression | 12,783 passed, 0 failed, 237 suites |
+| Running-app gates, one at a time | 73 green, 30,445 checks |
+| Accessibility audit | 145 passed, 0 failed |
+| Premium audit | 16,808 passed, 0 failed |
+
+Open: one map-editor check failed once in about 40 runs and is unexplained (register). San Francisco and Roboto metrics are untested. The small visual changes above have not been seen on a device.
