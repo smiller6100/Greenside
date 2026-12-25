@@ -73,7 +73,26 @@ export function pickSet(state: any, r: PickRef, value: any): void {
   state.presses[r.game] = arr;
 }
 
-export type PickMeta = { rev: number; scorer: string; seq: number };
+export type PickMeta = { rev: number; scorer: string; seq: number; hw?: Record<string, number> };
+
+// One phone's requests for one pick carry a rising sequence number. They normally arrive in that order, but a request
+// still in flight on a dropped connection can arrive AFTER a newer one sent on the next connection. The round
+// therefore remembers, per pick and per sender, the highest sequence it has decided (`hw`), and a request below it is
+// stale: the golfer has already asked for something newer, which is what must stand. (Without this, "off" answered as
+// "already off" left no trace, and the older "on" arriving late was applied.) Kept for the last few senders only.
+const HW_MAX = 12;
+export function pickStale(meta: PickMeta, sender: string, seq: number): boolean {
+  const hw = meta.hw ? meta.hw[sender] : undefined;
+  return typeof hw === "number" && seq < hw;
+}
+export function pickNote(meta: PickMeta, sender: string, seq: number): Record<string, number> {
+  const hw: Record<string, number> = { ...(meta.hw || {}) };
+  const prev = hw[sender]; delete hw[sender];
+  hw[sender] = typeof prev === "number" ? Math.max(prev, seq) : seq;   // re-inserted last: most recent sender
+  const keys = Object.keys(hw);
+  for (let i = 0; i < keys.length - HW_MAX; i++) delete hw[keys[i]];
+  return hw;
+}
 export type PickDecision = "same" | "apply" | "superseded";
 /**
  * What to do with "set this pick to `value`", decided by the round alone:

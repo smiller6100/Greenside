@@ -203,6 +203,33 @@ console.log("Side-game picks: desired-state operations (real GolfRound object)")
   ok(!((await round(code)).presses?.nassau || []).length, "9: and nothing is stored");
   T.close(); }
 
+// ---- 10. one phone's requests delivered OUT OF ORDER (an older one still in flight on a dropped connection lands
+//          after a newer one sent on the next connection): the golfer's LAST wish stands, in every arrival order ----
+{ const perms = (a) => a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map((q) => [x, ...q]));
+  for (const wishes of [[true, false], [true, false, true], [true, false, true, false]]) {
+    const wrong = [];
+    for (const order of perms(wishes.map((_, i) => i))) {
+      const { code } = await casual();
+      // every request was made before any answer came back (basis 0), numbered 1..n by the phone, same sign-in
+      const ops = wishes.map((value, i) => ({ opId: rnd(), kind: "pick", t: "press", game: "nassau", hole: 5, value, scorer: "devA", authId: "guest:p1", seq: i + 1, basis: 0 }));
+      for (const i of order) { const S = await phone(code, { pid: "p1", dev: "devA" }); await S.again(ops[i]); S.close(); }
+      const got = JSON.stringify((await round(code)).presses?.nassau || []), want = wishes[wishes.length - 1] ? "[5]" : "[]";
+      if (got !== want) wrong.push(`${order.map((i) => i + 1).join(">")} ended ${got}`);
+    }
+    ok(wrong.length === 0, `10: ${wishes.map((v) => (v ? "on" : "off")).join(", ")} from one phone, delivered in every order, ends ${wishes[wishes.length - 1] ? "on" : "off"} (${wrong.length} orders wrong: ${wrong.slice(0, 4).join("; ")})`);
+  }
+  // the late, older request is answered as overtaken with the value that stands; and a second sign-in on the same
+  // phone (its own numbering, starting again at 1) is NOT mistaken for an older request of the first
+  const { code } = await casual(); const A = await phone(code, { pid: "p1", dev: "devA" });
+  const off2 = await A.pick({ t: "press", game: "nassau", hole: 5, value: false, scorer: "devA", authId: "acctA:p1", seq: 2 });
+  const on1 = await A.pick({ t: "press", game: "nassau", hole: 5, value: true, scorer: "devA", authId: "acctA:p1", seq: 1 });
+  ok(off2.a?.applied === true && on1.a?.applied === false && on1.a.error === "superseded" && on1.a.serverValue === false && JSON.stringify((await round(code)).presses?.nassau || []) === "[]", `10: the older "on" arriving after the newer "off" is answered overtaken, press stays off (${JSON.stringify(on1.a)})`);
+  const again = await A.again(on1.op);
+  ok(again?.error === "superseded" && JSON.stringify((await round(code)).presses?.nassau || []) === "[]", "10: and delivered again it is answered the same way");
+  const other = await A.pick({ t: "press", game: "nassau", hole: 5, value: true, scorer: "devA", authId: "acctB:p1", seq: 1 });
+  ok(other.a?.applied === true && JSON.stringify((await round(code)).presses?.nassau || []) === "[5]", `10: another sign-in on the same phone, numbering from 1 again, is not treated as stale (${JSON.stringify(other.a)})`);
+  A.close(); }
+
 await mf.dispose();
 console.log(`Side-game pick operations: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

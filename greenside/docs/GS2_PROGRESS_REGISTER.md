@@ -620,3 +620,22 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 - Not done here: the full suite and full gate run on the merged commit. The release gate runs them on the first push;
   that run is the required evidence before any deploy.
 - Not verified on a physical iPhone.
+
+### QA review: adversarial verification of the integrated result (NOT deployed; local only)
+- Own drivers, not the streams' tests. Chromium only; not an iPhone verification.
+- **Fixed here:** a side-game pick request that arrived out of order was applied. One phone's older "press on", still
+  in flight on a dropped connection, landing after its newer "press off" turned the press back on (11 of 32 arrival
+  orders ended wrong). The round now remembers, per pick and per sender, the highest request number it has decided;
+  an older one is answered as overtaken (`worker/roundPicks.ts` pickStale / pickNote, `GolfRound.applyPick`).
+  `worker/pick_ops_test.mjs` section 10: 5 failed before, 60 of 60 after.
+- Tournament A1: 30 of 30 unloaded and 30 of 30 with four cores saturated on the fixed test. With every step slowed
+  to 400 ms and the alarm hold removed, the same two A1 checks fail (and four more); with the hold they pass. The
+  original test did not fail in 3 runs under plain CPU load, so the CI failure itself was not reproduced by load alone.
+- Pick queue, shared phone (account A, sign-out, account B, seat change, back to A): nothing sent under another
+  identity or before the identify answer; nothing dropped without a notice. 17 of 17.
+- Mapping: 0 of 82,928 wrong pairings shown from two independent sets (other fixtures' mapped lengths, random cards),
+  100,751 of 150,768 on engine 9 for the same driver. Open, low: a card whose every hole is within about 10% of the
+  mapped length, in the same order, can still pass (2 to 4% at 12% noise on eighteen holes).
+- Deploy gate: 21 tampered-manifest cases all refused. Still never run on GitHub Actions.
+- Open, low: if a phone loses its outbox storage but keeps its device id, its next pick on a key it used before can be
+  answered "overtaken" until "Try again" passes the remembered number.

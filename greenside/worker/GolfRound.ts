@@ -11,7 +11,7 @@ import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catal
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
 import { applySyncReport, readDevicePending, noteJoin, noteScore, deviceStatuses, cleanDevId, type DevSync } from "./roundSync.ts"; // WS-LG / LGCID
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
-import { pickRefOf, pickKey, pickRead, pickValueOk, pickRefusal, pickSet, pickDecide, type PickRef } from "./roundPicks.ts"; // side-game picks as desired-state operations
+import { pickRefOf, pickKey, pickRead, pickValueOk, pickRefusal, pickSet, pickDecide, pickStale, pickNote, type PickRef } from "./roundPicks.ts"; // side-game picks as desired-state operations
 import { RoundStore } from "./roundStore.ts"; // STORE
 import { SpectHub, spectCtx } from "./spectHub.ts"; // SPECT — spectator board sockets
 import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
@@ -2697,20 +2697,27 @@ export class GolfRound implements DurableObject {
       catch { return send({ applied: false, error: "unavailable", transient: true }); }
       const meta = shard[key] || { rev: 0, scorer: "", seq: -1 };
       const cur = pickRead(st, r);
-      const what = pickDecide(cur, value, meta, author, seq, basis);
+      // The sender: this author on this sign-in (the phone numbers its requests per sign-in, so two accounts on one
+      // shared phone are two senders). A request older than one already decided for this sender is stale, whatever
+      // order the network delivered them in (worker/roundPicks.ts pickStale).
+      const sender = `${author}|${op.authId == null ? "" : String(op.authId).slice(0, 120)}`;
+      const what = pickStale(meta, sender, seq) ? "superseded" : pickDecide(cur, value, meta, author, seq, basis);
+      const hw = pickNote(meta, sender, seq);
       if (what === "same") {   // nothing to change: answered as held, remembered so a repeat reads as a duplicate
-        await this.ctx.storage.put("ao:" + opId, { outcome: "applied", rev: meta.rev, cellKey: key, author, ts: Date.now() });
+        shard[key] = { ...meta, hw };
+        await this.ctx.storage.put({ ["ao:" + opId]: { outcome: "applied", rev: meta.rev, cellKey: key, author, ts: Date.now() }, [shardKey]: shard });
         return send({ applied: true, same: true, cellKey: key, rev: meta.rev });
       }
       if (what === "superseded") {
-        await this.ctx.storage.put("ao:" + opId, { outcome: "superseded", rev: meta.rev, cellKey: key, author, value: cur, ts: Date.now() });
+        shard[key] = { ...meta, hw };
+        await this.ctx.storage.put({ ["ao:" + opId]: { outcome: "superseded", rev: meta.rev, cellKey: key, author, value: cur, ts: Date.now() }, [shardKey]: shard });
         return send({ applied: false, error: "superseded", cellKey: key, rev: meta.rev, serverValue: cur });
       }
       const no = pickRefusal(st, r, value);   // not remembered: a repeat is judged again
       if (no) return send({ applied: false, error: no, cellKey: key, rev: meta.rev, serverValue: cur });
       pickSet(st, r, value);
       const rev = meta.rev + 1;
-      shard[key] = { rev, scorer: author, seq };
+      shard[key] = { rev, scorer: author, seq, hw };
       st.cellMeta = st.cellMeta || {};
       delete st.cellMeta[key]; st.cellMeta[key] = { rev };
       this.capMirror(st);
