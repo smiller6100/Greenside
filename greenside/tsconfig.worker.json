@@ -1,0 +1,10 @@
+{
+  // The server program: worker/index.ts and everything it imports (src/lib modules included), on the Workers platform.
+  // No DOM library: a browser global used on the server is an error here. Checked by tools/typecheck_baseline.mjs.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["worker/index.ts"]
+}

@@ -137,12 +137,14 @@ export default function PublicSignup() {
         const raw = safeGet(key); if (raw) { try { secret = JSON.parse(raw).mgmtSecret; } catch { /* */ } }
       }
       if (!secret) { if (!dead) { setErr("This management link is missing its key. Open the original link you saved."); setLoading(false); } return; }
-      const r = await fetch("/api/reg/recover", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + secret }, body: JSON.stringify({ orgId: route.orgId, pub: route.pub }) });
-      const d = await r.json();
-      if (dead) return;
-      if (!d.ok) { setErr("We couldn't find that registration. It may have been removed."); setLoading(false); return; }
-      setStored({ orgId: route.orgId, pub: route.pub, regId: d.regId, mgmtSecret: secret, idemKey: "" });
-      setManaged(d.registration); setView("manage"); setLoading(false);
+      try {
+        const r = await fetch("/api/reg/recover", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + secret }, body: JSON.stringify({ orgId: route.orgId, pub: route.pub }) });
+        const d = await r.json();
+        if (dead) return;
+        if (!d.ok) { setErr("We couldn't find that registration. It may have been removed."); setLoading(false); return; }
+        setStored({ orgId: route.orgId, pub: route.pub, regId: d.regId, mgmtSecret: secret, idemKey: "" });
+        setManaged(d.registration); setView("manage"); setLoading(false);
+      } catch { if (!dead) { setErr("Couldn't load your registration. Check your connection and reload this page."); setLoading(false); } }
     })();
     return () => { dead = true; };
   }, [route]);
@@ -212,14 +214,19 @@ export default function PublicSignup() {
   }, [event, cfg, golfers, teamName, effKind, route]);
 
   const refreshManage = useCallback(async (s: Stored) => {
-    const r = await fetch("/api/reg/recover", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + s.mgmtSecret }, body: JSON.stringify({ orgId: s.orgId, pub: s.pub }) });
-    const d = await r.json();
-    if (d.ok) { setManaged(d.registration); setStored({ ...s, regId: d.regId }); setView("manage"); }
+    setFormErr(null);
+    try {
+      const r = await fetch("/api/reg/recover", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + s.mgmtSecret }, body: JSON.stringify({ orgId: s.orgId, pub: s.pub }) });
+      const d = await r.json();
+      if (d.ok) { setManaged(d.registration); setStored({ ...s, regId: d.regId }); setView("manage"); }
+    } catch { setFormErr("Couldn't reach the server. Please try again."); }
   }, []);
 
   const cancelReg = useCallback(async () => {
     if (!stored) return;
-    await fetch("/api/reg/manage", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + stored.mgmtSecret }, body: JSON.stringify({ orgId: stored.orgId, pub: stored.pub, regId: stored.regId, action: "cancel" }) });
+    setFormErr(null);
+    try { await fetch("/api/reg/manage", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + stored.mgmtSecret }, body: JSON.stringify({ orgId: stored.orgId, pub: stored.pub, regId: stored.regId, action: "cancel" }) }); }
+    catch { setFormErr("Couldn't confirm the cancellation. Check your connection and try again."); return; }
     await refreshManage(stored);
   }, [stored, refreshManage]);
 
@@ -273,6 +280,7 @@ export default function PublicSignup() {
         <div className={"ps-status ps-status-" + managed.status}>{managed.status}</div>
         {managed.kind === "team" && managed.teamName && <div className="ps-teamname">{managed.teamName}</div>}
         <ul className="ps-roster">{managed.golfers.map((g: any) => (<li key={g.id}><span>{g.name}</span>{g.email && <em>{g.email}</em>}</li>))}</ul>
+        {formErr && <div className="ps-err" role="alert">{formErr}</div>}
         {managed.status !== "cancelled" && <button className="ps-danger" onClick={cancelReg}>Cancel registration</button>}
         {stored && <button className="ps-secondary" onClick={copyLink}>{copied ? "Link copied" : "Copy my management link"}</button>}
         {event && <button className="ps-link ps-back" onClick={() => setView("done")}>Back</button>}
@@ -337,6 +345,7 @@ export default function PublicSignup() {
             <div className="ps-check"><IconCheck /></div>
             <h2 className="ps-donetitle">{stored.status === "waitlisted" ? "You're on the waitlist" : "You're registered"}</h2>
             <p className="ps-muted">{stored.status === "waitlisted" ? "Staff will confirm your spot if one opens up." : "Your spot is confirmed for this outing."}</p>
+            {formErr && <div className="ps-err" role="alert">{formErr}</div>}
             <button className="ps-submit" onClick={() => refreshManage(stored)}>Manage my registration</button>
             <button className="ps-secondary" onClick={copyLink}>{copied ? "Link copied" : "Copy my management link"}</button>
             <p className="ps-fine">Save that link to manage your registration from any device. Keep it private — anyone with it can change your registration.</p>

@@ -11,16 +11,12 @@ import {
   boardHoles, flightFor, playingHandicap, applyCut, computeAggregateBoard, isPreStart, isOfficial, playoffTies,
   type BoardHole, type CutRule, type AggBoard,
 } from "../src/lib/tournament.ts";
-import { seriesShowFlag } from "./tourT6.ts"; // T6
 import {
   planStarts, pairingBuckets, drawGroupsFrom, countedHoles, eligibilityProblem, eligibilityText, waveCapacity, computeTourSkins, startSummary,
   type PairingMode,
 } from "../src/lib/tourFormats.ts";
-import { seriesShowFlag } from "./tourT6.ts"; // T6
 import { sha256Hex } from "./registration.ts";
-import { seriesShowFlag } from "./tourT6.ts"; // T6
 import type { Tour, TourEngine, TourRound, TourEntry } from "./tournament.ts";
-import { seriesShowFlag } from "./tourT6.ts"; // T6
 import { adminT4, viewT4, applyLocks, seatDraw } from "./tourMatch.ts"; // WS-T5 — manual pairing, match play, teams, sharing
 import { calcOf } from "../src/lib/whs.ts"; // TOUR7
 
@@ -266,7 +262,7 @@ export async function seriesRowsOf(t: Tour): Promise<any> {
     const all = boards.flatMap((b) => b.rows).filter((r: any) => r.pos != null).sort((a: any, b: any) => a.toPar - b.toPar);
     rows = boards.flatMap((b) => b.rows).map((r: any) => ({ pid: r.pid, pos: r.pos == null ? null : all.findIndex((x: any) => x.toPar === r.toPar) + 1, flight: r.flight ?? null, fpos: r.pos }));
   }
-  const out: { key: string; name: string; pos: number | null; flight: string | null; fpos: number | null }[] = [];
+  const out: { key: string; name: string; pos: number | null; flight: string | null; fpos: number | null; show: boolean }[] = [];
   for (const r of rows) {
     const e = t.entries[r.pid]; if (!e) continue;
     // WS-T5 — a guest who proved the same device series pass is keyed by it (accumulates across events); other

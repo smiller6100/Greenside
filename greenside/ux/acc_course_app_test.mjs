@@ -13,6 +13,8 @@
 //      they show on its registration page.
 //   7  The outing's Join link is the join front door (#/join/CODE). A golfer who opens the scorecard address of a
 //      registration-run outing is not offered a self-join the server refuses (they were shown as joined, then vanished).
+//   8  Registration screens say so when a request does not get through: a management link (it stayed on Loading for good),
+//      Manage / Cancel registration and the staff CSV import and export (they did nothing), and each works on the next try.
 //   node ux/acc_course_app_test.mjs     (after npx vite build and the worker bundle)
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
@@ -152,6 +154,40 @@ await sect("join link and the scorecard address", async () => {
   ok(await s2.locator(T("join-managed")).count() === 0 && await s2.getByRole("button", { name: /^Join Group 1/ }).count() === 1, "an outing without registration keeps the ordinary Join Group sheet");
   await s2.getByRole("button", { name: /^Join Group 1/ }).click();
   ok(await until(async () => ((await app.api(`/api/round/${plain.code}`)).players || []).some((p) => p.name === "Gus Golfer"), 8000), "and joining it adds the golfer on the server");
+});
+
+await sect("registration screens when the connection drops", async () => {
+  // A golfer's own registration: every failed request ends in a sentence, never in an endless "Loading" or a button that does nothing.
+  const R = await device(null); await R.pg.goto(SIGNUP); await R.pg.getByPlaceholder("Full name").fill("Cal Solo"); await R.pg.getByRole("button", { name: "Register" }).click(); await R.pg.getByText("You're registered").waitFor();
+  const held = await R.pg.evaluate((lnk) => JSON.parse(localStorage.getItem("gs:reg:" + lnk.slice(0, 80)) || "null"), reg.regLinkId);
+  await R.ctx.route("**/api/reg/recover", (r) => r.abort("failed"));
+  await R.pg.getByRole("button", { name: "Manage my registration" }).click();
+  ok(await until(async () => /Couldn't reach the server/.test(await text(R.pg)), 5000), "Manage my registration with no connection says so (it did nothing)");
+  const M = await R.ctx.newPage(); M.on("pageerror", (e) => errs.push(String(e).slice(0, 160))); await M.goto(`${app.base}/#/manage/${held.orgId}/${held.pub}~${held.mgmtSecret}`);
+  ok(await until(async () => /Couldn't load your registration/.test(await text(M)), 5000), "a management link opened with no connection says so (it stayed on Loading for good)");
+  await R.ctx.unroute("**/api/reg/recover"); await M.reload();
+  const cancel = M.getByRole("button", { name: "Cancel registration" }); await cancel.waitFor({ timeout: 8000 });
+  ok(/Cal Solo/.test(await text(M)), "and works from the same page once the connection is back");
+  await R.ctx.route("**/api/reg/manage", (r) => r.abort("failed")); await cancel.click();
+  ok(await until(async () => /Couldn't confirm the cancellation/.test(await text(M)), 5000), "a cancellation that did not get through is not silent");
+  await R.ctx.unroute("**/api/reg/manage"); await cancel.click();
+  ok(await until(async () => /cancelled/i.test(await M.locator(".ps-status").innerText()) && !/Couldn't confirm/.test(await text(M)), 5000), "trying again cancels it and clears the message");
+  await R.ctx.close();
+  // Staff CSV import (check, then commit).
+  await P.pg.goto(`${app.base}/#/org/outing/${ORG}/${OC}`); const file = P.pg.locator('.rm-file input[type="file"]').first(); await file.waitFor({ state: "attached", timeout: 15000 });
+  const csv = { name: "field.csv", mimeType: "text/csv", buffer: Buffer.from("name\nDee Import\n") }, wire = "**/registrations/import";
+  await P.ctx.route(wire, (r) => r.abort("failed")); await file.setInputFiles(csv);
+  ok(await until(async () => /Network error/.test(await text(P.pg)), 5000), "checking an import file with no connection says so");
+  await P.ctx.unroute(wire); await file.setInputFiles(csv);
+  const go = P.pg.getByRole("button", { name: /^Import \d+/ }); await go.waitFor({ timeout: 8000 });
+  await until(async () => !/Network error/.test(await text(P.pg)), 8000);
+  await P.ctx.route(wire, (r) => r.abort("failed")); await go.click();
+  ok(await until(async () => /Network error/.test(await text(P.pg)), 5000) && await go.isVisible(), "an import that did not get through says so and keeps the preview for another try");
+  await P.ctx.unroute(wire); await go.click();
+  const regs = await until(async () => { const l = (await app.api(`/api/org/${ORG}/outing/${OC}/registrations?limit=50`, PAT)).registrations || []; const n = l.filter((x) => (x.golfers || []).some((g) => g.name === "Dee Import")).length; return n ? n : null; }, 8000);
+  ok(regs === 1, `trying again imports the golfer exactly once (${regs})`);
+  await until(async () => !/Network error/.test(await text(P.pg)), 8000); await P.ctx.route("**/registrations/export", (r) => r.abort("failed")); await P.pg.locator(".rm-ghost", { hasText: "Export" }).first().click();
+  ok(await until(async () => /Network error/.test(await text(P.pg)), 5000), "an export that did not get through says so"); await P.ctx.unroute("**/registrations/export");
 });
 
 ok(errs.length === 0, `no page errors (${errs.slice(0, 2).join(" | ")})`);

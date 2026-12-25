@@ -256,6 +256,13 @@ async function run() {
   const defOk = await A.pushRoundConfirmed({ code: "DEF1", me: "p1", acct: "A", savedAt: 1, source: "casual", env: "prod" });
   ok(defOk === false, "C-1: a deferred (503) push reports failure (not a false success)");
   ok(rounds().some((r) => r.code === "DEF1"), "C-1: the deferred round is preserved locally (never downgraded or lost)");
+  // A 200 whose body is not the account store's {ok:true} (cut off, null, or another page) is not a confirmation either.
+  { const real = globalThis.fetch; const got = [];
+    for (const body of ["", "<!doctype html><title>x</title>", '{"ok":tr', "null", "{}", '{"ok":false,"error":"deleted"}', '{"ok":true}']) {
+      globalThis.fetch = async (u, o) => (String(u).includes("/api/account/round") ? new Response(body, { status: 200 }) : real(u, o));
+      got.push(await A.pushRoundConfirmed({ code: "DEF1", me: "p1", acct: "A", savedAt: 1, source: "casual", env: "prod" })); }
+    globalThis.fetch = real;
+    ok(JSON.stringify(got) === JSON.stringify([false, false, false, false, false, false, true]), `only a readable {ok:true} confirms an account push (${JSON.stringify(got)})`); }
   // Resolver recovers; a later sync re-pushes the still-local round.
   deferPush = false; meRounds = () => [];
   await A.syncDown();
