@@ -1,128 +1,207 @@
-# iPhone acceptance checklist (owner)
+# iPhone checklist
 
-For the build under review, on your own iPhone. About 30 minutes. Everything in this build was checked in Chromium
-on a computer; none of it has been checked on an iPhone, so this list is that check.
+<!-- Made by `node tools/test_site.mjs doc` from tools/test_site_steps.mjs. Edit it there. -->
 
-For any step that goes wrong, send back: the step number, a screenshot, and what you tapped just before. Use test
-rounds and the test club, so nothing real is changed.
+For release candidate `fb3ea6506b0b3b2099683885b496bcaf2be48eb8`. The same list is on the test site itself, where each step has a button that opens the
+right screen: tap the brown TEST SITE label on the left edge. The test site has its own storage. Nothing done there can reach the live app.
 
-## Before you start: the test site
+Test address (works only after the owner has approved creating it): https://greenside-test.smiller6100.workers.dev
 
-These steps are for a separate test site, `https://greenside-test.smiller6100.workers.dev`. It exists only after the
-owner has approved creating it. It has its own empty storage: nothing you do there can reach the live site or a real
-golfer, and no live account, round or course appears there. Every page carries a small "TEST SITE" label and its Home
-Screen icon is named "GS2 TEST", so it cannot be mistaken for the live app.
+## Get ready (about 3 minutes)
 
-Set up once, about 10 minutes:
+1. Open the test address in Safari on your iPhone.
+2. Tap the round button at the top right. Sign in with username pattest and the password you chose for the test site.
+3. Do step 1 there, in Safari.
+4. Then tap Safari's Share button, Add to Home Screen, Add. The icon is named GS2 TEST.
+5. Open the GS2 TEST icon and sign in once more. Do all the other steps from this icon.
+6. Tap the brown TEST SITE label on the left edge of any screen to come back to this list.
 
-- a. In Cloudflare, open the Worker named `greenside-test` (not `greenside`), Settings, Variables and Secrets. Add
-  `ADMIN_KEY` as a secret: a new password that is not the live one. Do not send it to anyone, including Claude.
-- b. On the iPhone, open the address in Safari and create an account with a username and password. On the Friends
-  screen, copy "Your friend code" (it starts with `a_`).
-- c. In the same Cloudflare screen add `PLATFORM_OWNERS` with that code. Reload the test site, open Course Management
-  and tap "Set up / open the test club".
-- d. In Safari tap Share, Add to Home Screen. Sign in again from the icon: iPhone keeps the two separate.
+## If something goes wrong
 
-Two courses are already there: "Test Map Verified" for step 3 and "Test Map Withheld" for step 4. For step 3, away
-from the course the distances are measured from the tee. Search finds fewer real courses than the live site, and reading
-a scorecard from a photo is switched off.
+Take a screenshot (side button and volume up together). On the step, tap Problem, then Send report. Send the screenshot
+and the report to Claude. If you cannot do that, the screenshot and the step number are enough. The report adds technical
+details by itself: iPhone version, screen size, connection, waiting scores and recent errors. It never includes your
+password, names, scores or location.
 
-## If time is short: these first
+## Must pass (12 steps, about 20 minutes)
 
-Only a real iPhone can answer these. A computer's browser cannot stand in for them.
+The release stops if one of these fails.
 
-| Order | Steps | Why it needs the phone |
-|---|---|---|
-| 1 | 16, 17, 18 | Scores entered in Airplane Mode must survive closing the app and send themselves later. iPhone storage and app closing are its own. |
-| 2 | 1, 2 | The blank map was reported on an iPhone and never reproduced elsewhere. |
-| 3 | 5, 6 | Whether your thumb hits the right score cell, and whether the home bar covers a control. |
-| 4 | 14, 24 | The iPhone's own font, text size and rotation. |
-| 5 | 3, 4 | Location permission and distances where you stand. |
+**1. The map opens in Safari**
 
-The other steps were exercised in a computer's browser and are less likely to differ on the phone, but the acceptance
-is all 25.
+- Do: Do this one in Safari, not from the Home Screen icon.
+- Do: Tap Open it. Type your test site password and tap Log in.
+- Should happen: Within about 10 seconds you see a satellite picture with a golf hole drawn on it.
+- It fails if: The map stays blank, grey or loading. If a Map diagnostics button is there, tap it, tap Copy, and paste that into your report too.
 
-## A. Mapping
+**2. The map opens from the Home Screen icon**
 
-1. In Safari, sign in and open Course Data Admin. Open a course and its map.
-   Expect: the satellite picture and the hole lines appear within a few seconds.
-   If not: tap Map diagnostics, tap Copy, and paste the text into your reply.
-2. Open the app from its Home Screen icon and repeat step 1.
-   Expect: the same map. If it is blank here but fine in Safari: send the Map diagnostics text and say "Home Screen".
-3. Start a round on a course whose map is validated. Open the hole view on holes 1, 2 and 10.
-   Expect: each hole shows its own tee and green, with distances that look right for where you stand.
-   If not: send a screenshot and the course name, tee and hole number.
-4. Start a round on a course marked "awaiting verification". Open the hole view.
-   Expect: a plain message that the map is awaiting verification, no distances, and score entry working as usual.
-   If distances are shown, or you cannot enter a score: send a screenshot and the course name.
+- Do: Open the GS2 TEST icon.
+- Do: Tap Open it. Type your test site password and tap Log in.
+- Should happen: The same map as in step 1.
+- It fails if: The map is blank here, even if Safari was fine.
 
-## B. Score entry
+**3. Distances on a checked course**
 
-5. On the live scorecard, enter scores for two golfers on three holes.
-   Expect: every number is readable, each tap lands on the cell you meant, and the totals are right.
-   If not: send a screenshot, and say which cell was hard to hit.
-6. In the hole view, enter a score with the controls at the bottom of the screen, then go to the next hole.
-   Expect: the score is saved and shows on the card; nothing is hidden behind the iPhone's home bar.
-7. Open Add a past round, choose a course and tee, and type all 18 scores with quick entry.
-   Expect: the keypad moves you from hole to hole, no box is cut off, and the total matches your card.
-   If not: send a screenshot of the grid.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Look at the yellow number (C, the middle of the green) on holes 1, 2 and 10. The arrows beside the hole number change the hole.
+- Should happen: About 413 on hole 1, 523 on hole 2 and 425 on hole 10, give or take 15. Each hole shows a different picture with its own green.
+- It fails if: Two holes show the same picture, a hole has no green, or a number is far from these.
 
-## C. History corrections
+**4. No distances on an unchecked course**
 
-8. Open a finished round in History. Edit one score, one putts figure and one fairway, then save.
-   Expect: the round shows the new values, and so do its totals.
-9. On the same round, change the course or the tee, then save.
-   Expect: the new course and tee show on the round; your scores are untouched.
-10. Delete a test round, then tap Undo straight away.
-    Expect: the round goes, then comes back complete.
-    For 8 to 10, if anything is lost or a button does nothing: send a screenshot and the round's date.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Enter a score for Pat on hole 1.
+- Should happen: The message "Hole map awaiting verification. Scoring is unaffected." There is no map and no distance to the green. The score saves. (The yardage printed on the card is still shown. That is correct.)
+- It fails if: A map or a distance to the green is shown, or the score does not save.
 
-## D. Recently searched courses
+**5. Tapping scores on the scorecard**
 
-11. Start a new round, search for a course and pick it. Go back and open the course search again.
-    Expect: the course is listed under Recently searched.
-12. Tap it.
-    Expect: it opens ready to play. It must not ask you to scan or photograph a scorecard.
-    If it does: send a screenshot and the course name.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Tap Scorecard at the top.
+- Do: Enter scores for Pat and Robin on holes 3, 4 and 5.
+- Should happen: Every tap opens the box you meant, every number is readable, and the totals add up.
+- It fails if: The wrong box opens, a number is cut off, or a total is wrong.
 
-## E. Statistics
+**6. Buttons on the hole map**
 
-13. Open Stats and look at Recent rounds.
-    Expect: every value and label is complete, with nothing cut off at the edge.
-14. In iPhone Settings, Display & Brightness, Text Size, move the slider to the largest. Reopen Stats.
-    Expect: larger text, still nothing cut off or overlapping. Put the text size back afterwards.
-    If not: send a screenshot with the text size you used.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Tap Hole at the top and go to hole 6.
+- Do: Use the minus and plus buttons to enter a score, then go to hole 7.
+- Should happen: The score is there when you go back to hole 6. The iPhone's own bar at the bottom covers nothing.
+- It fails if: A button is covered or hard to tap, or the score is missing.
 
-## F. Offline recovery
+**14. Large text**
 
-15. Start a test round with a Wolf or Bingo Bango Bongo game and a press available. Play one hole normally.
-16. Turn on Airplane Mode. Enter scores for the next two holes, make the Wolf or Bingo Bango Bongo pick for one of
-    them, and start a press.
-    Expect: each one shows as saved on the phone and waiting to send. Nothing says it failed, and nothing vanishes.
-17. Still in Airplane Mode, close the app fully (swipe it away), then open it again from the Home Screen.
-    Expect: the app opens, the round is there, and the scores, the pick and the press are still shown as waiting.
-18. Turn Airplane Mode off and wait up to a minute.
-    Expect: the waiting marks clear by themselves; the scores, the pick and the press are all there, once each.
-19. If you have a second phone or a computer, open the same round on it.
-    Expect: the same scores, pick and press.
-    For 16 to 19, if anything is missing, doubled or stuck waiting: send a screenshot from each device and the time.
+- Do: In the iPhone's Settings: Display & Brightness, Text Size. Slide it all the way to the right.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Look at Hole and at Scorecard. Put the text size back afterwards.
+- Should happen: You can still read and use everything.
+- It fails if: Words sit on top of each other, or a button cannot be reached.
 
-## G. Clubhouse displays
+**15. No signal, part 1: get ready**
 
-20. With no round in play at the test club, open the clubhouse TV display.
-    Expect: the course map or a calm "no groups on the course" message. Not a blank screen, and not an error.
-21. In the display's options, choose each of the four layouts in turn: full-screen course map, map with
-    leaderboard on the left, map with leaderboard on the right, leaderboard only.
-    Expect: each one fills the screen with nothing cut off.
-22. Start a test round at the test club and enter a few scores. Look at the display again in all four layouts.
-    Expect: the group appears on the map and on the leaderboard within about a minute, on the right hole.
-23. Look at the hole numbers on the map.
-    Expect: each number can be read. Numbers that sit on top of each other where two tees are close is a known
-    fault; tell us which holes.
-    For 20 to 23, if anything is wrong: send a photo of the screen and say which layout.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Go to hole 2 and tap the score number to record it.
+- Should happen: The top right corner says LIVE.
+- It fails if: It does not say LIVE within a minute.
 
-## H. Finish
+**16. No signal, part 2: play without it**
 
-24. Turn the phone sideways and back on the scorecard and on the hole view.
-    Expect: the screen redraws properly both ways.
-25. Reply with the step numbers that passed and the ones that did not. "All 25 passed" is a complete answer.
+- Do: Turn on Airplane Mode, and make sure Wi-Fi is off too. Go back to the round.
+- Do: On hole 3: enter a score, choose a partner under "Wolf this hole", then tap "Press" once, on the Nassau Front 9 line.
+- Do: On hole 4: enter a score.
+- Should happen: Everything you entered stays on the screen. The top right corner says Saved, with a number and the word offline.
+- It fails if: A score, the partner or the press disappears, or the corner still says LIVE after a minute.
+
+**17. No signal, part 3: close the app**
+
+- Do: Still in Airplane Mode: swipe up and flick GS2 TEST away to close it.
+- Do: Open it again from its icon and tap Resume round.
+- Should happen: The app opens. The scores on holes 3 and 4, the partner and the press are still there.
+- It fails if: The app does not open, or anything from step 16 is missing.
+
+**18. No signal, part 4: signal is back**
+
+- Do: Turn Airplane Mode off, go back to the round and wait one minute.
+- Should happen: The corner goes back to LIVE by itself. Both scores, the partner and the press are there, once each.
+- It fails if: Something is missing or doubled, or it still does not say LIVE after two minutes.
+
+**24. Turning the phone**
+
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Turn the phone sideways and back, on Hole and then on Scorecard.
+- Should happen: The screen redraws properly both ways.
+- It fails if: Part of the screen is missing, or a button cannot be reached.
+
+## Extra checks (13 steps)
+
+These already passed in a computer's browser. A failure is recorded and judged; it does not stop the release by itself,
+unless a score is lost or wrong.
+
+**7. Typing in an old round**
+
+- Do: Tap Open it, then Add a past round, then Enter it by hand.
+- Do: Tap Search for the course and choose Test Map Verified and a tee.
+- Do: Type all 18 scores, then tap Save to my history.
+- Should happen: It moves to the next hole by itself, and the total matches what you typed.
+- It fails if: A box is cut off, it stops moving on, or the total is wrong.
+
+**8. Correcting an old round**
+
+- Do: Tap Open it. Find the finished round with score 78 and tap its pencil.
+- Do: Tap Edit scores, putts and fairways. Change one score, one putts number and one fairway.
+- Should happen: The round shows your new numbers, and its total in History has changed to match.
+- It fails if: A change is lost.
+
+**9. Changing the tee of an old round**
+
+- Do: Tap Open it. Find the finished round with score 79 and tap its pencil.
+- Do: Under Course and tee, choose another tee and save it.
+- Should happen: The new tee shows. The score is still 79.
+- It fails if: Any score changed or disappeared.
+
+**10. Delete and undo**
+
+- Do: Tap Open it. Find the finished round with score 80, tap its bin, then Delete round.
+- Do: Tap Undo straight away.
+- Should happen: The round disappears, then comes back with its score of 80.
+- It fails if: It does not come back, or comes back without its score.
+
+**11. Recently searched courses**
+
+- Do: Tap Open it. Tap Search for a course, type Test Map, and choose Test Map Verified.
+- Do: Go back to the first screen and tap Search for a course again.
+- Should happen: Test Map Verified is listed under Recently searched.
+- It fails if: It is not listed.
+
+**12. Using a recent course**
+
+- Do: Tap Open it, tap Search for a course, and choose Test Map Verified under Recently searched.
+- Should happen: It is ready to play, with its tees.
+- It fails if: It asks you to scan or photograph a scorecard.
+
+**13. Stats fit the screen**
+
+- Do: Tap Open it and scroll down to Recent rounds.
+- Should happen: Every number and word is complete.
+- It fails if: Something is cut off at the edge.
+
+**19. The same round on another device**
+
+- Do: On a second phone or a computer, open the test address and sign in as robintest with the same password.
+- Do: Open this list there, tap Open it on this step, and choose Robin Tester.
+- Should happen: The same scores, partner and press as on your iPhone.
+- It fails if: Anything is different.
+
+**20. Clubhouse TV with nobody playing**
+
+- Do: Tap Open it. It is made for a big screen, so a computer shows it best.
+- Should happen: A course map, or a calm message that no groups are out.
+- It fails if: A blank screen or an error.
+
+**21. The four TV layouts**
+
+- Do: Tap Open it, then the Display layout button.
+- Do: Choose each of the four layouts in turn.
+- Should happen: Each one fills the screen.
+- It fails if: Something is cut off or empty.
+
+**22. A group on the TV**
+
+- Do: Tap Open it, tap Join Group 1, then Play. Enter scores on holes 1 and 2.
+- Do: Open the TV from step 20 again and wait a minute.
+- Should happen: The TV counts one group out, and its list shows the group on the hole you are playing. The group is drawn on the map only if a golfer shares location.
+- It fails if: The group is missing from the list, or on the wrong hole.
+
+**23. Hole numbers on the TV map**
+
+- Do: Tap Open it and look at the hole numbers.
+- Should happen: You can read each one. Two numbers touching where tees are close together is a known fault.
+- It fails if: A number is missing. Say which holes.
+
+**25. League, tournament and Ryder Cup**
+
+- Do: Open each one with its button on this step.
+- Should happen: The league shows Week 1, the tournament says you're in, and the Ryder Cup shows a live match, Pat against Robin.
+- It fails if: One of them does not open, or is empty.

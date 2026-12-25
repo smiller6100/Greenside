@@ -1,9 +1,10 @@
-// The test site: proves it cannot be the live site, that marking a build changes no script, and that seeding gives the
+// The test site: proves it cannot be the live site, that marking a build leaves the app's own scripts alone, and that seeding gives the
 // owner the two courses checklist steps 3 and 4 need (real worker in miniflare, real OpenStreetMap data (c) OpenStreetMap
 // contributors, ODbL, the official Legend cards). Nothing here reaches Cloudflare.
 import { readFileSync } from "node:fs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
-import { configProblems, jsonc, stamp, seed, seedable, seedRounds } from "../tools/test_site.mjs";
+import { configProblems, jsonc, stamp, seed, seedable, seedRounds, TEST_URL } from "../tools/test_site.mjs";
+import { STEPS, checklistDoc } from "../tools/test_site_steps.mjs"; import { client, passwordProblem } from "../tools/test_site_data.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const J = (p) => JSON.parse(readFileSync(p, "utf8"));
 const LIVE = jsonc(readFileSync("wrangler.jsonc", "utf8")), TEST = jsonc(readFileSync("wrangler.test.jsonc", "utf8"));
@@ -26,21 +27,30 @@ refuse("another server", (c) => { c.main = "worker/other.ts"; });
 
 const wf = readFileSync("../.github/workflows/test-site.yml", "utf8").replace(/^\s*#.*$/gm, ""), dep = readFileSync("../.github/workflows/deploy.yml", "utf8").replace(/^\s*#.*$/gm, "");
 ok(/on:\s*\n\s*push:\s*\n\s*branches: \[test-site\]\s*\n/.test(wf) && !/workflow_dispatch|schedule|pull_request|workflow_run/.test(wf), "it runs on a push to test-site and on nothing else");
-const deploys = wf.split("\n").filter((l) => /wrangler/.test(l));
-ok(deploys.length === 1 && deploys[0].trim() === "run: npx wrangler deploy --config wrangler.test.jsonc", "its only publishing command names the test configuration");
-ok(wf.indexOf("test_site.mjs check") > 0 && wf.indexOf("test_site.mjs check") < wf.indexOf("wrangler deploy") && wf.indexOf("regression.yml/runs?head_sha=${{ github.sha }}&status=success") < wf.indexOf("wrangler deploy") && wf.indexOf("privacy_deploy_guard.sh") < wf.indexOf("wrangler deploy"), "the green gate for the exact commit, the privacy guard and the configuration check come first");
+const W = (t) => wf.indexOf(t), cf = wf.split("\n").map((l) => l.trim()).filter((l) => /wrangler (?!\.)/.test(l) || /npx/.test(l)), deployAt = W("npx wrangler deploy");
+ok(cf.length === 4 && cf.every((l) => /--config wrangler\.test\.jsonc/.test(l) && (l.match(/wrangler /g) || []).length === 1) && cf.filter((l) => /npx wrangler deploy --config wrangler\.test\.jsonc$/.test(l)).length === 2 && cf.filter((l) => /npx wrangler secret put (ADMIN_KEY|PLATFORM_OWNERS) --config/.test(l)).length === 2, `every Cloudflare command names the test configuration: two publishes and two settings (${cf.join(" | ")})`);
+ok(/CANDIDATE: [0-9a-f]{40}\n/.test(wf) && /ref: \$\{\{ env\.CANDIDATE \}\}/.test(wf) && /test "\$\(git -C "\$TEST_APP" rev-parse HEAD\)" = "\$CANDIDATE"/.test(wf) && /TEST_APP: \$\{\{ github\.workspace \}\}\/candidate\/greenside/.test(wf) && cf.every((l) => !/npm|build/.test(l)) && /cd "\$TEST_APP" && npm ci && npm run build/.test(wf), "what is built is the one named commit, checked out by itself");
+ok(W("TEST_SITE_PASSWORD}\" -ge 12") > 0 && ["TEST_SITE_PASSWORD}\" -ge 12", "rev-parse HEAD", "regression.yml/runs?head_sha=$CANDIDATE&status=success", "privacy_deploy_guard.sh", "npm run build", "test_site.mjs stamp", "test_site.mjs check"].every((t, i, l) => W(t) > (i ? W(l[i - 1]) : 0) && W(t) < deployAt), "the password, the exact commit, its green gate, the privacy guard and the configuration are all checked before anything is published");
+ok(wf.lastIndexOf("test_site.mjs check") > wf.lastIndexOf("test_site.mjs stamp") && wf.lastIndexOf("test_site.mjs check") < wf.lastIndexOf("npx wrangler deploy"), "and the configuration again before the second publish");
+ok([...new Set([...wf.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]))].sort().join() === "CLOUDFLARE_API_TOKEN,TEST_SITE_PASSWORD" && !/(echo|cat|tee|set -x)[^\n]*(PASSWORD|TOKEN|owner|links)/.test(wf) && seedable((/TEST_URL: (\S+)/.exec(wf) || [])[1]), "it uses two secrets, prints neither, and fills in only the test address");
 ok(!/continue-on-error|always\(\)|if:/.test(wf) && /permissions:\s*\n\s*contents: read\s*\n\s*actions: read/.test(wf), "no step can be skipped past a failure, and it may only read the repository");
 ok(!/test-site|wrangler\.test/.test(dep), "the live deploy knows nothing of it");
 
 const html = readFileSync("index.html", "utf8"), mani = readFileSync("public/manifest.webmanifest", "utf8"), S = stamp(html, mani);
-ok(/apple-mobile-web-app-title" content="GS2 TEST"/.test(S.html) && /noindex/.test(S.html) && /content:"TEST SITE"/.test(S.html) && /pointer-events:none/.test(S.html), "a marked build has its own Home Screen name, a visible mark that takes no taps, and is not indexed");
-ok((S.html.match(/<script[\s\S]*?<\/script>/g) || []).join() === (html.match(/<script[\s\S]*?<\/script>/g) || []).join(), "no script is added, removed or changed");
+const scripts = (h) => h.match(/<script[\s\S]*?<\/script>/g) || [], added = scripts(S.html).filter((x) => /^<script data-test-site>/.test(x));
+ok(/apple-mobile-web-app-title" content="GS2 TEST"/.test(S.html) && /noindex/.test(S.html), "a marked build has its own Home Screen name and is not indexed");
+ok(added.length === 1 && scripts(S.html).filter((x) => x !== added[0]).join() === scripts(html).join() && S.html.replace(/<meta name="robots"[^>]*>/, "").replace(added[0], "").replace('content="GS2 TEST"', 'content="GS2"').replace("<title>TEST GS2", "<title>GS2") === html, "one script is added, the checklist; apart from the names, the app's page is unchanged to the letter");
+ok(!/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\.src\s*=/.test(added[0]), "the checklist sends nothing by itself: a report leaves only through the phone's share sheet or a copy");
+ok(STEPS.length === 25 && STEPS.every((x, i) => x.n === i + 1 && x.title && x.do.length && x.expect && x.fail && typeof x.must === "boolean"), "25 numbered steps, each with what to tap, what should happen and what is a failure");
+const cand = (/CANDIDATE: (\w+)/.exec(wf) || [])[1]; ok(readFileSync("docs/review/p12/accept/IPHONE_CHECKLIST.md", "utf8") === checklistDoc(TEST_URL, cand), "the printed checklist is the one on the test site, for the same candidate");
+ok(passwordProblem("") && passwordProblem("elevenchars") && !passwordProblem("twelve-chars"), "a missing or short test password is refused");
 const { name, short_name, ...rest } = JSON.parse(S.manifest), { name: n0, short_name: s0, ...rest0 } = JSON.parse(mani);
 ok(short_name === "GS2 TEST" && JSON.stringify(rest) === JSON.stringify(rest0), "only the names change in the manifest");
 let twice = false; try { stamp(S.html, S.manifest); } catch { twice = true; } ok(twice, "a build is marked once");
 for (const u of ["https://greensidestrokes.com", "https://www.greensidestrokes.com", "https://greenside.smiller6100.workers.dev", "https://greenside-test.evil.com", "https://greenside-test.x.workers.dev.evil.com", "http://greenside-test.x.workers.dev", "", "nope"]) ok(!seedable(u), `seeding refuses "${u}"`);
 ok(seedable("https://greenside-test.smiller6100.workers.dev"), "seeding accepts the test Worker's address");
 let hit = 0, threw = false; try { await seed("https://greensidestrokes.com", async () => { hit++; return new Response("{}"); }); } catch { threw = true; } ok(threw && hit === 0, "refused before any request is made");
+threw = false; try { client("https://greensidestrokes.com", "a-long-test-password"); } catch { threw = true; } ok(threw, "and so do the practice accounts and events");
 
 const DO = (c) => ({ className: c, useSQLite: true }), [A, B] = seedRounds();
 const OSM = [[A, J("worker/fixtures/osm/legend_merrill_hills.json")], [B, J("worker/fixtures/osm/same_name_timber_ridge_minocqua_wi.json")]];

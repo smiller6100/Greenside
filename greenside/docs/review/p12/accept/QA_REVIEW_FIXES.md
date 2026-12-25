@@ -140,7 +140,7 @@ hole by hole, the scorecard is the official one, no distance is shown, and one M
 
 Prepared, not created. A second Worker, `greenside-test`, with its own empty storage. `tools/test_site.mjs` refuses to
 publish anything carrying the live name, storage or domain, and the workflow runs only for a commit whose release gate is
-green. Setup and the order of the steps: `IPHONE_CHECKLIST.md`.
+green. Setup and the order of the steps: `IPHONE_CHECKLIST.md`. Revised in section 9.
 
 ### 7. Rollback
 
@@ -159,3 +159,39 @@ later one.
 - The premium audit passes and lists the same 7 P1 notes as on `32a4929`: three are server errors the audit causes on
   purpose, two are menu steps at desktop width and two are screens it takes for dead ends (a wrong join code, the
   tournament watch page). The last four were not looked into again here.
+
+### 9. Release acceptance of `fb3ea65`
+
+The app is unchanged: `src`, `public`, `worker/*.ts` and both Worker configurations are identical to `fb3ea65`. Only the
+tools around the test site, its checklist and its tests changed.
+
+**Test site.** The workflow builds the commit named in `CANDIDATE` and nothing else. The owner sets one repository
+secret, `TEST_SITE_PASSWORD`; the two practice accounts, courses, rounds, league, tournament, Ryder Cup and test club are
+made automatically through the public API. A tab on the left edge opens the checklist inside the app. It is not a page of
+its own because the app's offline copy keeps whatever page was opened last (see below). `ux/test_site_app_test.mjs`
+follows the written steps in the running app, in Chromium.
+
+**The four P1 notes. None blocks the release.**
+
+| Note | What happens in the running app | Verdict |
+|---|---|---|
+| Wrong join code, 390 px | "Round not found" and "Back to start" appear within 1.5 s | Audit fault: its relay drops the server's 4404 close code |
+| Open the menu, signed out and in, 1280 px (2 notes) | A sidebar with every destination replaces the menu button, which is hidden | Audit fault: it clicks a hidden button |
+| Tournament watch page | A read-only board, by design | Not a fault |
+
+**Maps edited before the editor fix.** The old editor moved the map under a drawing tap when the "Saving" line changed
+height. Measured in Chromium: 30 px at widths 375, 390, 393, 402, 414 and 667, and 50 px at 1280; none at 430, 440, 768 to
+1180 and 1366 and wider. Section 3 described only computer widths; most iPhones are affected too. 30 px is about 14 yards
+at zoom 18 and 28 at zoom 17, so the scorecard comparison does not always catch it. The fault went live with `19749e4`
+(2026-12-24 00:13 UTC) and is still live. Only maps drawn or edited after that time can be affected. They are listed in
+Course Data Admin, Activity, which needs the owner's sign-in, so they have not been checked. No map was changed.
+
+**Delayed press from a phone still on the old build.** Accepted, not contained. It needs a tap held up for more than 5
+seconds and another golfer changing the same press meanwhile; everybody sees the result and one tap corrects it. On the
+live build every such tap is applied, so the candidate is already better. A containment exists (refuse the first old tap
+over another phone's change whatever its age) but makes an old phone tap twice to undo another golfer's press.
+
+**TypeScript.** Unchanged: 107 client and 19 server findings, listed and staged in `docs/TYPESCRIPT_HEALTH.md`.
+
+**New, low.** Opening `/mapper.html` online replaces the app's offline copy with the mapper page until the app is next
+opened online. Not fixed here: it would change the candidate.

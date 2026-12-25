@@ -71,6 +71,7 @@ ux/gap1_mapdiag_app_test.mjs
 
 ux/gap4_sandbox_app_test.mjs
 ux/gap4_account_app_test.mjs
+ux/test_site_app_test.mjs
 ux/prem_golfer_app_test.mjs
 ux/prem_compete_app_test.mjs
 ux/prem_ops_app_test.mjs

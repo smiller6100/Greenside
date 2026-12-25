@@ -1,12 +1,18 @@
 // The test site (wrangler.test.jsonc, .github/workflows/test-site.yml): what keeps it separate from the live site.
-//   node tools/test_site.mjs check [config]   refuses a configuration that could touch the live Worker, its storage or its domain
-//   node tools/test_site.mjs stamp [dist]     marks a finished build as the test site (icon name, stripe, noindex); app code untouched
-//   node tools/test_site.mjs seed <url>       puts two courses with official cards on it, for checklist steps 3 and 4
-import { readFileSync, writeFileSync } from "node:fs";
+// The app under test is a build of the exact release candidate (TEST_APP = its folder; this folder when unset). Nothing here
+// changes a file of the app: the marked page gets one added script, the TEST SITE label with the owner's checklist.
+//   node tools/test_site.mjs check              refuses a configuration that could touch the live Worker, its storage or its domain
+//   node tools/test_site.mjs stamp <sha> [links.json]   marks the finished build as the test site (may be run again)
+//   node tools/test_site.mjs accounts <url> <file>      the two practice sign-ins; writes the owner's account id to <file>
+//   node tools/test_site.mjs seed <url> <file>          test courses, practice rounds and events; writes the checklist's links to <file>
+//   node tools/test_site.mjs doc <sha>          writes the printed checklist
+// `accounts` and `seed` read the password from TEST_SITE_PASSWORD. It is never printed.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STEPS, SETUP, checklistDoc } from "./test_site_steps.mjs";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-export const TEST_WORKER = "greenside-test";
+export const TEST_WORKER = "greenside-test", TEST_URL = `https://${TEST_WORKER}.smiller6100.workers.dev`;
 export const jsonc = (s) => JSON.parse(s.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, (m) => (m[0] === '"' ? m : "")));
 
 /** Every reason this configuration must not be deployed as the test site. Empty = safe. */
@@ -26,13 +32,15 @@ export function configProblems(test, live) {
   return out;
 }
 
-const MARK = `<meta name="robots" content="noindex,nofollow"><style>body::before{content:"TEST SITE";position:fixed;z-index:2147483647;top:env(safe-area-inset-top,0px);left:50%;transform:translateX(-50%);pointer-events:none;background:#8A4B00;color:#fff;font:700 9px/12px system-ui,sans-serif;letter-spacing:.06em;padding:0 6px;border-radius:0 0 4px 4px}</style>`;
-/** Marks the built pages. Only index.html and the manifest change; every script the golfer runs is the candidate's. */
-export function stamp(html, manifest) {
-  const once = (s, a, b) => { if (s.split(a).length !== 2) throw new Error(`expected exactly one ${a}`); return s.replace(a, b); };
+/** Marks the built pages. Only index.html and the manifest change; every script of the app is the candidate's, untouched. */
+export function stamp(html, manifest, { sha = "unknown", links = {} } = {}) {
+  const once = (s, a, b) => { if (s.split(a).length !== 2) throw new Error(`expected exactly one ${a}`); return s.replace(a, () => b); };
   if (html.includes("TEST SITE")) throw new Error("already marked");
+  const data = JSON.stringify({ sha: sha.slice(0, 7), steps: STEPS, setup: SETUP, links }).replace(/</g, "\\u003c");
+  const panel = once(readFileSync(join(ROOT, "tools/test_site_panel.js"), "utf8"), "/*DATA*/null", data);
+  if (/<\/script/i.test(panel)) throw new Error("the panel would end its own script");
   let h = once(html, '<meta name="apple-mobile-web-app-title" content="GS2" />', '<meta name="apple-mobile-web-app-title" content="GS2 TEST" />');
-  h = once(h, "<title>GS2", "<title>TEST GS2"); h = once(h, "</head>", MARK + "</head>");
+  h = once(h, "<title>GS2", "<title>TEST GS2"); h = once(h, "</head>", `<meta name="robots" content="noindex,nofollow"><script data-test-site>${panel}</script></head>`);
   const m = JSON.parse(manifest); m.name = "TEST SITE " + m.name; m.short_name = "GS2 TEST";
   return { html: h, manifest: JSON.stringify(m, null, 2) + "\n" };
 }
@@ -62,17 +70,27 @@ export async function seed(url, f = fetch) {
   return out;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const [cmd, arg] = process.argv.slice(2);
+async function main() {
+  const [cmd, a, b] = process.argv.slice(2), APP = process.env.TEST_APP || ROOT, read = (d, n) => readFileSync(join(d, n), "utf8");
   try {
     if (cmd === "check") {
-      const p = configProblems(jsonc(readFileSync(arg || join(ROOT, "wrangler.test.jsonc"), "utf8")), jsonc(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8")));
+      const p = configProblems(jsonc(read(APP, "wrangler.test.jsonc")), jsonc(read(APP, "wrangler.jsonc")));
       if (p.length) throw new Error("NOT the test site: " + p.join("; "));
       console.log("test site configuration: separate Worker, separate storage, no domain");
     } else if (cmd === "stamp") {
-      const d = arg || join(ROOT, "dist"), r = stamp(readFileSync(join(d, "index.html"), "utf8"), readFileSync(join(d, "manifest.webmanifest"), "utf8"));
-      writeFileSync(join(d, "index.html"), r.html); writeFileSync(join(d, "manifest.webmanifest"), r.manifest); console.log("build marked as the test site");
-    } else if (cmd === "seed") console.log(JSON.stringify(await seed(arg || "")));
-    else throw new Error("usage: test_site.mjs check | stamp | seed <url>");
+      // always from the build as it came out, so the links can be added after the practice data exists
+      const d = join(APP, "dist"), keep = join(APP, ".test-site-orig"), files = ["index.html", "manifest.webmanifest"];
+      if (!existsSync(keep)) { mkdirSync(keep); for (const n of files) writeFileSync(join(keep, n), read(d, n)); }
+      const r = stamp(read(keep, files[0]), read(keep, files[1]), { sha: a, links: b ? JSON.parse(readFileSync(b, "utf8")) : {} });
+      writeFileSync(join(d, files[0]), r.html); writeFileSync(join(d, files[1]), r.manifest); console.log(`build marked as the test site${b ? ", with the checklist's links" : ""}`);
+    } else if (cmd === "accounts" || cmd === "seed") {
+      if (!a || !b) throw new Error(`usage: test_site.mjs ${cmd} <url> <file>`);
+      const D = await import("./test_site_data.mjs"), c = D.client(a, process.env.TEST_SITE_PASSWORD), who = await D.accounts(c);
+      if (cmd === "accounts") { writeFileSync(b, who.pat.id); console.log("the two practice accounts are ready"); }
+      else { console.log(JSON.stringify(await seed(a))); const links = await D.practice(c, who); writeFileSync(b, JSON.stringify(links)); console.log(`practice data ready: ${Object.keys(links).join(", ")}`); }
+    } else if (cmd === "doc") { writeFileSync(join(ROOT, "docs/review/p12/accept/IPHONE_CHECKLIST.md"), checklistDoc(TEST_URL, a || "")); console.log("checklist written"); }
+    else throw new Error("usage: test_site.mjs check | stamp | accounts | seed | doc");
   } catch (e) { console.error(String(e.message || e)); process.exit(1); }
 }
+// not awaited here: test_site_data.mjs imports this file and could never load while it waits
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) void main();

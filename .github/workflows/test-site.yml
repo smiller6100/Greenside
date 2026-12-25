@@ -1,11 +1,13 @@
 name: Test site (never the live site)
 
-# Publishes a release candidate to a SEPARATE Cloudflare Worker, `greenside-test`, with its own empty storage, so it can
+# Publishes the release candidate to a SEPARATE Cloudflare Worker, `greenside-test`, with its own empty storage, so it can
 # be tried on a real phone before anything goes live. Runs only on a push to the branch `test-site`, which is pushed only
 # with the owner's authorization. It cannot change the live site: it deploys wrangler.test.jsonc and nothing else, after
 # tools/test_site.mjs has refused any configuration that has the live Worker's name, storage or domain.
-# The commit must already have passed the full release gate on its review branch (regression.yml): the gate is not run a
-# second time here, its result for this exact commit is looked up.
+# The app that is built is the commit in CANDIDATE, exactly, which must already have passed the full release gate
+# (regression.yml). The commit on `test-site` only supplies the tools around it (tools/test_site*).
+# This repository is public, so nothing secret is printed. The one password is the repository secret TEST_SITE_PASSWORD,
+# chosen by the owner: it signs in to the two practice accounts and opens Course Data Admin on the test site only.
 on:
   push:
     branches: [test-site]
@@ -18,37 +20,71 @@ concurrency:
   group: test-site
   cancel-in-progress: false
 
+env:
+  CANDIDATE: fb3ea6506b0b3b2099683885b496bcaf2be48eb8
+  TEST_APP: ${{ github.workspace }}/candidate/greenside
+  TEST_URL: https://greenside-test.smiller6100.workers.dev
+
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: greenside
     steps:
+      - name: The owner has chosen a test password (12 characters or more)
+        working-directory: ${{ github.workspace }}
+        env:
+          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD }}
+        run: test "${#TEST_SITE_PASSWORD}" -ge 12
       - uses: actions/checkout@v4
-      - name: The release gate passed for this exact commit
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+          path: candidate
+      - name: The release gate passed for this exact candidate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          n=$(gh api "repos/${{ github.repository }}/actions/workflows/regression.yml/runs?head_sha=${{ github.sha }}&status=success" --jq .total_count)
-          echo "green regression runs for ${{ github.sha }}: $n"
+          test "$(git -C "$TEST_APP" rev-parse HEAD)" = "$CANDIDATE"
+          n=$(gh api "repos/${{ github.repository }}/actions/workflows/regression.yml/runs?head_sha=$CANDIDATE&status=success" --jq .total_count)
+          echo "green regression runs for $CANDIDATE: $n"
           test "$n" -ge 1
       - name: Privacy guard
-        run: bash tools/privacy_deploy_guard.sh
+        run: cd "$TEST_APP" && bash tools/privacy_deploy_guard.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
-      - name: Build
-        run: npm run build
+      - name: Build the candidate
+        run: cd "$TEST_APP" && npm ci && npm run build
       - name: Mark the build as the test site
-        run: node tools/test_site.mjs stamp
+        run: node tools/test_site.mjs stamp "$CANDIDATE"
       - name: Separate Worker, separate storage, no domain
         run: node tools/test_site.mjs check
       - name: Publish to the test Worker
-        run: npx wrangler deploy --config wrangler.test.jsonc
+        run: cd "$TEST_APP" && npx wrangler deploy --config wrangler.test.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      - name: Two test courses (one with a validated map, one whose map must be withheld)
-        run: sleep 20 && node tools/test_site.mjs seed https://greenside-test.smiller6100.workers.dev
+      - name: Practice accounts
+        run: sleep 20 && node tools/test_site.mjs accounts "$TEST_URL" "$RUNNER_TEMP/owner"
+        env:
+          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD }}
+      - name: Administrator password and test club owner, on the test Worker only
+        run: |
+          cd "$TEST_APP"
+          printf %s "$TEST_SITE_PASSWORD" | npx wrangler secret put ADMIN_KEY --config wrangler.test.jsonc
+          npx wrangler secret put PLATFORM_OWNERS --config wrangler.test.jsonc < "$RUNNER_TEMP/owner"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD }}
+      - name: Test courses, practice rounds and events
+        run: sleep 20 && node tools/test_site.mjs seed "$TEST_URL" "$RUNNER_TEMP/links.json"
+        env:
+          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD }}
+      - name: Add the checklist's links to the page
+        run: node tools/test_site.mjs stamp "$CANDIDATE" "$RUNNER_TEMP/links.json" && node tools/test_site.mjs check
+      - name: Publish the page with its links
+        run: cd "$TEST_APP" && npx wrangler deploy --config wrangler.test.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

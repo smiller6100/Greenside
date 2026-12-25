@@ -12,15 +12,15 @@ import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketSe
 import { blockProduction } from "./p12_netguard.mjs";
 export const { chromium } = pw;
 
-export async function startApp(port, { bindings = {} } = {}) {
-  const ROOT = process.cwd(), DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
+export async function startApp(port, { bindings = {}, dist = null, fixedIp = null, outbound = null } = {}) {
+  const ROOT = process.cwd(), DIST = dist || join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
   const PERSIST = mkdtempSync(join(tmpdir(), "gap4app-"));
   const mk = (extra) => new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
-    bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", ...bindings, ...extra }, outboundService: () => new Response("no network in test", { status: 599 }),
+    bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", ...bindings, ...extra }, outboundService: outbound || (() => new Response("no network in test", { status: 599 })),
     durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
   let mf = mk({}); await mf.ready;
   const base = `http://127.0.0.1:${port}`;
-  let ipn = 0; const ip = () => `198.51.100.${(++ipn) % 250 + 1}`;
+  let ipn = 0; const ip = () => fixedIp || `198.51.100.${(++ipn) % 250 + 1}`;
   const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _text: t }; } };
   const auth = (a) => (a ? { "x-account-id": a.id, "x-account-secret": a.secret } : {});
   const api = (p, a, b, method, h = {}) => mf.dispatchFetch(base + p, { method: method || (b ? "POST" : "GET"), headers: { ...auth(a), "content-type": "application/json", "cf-connecting-ip": ip(), ...h }, body: b ? JSON.stringify(b) : undefined }).then(J);
