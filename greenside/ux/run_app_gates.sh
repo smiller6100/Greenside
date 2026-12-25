@@ -79,6 +79,7 @@ ux/rv2_golfer_app_test.mjs
 ux/rv2_club_app_test.mjs
 ux/owner_defects_app_test.mjs
 ux/xg_golfer_offline_app_test.mjs
+ux/pickq_identity_app_test.mjs
 ux/acc_course_app_test.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"

@@ -39,7 +39,7 @@ export async function updateSafety(hash: string, code: string | null, online: bo
   try {
     if ((await pendingRoundCodes()).length) return { safe: false, reason: "queued" };
     if ((await cupEntries()).some((e) => !e.acked && !e.conflict && e.rejected == null)) return { safe: false, reason: "queued" };
-    if (!durable() && (await unsettledRoundCodes()).length) return { safe: false, reason: "not-durable" };
+    if (!durable() && (await unsettledRoundCodes(true)).length) return { safe: false, reason: "not-durable" };
   } catch { return { safe: false, reason: "unknown" }; }   // can't read the queue: fail safe (no prompt)
   return { safe: true, reason: null };
 }

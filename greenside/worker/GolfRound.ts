@@ -11,6 +11,7 @@ import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catal
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
 import { applySyncReport, readDevicePending, noteJoin, noteScore, deviceStatuses, cleanDevId, type DevSync } from "./roundSync.ts"; // WS-LG / LGCID
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
+import { pickRefOf, pickKey, pickRead, pickValueOk, pickRefusal, pickSet, pickDecide, type PickRef } from "./roundPicks.ts"; // side-game picks as desired-state operations
 import { RoundStore } from "./roundStore.ts"; // STORE
 import { SpectHub, spectCtx } from "./spectHub.ts"; // SPECT — spectator board sockets
 import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
@@ -2034,7 +2035,8 @@ export class GolfRound implements DurableObject {
       // client's outbox drives these so a weak-signal/offline edit is never lost; the DO dedupes by opId,
       // gates by per-cell revision + authorship + sequence (so a stale offline edit can't overwrite a newer
       // acknowledged correction), persists BEFORE acknowledging (durable ack), and broadcasts.
-      await this.applyOp(ws, state, data.op);
+      if (data.op && data.op.kind === "pick") await this.applyPick(ws, data.op);   // a side-game pick: its own rules, the same transport
+      else await this.applyOp(ws, state, data.op);
     } else if (data.type === "conflictAck") {
       // League integrity (E) — "Use theirs": an AUTHORIZED editor of the cell's player accepts the stored value for a
       // conflict their op lost. Only clears the record while the cell is still at the conflicted revision.
@@ -2107,47 +2109,14 @@ export class GolfRound implements DurableObject {
       const better = kind === "ctp" ? (!cur || dist < cur.dist) : (!cur || dist > cur.dist);
       if (better) { state.contests[kind][hole] = { id: pid, dist }; if (this.retiredNow) return; await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
     } else if (data.type === "wolfPick") {
-      const hole = Number(data.hole);
-      if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
-      const partner = data.partner;
-      const valid = partner === null || partner === "lone" || state.players.some((p: any) => p.id === partner);
-      if (!valid) return;
-      state.wolf = state.wolf || {};
-      if (partner === null) delete state.wolf[hole]; else state.wolf[hole] = partner;
-      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
-      this.broadcast({ type: "state", state });
+      // Messages from a phone on an earlier build. They go through the same authorization, validity rules and
+      // per-pick revision as the desired-state `pick` operation (worker/roundPicks.ts); they carry no operation id.
+      const r = pickRefOf({ t: "wolf", hole: data.hole }); if (r) await this.legacyPick(ws, r, () => data.partner);
     } else if (data.type === "bbbPick") {
-      const hole = Number(data.hole);
-      if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
-      const which = data.which;
-      if (which !== "bingo" && which !== "bango" && which !== "bongo") return;
-      const player = data.player;
-      const valid = player === null || state.players.some((p: any) => p.id === player);
-      if (!valid) return;
-      state.bbb = state.bbb || {};
-      state.bbb[hole] = state.bbb[hole] || {};
-      if (player === null) delete state.bbb[hole][which]; else state.bbb[hole][which] = player;
-      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
-      this.broadcast({ type: "state", state });
+      const r = pickRefOf({ t: "bbb", hole: data.hole, which: data.which }); if (r) await this.legacyPick(ws, r, () => data.player);
     } else if (data.type === "press") {
-      const game = data.game;
-      const hole = Number(data.hole);
-      if ((game !== "sixes" && game !== "nassau") || !Number.isInteger(hole) || hole < 1 || hole > 18) return;
-      state.presses = state.presses || {};
-      const arr: number[] = state.presses[game] || [];
-      const i = arr.indexOf(hole);
-      if (i >= 0) {
-        arr.splice(i, 1); // undo the press on this hole
-      } else {
-        // one press at a time per segment
-        const segLo = game === "sixes" ? Math.floor((hole - 1) / 6) * 6 + 1 : (hole <= 9 ? 1 : 10);
-        const segHi = game === "sixes" ? segLo + 5 : (hole <= 9 ? 9 : 18);
-        if (arr.some((h) => h >= segLo && h <= segHi)) return; // already a live press here
-        arr.push(hole);
-      }
-      state.presses[game] = arr;
-      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
-      this.broadcast({ type: "state", state });
+      // The old press message names no value: it flips whatever the round holds. Kept for phones on an earlier build.
+      const r = pickRefOf({ t: "press", hole: data.hole, game: data.game }); if (r) await this.legacyPick(ws, r, (cur) => !cur);
     } else if (data.type === "teamScore") {
       const hole = Number(data.hole);
       const strokes = Number(data.strokes);
@@ -2661,6 +2630,95 @@ export class GolfRound implements DurableObject {
       if (kind === "teamScore") await this.progGroupDone(progHit, String(op.group || ""), hole);
       else await this.progScore(progHit, playerId, hole);
     }
+  }
+
+  // ---- side-game picks (wolf partner, Bingo Bango Bongo winners, presses) ----
+  // Who may change a pick. A casual round keeps its open rule (as for scores), except that a socket identified as a
+  // golfer who is NOT in the round (removed, or never joined) may not. On an outing it takes the host, or a golfer
+  // seated in a group, holding a valid seat key where the outing is registration-managed: the scoring rule, without
+  // a target player. `who` is the live-revalidated identity.
+  canPickWho(who: { pid: string; coord: boolean; verified: boolean }, state: any): boolean {
+    if (who.coord) return true;
+    const inRound = !!who.pid && Array.isArray(state.players) && state.players.some((p: any) => p && p.id === who.pid);
+    if (!state.outing) return !who.pid || inRound;
+    if (state.regManaged && !who.verified) return false;
+    return inRound && !!groupOf(state, who.pid);
+  }
+  // A pick from a phone on an earlier build (no operation id, no acknowledgement). `want(current)` gives the value.
+  async legacyPick(ws: WebSocket, r: PickRef, want: (current: any) => any): Promise<void> {
+    const s1 = await this.writeLegacyCell(pickKey(r), (st) => {
+      if (st.tournament) return false;
+      const cur = pickRead(st, r), value = want(cur);
+      if (!pickValueOk(r, value) || (cur ?? null) === (value ?? null) || pickRefusal(st, r, value)) return false;
+      pickSet(st, r, value);
+    }, async (st) => this.canPickWho(await this.identLive(ws), st));
+    if (s1) this.broadcast({ type: "state", state: s1 });
+  }
+  // The desired-state pick operation: { opId, kind:"pick", t, hole, which?, game?, value, scorer, seq, basis, code?, env? }.
+  // Answered with the same `opAck` the scoring op uses, so one client outbox drives both:
+  //   applied            the round now holds the value (also when it already did: `same`)
+  //   dup                this operation id was already answered that way
+  //   error:"superseded" the pick was changed by someone else after this request was made; `serverValue` stands
+  //   error:<other>      refused for good (forbidden, not-in-round, no-player, press-live, not-allowed, wrong-round...)
+  //   transient          could not be decided now; ask again
+  // Decided and persisted inside the round's write lock, before the answer is sent.
+  async applyPick(ws: WebSocket, op: any): Promise<void> {
+    const opId = typeof op.opId === "string" ? op.opId : "";
+    if (!opId || opId.length > 200) return;
+    const send = (o: Record<string, unknown>) => { try { ws.send(JSON.stringify({ type: "opAck", opId, ...o })); } catch { /* */ } };
+    const bad = (error: string) => send({ applied: false, error });
+    const r = pickRefOf(op); if (!r) return bad("bad-pick");
+    const value = op.value;
+    if (!pickValueOk(r, value)) return bad("bad-value");
+    const seq = Number(op.seq), basis = Number(op.basis);
+    if (!Number.isInteger(seq) || seq < 0 || seq > 1e7) return bad("bad-seq");
+    if (!Number.isInteger(basis) || basis < 0 || basis > 1e9) return bad("bad-basis");
+    const clientScorer = op.scorer == null ? "" : String(op.scorer).slice(0, 80);
+    const key = pickKey(r);
+    await this.withWriteLock(async () => {
+      const st = await this.ctx.storage.get<any>("state");
+      if (!st || st.retired || this.retiredNow) return bad("round-ended");
+      if (op.code != null && String(op.code).toUpperCase() !== String(st.code || "").toUpperCase()) return bad("wrong-round");
+      if (op.env != null && String(op.env) !== String(st.env || "prod")) return bad("wrong-env");
+      if (st.tournament) return bad("not-allowed");
+      // Authorize BEFORE the ledger lookup: a replay from a revoked seat learns nothing about an earlier outcome.
+      const who = await this.identLive(ws);
+      if (!this.canPickWho(who, st)) return bad(who.pid && !(st.players || []).some((p: any) => p && p.id === who.pid) ? "not-in-round" : "forbidden");
+      const author = `${(who.verified && who.pid) ? "p:" + who.pid : "c"}:${clientScorer}`;
+      const prev = await this.ctx.storage.get<any>("ao:" + opId);
+      if (prev) {
+        if (prev.cellKey !== key || (prev.author != null && prev.author !== author)) return bad("opid-mismatch");
+        if (prev.outcome === "superseded") return send({ applied: false, error: "superseded", cellKey: key, rev: prev.rev, serverValue: prev.value ?? null });
+        return send({ applied: false, dup: true, cellKey: key, rev: prev.rev });
+      }
+      const shardKey = this.cmShardKey(key);
+      let shard: any;
+      try { shard = this.cmShardSync(shardKey) ?? await this.cmShard(shardKey); }
+      catch { return send({ applied: false, error: "unavailable", transient: true }); }
+      const meta = shard[key] || { rev: 0, scorer: "", seq: -1 };
+      const cur = pickRead(st, r);
+      const what = pickDecide(cur, value, meta, author, seq, basis);
+      if (what === "same") {   // nothing to change: answered as held, remembered so a repeat reads as a duplicate
+        await this.ctx.storage.put("ao:" + opId, { outcome: "applied", rev: meta.rev, cellKey: key, author, ts: Date.now() });
+        return send({ applied: true, same: true, cellKey: key, rev: meta.rev });
+      }
+      if (what === "superseded") {
+        await this.ctx.storage.put("ao:" + opId, { outcome: "superseded", rev: meta.rev, cellKey: key, author, value: cur, ts: Date.now() });
+        return send({ applied: false, error: "superseded", cellKey: key, rev: meta.rev, serverValue: cur });
+      }
+      const no = pickRefusal(st, r, value);   // not remembered: a repeat is judged again
+      if (no) return send({ applied: false, error: no, cellKey: key, rev: meta.rev, serverValue: cur });
+      pickSet(st, r, value);
+      const rev = meta.rev + 1;
+      shard[key] = { rev, scorer: author, seq };
+      st.cellMeta = st.cellMeta || {};
+      delete st.cellMeta[key]; st.cellMeta[key] = { rev };
+      this.capMirror(st);
+      if (this.retiredNow) return;
+      await this.ctx.storage.put({ state: st, ["ao:" + opId]: { outcome: "applied", rev, cellKey: key, author, ts: Date.now() }, [shardKey]: shard });
+      send({ applied: true, cellKey: key, rev });
+      this.broadcast({ type: "state", state: st });
+    });
   }
 
   // ---- F-A: authoritative pace progression (per playing group, `prog:<group>`) ----

@@ -33,14 +33,14 @@ function RoundFlush({ code, pid, authId, onDone }: { code: string; pid: string; 
     // under the new identity if that identity still has un-sent ops).
     if (identityKey() !== boundIdentityRef.current) { finish(); return; }
     if (missing) { finish(); return; }            // round gone (4404)
-    const unsent = (syncInfo.pendingList || []).filter((e) => !e.conflict && !e.rejected).length;
+    const unsent = (syncInfo.pendingList || []).filter((e) => !e.conflict && !e.rejected).length + (syncInfo.picks || 0);   // score changes and side-game picks
     if (unsent > 0) seenPendingRef.current = true;  // the outbox loaded and there is/was work
     // Only declare DRAINED once we've actually confirmed the outbox loaded — either we observed the un-sent
     // ops, or we've been connected long enough for the initial scan + replay to have run. This prevents a
     // premature "done" on the first render, when useRound's pending list is momentarily empty before it loads.
     const confirmedLoaded = seenPendingRef.current || (connectedAtRef.current != null && Date.now() - connectedAtRef.current > 2500);
     if (connected && confirmedLoaded && unsent === 0) finish();
-  }, [connected, missing, syncInfo.pendingList, finish]);
+  }, [connected, missing, syncInfo.pendingList, syncInfo.picks, finish]);
   // Safety cap: never keep a hidden worker (and its socket/retries) alive indefinitely if a round can't be
   // reached; the periodic sweep re-attempts later while anything stays pending.
   useEffect(() => { const t = setTimeout(finish, 45000); return () => clearTimeout(t); }, [finish]);

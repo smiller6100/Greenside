@@ -14,7 +14,7 @@
 
 export type OutboxEntry = {
   opId: string; code: string; env: string; scorer: string; authId: string;
-  kind: "score" | "clear" | "stat" | "teamScore"; player: string; hole: number; key?: string; group?: string;
+  kind: "score" | "clear" | "stat" | "teamScore" | "pick"; player: string; hole: number; key?: string; group?: string;
   value: any; seq: number; basis: number; savedAt: number;
   acked?: boolean; conflict?: boolean; serverRev?: number; serverValue?: any;
   rejected?: string;   // Obligation 3 — a TERMINAL server rejection (e.g. forbidden/bad-strokes): kept, never replayed, surfaced for discard
@@ -31,6 +31,14 @@ export type OutboxEntry = {
 // "cup:<code>" (the CupEvent socket replays them — see lib/cupOps). `group` scopes a Cup op to its match.
 export const CUP_PREFIX = "cup:";
 export const isCupCode = (code: string) => String(code || "").startsWith(CUP_PREFIX);
+// A side-game PICK (wolf partner, Bingo Bango Bongo winner, press) is held in this same outbox, under the same
+// round + identity scoping, sequence allocation and commit-or-throw durability as a score. `key` names the pick
+// ("w:<hole>", "b:<hole>:<award>", "p:<game>:<hole>"), `value` is the value wanted, `extra` carries its wire fields.
+// The score-facing readers below (pending / conflicts / rejections / unsettledRoundCodes) leave picks out, so the
+// scorecard's own indicators, league sync reports and statistics eligibility never count a pick as a score.
+export const isPick = (e: { kind?: string } | null | undefined) => !!e && e.kind === "pick";
+export type OpScope = "scores" | "picks" | "all";
+const inScope = (e: OutboxEntry, scope: OpScope) => scope === "all" || (scope === "picks") === isPick(e);
 
 // A backend runs a unit of work inside a single durable transaction and resolves on COMMIT.
 export interface Backend {
@@ -116,6 +124,7 @@ function cellMetaKey(code: string, env: string, authId: string, scorer: string, 
 }
 export function cellKeyFor(kind: string, player: string, hole: number, key?: string, group?: string): string {
   if (kind === "teamScore") return `team:${group || ""}:${hole}`;
+  if (kind === "pick") return `pick:${key || ""}`;   // the round's own key for the pick (worker/roundPicks.ts)
   // A1 — a group-scoped (Ryder Cup match) score/stat cell carries the match id so the same golfer in two
   // matches (or the "A"/"B" team-ball slot in every match) never shares a cell. Round cells have no group here.
   const g = group ? `@${group}` : "";
@@ -142,6 +151,44 @@ async function putNewOp(s: KV, args: EnqueueArgs): Promise<OutboxEntry> {
 }
 export async function enqueueOp(args: EnqueueArgs): Promise<OutboxEntry> {
   return backend.tx("readwrite", (s) => putNewOp(s, args));
+}
+
+// A side-game pick states the value WANTED for one key, so only the newest one for that key matters: in the SAME
+// transaction that stores the new pick, every earlier pick this identity still holds for the key (waiting, or
+// refused and not yet dismissed) is removed. An earlier one already on its way is harmless: the round applies them in
+// order, and the same author's newer sequence wins. THROWS on storage failure (nothing is removed then).
+export async function enqueuePick(args: EnqueueArgs): Promise<OutboxEntry> {
+  return backend.tx("readwrite", async (s) => {
+    const ck = cellKeyFor("pick", "", args.hole, args.key);
+    for (const r of await s.getAll()) {
+      const e = r.val as OutboxEntry;
+      if (r.key.startsWith("op:") && isPick(e) && e.code === args.code && e.authId === args.authId && cellKeyFor("pick", "", e.hole, e.key) === ck) s.del(r.key);
+    }
+    return putNewOp(s, { ...args, kind: "pick", player: "" });
+  });
+}
+// This identity's picks the round refused for good (kept until the golfer dismisses or retries them).
+export async function refusedPicks(code: string, authId: string): Promise<OutboxEntry[]> {
+  if (!authId) return [];
+  return (await entries(code)).filter((e) => isPick(e) && e.rejected != null && e.authId === authId).sort((a, b) => a.savedAt - b.savedAt);
+}
+// How many picks for this round this DEVICE holds under some OTHER identity (another account, signed out, or another
+// seat). They are never sent or shown under the current one; the count lets the screen say that they exist.
+export async function picksHeldElsewhere(code: string, authId: string): Promise<number> {
+  return (await entries(code)).filter((e) => isPick(e) && !e.acked && e.authId !== authId).length;
+}
+// The round is gone or closed for good: this identity's waiting picks can never be delivered. They are kept, flagged,
+// so the golfer is told (never dropped). Returns how many were flagged. THROWS on storage failure.
+export async function refusePendingPicks(code: string, authId: string, error: string): Promise<number> {
+  if (!authId) return 0;
+  return backend.tx("readwrite", async (s) => {
+    let n = 0;
+    for (const r of await s.getAll()) {
+      const e = r.val as OutboxEntry;
+      if (r.key.startsWith("op:") && isPick(e) && e.code === code && e.authId === authId && !e.acked) { e.acked = true; e.rejected = error; s.put(r.key, e); n++; }
+    }
+    return n;
+  });
 }
 
 // P0-CUP — retry a refused op as a NEW op ATOMICALLY: the replacement is persisted and the original refusal is
@@ -205,15 +252,17 @@ async function entries(code: string): Promise<OutboxEntry[]> {
 
 // Unacknowledged ops to REPLAY, ordered, SCOPED to the authorization identity (B1-C06 — authId is required;
 // no empty wildcard). An op made under a different account/player is never returned here.
-export async function pending(code: string, authId: string): Promise<OutboxEntry[]> {
+// `scope` picks what is returned: score changes (the default: every score-facing caller), side-game picks, or both
+// (the replay, which sends everything this identity holds, oldest first).
+export async function pending(code: string, authId: string, scope: OpScope = "scores"): Promise<OutboxEntry[]> {
   if (!authId) return [];
-  return (await entries(code)).filter((e) => !e.acked && e.authId === authId).sort((a, b) => a.savedAt - b.savedAt || a.seq - b.seq);
+  return (await entries(code)).filter((e) => !e.acked && e.authId === authId && inScope(e, scope)).sort((a, b) => a.savedAt - b.savedAt || a.seq - b.seq);
 }
 
 // Unresolved conflicts for this round AND identity (B1-C06 — authorization-scoped, for the recovery UI).
 export async function conflicts(code: string, authId: string): Promise<OutboxEntry[]> {
   if (!authId) return [];
-  return (await entries(code)).filter((e) => e.conflict && e.serverRev != null && e.authId === authId);
+  return (await entries(code)).filter((e) => !isPick(e) && e.conflict && e.serverRev != null && e.authId === authId);
 }
 
 export async function pendingCount(code: string, authId: string): Promise<number> {
@@ -244,12 +293,14 @@ export async function pendingRoundCodes(): Promise<{ code: string; authId: strin
 // (un-sent only, which drives the auto-reconciler), this is the stricter gate for statistical eligibility and
 // "confirmed" promotion: an unresolved conflict or a rejected score is NOT authoritative, so the round must not
 // count in stats/handicap or be treated as confirmed until the golfer resolves it.
-export async function unsettledRoundCodes(): Promise<string[]> {
+// Side-game picks are left out (they are not scores) unless `withPicks`: the app-update check asks for them, so a
+// reload never drops a pick held only in memory.
+export async function unsettledRoundCodes(withPicks = false): Promise<string[]> {
   return backend.tx("readonly", async (s) => {
     const codes = new Set<string>();
     for (const r of await s.getAll()) {
       const e = r.val as OutboxEntry;
-      if (r.key.startsWith("op:") && e && e.code && (!e.acked || e.conflict || e.rejected != null)) codes.add(String(e.code));
+      if (r.key.startsWith("op:") && e && e.code && (withPicks || !isPick(e)) && (!e.acked || e.conflict || e.rejected != null)) codes.add(String(e.code));
     }
     return [...codes];
   });
@@ -258,7 +309,7 @@ export async function unsettledRoundCodes(): Promise<string[]> {
 // Terminally-rejected ops for this round AND identity (Obligation 3 — surfaced for discard; never replayed).
 export async function rejections(code: string, authId: string): Promise<OutboxEntry[]> {
   if (!authId) return [];
-  return (await entries(code)).filter((e) => e.rejected != null && e.authId === authId);
+  return (await entries(code)).filter((e) => !isPick(e) && e.rejected != null && e.authId === authId);
 }
 // Discard a terminally-rejected op (the golfer acknowledged it can't be saved).
 export async function discardRejected(opId: string): Promise<void> {
