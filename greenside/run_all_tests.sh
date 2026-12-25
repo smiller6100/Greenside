@@ -480,6 +480,7 @@ run "QA4: par order alone never establishes course identity (76,250 re-ordered w
 run "RV1 units: league label, outing foursomes, map ends, loopback host" "node" worker/rv1_units_test.mjs
 run "RV2 units: Cup team labels, test-round state, diagram credit, season dates" "node" worker/rv2_units_test.mjs
 run "RV2 league guard: a tournament round is not a league card; platform-owner flag" "node" worker/rv2_league_guard_test.mjs
+run "Release safeguards: deploy gating, exactly-once proof for gates and audits, privacy deploy guard, build stamp, live check" "node" worker/release_guard_test.mjs
 # RUNNER:SUITES-END
 _DEFER=2; _run_queue
 

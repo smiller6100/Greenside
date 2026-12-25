@@ -26,6 +26,55 @@ snapshots to a stranger, a pending requester and a blocked golfer alike.
    promotion merge (that restores the bare tree).
 3. **Roll forward again** as soon as the fix is ready. Nothing needs migrating in either direction.
 
+## Automated safeguards (added after the release acceptance; in development, not deployed)
+
+Three things now stand between a tree and the live Worker. None of them needs anyone to remember this document.
+
+1. **The route matrix gates every deploy.** `worker/privx_matrix_test.mjs` is a registered suite. The deploy workflow
+   runs the release gate first (`.github/workflows/gate.yml`) and deploys only when the gate gives its verdict for
+   that exact commit: every registered suite ran exactly once and passed, with the running-app gates and both audits.
+   The test starts the built Worker and fails if any audience other than an accepted friend with sharing on receives
+   a round through `/api/account/card/<id>` or `/api/friends/view/<id>`.
+2. **The privacy deploy guard** (`tools/privacy_deploy_guard.sh`, a step of the deploy job before the build). It
+   reads the tree and refuses it when the account object answers `/card` without the secret, when the Worker fetches
+   that read, or when the tree does not carry and register the test for its build:
+   - consent build: `worker/privx_matrix_test.mjs` registered, plus the friendship checks on both accounts;
+   - patched rollback build: `worker/rollback_privacy_test.mjs` registered, plus the card route answering no rounds.
+   Bare 19749e4 fails on all three counts. Checked against the real trees: bare `19749e4` refused; the local branch
+   `rollback-19749e4-privacy` (`32b155a`) accepted; the development tree accepted.
+3. **`worker/release_guard_test.mjs`** (registered) keeps the first two honest: it fails if the deploy job loses its
+   condition, the guard step or the verdict, and it runs the guard on copies of the tree with each part of the
+   closure taken out.
+
+Limits, stated plainly:
+
+- A workflow can only guard a tree that contains it. Bare 19749e4 carries its own older `deploy.yml`, with no gate
+  and no guard, so pushing that tree to the live branch would still deploy it. The guard therefore also has to be
+  run by hand before any promotion (next section). GitHub cannot be made to refuse such a push from inside the
+  repository; a branch protection rule or a required reviewer on a deployment environment would do it, and that is
+  an owner setting.
+- A version rollback from the Cloudflare dashboard goes through no workflow at all. Do not use it to go back to
+  the 19749e4 deployment.
+- The live build `41550ee` (= dev `92690e7`) is a consent build from before the matrix test was written. The guard
+  refuses it by default, so no new deploy can drop the test; for a deliberate rollback to that build only, run the
+  guard with `--earlier-consent-build`. Its own workflow has no guard, so the hand check is the only one.
+
+## Before any promotion or rollback (owner-authorised only)
+
+From a current development checkout, with the tree to promote in `$T` (a commit or branch):
+
+    D=$(mktemp -d) && git archive "$T" greenside | tar -x -C "$D"
+    bash greenside/tools/privacy_deploy_guard.sh "$D/greenside"        # must end with PRIVACY GUARD OK
+
+Stop if it ends with PRIVACY GUARD FAIL. After the deploy run has finished, and only when the owner has asked for a
+live check:
+
+    bash greenside/tools/verify_live.sh https://<the live host> "$T"
+
+It sends ten GET requests without any account and confirms the revision from `/version.json` (the build stamp). A
+build from before the stamp, including the patched rollback build and `41550ee`, has no stamp: the script says "not
+confirmed" for those, and the two-account check below remains the way to confirm a rollback.
+
 ## What the patched build changes (and nothing else)
 
 Patch: `docs/review/p12/accept/rollback_privacy.patch` (same content as the local branch).
@@ -131,6 +180,11 @@ nothing.
 ## Known limits
 
 - All of this was verified in miniflare and Chromium. Nothing here is iPhone verification.
+- The workflow changes have not run on GitHub Actions yet. Their job conditions were checked by reading the files
+  into a model of the Actions rules (all green; one shard red; the proof red; an audit skipped; a cancelled run),
+  which is not the same as a real run.
+- The guard reads source text. It proves the known open read is absent and the tests are present; the tests prove
+  the behaviour.
 - A golfer cannot change the privacy switches while the patched build is live. Nothing is served during that time.
 - A friend request by code tells the sender whether the id is a real account and its display name (the same name
   `find` returns for a username). Ids are 14 random characters; requests are limited to 20 an hour per account.

@@ -1,8 +1,9 @@
 name: Deploy Greenside
 
-# Auto-deploys the Worker whenever code is pushed to the live branch: regression gate (parallel shards) ->
-# install -> build -> wrangler deploy, using the CLOUDFLARE_API_TOKEN
-# repository secret. Also runnable on demand from the Actions tab (workflow_dispatch).
+# Auto-deploys the Worker whenever code is pushed to the live branch: release gate (gate.yml: every suite, every
+# running-app gate, the accessibility audit and the premium audit, on this exact commit) -> privacy guard -> install ->
+# build -> build-stamp check -> wrangler deploy, using the CLOUDFLARE_API_TOKEN repository secret. Also runnable on
+# demand from the Actions tab (workflow_dispatch).
 on:
   push:
     branches: [stage-a-live-course]
@@ -17,18 +18,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # RUNNER: full regression gate, the same one review branches run (gate.yml): every registered suite, split over
-  # parallel shards, then a check that every suite ran exactly once and passed. Build and Deploy below need it, so
-  # they are skipped when any shard is red, did not finish, or a suite was not run.
+  # The release gate, the same one review branches run (gate.yml): every registered suite and every registered
+  # running-app gate in parallel shards, the accessibility audit and the premium audit, then a verdict that is given
+  # only when all of them ran exactly once and passed on this commit.
   gate:
     uses: ./.github/workflows/gate.yml
 
+  # Runs only on positive proof: the gate ended in success AND gave its verdict for this exact commit. A gate job that
+  # failed, was cancelled or was skipped gives no verdict, so this job is skipped and nothing is deployed. There is no
+  # always() here on purpose: a cancelled run never reaches wrangler.
   deploy:
     needs: [gate]
+    if: ${{ needs.gate.result == 'success' && needs.gate.outputs.verdict == format('green:{0}', github.sha) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # Said again as a step, so the log of every deploy shows what it was allowed on.
+      - name: Release gate verdict for this commit
+        run: |
+          echo "gate: ${{ needs.gate.result }} · verdict: ${{ needs.gate.outputs.verdict }} · commit: ${{ github.sha }}"
+          test "${{ needs.gate.result }}" = "success"
+          test "${{ needs.gate.outputs.verdict }}" = "green:${{ github.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+
+      # Refuses a tree that would serve another account's rounds again (bare 19749e4), or that no longer carries and
+      # registers the test proving it does not (docs/review/p12/accept/RECOVERY_SECURITY.md).
+      - name: Privacy guard (the friends exposure stays closed)
+        run: bash tools/privacy_deploy_guard.sh
+        working-directory: greenside
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -46,6 +65,14 @@ jobs:
       - name: Build
         run: npm run build
         working-directory: greenside
+
+      # dist/version.json must name this commit, built from a clean checkout: it is what tools/verify_live.sh reads
+      # afterwards to confirm which revision is live.
+      - name: Build stamp names this commit
+        working-directory: greenside
+        run: |
+          cat dist/version.json
+          node -e 'const j = JSON.parse(require("fs").readFileSync("dist/version.json", "utf8")); if (j.commit !== process.argv[1] || j.dirty !== false || !/^[0-9a-f]{40}$/.test(j.tree)) { console.error("build stamp does not name a clean build of " + process.argv[1]); process.exit(1); }' "${{ github.sha }}"
 
       - name: Deploy to Cloudflare Workers
         run: npx wrangler deploy

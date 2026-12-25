@@ -588,7 +588,15 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 | Imagery: Esri licence and tracing permission; OSM share-alike | Not approved; owner to establish |
 | Billing | Inactive by instruction |
 | Administrator accounts mode | Inactive until owner access and recovery are confirmed |
-| Running-app gates in CI; WebKit run; test-quality items (skip branches, fixed waits) | Recommended in `docs/PROCESS_EFFICIENCY.md` |
+| Running-app gates in CI | Wired into the release gate (`.github/workflows/gate.yml`: 72 gates in 8 shards, exactly-once proof, required before a deploy). Not yet run on GitHub Actions: the first push is the first real run, and the 708 fixed waits may flake on slower runners |
+| WebKit run of the gates (Playwright WebKit; closer to Safari, still not an iPhone) | Not started; recommended in `docs/PROCESS_EFFICIENCY.md` |
+| Test quality: 12 files with pass-on-skip branches, 75 conditional assertions in 21 files, 708 fixed waits in 51 gate files | Open; listed in `docs/PROCESS_EFFICIENCY.md` section 5 |
+| Conflict panel: the "Recorded" confirmation can vanish on reload | P2, open |
+| Course memory merges same-name same-town entries that have no ids | P3, open |
+| Map workspace publishes a draft with no green | P3, open |
+| Club displays / TV: hole-number markers overlap where tees adjoin; an unvalidated map is drawn without distances | P3, open |
+| Release safeguards added in development (not deployed): deploy needs the release gate's verdict for the exact commit (suites, running-app gates, accessibility audit, premium audit); privacy deploy guard; build stamp `/version.json`; `tools/verify_live.sh` | Awaiting the first GitHub Actions run and owner authorisation to deploy. The live build `41550ee` has no build stamp, so the script cannot confirm it |
+| Physical iPhone acceptance checklist | Written: `docs/review/p12/accept/IPHONE_CHECKLIST.md`; awaiting the owner |
 | Legacy verified-map sweep; Brandybrook correction; official scorecards for Greywalls, Heritage, Wanaki, Timber Ridge | Earlier owner decisions still open |
 | Shot Tracker / Swing Sim | Deferred |
 | `p0_tour_integrity_test` A1 (interrupted projection apply) failed 2 checks in CI shard 2 on `8af667b`, twice in a row, then passed on a re-run of the job; not reproducible locally at first (3 single runs, one full shard run). EXPLAINED: a test race, not an integrity defect. The injected fault is consumed by the intended apply and the parent does not acknowledge it; the parent's retry alarm then re-delivers 250 ms later (TOUR_RETRY_MS in the test; the designed recovery), and on a stalled runner that happened before the test read the interrupted state. Reproduced deterministically (`P0_STEP_DELAY_MS=400 node worker/p0_tour_integrity_test.mjs` on the old test: the same two A1 checks plus A2, F1, E1) and under CPU load (15 of 40 runs failed before, 0 of 40 after). Fix: the test holds the retry alarm (TEST_MODE flag `__tourHoldAlarm`) while it inspects an interrupted state and releases it afterwards; no assertion removed. The same race was found and closed in `tour4_integrity_test` (R1, R3, R9) and `integrity3_tour_gate_test` (S11) | Closed in development (not deployed) |
