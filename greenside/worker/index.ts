@@ -2270,7 +2270,7 @@ const app = {
         // P12R3 — a card recorded in metres is compared with the mapped yards in yards (the alert text states yards)
         const qUnit = declaredUnit(tRow) || declaredUnit(rec);
         const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(qUnit === "m" ? (tRow.holes || []).map((h: any) => (Number(h?.yards) > 0 ? { ...h, yards: Math.round(Number(h.yards) * 1.0936133) } : h)) : tRow.holes || [], map.holes) : [];
-        return Response.json({ ok: true, version: rec.version, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, corrections: rec.corrections || [], cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+        return Response.json({ ok: true, version: rec.version, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
           candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
           card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
       }
@@ -2546,7 +2546,7 @@ const app = {
           const full = mCard && Array.isArray(g.holes) && g.holes.length ? assocReport(g.holes, mCard) : null;
           const gIssues = mapIssues({ map: g.available ? g : null, card: gCard, cardState: cState, verified: !!r.j.verified, resolved: gInteg?.resolved || [], stamp: "current", banked: true });
           return Response.json({ ok: true, draft: !!r.j.draft, stale: !!r.j.stale, version: r.j.version, verified: !!r.j.verified, changes: r.j.changes || [], golfer: g, golferCard: !!gCard, assoc: full, issues: gIssues,
-            measures: (Array.isArray(g.holes) ? g.holes : []).map((h: any) => ({ ref: h.ref, ...measureHole(h) })) });
+            measures: (Array.isArray(g.holes) ? g.holes : []).map((h: any) => measureHole(h)) });
         }
         if (wfOp === "publish" || wfOp === "restore") {
           const r = await doPost(wfOp === "publish" ? "mappublish" : "maprestore", { coordkey: dkey, baseVersion: b.baseVersion, reason: b.reason, evidence: b.evidence, override: b.override, geoOverride: b.geoOverride, refAck: b.refAck, verify: !!b.verify, rev: b.rev, preview: !!b.preview, by });

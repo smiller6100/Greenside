@@ -71,7 +71,7 @@ export function buildReport(i: { cid: string; layout: string | null; src: McRepo
   return r;
 }
 const revTxt = (v: any): string | null => (typeof v === "string" && /^[A-Za-z0-9~_.:+-]{1,64}$/.test(v) ? v : null);
-function buildReport0(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any }): McReport {
+function buildReport0(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any; idKey?: string | null }): McReport {
   const m = i.map, avail = !!(m && m.available && Array.isArray(m.holes) && m.holes.length);
   const outage = !avail && !!m && m.reason === "provider-unavailable";
   const none = !avail && !!m && m.reason === "no-geometry";

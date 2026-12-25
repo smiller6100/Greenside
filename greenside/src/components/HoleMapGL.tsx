@@ -27,6 +27,7 @@ type Hole = {
   fairways: number[][][]; rough: number[][][]; tees: number[][][];
   hazards: { kind: string; poly: number[][]; c: number[] }[];
   teeToGreenYds: number;
+  derived?: boolean;   // endpoint-derived hole (worker/holeMerge.ts): its green outline is synthetic, never measured to
 };
 type LL = [number, number]; // [lon, lat] for GeoJSON / MapLibre
 

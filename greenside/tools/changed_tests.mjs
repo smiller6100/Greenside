@@ -68,7 +68,7 @@ function suiteRefs(file) {
     for (const m of text.matchAll(/["'`](?:\.{0,2}\/)*((?:src|worker|public|ux|scripts|tools|docs)\/[A-Za-z0-9_\-./ ]*[A-Za-z0-9_\-.])\/?["'`]/g)) {
       if (isFile(m[1])) files.add(m[1]); else if (isDir(m[1])) prefixes.add(m[1].replace(/\/$/, "") + "/");
     }
-    for (const m of text.matchAll(/["'`](?:\.{0,2}\/)*(index\.html|wrangler\.jsonc|package\.json|vite\.config\.ts|run_all_tests\.sh)["'`]/g)) files.add(m[1]);
+    for (const m of text.matchAll(/["'`](?:\.{0,2}\/)*(index\.html|wrangler\.jsonc|package\.json|tsconfig\.worker\.json|vite\.config\.ts|run_all_tests\.sh)["'`]/g)) files.add(m[1]);
     if (/\bwalk\(|readdirSync\(process\.cwd\(\)/.test(text)) { prefixes.add("src/"); prefixes.add("worker/"); }
   }
   return { files, prefixes, bundles };

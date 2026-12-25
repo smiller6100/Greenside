@@ -237,6 +237,7 @@ suite	worker/privx_matrix_test.mjs	5	97
 suite	worker/wca_validation_test.mjs	7	38
 suite	worker/qa4_parorder_test.mjs	17	47
 suite	worker/release_guard_test.mjs	4	133
+suite	worker/typecheck_baseline_test.mjs	17	15
 gate	ux/round8_round_home_test.mjs	48	167
 gate	ux/live_scorecard_app_test.mjs	33	107
 gate	ux/hole_parity_test.mjs	422	2100

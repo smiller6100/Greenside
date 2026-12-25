@@ -37,6 +37,7 @@ export interface Env {
   ASSETS: Fetcher;
   GOLF_API_KEY?: string;
   ADMIN_KEY?: string;
+  CONTAINMENT?: string;      // "1" closes new registration intake (A.2f-F3)
   AI: any;
 }
 
@@ -572,7 +573,7 @@ export class GolfRound implements DurableObject {
       if (seg === "__fault" && request.method === "POST") {
         if ((this.env as any).TEST_MODE !== "1") return new Response("Not found", { status: 404 });
         await this.ctx.storage.put("__skipput", true);
-        return Response.json({ ok: true, armed: true }, { headers: nos });
+        return Response.json({ ok: true, armed: true }, { headers: { "cache-control": "no-store" } });
       }
       if (seg === "config-set" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
@@ -1156,7 +1157,7 @@ export class GolfRound implements DurableObject {
         let assigned = 0;
         const res = await this.mutateState((state) => {
           const holes = Math.max(1, Math.min(18, (Array.isArray(state.course) ? state.course.length : 0) || parseInt(state.holeCount) || 18));
-          const groups = Array.from(new Set((state.players || []).map((p: any) => parseInt(p.group) || 0).filter((n: number) => n > 0))).sort((a: number, bb: number) => a - bb);
+          const groups = Array.from(new Set<number>((state.players || []).map((p: any) => parseInt(p.group) || 0).filter((n: number) => n > 0))).sort((a: number, bb: number) => a - bb);
           const starts: Record<string, string> = {};
           // P11 — the shared owner rule (lib/tourFormats shotgunSlots): compress from the back, double from hole 1,
           // A/B only on doubled holes. Past two groups a hole (beyond capacity) the old C/D wrap still applies.

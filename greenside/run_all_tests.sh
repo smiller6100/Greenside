@@ -482,6 +482,7 @@ run "RV2 units: Cup team labels, test-round state, diagram credit, season dates"
 run "RV2 league guard: a tournament round is not a league card; platform-owner flag" "node" worker/rv2_league_guard_test.mjs
 run "Release safeguards: deploy gating, exactly-once proof for gates and audits, privacy deploy guard, build stamp, live check" "node" worker/release_guard_test.mjs
 run "Test site: separate Worker, storage and address; marked build; seeding refuses the live site" "node" worker/test_site_test.mjs
+run "Type check: no new type error in the client or the server, baseline current" "node" worker/typecheck_baseline_test.mjs
 # RUNNER:SUITES-END
 _DEFER=2; _run_queue
 

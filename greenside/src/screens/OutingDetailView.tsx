@@ -262,7 +262,7 @@ function OutingDetailBody(p: any) {
           </div>
           <div className="od-status">
             <span className="cm-chip">{p.scoringLabel}</span> <span className="cm-chip">{p.gpsLabel}</span>
-            {regCounts && notArrived > 0 && <span className="cm-chip">{notArrived} not arrived</span>}
+            {notArrived != null && notArrived > 0 && <span className="cm-chip">{notArrived} not arrived</span>}
             {regCounts && (rc.waitlisted || 0) > 0 && <span className="cm-chip">{rc.waitlisted} waitlisted</span>}
           </div>
           <button className="cm-btn primary sm" style={{ marginTop: 12 }} onClick={() => p.onOpenLive(o.code, o.courseKey)}><MapPin size={14} /> Open Live Course for this outing</button>

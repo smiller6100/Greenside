@@ -4,7 +4,7 @@ import {
   can, canChangeRole, wouldRemoveLastOwner, canApplyOwnershipTransfer, normEnv,
   type OrgRole, type OrgMembership, type EnvClass,
 } from "./org";
-import { normPaceSettings, assignTracking, type TvRegistry } from "../src/lib/pace";
+import { normPaceSettings, assignTracking, type TvRegistry, type TvKeyIn } from "../src/lib/pace";
 import { normSim, simRunning, SIM_MAX_GROUPS, SIM_SPEEDS, type SimCfg } from "./sandboxSim.ts"; // P13 (workstream D)
 import { SANDBOX_ORG_ID } from "./sandboxCourse.ts";
 import { pruneTombs, consentedKeys, withdrawnSince, type WdMap } from "../src/lib/paceConsent"; // WS-CID consent
@@ -379,7 +379,7 @@ export class Organization implements DurableObject {
         .filter((k: any) => k && KEY_RE.test(typeof k === "string" ? k : k.k)).slice(0, 2000);
       // WS-CID consent — a stale board / TV refresh that read a round before its withdrawal must not recreate its
       // tracking numbers: keys of tombstoned codes are dropped.
-      const consented = consentedKeys(keys, await this.ctx.storage.get<WdMap>("paceWd"));
+      const consented = consentedKeys<TvKeyIn>(keys, await this.ctx.storage.get<WdMap>("paceWd"));
       const reg = (await this.ctx.storage.get<TvRegistry>("tvreg")) || {};
       const r = assignTracking(reg, consented, Date.now());
       if (r.changed) await this.ctx.storage.put("tvreg", r.reg);

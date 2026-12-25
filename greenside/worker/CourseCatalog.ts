@@ -340,7 +340,7 @@ export class CourseCatalog implements DurableObject {
     return identityKey(r.name, r.lat, r.lng);
   }
   /** assocReport options for a stored / incoming map of a catalog identity. */
-  assocOpt(cid: string, layout: string | null, map: any): { numberedFromCard: boolean; identity: boolean } {
+  assocOpt(cid: string, layout: string | null, map: any): { numberedFromCard: boolean; identity: boolean | "person" } {
     return { numberedFromCard: !!(map?.numbering && map.numbering.by === "card"), identity: identityFor(map, this.idKeyOf(cid, layout)) };
   }
   cardInfo(cid: string, layout: string | null): { state: "authoritative" | "not-authoritative" | "absent" | "layout"; card: CardHole[] | null; cardRev: string | null; n: number; auth: boolean } {
@@ -1615,7 +1615,7 @@ export class CourseCatalog implements DurableObject {
       holes.sort((a: any, c: any) => Number(a.ref) - Number(c.ref)); map.holes = holes; map.available = holes.some((h: any) => Array.isArray(h.greenC));
       const verified = b.verify ? 1 : wasVerified && evidence.length >= 8 ? 1 : 0;
       const geo = this.adminGeoGate(key, holesBefore, holes, b.geoOverride); // P12R3 (acceptance) — the far-from-course rule
-      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, holes: holes.map((h: any) => ({ ref: h.ref, ...measureHole(h) })), ...(geo.found ? { far: geo.found } : {}) });
+      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, holes: holes.map((h: any) => measureHole(h)), ...(geo.found ? { far: geo.found } : {}) });
       if (geo.refuse) return geo.refuse;
       this.revBaseline(key); // P12R3 — the state being replaced stays restorable
       if (creating) sql.exec("INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?)", key, "admin", JSON.stringify(map), Date.now(), "admin", verified ? 0.99 : 0.97, verified);

@@ -53,3 +53,5 @@ ux/premium_shots/
 ci-logs/
 compgate_bundle.mjs
 golf9_bundle.mjs
+# scratch project of worker/typecheck_baseline_test.mjs (removed when it ends)
+.typecheck-probe-*/
