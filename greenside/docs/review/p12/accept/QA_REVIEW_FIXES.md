@@ -60,7 +60,7 @@ The first run on GitHub (`f5d4ddc`, run 51732777391) failed 6 of 73 running-app 
 | Accessibility audit | 145 passed, 0 failed |
 | Premium audit | 16,808 passed, 0 failed |
 
-Open: one map-editor check failed once in about 40 runs and is unexplained (register). San Francisco and Roboto metrics are untested. The small visual changes above have not been seen on a device.
+One map-editor check failed once in about 40 runs: explained and fixed in section 7. San Francisco and Roboto metrics are untested. The small visual changes above have not been seen on a device.
 
 ## 6. Addendum: later GitHub runs
 
@@ -93,9 +93,13 @@ Nothing here is deployed. Everything was checked in Chromium and in the worker t
 | Phone storage full | Shown as entered; the warning went away with the next score that saved | Taken off the card, listed until entered again |
 | Outing organizer without a seat; golfer whose phone lost its seat key | "Saving" for good although the round would have taken the score | Saved |
 | Seat assigned by the club, phone not confirmed for it | "Saving" for good | Says it was not sent, with Find my name |
-| Three dead rounds on one phone | Blocked sending for every other round | They no longer do |
+| Three rounds on one phone that are gone, or need a check-in | Blocked sending for every other round | They no longer do |
+| Phone drops its storage connection in the background | Nothing could be stored until a reload, and the screen said LIVE | Opened again; the score is saved. If storage stays unreadable, the round and Home say so |
+| Score entered without a seat, or under an earlier seat | Never sent in the background | Sent after leaving the round; listed until then |
+| Change to review on a round that is gone; "Keep mine" on a closed round | A notice leading nowhere; "Saving" for good | Listed with Discard |
 
-`ux/held_scores_app_test.mjs` covers each row: 18 failures on `32a4929`, none now.
+`ux/held_scores_app_test.mjs` covers each row (50 checks). The last four rows came from an independent review of the first
+version of this work, which reproduced them on the running app.
 
 ### 2. TypeScript
 
@@ -103,6 +107,16 @@ Nothing here is deployed. Everything was checked in Chromium and in the worker t
 payments. The ones that could misbehave are fixed, chiefly: an account save with an unreadable answer counted as saved.
 Now 107 and 19, held by a baseline in the release gate that refuses any new error. `docs/TYPESCRIPT_HEALTH.md` has every
 category and the remaining plan. No error was suppressed or cast away.
+
+### 3. The map editor check that failed once in about 40 runs
+
+A defect in the app, not in the test. When the autosave answered, its status changed from "Saving draft" to "Draft saved
+Dec 25, 12:57 PM". At some widths the longer text made the bar above the map wrap, and the map moved 50 px just as the
+next point was tapped: the point was stored in the wrong place, or lost. Reproduced on the unmodified app (2 of 100
+runs; 5 of 5 with the save's answer held). It needed a two-digit hour, which is why later runs passed. The status now
+keeps its width, and a press is measured by the finger's own movement. The gate forces the case: 6 failures before, none
+now. The original run did not print its positions, so the match is strong evidence, not a reading of that run. Maps drawn
+before the fix were not checked for such points.
 
 ### 4. Withheld maps
 
