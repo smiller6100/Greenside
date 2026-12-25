@@ -157,6 +157,13 @@ async function run() {
     ok(by(await OB.toSend("OLDQ", "guest:")) === "4#1,5#2,6#3 | 7#1", "13: this build's changes go in order, as numbered");
     await be.tx("readwrite", async (s) => { for (const r of await s.getAll()) if (r.key.startsWith("op:") && r.val.authId === "guest:") { delete r.val.across; s.put(r.key, r.val); } });
     ok(by(await OB.toSend("OLDQ", "guest:")) === "6#0,5#0,4#0 | 7#1", `13: an earlier build's: lowest number where another seat wrote the cell, unchanged elsewhere (${by(await OB.toSend("OLDQ", "guest:"))})`);
+    // putts are checked against the score they belong to, so that hole's score still goes first
+    const st = { ...base, authId: "guest:", hole: 1, kind: "stat", key: "putts", value: 4 }; await OB.enqueueOp(st);
+    await be.tx("readwrite", async (s) => { for (const r of await s.getAll()) if (r.key.startsWith("op:") && r.val.kind === "stat") { delete r.val.across; r.val.savedAt += 1000; s.put(r.key, r.val); } });
+    const sent = await OB.toSend("OLDQ", "guest:"); ok(sent.length === 5 && sent[4].kind === "stat" && sent[4].seq === 1, "13: putts follow the score they were entered after"); await OB.discardOwn([sent[4].opId], "guest:");
+    // a newest change is numbered above this phone's delivered ones too, whatever seat those were made under
+    for (const e of await OB.pending("OLDQ", "guest:p2")) await OB.markAcked(e.opId, 1);
+    const late = await OB.enqueueOp({ ...base, authId: "guest:p3", value: 2 }); ok(late.seq > 4 && (await OB.enqueueOp({ ...base, authId: "guest:p3", hole: 9, value: 2 })).seq === 1, `13: numbered above delivered changes under another seat, per hole (${late.seq})`);
     ok(by(await OB.pending("OLDQ", "guest:")) === "4#1,5#2,6#3 | 7#1", "13: and nothing stored is altered");
   }
 

@@ -152,11 +152,13 @@ async function putNewOp(s: KV, args: EnqueueArgs): Promise<OutboxEntry> {
   const ck = cellKeyFor(args.kind, args.player, args.hole, args.key, args.group);
   const mk = cellMetaKey(args.code, args.env, args.authId, args.scorer, ck);
   // The round knows this phone as ONE author, whatever seat or sign-in the change was made under, and the author's highest
-  // sequence wins. So a new change is numbered above every change this phone still holds for the cell: when an older one
+  // sequence wins. So a new change is numbered above every change this phone has made for the cell, delivered (each seat's
+  // "cell:" record) or still held: it is never put up for review against the same phone's own older one, and when an older one
   // from an earlier seat is sent later, it conflicts and the golfer is asked, instead of replacing the newer score.
   let top = ((await s.get(mk)) || { seq: 0 }).seq;
   for (const r of await s.getAll()) {
     const e = r.val as OutboxEntry;
+    if (r.key.startsWith(`cell:${args.code}:${args.env}:`) && r.key.endsWith(`:${args.scorer}:${ck}`)) top = Math.max(top, Number(r.val?.seq) || 0);
     if (r.key.startsWith("op:") && e && e.code === args.code && e.env === args.env && e.scorer === args.scorer && cellKeyFor(e.kind, e.player, e.hole, e.key, e.group) === ck) top = Math.max(top, Number(e.seq) || 0);
   }
   const seq = top + 1;
@@ -320,14 +322,20 @@ export async function pending(code: string, authId: string, scope: OpScope = "sc
 // What the replay sends, in order. A change queued by an EARLIER build carries its own seat's number; if another seat of
 // this phone has written the cell too, that number says nothing about which came last, and the newer change may already be
 // delivered and gone from here. Such a change goes with the lowest number, newest first: it still fills a cell nobody has
-// written, and otherwise it is put up for review. It can never replace a newer score. Nothing stored is altered.
+// written, and otherwise it is put up for review. It can never replace a newer score. Cells keep the order they were entered
+// in (putts are checked against the score they belong to). Nothing stored is altered.
 export async function toSend(code: string, authId: string): Promise<OutboxEntry[]> {
   const list = await pending(code, authId, "all");
   if (!list.some((e) => !e.across)) return list;
   const metas = await backend.tx("readonly", async (s) => (await s.getAll()).map((r) => r.key).filter((k) => k.startsWith("cell:")));
   const unsure = (e: OutboxEntry) => { if (e.across) return false; const ck = cellKeyFor(e.kind, e.player, e.hole, e.key, e.group), own = cellMetaKey(e.code, e.env, e.authId, e.scorer, ck);
     return metas.some((k) => k !== own && k.startsWith(`cell:${e.code}:${e.env}:`) && k.endsWith(`:${e.scorer}:${ck}`)); };
-  return [...list.filter((e) => !unsure(e)), ...list.filter(unsure).reverse().map((e) => ({ ...e, seq: 0 }))];
+  const cellOf = (e: OutboxEntry) => cellKeyFor(e.kind, e.player, e.hole, e.key, e.group), doubt = list.filter(unsure), done = new Set<string>();
+  return list.flatMap((e) => {
+    if (!doubt.includes(e)) return [e];
+    const c = cellOf(e); if (done.has(c)) return []; done.add(c);
+    return doubt.filter((x) => cellOf(x) === c).reverse().map((x) => ({ ...x, seq: 0 }));
+  });
 }
 
 // Unresolved conflicts for this round AND identity (B1-C06 — authorization-scoped, for the recovery UI).
