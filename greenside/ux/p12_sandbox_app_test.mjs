@@ -134,7 +134,14 @@ ok(prov.ok && prov.course?.id, "setup: the platform owner has provisioned the te
   const { payload, st, code: rcode, pass, bare, alone } = await startRound(pg);
   OWNER_ROUND = rcode; OWNER_PASS = pass;
   ok(!!pass && bare === 403 && alone === 403, `the round can be read only with this tester's pass AND account (pass stored under the account: ${!!pass}; a bare read answers ${bare}; the pass without the account ${alone})`);
-  ok((await pg.evaluate(() => Object.keys(localStorage).filter((k) => /sbt|ticket/i.test(k) || (k.startsWith("gs:sbx") && /"t":/.test(localStorage.getItem(k) || ""))).length)) === 0 && upgrades.some((u) => u.status === 101 && /[?&]sbt=[0-9a-f]{32}/.test(u.url)) && !upgrades.some((u) => /[?&]sbx=/.test(u.url)), "the socket opened with a one-time connect ticket; no ticket is stored on the device and the pass is never put in a socket address");
+  // The round's screen can be up before its socket is: wait for the socket, then judge every address it tried.
+  const withTicket = () => upgrades.some((u) => u.status === 101 && /[?&]sbt=[0-9a-f]{32}/.test(u.url));
+  for (let i = 0; i < 80 && !withTicket(); i++) await pg.waitForTimeout(100);
+  const tried = upgrades.map((u) => `${u.status} ${u.url.replace(/([?&]sb[tx]=)[^&]+/g, "$1...")}`).join(" , ") || "no socket tried";
+  ok(withTicket(), `the socket opened with a one-time connect ticket (${tried})`);
+  ok(!upgrades.some((u) => /[?&]sbx=/.test(u.url)), `the pass is never put in a socket address (${tried})`);
+  { const kept = await pg.evaluate(() => Object.keys(localStorage).filter((k) => /sbt|ticket/i.test(k) || (k.startsWith("gs:sbx") && /"t":/.test(localStorage.getItem(k) || ""))));
+    ok(kept.length === 0, `no ticket is stored on the device (${kept.join() || "none"})`); }
   ok(st && st.env === "test" && st.courseId === prov.course.id && payload && payload.env !== "test", `the round is a test round by the server's decision, not the client's (state env ${st?.env}; client sent ${payload?.env || "none"})`);
   await diagram(pg);
   const bar = pg.locator('[data-testid="sim-bar"]'); await bar.waitFor({ timeout: 15000 });
