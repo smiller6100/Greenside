@@ -89,7 +89,7 @@ const PLAYERS = [{ id: "p1", name: "Sam Rivera", hcp: 11 }, { id: "p2", name: "B
 const mkRound = async () => post("/api/round", null, { name: "Saturday Group", courseName: "Pinecrest Golf Club", lat: LAT0, lng: LNG0, teeName: "Blue", players: PLAYERS, course: HOLES, formats: { net: true }, handicapMode: "full" });
 const acctOf = (a, name) => ({ id: a.accountId, secret: a.secret, name, username: name.toLowerCase().replace(/ /g, "") });
 
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const pageErrors = [];
 /** tiles: "ok" | "slow" (1.5 s each) | "fail" (503) | "abort" | "stall" */
 async function page({ w = 390, h = 844, acct = null, round = null, openScore = false, tiles = "ok", sw = false, extra = null } = {}) {

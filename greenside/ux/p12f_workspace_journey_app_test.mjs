@@ -27,8 +27,12 @@ import { blockProduction } from "./p12_netguard.mjs";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } };
-const PORT = Number(process.env.P12F_PORT) || 8921, TPORT = PORT + 1;
+// The tile server gets a port of its own from the operating system. It used to take PORT + 1, which nothing had
+// reserved: when another gate or an outgoing connection already held it the gate died with EADDRINUSE before its
+// first check. A pinned P12F_PORT still puts the tile server on the next port.
+const PORT = await freePort(process.env.P12F_PORT), TPORT = process.env.P12F_PORT ? PORT + 1 : await freePort();
 const SHOTS = evidenceDir(ROOT, "p12", "final"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 console.log("P12F mapping workspace: the acceptance journey (search -> locate -> imagery -> map a hole -> measure -> compare -> publish -> golfer)");
 
@@ -159,7 +163,8 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   { const t = await centres(pg, ".mw-handle.tee"), g = await centres(pg, ".mw-handle.pin");
     ok(t.length === 1 && near(t[0], pT, 1.5) && g.length === 1 && near(g[0], pG, 1.5), `${tag}: the tee and the green are drawn exactly where they were tapped on the imagery`); }
   await pg.locator(".mw-tool.mw-t-line").click(); await tap(pg, b, pT); await tap(pg, b, pD); await tap(pg, b, pG); await pg.getByRole("button", { name: /Finish centerline/ }).click();
-  { const ln = await centres(pg, ".mw-handle.ln"); ok(ln.length === 3 && near(ln[0], pT, 1.5) && near(ln[1], pD, 1.5) && near(ln[2], pG, 1.5), `${tag}: the centreline runs tee -> dogleg point -> green through the three markers`);
+  await pg.waitForFunction(() => document.querySelectorAll(".mw-handle.ln").length === 3, null, { timeout: 5000 }).catch(() => {}); // the finished line is drawn
+  { const ln = await centres(pg, ".mw-handle.ln"); ok(ln.length === 3 && near(ln[0], pT, 1.5) && near(ln[1], pD, 1.5) && near(ln[2], pG, 1.5), `${tag}: the centreline runs tee -> dogleg point -> green through the three markers (${ln.map((q) => `${Math.round(q.x)},${Math.round(q.y)}`).join(" ")} for ${[pT, pD, pG].map((q) => `${Math.round(q.x)},${Math.round(q.y)}`).join(" ")})`);
     const { img: shotImg } = await canvasPng(pg);
     const at = shotImg.px(pT.x, pT.y), gp = shotImg.px(pG.x, pG.y);
     ok(at[2] > 220 && at[0] < 170 && gp[0] > 220 && gp[1] > 180 && gp[2] < 90, `${tag}: pixels: the tee handle (blue ${at}) and the flag (yellow ${gp}) are painted over the imagery`);
@@ -236,7 +241,9 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   // ---- 10. preview and publish
   await pg.getByRole("button", { name: "Preview" }).click(); await pg.locator('[data-testid="mw-review"]').waitFor({ timeout: 8000 });
   { const tx = (await pg.locator('[data-testid="mw-review"]').textContent()).replace(/\s+/g, " "); const cell = (await pg.locator('[data-testid="mw-pv-holes"] .mw-pv-hole').first().textContent()).replace(/\s+/g, " ");
-    ok(/Preview: what golfers would receive/.test(tx) && /Nothing is published yet/.test(tx) && new RegExp(`^1 ?${tY} yds$`).test(cell), `${tag}: the preview shows golfers would get hole 1 at ${tY} yds, and that nothing is published yet (${cell})`); }
+    // WCA: a published map that is not verified, and that the scorecard cannot positively confirm (one hole of nine is
+    // mapped), gives golfers no distances. The preview says so before anything is published, and says what to do.
+    ok(/Preview: what golfers would receive/.test(tx) && /Nothing is published yet/.test(tx) && /Golfers are shown NO distances: nothing positively ties this map to the scorecard yet and it is not verified\. Verify it to show distances\./.test(tx) && /^1 ?no distance$/.test(cell), `${tag}: the preview says nothing is published yet, and that golfers get no distances from this map until it is verified (${cell})`); }
   await pg.getByRole("button", { name: "Close preview" }).click();
   await pg.getByRole("button", { name: "Publish", exact: true }).click(); await answer(pg, "Hole 1 traced on the imagery");
   await pg.locator(".mw-msg", { hasText: /Published version 1/ }).waitFor({ timeout: 10000 });
@@ -247,6 +254,12 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.getByRole("button", { name: "History" }).last().click(); await pg.locator('[data-testid="mw-revs"]').waitFor({ timeout: 8000 });
   ok(/Version 1 \(published\)/.test(await pg.locator('[data-testid="mw-revs"]').textContent()) && /Hole 1 traced on the imagery/.test(await pg.locator('[data-testid="mw-revs"]').textContent()), `${tag}: the revision history has it, with the reason`);
   await pg.getByRole("button", { name: "Close history" }).click();
+  // WCA: the administrator verifies the map they traced (reason and evidence, audited); only then do golfers get distances
+  { const pre = await (await api(`/api/holemap?lat=${S.G[0]}&lng=${S.G[1]}&holes=9&hv=1&cid=${C.id}&course=${encodeURIComponent(NAME)}`)).json();
+    ok(pre.available === true && pre.guidance === "withheld" && pre.guidanceWhy === "unvalidated", `${tag}: published but not verified: golfers are served it with guidance withheld (${pre.guidance}/${pre.guidanceWhy})`);
+    await pg.getByRole("button", { name: "Verify", exact: true }).click(); await answer(pg, "Traced on the imagery and checked against the card"); await answer(pg, "Aerial imagery and the club's yardage book (test)");
+    await pg.locator(".mw-msg", { hasText: /Map verified/ }).waitFor({ timeout: 10000 });
+    ok((await pg.locator('[data-testid="mw-state"]').textContent()).trim().startsWith("Verified") && dialogs.length === 0, `${tag}: the administrator verifies it with a reason and evidence (${(await pg.locator('[data-testid="mw-state"]').textContent()).trim()})`); }
   await ctx.close();
 
   // ---- 11. a golfer plays it
@@ -276,6 +289,38 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     ok(v.hole === "1" && !v.held && nums.some((n) => Math.abs(n - tY) <= 12 || Math.abs(n - S.straight) <= 12), `${tag}: the golfer's hole 1 shows distances from the published geometry (a ${nums.filter((n) => Math.abs(n - tY) <= 12 || Math.abs(n - S.straight) <= 12)[0]} yds figure; mapped ${tY}), nothing withheld`);
     await shot(g, `workspace_golfer_hole_${tag}`); }
   await gctx.close();
+
+  // ---- the map holds still while a point is being tapped
+  // The autosave answers about 0.8 s after a change, often as the next point is tapped. "Draft saved <date, time>" is wider
+  // than "Saving draft...": where the bar above the map had room for one and not the other, the map moved 50 px at that
+  // moment and the point was stored 50 px from where it was tapped. Here the bar is given just that much room (so the check
+  // does not depend on the font or the hour), the save's answer is held, and it is let through between finding the point
+  // and pressing on it. The browser's own scroll compensation is off: not every engine has it.
+  { const nineT = Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 380 }));
+    const K = await up({ name: `Steady Tap ${W}`, where: "Gridtown, WI", holes: nineT, tees: [{ name: "White", holes: nineT }], source: "provider", coordSrc: "provider", lat: OUT[W][0] + 0.3, lng: OUT[W][1] });
+    const kctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1, hasTouch: !desktop }); await serveTiles(kctx);
+    let hold = true; const held = []; const letThrough = () => { hold = false; held.splice(0).forEach((f) => f()); };
+    await kctx.route(/\/api\/admin\/courses\/mapdraft/, async (r) => { const resp = await r.fetch(); if (hold) await new Promise((f) => held.push(f)); await r.fulfill({ response: resp }); });
+    const kp = await kctx.newPage(); kp.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR steady", String(e).slice(0, 200)); });
+    await kp.goto(`${base}/#/admin/course/${K.id}/map`, { waitUntil: "load" }); await kp.locator(".cda-authcard").waitFor({ timeout: 8000 }); await kp.locator(".admin-pw").fill("K"); await kp.getByRole("button", { name: "Log in" }).click();
+    await kp.locator('[data-testid="map-workspace"]').waitFor({ timeout: 10000 }); await waitImg(kp, "ok"); await tilesIn(kp); await kp.addStyleTag({ content: ".cda-main{overflow-anchor:none}" });
+    await kp.locator(".mw-hbtn", { hasText: /^1$/ }).click(); const kb = await box(kp); const at = (fx, fy) => ({ x: Math.round(kb.width * fx), y: Math.round(kb.height * fy) });
+    const T = at(0.45, 0.72), D1 = at(0.52, 0.5), D2 = at(0.5, 0.38), G = at(0.42, 0.26), say = (l) => l.map((q) => `${Math.round(q.x)},${Math.round(q.y)}`).join(" ");
+    await tap(kp, kb, T); await tap(kp, kb, G); await kp.locator(".mw-tool.mw-t-line").click(); await tap(kp, kb, T); await tap(kp, kb, D1);
+    await until(() => held.length > 0, 8000); // the save has reached the server; its answer is on the way
+    if (desktop) await kp.evaluate(() => { const w = (q) => document.querySelector(q).getBoundingClientRect().width; const bar = document.querySelector(".mw-bar"); bar.style.maxWidth = `${Math.ceil(w(".mw-status") + w(".mw-acts") + parseFloat(getComputedStyle(bar).columnGap) + 12)}px`; });
+    const q = await box(kp), chip = () => kp.locator('[data-testid="mw-draft"]').evaluate((e) => ({ t: e.textContent, w: e.getBoundingClientRect().width })), c0 = await chip();
+    letThrough(); await kp.locator('[data-testid="mw-draft"][data-state="saved"]').waitFor({ timeout: 8000 });
+    const q1 = await kp.locator(".mw-canvas").boundingBox(), c1 = await chip(); await kp.mouse.click(q.x + D2.x, q.y + D2.y);
+    ok(/^Saving draft/.test(c0.t) && /^Draft saved .*\d/.test(c1.t) && Math.abs(c1.w - c0.w) < 0.5 && Math.abs(q1.y - q.y) < 0.5, `${tag}: the map does not move when the autosave answers (the map's top ${q.y.toFixed(0)} -> ${q1.y.toFixed(0)}; the status ${c0.w.toFixed(0)} -> ${c1.w.toFixed(0)} px wide)`);
+    // anything else that arrives above the map DURING a press: still a tap, at the point that was pressed, and the map is not dragged
+    const q2 = await box(kp); await kp.mouse.move(q2.x + G.x, q2.y + G.y); await kp.mouse.down();
+    await kp.evaluate(() => { const d = document.createElement("div"); d.style.height = "40px"; d.id = "late"; document.querySelector(".mw-bar").before(d); }); const q3 = await kp.locator(".mw-canvas").boundingBox();
+    await kp.mouse.move(q2.x + G.x + 1, q2.y + G.y); await kp.mouse.up(); await kp.evaluate(() => document.getElementById("late").remove());
+    await kp.getByRole("button", { name: /Finish centerline/ }).click(); const kl = await centres(kp, ".mw-handle.ln"), kt = await centres(kp, ".mw-handle.tee");
+    ok(kl.length === 4 && near(kl[0], T, 1.5) && near(kl[1], D1, 1.5) && near(kl[2], D2, 1.5), `${tag}: a point tapped as the autosave answers is stored where it was tapped (${say(kl)} for ${say([T, D1, D2, G])})`);
+    ok(q3.y - q2.y > 30 && kl.length === 4 && near(kl[3], G, 2) && near(kt[0], T, 1.5), `${tag}: a press during which the page moves (${(q3.y - q2.y).toFixed(0)} px) is still a tap at the point pressed, and does not drag the map (${say(kl.slice(3))} for ${say([G])}; the tee ${say(kt)} for ${say([T])})`);
+    await kctx.close(); }
 
   // ---- imagery outage: said plainly, recoverable, and never a silent publish
   const nine = Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 380 }));

@@ -28,10 +28,11 @@ import { tmpdir } from "node:os";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { blockProduction } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
 const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _t0) / 1000).toFixed(1) + "s]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.HP_PORT) || 8931, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.HP_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = evidenceDir(ROOT, "hole"); mkdirSync(SHOTS, { recursive: true });
 const OWN3 = evidenceDir(ROOT, "owner3");   // OWNER-3 evidence set: regenerated only with OWNER3_SHOTS=1
 const OWN4 = evidenceDir(ROOT, "owner4"); mkdirSync(OWN4, { recursive: true });

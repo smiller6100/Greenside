@@ -63,6 +63,10 @@ const G = []; for (const n of ["Ava Reed", "Ben Cole", "Cal Diaz", "Dee Park", "
 const startsAt = Date.now() + 2 * 3600000;
 const cr = await J(await post(`/api/org/${org}/tournament`, MGR, { cfg: { name: "Tour4 Classic", startsAt, course: COURSE, format: "gross", rounds: 3, laterRounds: [{ startsAt: startsAt + 86400000, course: COURSE }, { startsAt: startsAt + 2 * 86400000, course: COURSE }], checkin: "off", groupSize: 3 } }));
 const CODE = cr.code, CODE2 = CODE + "R2", CODE3 = CODE + "R3";
+// The parent's retry alarm re-delivers TOUR_RETRY_MS (250 ms here) after an interrupted delivery. A check that inspects
+// the INTERRUPTED state holds the alarm first and releases it afterwards (TEST_MODE flag read by retryTourDeliveries),
+// so what it reads does not depend on the test out-running the alarm on a slow host (see p0_tour_integrity_test.mjs).
+const holdAlarm = (on) => setFlag(CODE, "__tourHoldAlarm", on ? true : null);
 const adm = async (b, a = MGR) => { try { return await J(await post(`/api/org/${org}/tournament/${CODE}/admin`, a, b)); } catch (e) { return { s: 0, error: "exception" }; } };
 const proj = async (n) => (await raw(CODE, [`tourProj:${n}`]))[`tourProj:${n}`];
 const tour = async () => (await raw(CODE, ["tour"])).tour;
@@ -129,9 +133,11 @@ ok(ack.applied === true, "round 2 scoring open");
 // R1 parent evicted after the DQ was delivered, before the ack was persisted
 {
   const p1 = await inst(CODE); const n0 = await cnt((x) => x.action === "entry-status" && x.detail?.pid === A && x.detail?.to === "dq");
+  await holdAlarm(true);
   await setFlag(CODE, "__tourCrashAt", "fanout-afterDeliver!evict");
   r = await adm({ action: "status", pid: A, status: "dq", reason: "Signed for a wrong score" });
   const t = await tour(); const pp = await proj(2);
+  await holdAlarm(false);
   ok(r.s !== 200 && (await inst(CODE)) !== p1 && t.entries[A].status === "dq" && pp.ack < pp.seq, "R1 parent evicted mid fan-out: DQ durable on the rebuilt instance, still pending (ack never persisted)");
   ok((await cnt((x) => x.action === "entry-status" && x.detail?.pid === A && x.detail?.to === "dq")) === n0 + 1, "R1 exactly one audit row for the DQ");
   ack = await sc(A);
@@ -157,9 +163,11 @@ ok(ack.applied === true, "round 2 scoring open");
 // R3 child evicted in the middle of applying a projection
 {
   const before = await consistent(CODE2); const c1 = await inst(CODE2);
+  await holdAlarm(true);
   await setFlag(CODE2, "__tourCrashApply", "evictBeforePut");
   r = await adm({ action: "status", pid: C, status: "wd", reason: "Unwell" });
   const pp = await proj(2); const mid = await consistent(CODE2);
+  await holdAlarm(false);
   ok(r.ok && r.gate.pending.includes(2) && /child-/.test(pp.lastErr || "") && (await inst(CODE2)) !== c1, "R3 child evicted mid-apply: parent sees it unreachable, change pending");
   ok(mid.ok && mid.c.seq === before.c.seq && mid.st.tourProjSeq === before.st.tourProjSeq, "R3 nothing half-applied: the rebuilt child holds the previous version, consistent");
   ok(!!(await waitAck(2)), "R3 alarm re-delivers to the fresh child");
@@ -246,9 +254,12 @@ ok(ack.applied === true, "round 2 scoring open");
 }
 // R9 fan-out to a child that throws
 {
+  await holdAlarm(true);
   await childFault(CODE2, "project", "throw");
   r = await adm({ action: "setHcp", pid: A, hcpIndex: 1.5, reason: "Revised" });
-  ok(r.ok && r.gate.pending.includes(2) && (await proj(2)).lastErr === "child-unreachable", "R9 child throws on delivery: pending");
+  const err9 = (await proj(2)).lastErr;
+  await holdAlarm(false);
+  ok(r.ok && r.gate.pending.includes(2) && err9 === "child-unreachable", "R9 child throws on delivery: pending");
   ok(!!(await waitAck(2)) && (await consistent(CODE2)).ok, "R9 alarm completes it");
 }
 // R10 concurrent restrictions (and scores) on the same round

@@ -138,6 +138,53 @@ async function run() {
     ok(!(await OB.rejections(C3, A3)).some((e) => e.opId === r.opId), "10: discarding a rejection clears it");
   }
 
+  // 12. One phone is one author to the round: a new change is numbered above every change it still holds for that cell,
+  //     whatever seat or sign-in those were made under, so an older one sent later can never win.
+  {
+    OB.__setBackend(mkBackend()); const base = { code: "SEATS", env: "prod", scorer: "d", player: "p1", basis: 0, kind: "score", hole: 1 };
+    for (const v of [4, 5, 6]) await OB.enqueueOp({ ...base, authId: "guest:", value: v });
+    const newer = await OB.enqueueOp({ ...base, authId: "guest:p2", value: 3 }), hole2 = await OB.enqueueOp({ ...base, authId: "guest:p2", hole: 2, value: 3 }), acct = await OB.enqueueOp({ ...base, authId: "acctA:p1", value: 7 });
+    ok(newer.seq === 4 && acct.seq === 5 && hole2.seq === 1, `12: newer changes are numbered above the held ones, per hole (${newer.seq}, ${acct.seq}, ${hole2.seq})`);
+    const pick = { code: "SEATS", env: "prod", scorer: "d", hole: 1, key: "w:1", basis: 0 }; await OB.enqueuePick({ ...pick, authId: "guest:", value: "a" }); ok((await OB.enqueuePick({ ...pick, authId: "guest:p2", value: "b" })).seq === 2, "12: side-game picks the same way");
+  }
+
+  // 13. Changes queued by an earlier build carry their own seat's number, which cannot be compared with another seat's.
+  {
+    const be = mkBackend(); OB.__setBackend(be); const base = { code: "OLDQ", env: "prod", scorer: "d", player: "p1", basis: 0, kind: "score", hole: 1 };
+    for (const v of [4, 5, 6]) await OB.enqueueOp({ ...base, authId: "guest:", value: v }); await OB.enqueueOp({ ...base, authId: "guest:", hole: 2, value: 7 }); await OB.enqueueOp({ ...base, authId: "guest:p2", value: 3 });
+    // per hole: two holes entered in the same millisecond have no order between them
+    const by = (l) => [1, 2].map((h) => l.filter((e) => e.hole === h).map((e) => `${e.value}#${e.seq}`).join()).join(" | ");
+    ok(by(await OB.toSend("OLDQ", "guest:")) === "4#1,5#2,6#3 | 7#1", "13: this build's changes go in order, as numbered");
+    await be.tx("readwrite", async (s) => { for (const r of await s.getAll()) if (r.key.startsWith("op:") && r.val.authId === "guest:") { delete r.val.across; s.put(r.key, r.val); } });
+    ok(by(await OB.toSend("OLDQ", "guest:")) === "6#0,5#0,4#0 | 7#1", `13: an earlier build's: lowest number where another seat wrote the cell, unchanged elsewhere (${by(await OB.toSend("OLDQ", "guest:"))})`);
+    // putts are checked against the score they belong to, so that hole's score still goes first
+    const st = { ...base, authId: "guest:", hole: 1, kind: "stat", key: "putts", value: 4 }; await OB.enqueueOp(st);
+    await be.tx("readwrite", async (s) => { for (const r of await s.getAll()) if (r.key.startsWith("op:") && r.val.kind === "stat") { delete r.val.across; r.val.savedAt += 1000; s.put(r.key, r.val); } });
+    const sent = await OB.toSend("OLDQ", "guest:"); ok(sent.length === 5 && sent[4].kind === "stat" && sent[4].seq === 1, "13: putts follow the score they were entered after"); await OB.discardOwn([sent[4].opId], "guest:");
+    // a newest change is numbered above this phone's delivered ones too, whatever seat those were made under
+    for (const e of await OB.pending("OLDQ", "guest:p2")) await OB.markAcked(e.opId, 1);
+    const late = await OB.enqueueOp({ ...base, authId: "guest:p3", value: 2 }); ok(late.seq > 4 && (await OB.enqueueOp({ ...base, authId: "guest:p3", hole: 9, value: 2 })).seq === 1, `13: numbered above delivered changes under another seat, per hole (${late.seq})`);
+    ok(by(await OB.pending("OLDQ", "guest:")) === "4#1,5#2,6#3 | 7#1", "13: and nothing stored is altered");
+  }
+
+  // 11. A round that cannot take changes (gone, closed): marked, still queued, never dropped; discarded only by its owner.
+  {
+    OB.__setBackend(mkBackend()); const c = "GONE1", me = "acctA:p1", other = "acctB:p1", base = { code: c, env: "prod", scorer: "d", player: "p1", basis: 0, kind: "score" };
+    const a = await OB.enqueueOp({ ...base, authId: me, hole: 1, value: 5 }), b = await OB.enqueueOp({ ...base, authId: me, hole: 2, value: 4 }), x = await OB.enqueueOp({ ...base, authId: other, hole: 3, value: 9 });
+    ok(await OB.markUnavailable(c, me, "round-gone") === 2, "11: both of this identity's changes are marked");
+    const p = await OB.pending(c, me); ok(p.length === 2 && p.every((e) => e.unavailable === "round-gone" && !e.acked && !e.rejected), "11: they are still queued for sending, not refused");
+    ok((await OB.pending(c, other))[0].unavailable === undefined, "11: another identity's change is not touched");
+    const codes = await OB.pendingRoundCodes(); ok(codes.find((r) => r.authId === me).unavailableAt > 0 && codes.find((r) => r.authId === other).unavailableAt === undefined, "11: the background sender can tell which rounds to leave for later");
+    ok(await OB.scoresHeldElsewhere(c, me) === 1 && await OB.scoresHeldElsewhere(c, other) === 2, "11: what is held for others is a count");
+    ok(await OB.discardOwn([a.opId, x.opId], me) === 1 && (await OB.pending(c, me)).length === 1 && (await OB.pending(c, other)).length === 1, "11: discard removes only the listed changes of the identity asking");
+    ok(await OB.markUnavailable(c, me, null) === 1 && (await OB.pending(c, me))[0].unavailable === undefined && (await OB.pending(c, me))[0].opId === b.opId, "11: when the round answers again the mark goes and the change is still there");
+    const seatless = await OB.enqueueOp({ ...base, authId: "acctA:", hole: 4, value: 3 }), otherSeat = await OB.enqueueOp({ ...base, authId: "acctA:p2", hole: 5, value: 3 }); await OB.markConflict(otherSeat.opId, 2, 4);
+    ok((await OB.heldUnderOtherSeats(c, me)).map((e) => e.opId).join() === [seatless.opId, otherSeat.opId].join(), "11: the same sign-in's changes under another seat, waiting or to review, are given to it");
+    ok((await OB.heldUnderOtherSeats(c, other)).length === 0 && await OB.scoresHeldElsewhere(c, me) === 1, "11: another sign-in gets none of them, and is only counted");
+    ok(await OB.discardOwn([otherSeat.opId, x.opId], me) === 1 && (await OB.heldUnderOtherSeats(c, me)).length === 1, "11: and can be discarded by that sign-in only");
+    ok(await OB.markUnavailable(c, "", "round-gone") === 0 && await OB.discardOwn([b.opId], "") === 0, "11: no identity, no effect");
+  }
+
   console.log(`Package B B-1 outbox: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 }

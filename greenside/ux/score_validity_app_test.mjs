@@ -19,10 +19,11 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _t0) / 1000).toFixed(1) + "s]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.SV_PORT) || 19000 + Math.floor(Math.random() * 900), DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.SV_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = evidenceDir(ROOT, "scorevalid"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
@@ -322,7 +323,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   // the hole editor (strokes, putts & fairway) for hole 1
   await pg.locator(".ihe-holebyhole").click(); await pg.waitForTimeout(300);   // opens the first empty hole; go to hole 1 via the card
   if (await pg.locator(ED).count()) await pg.locator(`${ED} .cell-done`).click().catch(() => {});
-  await inputs.nth(0).dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true }); await pg.waitForTimeout(400);
+  await pg.locator(".scard-holebtn").nth(0).click(); await pg.locator(ED).waitFor({ timeout: 8000 }).catch(() => {}); // the hole number is the 44 px way into that hole's editor; wait for it to open (the wait here had been swallowed by this comment)
   ok(await pg.locator(ED).count() === 1, "H: the shared editor opens for hole 1");
   await pg.locator(`${ED} .se-pq button[aria-label='3 putts']`).click(); await pg.waitForTimeout(200);
   await pg.locator(`${ED} button[aria-label='set score 2']`).click(); await pg.waitForTimeout(300);
@@ -337,7 +338,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   ok(/sv-fix/.test(tdc || ""), "H: a typed 2 below the 3 putts is flagged on the card");
   ok(await pg.locator(".imp-save").isDisabled() && /Putts are more than strokes on hole 1/.test(await pg.locator(".imp-gate").innerText().catch(() => "")), "H: Save is blocked and names the hole");
   await shot(pg, "historical_draft_flag");
-  await inputs.nth(0).dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true }); await pg.waitForTimeout(400);
+  await pg.locator(".scard-holebtn").nth(0).click(); await pg.locator(ED).waitFor({ timeout: 8000 }).catch(() => {}); // the hole number is the 44 px way into that hole's editor; wait for it to open (the wait here had been swallowed by this comment)
   await pg.locator(`${ED} .se-fix button`, { hasText: "Set putts to 2" }).click(); await pg.waitForTimeout(300);
   await pg.locator(`${ED} .cell-done`).click(); await pg.waitForTimeout(300);
   ok(!(await pg.locator(".imp-save").isDisabled()), "H: fixed — Save available");

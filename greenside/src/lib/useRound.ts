@@ -5,8 +5,12 @@ import { applyFirWire, validFirWire } from "./fairway";
 import { DeltaTracker } from "./roundDelta"; // WS-DELTA
 import { sbxKnown, sbxTicket, sbxMint, sbxHeaders } from "./sandboxPass"; // P12R §3 / P12R3
 import { getAccount } from "./account";
-/** localhost / 127.x / [::1]: a locally served copy of the app (never the live site). */
-export const isLoopbackHost = (hostname: string): boolean => /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$/i.test(String(hostname || ""));
+import { SEAT_UNCONFIRMED } from "./heldScores";
+import { overlayPicks, pickMapOf, pickOpFields, pickWire, intentOfEntry, pickSatisfied, wolfIntent, bbbIntent, pressIntent, type PickIntent, type PickMap } from "./pickQueue";
+const FALLBACK_HOST = "greenside.smiller6100.workers.dev";
+/** Where the round's socket may connect. Only the public site may fall back to the live worker's own address: a local
+    copy, a preview or a test site must never open a round on the live service. */
+export const roundHosts = (host: string, hostname: string): string[] => (/^(www\.)?greensidestrokes\.com$/i.test(String(hostname || "")) ? [host, FALLBACK_HOST] : [host]);
 
 // A stable per-device authorship id for deterministic conflict resolution (two devices on one hole are
 // distinct authors). Separate from the authorization identity (account+player), which scopes replay.
@@ -15,7 +19,16 @@ function deviceId(): string {
   catch { return "dev-ephemeral"; }
 }
 
-export type SyncInfo = { pending: number; pendingList: outbox.OutboxEntry[]; conflicts: outbox.OutboxEntry[]; rejections: outbox.OutboxEntry[]; storageError: boolean; durable: boolean };
+export type SyncInfo = { pending: number; pendingList: outbox.OutboxEntry[]; conflicts: outbox.OutboxEntry[]; rejections: outbox.OutboxEntry[]; storageError: boolean; durable: boolean; /** side-game picks (wolf, BBB, press) this identity holds on this phone that the round has not answered yet */ picks?: number;
+  /** picks the round refused for good: kept and shown until the golfer dismisses or retries them */ pickRefused?: outbox.OutboxEntry[];
+  /** picks for this round held on this phone under ANOTHER identity (never sent or shown under this one) */ picksElsewhere?: number;
+  /** a pick could not be stored on the phone, so it was not kept */ pickStoreError?: boolean;
+  /** the round answered, but not for this seat (an assigned seat this phone holds no key for): nothing is being sent */ seatUnconfirmed?: boolean;
+  /** score changes for this round held under ANOTHER identity: a count only, never sent or shown under this one */ scoresElsewhere?: number;
+  /** this sign-in's own unsettled changes for this round made under another seat */ otherSeat?: outbox.OutboxEntry[];
+  /** why the round takes no changes any more (gone, closed), once it has said so */ ended?: string | null;
+  /** score changes the phone could not store: taken off the display, NOT sent; listed until entered again or dismissed */ notStored?: NotStored[] };
+export type NotStored = { cell: string; authId: string; kind: outbox.OutboxEntry["kind"]; player: string; hole: number; key?: string; group?: string; value: any };
 export type CellStatus = "empty" | "pending" | "confirmed" | "conflict" | "rejected";
 
 // Package B B-1/C06 — cache the last round state SCOPED BY IDENTITY (gs:rstate:<code>:<authId>) so an offline
@@ -34,35 +47,67 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // D03 / Obligation 2 — "authorized-ready" is bound to the EXACT socket, identity and session generation it
   // became ready for; it is null until the server's `identified` ack and is re-checked (never just truthy)
   // before any send/replay/recovery, so a reconnect, account switch or session bump invalidates it.
-  const readyRef = useRef<{ sock: WebSocket; authId: string; gen: number; verified: boolean } | null>(null);
+  const readyRef = useRef<{ sock: WebSocket; authId: string; gen: number; verified: boolean; coord: boolean } | null>(null);
   // Fix D — the identity + session that INITIATED the current identify request, captured at send time. The
   // server's `identified` response is accepted only if it still matches this (same pid, same session, same
   // identity), so a delayed response, a logout/relogin, an account switch or a credential rotation that
   // happened after we asked can never be mistaken for readiness of the NEW identity.
   const identifyReqRef = useRef<{ sock: WebSocket; pid: string; authId: string; gen: number; rid: number } | null>(null);
   const identifyNonceRef = useRef(0);               // 2D — correlation nonce for identify requests
+  const wasReadyRef = useRef(false);
   const managedRef = useRef(false);                 // 2D — is this a managed (outing) round? (verification required to score)
   const sessionGen = () => { try { return parseInt(localStorage.getItem("gs:sessionGen") || "0", 10) || 0; } catch { return 0; } };
   // 2D — authorization-ready contract: ready requires the matched `identified` on the current socket/identity/
   // session AND, for a MANAGED round, server-VERIFIED identity. A casual guest needs no verification; a managed
   // participant whose verification FAILED is NOT treated as ready (ops stay queued until their claim resolves),
   // never spamming the server with forbidden writes.
-  const isReady = (sock: WebSocket | null) => { const r = readyRef.current; return !!(r && sock && r.sock === sock && sock.readyState === 1 && r.authId === authIdOf() && r.gen === sessionGen() && (!managedRef.current || r.verified)); };
+  const isReady = (sock: WebSocket | null) => { const r = readyRef.current; return !!(r && sock && r.sock === sock && sock.readyState === 1 && r.authId === authIdOf() && r.gen === sessionGen() && (!managedRef.current || r.verified || r.coord)); };
   const meRef = useRef(me); meRef.current = me;
   // The authorization identity a score is made under; replay is scoped to it so a pending op is never
   // replayed under a different identity after an account switch / logout / credential rotation.
   const authIdOf = () => `${guestAuthId()}:${meRef.current || ""}`;
-  const [state, setState] = useState<RoundState | null>(() => loadCachedState(code, `${guestAuthId()}:${me || ""}`));
+  // Side-game picks (src/lib/pickQueue.ts) live in the scoring outbox, scoped to this round AND this identity.
+  // pickHeldRef: this identity's waiting picks as last read from the outbox. pickLocalRef: taps whose storage write
+  // is still in flight. Together they are laid over every state shown, so the golfer keeps seeing what they tapped;
+  // another identity's picks are never in either.
+  const pickHeldRef = useRef<PickMap>({});
+  const pickLocalRef = useRef<PickMap>({});
+  const pickErrRef = useRef(false);
+  const notStoredRef = useRef<NotStored[]>([]);
+  const endedRef = useRef<string | null>(null);              // why the round takes no changes, once it has said so
+  const pendingListRef = useRef<outbox.OutboxEntry[]>([]);   // this identity's waiting score changes, as last read
+  const pickOverlay = (): PickMap => ({ ...pickHeldRef.current, ...pickLocalRef.current });
+  const cachedRef = useRef<RoundState | null>(null);
+  const [state, setState] = useState<RoundState | null>(() => (cachedRef.current = loadCachedState(code, `${guestAuthId()}:${me || ""}`)));
   const stateRef = useRef<RoundState | null>(state); stateRef.current = state;
   const storageErrRef = useRef(false);
   const serverBaseRef = useRef<any>(null);   // Fix E — the last authoritative server state (base, before optimistic overlay)
   // 2E — automatic bounded retry/backoff for transiently-deferred ops, so the golfer never has to reconnect
   // or manage sync by hand. Reset on any successful ack; cleared on disconnect (reconnect replays anyway).
   const retryRef = useRef<{ attempts: number; timer: ReturnType<typeof setTimeout> | null }>({ attempts: 0, timer: null });
+  // Ack watchdog bookkeeping: how many score changes are waiting, since when, and when the round last answered one.
+  const pendingNRef = useRef(0), pendingSinceRef = useRef(0), lastAckRef = useRef(0);
+  const readRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(false);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; if (readRetryRef.current) clearTimeout(readRetryRef.current); }; }, []);
+  // The round answered, but its club assigns the seats and this phone is not confirmed for this one: nothing is sent.
+  const seatUnconfirmed = () => { const r = readyRef.current, s = wsRef.current; return !!r && !!s && r.sock === s && s.readyState === 1 && r.authId === authIdOf() && r.gen === sessionGen() && !isReady(s); };
   const refreshSync = async () => {
     const who = authIdOf(), g = sessionGen();   // 2E — never apply a stale async read after an identity/session change
-    try { const [pendingList, conflicts, rejections] = await Promise.all([outbox.pending(code, who), outbox.conflicts(code, who), outbox.rejections(code, who)]); if (authIdOf() !== who || sessionGen() !== g) return; setSyncInfo({ pending: pendingList.length, pendingList, conflicts, rejections, storageError: storageErrRef.current, durable: outbox.durable() }); }
-    catch { /* */ }
+    try {
+      const [pendingList, conflicts, rejections, pickList, pickRefused, picksElsewhere, scoresElsewhere, otherSeat] = await Promise.all([outbox.pending(code, who), outbox.conflicts(code, who), outbox.rejections(code, who), outbox.pending(code, who, "picks"), outbox.refusedPicks(code, who), outbox.picksHeldElsewhere(code, who), outbox.scoresHeldElsewhere(code, who), outbox.heldUnderOtherSeats(code, who)]);
+      if (authIdOf() !== who || sessionGen() !== g) return;
+      const waiting = pendingList.filter((e) => !e.unavailable).length + pickList.length;   // the ack watchdog covers picks too
+      if (waiting && !pendingNRef.current) pendingSinceRef.current = Date.now(); pendingNRef.current = waiting;
+      pickHeldRef.current = pickMapOf(pickList); pendingListRef.current = pendingList;
+      setSyncInfo({ pending: pendingList.length, pendingList, conflicts, rejections, storageError: storageErrRef.current, durable: outbox.durable(), picks: pickList.length, pickRefused, picksElsewhere, pickStoreError: pickErrRef.current, scoresElsewhere, otherSeat, ended: endedRef.current, notStored: notStoredRef.current, seatUnconfirmed: seatUnconfirmed() });
+    }
+    catch {
+      // The phone's storage cannot be read. What is known without it is still said (a score that was not kept, above all),
+      // and it is read again shortly. This used to leave the screen on LIVE.
+      if (authIdOf() === who && sessionGen() === g) setSyncInfo((s) => ({ ...s, storageError: true, durable: outbox.durable(), notStored: notStoredRef.current, pickStoreError: pickErrRef.current }));
+      if (mountedRef.current) { if (readRetryRef.current) clearTimeout(readRetryRef.current); readRetryRef.current = setTimeout(() => { readRetryRef.current = null; void refreshSync(); }, 5000); }
+    }
   };
   // The basis for a new edit is the AUTHORITATIVE server revision last observed for that cell (from broadcast
   // state.cellMeta), so an incoming broadcast updates it (B1-C04). 0 until the cell has a server revision.
@@ -78,6 +123,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     try { const ck = outbox.cellKeyFor(kind, player, hole, key, group); return Number(ackedRevRef.current[ck]) || 0; } catch { return 0; }
   };
   const [missing, setMissing] = useState(false);
+  // The server refused a self-join (a club-run outing whose groups come from registration, or a foursome that does
+  // not exist). The golfer was added on this screen only; the refusal takes them off again and says why.
+  const [joinRefused, setJoinRefused] = useState<{ reason: string; n: number } | null>(null);
   const [testOnly, setTestOnly] = useState(false); // GAP-4a: refused as a GS2 Test Golf Club round (testers only)
   const [positions, setPositions] = useState<Record<string, { lat: number; lng: number; acc?: number; ts: number }>>({});
   const wsRef = useRef<WebSocket | null>(null);
@@ -143,10 +191,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // Try the current host first; if the socket can't connect (e.g. the custom domain
     // is briefly not carrying WebSockets after a deploy), fall back to the worker's
     // always-on address so the round never hangs on "Connecting…".
-    const FALLBACK_HOST = "greenside.smiller6100.workers.dev";
-    // A copy of the app served from this machine (development, the test suites) is not the live site and never
-    // reaches for it: the fallback exists for the public domain only.
-    const hosts = location.host === FALLBACK_HOST || isLoopbackHost(location.hostname) ? [location.host] : [location.host, FALLBACK_HOST];
+    const hosts = roundHosts(location.host, location.hostname);
     let hostIdx = 0;
     let fails = 0;
     let opened = false, probed = false;   // LOAD9 — the one-time existence check for a server without 4404
@@ -155,7 +200,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // it was opened for is remembered so a sign-out / switch on this device closes it at once (see onAcct below).
     let sbxAcct: string | null = null;
     // Refused for good: stop, show "Round not found", and drop every copy of this test round's state kept on the device.
-    const gone = () => { alive = false; clearTimeout(retry); setConnected(false); setTestOnly(true); setMissing(true); try { for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key && key.startsWith(`gs:rstate:${code}:`)) localStorage.removeItem(key); } } catch { /* */ } };
+    const gone = () => { alive = false; clearTimeout(retry); setConnected(false); setTestOnly(true); setMissing(true); endRound("no-access"); try { for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key && key.startsWith(`gs:rstate:${code}:`)) localStorage.removeItem(key); } } catch { /* */ } };
     // LOAD9 — connect() is SYNCHRONOUS for an ordinary round: the socket is created in the same task as the mount, with
     // no request of any kind in front of it. Only a round this device already knows (for the signed-in account) to be
     // a test-course round asks for its ticket first, because that socket cannot open without one.
@@ -187,8 +232,10 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
             // THIS socket and that identity/session is still current; a mismatched or stale response is ignored.
             const req = identifyReqRef.current;
             if (req && req.sock === sock && d.rid === req.rid && String(d.pid || "") === req.pid && authIdOf() === req.authId && sessionGen() === req.gen) {
-              readyRef.current = { sock, authId: authIdOf(), gen: sessionGen(), verified: !!d.verified };
-              replayOutbox(sock);
+              readyRef.current = { sock, authId: authIdOf(), gen: sessionGen(), verified: !!d.verified, coord: d.coord === true }; wasReadyRef.current = isReady(sock);
+              endedRef.current = null;
+              settleMarks();
+              if (isReady(sock)) replayOutbox(sock); else refreshSync();
               reportRef.current = null; reportSyncRef.current(true); // WS-LG (at once: scores held while offline are announced before they are acknowledged)
             }
           }
@@ -201,6 +248,11 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
             const r = tracker.onDelta(serverBaseRef.current, d);
             if (r.resync) { try { sock.send(JSON.stringify({ type: "snapshot" })); } catch { /* */ } }
             if (r.state) reconcile(r.state);
+          }
+          else if (d.type === "joinRefused") {
+            const mine = meRef.current;
+            if (mine) setState((st) => (st && st.players.some((p) => p.id === mine && !(p as any).gid) ? { ...st, players: st.players.filter((p) => p.id !== mine) } : st));
+            setJoinRefused((x) => ({ reason: String(d.reason || ""), n: (x ? x.n : 0) + 1 }));
           }
           else if (d.type === "session" && d.sk && d.pid) { try { localStorage.setItem(`gs:sk:${code}:${d.pid}`, d.sk); } catch { /* */ } if (d.pid === meRef.current) { skRef.current = d.sk; const s = wsRef.current; if (s && s.readyState === 1) identify(s); } }
           else if (d.type === "shareAck" && d.id) {
@@ -232,8 +284,10 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           // retried automatically with bounded backoff — never a terminal rejection, never a false "saved".
           // A1 — on a terminal rejection the display reverts to the authoritative value (server base + the still-
           // pending overlay); the refused attempt stays listed (editor issue + review bar) for Try again / Discard.
-          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) { retryRef.current.attempts = 0; if (d.cellKey && d.rev != null) ackedRevRef.current[String(d.cellKey)] = Number(d.rev) || 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(() => { if (serverBaseRef.current) reconcile(serverBaseRef.current); refreshSync(); }); else refreshSync(); }
-          else if (d.type === "opConflict" && d.opId) { outbox.markConflict(d.opId, Number(d.server?.rev) || 0, d.server?.value).then(refreshSync); }
+          else if (d.type === "opAck" && d.opId) { lastAckRef.current = Date.now(); if (d.applied || d.dup) { retryRef.current.attempts = 0; if (d.cellKey && d.rev != null) ackedRevRef.current[String(d.cellKey)] = Number(d.rev) || 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error && String(d.cellKey || "").startsWith("pick:")) { const shown = pickOverlay(); /* a refused pick is KEPT, flagged with the reason (and the value the round holds), and comes off the display */ (d.error === "superseded" ? outbox.markSuperseded(d.opId, d.serverValue ?? null, d.rev) : outbox.markRejected(d.opId, String(d.error))).then(async () => { await refreshSync(); relayPicks(shown); }); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(() => { if (serverBaseRef.current) reconcile(serverBaseRef.current); refreshSync(); }); else refreshSync(); }
+          // The round is closed for good (a reset outing): what this identity still holds for it can never be delivered.
+          else if (d.type === "retired") endRound("round-ended");
+          else if (d.type === "opConflict" && d.opId) { lastAckRef.current = Date.now(); outbox.markConflict(d.opId, Number(d.server?.rev) || 0, d.server?.value).then(refreshSync); }
         } catch { /* ignore */ }
       };
       sock.onclose = (e) => {
@@ -242,8 +296,8 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
         if (retryRef.current.timer) { clearTimeout(retryRef.current.timer); retryRef.current.timer = null; }   // 2E — reconnect will replay
         setConnected(false);
         if (wantRef.current) setShareStatus("pending"); // sharing is not confirmed while disconnected
-        if (e.code === 4404) { setMissing(true); return; }
-        if (!opened && !probed) { probed = true; fetch(`/api/round/${code}`, { headers: sbxHeaders(code), cache: "no-store" }).then(async (r) => { if (alive && r.status === 404) { alive = false; clearTimeout(retry); setMissing(true); } else if (alive && r.status === 403) { const b: any = await r.json().catch(() => null); if (!b || b.error !== "sandbox-auth") return; /* P12R §3 / P12R3 — a test-course round: ask for this account's pass; refused means the round is not this account's to open */ const m = await sbxMint(code); if (!alive) return; if (m === "denied") gone(); else probed = false; } }).catch(() => { /* offline: keep retrying */ }); }   // LOAD9 safety net
+        if (e.code === 4404) { setMissing(true); endRound("round-gone"); /* picks still held for a round that no longer exists: flagged, shown on that screen */ return; }
+        if (!opened && !probed) { probed = true; fetch(`/api/round/${code}`, { headers: sbxHeaders(code), cache: "no-store" }).then(async (r) => { if (alive && r.status === 404) { alive = false; clearTimeout(retry); setMissing(true); endRound("round-gone"); } else if (alive && r.status === 403) { const b: any = await r.json().catch(() => null); if (!b || b.error !== "sandbox-auth") return; /* P12R §3 / P12R3 — a test-course round: ask for this account's pass; refused means the round is not this account's to open */ const m = await sbxMint(code); if (!alive) return; if (m === "denied") gone(); else probed = false; } }).catch(() => { /* offline: keep retrying */ }); }   // LOAD9 safety net
         fails++;
         if (fails >= 3 && hosts.length > 1) { hostIdx = (hostIdx + 1) % hosts.length; fails = 0; } // switch hosts
         retry = setTimeout(connect, 1200);
@@ -259,11 +313,28 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     connect();
     // P12R3 — sign-out or account switch (this tab or another): a test-course socket opened for the previous account is
     // closed now; the reconnect then has to earn access for whoever is signed in (nobody: "Round not found").
-    const onAcct = () => { if (sbxAcct && getAccount()?.id !== sbxAcct) { sbxAcct = null; probed = false; opened = false; try { wsRef.current?.close(); } catch { /* */ } } };
+    // Ack watchdog. A phone on a poor connection can hold a socket that looks open but carries nothing: scores sat on
+    // "Saving..." until the system noticed, which can take minutes. If score changes have been waiting ACK_WATCH_MS
+    // with no answer on a ready socket, send them again (safe: the round answers a repeat as a duplicate); if that
+    // is not answered either, drop the socket and reconnect, which replays them.
+    const ACK_WATCH_MS = 8000; const wd = { stage: 0, at: 0 };
+    const watch = setInterval(() => {
+      const s = wsRef.current, now = Date.now();
+      if (!alive || !s || !isReady(s) || !pendingNRef.current) { wd.stage = 0; wd.at = 0; return; }
+      const since = Math.max(pendingSinceRef.current, lastAckRef.current, wd.at);
+      if (lastAckRef.current > wd.at) wd.stage = 0;
+      if (now - since < ACK_WATCH_MS) return;
+      if (wd.stage === 0) { wd.stage = 1; wd.at = now; void replayOutbox(s); return; }
+      wd.stage = 0; wd.at = now;
+      const onclose = s.onclose; s.onclose = null; s.onmessage = null; s.onerror = null;
+      try { s.close(); } catch { /* */ }
+      if (onclose) onclose.call(s, { code: 1006 } as CloseEvent);
+    }, 2000);
+    const onAcct = () => { identityChangedRef.current(); if (sbxAcct && getAccount()?.id !== sbxAcct) { sbxAcct = null; probed = false; opened = false; try { wsRef.current?.close(); } catch { /* */ } } };
     const onStore = (e: StorageEvent) => { if (e.key === "gs:account" || e.key === null) onAcct(); };
     window.addEventListener("gs-account", onAcct); window.addEventListener("storage", onStore);
 
-    return () => { window.removeEventListener("gs-account", onAcct); window.removeEventListener("storage", onStore); alive = false; clearTimeout(retry); if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; } wsRef.current?.close(); };
+    return () => { window.removeEventListener("gs-account", onAcct); window.removeEventListener("storage", onStore); alive = false; clearTimeout(retry); clearInterval(watch); if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; } wsRef.current?.close(); };
   }, [code]);
 
   // Re-announce identity when the claimed player or admin token changes mid-session; reload this
@@ -287,14 +358,14 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       const authId = authIdOf();
       const gen = sessionGen();                                   // D03 — capture the session generation
       if (!isReady(sock)) return;                                 // Obligation 2 — must be authorized-ready on THIS socket
-      const list = await outbox.pending(code, authId);
+      const list = await outbox.toSend(code, authId);   // score changes and side-game picks, oldest first
       // D03 — REVALIDATE the current identity + session generation AFTER the async read, not just per entry:
       // an account switch / logout / relogin during the await invalidates the whole replay.
       if (authIdOf() !== authId || sessionGen() !== gen || wsRef.current !== sock || !isReady(sock)) return;
       for (const e of list) {
         if (e.authId !== authId) continue;
         if (authIdOf() !== authId || sessionGen() !== gen || !isReady(sock)) break;  // stale session / replaced socket / not ready
-        try { sock.send(JSON.stringify({ type: "op", op: e })); } catch { /* */ }
+        try { sock.send(JSON.stringify({ type: "op", op: outbox.isPick(e) ? pickWire(e) : e })); } catch { /* */ }
       }
       refreshSync();
     } catch { /* */ }
@@ -312,10 +383,72 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // B1-C07 — reconcile: set the authoritative server state as the BASE, then re-overlay THIS identity's
   // pending optimistic edits so an incoming broadcast never erases newer local edits. Cache (identity-scoped)
   // for offline reload. Runs async; the overlay is applied on top of the just-set base.
+  // The base under the pick overlay: the round's last authoritative state, or the cached one before any arrived.
+  const pickBase = (): any => serverBaseRef.current ?? cachedRef.current;
+  // Re-lay the pick overlay after it LOST entries (a refusal, a failed store, an identity change): every pick that
+  // was shown and is no longer held goes back to the value the base holds, then what is still held is laid over.
+  // Only pick values are touched; nothing else on screen is rebuilt.
+  const relayPicks = (shown: PickMap) => {
+    const now = pickOverlay(), base = pickBase(), undo: PickMap = {};
+    if (base) for (const p of Object.values(shown)) if (!now[p.k]) undo[p.k] = p.t === "wolf" ? { ...p, v: (base.wolf || {})[p.hole] ?? null } : p.t === "bbb" ? { ...p, v: ((base.bbb || {})[p.hole] || {})[p.which] ?? null } : { ...p, v: !pickSatisfied(base, { ...p, v: false }) };
+    setState((s) => overlayPicks(overlayPicks(s, undo), now));
+  };
+  // The round is gone or closed for good: flag what this identity still holds for it, so the golfer is told.
+  // Score changes are only MARKED (they stay queued, in case the round can take them again) and the golfer is told, on
+  // this screen and on Home. They used to wait for good without a word.
+  const endRound = (why: string) => { endedRef.current = why; if (why !== "no-access") endPicks(why); outbox.markUnavailable(code, authIdOf(), why).then(refreshSync).catch(() => { refreshSync(); /* storage unreadable: they stay held */ }); };
+  // The round answered. Ready: a mark left by an earlier answer goes. Not ready (seat not confirmed): the mark says that,
+  // so Home gives the reason, and the background sender leaves the round for later instead of holding a connection.
+  const settleMarks = () => { const why = seatUnconfirmed() ? SEAT_UNCONFIRMED : null; outbox.markUnavailable(code, authIdOf(), why).then((n) => { if (n) refreshSync(); }).catch(() => { /* the mark only affects a notice */ }); };
+  // A change just queued on a round that takes none: said at once, not "Saving".
+  const markIfBlocked = () => { if (endedRef.current) endRound(endedRef.current); else if (seatUnconfirmed()) settleMarks(); };
+  const endPicks = (why: string) => { const shown = pickOverlay(); outbox.refusePendingPicks(code, authIdOf(), why).then(async (n) => { if (!n) return; await refreshSync(); relayPicks(shown); }).catch(() => { /* storage unreadable: they stay held */ }); };
+  // The identity changed (seat, account switch, sign-out, sign-in): the previous identity's picks come off the display
+  // and out of the counts at once and stay in the outbox under their own identity; the socket is identified again, so
+  // nothing is sent until the round has answered for the NEW identity.
+  const identityChanged = async () => {
+    const shown = pickOverlay(); pickHeldRef.current = {}; pickLocalRef.current = {}; pickErrRef.current = false;
+    const was = pendingListRef.current.filter((e) => e.authId !== authIdOf());
+    const mine = notStoredRef.current.filter((x) => x.authId === authIdOf()); if (mine.length !== notStoredRef.current.length) { notStoredRef.current = mine; if (!mine.length) storageErrRef.current = false; }
+    const s = wsRef.current; if (s && s.readyState === 1) { const q = identifyReqRef.current; if (!q || q.sock !== s || q.authId !== authIdOf() || q.gen !== sessionGen()) { readyRef.current = null; identify(s); } }   // not already asked for this identity
+    await refreshSync(); relayPicks(shown);
+    // The previous identity's undelivered scores come off the display too (this golfer did not enter them), and this
+    // identity's own go on. The round's values stay.
+    if (was.length && pickBase()) { for (const e of was) revertCell(e); for (const e of pendingListRef.current) applyOptimistic(e.kind, e.player, e.hole, e.value, e.key, e.group); }
+  };
+  const identityChangedRef = useRef(identityChanged); identityChangedRef.current = identityChanged;
+  // One pick: shown at once, stored in the outbox (replacing this identity's earlier pick for the same key), then
+  // sent if the socket is identified for this identity; otherwise the replay after the next `identified` sends it.
+  const queuePick = async (p: PickIntent) => {
+    const authId = authIdOf(), f = pickOpFields(p);
+    pickLocalRef.current = { ...pickLocalRef.current, [p.k]: p };
+    setState((s) => overlayPicks(s, { [p.k]: p }));
+    try {
+      const op = await outbox.enqueuePick({ code, env: String((stateRef.current as any)?.env || "prod"), scorer: devRef.current, authId, kind: "pick", player: "", hole: f.hole, key: f.key, value: f.value, extra: f.extra, basis: cellBasis("pick", "", p.hole, p.k) });
+      storageErrRef.current = false; pickErrRef.current = false;
+      if (authIdOf() === authId) {
+        if (pickLocalRef.current[p.k] === p) pickHeldRef.current = { ...pickHeldRef.current, [p.k]: p };
+        const s = wsRef.current;
+        if (isReady(s)) { try { s!.send(JSON.stringify({ type: "op", op: pickWire(op) })); } catch { /* stays queued */ } }
+      }
+      if (pickLocalRef.current[p.k] === p) { const l = { ...pickLocalRef.current }; delete l[p.k]; pickLocalRef.current = l; }
+    } catch {
+      // Not stored: it is NOT kept. Take it off the display and say so (never shown as saved).
+      const shown = pickOverlay();
+      if (pickLocalRef.current[p.k] === p) { const l = { ...pickLocalRef.current }; delete l[p.k]; pickLocalRef.current = l; }
+      storageErrRef.current = true; pickErrRef.current = true; relayPicks(shown);
+    }
+    refreshSync();
+  };
   const reconcile = (serverState: any) => {
     serverBaseRef.current = serverState;   // Fix E — remember the authoritative base so a discard can restore it
-    managedRef.current = !!serverState?.outing;   // 2D — a managed round requires verified identity to be ready
-    setState(serverState);
+    // 2D — a round whose seats are assigned (registration, tournament) takes scores only from a confirmed seat or the
+    // organizer: the server's own rule (GolfRound.canEditWho). A plain outing takes them from any golfer in the group. This
+    // used to hold back every outing: an organizer without a seat, or a phone without its seat key, stayed on "Saving".
+    managedRef.current = !!serverState?.outing && !!(serverState?.regManaged || serverState?.tournament);
+    // Side-game picks this identity still holds stay laid over the state until the round ANSWERS them (an opAck).
+    setState(overlayPicks(serverState, pickOverlay()));
+    const readyNow = isReady(wsRef.current); if (readyNow !== wasReadyRef.current) { wasReadyRef.current = readyNow; settleMarks(); if (readyNow) void replayOutbox(wsRef.current!); else refreshSync(); }
     try { localStorage.setItem(RSTATE(code, authIdOf()), JSON.stringify(serverState)); } catch { /* */ }
     outbox.pending(code, authIdOf()).then((list) => { for (const e of list) applyOptimistic(e.kind, e.player, e.hole, e.value, e.key, e.group); }).catch(() => {});
   };
@@ -332,6 +465,16 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     });
   };
 
+  // Put one cell back to the value the round holds (its last state, or the cached one before any arrived).
+  const revertCell = (c: { kind: string; player: string; hole: number; group?: string }) => {
+    const base = pickBase();
+    setState((s) => {
+      if (!s) return s;
+      const back = (field: string, who: string) => { const all: any = { ...((s as any)[field] || {}) }, row: any = { ...(all[who] || {}) }, v = base?.[field]?.[who]?.[c.hole]; if (v === undefined) delete row[c.hole]; else row[c.hole] = v; all[who] = row; return { ...s, [field]: all } as any; };
+      return c.kind === "teamScore" ? back("teamScores", String(c.group || "")) : c.kind === "stat" ? back("stats", c.player) : back("scores", c.player);
+    });
+  };
+
   // The one durable scoring entry point: persist to the outbox FIRST, then echo optimistically, then send if
   // connected. A storage failure is surfaced (never presented as saved). Idempotent + revision-gated server-side.
   const sendOp = useCallback(async (kind: outbox.OutboxEntry["kind"], player: string, hole: number, value: any, key?: string, group?: string, explicitBasis?: number) => {
@@ -344,14 +487,21 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     const env = String((stateRef.current as any)?.env || "prod");
     const authId = authIdOf();
     const basis = explicitBasis != null ? explicitBasis : cellBasis(kind, player, hole, key, group);
+    const cell = outbox.cellKeyFor(kind, player, hole, key, group);
     try {
       const op = await outbox.enqueueOp({ code, env, scorer: devRef.current, authId, kind, player, hole, value, key, group, basis });  // atomic persist-on-commit
-      storageErrRef.current = false;
+      storageErrRef.current = false; notStoredRef.current = notStoredRef.current.filter((x) => x.cell !== cell);
+      if (authIdOf() === authId) markIfBlocked();
       // D03 — send only when AUTHENTICATED-ready on the current socket for this identity; otherwise the op
       // stays durably queued and is sent by replay after the next `identified`.
       const s = wsRef.current;
       if (isReady(s) && authIdOf() === authId) { try { s.send(JSON.stringify({ type: "op", op })); } catch { /* */ } }
-    } catch { storageErrRef.current = true; }  // B1-C01 — a storage failure is surfaced, never shown as saved
+    } catch {   // B1-C01 — a storage failure is surfaced, never shown as saved
+      storageErrRef.current = true;
+      // The value was not kept and not sent, so it comes off the display, and it stays listed until it is entered again
+      // or dismissed. (It used to stay on the card, and the warning went away with the next score that did save.)
+      if (authIdOf() === authId) { notStoredRef.current = [...notStoredRef.current.filter((x) => x.cell !== cell), { cell, authId, kind, player, hole, key, group, value }]; revertCell({ kind, player, hole, group }); try { for (const e of await outbox.pending(code, authId)) applyOptimistic(e.kind, e.player, e.hole, e.value, e.key, e.group); } catch { /* */ } }
+    }
     refreshSync();
   }, [code]);
 
@@ -374,6 +524,8 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       applyOptimistic(entry.kind, entry.player, entry.hole, entry.value, entry.key, entry.group);
       const op = await outbox.enqueueOp({ code, env: String((stateRef.current as any)?.env || "prod"), scorer: devRef.current, authId, kind: entry.kind, player: entry.player, hole: entry.hole, value: entry.value, key: entry.key, group: entry.group, basis });
       await outbox.resolveConflict(entry.opId);                   // replacement durable -> now safe to drop the old record
+      storageErrRef.current = notStoredRef.current.length > 0;
+      if (authIdOf() === authId) markIfBlocked();
       const s = wsRef.current;
       if (isReady(s) && authIdOf() === authId) { try { s.send(JSON.stringify({ type: "op", op })); } catch { /* */ } }
     } catch { storageErrRef.current = true; }                     // keep the original conflict recoverable
@@ -397,6 +549,18 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     refreshSync();
   }, []);
 
+  const dismissNotStored = useCallback(() => { notStoredRef.current = []; storageErrRef.current = false; refreshSync(); }, []);
+  // Changes the round could not take (it is gone or closed): discard exactly the ones listed. False when the phone
+  // could not remove them; they are still held then.
+  const discardHeld = useCallback(async (list: outbox.OutboxEntry[]): Promise<boolean> => {
+    try { await outbox.discardOwn(list.map((e) => e.opId), authIdOf()); } catch { return false; }
+    // As with "Use theirs": the round's record of an unresolved conflict is closed too (league eligibility reads it).
+    const s = wsRef.current; if (isReady(s)) for (const e of list) if (e.conflict) { try { s!.send(JSON.stringify({ type: "conflictAck", opId: e.opId })); } catch { /* */ } }
+    for (const e of list) if (e.authId === authIdOf()) revertCell(e);
+    await refreshSync(); for (const e of pendingListRef.current) applyOptimistic(e.kind, e.player, e.hole, e.value, e.key, e.group);
+    return true;
+  }, []);
+
   // A1 — "Try again" for a terminally-rejected op: re-enqueue the SAME value as a NEW op (new opId, fresh basis)
   // and drop the rejected record only once the replacement is durably stored. Never a duplicate apply: the old
   // op was never applied and is never replayed; the new op is idempotent by its own opId.
@@ -418,50 +582,50 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     return hasValue ? "confirmed" : "empty";
   }, [syncInfo]);
 
-  const sendWolfPick = useCallback((hole: number, partner: string | null) => {
-    wsRef.current?.send(JSON.stringify({ type: "wolfPick", hole, partner }));
-    setState((s) => {
-      if (!s) return s;
-      const wolf = { ...(s.wolf || {}) };
-      if (partner === null) delete wolf[hole]; else wolf[hole] = partner;
-      return { ...s, wolf };
-    });
-  }, []);
-
-  const sendBbb = useCallback((hole: number, which: "bingo" | "bango" | "bongo", player: string | null) => {
-    wsRef.current?.send(JSON.stringify({ type: "bbbPick", hole, which, player }));
-    setState((s) => {
-      if (!s) return s;
-      const bbb = { ...(s.bbb || {}) };
-      const cur = { ...(bbb[hole] || {}) };
-      if (player === null) delete cur[which]; else cur[which] = player;
-      bbb[hole] = cur;
-      return { ...s, bbb };
-    });
-  }, []);
-
+  // Wolf, Bingo Bango Bongo and presses go through the pick queue: kept on the phone until the round shows them,
+  // so a tap made with no signal (or just before the tab is closed) is not lost.
+  const sendWolfPick = useCallback((hole: number, partner: string | null) => { void queuePick(wolfIntent(hole, partner)); }, []);
+  const sendBbb = useCallback((hole: number, which: "bingo" | "bango" | "bongo", player: string | null) => { void queuePick(bbbIntent(hole, which, player)); }, []);
+  // A press is sent as the state WANTED ("on" or "off"), read from what the golfer sees at the tap: never "flip it".
   const sendPress = useCallback((game: "sixes" | "nassau", hole: number) => {
-    wsRef.current?.send(JSON.stringify({ type: "press", game, hole }));
-    setState((s) => {
-      if (!s) return s;
-      const presses: any = { ...(s.presses || {}) };
-      const arr = [...(presses[game] || [])];
-      const i = arr.indexOf(hole);
-      if (i >= 0) arr.splice(i, 1); else arr.push(hole);
-      presses[game] = arr;
-      return { ...s, presses };
-    });
+    const on = (((stateRef.current as any)?.presses?.[game] || []) as number[]).includes(hole);
+    void queuePick(pressIntent(game, hole, !on));
   }, []);
+  // A refused pick: dismiss it (the round's value stands), or ask again as a NEW operation against the pick as it is
+  // now. Only this identity's own; the retry replaces the refused record in the same storage transaction.
+  const dismissPick = useCallback(async (entry: outbox.OutboxEntry) => { if (entry.authId === authIdOf()) await outbox.discardRejected(entry.opId); refreshSync(); }, []);
+  const retryPick = useCallback(async (entry: outbox.OutboxEntry) => {
+    if (entry.authId !== authIdOf()) { refreshSync(); return; }
+    const p = intentOfEntry(entry);
+    if (p) await queuePick({ ...p, at: Date.now() }); else { await outbox.discardRejected(entry.opId); refreshSync(); }
+  }, []);
+  const dismissPickStoreError = useCallback(() => { pickErrRef.current = false; if (!notStoredRef.current.length) storageErrRef.current = false; refreshSync(); }, []);
+
+  // Actions that are NOT queued (round settings, roster changes, chat, contest entries): they need the live socket.
+  // With no connection they used to be echoed on screen and silently dropped. sendLive sends only on an open socket;
+  // otherwise nothing is echoed, the action is reported (liveBlocked) and the caller gets false, so the screen can
+  // keep what the golfer typed and say it was not saved.
+  const [liveBlocked, setLiveBlocked] = useState<{ what: string; n: number } | null>(null);
+  const sendLive = (what: string, msg: Record<string, unknown>): boolean => {
+    const s = wsRef.current;
+    if (s && s.readyState === 1) { try { s.send(JSON.stringify(msg)); return true; } catch { /* fall through */ } }
+    setLiveBlocked((x) => ({ what, n: (x ? x.n : 0) + 1 }));
+    return false;
+  };
+  const clearLiveBlocked = useCallback(() => setLiveBlocked(null), []);
+  useEffect(() => { if (connected) setLiveBlocked(null); }, [connected]);   // back online: the note has done its job
 
   const sendSixesMode = useCallback((mode: "points" | "skins") => {
-    wsRef.current?.send(JSON.stringify({ type: "setMode", game: "sixes", mode }));
+    if (!sendLive("The Sixes scoring change", { type: "setMode", game: "sixes", mode })) return false;
     setState((s) => (s ? { ...s, sixesMode: mode } : s));
+    return true;
   }, []);
 
   const sendAddPlayer = useCallback((player: { id: string; name: string; hcp: number; group?: string }) => {
-    wsRef.current?.send(JSON.stringify({ type: "addPlayer", ...player }));
+    if (!sendLive("Joining the round", { type: "addPlayer", ...player })) return false;
     setState((s) => (s && !s.players.some((p) => p.id === player.id)
       ? { ...s, players: [...s.players, player as any] } : s));
+    return true;
   }, []);
 
   const sendTeamScore = useCallback((group: string, hole: number, strokes: number) => { void sendOp("teamScore", "", hole, strokes, undefined, group); }, [sendOp]);
@@ -470,19 +634,21 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const sendTeamClear = useCallback((group: string, hole: number) => { void sendOp("teamScore", "", hole, null, undefined, group); }, [sendOp]);
 
   const sendTeamMode = useCallback((token: string, mode: "bestball" | "best2" | "scramble") => {
-    wsRef.current?.send(JSON.stringify({ type: "setTeamMode", token, mode }));
+    if (!sendLive("The team format change", { type: "setTeamMode", token, mode })) return false;
     setState((s) => (s ? { ...s, teamMode: mode } : s));
+    return true;
   }, []);
 
   const sendDeleteGroup = useCallback((token: string, group: string) => {
-    wsRef.current?.send(JSON.stringify({ type: "deleteGroup", token, group }));
+    return sendLive("Deleting the group", { type: "deleteGroup", token, group });
   }, []);
   const sendRemovePlayer = useCallback((token: string, id: string) => {
-    wsRef.current?.send(JSON.stringify({ type: "removePlayer", token, id }));
+    return sendLive("Removing the golfer", { type: "removePlayer", token, id });
   }, []);
   const sendSetRules = useCallback((token: string, rules: { handicapMode?: string; formats?: Record<string, boolean>; games?: Record<string, boolean>; stakes?: Record<string, number>; teams?: string[] }) => {
-    wsRef.current?.send(JSON.stringify({ type: "setRules", token, ...rules }));
+    if (!sendLive("The round settings", { type: "setRules", token, ...rules })) return false;
     setState((s) => (s && rules.handicapMode ? { ...s, handicapMode: rules.handicapMode as any } : s));
+    return true;
   }, []);
 
   // Consent enable: record intent, request a generation; shows "pending" until shareAck. If offline,
@@ -516,11 +682,11 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     wsRef.current?.send(JSON.stringify({ type: "endPositions" }));
   }, []);
   const sendChat = useCallback((name: string, text: string) => {
-    wsRef.current?.send(JSON.stringify({ type: "chat", name, text }));
+    return sendLive("Your message", { type: "chat", name, text });
   }, []);
   const sendStat = useCallback((id: string, hole: number, key: "fir" | "putts", val: boolean | number | "L" | "R" | null) => { void sendOp("stat", id, hole, val, key); }, [sendOp]);
   const sendContest = useCallback((kind: "ctp" | "long", hole: number, playerId: string, dist: number) => {
-    wsRef.current?.send(JSON.stringify({ type: "contest", kind, hole, playerId, dist }));
+    return sendLive("Your contest entry", { type: "contest", kind, hole, playerId, dist });
   }, []);
 
   // WS-LG — tell the round how many score changes this phone still holds per player that the round hasn't accepted
@@ -562,7 +728,11 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   }, []);
 
   // Keep the sync indicator fresh when identity changes (e.g. the claimed player), and on mount.
-  useEffect(() => { refreshSync(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, code]);
+  // Also re-lays the pick overlay for the identity now in effect (on mount: the picks held from an earlier visit).
+  useEffect(() => { void identityChangedRef.current(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, code]);
+  // A pick queue an earlier development build kept per round code, with no identity (never released): removed, since
+  // it cannot be attributed to anyone.
+  useEffect(() => { try { localStorage.removeItem(`gs:picks:${code}`); } catch { /* */ } }, [code]);
 
   // B-1 — on mount (incl. an OFFLINE reload), overlay the durable outbox's pending ops onto the cached round
   // state so unsynced offline scores are visible before the socket reconnects. Idempotent: the server state
@@ -576,5 +746,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
-  return { state, connected, missing, testOnly, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
+  return { state, connected, missing, testOnly, dismissNotStored, discardHeld, joinRefused, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, dismissPick, retryPick, dismissPickStoreError, liveBlocked, clearLiveBlocked, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
 }

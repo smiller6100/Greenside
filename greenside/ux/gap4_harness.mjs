@@ -83,5 +83,18 @@ export async function startApp(port, { bindings = {} } = {}) {
 export const shotDir = () => { const d = evidenceDir(process.cwd(), "p12", "final"); mkdirSync(d, { recursive: true }); return d; };
 export const until = async (f, ms = 8000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 60)); } };
 export const T = (id) => `[data-testid="${id}"]`;
+// The box of an element once it is on screen and has stopped moving. Measuring in the instant a sheet opens read it
+// mid-slide (a 44px Close button measured 43.99999 during the transform), and measuring a control while its panel
+// re-rendered returned no box at all; both failed only on a busy machine. Wait for the state, then measure.
+export const settledBox = async (loc, ms = 8000) => {
+  await loc.waitFor({ state: "visible", timeout: ms });
+  const t = Date.now(); let prev = null;
+  for (;;) {
+    const b = await loc.boundingBox().catch(() => null);
+    if (b && prev && b.x === prev.x && b.y === prev.y && b.width === prev.width && b.height === prev.height) return b;
+    if (Date.now() - t > ms) return b;
+    prev = b; await new Promise((r) => setTimeout(r, 80));
+  }
+};
 export const text = (pg) => pg.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
 export const noHScroll = (pg) => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);

@@ -169,7 +169,7 @@ const LOADS = [
   { id: "club_tv", hash: `#/tv/${tvKey || "none"}`, signedOut: true },
 ].filter((s) => !ONLY.length || ONLY.includes(s.id));
 
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const OBS = () => {
   window.__pb = { lt: [], cls: 0, readyAt: null, ev: [] };
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__pb.lt.push(Math.round(e.duration)); }).observe({ type: "longtask", buffered: true }); } catch { /* */ }

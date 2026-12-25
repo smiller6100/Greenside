@@ -46,6 +46,8 @@ export default function ClaimCourse({ onClose, onSent }: { onClose: () => void; 
           <label className="clm-f"><span>Your role at the course</span><input value={f.role} onChange={set("role")} maxLength={80} placeholder="e.g. Head professional" data-testid="claim-role" /></label>
           <label className="clm-f"><span>How to reach you at the course</span><input value={f.contact} onChange={set("contact")} maxLength={160} placeholder="Course email or pro shop phone" data-testid="claim-contact" /></label>
           <label className="clm-f"><span>How can GS2 confirm this?</span><textarea value={f.evidence} onChange={set("evidence")} maxLength={2000} rows={4} placeholder="For example: your name on the course website, a course email address we can write to, or who to ask for at the pro shop." data-testid="claim-evidence" /></label>
+          {/* Why Send is not available yet: the button used to stay grey with no reason once every box had something in it. */}
+          {!ready && dirty && <p className="clm-note" data-testid="claim-need">{f.courseName.trim().length < 3 ? "Enter the course name." : f.role.trim().length < 2 ? "Enter your role at the course." : f.contact.trim().length < 5 ? "Enter how GS2 can reach you at the course." : "Say a little more about how GS2 can confirm this (at least 20 characters)."}</p>}
           {err && <p className="err" role="alert" data-testid="claim-err">{err}</p>}
           <button type="submit" className="primary" disabled={!ready || busy} data-testid="claim-send">{busy ? "Sending" : "Send claim"}</button>
         </form>

@@ -3,6 +3,8 @@ import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRigh
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, peekReturnTo, takeReturnTo } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
 import { friendList } from "../lib/friendsApi"; // GAP-4e
+import { undeliveredCount } from "../lib/heldScores";
+import { askConfirm } from "../components/ui/ask9";
 import AccountData from "../components/AccountData"; // GAP-4g
 import { useHandicap } from "../lib/handicap";
 import { APP_VERSION, buildId } from "../lib/appVersion"; // [CLEAN8]
@@ -100,7 +102,7 @@ export default function Profile() {
     if (!/^[A-Za-z0-9_]{3,20}$/.test(v)) { setUState("bad"); return; }
     setUState("checking");
     clearTimeout(uTimer.current);
-    uTimer.current = setTimeout(async () => { const r = await usernameAvailable(v); setUState(!r.valid ? "bad" : r.available ? "free" : "taken"); }, 350);
+    uTimer.current = setTimeout(async () => { const r = await usernameAvailable(v); setUState(r.limited ? "" : !r.valid ? "bad" : r.available ? "free" : "taken"); }, 350);
     return () => clearTimeout(uTimer.current);
   }, [u, authMode]);
 
@@ -133,7 +135,12 @@ export default function Profile() {
   const doClaim = async () => { setBusy(true); setAuthErr(""); setCodeErr(""); const ok = await claimAccount(enterCode.trim()); setBusy(false); if (ok) { setAcc(getAccount()); const d = await syncDown(); if (d) setName(d.name || ""); afterAuth(); } else setCodeErr("That code didn't work — it may have expired."); };
   const doLink = async () => { setLinkCode(""); const c = await mintLinkCode(); if (c) setLinkCode(c); };
   const saveName = async () => { await setAccountName(name.trim()); setAcc(getAccount()); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); };
-  const signOut = () => { clearAccount(); setAcc(null); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); setSection(""); };
+  const signOut = async () => {
+    // Scores entered here and not sent yet stay on this phone for this account; say so before the account goes.
+    const n = acc ? await undeliveredCount(acc.id).catch(() => -1) : 0;
+    if (n < 0 && !(await askConfirm("This phone's storage can't be read right now, so unsent scores can't be checked. Any that exist stay on this phone and are sent only when you sign in here again.", { title: "Sign out anyway?", confirmLabel: "Sign out" }))) return;
+    if (n > 0 && !(await askConfirm(`${n} ${n === 1 ? "change" : "changes"} you made on this phone ${n === 1 ? "has" : "have"} not been sent yet. ${n === 1 ? "It stays" : "They stay"} on this phone and will be sent only when you sign in here again.`, { title: "Sign out with unsent changes?", confirmLabel: "Sign out" }))) return;
+    clearAccount(); setAcc(null); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); setSection(""); };
   // Seed save goes through the shared validated+synced path — strict validation (empty/blank/non-finite
   // never becomes 0), honest status (never reports Saved without persistence), supports plus handicaps.
   const saveSeed = async () => {

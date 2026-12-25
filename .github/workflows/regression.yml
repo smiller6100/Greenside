@@ -1,6 +1,8 @@
 name: Regression (no deploy)
 
-# STATS-CI — full regression on every push to a claude/** review branch, and on demand.
+# STATS-CI — full regression on every push to a claude/** review branch, and on demand: the release gate (gate.yml:
+# the suite in parallel shards, the running-app gates in parallel shards, the accessibility audit and the premium
+# audit, all at the same time), then one result job.
 # This workflow NEVER deploys: it has no Cloudflare secret, no wrangler step, and read-only repository permissions.
 # The only deploy path remains deploy.yml on stage-a-live-course (owner-authorized pushes only).
 on:
@@ -16,84 +18,33 @@ on:
 permissions:
   contents: read
 
-# One run per branch at a time. A run in progress is NOT cancelled by a newer push: the first run (50096517862 on
-# 1020be0) was cancelled mid-a11y by the next push, so it never produced a complete log. A newer push now waits, and
-# only the newest waiting push runs next.
+# One run per branch at a time, and only the newest push matters: a newer push to the same review branch cancels the
+# run in progress (2026-12-24, docs/PROCESS_EFFICIENCY.md). The earlier rule kept a superseded run alive so that it
+# produced a complete log; with the suite split over parallel shards a full run is a few minutes, so the newest commit
+# gets its complete log sooner than the superseded one would have. Deploys are never cancelled (deploy.yml).
 concurrency:
   group: regression-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
+  # The release gate (gate.yml): the suite in parallel shards, the running-app gates in parallel shards, the
+  # accessibility audit and the premium audit, all at the same time, then one verdict. The same gate guards a deploy.
+  gate:
+    uses: ./.github/workflows/gate.yml
+
+  # One status to read: green only when the gate ended in success and gave its verdict for this commit.
   regression:
+    name: regression result
+    needs: [gate]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
-    defaults:
-      run:
-        working-directory: greenside
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: greenside/package-lock.json
-
-      # Every tool the suites use is pinned in package.json + package-lock.json (tsx, esbuild, qrcode, jsqr, pngjs,
-      # playwright, axe-core, miniflare via wrangler), so `npm ci` is the whole toolchain: nothing is fetched by npx.
-      - name: Install dependencies (lockfile)
-        run: npm ci
-
-      - name: Check for unresolved merge markers
-        run: bash scripts/check_merge_markers.sh
-
-      # Full suite. RUNNER_LOG writes the exact log (commit SHA, every suite with its counts, totals, exit code).
-      # The step's status is the runner's own exit status (tee does not mask it).
-      - name: Full regression suite (run_all_tests.sh)
-        run: bash run_all_tests.sh
-        timeout-minutes: 50
-        env:
-          RUN_TIMEOUT: "900"
-          RUNNER_LOG: ${{ github.workspace }}/greenside/ci-logs/full_suite_run.txt
-
-      - name: Install Chromium for the accessibility audit
-        if: ${{ !cancelled() }}
-        run: npx playwright install --with-deps chromium
-
-      - name: Build SPA + worker bundle (for the a11y audit only; nothing is deployed)
-        if: ${{ !cancelled() }}
+      - name: Release gate green for this commit
         run: |
-          npx vite build
-          npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
-
-      - name: Accessibility audit (axe, three appearances)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          node a2f_a11y.mjs 2>&1 | tee ci-logs/a11y_run.txt
-
-      # PREMIUM's permanent visual/flow gate (390 in three appearances + 320 + 1280): tap targets, contrast, overflow,
-      # console/page errors, emoji. About 2 minutes. Its evidence JSON is written into the checkout and never committed.
-      - name: Premium audit gate
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          node ux/premium_audit.mjs --gate 2>&1 | tee ci-logs/premium_gate.txt
-
-      - name: Upload logs
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: regression-logs-${{ github.sha }}
-          path: greenside/ci-logs/
-          if-no-files-found: warn
-          retention-days: 30
+          echo "gate: ${{ needs.gate.result }} · verdict: ${{ needs.gate.outputs.verdict }}"
+          test "${{ needs.gate.result }}" = "success"
+          test "${{ needs.gate.outputs.verdict }}" = "green:${{ github.sha }}"
 
   # Dispatch-only: proves on the real Actions runner that a suite which hangs past RUN_TIMEOUT, and a suite that
   # exits non-zero, each make run_all_tests.sh exit 1 (and that the log still records them). Runs the runner's

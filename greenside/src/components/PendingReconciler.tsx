@@ -10,6 +10,9 @@ import { pendingRoundCodes } from "../lib/outbox";
 // and terminal rejections are never auto-flushed here (they need the golfer; surfaced in History/Stats).
 
 const MAX_CONCURRENT = 3;   // bound simultaneous background connections
+// A round that answered "gone" or "closed" is asked again only this often. It used to be asked on every sweep, and three
+// such rounds took all the background connections, so changes for every other round were never sent.
+const RECHECK_CLOSED_MS = 10 * 60 * 1000;
 
 function guestAuthId(): string {
   try { return (JSON.parse(localStorage.getItem("gs:account") || "null")?.id) || "guest"; } catch { return "guest"; }
@@ -33,14 +36,15 @@ function RoundFlush({ code, pid, authId, onDone }: { code: string; pid: string; 
     // under the new identity if that identity still has un-sent ops).
     if (identityKey() !== boundIdentityRef.current) { finish(); return; }
     if (missing) { finish(); return; }            // round gone (4404)
-    const unsent = (syncInfo.pendingList || []).filter((e) => !e.conflict && !e.rejected).length;
+    const unsent = (syncInfo.pendingList || []).filter((e) => !e.conflict && !e.rejected).length + (syncInfo.picks || 0);   // score changes and side-game picks
     if (unsent > 0) seenPendingRef.current = true;  // the outbox loaded and there is/was work
+    if (connected && syncInfo.seatUnconfirmed && unsent > 0 && (syncInfo.pendingList || []).every((e) => e.unavailable)) { finish(); return; }   // needs a check-in: marked, asked again later
     // Only declare DRAINED once we've actually confirmed the outbox loaded — either we observed the un-sent
     // ops, or we've been connected long enough for the initial scan + replay to have run. This prevents a
     // premature "done" on the first render, when useRound's pending list is momentarily empty before it loads.
     const confirmedLoaded = seenPendingRef.current || (connectedAtRef.current != null && Date.now() - connectedAtRef.current > 2500);
     if (connected && confirmedLoaded && unsent === 0) finish();
-  }, [connected, missing, syncInfo.pendingList, finish]);
+  }, [connected, missing, syncInfo.pendingList, syncInfo.picks, syncInfo.seatUnconfirmed, finish]);
   // Safety cap: never keep a hidden worker (and its socket/retries) alive indefinitely if a round can't be
   // reached; the periodic sweep re-attempts later while anything stays pending.
   useEffect(() => { const t = setTimeout(finish, 45000); return () => clearTimeout(t); }, [finish]);
@@ -57,7 +61,9 @@ export default function PendingReconciler({ currentCode }: { currentCode?: strin
       for (const r of rows) {
         if (!r.authId.startsWith(prefix)) continue;           // only this account/guest can replay its own ops
         const code = r.code; const pid = r.authId.slice(prefix.length);
-        if (!code || !pid || code === currentCode) continue;  // the open round flushes itself; skip it here
+        if (!code || code === currentCode) continue;           // no seat is an identity too: an organizer who is not playing, a watcher
+          // the open round flushes itself; skip it here
+        if (r.unavailableAt && Date.now() - r.unavailableAt < RECHECK_CLOSED_MS) continue;
         if (seen.has(code)) continue; seen.add(code);
         out.push({ code, pid, authId: r.authId });
         if (out.length >= MAX_CONCURRENT) break;               // bound concurrent background connections

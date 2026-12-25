@@ -99,7 +99,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
 
   // P12 §2 — the map for this course is under review (its holes did not match this scorecard): scoring is untouched,
   // no distances are shown, and the golfer is not asked to map our database mid-round.
-  if (holeMap.withheld) return wrap(<div className="holemap-empty" data-testid="map-withheld">Hole maps for this course are being checked, so distances are hidden for now. Scoring works as normal.</div>, scoringBelow);
+  if (holeMap.withheld) return wrap(<div className="holemap-empty" data-testid="map-withheld" data-why={holeMap.why || "unvalidated"}>Hole map awaiting verification. Scoring is unaffected.</div>, scoringBelow);
 
   // P12R §1 — this one hole's map does not match its scorecard row (the rest of the course may be fine): no distances
   // for it, no request to fix it, scoring as normal.

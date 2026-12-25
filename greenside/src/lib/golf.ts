@@ -21,6 +21,7 @@ export interface RoundState {
   course: Hole[];
   playerCards?: Record<string, PlayerCard> | null;
   scores: Record<string, Record<string, number>>; // playerId -> holeNum -> strokes
+  stats?: Record<string, Record<string, any>>;    // playerId -> holeNum -> { putts, fairway, ... }
   wolf?: Record<string, string>;                   // holeNum -> partnerId | "lone"
   bbb?: Record<string, { bingo?: string; bango?: string; bongo?: string }>; // holeNum -> winners
   presses?: { sixes?: number[]; nassau?: number[] }; // start holes of presses per game

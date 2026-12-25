@@ -31,7 +31,7 @@ import { liveMember } from "./facsec8"; // FACSEC8
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
   createRound: (env: Env, ctx: ExecutionContext, cfg: any) => Promise<{ code: string; adminToken: string }>;
-  courseGate?: (env: Env, cfg: any) => Promise<{ error: string; message: string; issues?: any[] } | null>; // P11-4
+  courseGate?: (env: Env, cfg: any) => Promise<{ error: string; message: string; issues?: any[]; status?: number } | null>; // P11-4
 };
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
 const ip = (r: Request) => clientAddr(r); // /64 for IPv6: see security.ts rateAddr

@@ -93,7 +93,7 @@ console.log("A. a Package 11 banked map that fails the scorecard, with a Package
     ok(k0.verified === true && tryV.ok === false && tryV.skipped === "lower-confidence" && k1.version === k0.version && k1.verified === true, `(control) an automatic build never replaces a verified map (${tryV.skipped})`);
     // nor an unverified person-touched map that DOES fit the scorecard
     const acc = await W.call("/api/savehole", { admin: true, body: { ...CLUB, holeNum: 4, par: GW_CARD[3].par, courseId: GW.id, holes: 18, mapCourse: NAME, green: { lat: post.map.holes.find((h) => h.ref === 4).greenC[0] + 0.00002, lng: post.map.holes.find((h) => h.ref === 4).greenC[1], src: "tap" }, reason: "green centre from imagery" } });
-    const withPin = await W.saved(`cid:${GW.id}`); const tryU = await W.cat("savemap", { coordkey: `cid:${GW.id}`, name: "osm", map: { available: true, holes: g2.holes }, by: "system" });
+    const withPin = await W.saved(`cid:${GW.id}`); const tryU = await W.cat("savemap", { coordkey: `cid:${GW.id}`, name: "osm", map: { available: true, holes: g2.holes, osmName: g2.osmName, idev: g2.idev /* QA4: an automatic build as the worker sends it, with its identity evidence (this card prints two yardages) */ }, by: "system" });
     ok(acc.j.ok && withPin.version === post.version + 1 && withPin.integrity.validated === true && tryU.ok === false && tryU.skipped === "lower-confidence" && (await W.saved(`cid:${GW.id}`)).version === withPin.version, `(control) an unverified map a person changed that still fits the scorecard is not replaced by an automatic build (${tryU.skipped})`);
     await W.st.mf.dispose(); } }
 

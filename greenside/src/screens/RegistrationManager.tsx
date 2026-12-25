@@ -138,10 +138,12 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
     if (file.size > 1_000_000) { flash("That file is too large (max 1 MB)."); return; }
     const rows = parseCsv(await file.text());
     if (!rows.length) { flash("No rows found — check the file has a name column."); return; }
-    const r = await fetch(rosBase(orgId, code, "/import"), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ rows }) });
-    const dd = await r.json().catch(() => ({ ok: false }));
-    if (dd.ok) setImportPreview({ rows, importId: "imp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8), ...dd });
-    else flash(labelErr(dd.error));
+    try {
+      const r = await fetch(rosBase(orgId, code, "/import"), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ rows }) });
+      const dd = await r.json().catch(() => ({ ok: false }));
+      if (dd.ok) setImportPreview({ rows, importId: "imp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8), ...dd });
+      else flash(labelErr(dd.error));
+    } catch { flash("Network error — please try again."); }
   };
   const commitImport = async (includeGroups: string[]) => {
     setBusy(true);
@@ -151,9 +153,10 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
       setImportPreview(null);
       if (d.ok) { flash(`Imported ${d.created}${d.waitlisted ? ` (${d.waitlisted} waitlisted)` : ""}${d.failed ? `, ${d.failed} failed` : ""}.`); await load(); }
       else flash(labelErr(d.error));
-    } finally { if (mountedRef.current) setBusy(false); }
+    } catch { flash("Network error — please try again."); /* the preview stays: the same importId makes a retry safe */ }
+    finally { if (mountedRef.current) setBusy(false); }
   };
-  const doExport = async () => { const r = await fetch(rosBase(orgId, code, "/export"), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: "{}" }); if (!r.ok) { flash("Export not permitted."); return; } const blob = await r.blob(); const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = `registrations-${code}.csv`; a.click(); URL.revokeObjectURL(u); };
+  const doExport = async () => { const r = await fetch(rosBase(orgId, code, "/export"), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: "{}" }).catch(() => null); if (!r) { flash("Network error — please try again."); return; } if (!r.ok) { flash("Export not permitted."); return; } const blob = await r.blob(); const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = `registrations-${code}.csv`; a.click(); URL.revokeObjectURL(u); };
   const downloadTemplate = () => { const csv = 'Name,Email,Phone,Team\r\nAlex Morgan,alex@example.com,555-0100,Fairway Four\r\nJordan Lee,jordan@example.com,,Fairway Four\r\nSam Rivera,sam@example.com,,\r\n'; const blob = new Blob([csv], { type: "text/csv" }); const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = "registration-template.csv"; a.click(); URL.revokeObjectURL(u); };
 
   if (loadState === "loading") return <div className="rm-wrap"><div className="rm-loading">Loading registration…</div></div>;

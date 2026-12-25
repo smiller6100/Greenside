@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
-import { assocReport, holesToHold, selectedTeeRows } from "../../lib/holeAssoc"; // P12 §2
+import { assocReport, holesToHold, selectedTeeRows, ASSOC_ENGINE } from "../../lib/holeAssoc"; // P12 §2
 import { pinOwner, readPins, writePins } from "../../lib/pinStore"; // P12R3 — own pins are per account
 import { authHeaders } from "../../lib/account"; // P12R §3 — the test course's map is for eligible accounts only
 import { courseMapIdent, idCacheKey, mapFitsIdent, type MapIdent } from "../../lib/courseMapIdentity";
@@ -102,7 +102,7 @@ export function useHoleGeometry(opts: {
 
   useEffect(() => {
     if (!enabled) return;
-    if (lat == null || lng == null) { setHoleMap({ available: false, counts: null }); return; }
+    if (lat == null || lng == null) { setHoleMap({ available: false, counts: null, noPlace: true }); return; }
     let alive = true; // a superseded (aborted/slow) fetch must never overwrite a newer map
     let done = false;
     const ctrl = new AbortController();
@@ -123,7 +123,10 @@ export function useHoleGeometry(opts: {
     // P12R3 (review) — the round's card is ONE tee's yardages: a floor for the mapped length, never a ceiling (a forward
     // tee of the right course is far shorter than a line drawn from the tips). A declared metric card is read in yards.
     const fitsCard = (m: any) => !m || !m.available || trusted(m) || layouted || assocReport(m.holes, selectedTeeRows(cardInYards(card, cardUnitOf(m)))).status !== "mismatch";
-    const readOk = () => { const m: any = readCachedHoleMap(lat, lng, n, scope, ident); return m && m.guidance !== "withheld" && fitsCard(m) ? m : null; };
+    // WCA — a kept copy is shown only if the server allowed its guidance under the CURRENT rules (guidanceEngine): a copy
+    // saved when a merely "not rejected" map was still shown is not flashed, and not used offline, until the server
+    // has judged the course again.
+    const readOk = () => { const m: any = readCachedHoleMap(lat, lng, n, scope, ident); return m && m.guidance !== "withheld" && (trusted(m) || m.guidanceEngine === ASSOC_ENGINE) && fitsCard(m) ? m : null; };
     const early: any = nonce === 0 ? readOk() : null;
     setHoleMap(early && early.available ? { ...early, offline: false, cached: true } : null);
     // The server echoes the identity it accepted (map.cid); a map it served under the name scope is cached there.
@@ -143,7 +146,7 @@ export function useHoleGeometry(opts: {
         // distances are withheld (never another hole's map), and the unreliable copy leaves this device.
         if (d && d.available && d.guidance === "withheld") {
           for (const k of [cacheKeyFor(d), holeMapCacheKey(lat, lng, n, scope), holeMapCacheKey(lat, lng, n)]) { try { localStorage.removeItem(k); } catch { /* */ } }
-          setHoleMap({ available: false, withheld: true });
+          setHoleMap({ available: false, withheld: true, why: d.guidanceWhy === "mismatch" ? "mismatch" : "unvalidated" });
           return;
         }
         setHoleMap(d);
@@ -200,7 +203,8 @@ export function useHoleGeometry(opts: {
       else if (d && d.reason === "bad-coordinate") setSaveMsg("That position could not be read. Tap the spot on the map again.");
       else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
       else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");
-    } catch { /* */ }
+      else setSaveMsg("That pin was not saved. Try again.");
+    } catch { setSaveMsg("No connection. That pin was not saved. Try again when you are back online."); } // never lost without a word
     setSaving(false);
   };
 
@@ -238,12 +242,15 @@ export function useHoleGeometry(opts: {
   }, [holeMap, cardSig, opts.courseLayout, (opts.nines || []).join("+"), pins]);
   // The map this golfer sees: the shared map with their own pins laid over it (never over a map a person verified).
   const viewMap = useMemo(() => {
+    // "No map" because the course had no location is out of date the moment a location arrives: the lookup is about to
+    // start, so this is "loading" (null), not one frame of "Distances aren't available" with a pin link.
+    if (holeMap?.noPlace && lat != null && lng != null) return null;
     const mine = Object.values(pins).map((p) => p.hole).filter((h) => h && Number.isFinite(h.ref));
     if (!mine.length || holeMap == null || holeMap.retry || holeMap.withheld || holeMap.trusted === true) return holeMap;
     const base: any[] = holeMap.available && Array.isArray(holeMap.holes) ? holeMap.holes : [];
     const refs = new Set(mine.map((h) => h.ref));
     return { ...holeMap, available: true, holes: [...base.filter((h: any) => !refs.has(h.ref)), ...mine], minePins: [...refs] };
-  }, [holeMap, pins]);
+  }, [holeMap, pins, lat, lng]);
   const find = (num: number) => (!held.has(num) && viewMap?.available && Array.isArray(viewMap.holes) ? viewMap.holes.find((x: any) => x.ref === num) || null : null);
   return {
     cardUnit: cardUnitOf(holeMap),

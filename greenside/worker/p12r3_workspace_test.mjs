@@ -178,14 +178,23 @@ const hp = (await call("/api/admin/courses/mappublish", { body: { id: HAND.id, b
 hv = await view(HAND.id);
 ok(hp.ok && hp.version === 1 && hv.saved.version === 1 && hv.saved.provenance === "admin" && hv.saved.map.holes[0].teeToGreenYds > 140 && hv.draft === null, "publishing creates the map as version 1");
 { const g = await golfer(HAND, "Hand Drawn Nine", 9, { lat: 46.9, lng: -87.9 }); const hrev = (await call(`/api/admin/courses/maprevs?id=${HAND.id}`)).j;
-  ok(g.available && g.cid === HAND.id && g.holes.length === 1 && same(g.holes[0].greenC, gr1), "golfers now receive the hand-drawn hole");
+  // WCA — published, not verified, and one hand-drawn hole proves nothing against a nine-hole card: the app receives the
+  // hole (it applies the hold itself) marked as awaiting verification, and shows no distance from it; a client that
+  // does not apply holds receives no geometry. Publishing AS VERIFIED (section 8 above) is what shows distances.
+  const gApp = await (await mf.dispatchFetch(`${B}/api/holemap?lat=46.9&lng=-87.9&holes=9&course=${encodeURIComponent("Hand Drawn Nine")}&cid=${HAND.id}&hv=1`)).json();
+  ok(gApp.available && gApp.cid === HAND.id && gApp.holes.length === 1 && same(gApp.holes[0].greenC, gr1) && gApp.guidance === "withheld" && gApp.guidanceWhy === "unvalidated", `the published hand-drawn hole is the course's map, awaiting verification: no distances yet (${gApp.guidance}/${gApp.guidanceWhy})`);
+  ok(g.available && g.cid === HAND.id && g.holes.length === 1 && g.holes[0].held === true && g.holes[0].greenC == null && g.serverHeld === "all", "a client that does not apply holds itself gets no geometry from it");
   ok(hrev.revisions.length === 1 && hrev.revisions[0].op === "admin-publish" && hrev.revisions[0].holes === 1, "and its history starts with that publish"); }
 // another course's revision cannot be restored onto this map
 ok((await call("/api/admin/courses/maprestore", { body: { id: HAND.id, rev: REV2, baseVersion: 1, reason: "cross-course" } })).status === 404, "a revision of another course's map cannot be restored here");
 
 // ---- 10. a map that predates revision history keeps its first state restorable
 mode = "ok";
-const OLD = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(Object.fromEntries(holeWays.filter((w) => w.geometry[0].lat >= 46.5312).map((w) => [Number(w.tags.ref), Number(w.tags.par)]))), source: "provider", coordSrc: "provider", ...CLUB });
+// QA4 — par order alone no longer validates a map: Heritage's card carries the yardages measured on its own mapped holes
+// (hv=1 lookup by name), so a normal lookup still validates and banks its automatic map.
+const { mappedYards } = await import(join(ROOT, "worker/_qa4_yards.mjs"));
+const OLD_YDS = mappedYards((await (await mf.dispatchFetch(`${B}/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Golf Club")}&hv=1`)).json()).holes);
+const OLD = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(Object.fromEntries(holeWays.filter((w) => w.geometry[0].lat >= 46.5312).map((w) => [Number(w.tags.ref), Number(w.tags.par)])), OLD_YDS), source: "provider", coordSrc: "provider", ...CLUB });
 const og = await golfer(OLD, "Marquette Gc — Heritage");
 let ov = await view(OLD.id);
 ok(og.available && ov.saved && ov.saved.provenance !== "admin" && (await call(`/api/admin/courses/maprevs?id=${OLD.id}`)).j.revisions.length === 0, "setup: an automatically saved map with no revisions yet");

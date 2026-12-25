@@ -25,7 +25,7 @@ const { inferNumbering, pickLoopByCard, measureHole, assocReport, cardFromRecord
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(); const J = (p) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
 console.log("GAP1 numbering inference (decisive margin) + wrong nine-vs-nine pairs");
-ok(NUM_MARGIN === 0.3 && NUM_FIT_MAX === 0.08 && NUM_MAX_GAPS === 3 && TEE_UNFOLLOWED === 0.3 && ASSOC_ENGINE === 8, "the constants under test: margin 0.30, fit 8% per hole, at most 3 unmapped holes, unfollowed at 30%; engine revision 8");
+ok(NUM_MARGIN === 0.3 && NUM_FIT_MAX === 0.08 && NUM_MAX_GAPS === 3 && TEE_UNFOLLOWED === 0.3 && ASSOC_ENGINE === 10, "the constants under test: margin 0.30, fit 8% per hole, at most 3 unmapped holes, unfollowed at 30%; engine revision 10");
 
 const CARDED = [{ slug: "legend_merrill_hills", lat: 42.9834, lng: -88.2921 }, { slug: "legend_brandybrook", lat: 43.0066, lng: -88.3513 }, { slug: "legend_bristlecone", lat: 43.1141, lng: -88.3225 }, { slug: "legend_bergamont", lat: 42.9181, lng: -89.4094 }];
 let CUR = null; const DO = (c) => ({ className: c, useSQLite: true });
@@ -162,10 +162,11 @@ const official = (g, name, d = 0) => { const tt = g.tees.map((t) => ({ name: t.n
   const truth = new Map(g.holes.map((h) => [h.tee.join(), h.ref]));
   ok(m.available && m.holes.length === 18 && m.holes.every((h) => truth.get(h.tee.join()) === h.ref), `Bristlecone with its numbers removed and its OFFICIAL card in the catalog: all 18 holes get their true numbers (${(m.holes || []).map((h) => h.ref).join()})`);
   ok(m.numbering && m.numbering.by === "card" && m.numbering.margin === 0.65 && m.numbering.need === 0.3 && m.numbering.holes === 18, `the answer says how it was numbered and on what margin (${JSON.stringify(m.numbering)})`);
-  // REVIEW 1 — the numbers were chosen to fit this card, so the fit to this card cannot also validate them: the map is
-  // shown (routing confirmed the numbering by itself), but it is "review", it is not banked for everyone, and a person
-  // is asked to confirm it.
-  ok(m.assoc && m.assoc.status === "review" && m.guidance !== "withheld" && m.assoc.issues.includes("the hole numbers were taken from this scorecard: its fit cannot also confirm them"), `it is shown, but the same card cannot also validate it (${m.assoc?.status}: ${(m.assoc?.issues || []).join(" | ")})`);
+  // REVIEW 1 — the numbers were chosen to fit this card, so the fit to this card cannot also validate them: it is
+  // "review", it is not banked for everyone, and a person is asked to confirm it.
+  // WCA — and a map that is not positively validated gives golfers no distances: the numbered holes are in the answer
+  // (the mapping workspace draws them), its guidance is withheld as "unvalidated".
+  ok(m.assoc && m.assoc.status === "review" && m.assoc.validated === false && m.guidance === "withheld" && m.guidanceWhy === "unvalidated" && m.assoc.issues.includes("the hole numbers were taken from this scorecard: its fit cannot also confirm them"), `the same card cannot also validate it, and no distances are shown from it (${m.assoc?.status}, guidance ${m.guidance}/${m.guidanceWhy}: ${(m.assoc?.issues || []).join(" | ")})`);
   await new Promise((r) => setTimeout(r, 300));
   const savedN = await (await CAT.fetch(`https://do/getmap?key=${encodeURIComponent("cid:" + rec.id)}`)).json();
   ok(m.validation && m.validation.banked === false && savedN.found !== true, `and it is NOT banked as the course's shared map (banked ${m.validation?.banked}, stored ${savedN.found})`);
@@ -216,7 +217,11 @@ console.log("F. wrong nine-vs-nine pairs on centrelines alone");
     if (a === g) { own.push(mo); if (st !== "ok") miss.push(`OWN ${a.short} ${lo}-${hi} ${mode}: ${st}`); } else { wrong.push(mo); if (st !== "mismatch") miss.push(`WRONG ${a.short}/${g.short} ${lo}-${hi} ${mode}: ${st}`); } }
   console.log(`   share of holes off the closest printed tee — own course: at most ${(Math.max(...own) * 100).toFixed(0)}% (${own.length} comparisons); another course or nine: at least ${(Math.min(...wrong) * 100).toFixed(0)}% (${wrong.length} comparisons); the rule is ${TEE_UNFOLLOWED * 100}%`);
   ok(own.length === 24 && wrong.length === 72 && Math.max(...own) <= 0.06 && Math.min(...wrong) >= 0.44, "measured gap: own cards 0-6% of holes off the closest tee, wrong cards 44% or more; the 30% rule sits between with room on both sides");
-  ok(miss.length === 0, `every own comparison is "ok" and every wrong one a mismatch, nines and eighteens, centrelines alone and with tee boxes (${miss.join("; ") || "96 of 96"})`);
+  // QA4 (engine 10) — the positive proofs were re-measured against other courses' holes re-ordered to the map's par
+  // order (worker/qa4_parorder_test.mjs). Every wrong comparison is still a mismatch and every own one "ok", except
+  // Brandybrook's two nines with their tee boxes REMOVED: no printed tee is the centreline itself on 6 of 9 holes there
+  // (5 and 4), so they are "review" (withheld until verified, never rejected). With tee boxes they are "ok".
+  ok(miss.join("; ") === "OWN brandybrook 0-9 lines: review; OWN brandybrook 9-18 lines: review", `every wrong comparison is a mismatch and every own one "ok" (94 of 96), nines and eighteens, centrelines alone and with tee boxes; the two exceptions are own nines on centrelines alone, "review" (${miss.join("; ")})`);
 }
 
 await mf.dispose();

@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
 import { askConfirm } from "../components/ui/ask9"; // GAP-4c
+import { HeldRoundScores } from "../components/HeldScores"; // changes a closed round could not take
+import { SEAT_UNCONFIRMED } from "../lib/heldScores";
 import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode, Lock } from "lucide-react";
 import { Flag as R8Flag, LogOut as R8LogOut } from "lucide-react"; // ROUND8 (#11) tab icons
@@ -25,6 +27,7 @@ const roundRejectWhy = (r?: string) => r === "forbidden" ? "you can't change thi
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
 // downloaded when a player actually opens a hole map.
 import { useRound } from "../lib/useRound";
+import { intentOfEntry, pickWhat, pickWhy, pickRetryable } from "../lib/pickQueue";
 import { outingGroupLimit, outingGroupOpen } from "../lib/outingGroups";
 import { pushRoundNow, getAccount } from "../lib/account"; // LOAD9: routine pushes go through lib/pushDurable; STATS9: End round pushes now
 import { validateFixForShot } from "../lib/useShotTracking";
@@ -69,9 +72,22 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, testOnly, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
+  const { state, connected, missing, testOnly, dismissNotStored, discardHeld, joinRefused, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, dismissPick, retryPick, dismissPickStoreError, liveBlocked, clearLiveBlocked, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
+  // A refused self-join: the seat taken on this screen is given back and the join sheet returns with the reason.
+  const [joinErr, setJoinErr] = useState("");
+  useEffect(() => {
+    if (!joinRefused) return;
+    try { localStorage.removeItem(`gs:me:${code}`); localStorage.removeItem(`gs:claimed:${code}`); } catch { /* */ }
+    setMe(null); setClaimed(false);
+    setJoinErr(joinRefused.reason === "no-such-group" ? "That foursome is not part of this outing. Pick another." : "This outing's groups are set by the club, so you were not added. Find your name to check in with your group.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinRefused]);
   // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
-  const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) { sessionStorage.removeItem(`gs:openScore:${code}`); return "score"; } } catch { /* */ } return "board"; });
+  // The flag is only READ while rendering and is cleared once this screen is on the page. Clearing it inside the
+  // initializer lost it whenever React started this render twice (a first pass interrupted on a busy device is thrown
+  // away and run again): the second pass found no flag and the golfer landed on the Leaderboard instead of the scorecard.
+  const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) return "score"; } catch { /* */ } return "board"; });
+  useEffect(() => { try { sessionStorage.removeItem(`gs:openScore:${code}`); } catch { /* */ } }, [code]);
   // LOAD9 — the hole map's code and the imagery connection start now (after this first render), overlapping the socket
   // connect, rather than only once the hole view renders. Opening on the Leaderboard only DOWNLOADS the map code at idle
   // time (no evaluation: that cost the leaderboard up to 0.5 s of main thread on a mid-range phone).
@@ -268,8 +284,9 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     const stakes: Record<string, number> = {};
     for (const [k, v] of Object.entries(edStakes)) { const num = parseFloat(v); if (isFinite(num) && num > 0) stakes[k] = num; }
     const g9 = edG && !state?.outing ? payloadFromGames(edG, (state as any) || {}) : null; // GAMES9
-    sendSetRules(adminToken, { handicapMode: edHcp, formats: g9 ? g9.formats : edFormats, games: state?.outing ? undefined : (g9 ? g9.games : edGames), stakes, teams: edTeams.length === 2 ? edTeams : [],
-      ...(g9 ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}) } as any);
+    // No connection: nothing is sent and the sheet stays open with the golfer's changes (the notice says why).
+    if (!sendSetRules(adminToken, { handicapMode: edHcp, formats: g9 ? g9.formats : edFormats, games: state?.outing ? undefined : (g9 ? g9.games : edGames), stakes, teams: edTeams.length === 2 ? edTeams : [],
+      ...(g9 ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}) } as any)) return;
     setEditing(false);
   };
   const editFlag = useRef(false);
@@ -441,7 +458,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   const sendChatMsg = () => {
     const t = chatText.trim();
     if (!t) return;
-    sendChat(myName(), t);
+    if (!sendChat(myName(), t)) return;   // no connection: the text stays in the box
     setChatText("");
   };
 
@@ -589,17 +606,32 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     return { byGame, net, tx };
   }, [state]);
 
-  if (missing && testOnly) return <TestClubOnly what="round" />; // GAP-4a
+  // Changes the round has not taken. When it cannot be shown at all, everything this sign-in holds for it is listed here,
+  // whatever its seat or state: Home sends the golfer to this screen for it.
+  const heldName = (id: string) => state?.players?.find((p) => p.id === id)?.name || "A golfer";
+  const closedOps = (syncInfo?.pendingList || []).filter((e) => e.unavailable && e.unavailable !== SEAT_UNCONFIRMED), otherSeatOps = syncInfo?.otherSeat || [];
+  const ended = syncInfo?.ended || null;   // the round takes nothing any more: changes under another seat belong in the same list
+  const heldClosed = <HeldRoundScores list={ended ? [...closedOps, ...otherSeatOps.filter((e) => e.kind !== "pick" || e.acked)] : closedOps} why={ended || closedOps[0]?.unavailable} nameOf={heldName} onDiscard={discardHeld} />;
+  const heldAll = [...(syncInfo?.pendingList || []), ...(syncInfo?.conflicts || []), ...(syncInfo?.rejections || []), ...otherSeatOps];
+  const heldNoRound = <HeldRoundScores list={heldAll} why={testOnly ? "no-access" : ended || closedOps[0]?.unavailable || "round-gone"} nameOf={heldName} onDiscard={discardHeld} />;
+  if (missing && testOnly) return <><TestClubOnly what="round" />{heldNoRound}</>; // GAP-4a
   if (missing) {
     return (
       <Shell>
         <div className="empty"><LogoMark size={40} /><h2>Round not found</h2><p>Double-check the code, or start a new round.</p>
+          {heldNoRound}
+          {(syncInfo?.pickRefused?.length || 0) > 0 && (
+            <div className="conflictbar" data-testid="pickbar" role="status">
+              <div className="conflictbar-h">{syncInfo.pickRefused!.length} side-game {syncInfo.pickRefused!.length === 1 ? "pick" : "picks"} made on this phone could not be saved: {pickWhy(syncInfo.pickRefused![0].rejected)}.</div>
+              <div className="conflictrow"><span className="conflict-acts"><button className="cf-use" onClick={() => { for (const r of syncInfo.pickRefused || []) void dismissPick(r); }}>Dismiss</button></span></div>
+            </div>
+          )}
           <button className="primary" onClick={() => { location.replace(location.pathname + location.search); }}>Back to start</button></div>
       </Shell>
     );
   }
   if (!state) {
-    return <Shell><GsLoading label="Opening round" home /></Shell>;   // LOAD9 — branded loader (only with nothing cached for this round)
+    return <Shell>{(ended || closedOps.length > 0) && heldNoRound}<GsLoading label="Opening round" home /></Shell>;   // LOAD9 — branded loader (only with nothing cached for this round)
   }
 
   const course = state.course;
@@ -740,7 +772,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         {cur ? <div className="contest-lead"><b>{leaderName}{cur.id === me ? " (you)" : ""}</b><span>{cur.dist} {unit}</span></div> : <div className="contest-lead none">No entry yet — post the first</div>}
         <div className="contest-entry">
           <input className="contest-in" inputMode="numeric" placeholder={`Your ${unit}`} value={contestVal} onChange={(e) => setContestVal(e.target.value.replace(/[^0-9]/g, ""))} />
-          <button className="contest-post" disabled={!contestVal} onClick={() => { const d = parseInt(contestVal); if (d > 0) { sendContest(kind, hole.num, me, d); setContestVal(""); setContestOpen(false); } }}>Post mine</button>
+          <button className="contest-post" disabled={!contestVal} onClick={() => { const d = parseInt(contestVal); if (d > 0 && sendContest(kind, hole.num, me, d)) { setContestVal(""); setContestOpen(false); } }}>Post mine</button>
         </div>
       </div>
     );
@@ -903,7 +935,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     if (dup) { if (state.outing && joinGroup) setGrp(String(joinGroup)); claim(dup.id); return; }
     const id = "u" + Math.random().toString(36).slice(2, 9);
     const g = state.outing ? String(joinGroup || pickG) : undefined;
-    sendAddPlayer({ id, name: nm, hcp: Math.max(0, Math.min(54, parseInt(joinHcp) || 0)), group: g });
+    if (!sendAddPlayer({ id, name: nm, hcp: Math.max(0, Math.min(54, parseInt(joinHcp) || 0)), group: g })) return;   // no connection: not joined, nothing claimed
     if (g) setGrp(g);
     claim(id);
   };
@@ -1060,15 +1092,20 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
               // waiting-to-sync (online) > confirmed. Never alarming during normal play.
               const conflictN = syncInfo?.conflicts?.length || 0;
               const rejectN = syncInfo?.rejections?.length || 0;
-              const pend = syncInfo?.pending || 0;
-              if (syncInfo?.storageError) return <div className="live sync err" title="Couldn't save on this device"><span className="dot" />Save error</div>;
+              const pend = (syncInfo?.pending || 0) + (syncInfo?.picks || 0);   // score changes + side-game picks not yet shown back by the round
+              if (syncInfo?.storageError || syncInfo?.notStored?.length) return <div className="live sync err" title="Couldn't save on this device"><span className="dot" />Save error</div>;
+              const closedN = closedOps.length;   // the round is closed: never "Saving", never LIVE
+              if (closedN > 0) return <div className="live sync err" title="The round could not take these changes"><span className="dot" />{closedN} not sent</div>;
               // Obligation 3 — a terminal rejection is unresolved work; never show LIVE while one is outstanding.
               if (rejectN > 0) return <div className="live sync err" title="Some scores were rejected by the server and need attention"><span className="dot" />Fix {rejectN}</div>;
               if (conflictN > 0) return <div className="live sync warn" title="A newer score exists on the server"><span className="dot" />Review {conflictN}</div>;
+              // A side-game pick the round refused is unresolved work too: never LIVE while one is waiting for the golfer.
+              if ((syncInfo?.pickRefused?.length || 0) > 0) return <div className="live sync warn" title="A side-game pick was not saved"><span className="dot" />Review {syncInfo.pickRefused!.length}</div>;
               // Honest durability: on the in-memory fallback (no IndexedDB) an offline score is NOT durable
               // across a reload, so never show a "saved" indication for it.
               if (pend > 0 && !connected && syncInfo?.durable === false) return <div className="live sync warn" title="Scores can't be stored durably on this device while offline"><span className="dot" />{pend} unsynced</div>;
               if (pend > 0 && !connected) return <div className="live sync dev" title="Saved on this device; will sync when back online"><span className="dot" />Saved · {pend} offline</div>;
+              if (pend > 0 && syncInfo?.seatUnconfirmed) return <div className="live sync err" title="This phone is not confirmed for this seat"><span className="dot" />{pend} not sent</div>;
               if (pend > 0) return <div className="live sync wait on"><span className="dot" />Saving {pend}…</div>;
               return <div className={`live ${connected ? "on" : ""}`}><span className="dot" />{connected ? "LIVE" : "···"}</div>;
             })()}
@@ -1115,6 +1152,67 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
             })}
           </div>
         )}
+
+        {heldClosed}
+        <HeldRoundScores list={ended ? [] : otherSeatOps.filter((e) => e.kind !== "pick" || e.acked)} otherSeat nameOf={heldName} onDiscard={discardHeld} />
+        {syncInfo?.seatUnconfirmed && (syncInfo?.pending || 0) + (syncInfo?.picks || 0) > 0 && (
+          <div className="conflictbar" data-testid="seat-unconfirmed" role="alert">
+            <div className="conflictbar-h">Not sent: this phone is not confirmed for this seat</div>
+            <div className="conflictrow">
+              <span className="conflict-vals">{(syncInfo?.pending || 0) + (syncInfo?.picks || 0)} {(syncInfo?.pending || 0) + (syncInfo?.picks || 0) === 1 ? "change is" : "changes are"} kept on this phone. Check in again to send {(syncInfo?.pending || 0) + (syncInfo?.picks || 0) === 1 ? "it" : "them"}, or ask the organizer to enter {(syncInfo?.pending || 0) + (syncInfo?.picks || 0) === 1 ? "it" : "them"}.</span>
+              {(state as any).regManaged && <span className="conflict-acts"><button className="cf-keep" onClick={() => { location.hash = `#/join/${code}`; }}>Find my name</button></span>}
+            </div>
+          </div>
+        )}
+        {(syncInfo?.notStored?.length || 0) > 0 && (
+          <div className="conflictbar" data-testid="score-not-stored" role="alert">
+            <div className="conflictbar-h">{syncInfo.notStored!.length === 1 ? "A score was" : `${syncInfo.notStored!.length} scores were`} not saved: this phone could not store {syncInfo.notStored!.length === 1 ? "it" : "them"}</div>
+            {syncInfo.notStored!.slice(0, 6).map((n) => (
+              <div className="conflictrow" key={n.cell}><span className="conflict-what">{n.kind === "teamScore" ? `Team ${n.group}` : state.players.find((p) => p.id === n.player)?.name || "A golfer"} · Hole {n.hole}{n.kind === "stat" ? ` ${n.key === "fir" ? "fairway" : n.key}` : ""}</span><span className="conflict-vals">tried <b>{n.kind === "clear" || n.value == null ? "clear" : String(n.value)}</b></span></div>
+            ))}
+            <div className="conflictrow"><span className="conflict-vals">Free some storage on the phone, then enter it again.</span><span className="conflict-acts"><button className="cf-use" onClick={dismissNotStored}>Dismiss</button></span></div>
+          </div>
+        )}
+        {(syncInfo?.scoresElsewhere || 0) > 0 && (
+          <div className="conflictbar" data-testid="scores-held-elsewhere" role="status"><div className="conflict-vals">{syncInfo.scoresElsewhere} score {syncInfo.scoresElsewhere === 1 ? "change" : "changes"} for this round {syncInfo.scoresElsewhere === 1 ? "was" : "were"} made on this phone under a different sign-in. {syncInfo.scoresElsewhere === 1 ? "It is" : "They are"} kept, and sent only when that golfer signs in here again.</div></div>
+        )}
+        {((syncInfo?.pickRefused?.length || 0) > 0 || syncInfo?.pickStoreError || (syncInfo?.picksElsewhere || 0) > 0) && (() => {
+          // Side-game picks (wolf partner, Bingo Bango Bongo, presses) that did not reach the round as tapped. Nothing
+          // is dropped quietly: each refused pick stays here, with the reason, until the golfer dismisses or retries it.
+          const nameOf = (id: string) => state.players.find((p) => p.id === id)?.name || "a golfer";
+          const refused = syncInfo.pickRefused || [], held = syncInfo.picksElsewhere || 0;
+          return (
+            <div className="conflictbar" data-testid="pickbar" role="status">
+              {(refused.length > 0 || syncInfo.pickStoreError) && <div className="conflictbar-h">Side-game {refused.length + (syncInfo.pickStoreError ? 1 : 0) === 1 ? "pick" : "picks"} not saved</div>}
+              {syncInfo.pickStoreError && (
+                <div className="conflictrow" data-testid="pick-store-error">
+                  <span className="conflict-what">This phone could not store your last pick, so it was not kept.</span>
+                  <span className="conflict-vals">Check the phone's storage, then tap it again.</span>
+                  <span className="conflict-acts"><button className="cf-use" onClick={dismissPickStoreError}>Dismiss</button></span>
+                </div>
+              )}
+              {refused.slice(0, 6).map((r) => {
+                const p = intentOfEntry(r);
+                return (
+                  <div className="conflictrow" key={r.opId} data-testid="pick-refused">
+                    <span className="conflict-what">{p ? pickWhat(p, nameOf) : `Side-game pick on hole ${r.hole}`}</span>
+                    <span className="conflict-vals">Not saved: {pickWhy(r.rejected)}.</span>
+                    <span className="conflict-acts">
+                      {p && pickRetryable(r.rejected) && <button className="cf-keep" onClick={() => retryPick(r)}>Try again</button>}
+                      <button className="cf-use" onClick={() => dismissPick(r)}>Dismiss</button>
+                    </span>
+                  </div>
+                );
+              })}
+              {refused.length > 6 && <div className="conflictrow"><span className="conflict-vals">and {refused.length - 6} more</span></div>}
+              {held > 0 && (
+                <div className="conflictrow" data-testid="pick-held-elsewhere">
+                  <span className="conflict-vals">{held} side-game {held === 1 ? "pick" : "picks"} made on this phone under a different sign-in or seat {held === 1 ? "is" : "are"} kept, and will be sent only when that golfer opens this round here again.</span>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {editCell && (() => {
           // OWNER-3 — the ONE shared score-and-statistics editor (strokes + putts + fairway), opened from the
@@ -1228,6 +1326,12 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
           );
         })()}
 
+        {liveBlocked && (
+          <div className="livenote" role="alert" data-testid="live-blocked">
+            <span><b>No connection.</b> {liveBlocked.what} was not sent, and nothing was changed. Do it again when this phone is back online.</span>
+            <button onClick={clearLiveBlocked}>Dismiss</button>
+          </div>
+        )}
         {chatOpen && (
           <Sheet title="Group chat" subtitle={`Everyone in ${code} · keep it quick`} backdropClassName="chatwrap" className="chatcard" bodyClassName="m9-flex" headClassName="chathead" closeClassName="xbtn" onClose={() => setChatOpen(false)}>{/* an unsent message stays as a draft */}
               <div className="chatlog">
@@ -1780,9 +1884,19 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
           /* MODAL9 — a required step: closing never joins or claims a seat ("Just watching" stays an explicit
              choice). X / Escape / Back leave to Home with nothing changed; a typed name asks before it is discarded. */
           <Sheet title={state.outing ? (joinGroup ? `Join Group ${joinGroup}` : "Join the outing") : "Join this round"} onClose={() => { location.hash = "#/"; }} backdropClose={false} dirty={!!joinName.trim() && joinName.trim() !== joinSeed.name} dirtyMessage="Leave without joining? Your name isn't saved yet." testId="join-sheet">
-            {state.outing ? (
+            {state.outing && (state as any).regManaged && !isCreator ? (
+              /* A club-run outing with registration: groups come from the club's list, so nobody adds themselves here
+                 (the server refuses it). The golfer finds their name and checks in with their group instead. */
+              <div data-testid="join-managed">
+                <p>The club sets the groups for this outing. Find your name to check in with your group and open its scorecard.</p>
+                {joinErr && <p className="err" role="alert">{joinErr}</p>}
+                <button className="primary" onClick={() => { location.hash = `#/join/${code}`; }}>Find my name</button>
+                <button className="ghostbtn" onClick={() => claim(null)}>Just watching</button>
+              </div>
+            ) : state.outing ? (
               <>
                 <p>{joinGroup ? "Add yourself to this foursome." : "Pick your foursome and add yourself."}</p>
+                {joinErr && <p className="err" role="alert" data-testid="join-err">{joinErr}</p>}
                 {!joinGroup && (
                   <label className="joinrow">Foursome
                     <select className="hcpin" value={pickG} onChange={(e) => setPickGroup(e.target.value)} data-testid="join-group">

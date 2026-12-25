@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # Maintained running-app regression gate (P11): every established core customer journey, run against the real SPA
 # build + worker in miniflare through Playwright. Run from greenside/ after `npx vite build` and the worker bundle:
-#   bash ux/run_app_gates.sh            (JOBS=n to run n at a time; default 1, which avoids fixed-port clashes)
+#   bash ux/run_app_gates.sh            (JOBS=n to run n at a time; default 1. Every gate takes a free port from
+#                                        ux/free_port.mjs, so gates no longer clash on a port; n is limited by CPU, since
+#                                        each gate drives its own Chromium and worker. GATES_ONLY="ux/a.mjs ..." = a subset.)
+#   SHARD=<i>/<n> runs only shard i of n (CI: .github/workflows/gate.yml). The split is deterministic and balanced by
+#     measured duration (node tools/ci_plan.mjs gplan <n>); SHARD and GATES_ONLY cannot be combined.
+#   GATE_MANIFEST=<path> writes one row per gate (status, file, passed, failed, seconds, name), a "# shard" and a
+#     "# commit" header and a final "# exit <code>" line: the input of `node tools/ci_plan.mjs gverify`, which proves
+#     that the shards together ran every registered gate exactly once, each green with at least one check.
 # Screenshots are skipped (SHOTS=0). Logs: $GATE_LOG_DIR (default /tmp/gs2_app_gates). Exit 1 if any gate fails.
 # Add a journey's test here when it becomes established; never drop one because behaviour changed: update its setup.
 GATES="
@@ -21,6 +28,7 @@ ux/p11_osm_journey_app_test.mjs
 ux/p12_greywalls_app_test.mjs
 ux/p12_admin_app_test.mjs
 ux/p12_history_app_test.mjs
+ux/hist_entry_app_test.mjs
 ux/p12e_integrity_app_test.mjs
 ux/final2_teecat_app_test.mjs
 ux/p12_sandbox_app_test.mjs
@@ -57,6 +65,7 @@ ux/p11_reconcile_app_test.mjs
 ux/p11_mapper_app_test.mjs
 ux/wsg_brand_app_test.mjs
 ux/wsg_friends_app_test.mjs
+ux/privx_signup_app_test.mjs
 ux/gap1_holeview_app_test.mjs
 ux/gap1_mapdiag_app_test.mjs
 
@@ -67,14 +76,78 @@ ux/prem_compete_app_test.mjs
 ux/prem_ops_app_test.mjs
 ux/prem_personal_app_test.mjs
 ux/rv1_golfer_app_test.mjs
+ux/wca_wrongcourse_app_test.mjs
 ux/netguard_static_test.mjs
 ux/evidence_static_test.mjs
 ux/premium_rules_behaviour_test.mjs
 ux/rv2_golfer_app_test.mjs
 ux/rv2_club_app_test.mjs
+ux/owner_defects_app_test.mjs
+ux/xg_golfer_offline_app_test.mjs
+ux/pickq_identity_app_test.mjs
+ux/held_scores_app_test.mjs
+ux/perf8_pwa_test.mjs
+ux/acc_course_app_test.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"
-echo "$GATES" | grep -v '^$' | xargs -P "$JOBS" -I{} sh -c 'f={}; b=$(basename $f .mjs); SHOTS=0 timeout 1800 node $f > '"$LOGS"'/$b.log 2>&1; r=$?; s=$(grep -E "passed, [0-9]+ failed" '"$LOGS"'/$b.log | tail -1); [ $r -eq 0 ] && echo "  OK   $b  $s" || echo "  FAIL $b  ${s:-exit $r}"' | tee "$LOGS/summary.txt"
-P=$(grep -oE "[0-9]+ passed" "$LOGS/summary.txt" | awk '{s+=$1} END {print s+0}'); F=$(grep -c "^  FAIL" "$LOGS/summary.txt")
-echo "== running-app gates: $(grep -c '^  OK' "$LOGS/summary.txt") green, $F failing, $P checks passed =="
-[ "$F" -eq 0 ]
+LIST=$(echo "$GATES" | grep -v '^$')
+# GATES_ONLY="ux/a.mjs ux/b.mjs" runs a subset (run_changed_tests.sh). A name that is not registered above is an error.
+if [ -n "${GATES_ONLY:-}" ]; then
+  for g in $GATES_ONLY; do echo "$LIST" | grep -qxF "$g" || { echo "== running-app gates: FAIL - not a registered gate: $g =="; exit 1; }; done
+  LIST=$(echo "$LIST" | grep -xF -f <(printf '%s\n' $GATES_ONLY))
+fi
+if [ -n "${SHARD:-}" ]; then
+  [ -n "${GATES_ONLY:-}" ] && { echo "== running-app gates: FAIL - SHARD and GATES_ONLY cannot be combined =="; exit 1; }
+  case "$SHARD" in [1-9]*/[1-9]*) ;; *) echo "== running-app gates: FAIL - SHARD must be <i>/<n> (got '$SHARD') =="; exit 1;; esac
+  SEL=$(node tools/ci_plan.mjs gshard "${SHARD%/*}" "${SHARD#*/}") || { echo "== running-app gates: FAIL - no shard plan for SHARD=$SHARD =="; exit 1; }
+  LIST=$(echo "$LIST" | grep -xF -f <(printf '%s\n' "$SEL"))
+  echo "== running-app gates: shard $SHARD, $(echo "$LIST" | grep -c .) of $(echo "$GATES" | grep -c '^ux/') registered gates =="
+fi
+WANT=$(echo "$LIST" | grep -c .)
+MAN="${GATE_MANIFEST:-}"
+if [ -n "$MAN" ]; then
+  mkdir -p "$(dirname "$MAN")"
+  { echo "# shard ${SHARD:-1/1}"; echo "# commit ${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"; } > "$MAN"
+fi
+# a selection of zero gates is a failure, never a green run
+if [ "$WANT" -eq 0 ]; then echo "== running-app gates: FAIL - no gate selected =="; [ -n "$MAN" ] && echo "# exit 1" >> "$MAN"; exit 1; fi
+for g in $LIST; do rm -f "$LOGS/$(basename "$g" .mjs).row"; done
+# One gate: OK only if it exits 0 AND its last summary line says N passed (N > 0), 0 failed. Exit 0 with no summary
+# line, or with nothing asserted, is a failure (it used to count as green). The seconds are printed for the next plan.
+one_gate() {
+  f="$1"; b=$(basename "$f" .mjs); t0=$(date +%s)
+  SHOTS=0 timeout 1800 node "$f" > "$LOGS/$b.log" 2>&1; r=$?
+  s=$(grep -E "[0-9]+ passed, [0-9]+ failed" "$LOGS/$b.log" | tail -1); d=$(( $(date +%s) - t0 ))
+  p=$(printf '%s' "$s" | grep -oE "[0-9]+ passed" | tail -1 | grep -oE "[0-9]+"); x=$(printf '%s' "$s" | grep -oE "[0-9]+ failed" | tail -1 | grep -oE "[0-9]+")
+  if [ $r -eq 0 ] && [ "${p:-0}" -gt 0 ] && [ "${x:-1}" -eq 0 ]; then st=OK; echo "  OK   $b  $s (${d}s)"
+  elif [ $r -eq 0 ]; then st=FAIL; echo "  FAIL $b  ${s:-no summary line} [exit 0 without a clean summary] (${d}s)"
+  else st=FAIL; echo "  FAIL $b  ${s:-exit $r} (${d}s)"; fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$st" "$f" "${p:-0}" "${x:-0}" "$d" "$b" > "$LOGS/$b.row"   # the manifest row of this gate
+}
+# What a failing gate failed on, for a job log that is the only thing a reader can open: the lines of its log that name
+# a failed check or an error (at most 40), and the last 15 lines when the gate never printed its summary line.
+gate_detail() {
+  b="$1"; l="$LOGS/$b.log"
+  echo "  ---- $b: failing checks (full log: $l) ----"
+  [ -f "$l" ] || { echo "       (no log was written)"; return; }
+  n=$(grep -cE "FAIL|[1-9][0-9]* failed|Error" "$l")
+  grep -E "FAIL|[1-9][0-9]* failed|Error" "$l" | head -40 | cut -c1-600 | sed 's/^/       /'
+  [ "$n" -gt 40 ] && echo "       ... $((n - 40)) more matching lines in the log"
+  if [ "$n" -eq 0 ] || ! grep -qE "[0-9]+ passed, [0-9]+ failed" "$l"; then
+    echo "       last 15 lines of the log:"; tail -15 "$l" | cut -c1-600 | sed 's/^/       | /'
+  fi
+}
+export -f one_gate; export LOGS
+# The font the browser lays text out in decides the size of every control that is sized by its label, so name it.
+command -v fc-match >/dev/null 2>&1 && echo "== fonts: system-ui -> $(fc-match system-ui 2>/dev/null), sans-serif -> $(fc-match sans-serif 2>/dev/null) =="
+echo "$LIST" | xargs -P "$JOBS" -I{} bash -c 'one_gate {}' | tee "$LOGS/summary.txt"
+for g in $LIST; do b=$(basename "$g" .mjs); grep -q "^FAIL" "$LOGS/$b.row" 2>/dev/null && gate_detail "$b"; done
+P=$(grep -oE "[0-9]+ passed" "$LOGS/summary.txt" | awk '{s+=$1} END {print s+0}'); F=$(grep -c "^  FAIL" "$LOGS/summary.txt"); G=$(grep -c '^  OK' "$LOGS/summary.txt")
+echo "== running-app gates: $G green, $F failing, $P checks passed =="
+# every selected gate must have reported, and green means green: no gate may be missing from the summary
+RC=1; [ "$F" -eq 0 ] && [ "$G" -eq "$WANT" ] && [ "$G" -gt 0 ] && RC=0
+if [ -n "$MAN" ]; then
+  for g in $LIST; do cat "$LOGS/$(basename "$g" .mjs).row" 2>/dev/null; done >> "$MAN"   # a gate that never reported has no row
+  echo "# exit $RC" >> "$MAN"
+fi
+exit $RC

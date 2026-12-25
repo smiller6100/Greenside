@@ -1,0 +1,285 @@
+name: Release gate (suites, running-app gates, audits)
+
+# Everything a revision must pass, on parallel runners. Called by regression.yml (review branches) and by deploy.yml
+# (the live branch), so a deployed revision passes exactly the gate a review branch does, on the same commit:
+#   * suites     greenside/run_all_tests.sh, every registered suite, in 4 shards;
+#   * app-gates  greenside/ux/run_app_gates.sh, every registered running-app gate (the built app + the real Worker in
+#                miniflare, driven through Chromium), in 8 shards;
+#   * audits     the accessibility audit and the premium audit;
+#   * complete   the verdict.
+#
+# How the split stays honest:
+#   * greenside/tools/ci_plan.mjs assigns every registered suite, and every registered gate, to exactly one shard,
+#     deterministically for a checkout (longest measured first, to the shard with the least time so far).
+#     `node tools/ci_plan.mjs plan 4` and `node tools/ci_plan.mjs gplan 8` show it.
+#   * each shard and each audit runs on its own runner (its own ports, files and CPU) and writes a manifest: the commit
+#     it ran on and one row per suite, gate or audit.
+#   * the final job reads the manifests and fails unless every registered suite and every registered gate ran exactly
+#     once, both audits ran, each of them passed with at least one assertion, every runner finished with exit 0, the
+#     totals are not zero, and every manifest was written for this commit. It also fails when any job it needs did not
+#     end in success (failed, cancelled or skipped). Only then does it set the output `verdict` to "green:<commit>".
+#     A caller must require that output: a job that did not run cannot produce it.
+# The number of shards appears in each matrix, in SHARD=<i>/<n> and in SHARDS / GATE_SHARDS: keep them equal. If they
+# ever differ the final job fails, because each manifest carries its own "i/n" label and all n labels must be present.
+# This workflow has no secret and deploys nothing.
+on:
+  workflow_call:
+    outputs:
+      verdict:
+        description: '"green:<commit>" only when every suite, every running-app gate and both audits ran exactly once and passed on that commit; empty otherwise'
+        value: ${{ jobs.complete.outputs.verdict }}
+
+permissions:
+  contents: read
+
+env:
+  SHARDS: "4"
+  GATE_SHARDS: "8"
+
+jobs:
+  suites:
+    name: suites ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # every shard runs to the end even when another is red, so one run names every failing suite
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: greenside
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: greenside/package-lock.json
+
+      # Every tool the suites use is pinned in package.json + package-lock.json, so `npm ci` is the whole toolchain.
+      - name: Install dependencies (lockfile)
+        run: npm ci
+
+      # The runner runs the merge-marker guard first, rebuilds every bundle (any compile failure stops it), then runs
+      # this shard's suites: the static and pure-unit ones first, so a broken build is red within the first minute.
+      - name: Regression suites, shard ${{ matrix.shard }} of 4
+        run: bash run_all_tests.sh
+        timeout-minutes: 25
+        env:
+          SHARD: ${{ matrix.shard }}/4
+          RUN_TIMEOUT: "900"
+          RUNNER_LOG: ${{ github.workspace }}/greenside/ci-logs/suites_shard_${{ matrix.shard }}.txt
+          RUNNER_MANIFEST: ${{ github.workspace }}/greenside/ci-logs/manifest_shard_${{ matrix.shard }}.tsv
+
+      - name: Upload shard log and manifest
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-shard-${{ matrix.shard }}-${{ github.sha }}
+          path: greenside/ci-logs/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The running-app gates: the built SPA and the real Worker in miniflare, driven through Chromium. No gate reaches the
+  # production site (ux/netguard_static_test.mjs is one of the gates and checks every other gate for that).
+  app-gates:
+    name: app gates ${{ matrix.shard }}/8
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    defaults:
+      run:
+        working-directory: greenside
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: greenside/package-lock.json
+
+      - name: Install dependencies (lockfile)
+        run: npm ci
+
+      # The browser build belongs to the Playwright version in the lockfile, so the lockfile is the cache key.
+      - name: Chromium cache
+        id: chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ hashFiles('greenside/package-lock.json') }}
+
+      - name: Install Chromium (not cached yet)
+        if: ${{ steps.chromium.outputs.cache-hit != 'true' }}
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Chromium system libraries (browser from cache)
+        if: ${{ steps.chromium.outputs.cache-hit == 'true' }}
+        run: npx playwright install-deps chromium
+
+      - name: Tool paths the gates expect
+        run: bash tools/ci_tool_paths.sh
+
+      - name: Build SPA + worker bundle (for the gates only; nothing is deployed)
+        run: |
+          npx vite build
+          npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
+
+      - name: Running-app gates, shard ${{ matrix.shard }} of 8
+        timeout-minutes: 35
+        run: bash ux/run_app_gates.sh
+        env:
+          SHARD: ${{ matrix.shard }}/8
+          JOBS: "1"
+          GATE_LOG_DIR: ${{ github.workspace }}/greenside/ci-logs/gates
+          GATE_MANIFEST: ${{ github.workspace }}/greenside/ci-logs/manifest_gates_${{ matrix.shard }}.tsv
+
+      - name: Upload gate logs and manifest
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gates-${{ matrix.shard }}-${{ github.sha }}
+          path: greenside/ci-logs/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The two browser audits, each on its own runner. tools/ci_audit.sh applies the same rule as the suites and gates:
+  # exit 0 and a summary line with at least one assertion and no failure.
+  audits:
+    name: ${{ matrix.audit.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        audit:
+          # Accessibility audit (axe, three appearances).
+          - { id: a11y, name: "Accessibility audit" }
+          # PREMIUM's permanent visual/flow gate (390 in three appearances + 320 + 1280): tap targets, contrast,
+          # overflow, console/page errors, emoji. Its evidence JSON is written into the checkout and never committed.
+          - { id: premium, name: "Premium audit gate" }
+    defaults:
+      run:
+        working-directory: greenside
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: greenside/package-lock.json
+
+      - name: Install dependencies (lockfile)
+        run: npm ci
+
+      - name: Chromium cache
+        id: chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ hashFiles('greenside/package-lock.json') }}
+
+      - name: Install Chromium (not cached yet)
+        if: ${{ steps.chromium.outputs.cache-hit != 'true' }}
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Chromium system libraries (browser from cache)
+        if: ${{ steps.chromium.outputs.cache-hit == 'true' }}
+        run: npx playwright install-deps chromium
+
+      - name: Build SPA + worker bundle (for the audit only; nothing is deployed)
+        run: |
+          npx vite build
+          npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
+
+      - name: ${{ matrix.audit.name }}
+        timeout-minutes: 20
+        run: bash tools/ci_audit.sh ${{ matrix.audit.id }}
+
+      - name: Upload audit log and manifest
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-audit-${{ matrix.audit.id }}-${{ github.sha }}
+          path: greenside/ci-logs/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The verdict of the gate. It runs even when a job it needs failed, was cancelled or was skipped, and is green only
+  # when every one of them ended in success and the manifests prove that everything registered ran once and passed.
+  complete:
+    name: everything ran exactly once and passed
+    needs: [suites, app-gates, audits]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # "success" is the only accepted result: failure, cancelled and skipped all stop here.
+      - name: Every job this verdict needs ended in success
+        run: |
+          echo "suites: ${{ needs.suites.result }} · app-gates: ${{ needs.app-gates.result }} · audits: ${{ needs.audits.result }}"
+          test "${{ needs.suites.result }}" = "success"
+          test "${{ needs.app-gates.result }}" = "success"
+          test "${{ needs.audits.result }}" = "success"
+
+      - name: Download the suite manifests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: regression-shard-*-${{ github.sha }}
+          path: shard-logs
+          merge-multiple: true
+
+      - name: Download the gate manifests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-gates-*-${{ github.sha }}
+          path: gate-logs
+          merge-multiple: true
+
+      - name: Download the audit manifests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-audit-*-${{ github.sha }}
+          path: audit-logs
+          merge-multiple: true
+
+      # tools/ci_plan.mjs uses only Node built-ins, so no install is needed here.
+      - name: Every registered suite, gate and audit ran exactly once and passed, on this commit
+        working-directory: greenside
+        env:
+          EXPECT_COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          node tools/ci_plan.mjs plan "$SHARDS"
+          node tools/ci_plan.mjs verify "$SHARDS" ../shard-logs/manifest_shard_*.tsv
+          node tools/ci_plan.mjs gplan "$GATE_SHARDS"
+          node tools/ci_plan.mjs gverify "$GATE_SHARDS" ../gate-logs/manifest_gates_*.tsv
+          node tools/ci_plan.mjs averify ../audit-logs/manifest_audit_*.tsv
+
+      # The last step, so it exists only when every step above passed.
+      - name: Verdict
+        id: verdict
+        run: echo "verdict=green:${{ github.sha }}" >> "$GITHUB_OUTPUT"

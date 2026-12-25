@@ -15,9 +15,10 @@
 // Port: WSF_SG_PORT (default 26211).
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import { startApp, sleep, noHScroll, lowContrast, smallTargets, shooter } from "./wsf_harness.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const ROOT = process.cwd(), PORT = Number(process.env.WSF_SG_PORT) || 26211;
+const ROOT = process.cwd(), PORT = await freePort(process.env.WSF_SG_PORT);
 const A = await startApp(ROOT, PORT); const shot = shooter(ROOT);
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 console.log("WSF shotgun tournament: registration -> pairings -> scoring (running app)");

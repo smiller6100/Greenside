@@ -13,7 +13,7 @@ let pass = 0, fail = 0; const ok = (n, c, d = "") => { if (c) pass++; else { fai
 
 const gates = [...readFileSync(join(here, "run_app_gates.sh"), "utf8").matchAll(/^ux\/([A-Za-z0-9_]+\.mjs)\s*$/gm)].map((m) => m[1]);
 ok("the gate list was read", gates.length >= 60, String(gates.length));
-ok("the runner still runs every gate with SHOTS=0", /SHOTS=0 timeout \d+ node \$f/.test(readFileSync(join(here, "run_app_gates.sh"), "utf8")));
+ok("the runner still runs every gate with SHOTS=0", /SHOTS=0 timeout \d+ node "?\$f"?/.test(readFileSync(join(here, "run_app_gates.sh"), "utf8")));
 const src = (f) => readFileSync(join(here, f), "utf8");
 const reaches = (f) => [...src(f).matchAll(/["'`]\.?\/?([A-Za-z0-9_]+\.mjs)["'`]/g)].map((m) => m[1]).filter((n) => n !== f && existsSync(join(here, n)));
 const all = new Set(); const walk = (f) => { if (all.has(f)) return; all.add(f); reaches(f).forEach(walk); }; gates.forEach(walk);

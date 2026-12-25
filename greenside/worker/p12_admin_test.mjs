@@ -34,7 +34,11 @@ const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const CAT = ns.
 const up = async (b) => (await CAT.fetch("https://do/upsert", { method: "POST", body: JSON.stringify(b) })).json();
 const GWH = cardOf(GW_PAR, { 7: 347, 13: 514 });
 const GW = await up({ name: "Marquette Gc — Greywalls", where: "Marquette, MI", holes: GWH, tees: [{ name: "White", holes: GWH }], defaultTee: "White", source: "provider", coordSrc: "provider", ...CLUB });
-const HT = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(HT_PAR), source: "provider", coordSrc: "provider", ...CLUB });
+// QA4 — par order alone no longer validates a map. Heritage's card carries the yardages measured on its own mapped holes
+// (read with hv=1 from a lookup by name, no course id), so its map is positively validated and banked by a normal lookup.
+const { mappedYards } = await import(join(ROOT, "worker/_qa4_yards.mjs"));
+const HT_YDS = mappedYards((await (await mf.dispatchFetch(`${B}/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Golf Club")}&hv=1`)).json()).holes);
+const HT = await up({ name: "Marquette Gc — Heritage", where: "Marquette, MI", holes: cardOf(HT_PAR, HT_YDS), source: "provider", coordSrc: "provider", ...CLUB });
 const NOLOC = await up({ name: "Nowhere Links", where: "Lost, MI", holes: cardOf(GW_PAR), source: "round" });
 
 // ---- 1. authorization: every workspace route is platform-admin only (no key, wrong key)

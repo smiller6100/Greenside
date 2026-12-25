@@ -7,12 +7,13 @@
 // while reloading could cost anything:
 //   - an everyday round, Ryder Cup or tournament screen is open (active scoring),
 //   - the device is offline,
-//   - any queued operation is unsent: round score/stat ops and Ryder Cup ops in the durable outbox,
+//   - an operation this sign-in queued is still on its way: round score/stat ops and Ryder Cup ops in the durable outbox,
 //   - the outbox is the in-memory fallback (no IndexedDB) and holds anything at all (it would not survive),
 //   - a write to the server (a league submission, account sync, any POST/PUT/PATCH/DELETE) is in flight.
 // When the state becomes safe again (round left, back online, queue drained) the prompt appears. Applying the
 // update only swaps the service worker and reloads once; the outbox lives in IndexedDB, so queued work
 // survives the reload either way (verified by ux/perf8_pwa_test.mjs).
+import { currentAccountPart, isAccountOp } from "./heldScores";
 import { pendingRoundCodes, cupEntries, durable, unsettledRoundCodes } from "./outbox";
 
 export type UpdateState = { waiting: boolean; safe: boolean; reason: string | null };
@@ -37,9 +38,13 @@ export async function updateSafety(hash: string, code: string | null, online: bo
   if (!online) return { safe: false, reason: "offline" };
   if (inflightWrites > 0) return { safe: false, reason: "writing" };
   try {
-    if ((await pendingRoundCodes()).length) return { safe: false, reason: "queued" };
-    if ((await cupEntries()).some((e) => !e.acked && !e.conflict && e.rejected == null)) return { safe: false, reason: "queued" };
-    if (!durable() && (await unsettledRoundCodes()).length) return { safe: false, reason: "not-durable" };
+    // Only what THIS sign-in still has on its way holds the update back. A change kept for another sign-in, or for a round
+    // that is gone, may wait for ever: it is stored on the phone, survives the reload, and must not pin the phone to an
+    // old version. (On a phone that cannot store, the check below still defers for anything held at all.)
+    const me = currentAccountPart();
+    if ((await pendingRoundCodes()).some((r) => isAccountOp(r, me) && !r.unavailableAt)) return { safe: false, reason: "queued" };
+    if ((await cupEntries()).some((e) => isAccountOp(e, me) && !e.acked && !e.conflict && e.rejected == null)) return { safe: false, reason: "queued" };
+    if (!durable() && (await unsettledRoundCodes(true)).length) return { safe: false, reason: "not-durable" };
   } catch { return { safe: false, reason: "unknown" }; }   // can't read the queue: fail safe (no prompt)
   return { safe: true, reason: null };
 }
@@ -88,6 +93,23 @@ function watch(r: ServiceWorkerRegistration) {
   });
 }
 
+// First visit: this page's script and stylesheet loaded before the worker controlled the page, so the worker never
+// cached them and the app could not reopen without signal until a second online visit. Tell the active worker which
+// same-origin static files this page has loaded; it stores the ones it does not have (public/sw.js WARM). Sent once
+// the worker is active and once more a few seconds later (chunks loaded in between).
+function warmShell() {
+  const send = (r: ServiceWorkerRegistration) => {
+    try {
+      const urls = new Set<string>();
+      const add = (u: string | null | undefined) => { if (!u) return; try { const x = new URL(u, location.href); if (x.origin === location.origin && !x.pathname.startsWith("/api") && /\.(js|css|woff2?|svg|png|ico|webmanifest)$/i.test(x.pathname)) urls.add(x.pathname + x.search); } catch { /* */ } };
+      document.querySelectorAll("script[src], link[rel=stylesheet][href], link[rel=modulepreload][href]").forEach((el) => add(el.getAttribute("src") || el.getAttribute("href")));
+      for (const e of performance.getEntriesByType("resource")) add(e.name);
+      if (urls.size) r.active?.postMessage({ type: "WARM", urls: [...urls] });
+    } catch { /* non-fatal */ }
+  };
+  navigator.serviceWorker.ready.then((r) => { send(r); setTimeout(() => send(r), 6000); }).catch(() => { /* */ });
+}
+
 const CHECK_EVERY = 30 * 60 * 1000;
 export function initSwUpdates() {
   if (!("serviceWorker" in navigator)) return;
@@ -102,6 +124,7 @@ export function initSwUpdates() {
     (window as any).__gsSwReg = undefined;
     (early || navigator.serviceWorker.register("/sw.js")).then((r) => {
       watch(r);
+      warmShell();
       // An installed PWA can stay open for days without a navigation, so look for a new version when the app
       // comes back to the foreground (at most every 30 min: one small sw.js request, no recurring cost).
       let lastCheck = Date.now();

@@ -21,10 +21,11 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { seedRounds } from "./stats9_seed.mjs";
 import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 process.on("unhandledRejection", (e) => { FAIL++; console.log("  FAIL: unhandled", String(e).slice(0, 300)); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.S9_PORT) || 8981, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.S9_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = process.env.SHOTS ? evidenceDir(ROOT, "stats9") : null; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
@@ -192,6 +193,10 @@ for (const [w, h] of [[390, 844], [320, 568], [1280, 900]]) for (const ap of ["c
     if (SHOTS) await p.screenshot({ path: join(SHOTS, "after_excluded_entry_history_390_signature.png") });
     await p.goto(`${base}/#/stats`); await p.waitForSelector(".s9-info-btn"); await sleep(300);
     const info = p.locator(".s9-info-btn"); await info.focus(); await p.keyboard.press("Enter"); await p.waitForSelector(".s9-sheet .s9-close", { timeout: 5000 }).catch(() => {}); await sleep(150);
+    // The sheet slides up for 350 ms. Measured part-way through, the X is 44px placed at a fractional offset and the browser
+    // reports 43.99999 or 44.00001 depending on the frame (seen in a font where the sheet's height is not a whole pixel).
+    // So measure it at rest: wait (bounded) for the sheet's entrance animation to end. The assertion is unchanged.
+    await p.waitForFunction(() => { const s = document.querySelector(".s9-sheet"); return !!s && s.getAnimations().every((a) => a.playState === "finished" || !Number.isFinite(a.effect?.getComputedTiming().endTime)); }, null, { timeout: 4000 }).catch(() => {});
     const x = await p.locator(".s9-sheet .s9-close").boundingBox();
     ok(await p.locator(".s9-sheet[role='dialog']").count() === 1 && x && x.width >= 44 && x.height >= 44 && await p.locator(".s9-close").getAttribute("aria-label") === "Close", "3: methodology sheet opens with a visible 44x44 X labelled Close");
     if (SHOTS) await p.screenshot({ path: join(SHOTS, "after_method_sheet_390_signature.png") });

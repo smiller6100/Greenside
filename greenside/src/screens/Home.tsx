@@ -1,3 +1,4 @@
+import { HeldScoresIndicator } from "../components/HeldScores";
 import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
 import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -518,7 +519,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       inviteOnStartRef.current = false;
       saveProfileFromPayload(payload);
       // B3 — a real course the golfer actually started gets bumped as most-recently-played (one-tap re-pick).
-      if (payload.courseName) recordCourse({ name: payload.courseName, where: payload.courseWhere, lat: payload.lat, lng: payload.lng }, { played: true });
+      if (payload.courseName) recordCourse({ id: payload.courseId || null, name: payload.courseName, where: payload.courseWhere, lat: payload.lat, lng: payload.lng }, { played: true });
       localStorage.removeItem(`gs:ended:${code}`);
       if (adminToken) localStorage.setItem(`gs:admin:${code}`, adminToken);
       if (payload.outing) {
@@ -625,6 +626,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
           </div>
         )}
 
+        <HeldScoresIndicator />{/* everyday rounds: changes waiting, refused, undeliverable, or held for another sign-in */}
         <CupOpsIndicator />{/* P0-CUP — unsaved Ryder Cup changes across every Cup, one tap to the match */}
 
         <div className="seg big">

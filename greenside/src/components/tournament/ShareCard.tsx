@@ -48,7 +48,7 @@ export default function ShareCard({ v, reload }: { v: TourView; reload: () => Pr
       {link && <div className="t5-share-out"><code>{link}</code><button className="tn-btn ghost sm" onClick={copy}>{copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}</button></div>}
       {link && <p className="tn-muted small">Copy it now — for security it is not shown again. A new link turns the old one off.</p>}
       <div className="t5-share-row">
-        <div><b><Tv size={15} /> Clubhouse display</b><small>{sh.display ? "On: the club's display link shows this event's board between the pace screens while it is live (and for a day after it is official)." : "Show this event on the club's display link (set up in Course management, Pace board)."}</small></div>
+        <div><b><Tv size={15} /> Clubhouse display</b><small>{sh.display ? "On: the club's display link shows this event's board between the pace screens while it is live (and for a day after it is official)." : "Show this event on the club's display link (set up in Course management, Clubhouse)."}</small></div>
         <div className="t5-share-acts"><button className={"tn-btn sm " + (sh.display ? "ghost" : "primary")} aria-pressed={!!sh.display} disabled={!can || !!busy} onClick={() => run({ action: "settings", display: !sh.display }, "display")}>{sh.display ? "Take off display" : "Show on display"}</button></div>
       </div>
       {msg && <p className="tn-err" role="alert">{msg}</p>}

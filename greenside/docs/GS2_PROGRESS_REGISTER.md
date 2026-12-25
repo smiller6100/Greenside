@@ -557,3 +557,96 @@ No physical-device acceptance claimed.
 | Premium audit: golfer, personal, competition, operations | Done with fixes; ops low-contrast and clipped-text still report-only |
 | Independent review: 30 findings | 28 fixed, 1 partly (one-tee nines), 1 informational |
 | Shot Tracker / Swing Sim | Roadmap only, not built |
+| Owner-reported defects (blank admin map, Clubhouse/TV map, History edit and buttons, Stats chart, Recently searched) | All six reproduced on the production build `19749e4` in the running app; 1-5 already fixed, 6 fixed here; gate `ux/owner_defects_app_test.mjs`; table in `docs/review/p12/accept/OWNER_DEFECTS.md`. No iPhone verification |
+
+### Package 12 — DEPLOYED: live `41550ee` = dev `92690e7` (owner: "Deploy to live"; Deploy run 51663217013 success)
+
+### Package 12 — release acceptance (report `docs/review/p12/accept/RELEASE_ACCEPTANCE.md`; NOT deployed)
+
+Done in development: privacy closure on every account route plus patched rollback build; distances only for
+positively validated maps; quick-entry redesign (exception removed); owner defect 6 fixed (the other five confirmed
+fixed in the live build, Chromium only); offline queue for side-game picks; Course Management permission fixes;
+CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
+
+## Outstanding-work register (kept between packages)
+
+| Item | State |
+|---|---|
+| Physical iPhone acceptance (admin map, clubhouse/TV, History, Stats, quick entry) | Awaiting owner; send Map diagnostics text if the map is blank |
+| League, Ryder Cup and outing-specific TV displays | Not built |
+| Branding: per-hole sponsors for club outings; branding outside outings and tournaments | Not built |
+| Staff invite links (paste-in codes today) | Not built |
+| Account deletion (request flow only) | Owner policy decision, then build |
+| Course ownership verification; club creation not tied to an approved claim; club names not unique | Owner decision on method |
+| TypeScript | Client and server are both type-checked against a committed baseline; a new error fails the release gate. Client 113 to 107, server 38 to 19 (never checked before); the errors that could misbehave are fixed. Remaining plan in four stages: `docs/TYPESCRIPT_HEALTH.md` |
+| Mapping: par-order proof weakness; 13 one-tee pairings and 2 far-forward nines withheld; unlabelled adjacent nines; no-scorecard courses withheld | Open; administrator verification clears individual courses |
+| Offline: Edit round, add player, contests, chat, team format, Sixes scoring, delete group, remove golfer are not queued | No longer dropped silently: with no connection nothing is echoed, the phone says it was not sent and keeps what was typed (`sendLive` in `src/lib/useRound.ts`). Queueing them is still open (each needs a server operation id and a conflict rule; Edit round and roster changes are host-authorised whole-settings writes). `endPositions` on leaving a round is still best effort |
+| Side-game picks (wolf, Bingo Bango Bongo, presses): review findings on `537c86c` | Fixed on the review branch, NOT deployed. Picks are desired-state operations in the scoring outbox (round + identity scoped, sent only after `identified`, ended only by the round's answer, refusals kept and shown). The round decides by per-pick revision (`worker/roundPicks.ts`); old `wolfPick` / `bbbPick` / `press` messages from build `41550ee` still work. Tests: `worker/pick_ops_test.mjs`, `worker/xg_pickqueue_test.mjs`, `ux/pickq_identity_app_test.mjs`. Not covered by a running-app test: the 4404 / reset-outing path for held picks, seat-key rotation on a registration-managed outing, and the real sign-in screens (the gate writes the account module's storage and event). Chromium only; not verified on an iPhone |
+| Side-game picks on an outing | Now need a golfer seated in a group (or the host); a link visitor could change them before. A casual round keeps its open rule except for a golfer the host removed |
+| Scores held on the phone for a round that is gone or closed, under another sign-in, on an unconfirmed seat, or that the phone could not store | Fixed on the review branch, NOT deployed. Each is said on the round and on Home, kept until delivered or discarded by the golfer; another sign-in's are only counted. `ux/held_scores_app_test.mjs` |
+| Phones still on the live build after a deploy: an old press message only says "flip" | Refused when another phone changed the same press under 5 seconds earlier. Open: a flip delayed longer than that over another golfer's change is still applied; the old message carries nothing to tell by. Ends when the phone updates. Nothing forces an update |
+| Reopening the app with no signal after its first visit, or after a deploy arrived during a round | Failed on the live build too. Fixed on the review branch, NOT deployed; `ux/perf8_pwa_test.mjs` now behaves like the hosting and is in the release gate. Open: raising `VERSION` in `public/sw.js` deletes the stored page on activation; a launch with no signal straight after could fail (from the code; `VERSION` is unchanged) |
+| Separate test site for the iPhone acceptance | Prepared (`wrangler.test.jsonc`, `tools/test_site.mjs`, `.github/workflows/test-site.yml`), NOT created; needs the owner's authorisation |
+| Live scoring card cell width (28 px) and tee-card number boxes | Owner decision |
+| Imagery: Esri licence and tracing permission; OSM share-alike | Not approved; owner to establish |
+| Billing | Inactive by instruction |
+| Administrator accounts mode | Inactive until owner access and recovery are confirmed |
+| Running-app gates in CI | Wired into the release gate (`.github/workflows/gate.yml`: 73 gates in 8 shards (72 measured in one sequential run, plus the side-game pick gate added at integration), exactly-once proof, required before a deploy). Not yet run on GitHub Actions: the first push is the first real run, and the 708 fixed waits may flake on slower runners |
+| WebKit run of the gates (Playwright WebKit; closer to Safari, still not an iPhone) | Not started; recommended in `docs/PROCESS_EFFICIENCY.md` |
+| Test quality: 12 files with pass-on-skip branches, 75 conditional assertions in 21 files, 708 fixed waits in 51 gate files | Open; listed in `docs/PROCESS_EFFICIENCY.md` section 5 |
+| Conflict panel: the "Recorded" confirmation can vanish on reload | P2, open |
+| Course memory merges same-name same-town entries that have no ids | P3, open |
+| Map workspace publishes a draft with no green | P3, open |
+| Club displays / TV: hole-number markers overlap where tees adjoin; an unvalidated map is drawn without distances | P3, open |
+| Release safeguards added in development (not deployed): deploy needs the release gate's verdict for the exact commit (suites, running-app gates, accessibility audit, premium audit); privacy deploy guard; build stamp `/version.json`; `tools/verify_live.sh` | Awaiting the first GitHub Actions run and owner authorisation to deploy. The live build `41550ee` has no build stamp, so the script cannot confirm it |
+| Physical iPhone acceptance checklist | Written, with test site setup and the steps that need the phone most: `docs/review/p12/accept/IPHONE_CHECKLIST.md`; no step has been done on a device |
+| Legacy verified-map sweep; Brandybrook correction; official scorecards for Greywalls, Heritage, Wanaki, Timber Ridge | Earlier owner decisions still open |
+| Shot Tracker / Swing Sim | Deferred |
+| `p0_tour_integrity_test` A1 (interrupted projection apply) failed 2 checks in CI shard 2 on `8af667b`, twice in a row, then passed on a re-run of the job; not reproducible locally at first (3 single runs, one full shard run). EXPLAINED: a test race, not an integrity defect. The injected fault is consumed by the intended apply and the parent does not acknowledge it; the parent's retry alarm then re-delivers 250 ms later (TOUR_RETRY_MS in the test; the designed recovery), and on a stalled runner that happened before the test read the interrupted state. Reproduced deterministically (`P0_STEP_DELAY_MS=400 node worker/p0_tour_integrity_test.mjs` on the old test: the same two A1 checks plus A2, F1, E1) and under CPU load (15 of 40 runs failed before, 0 of 40 after). Fix: the test holds the retry alarm (TEST_MODE flag `__tourHoldAlarm`) while it inspects an interrupted state and releases it afterwards; no assertion removed. The same race was found and closed in `tour4_integrity_test` (R1, R3, R9) and `integrity3_tour_gate_test` (S11) | Closed in development (not deployed) |
+| First Actions run of the release gate (51732777391) failed 6 running-app gates that pass on the development machine (Inter there, DejaVu Sans on the runner) | FIXED in the app, all six reproduced locally. Five followed the system font, reproduced with the runner's font (`tools/ci_font.conf`) at the runner's exact pass/fail counts: join-sheet group picker under 44px (`rv1_golfer`), nine-total scorecard column too narrow at 320px (`live_scorecard`), Cup four-ball header wrapping and pushing the map down (`hole_parity`), Course Data Admin sign-in card unreachable on a phone on its side (`prem_ops`), Course Data Admin 3px wider than a 390px screen (`p12f_workspace_journey`). The sixth (`prem_golfer`, 9 checks) was a race, reproduced under CPU load: Resume / "Edit scores" could open the Leaderboard instead of the scorecard on a busy device, because the one-shot flag was cleared in a render React may run twice. Also fixed, found with other fonts: a tee pill 43px wide (narrow font), totals headings "Gross" and "Net" touching at 1.3x text (full premium audit). Seen once each in a three-at-a-time local run and fixed: the Course Management map placeholder had a fixed light background (1.46:1 in the dark appearances while the map code loads); `wslg_sync_report_test` read the round before the round had applied the report it had just watched being sent (test wait, same assertion). The gate runner now prints each failing check and the font in the job log. Not deployed; not yet re-run on Actions. |
+| Map editor check `p12f_workspace_journey` that failed once in about 40 runs | FIXED on the review branch, NOT deployed. A real defect, present on the live site: when the autosave answered, its status text widened, the bar above the map wrapped and the map moved 50 px under a tap, so a point was stored in the wrong place or lost. Open: a map drawn before the fix may hold a tapped point about 50 screen pixels off (existing maps were not checked); the "taking a long time" imagery bar can still move the map between taps |
+| Saving a tee or green pin with no connection lost it with no message | FIXED in development. The hole view now says the pin was not saved and Save works again. Found while tracing the second Actions run (51807128639), whose `p12r3_pins` failure was a test race: it read the phone's storage before the page had read the server's answer. |
+| `prem_golfer`: clicks timed out after 8 s with a sheet open, in every GitHub run (51807128639, 51812169550 and a six-run probe) | FIXED, cause proven: a browser switch in the test moved all drawing onto software emulation on the runner; the wrapper on the development machine hid it. Not an app fault. Reproduced here with the unwrapped browser, gone without the switch, guarded by `netguard_static_test` (docs/PROCESS_EFFICIENCY.md section 12). |
+| Chips for golfers already picked in Add golfers were 36px tall | FIXED: 44px, and `prem_golfer` now audits that screen (`setup_golferchips`; it failed before the fix). |
+| `p12_sandbox`: "the socket opened with a one-time connect ticket ..." failed once with three gates at a time | FIXED, a test race: it read the connection log before the round's socket was up. Reproduced with a late first socket. It now waits for the socket and judges its three claims separately (ticket used, pass never in an address, no ticket stored); the last two never failed. |
+| Ryder Cup hole view said "Distances aren't available for this course yet" while it was still looking up where the course is, then showed the loader, then the answer | FIXED: it says it is finding the course until the lookup ends, as everyday rounds do; the shared hole view no longer shows one frame of "not available" when a location arrives. Found by running every gate on an overloaded machine (`par9_app_test` moved on at the first message); the gate now checks the order of the messages. |
+| `wsf_league_season`: "back in the league the one action is Resume My Round, thru 1 of 18" failed once on GitHub (51825608345) | FIXED, a test race: the card says "Saved on the round" until the round answers with the hole count. Reproduced with a slow answer, same message; the test waits for the count. |
+
+### QA4 finding 4 — par order alone does not establish course identity (NOT deployed; integrated in development)
+- Engine 10 (`src/lib/holeAssoc.ts`): the "par-tags" proof is removed; par agreement is necessary, never sufficient.
+  Validation rests on yardage measured on the map, or on server-established identity evidence, or on a person's choice.
+- Measured (`worker/qa4_parorder_test.mjs`, registered): re-ordered wrong pairings shown 51,235 of 76,250 before, 0 after.
+- Cost: more own one-tee, far-forward and centreline-only nine cards are withheld pending verification (table in
+  `docs/review/qa4/PAR_ORDER_IDENTITY.md`). Scoring is unaffected; one Mapping Center task per course and layout.
+- Club displays never draw a rejected map; an unvalidated one only when its source carries exactly the course's name.
+- Open owner decisions (same document, section 6): accept the withheld cost; accept identity evidence for pars-only
+  cards; accept drawing an unvalidated same-named map on displays.
+- Not verified on a physical iPhone; Chromium only.
+
+### QA review integration (NOT deployed; development branch, local only)
+- Four streams merged: tournament integrity test race, side-game pick operations, par-order identity (assoc engine 10),
+  release gate. One conflict (this register); no source conflict.
+- After the merge: typecheck 113 errors (baseline, unchanged); suite plan 236 of 236 in one shard each; gate plan 73 of 73
+  in one shard each; workflows load as YAML; 36 targeted suites and 25 targeted running-app gates green (Chromium).
+- Not done here: the full suite and full gate run on the merged commit. The release gate runs them on the first push;
+  that run is the required evidence before any deploy.
+- Not verified on a physical iPhone.
+
+### QA review: adversarial verification of the integrated result (NOT deployed; local only)
+- Own drivers, not the streams' tests. Chromium only; not an iPhone verification.
+- **Fixed here:** a side-game pick request that arrived out of order was applied. One phone's older "press on", still
+  in flight on a dropped connection, landing after its newer "press off" turned the press back on (11 of 32 arrival
+  orders ended wrong). The round now remembers, per pick and per sender, the highest request number it has decided;
+  an older one is answered as overtaken (`worker/roundPicks.ts` pickStale / pickNote, `GolfRound.applyPick`).
+  `worker/pick_ops_test.mjs` section 10: 5 failed before, 60 of 60 after.
+- Tournament A1: 30 of 30 unloaded and 30 of 30 with four cores saturated on the fixed test. With every step slowed
+  to 400 ms and the alarm hold removed, the same two A1 checks fail (and four more); with the hold they pass. The
+  original test did not fail in 3 runs under plain CPU load, so the CI failure itself was not reproduced by load alone.
+- Pick queue, shared phone (account A, sign-out, account B, seat change, back to A): nothing sent under another
+  identity or before the identify answer; nothing dropped without a notice. 17 of 17.
+- Mapping: 0 of 82,928 wrong pairings shown from two independent sets (other fixtures' mapped lengths, random cards),
+  100,751 of 150,768 on engine 9 for the same driver. Open, low: a card whose every hole is within about 10% of the
+  mapped length, in the same order, can still pass (2 to 4% at 12% noise on eighteen holes).
+- Deploy gate: 21 tampered-manifest cases all refused. Still never run on GitHub Actions.
+- Open, low: if a phone loses its outbox storage but keeps its device id, its next pick on a key it used before can be
+  answered "overtaken" until "Try again" passes the remembered number.

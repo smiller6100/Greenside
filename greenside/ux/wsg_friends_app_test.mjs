@@ -12,10 +12,11 @@
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/wsg_friends_app_test.mjs
 import { startApp, chromium, shotDir, until } from "./wsg_harness.mjs";
 import { join } from "node:path";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 console.log("Workstream G: friends (running app)");
 const SHOT = process.env.SHOTS !== "0", SHOTS = shotDir();
-const app = await startApp(Number(process.env.WSG_PORT) || 8747); const { base, api } = app;
+const app = await startApp(await freePort(process.env.WSG_PORT)); const { base, api } = app;
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name), fullPage: true }).catch(() => {}); };
 const ANA = await app.signup("ana_golf", "Ana Ruiz"), BEN = await app.signup("ben_golf", "Ben Ross"), EVE = await app.signup("eve_golf", "Eve Stone");
 const holes = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 }));

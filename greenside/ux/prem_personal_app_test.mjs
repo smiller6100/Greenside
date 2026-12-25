@@ -12,7 +12,8 @@
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { freePort } from "./free_port.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
-const env = { ...process.env, PA_PORT: process.env.PA_PORT || "8963", PA_COMBOS: process.env.PA_COMBOS || "390:coastal,390:apex,390:lowpower,land:coastal,820:coastal,1280:apex" };
+const env = { ...process.env, PA_PORT: String(await freePort(process.env.PA_PORT)), PA_COMBOS: process.env.PA_COMBOS || "390:coastal,390:apex,390:lowpower,land:coastal,820:coastal,1280:apex" };
 const r = spawnSync(process.execPath, [join(here, "premium_audit.mjs"), "--gate", "--area=personal"], { cwd: join(here, ".."), env, stdio: "inherit" });
 process.exit(r.status === null ? 1 : r.status);

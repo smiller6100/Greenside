@@ -36,7 +36,7 @@ import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
-import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
+import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, identityKey, identityFor, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
 import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
 import { projectDisplayMap, displayStateOf, displayMarkerHoles, displayCourseKey, layoutLabel, type DisplayCourseRef } from "./displayCourse"; // DISPLAY-B
@@ -417,7 +417,7 @@ function mcObserve(env: any, ctx: any, ident: IdentAt | null, L: MapLoad, src: "
   if (!ident || ident.sandbox !== false || !validCourseId(ident.cid) || !L.catalogOk || !L.cardState) return null;
   const p = (async () => {
     if (!wait) await new Promise((r) => setTimeout(r, 0)); // after the response is on its way
-    const rep = buildReport({ cid: ident.cid, layout: ident.layout || null, src, map: L.map, card: L.card, cardRev: L.cardRev, cardState: L.cardState, verified: L.verified, resolved: Array.isArray(L.integ?.resolved) ? L.integ.resolved : [], stamp: L.integ?.stamp });
+    const rep = buildReport({ cid: ident.cid, layout: ident.layout || null, src, map: L.map, card: L.card, cardRev: L.cardRev, idKey: L.idKey, cardState: L.cardState, verified: L.verified, resolved: Array.isArray(L.integ?.resolved) ? L.integ.resolved : [], stamp: L.integ?.stamp });
     if (!rep.issues.length && !(L.tasks && L.tasks > 0)) return null;
     return await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "report", report: rep }) })).json();
   })().catch(() => null);
@@ -1017,6 +1017,9 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   for (const w of holeWays) { const v0 = parseHoleRef((w as any).tags || {}); if (v0.gsrc === "name" && v0.group && v0.num != null) (nameGroupN.get(v0.group) || nameGroupN.set(v0.group, new Set()).get(v0.group)!).add(v0.num); }
   const HR = (w: any) => { let v = hrOf.get(w); if (!v) { v = parseHoleRef(w.tags || {}); if (v.gsrc === "name" && v.group && (nameGroupN.get(v.group)?.size || 0) < 2) v = { ...v, group: null, label: null, gsrc: "none" }; if (!v.group && relGroup.has(w)) { const g = parseHoleRef({ "golf:course": relGroup.get(w) }); v = { ...v, group: g.group, label: g.label }; } hrOf.set(w, v); } return v; };
   let chosenGroups: { ring: number[][]; rings: number[][][]; holes: any[] }[] = [];
+  // QA4 — identity evidence of an automatic build (see src/lib/holeAssoc.ts identityFor): how the course this map
+  // was built for (the name and point it was asked with) relates to the ONE OpenStreetMap course the holes were taken from.
+  let idev: any = null;
   if (courses.length) {
     const distToCourse = (c: any) => Math.min(...c.holes.map((w: any) => hmHav(q, teeOf(w))));
     // WS-G: a boundary whose OSM name matches the course name ranks first (shared clubhouse coordinates).
@@ -1071,6 +1074,9 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
       chosenGroups.push(s.c); cum = after;
       if (!wantHoles || cum >= wantHoles) break;
     }
+    if (chosenGroups.length === 1 && nameHint && opt?.pick == null && opt?.pickOsm == null) { const me = pre.find((x) => x.c === chosenGroups[0]);
+      // named 2 = the boundary's name is this course's name word for word; rivals = other courses in the answer named as well as this one
+      if (me) idev = { key: identityKey(nameHint, qLat, qLng), named: me.named, at: me.contains, m: Math.round(me.dist), rivals: pre.filter((x) => x !== me && x.named >= me.named).length, n: me.n }; }
   }
 
   const rawFairways = fairways.length, rawRough = rough.length; let chosenRings: number[][][] = [];
@@ -1291,7 +1297,8 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   const loops = grouping.groups.length > 1 || grouping.groups.some((x) => x.key) ? grouping.groups.map((x) => ({ key: x.key, label: x.label, source: x.source, holes: x.holes, nums: x.nums, missing: x.missing, dup: x.dup, start: x.start })) : null;
   if (openBoundaries) (counts as any).openBoundaries = openBoundaries; if (stitched) (counts as any).stitchedBoundaries = stitched;
 
-  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(ambiguous ? { ambiguous } : {}), ...(byCard ? { numbering: { ...byCard, holes: holes.length, how: "loop" } } : {}),
+  if (idev) { idev.single = !loops && !ambiguous && !byCard && holes.length === idev.n; delete idev.n; }
+  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(idev ? { idev } : {}), ...(ambiguous ? { ambiguous } : {}), ...(byCard ? { numbering: { ...byCard, holes: holes.length, how: "loop" } } : {}),
     ...(loops ? { loops, ...(selected ? { loop: selected, loopBy: selHow } : {}), ...(grouping.notes.length ? { loopNotes: grouping.notes.slice(0, 6) } : {}) } : {}) };
 }
 
@@ -1519,10 +1526,14 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
 // holes with no playable geometry, and every hole when guidance is withheld: there is nothing left to measure from.
 // Returns the map to answer with: a COPY when anything is withheld (the loaded map itself is still read after the
 // response, by the Mapping Center report).
-function enforceHolds(map: any, capable: boolean): any {
+// WCA — `drawOnly` is a DISPLAY (clubhouse dashboard, TV, spectator course view): what it receives is projected to a
+// drawing with no yardage and no distance (worker/displayCourse.ts). A map that is merely not validated yet
+// (guidanceWhy "unvalidated") may still be DRAWN there, minus its held holes; a map that cannot be this scorecard or
+// that blends several courses is not drawn at all, as before. A golfer's client never passes drawOnly.
+function enforceHolds(map: any, capable: boolean, drawOnly = false): any {
   if (capable || !map || !map.available || !Array.isArray(map.holes)) return map;
   const stub = (h: any) => ({ ref: h?.ref, par: h?.par ?? null, tee: null, greenC: null, line: [], fairways: [], rough: [], tees: [], hazards: [], held: true });
-  if (map.guidance === "withheld") return { ...map, holes: map.holes.map(stub), serverHeld: "all" };
+  if (map.guidance === "withheld" && !(drawOnly && map.guidanceWhy === "unvalidated")) return { ...map, holes: map.holes.map(stub), serverHeld: "all" };
   const hold = new Set<number>((Array.isArray(map.holdHoles) ? map.holdHoles : []).map(Number)); if (!hold.size) return map;
   return { ...map, holes: map.holes.map((h: any) => (hold.has(Number(h?.ref)) ? stub(h) : h)), serverHeld: [...hold].sort((a, b) => a - b) };
 }
@@ -2259,7 +2270,7 @@ const app = {
         // P12R3 — a card recorded in metres is compared with the mapped yards in yards (the alert text states yards)
         const qUnit = declaredUnit(tRow) || declaredUnit(rec);
         const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(qUnit === "m" ? (tRow.holes || []).map((h: any) => (Number(h?.yards) > 0 ? { ...h, yards: Math.round(Number(h.yards) * 1.0936133) } : h)) : tRow.holes || [], map.holes) : [];
-        return Response.json({ ok: true, version: rec.version, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, corrections: rec.corrections || [], cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+        return Response.json({ ok: true, version: rec.version, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
           candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
           card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
       }
@@ -2487,7 +2498,7 @@ const app = {
                 liveMap = L.map;
                 if (L.map && L.map.available && Array.isArray(L.map.holes) && L.map.holes.length) {
                   const m: any = JSON.parse(JSON.stringify(L.map)); normalizeHoleMap(m, L.prov);
-                  stampAssoc(m, L.card, false, { authCard: !!L.card, integ: null, cardRev: L.cardRev, banked: false });
+                  stampAssoc(m, L.card, false, { authCard: !!L.card, integ: null, cardRev: L.cardRev, idKey: L.idKey, banked: false });
                   liveState = "served";
                   live = { holes: m.holes, osmName: m.osmName || null, hold: Array.isArray(m.holdHoles) ? m.holdHoles : [], guidance: m.guidance || null, geoState: m.geoState || null, ambiguous: !!m.ambiguous, source: L.source };
                 } else liveState = L.map && L.map.reason === "provider-unavailable" ? "unreachable" : "none";
@@ -2505,10 +2516,11 @@ const app = {
         // answers with the layout's composed card): the administrator's view and preview use that same card and state.
         const layCard: CardHole[] | null = sm && sm.cardState === "authoritative" && Array.isArray(sm.card) && sm.card.length >= 3 && (lay.layout || (rec.holes || []).some((h: any) => h && h.nine)) ? sm.card : null;
         const mCard = layCard || (!lay.layout && !(rec.holes || []).some((h: any) => h && h.nine) ? cardFromRecord(rec.holes || [], rec.tees || null, { unit: declaredUnit(rec) }) : null);
-        const assoc = saved && mCard ? assocReport(saved.map?.holes || [], mCard) : live && mCard ? assocReport(live.holes, mCard) : null;
+        const vIdKey: string | null = sm && typeof sm.idKey === "string" ? sm.idKey : null; // QA4: the catalog's identity key (identity evidence, see holeAssoc)
+        const assoc = saved && mCard ? assocReport(saved.map?.holes || [], mCard, { identity: !saved.verified && identityFor(saved.map, vIdKey) }) : live && mCard ? assocReport(live.holes, mCard, { identity: identityFor(liveMap, vIdKey) }) : null;
         // `issues`: the one description of what is wrong with this course's map (src/lib/holeAssoc.ts mapIssues).
         const cState = layCard ? "authoritative" as const : lay.layout || (rec.holes || []).some((h: any) => h && h.nine) ? "layout" as const : !(rec.holes || []).length ? "absent" as const : rec.authoritative ? "authoritative" as const : "not-authoritative" as const;
-        const issues = mapIssues({ map: saved ? saved.map : live ? { ...liveMap, available: true } : liveMap, card: cState === "authoritative" ? mCard : null, cardState: cState, verified: !!saved?.verified, resolved: integrity?.resolved || [], stamp: integrity?.stamp, banked: !!saved || !live });
+        const issues = mapIssues({ map: saved ? saved.map : live ? { ...liveMap, available: true } : liveMap, card: cState === "authoritative" ? mCard : null, cardState: cState, verified: !!saved?.verified, resolved: integrity?.resolved || [], stamp: integrity?.stamp, idKey: vIdKey, banked: !!saved || !live });
         // P12R3 — the mapping workflow. The draft is private to administrators and lives beside the published map.
         const dkey = saved ? saved.key : mk.key;
         const doPost = async (p: string, body: any) => { const r = await catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, j: await r.json<any>().catch(() => ({ ok: false, error: "catalog-unavailable" })) }; };
@@ -2534,7 +2546,7 @@ const app = {
           const full = mCard && Array.isArray(g.holes) && g.holes.length ? assocReport(g.holes, mCard) : null;
           const gIssues = mapIssues({ map: g.available ? g : null, card: gCard, cardState: cState, verified: !!r.j.verified, resolved: gInteg?.resolved || [], stamp: "current", banked: true });
           return Response.json({ ok: true, draft: !!r.j.draft, stale: !!r.j.stale, version: r.j.version, verified: !!r.j.verified, changes: r.j.changes || [], golfer: g, golferCard: !!gCard, assoc: full, issues: gIssues,
-            measures: (Array.isArray(g.holes) ? g.holes : []).map((h: any) => ({ ref: h.ref, ...measureHole(h) })) });
+            measures: (Array.isArray(g.holes) ? g.holes : []).map((h: any) => measureHole(h)) });
         }
         if (wfOp === "publish" || wfOp === "restore") {
           const r = await doPost(wfOp === "publish" ? "mappublish" : "maprestore", { coordkey: dkey, baseVersion: b.baseVersion, reason: b.reason, evidence: b.evidence, override: b.override, geoOverride: b.geoOverride, refAck: b.refAck, verify: !!b.verify, rev: b.rev, preview: !!b.preview, by });
@@ -2793,6 +2805,13 @@ const app = {
     if (path === "/api/account/username-available" && request.method === "GET") {
       const uname = normUser(url.searchParams.get("u"));
       if (!USERNAME_RE.test(uname)) return Response.json({ valid: false, available: false });
+      // Privacy closure — this check needs no sign-in (it runs while a new golfer types), so it is the one place a
+      // username's existence can be asked anonymously. 300 checks in ten minutes per address covers a whole outing
+      // signing up on one network; a sweep of the username space is cut off. Fails open, and a limited reply never
+      // blocks a sign-up: it carries `limited` (the current app then shows no verdict) and reads as "available" to an
+      // older cached app, whose Create button would otherwise lock. Sign-up itself re-checks the name and is limited
+      // separately, and the limited reply is the same for a taken and a free name, so it tells a sweep nothing.
+      if (ipKnown(request) && (await softLimited(env, [{ key: "uavail:ip:" + clientIp(request), windowMs: 600000, max: 300 }]))) return Response.json({ valid: true, available: true, limited: true }, { status: 429, headers: { "cache-control": "no-store" } });
       const r = await credStub(env, uname).fetch("https://do/record");
       const d: any = await r.json();
       return Response.json({ valid: true, available: !d.exists });
@@ -4197,11 +4216,11 @@ const app = {
       if (!neg) { const w = provNegWrite(negId, L, env); if (w) ctx.waitUntil(w); }
       let served: any = L.map ? JSON.parse(JSON.stringify(L.map)) : null;
       if (served && served.available) {
-        stampAssoc(served, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked });
-        served = enforceHolds(served, false); // a display never claims it can apply holds itself: held holes arrive empty
+        stampAssoc(served, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey, banked: L.source !== "live" || L.banked });
+        served = enforceHolds(served, false, true); // a display never claims it can apply holds itself: held holes arrive empty
       }
       const drawn = projectDisplayMap(served, nHoles);
-      const state = displayStateOf(served, drawn);
+      const state = displayStateOf(served, drawn, ident.name, L.source === "saved" && L.prov === "admin");
       return Response.json({ ok: true, state, course, map: state === "mapped" ? drawn : null, held: state === "mapped" ? drawn.held : [], canSet, ...list() }, { headers: H });
     }
 
@@ -4246,8 +4265,8 @@ const app = {
         // saved maps only: a spectator page never causes a provider request of its own
         const L = await loadCourseMap({ ...mapDeps(env, ctx), live: async () => Response.json({ available: false, reason: "no-geometry" }), metric: undefined }, { lat: ident.at[0], lng: ident.at[1], wantHoles: nHoles, course: null, ident });
         let served: any = L.map ? JSON.parse(JSON.stringify(L.map)) : null;
-        if (served && served.available) { stampAssoc(served, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: true }); served = enforceHolds(served, false); }
-        const drawn = projectDisplayMap(served, nHoles); const state = displayStateOf(served, drawn);
+        if (served && served.available) { stampAssoc(served, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey, banked: true }); served = enforceHolds(served, false, true); }
+        const drawn = projectDisplayMap(served, nHoles); const state = displayStateOf(served, drawn, ident.name, L.source === "saved" && L.prov === "admin");
         course = { state, course: { name: ident.name || String(st.courseName || "Course"), holes: nHoles, test: false, ...(mi!.layout ? { layout: layoutLabel(mi!.layout) } : {}) }, map: state === "mapped" ? drawn : null };
       }
       return Response.json({ ok: true, brand, ...course }, { headers: { "cache-control": "private, no-store" } });
@@ -4550,6 +4569,18 @@ const app = {
         const r = await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } });
         // [INTEL-NAV] shared rounds' codes never reach staff (links, ranger contacts and sightings carry the alias).
         const gv: any = await r.json().catch(() => ({}));
+        // The account's own list of clubs (a convenience copy, never an authority) follows the club's answer: a club
+        // that refuses this account is taken off the list, and a changed role is corrected. Removal by the club's owner
+        // cannot write to the removed person's account, so the list was left naming a club they could no longer open
+        // and Course Management stopped on "could not be loaded" for them.
+        if (r.status === 403 || (gv && gv.ok && typeof gv.role === "string")) {
+          try {
+            const mine: any[] = ((await (await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: "{}" })).json()) as any)?.orgs || [];
+            const row = mine.find((o) => o && o.orgId === orgId);
+            if (row && r.status === 403) await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ removeId: orgId }) });
+            else if (row && r.status !== 403 && row.role !== gv.role) await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ setRole: { orgId, role: gv.role } }) });
+          } catch { /* the list is only a convenience; the club's own answer stands */ }
+        }
         // PREMIUM — the staff roster shows people, not account ids. Only the owner and administrators (who manage the
         // roster) are sent the display names of the club's own members; nothing else about those accounts is read.
         if (gv && gv.ok && (gv.role === "owner" || gv.role === "admin") && gv.members && typeof gv.members === "object") {
@@ -4798,7 +4829,7 @@ const app = {
       const map: any = L.map, prov = L.prov;
       mcObserve(env, ctx, gIdent, L, "golfer"); // P12R3 — Mapping Center (after the response; catalog identities only)
       if (!map) return Response.json({ available: false });
-      stampAssoc(map, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
+      stampAssoc(map, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
       if (L.scope) map.scope = L.scope; else delete map.scope;
       if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
       normalizeHoleMap(map, prov);
@@ -4827,12 +4858,14 @@ const app = {
       mcObserve(env, ctx, pIdent, L, "golfer"); // P12R3 — Mapping Center: judged on the catalog's map and card only (never the client's card)
       let map: any = L.map; const pVerified = L.verified, mk = { scope: L.scope };
       // P12R3 (review) — the client's card is ONE selected tee: its yardage is a floor for the mapped length (see selectedTeeRows)
-      const pCard = L.card || (!pIdent?.layout && sent.length >= 3 ? selectedTeeRows(sent) : null);
+      // WCA — also for a selection of nines: without a validated layout map nothing is shown on the catalog's word, and the
+      // golfer's own card (the composed layout, numbered as played) can only positively validate it for this golfer.
+      const pCard = L.card || (sent.length >= 3 ? selectedTeeRows(sent) : null);
       if (map && map.available && !L.card && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) { map = JSON.parse(JSON.stringify(map)); numberHolesFromCard(map, card); }
       if (map && mk.scope) map.scope = mk.scope;
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
       if (map && pIdent && (pIdent as IdentAt).sandbox) map.private = true; // P12R3: the app does not keep the test course's map on the device
-      if (map) { normalizeHoleMap(map, L.prov /* RV2: the saved map's own provenance, as the GET path reports it (a map drawn in GS2 was served as "osm") */); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); map = enforceHolds(map, b.hv === 1 || b.hv === "1"); }
+      if (map) { normalizeHoleMap(map, L.prov /* RV2: the saved map's own provenance, as the GET path reports it (a map drawn in GS2 was served as "osm") */); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); map = enforceHolds(map, b.hv === 1 || b.hv === "1"); }
       return Response.json(map || { available: false });
     }
 

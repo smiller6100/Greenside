@@ -11,11 +11,12 @@
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/gap4_account_app_test.mjs
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { startApp, chromium, shotDir, until, T, text, noHScroll } from "./gap4_harness.mjs";
+import { startApp, chromium, shotDir, until, T, text, noHScroll, settledBox } from "./gap4_harness.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const SHOTS = shotDir(), SHOT = process.env.SHOTS !== "0";
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name), fullPage: false }); };
-const app = await startApp(Number(process.env.GAP4A_PORT) || 8993);
+const app = await startApp(await freePort(process.env.GAP4A_PORT));
 const OWNER = await app.signup("g4boss", "Sam"); await app.makeOwner(OWNER);
 const ANN = await app.signup("g4ann", "Ann"), BEN = await app.signup("g4ben", "Ben");
 const browser = await chromium.launch();
@@ -31,7 +32,7 @@ try {
   ok((await A.pg.locator(T("pf-friend-requests")).count()) === 0, "e: with no request waiting, the Friends row carries no count");
   { const r = await app.api("/api/friends/request", BEN, { username: "g4ann" }); ok(r.ok === true && r.state === "sent", `e: (setup) Ben sends Ann a friend request (${r.status})`); }
   await fresh(A.pg, "#/profile"); await A.pg.locator(T("pf-friend-requests")).waitFor();
-  { const b = A.pg.locator(T("pf-friend-requests")); const box = await b.boundingBox(), row = await A.pg.locator(T("pf-friends")).boundingBox();
+  { const b = A.pg.locator(T("pf-friend-requests")); const box = await settledBox(b), row = await settledBox(A.pg.locator(T("pf-friends")));
     ok((await b.innerText()).trim() === "1" && (await b.getAttribute("aria-label")) === "1 friend request waiting", "e: the Friends row shows 1, announced as \"1 friend request waiting\"");
     ok(box.height <= 24 && box.y >= row.y && box.y + box.height <= row.y + row.height && row.height >= 44 && (await noHScroll(A.pg)), `e: the count sits inside the existing row (${Math.round(box.width)}x${Math.round(box.height)} in a ${Math.round(row.height)}px row); nothing else was added`);
     ok((await A.pg.locator(".acct-list .pf-link").count()) === 7, `e: Settings still has its seven entries (${await A.pg.locator(".acct-list .pf-link").count()})`); }
@@ -50,12 +51,12 @@ try {
     const file = JSON.parse(readFileSync(await dl.path(), "utf8"));
     ok(dl.suggestedFilename() === "gs2-account-export.json" && JSON.stringify(file).includes(ANN.id) && JSON.stringify(file).includes("g4ann") && !JSON.stringify(file).includes(ANN.secret), `g: Download my data saves gs2-account-export.json holding this account's record and not its secret (keys: ${Object.keys(file).slice(0, 8).join(",")})`);
     ok(/downloaded as gs2-account-export\.json/.test(await A.pg.locator(T("acct-data-msg")).innerText()), "g: the screen confirms the download"); }
-  { const b1 = await A.pg.locator(T("acct-export")).boundingBox(), b2 = await A.pg.locator(T("acct-delete-ask")).boundingBox(); ok(b1.height >= 44 && b2.height >= 44, `g: both controls are at least 44px tall (${Math.round(b1.height)}/${Math.round(b2.height)})`); }
+  { const b1 = await settledBox(A.pg.locator(T("acct-export"))), b2 = await settledBox(A.pg.locator(T("acct-delete-ask"))); ok(b1.height >= 44 && b2.height >= 44, `g: both controls are at least 44px tall (${Math.round(b1.height)}/${Math.round(b2.height)})`); }
   await A.pg.locator(T("acct-delete-ask")).scrollIntoViewIfNeeded();
   await shot(A.pg, "gap4g_privacy_data_390.png");
   // the confirmation closes with its X and records nothing
   await A.pg.locator(T("acct-delete-ask")).click(); await A.pg.locator(T("m9-ask-confirm")).waitFor();
-  { const d = A.pg.locator(T("m9-ask-confirm")); const x = await closeX(A.pg, "m9-ask-confirm").boundingBox();
+  { const d = A.pg.locator(T("m9-ask-confirm")); const x = await settledBox(closeX(A.pg, "m9-ask-confirm"));
     ok(/Ask GS2 to delete your account\?/.test(await d.innerText()) && /Nothing is deleted when you send it/.test(await d.innerText()) && x.width >= 44 && x.height >= 44, "g: the request is confirmed in the app's own dialog, which says nothing is deleted, with a 44px Close X"); }
   await shot(A.pg, "gap4g_delete_confirm_390.png");
   await closeX(A.pg, "m9-ask-confirm").click(); await A.pg.locator(T("m9-ask-confirm")).waitFor({ state: "detached" });
@@ -70,9 +71,9 @@ try {
   // ================================================================ i. claim this course (onboarding)
   const B = await device(BEN);
   await fresh(B.pg, "#/org"); await B.pg.locator(T("cm-claim")).waitFor();
-  ok((await B.pg.locator(T("cm-claim-list")).count()) === 0 && (await B.pg.locator(T("cm-claim-open")).boundingBox()).height >= 44, "i: Course Management onboarding offers \"Claim this course\" (44px) and lists no claims yet");
+  ok((await B.pg.locator(T("cm-claim-list")).count()) === 0 && (await settledBox(B.pg.locator(T("cm-claim-open")))).height >= 44, "i: Course Management onboarding offers \"Claim this course\" (44px) and lists no claims yet");
   await B.pg.locator(T("cm-claim-open")).click(); await B.pg.locator(T("claim-course")).waitFor();
-  { const x = await closeX(B.pg, "claim-course").boundingBox(); ok(x.width >= 44 && x.height >= 44 && (await B.pg.locator(T("claim-send")).isDisabled()) && /does not change your access/.test(await B.pg.locator(T("claim-course")).innerText()), "i: the form opens in the shared sheet (44px Close X), says it changes no access, and cannot be sent empty"); }
+  { const x = await settledBox(closeX(B.pg, "claim-course")); ok(x.width >= 44 && x.height >= 44 && (await B.pg.locator(T("claim-send")).isDisabled()) && /does not change your access/.test(await B.pg.locator(T("claim-course")).innerText()), "i: the form opens in the shared sheet (44px Close X), says it changes no access, and cannot be sent empty"); }
   await B.pg.locator(T("claim-course-name")).fill("Zqx Pines Golf Club"); await B.pg.locator(T("claim-where")).fill("Dellwood");
   await B.pg.locator(T("claim-role")).fill("Head professional"); await B.pg.locator(T("claim-contact")).fill("proshop@zqxpines.example");
   ok(await B.pg.locator(T("claim-send")).isDisabled(), "i: without evidence the claim cannot be sent");
@@ -96,7 +97,7 @@ try {
   await O.pg.locator(T("cda-dashboard")).waitFor(); await O.pg.locator(T("cda-system")).waitFor();
   { const nav = (await O.pg.locator(".cda-nav button").evaluateAll((els) => els.map((e) => e.getAttribute("title")))).join("|");
     ok(nav === "Dashboard|Courses|Mapping Center|Review|Duplicates|Imports|Activity", `h: Course Data Admin keeps its seven sections; System is not a navigation entry (${nav})`);
-    ok((await O.pg.locator(T("sys-toggle")).getAttribute("aria-expanded")) === "false" && (await O.pg.locator(T("sys-readiness")).count()) === 0 && (await O.pg.locator(T("sys-toggle")).boundingBox()).height >= 44, "h: System sits on the dashboard, collapsed, behind one 44px row"); }
+    ok((await O.pg.locator(T("sys-toggle")).getAttribute("aria-expanded")) === "false" && (await O.pg.locator(T("sys-readiness")).count()) === 0 && (await settledBox(O.pg.locator(T("sys-toggle")))).height >= 44, "h: System sits on the dashboard, collapsed, behind one 44px row"); }
   await O.pg.locator(T("sys-toggle")).click(); await O.pg.locator(T("sys-readiness")).waitFor(); await O.pg.locator(T("sys-health")).waitFor();
   { const checks = await O.pg.locator(T("sys-readiness") + " li").evaluateAll((els) => els.map((e) => e.getAttribute("data-check") + "=" + e.getAttribute("data-pass")));
     const api = await app.api("/api/admin/readiness", null, null, "GET", { "x-admin-key": "K" });
@@ -164,9 +165,9 @@ try {
     const groups = async () => { const s = await app.api(`/api/round/${R.code}`, ANN); return (s.players || []).map((p) => p.name + ":" + p.group).sort().join(","); };
     await fresh(D.pg, "#/r/" + R.code); await D.pg.getByRole("button", { name: "Leave round" }).click(); await D.pg.locator(T("leave-sheet")).waitFor();
     const g2 = D.pg.locator(".admingroup", { hasText: "Group 2" }); await g2.scrollIntoViewIfNeeded();
-    { const del = await g2.locator(".ag-del").boundingBox(); ok(del.height >= 44 && del.width >= 44, `c: Delete is a 44px target (${Math.round(del.width)}x${Math.round(del.height)})`); }
+    { const del = await settledBox(g2.locator(".ag-del")); ok(del.height >= 44 && del.width >= 44, `c: Delete is a 44px target (${Math.round(del.width)}x${Math.round(del.height)})`); }
     await g2.locator(".ag-del").click(); await D.pg.locator(T("m9-ask-confirm")).waitFor();
-    { const t = (await D.pg.locator(T("m9-ask-confirm")).innerText()).replace(/\s+/g, " "); const x = await closeX(D.pg, "m9-ask-confirm").boundingBox();
+    { const t = (await D.pg.locator(T("m9-ask-confirm")).innerText()).replace(/\s+/g, " "); const x = await settledBox(closeX(D.pg, "m9-ask-confirm"));
       ok(/Delete Group 2\?/.test(t) && /every score entered for it will be removed/.test(t) && x.width >= 44 && x.height >= 44 && D.ctx._dialogs.length === 0, `c: Delete asks in the app's own dialog with a 44px Close X, not a browser box ("${t.slice(0, 60)}")`); }
     await shot(D.pg, "gap4c_delete_group_confirm_390.png");
     await closeX(D.pg, "m9-ask-confirm").click(); await D.pg.locator(T("m9-ask-confirm")).waitFor({ state: "detached" });

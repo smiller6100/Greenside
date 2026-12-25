@@ -13,10 +13,11 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import { blockProduction } from "./p12_netguard.mjs";
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { freePort } from "./free_port.mjs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.WSLG_PORT) || 18943, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.WSLG_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -79,6 +80,9 @@ try {
   const after = reports.slice(n0);
   ok(after.some((r) => (r.pend?.p1 || 0) >= 1), `on reconnect the phone reports its unsynced scores for p1 before they are acknowledged (${after.map((r) => JSON.stringify(r.pend)).join(" ")})`);
   ok(after.length && JSON.stringify(after[after.length - 1].pend) === "{}", "…and clears the report once the round holds them");
+  // `reports` records a frame when the browser SENDS it; the round has it only after the proxy has passed it on and the
+  // round has applied it. So wait (bounded) for the round itself to show the cleared report, then assert the same thing.
+  await until(() => verify(code), (v) => !(v?.devicePending || []).length, 400);
   ok(!((await verify(code)).devicePending || []).length, "the round ends with no report for this phone");
 
   // ---- 2. an unresolved cross-device conflict stays reported ----

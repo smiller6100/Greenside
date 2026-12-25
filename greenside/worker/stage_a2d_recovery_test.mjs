@@ -41,7 +41,8 @@ async function run() {
   // ===== interrupted AUTO-FILL (membership-only; the single KV state write is lost) =====
   // A.2h — Auto-fill issues NO credentials and writes only the membership roster (one KV put). An
   // interrupted put therefore persists NOTHING — there is no claim/player mismatch to recover from.
-  await J(await post(`/api/__test/fault/${code}`, A, {})); // arm one-shot fault
+  const armed = await J(await post(`/api/__test/fault/${code}`, A, {})); // arm one-shot fault
+  ok(armed.s === 200 && armed.ok === true && armed.armed === true, `the fault seam answers that it is armed (it armed, then failed with a 500: ${armed.s})`);
   const af1 = await J(await post(`/api/org/${org}/outing/${code}/scoring/autofill-groups`, A, { confirm: true }));
   ok(af1.error === "write-failed", "R2-F2: an interrupted auto-fill reports write-failed (not a false success)");
   const partial = await J(await get(`/api/org/${org}/outing/${code}/scoring`, A));

@@ -26,7 +26,7 @@ import { publicEvent, publicSeries } from "./publicSchemas.ts"; // PRIV8 — exp
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
   createRound: (env: Env, ctx: ExecutionContext, cfg: any) => Promise<{ code: string; adminToken: string }>;
-  courseGate?: (env: Env, cfg: any) => Promise<{ error: string; message: string; issues?: any[] } | null>; // P11-4
+  courseGate?: (env: Env, cfg: any) => Promise<{ error: string; message: string; issues?: any[]; status?: number } | null>; // P11-4
 };
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });

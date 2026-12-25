@@ -1,0 +1,38 @@
+{
+  // THE TEST SITE: a second, separate Worker with its own empty storage, for trying a release candidate on a real phone.
+  // It shares nothing with the live site: another Worker name, so other Durable Object storage; no custom domain; no
+  // AI binding (scorecard photo scanning is off there, so testing uses no paid quota). Deployed only by
+  // .github/workflows/test-site.yml from the branch `test-site`; tools/test_site.mjs check refuses anything else.
+  // The migrations below only CREATE the classes the app already has inside this new Worker: no new class, and the
+  // live Worker's migrations (wrangler.jsonc) are untouched.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "greenside-test",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-05-21",
+  // ADMIN_KEY and PLATFORM_OWNERS are set by the owner in the Cloudflare dashboard, never here.
+  "keep_vars": true,
+  "workers_dev": true,
+  "vars": { "COURSE_MGMT": "pilot" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "GOLF_ROUND", "class_name": "GolfRound" },
+      { "name": "COURSE_CATALOG", "class_name": "CourseCatalog" },
+      { "name": "USER_PROFILE", "class_name": "UserProfile" },
+      { "name": "LEAGUE", "class_name": "League" },
+      { "name": "CUP_EVENT", "class_name": "CupEvent" },
+      { "name": "ACCOUNT_CRED", "class_name": "AccountCred" },
+      { "name": "RATE_LIMIT", "class_name": "RateLimit" },
+      { "name": "ORG", "class_name": "Organization" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["GolfRound", "CourseCatalog", "UserProfile", "League", "CupEvent", "AccountCred", "RateLimit", "Organization"] }
+  ],
+  "observability": { "enabled": true }
+}

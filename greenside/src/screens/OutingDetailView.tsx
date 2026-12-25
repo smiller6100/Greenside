@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, Flag, Calendar, QrCode, MapPin, Copy, Check, Users, Building2 } from "lucide-react";
+import { ChevronLeft, Flag, Calendar, QrCode, MapPin, Copy, Check, Users, Building2, Image as ImageIcon } from "lucide-react";
+import { EventBrandSheet } from "../components/EventBrand";
 import { QRCodeSVG } from "qrcode.react";
 import QrShare from "../components/qr/QrShare"; // Workstream G
 import { computeStandings, computeTeams, fmtToPar } from "../lib/golf";
@@ -142,7 +143,10 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
     rankLabel = rankTies(standings, valOf);
   }
 
-  const joinLink = `${location.origin}${location.pathname}#/r/${o.code}`;
+  // The join front door (#/join/<code>): a registration-run outing asks the golfer to find their name and check in with
+  // their group; a plain outing goes straight on to its scorecard. The scorecard address itself (#/r/<code>) offered a
+  // self-join that the server refuses once the club runs registration.
+  const joinLink = `${location.origin}${location.pathname}#/join/${o.code}`;
   const fmtNames = isTeam ? teamLabel : (enabledFormats.map((k) => k[0].toUpperCase() + k.slice(1)).join(" · ") || "Net");
   const schedText = o.schedule?.startsAt && o.schedule?.tz ? formatInTz(o.schedule.startsAt, o.schedule.tz) + ` (${o.schedule.tz})`
     : o.schedule?.startsAt ? formatInTz(o.schedule.startsAt, deviceTz()) : "Not scheduled";
@@ -199,13 +203,19 @@ function OutingDetailBody(p: any) {
     pull(); const t = setInterval(pull, 20000);
     return () => { dead = true; clearInterval(t); };
   }, [p.orgId, p.code]);
+  const [brandOpen, setBrandOpen] = useState(false);
   const rc = regCounts || {};
   const notArrived = regCounts ? Math.max(0, (rc.registered || 0) - (rc.checkedIn || 0)) : null;
   const goTo = (id: string) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
   return (
     <>
       <div className="od-head">{p.back}{o.env === "test" && <span className="cm-chip">Sandbox · test</span>}
-        <button className="cm-btn ghost sm" style={{ marginLeft: "auto" }} onClick={() => copy(p.joinLink, "join")}>{copied === "join" ? <Check size={14} /> : <Copy size={14} />} Join link</button></div>
+        <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {/* A club outing's title banner and leaderboard sponsor: the same sheet a tournament uses. A club outing had no
+              way to set them (the sponsor tools in the scorecard need the organiser key of a golfer-made outing). */}
+          {p.d.canManageEvents && <button className="cm-btn ghost sm" data-testid="od-brand" onClick={() => setBrandOpen(true)}><ImageIcon size={14} /> Sponsor and banner</button>}
+          <button className="cm-btn ghost sm" onClick={() => copy(p.joinLink, "join")}>{copied === "join" ? <Check size={14} /> : <Copy size={14} />} Join link</button></span></div>
+      {brandOpen && <EventBrandSheet orgId={p.orgId} code={o.code} onClose={() => setBrandOpen(false)} />}
 
       <div className="od-nav">
         <button className="od-navbtn" onClick={() => goTo("od-overview")}>Overview</button>
@@ -252,7 +262,7 @@ function OutingDetailBody(p: any) {
           </div>
           <div className="od-status">
             <span className="cm-chip">{p.scoringLabel}</span> <span className="cm-chip">{p.gpsLabel}</span>
-            {regCounts && notArrived > 0 && <span className="cm-chip">{notArrived} not arrived</span>}
+            {notArrived != null && notArrived > 0 && <span className="cm-chip">{notArrived} not arrived</span>}
             {regCounts && (rc.waitlisted || 0) > 0 && <span className="cm-chip">{rc.waitlisted} waitlisted</span>}
           </div>
           <button className="cm-btn primary sm" style={{ marginTop: 12 }} onClick={() => p.onOpenLive(o.code, o.courseKey)}><MapPin size={14} /> Open Live Course for this outing</button>

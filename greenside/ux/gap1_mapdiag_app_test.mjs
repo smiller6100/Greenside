@@ -16,8 +16,12 @@ import { blockProduction } from "./p12_netguard.mjs";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } };
-const PORT = Number(process.env.GAP1_DIAG_PORT) || 18993, TPORT = PORT + 1;
+// The tile server gets a port of its own from the operating system. It used to take PORT + 1, which nothing had
+// reserved: when another gate or an outgoing connection already held it the gate died with EADDRINUSE before its
+// first check. A pinned GAP1_DIAG_PORT still puts the tile server on the next port.
+const PORT = await freePort(process.env.GAP1_DIAG_PORT), TPORT = process.env.GAP1_DIAG_PORT ? PORT + 1 : await freePort();
 const SHOTS = evidenceDir(ROOT, "p12", "final"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 console.log("GAP1 mapping workspace: tile layer and Map diagnostics");
 const AT = { 390: [44.8, -90.6], 1280: [45.9, -92.0] }, NOLOC = "Nowhere Yet Links";

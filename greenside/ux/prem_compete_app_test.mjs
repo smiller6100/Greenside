@@ -24,9 +24,10 @@ import { join } from "node:path";
 import { startApp, sleep, PARS, SI, NUMS } from "./wsf_harness.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { inPageAudit, isConsoleNoise } from "./premium_checks.mjs";
+import { freePort } from "./free_port.mjs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), PORT = Number(process.env.PC_PORT) || 26311;
+const ROOT = process.cwd(), PORT = await freePort(process.env.PC_PORT);
 const SHOTDIR = process.env.PC_SHOTS || ""; if (SHOTDIR) mkdirSync(SHOTDIR, { recursive: true });
 const ONLY = (process.env.PC_ONLY || "").split(",").filter(Boolean), ONLYC = (process.env.PC_COMBOS || "").split(",").filter(Boolean);
 const A = await startApp(ROOT, PORT);

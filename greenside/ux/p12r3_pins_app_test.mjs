@@ -18,8 +18,9 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P12R3_PORT) || 8971, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.P12R3_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = evidenceDir(ROOT, "p12"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 const MISSING = 5;
 const OSM = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/osm/legend_bristlecone.json"), "utf8"));
@@ -141,8 +142,17 @@ const { ctx, pg } = await newPage(A);
   const box = await pg.locator(".glmap-wrap, .glmap, .maplibregl-map").first().boundingBox().catch(() => null);
   if (box) await pg.mouse.click(box.x + box.width / 2, box.y + box.height * 0.3);
   const canSave = await pg.waitForFunction(() => { const b = document.querySelector(".cap-save"); return b && !b.disabled; }, null, { timeout: 8000 }).then(() => true).catch(() => false);
+  // the connection drops while the pin is being saved: the golfer is told, nothing is recorded, and Save works again
+  await ctx.route("**/api/savehole", (r) => r.abort("internetdisconnected"));
   if (canSave) await pg.locator(".cap-save").click();
+  const told = await pg.locator(".loc-err", { hasText: "That pin was not saved" }).first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+  ok(told && saves.length === 0 && (await pinKeys(pg)).length === 0, `a pin saved with no connection is not lost in silence: the screen says it was not saved (${told})`);
+  await ctx.unroute("**/api/savehole");
+  const again = await pg.waitForFunction(() => { const b = document.querySelector(".cap-save"); return b && !b.disabled; }, null, { timeout: 8000 }).then(() => true).catch(() => false);
+  if (again) await pg.locator(".cap-save").click();
   await until(() => saves.length > 0);
+  // `saves` is filled by the test's own server as it answers; the phone stores the pin once it has READ that answer.
+  await pg.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("gs:mypins:")), null, { timeout: 8000 }).catch(() => {});
   const sv = saves[0]; const keys = await pinKeys(pg);
   ok(canSave && sv && sv.res.ok === true && sv.res.filed === true && sv.req.courseId === C.id && sv.req.holeNum === MISSING && keys.join() === keyA, `Ann pins the green of hole ${MISSING}; it is kept on the device under HER account (${keys.join() || "nothing"}) and filed for review`);
   annPins = await pg.evaluate((k) => localStorage.getItem(k), keyA);
@@ -168,6 +178,7 @@ const { ctx, pg } = await newPage(A);
   if (box) await pg.mouse.click(box.x + box.width * 0.32, box.y + box.height * 0.22);
   await pg.waitForFunction(() => { const b = document.querySelector(".cap-save"); return b && !b.disabled; }, null, { timeout: 8000 }).catch(() => {});
   await pg.locator(".cap-save").click().catch(() => {}); await until(() => saves.length > n0);
+  await pg.waitForFunction((k) => localStorage.getItem(k) != null, keyB, { timeout: 8000 }).catch(() => {}); // stored once the phone has read the answer
   const all = await pg.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("gs:mypins:")).map((k) => [k, localStorage.getItem(k)])));
   ok(saves.length === n0 + 1 && saves[n0].res.ok && all[keyA] === annPins && !!all[keyB] && JSON.parse(all[keyB])[String(MISSING)].hole.greenC.join() !== JSON.parse(annPins)[String(MISSING)].hole.greenC.join(), "Bob's own pin is stored under his account; Ann's record is byte-for-byte untouched");
   const b5b = await openHole(pg, RB, "Bob", MISSING);

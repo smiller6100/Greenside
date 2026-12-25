@@ -1,14 +1,16 @@
 // Owner UX requirement B — HISTORICAL SCORE ENTRY on the shared scorecard, running-app interaction gate.
 // OUTCOMES (stored hole identities, par eligibility), not just control presence. Catalog endpoints are
 // served canned so the test is deterministic across several courses/layouts.
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { evidenceDir, shotsOff } from "./evidence_dir.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8897, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = process.env.SHOTS === "0" ? null : join(ROOT, "docs", "review", "historical"); if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.HIST_ENTRY_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = shotsOff() ? null : evidenceDir(ROOT, "historical");
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -46,7 +48,7 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
 const acc = await (await mf.dispatchFetch(`${base}/api/account/signup`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "parimport", password: "secret123", name: "Pat" }) })).json();
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());   // production is never contacted from a test (ux/p12_netguard.mjs)
 async function newPage(holes = 18) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
@@ -77,6 +79,7 @@ const rounds = (pg) => pg.evaluate(() => { try { return JSON.parse(localStorage.
 // replacement, clearing, final-cell keyboard dismissal, per-nine + gross totals, OCR uncertainty + correction,
 // duplicate detection, ownership, account sync, handicap eligibility (the real history.ts rule), date handling.
 import { build } from "esbuild";
+import { freePort } from "./free_port.mjs";
 const histJs = join(ROOT, "ux", "_hist_rule_bundle.mjs");
 await build({ entryPoints: [join(ROOT, "src", "lib", "history.ts")], bundle: true, format: "esm", outfile: histJs, logLevel: "silent" });
 const { eligibleForHandicap } = await import(histJs);
@@ -132,7 +135,7 @@ const active = (pg) => pg.evaluate(() => { const a = document.activeElement; ret
   ok(nineTot === String(out), "the Out column inside the front-nine table matches");
   const parOut = await pg.locator(".scard-nine").nth(0).locator(".scard-parrow .scard-tot").innerText();
   ok(parOut === String(PARS18.slice(0, 9).reduce((a, b) => a + b, 0)), `front-nine par total (${parOut})`);
-  ok(await pg.locator(".scard-yrow").count() === 2 && await pg.locator(".scard-sirow").count() === 2, "chosen tee's yardage + stroke index appear on the entry card");
+  ok(await pg.locator(".scard-nine:has(.scard-yrow)").count() === 2 && await pg.locator(".scard-nine:has(.scard-sirow)").count() === 2, "chosen tee's yardage + stroke index appear on the entry card");
   ok(/Blue tees/.test(await pg.locator(".scard-cap").innerText()), "caption carries course + tee + date");
   if (SHOTS) await pg.screenshot({ path: join(SHOTS, "entry_mobile_signature_complete.png"), fullPage: true });
   // date change persists to the record
@@ -248,8 +251,50 @@ for (const ap of ["coastal", "apex", "lowpower"]) for (const [w, h, lbl] of [[39
   });
   ok(res.bad.length === 0, `${ap}@${w}: entry text ≥ 4.5:1 ${res.bad.slice(0, 4).join(" | ")}`);
   ok(res.clipped === 0 && !res.docW, `${ap}@${w}: no horizontal clipping or page scroll`);
-  ok(res.minW >= (w <= 320 ? 19 : 24) && res.minH >= 30, `${ap}@${w}: score inputs stay practical (${res.minW.toFixed(0)}×${res.minH.toFixed(0)})`);
+  ok(res.minW >= 44 && res.minH >= 44, `${ap}@${w}: every score box is at least 44 x 44 (${res.minW.toFixed(0)}×${res.minH.toFixed(0)})`);
   if (SHOTS && (w !== 320 || ap === "coastal")) await pg.screenshot({ path: join(SHOTS, `entry_${lbl}_${ap}.png`), fullPage: true });
+  await ctx.close();
+}
+
+// ---- 6. every score-entry control is a 44 x 44 target at every width, nothing is clipped, and 18 scores take 18
+//         keystrokes. ACCEPT_SHOTS=<dir> saves a screenshot of the filled card per width (evidence runs only). ----
+for (const [w, h, ap, zoom] of [[320, 700, "coastal", 1], [390, 844, "coastal", 1], [390, 844, "apex", 1], [390, 844, "coastal", 1.3], [430, 932, "coastal", 1], [844, 390, "coastal", 1], [768, 1024, "coastal", 1], [1280, 800, "apex", 1]]) {
+  const L = `${w}x${h} ${ap}${zoom !== 1 ? " text x" + zoom : ""}`; const touch = w < 1000;
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: touch });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
+  await ctx.addInitScript(([a, apv, z]) => { localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.removeItem("gs:rounds"); localStorage.setItem("gs:appearance", apv); if (z !== 1) { const s = () => { document.documentElement.style.zoom = String(z); }; if (document.documentElement) s(); document.addEventListener("DOMContentLoaded", s); } }, [{ id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username }, ap, zoom]);
+  const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/import`, { waitUntil: "load" }); await pg.waitForTimeout(600);
+  await pg.getByText("Enter it by hand").first().click(); await pg.waitForTimeout(300);
+  await pick(pg, "Wanaki", "Full 18", "Blue");
+  const cells = inputs(pg);
+  if (touch) await cells.first().tap(); else await cells.first().click();
+  await pg.waitForTimeout(150);
+  ok(await pg.locator(".score-editor").count() === 0 && /Hole 1\b/.test(await active(pg) || ""), `${L}: a ${touch ? "touch tap" : "click"} on a score box puts the cursor in it (no sheet in the way)`);
+  const typed = [4, 5, 3, 4, 6, 4, 5, 3, 4, 4, 2, 5, 3, 4, 4, 3, 7, 4];
+  for (const v of typed) await pg.keyboard.press(String(v));
+  await pg.waitForTimeout(150);
+  const got = await cells.evaluateAll((els) => els.map((e) => e.value).join(","));
+  ok(got === typed.join(","), `${L}: 18 keystrokes fill 18 holes (${got})`);
+  ok(!/^Hole /.test(await active(pg) || ""), `${L}: the last keystroke leaves the card (keyboard dismissed)`);
+  const m = await pg.evaluate(() => {
+    const vw = document.documentElement.clientWidth * (Number(document.documentElement.style.zoom) || 1);
+    const box = (sel) => [...document.querySelectorAll(sel)].map((e) => e.getBoundingClientRect());
+    const small = (rs) => rs.filter((r) => r.width < 43.5 || r.height < 43.5).map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`);
+    const off = (rs) => rs.filter((r) => r.left < -0.5 || r.right > vw + 0.5 || r.width === 0).length;
+    const ins = box('.scard[data-editable="1"] .scard-cell input'), hb = box(".scard-holebtn"), nm = box('.scard[data-editable="1"] .scard-nm'), tot = box('.scard[data-editable="1"] .scard-tot .scard-v'), holes = box(".scard-hrow .scard-hole");
+    let overlap = 0; for (let i = 0; i < ins.length; i++) for (let j = i + 1; j < ins.length; j++) { const a = ins[i], b = ins[j]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) overlap++; }
+    let scroll = 0; document.querySelectorAll(".scard-nine").forEach((n) => { if (n.scrollWidth > n.clientWidth + 1) scroll++; });
+    return { n: ins.length, small: [...small(ins), ...small(hb), ...small(nm)], off: off(ins) + off(hb) + off(tot) + off(holes), holes: holes.length, hb: hb.length, tot: tot.length, overlap, scroll, docW: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 };
+  });
+  ok(m.n === 18 && m.hb === 18 && m.small.length === 0, `${L}: 18 score boxes, 18 hole buttons and the name button are all at least 44 x 44 (${m.small.slice(0, 4).join(" ")})`);
+  ok(m.off === 0 && m.scroll === 0 && !m.docW && m.overlap === 0 && m.holes === 18 && m.tot >= 2, `${L}: no hole, score box or nine total is clipped, scrolled away or overlapping (off ${m.off}, scrolling nines ${m.scroll}, overlaps ${m.overlap})`);
+  const tots = await pg.locator(".scard-totals tbody .scard-v").allInnerTexts();
+  ok(tots[0] === "38" && tots[1] === "36" && tots[2] === "74", `${L}: Out / In / Gross read 38 / 36 / 74 (${tots.slice(0, 3)})`);
+  if (process.env.ACCEPT_SHOTS) await pg.screenshot({ path: join(process.env.ACCEPT_SHOTS, `past_round_entry_${w}x${h}_${ap}${zoom !== 1 ? "_text" + zoom : ""}.png`), fullPage: true });
+  // the hole number opens that hole's strokes / putts / fairway editor
+  const hb = pg.locator(".scard-holebtn").nth(11); if (touch) await hb.tap(); else await hb.click(); await pg.waitForTimeout(300);
+  ok(/Hole\s*12\b/i.test((await pg.locator(".score-editor .se-hole").innerText().catch(() => "")).replace(/\n/g, " ")), `${L}: the hole 12 button opens the hole 12 editor`);
   await ctx.close();
 }
 

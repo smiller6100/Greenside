@@ -97,7 +97,7 @@ const src = (p) => readFileSync(join(process.cwd(), p), "utf8");
     ok(re.test(src(f)), `${f.split("/").pop()} uses the shared GsLoading`);
   const cm = src("src/screens/CourseMgmt.tsx");
   ok(/gs:cm:lastOrg:\$\{acct\.id\}/.test(cm), "Course Management's last club is account-scoped");
-  ok(/!\(d\.orgs \|\| \[\]\)\.some\(\(o: any\) => o\.orgId === orgRef\.current\)\) \{ orgRef\.current = ""/.test(cm), "…and dropped when the membership read does not confirm it");
+  ok(/!\(d\.orgs \|\| \[\]\)\.some\(\(o: any\) => o\.orgId === orgRef\.current\)\) \{[^\n]*?orgRef\.current = ""; setOrgId\(""\); setView\(null\)/.test(cm), "…and dropped when the membership read does not confirm it");
   ok(/poll\(\);   \/\/ LOAD9 — the board in parallel/.test(cm), "the org and its board are read in parallel");
   const rd = src("src/screens/Round.tsx");
   ok(/parked=\{scView !== "hole" \|\| tab !== "score"/.test(rd) && /\(tab === "score" \|\| playKept\)/.test(rd), "Leaderboard <-> Play parks the hole view instead of unmounting it");

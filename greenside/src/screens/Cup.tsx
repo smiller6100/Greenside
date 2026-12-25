@@ -1463,9 +1463,10 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // Older Cups may have a course saved without coordinates (the scorecard is locked, but coords are
   // map-only and safe to resolve): look them up by catalog id or name so the hole view still works.
   const [resolvedCoords, setResolvedCoords] = useState<{ lat: number; lng: number; trusted: boolean } | null>(null);
+  const [locLooked, setLocLooked] = useState(false); // the lookup below has finished, with or without an answer
   useEffect(() => {
     if (course?.lat != null && course?.lng != null) { setResolvedCoords(null); return; }
-    let alive = true;
+    let alive = true; setLocLooked(false);
     const norm = (s: string) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
     (async () => {
       try {
@@ -1483,6 +1484,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         }
         if (alive && Number.isFinite(clat) && Number.isFinite(clng)) setResolvedCoords({ lat: clat as number, lng: clng as number, trusted });
       } catch { /* */ }
+      if (alive) setLocLooked(true);
     })();
     return () => { alive = false; };
   }, [course?.lat, course?.lng, course?.catalogCourseId, course?.name]);
@@ -1699,7 +1701,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         )
       ) : (
       <div className="hole-map-col">
-        <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
+        <HoleExperience locating={!locLooked} adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
           shotsKey={`gs:cupshots:${mt.id}:${getAccount()?.id || meId || "guest"}`}
           captureAllowed={coordsTrusted} courseName={course.name} teeName={course.teeName || null} />
       </div>

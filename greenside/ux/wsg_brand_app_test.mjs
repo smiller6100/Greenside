@@ -18,10 +18,11 @@ import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 console.log("Workstream G: registration QR, scanner, event branding (running app)");
 const SHOT = process.env.SHOTS !== "0", SHOTS = shotDir(), TMP = mkdtempSync(join(tmpdir(), "wsg-"));
-const app = await startApp(Number(process.env.WSG_PORT) || 8743); const { base, api } = app;
+const app = await startApp(await freePort(process.env.WSG_PORT)); const { base, api } = app;
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name) }).catch(() => {}); };
 
 const dana = await app.signup("danacomm", "Dana"), jane = await app.signup("janejoins", "Jane Whitfield");

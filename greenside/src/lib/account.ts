@@ -447,7 +447,8 @@ export async function pushRoundConfirmed(snap: any, ctx: OpCtx | null = opCtx())
     const r = await fetch("/api/account/round", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify(snap) });
     if (!ctxValid(ctx)) return false;           // account/session changed mid-flight — do not treat as success
     if (!r.ok) return false;
-    try { const d = await r.json(); return d && d.ok !== false; } catch { return true; } // ok status, body optional
+    const d: { ok?: unknown } | null = await r.json();
+    return d?.ok === true;                      // only the account store's own {ok:true} is a confirmation; a body that can't be read is not (the push is retried)
   } catch { return false; }
 }
 
@@ -673,7 +674,7 @@ export async function createAccount(name: string): Promise<Account | null> {
 }
 
 // ---- Username + password ----
-export async function usernameAvailable(u: string): Promise<{ valid: boolean; available: boolean }> {
+export async function usernameAvailable(u: string): Promise<{ valid: boolean; available: boolean; limited?: boolean }> {
   try { const r = await fetch("/api/account/username-available?u=" + encodeURIComponent(u)); return await r.json(); } catch { return { valid: false, available: false }; }
 }
 

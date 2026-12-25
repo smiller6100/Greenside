@@ -30,13 +30,14 @@ const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/w
 import { blockProduction } from "./p12_netguard.mjs";
 import { inPageAudit, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS, STRICT_KINDS, SAFE_INSETS } from "./premium_checks.mjs";
 import { seedPersonal, personalRoutes, OWNER as PERSONAL } from "./prem_personal_states.mjs";
+import { freePort } from "./free_port.mjs";
 
 const GATE = process.argv.includes("--gate");
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 // --area=personal: only the states of the personal area (History, Statistics, My Bag, handicap, Account and
 // Settings, Friends, sign-in, Add a past round); results go to PA_OUT instead of the tracked results files.
 const AREA = (process.argv.find((a) => a.startsWith("--area=")) || "").slice(7);
-const ROOT = process.cwd(), DIST = process.env.PA_DIST || join(ROOT, "dist"), PORT = Number(process.env.PA_PORT || 8931);
+const ROOT = process.cwd(), DIST = process.env.PA_DIST || join(ROOT, "dist"), PORT = await freePort(process.env.PA_PORT);
 const SHOTS = join(ROOT, "ux", "premium_shots"); const EVID = join(ROOT, "docs", "review", "premium"); const SHEETS = join(EVID, "sheets");
 for (const d of [SHOTS, EVID, SHEETS]) mkdirSync(d, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -455,16 +456,14 @@ console.log("bundle:", bundle.chunks.slice(0, 6).map((c) => `${c.file} ${c.kB}kB
 // When the owner fixes one, the full run prints "RESOLVED?" so the entry can be deleted (the gate covers
 // fewer combos, e.g. no landscape, so it cannot tell).
 const KNOWN_P0 = [
-  { route: "org_staff", kind: "overlap-interactive", sig: /^button\|button\.cm-backgolf$/, owner: "COURSE-COMP", ref: "PREMIUM_AUDIT #9" },
+  // Empty. #9 (org_staff: "Back to GS2 Golf" overlapping a button in landscape) no longer reproduces at 320, 390,
+  // 430, 844x390, 768, 820, 1280 or 1920 in any appearance, so its entry was removed: it fails the gate if it returns.
 ];
 // The same register for the strict kinds of an audited area: each is a shared component another area owns, or a
 // limit of the screen itself, written up in that area's report with its reason. Exact kind + element only.
 const KNOWN_STRICT = [
-  // The quick-entry row of "Add a past round": nine holes and a total across a 390 px card leave 28 x 30 px per score
-  // box (44 px boxes would push holes 8, 9 and the total off the screen). "Enter hole by hole" on the same screen is
-  // the full-size way in (22 px wide at 320 px, 24 px at 390 px with 1.3x text). The exception is exactly those boxes: an input that is not a score box of the card, or a
-  // box smaller than this, still fails. It is counted as a known exception, never as a pass.
-  { route: /^pp_import_manual(_9)?$/, kind: "tap-target", sig: /^input$/, detail: (d) => /^Hole \d+, /.test(String(d?.label || "")) && d.w >= 22 && d.h >= 30, owner: PERSONAL, ref: "PREMIUM_PREM_PERSONAL K2" },
+  // Empty. K2 (the 22-31 x 30 px score boxes of "Add a past round") was removed when the editable scorecard was
+  // redesigned to 44 x 44 px boxes in bands; a score box under 44 px fails this audit again.
 ];
 let KNOWN_N = 0;
 const knownHit = new Set();

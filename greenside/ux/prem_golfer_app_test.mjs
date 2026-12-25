@@ -27,13 +27,14 @@ import { extname, join, normalize } from "node:path";
 import { deflateSync } from "node:zlib";
 import { blockProduction } from "./p12_netguard.mjs";
 import { inPageAudit, isConsoleNoise, P0_KINDS, PREM_KINDS, SAFE_INSETS } from "./premium_checks.mjs";
+import { freePort } from "./free_port.mjs";
 const pw = (await import("playwright").catch(() => import("/opt/npm-tools/node_modules/playwright/index.js"))).default; const { chromium } = pw;
 const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/ws/index.js")); const WebSocketServer = wsm.WebSocketServer || wsm.default.WebSocketServer;
 
 const FULL = process.argv.includes("--full"), EVIDENCE = process.argv.includes("--evidence");
 const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7);
 const TAG = (process.argv.find((a) => a.startsWith("--tag=")) || "").slice(6) || "after";
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.PG_PORT || 18997);
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.PG_PORT);
 const OUT = process.env.PG_OUT || "/tmp/prem_golfer"; const SHOTS = join(OUT, "shots"), SHEETS = join(OUT, "sheets");
 const EVID = evidenceDir(ROOT, "p12", "final", "premium");
 for (const d of [SHOTS, SHEETS]) mkdirSync(d, { recursive: true }); if (EVIDENCE) mkdirSync(EVID, { recursive: true });
@@ -156,12 +157,14 @@ add("setup_longcourse", "in", "#/", { act: async (pg) => { await pick(pg, "legen
 add("setup_tees", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); await pg.locator("button.addp", { hasText: /Select Tee/ }).click(); await pg.waitForSelector(".cardgrid table.cg"); }, expect: count(".cardgrid th.cg-rl.tee", 10) });
 add("setup_players8", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); for (const p of P8.slice(1)) { await pg.locator("button.addgolfers").click(); await pg.locator(".ag-search input").fill(p.name); await pg.getByRole("button", { name: `Add \u201c${p.name}\u201d as a guest` }).click(); await pg.getByRole("button", { name: "Add 1 golfer", exact: true }).click(); await pg.waitForSelector(".ag-search", { state: "detached" }); } }, expect: count(".selp .selp-nm", 7) });
 add("setup_addgolfers", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); await pg.locator("button.addgolfers").click(); await pg.waitForSelector(".ag-search input"); }, expect: count(".ag-search input", 1) });
+// the sheet with golfers already picked: the chips that take a golfer back out are controls like any other
+add("setup_golferchips", "in", "#/", { act: async (pg) => { await pick(pg, "pine", "Pinecrest"); await pg.locator("button.addgolfers").click(); for (const p of P8.slice(1, 4)) { await pg.locator(".ag-search input").fill(p.name); await pg.getByRole("button", { name: `Add \u201c${p.name}\u201d as a guest` }).click(); } await pg.waitForSelector("button.ag-chip >> nth=2"); }, expect: count("button.ag-chip", 3) });
 // Hole view
 const HOLE = { openScore: true, ready: ".glmap-dock, [data-testid=no-distances], [data-testid=map-withheld], [data-testid=hole-withheld], .holemap-empty" };
 add("hole_mapped", "in", "#/r/LIVE", { ...HOLE, tiles: "ok", img: "ok", expect: all(count(".glmap .gp-dist .dist-row b", 3), has(/Esri/)) });
 add("hole_imagery_out", "in", "#/r/LIVE", { ...HOLE, tiles: "fail", img: "unavailable", expect: all(count(".glmap .gp-dist .dist-row b", 3), has(/Satellite view unavailable/)) });
 add("hole_no_webgl", "in", "#/r/LIVE", { ...HOLE, tiles: "ok", noGl: true, ready: ".glmap-plain", expect: count(".glmap-plain .pl-green", 1) });
-add("hole_course_held", "in", "#/r/LIVE", { ...HOLE, holemap: "withheld", expect: all(count("[data-testid=map-withheld]", 1), has(/Scoring works as normal\./)) });
+add("hole_course_held", "in", "#/r/LIVE", { ...HOLE, holemap: "withheld", expect: all(count("[data-testid=map-withheld]", 1), has(/Hole map awaiting verification\. Scoring is unaffected\./)) });
 add("hole_unmapped", "in", "#/r/LIVE", { ...HOLE, holemap: "none", expect: all(count("[data-testid=no-distances]", 1), has(/Distances aren't available for this course yet\. Scoring works as normal\./)) });
 add("hole_one_unmapped", "in", "#/r/LIVE", { ...HOLE, holemap: "partial", expect: has(/Distances aren't available for hole 7 yet\. Scoring works as normal\./) });
 add("hole_map_slow", "in", "#/r/LIVE", { ...HOLE, holemap: "error", expect: has(/Couldn't load the hole map/) });
@@ -193,7 +196,22 @@ const FULL_COMBOS = [...GATE_COMBOS, ["390", "system"], ["land", "apex"], ["land
 const COMBOS = FULL ? FULL_COMBOS : GATE_COMBOS;
 const cname = ([v, ap]) => `${v}-${ap}`;
 
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+// WebGL (the hole map) may run in software; ordinary drawing must NOT be moved onto that emulation. With
+// --use-angle=swiftshader every blur and shadow was emulated: on a GitHub runner a sheet over a page stopped the browser
+// drawing for 10 to 86 seconds and clicks timed out (docs/PROCESS_EFFICIENCY.md section 12).
+// PG_PROBE=1 prints per cell the longest gap between drawn frames, the longest main-thread block and the WebGL contexts.
+const PROBE = process.env.PG_PROBE === "1";
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+// A step that timed out says why: Playwright's own call log, what the screen was showing, whether the page was still
+// drawing frames, and the longest time this process (it is also the web server) stopped answering. Nothing here decides
+// pass or fail; without it a job log only says "Timeout 8000ms exceeded".
+let lagMax = 0, lagAt = Date.now(); setInterval(() => { const n = Date.now(); lagMax = Math.max(lagMax, n - lagAt - 250); lagAt = n; }, 250).unref();
+async function describeStep(pg, e) {
+  const log = String(e.message || e).replace(/\u001b\[[0-9;]*m/g, "").split("\n").map((l) => l.trim()).filter(Boolean).join(" / ");
+  const page = await Promise.race([pg.evaluate(() => new Promise((res) => { const t = performance.now(); let f = -1; requestAnimationFrame(() => { f = Math.round(performance.now() - t); });
+    setTimeout(() => res({ frameMs: f, dialogs: document.querySelectorAll("[role=dialog]").length, text: (document.body.innerText || "").replace(/\s+/g, " ").slice(0, 160) }), 1000); })).catch((x) => ({ gone: String(x).slice(0, 80) })), sleep(4000).then(() => ({ unresponsive: true }))]);
+  return `${log.length > 560 ? log.slice(0, 280) + " ... " + log.slice(-280) : log} | page ${JSON.stringify(page)} | longest server stall ${lagMax} ms`;
+}
 async function openState(st, [vk, ap]) {
   const [w, h] = V[vk]; let id = IDS[st.who]; const phone = Math.min(w, h) < 500; let hash = fill(st.hash);
   // a state that WRITES a score gets its own round, so every cell starts from the same card (hole 7, par 5, unscored)
@@ -225,6 +243,8 @@ async function openState(st, [vk, ap]) {
     } catch { /* */ }
   }, [id, ap, !!st.openScore]);
   await ctx.addInitScript(() => { window.__pg = { cls: 0, shifts: [], armed: false }; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput && window.__pg.armed) { window.__pg.cls += e.value; window.__pg.shifts.push(Math.round(e.value * 1000) / 1000); } }).observe({ type: "layout-shift", buffered: true }); } catch { /* */ } });
+  if (PROBE) await ctx.addInitScript(() => { const g = window.__g = { gap: 0, block: 0, gl: 0 }; let l = performance.now(), m = l; const f = () => { const n = performance.now(); g.gap = Math.max(g.gap, n - l); l = n; requestAnimationFrame(f); }; requestAnimationFrame(f);
+    setInterval(() => { const n = performance.now(); g.block = Math.max(g.block, n - m - 50); m = n; }, 50); const o = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { if (/webgl/.test(t)) g.gl++; return o.call(this, t, ...a); }; });
   const pg = await ctx.newPage(); pg.setDefaultTimeout(8000);
   // an iPhone's safe area (notch / home indicator / landscape sides): the app's env(safe-area-inset-*) must respond
   const safe = phone ? (w > h ? SAFE_INSETS.landscape : SAFE_INSETS.portrait) : null;
@@ -236,7 +256,7 @@ async function openState(st, [vk, ap]) {
   await pg.waitForFunction(() => !document.getElementById("boot") && (document.body.innerText || "").trim().length > 20, null, { timeout: 15000 }).catch(() => {});
   if (st.offline) { await Promise.race([pg.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready.then(() => true)).catch(() => {}), sleep(3000)]); await sleep(400); await ctx.setOffline(true); await sleep(600); }
   let actErr = "";
-  if (st.act) { try { await st.act(pg); } catch (e) { actErr = String(e.message || e).split("\n")[0].slice(0, 200); } }
+  if (st.act) { try { await st.act(pg); } catch (e) { actErr = await describeStep(pg, e); } }
   if (st.ready) await pg.waitForSelector(st.ready, { timeout: 25000 }).catch(() => { actErr = actErr || `never ready: ${st.ready}`; });
   if (st.img) await pg.waitForFunction((x) => [...document.querySelectorAll(".glmap")].some((e) => e.getBoundingClientRect().height > 0 && e.getAttribute("data-img") === x), st.img, { timeout: 15000 }).catch(() => { actErr = actErr || `imagery never ${st.img}`; });
   await pg.waitForFunction(() => ![...document.querySelectorAll("p,span,div,em,small")].some((e) => e.children.length === 0 && /^(Loading|Connecting|Fetching)\b/i.test((e.textContent || "").trim()) && e.getBoundingClientRect().height > 0), null, { timeout: 8000 }).catch(() => {});
@@ -254,6 +274,7 @@ async function auditOne(st, combo) {
   const cn = cname(combo); const F = (kind, sig, detail) => findings.push({ state: st.id, combo: cn, kind, sig, detail });
   let o; try { o = await openState(st, combo); } catch (e) { F("page-error", "harness", { text: String(e).slice(0, 200) }); return; }
   const { ctx, pg, errs, actErr, safe } = o;
+  if (PROBE) { const g = await Promise.race([pg.evaluate(() => window.__g).catch(() => null), sleep(4000).then(() => null)]); console.log(`PROBE ${new Date().toISOString()} ${st.id} ${cn} ${g ? `frame-gap ${Math.round(g.gap)} main-block ${Math.round(g.block)} webgl ${g.gl}` : "no answer"}${actErr ? " STEP-FAILED" : ""}`); }
   try {
     if (actErr) F("flow-step-failed", "act", { text: actErr });
     if (st.expect && !actErr) { const m = await st.expect(pg).catch((e) => String(e).slice(0, 160)); if (m) F("expectation", "expect", { text: m }); }
@@ -306,7 +327,7 @@ const kinds = [...FAIL_KINDS];
 for (const s of STATES) for (const c of COMBOS) { const cn = cname(c);
   if (!cells.some((x) => x.state === s.id && x.combo === cn)) { FAIL++; console.log(`  FAIL ${s.id} ${cn}: state did not open`); continue; }
   for (const k of kinds) { const hit = findings.filter((f) => f.state === s.id && f.combo === cn && f.kind === k);
-    ok(hit.length === 0, `${s.id} ${cn} ${k} x${hit.length}: ${hit.slice(0, 3).map((h) => h.sig + " " + JSON.stringify(h.detail).slice(0, 150)).join(" | ")}`); } }
+    ok(hit.length === 0, `${s.id} ${cn} ${k} x${hit.length}: ${hit.slice(0, 3).map((h) => h.sig + " " + JSON.stringify(h.detail).slice(0, k === "flow-step-failed" ? 1000 : 150)).join(" | ")}`); } }
 const by = {}; for (const f of findings) by[f.kind] = (by[f.kind] || 0) + 1;
 writeFileSync(join(OUT, "results.json"), JSON.stringify({ at: new Date().toISOString(), mode: FULL ? "full" : "gate", combos: COMBOS.map(cname), states: STATES.map((s) => s.id), cells: cells.length, byKind: by, findings }, null, 1));
 console.log("findings by kind:", JSON.stringify(by), "(reported only: truncated, duplicate-control, nested-action)");
