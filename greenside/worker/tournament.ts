@@ -922,6 +922,11 @@ export async function scheduleTourRetry(gr: GR, delay: number) {
 // Parent alarm: re-deliver every unacknowledged intent under the write lock. Returns the next retry delay (ms), or
 // null when nothing is pending (or retries are exhausted: the organizer's next action or "Retry now" resumes them).
 export async function retryTourDeliveries(gr: GR): Promise<number | null> {
+  // P0-TOUR — TEST_MODE: an integrity test holds the WHOLE retry alarm while it inspects an interrupted state, then
+  // releases it (set and cleared by the test; inert in production). Without the hold the alarm legitimately
+  // re-delivers TOUR_RETRY_MS after the interruption, so what the test reads depends on how fast the test host is.
+  // A held alarm does nothing and re-arms itself, so the retry still happens once the hold is released.
+  if ((gr.env as any).TEST_MODE === "1" && (await gr.ctx.storage.get("__tourHoldAlarm"))) return retryBase(gr.env);
   return gr.withWriteLock(async () => {
     const eng = new TourEngine(gr);
     const t = await eng.load(); if (!t) return null;
