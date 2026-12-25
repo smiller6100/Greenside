@@ -65,6 +65,10 @@ const G = []; for (const n of ["Ava Reed", "Ben Cole", "Cal Diaz", "Dee Park", "
 const startsAt = Date.now() + 2 * 3600000;
 const cr = await J(await post(`/api/org/${org}/tournament`, MGR, { cfg: { name: "Integrity Open", startsAt, course: COURSE, format: "gross", rounds: 3, laterRounds: [{ startsAt: startsAt + 86400000, course: COURSE }, { startsAt: startsAt + 2 * 86400000, course: COURSE }], checkin: "require", groupSize: 3 } }));
 const CODE = cr.code, CODE2 = CODE + "R2", CODE3 = CODE + "R3";
+// The parent's retry alarm re-delivers TOUR_RETRY_MS (250 ms here) after an interrupted delivery. A check that inspects
+// the INTERRUPTED state holds the alarm first and releases it afterwards (TEST_MODE flag read by retryTourDeliveries),
+// so what it reads does not depend on the test out-running the alarm on a slow host (see p0_tour_integrity_test.mjs).
+const holdAlarm = (on) => setFlag(CODE, "__tourHoldAlarm", on ? true : null);
 const adm = async (b, a = MGR) => J(await post(`/api/org/${org}/tournament/${CODE}/admin`, a, b));
 const view = async () => J(await get(`/api/tournament/${CODE}`, MGR));
 const gateOf = async (n) => (await view()).rounds[n - 1].gate;
@@ -268,11 +272,13 @@ ok(ack?.applied === true, "the child was reopened by the rollback (applied even 
 await adm({ action: "__failChild", n: 3, on: false });
 ok((await adm({ action: "sync" })).pending.length === 0, "sync completes the rollback");
 // S11 parent dies after the child closed, before the record commits
+await holdAlarm(true); // the alarm rolls the orphaned close back by itself; hold it while the closed child is observed
 await setFlag(CODE, "__tourCrashSettle", true);
 r = await adm({ action: "finalize", ncIncomplete: true });
 v = await view();
 ok(r.s === 500 && v.status !== "finalized" && v.rounds[2].status === "live", "interrupted completion: the record never committed");
 ack = await score(c3[D], D);
+await holdAlarm(false);
 ok(ack?.applied === false && ack.error === "round-complete", "…the child is closed meanwhile (fails closed)");
 r = await adm({ action: "sync" });
 v = await view();

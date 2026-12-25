@@ -25,14 +25,25 @@ const NS = await mf.getDurableObjectNamespace("GOLF_ROUND");
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
 const auth = (a) => (a ? { "x-account-id": a.id, "x-account-secret": a.secret } : {});
 let ipn = 0; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
-const post = (p, a, b, h = {}) => mf.dispatchFetch(`${base}${p}`, { method: "POST", headers: { ...auth(a), "content-type": "application/json", "cf-connecting-ip": fip(), ...h }, body: JSON.stringify(b || {}) });
-const get = (p, a, h = {}) => mf.dispatchFetch(`${base}${p}`, { headers: { ...auth(a), "cf-connecting-ip": fip(), ...h } });
+// Reproduction aid for host-speed races: P0_STEP_DELAY_MS=<ms> makes every HTTP step of this test that slow (a
+// stalled CI runner, deterministically). Any check that only passes because the test out-runs the retry alarm
+// fails with e.g. P0_STEP_DELAY_MS=400 (the alarm retries after 250 ms). Unset = no delay.
+const STEP = Number(process.env.P0_STEP_DELAY_MS) || 0;
+const step = async () => { if (STEP > 0) await sleep(STEP); };
+const post = async (p, a, b, h = {}) => (await step(), mf.dispatchFetch(`${base}${p}`, { method: "POST", headers: { ...auth(a), "content-type": "application/json", "cf-connecting-ip": fip(), ...h }, body: JSON.stringify(b || {}) }));
+const get = async (p, a, h = {}) => (await step(), mf.dispatchFetch(`${base}${p}`, { headers: { ...auth(a), "cf-connecting-ip": fip(), ...h } }));
 const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/api/account/create`, { method: "POST", body: JSON.stringify({ name: n }) })); return { id: d.accountId, secret: d.secret, name: n }; };
 async function member(org, A, role) { const m = await acct(role); const inv = await J(await post(`/api/org/${org}/invite`, A, { role })); await post(`/api/org/${org}/accept`, m, { code: inv.code }); return m; }
 const rnd = (n = 10) => Math.random().toString(36).slice(2, 2 + n);
-const doPost = async (code, path, body) => J(await NS.get(NS.idFromName(code)).fetch("https://do" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }));
+const doPost = async (code, path, body) => J((await step(), 0) || await NS.get(NS.idFromName(code)).fetch("https://do" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }));
 const raw = (code, keys, extra = {}) => doPost(code, "/tour/__test", { get: keys, ...extra });
 const setFlag = (code, k, v) => doPost(code, "/tour/__test", { set: { [k]: v } });
+// The parent's retry alarm re-delivers TOUR_RETRY_MS (250 ms here) after any interrupted delivery - that is the
+// designed recovery. A check that inspects the INTERRUPTED state therefore holds the alarm first and releases it
+// afterwards (TEST_MODE flag read by retryTourDeliveries); otherwise the alarm can heal the state between the
+// interruption and the read on a slow host, and the check would be reading the recovered state instead. The hold
+// changes nothing that is asserted, and every "the alarm alone heals it" check runs after the release.
+const holdAlarm = (on) => setFlag(CODE, "__tourHoldAlarm", on ? true : null);
 
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
@@ -98,6 +109,7 @@ ok(ack?.applied === true, "round 2 scoring open");
 
 // ================================================================ A. projection apply in the child
 // A1 interruption BEFORE the single atomic put: nothing durable, nothing acknowledged
+await holdAlarm(true);
 await setFlag(CODE2, "__tourCrashApply", "beforePut");
 let before = await raw(CODE2, ["state", "tourChild"]);
 r = await adm({ action: "setHcp", pid: B, hcpIndex: 2.0, reason: "Revised index" });
@@ -105,11 +117,14 @@ let pp = await proj(2);
 let after = await raw(CODE2, ["state", "tourChild"]);
 ok(r.ok && r.gate.pending.includes(2) && pp.ack < pp.seq && pp.lastErr === "injected-crash", "A1 apply interrupted before its put: parent NOT acknowledged (pending, error recorded)");
 ok(after.tourChild.seq === before.tourChild.seq && after.state.tourProjSeq === before.state.tourProjSeq && JSON.stringify(after.state.players) === JSON.stringify(before.state.players), "A1 …and neither the projection nor the state changed (no half-applied version)");
+ok((await raw(CODE2, ["__tourCrashApply"])).__tourCrashApply === null, "A1 the injected interruption was consumed by that apply (it cannot hit a later one)");
+await holdAlarm(false);
 r = await adm({ action: "sync" });
 k = await consistent(CODE2);
 ok(r.ok && r.pending.length === 0 && k.ok && k.c.seq === pp.seq, "A1 redelivery applies projection + state together and is acknowledged");
 
 // A2 the two-step interruption the earlier code allowed (projection durable, state not): same-version redelivery heals
+await holdAlarm(true);
 await setFlag(CODE2, "__tourCrashApply", "legacyPartial");
 r = await adm({ action: "setHcp", pid: B, hcpIndex: 3.0, reason: "Second revision" });
 pp = await proj(2);
@@ -122,6 +137,7 @@ ok(rp.ok && rp.seq === pp.seq && rp.healed === true && k.ok && k.st.players.find
 const healedAt = k.c.appliedAt;
 rp = await doPost(CODE2, "/tour/child/project", { seq: pp.seq, p: pp.p, reopen: false, issuedAt: Date.now() });
 ok(rp.ok && rp.dup && !rp.healed && (await raw(CODE2, ["tourChild"])).tourChild.appliedAt === healedAt, "A2 once consistent, a duplicate is echoed and not re-applied");
+await holdAlarm(false);
 r = await adm({ action: "sync" });
 ok(r.ok && r.pending.length === 0, "A2 parent confirms");
 
@@ -206,8 +222,8 @@ ok(!!(await waitConfirmed(2)), "B3 confirmed");
 
 // ================================================================ C. delayed verification beyond the lease
 await sleep(LEASE + 100);
-const askedBefore = Date.now();
 await setFlag(CODE2, "__tourGateDelay", LEASE + 300);
+const askedBefore = Date.now(); // taken immediately before the score that asks (after arming), so the 200 ms window below measures the ask itself and not how long the arming step took on this host
 ack = await sc(A);
 let cp = (await raw(CODE2, ["tourChild"])).tourChild;
 ok(ack?.applied === false && ack.error === "gate-unverified" && ack.transient === true && (await childState(CODE2)).scores[A]?.[used[A]] == null, "C1 a permissive verification answer that arrives after the lease ran out does NOT grant (transient, not stored)");
@@ -230,9 +246,11 @@ ok(r.ok && r.gate.confirmed.includes(2), "C2 reinstated");
 
 // ================================================================ F. lifecycle change: interruption between every durable write
 // F1 crash after the fan-out delivered, before the ack was persisted
+await holdAlarm(true);
 await setFlag(CODE, "__tourCrashAt", "fanout-afterDeliver");
 r = await adm({ action: "suspend", reason: "Lightning" });
 let v = await view();
+await holdAlarm(false);
 ok(r.s === 500 && v.status === "suspended" && v.rounds[1].gate.pending && v.audit.some((x) => x.action === "suspended"), "F1 crash after delivery: record + audit durable, change still shown PENDING (the ack was never persisted)");
 ack = await sc(A);
 ok(ack?.applied === false && ack.error === "tournament-suspended", "F1 the child enforces it");
@@ -275,18 +293,24 @@ const settled = async (why) => {
   return vv;
 };
 let rb0 = (await view()).audit.filter((x) => x.action === "round-close-rolled-back").length;
+await holdAlarm(true);
 await setFlag(CODE, "__tourCrashAt", "project-afterIntent");
 r = await adm({ action: "completeRound" });
-ok(r.s === 500 && (await proj(2)).p.status === "complete" && (await raw(CODE2, ["tourChild"])).tourChild.status === "live", "E1 crash after the close intent, before delivery: intent durable, child not closed");
+const e1 = { intent: (await proj(2)).p.status, child: (await raw(CODE2, ["tourChild"])).tourChild.status };
+await holdAlarm(false);
+ok(r.s === 500 && e1.intent === "complete" && e1.child === "live", "E1 crash after the close intent, before delivery: intent durable, child not closed");
 v = await settled("E1");
 ok(v.audit.filter((x) => x.action === "round-close-rolled-back").length > rb0, "E1 rollback audited");
 await setFlag(CODE, "__tourCrashAt", "project-afterDeliver");
 r = await adm({ action: "completeRound" });
 ok(r.s === 500, "E2 crash after the child closed, before the ack was persisted");
 await settled("E2");
+await holdAlarm(true);
 await setFlag(CODE, "__tourCrashSettle", true);
 r = await adm({ action: "completeRound" });
-ok(r.s === 500 && (await proj(2)).ack === (await proj(2)).seq, "E3 crash after the close was acknowledged, before the record committed");
+const e3 = await proj(2);
+await holdAlarm(false);
+ok(r.s === 500 && e3.ack === e3.seq, "E3 crash after the close was acknowledged, before the record committed");
 await settled("E3");
 r = await adm({ action: "completeRound" });
 v = await view();
@@ -358,10 +382,13 @@ r = await adm({ action: "sync" });
 ok(r.ok && !(r.corrected || []).length && (await corrAudits()).length === ca.length, "D6 a second Retry now changes nothing");
 // D7 round 1 (hosted in the parent): card + marker in one put; crash after it; retry keeps the true before-value
 const st1 = (await raw(CODE, ["state"])).state; const orig1 = st1.scores[F][7];
+await holdAlarm(true); // as in D2: the alarm finishes a WRITTEN correction by itself; hold it until the interrupted state is inspected
 await setFlag(CODE, "__tourCrashAt", "corr-afterCard");
 r = await adm({ action: "correct", correctionId: "corr_d7_0007", pid: F, round: 1, hole: 7, strokes: 9, reason: "Ruling on hole 7" });
 const mk = (await raw(CODE, ["tourCorrCard:corr_d7_0007"]))["tourCorrCard:corr_d7_0007"];
-ok(r.s === 500 && (await raw(CODE, ["state"])).state.scores[F][7] === 9 && mk && mk.prev === orig1, "D7 round 1: crash after the card; the marker holding the before-value was written with it");
+const d7card = (await raw(CODE, ["state"])).state.scores[F][7];
+await holdAlarm(false);
+ok(r.s === 500 && d7card === 9 && mk && mk.prev === orig1, "D7 round 1: crash after the card; the marker holding the before-value was written with it");
 r = await adm({ action: "correct", correctionId: "corr_d7_0007", pid: F, round: 1, hole: 7, strokes: 9, reason: "Ruling on hole 7" });
 ca = await corrAudits();
 const d7 = ca.find((x) => x.detail.correctionId === "corr_d7_0007");
