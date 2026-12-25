@@ -6,6 +6,7 @@
 //   one-press-per-match rule, wolf and Bingo Bango Bongo picks alike, who may change a pick (an outing visitor, a
 //   golfer removed from the round), tournaments, round / environment binding, a restart of the round object,
 //   and the messages a phone on production build 41550ee still sends (wolfPick / bbbPick / the `press` flip).
+//   Section 11: that flip against another phone's change it cannot have seen, and what a phone is sent when it is not taken.
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node worker/pick_ops_test.mjs
 //   (PICK_BUNDLE=<path to another worker_bundle.mjs> runs the same assertions against that build.)
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
@@ -229,6 +230,54 @@ console.log("Side-game picks: desired-state operations (real GolfRound object)")
   const other = await A.pick({ t: "press", game: "nassau", hole: 5, value: true, scorer: "devA", authId: "acctB:p1", seq: 1 });
   ok(other.a?.applied === true && JSON.stringify((await round(code)).presses?.nassau || []) === "[5]", `10: another sign-in on the same phone, numbering from 1 again, is not treated as stale (${JSON.stringify(other.a)})`);
   A.close(); }
+
+// ---- 11. the old press message says "flip it": it is applied only when that phone can have seen the press as it stands ----
+//          (what the live client 41550ee does: one message per tap, sent at once on an open socket, shown flipped at once,
+//          never stored or replayed; `identify` carries the phone's id; it corrects itself from the next state it is sent)
+{ const press5 = (P) => P.send({ type: "press", game: "nassau", hole: 5 }), nas = async (c) => JSON.stringify((await round(c)).presses?.nassau || []);
+  const oldPhone = (code, pid, dev) => phone(code, { pid, dev });
+  // a request/answer round trip on this socket: everything it sent before has been decided
+  const settled = async (P) => { const n = P.inbox.length; P.send({ type: "identify", rid: 9, pid: P.pid, dev: P.dev }); const t0 = Date.now(); while (Date.now() - t0 < 5000) { if (P.inbox.slice(n).some((m) => m.type === "identified")) return; await sleep(5); } };
+  const open = async (code, pid, dev) => Object.assign(await oldPhone(code, pid, dev), { pid, dev });
+  const lastState = (P, from) => P.inbox.slice(from).filter((m) => m.type === "state").pop();
+
+  // two golfers press at once, both on the old build: both showed "no press" and tapped "Press"
+  { const { code } = await casual(); const A = await open(code, "p1", "devA11"), B = await open(code, "p2", "devB11");
+    const from = B.inbox.length; press5(A); press5(B); await settled(A); await settled(B);
+    ok(await nas(code) === "[5]" && rev(await round(code), "pick:p:nassau:5") === 1, `11: two old phones press the same hole at once: one press, on (round holds ${await nas(code)}; two flips cancelled out)`);
+    ok(JSON.stringify(lastState(B, from)?.state?.presses?.nassau) === "[5]", "11: the second phone's last state shows the press on (what it asked for)");
+    // the second golfer's phone was showing the press ON-then-flipped-OFF: the tap that was not taken is answered with the state
+    const f2 = B.inbox.length; press5(B); await settled(B);
+    ok(await nas(code) === "[5]" && B.inbox.slice(f2).some((m) => m.type === "state" && JSON.stringify(m.state?.presses?.nassau) === "[5]"), "11: a tap that is not taken is answered with the state that stands, to that phone (it had already shown its own flip)");
+    A.close(); B.close(); }
+  // an updated phone and an old phone press at once
+  { const { code } = await casual(); const N = await phone(code, { pid: "p1", dev: "devN11" }), B = await open(code, "p2", "devB11");
+    const n = await N.pick({ t: "press", game: "nassau", hole: 5, value: true, scorer: "devN11" }); press5(B); await settled(B);
+    ok(n.a?.applied === true && await nas(code) === "[5]", `11: an updated phone and an old phone press at once: on (${await nas(code)})`);
+    N.close(); B.close(); }
+  // one old phone, on then off then on, as fast as it can be tapped; and across a reconnect of the same phone
+  { const { code } = await casual(); const A = await open(code, "p1", "devA11");
+    press5(A); await settled(A); const on = await nas(code); press5(A); await settled(A); const off = await nas(code); press5(A); await settled(A);
+    ok(on === "[5]" && off === "[]" && await nas(code) === "[5]", `11: one old phone turning a press on, off and on again is always followed (${on} ${off} ${await nas(code)})`);
+    press5(A); press5(A); press5(A); await settled(A); ok(await nas(code) === "[]", "11: three quick taps in one go are three taps");
+    press5(A); await settled(A); A.close(); const A2 = await open(code, "p1", "devA11"); press5(A2); await settled(A2);
+    ok(await nas(code) === "[]", "11: the same phone on a new connection may undo its own press straight away");
+    A2.close(); }
+  // another golfer undoes a press they have had time to see
+  { const { code } = await casual(); const A = await open(code, "p1", "devA11"), B = await open(code, "p2", "devB11");
+    press5(A); await settled(A); press5(B); await settled(B); const early = await nas(code);
+    await sleep(5200); press5(B); await settled(B);
+    ok(early === "[5]" && await nas(code) === "[]", `11: another old phone cannot undo it within five seconds of it being made, and can afterwards (${early} then ${await nas(code)})`);
+    A.close(); B.close(); }
+  // a refused old press (one press per match) used to leave that phone showing a press the round does not hold
+  { const { code } = await casual(); const A = await open(code, "p1", "devA11"), B = await open(code, "p2", "devB11");
+    press5(A); await settled(A); await settled(B); const f = B.inbox.length;
+    B.send({ type: "press", game: "nassau", hole: 7 }); await settled(B);
+    ok(await nas(code) === "[5]" && JSON.stringify(lastState(B, f)?.state?.presses?.nassau) === "[5]", "11: an old phone's second press in the nine is refused, and that phone is sent the state that stands");
+    const f3 = B.inbox.length; B.send({ type: "wolfPick", hole: 3, partner: "nobody" }); await settled(B);
+    ok((await round(code)).wolf?.["3"] == null && lastState(B, f3)?.state?.wolf?.["3"] == null && !!lastState(B, f3), "11: the same for a wolf partner who is not in the round");
+    A.close(); B.close(); }
+}
 
 await mf.dispose();
 console.log(`Side-game pick operations: ${pass} passed, ${fail} failed`);

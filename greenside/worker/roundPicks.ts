@@ -109,3 +109,17 @@ export function pickDecide(current: any, value: any, meta: PickMeta, author: str
   if (basis < meta.rev && author === meta.scorer && seq > meta.seq) return "apply";
   return "superseded";
 }
+
+// ---- the old `press` message (phones on an earlier build) ----
+// It names no value: it asks for the opposite of what that phone was SHOWING when it was tapped, and the phone sends it
+// once, straight away (it never stored or replayed one). So it can only be applied when the phone can have seen the
+// press as it stands now. If ANOTHER phone changed the press less than FLIP_UNSEEN_MS ago (time for that change to
+// cross a weak connection and for a golfer to notice it), the tap is taken as made before it: the press stays as it is
+// and the phone is sent the round's state. When two golfers press at once that is also what both asked for: on.
+// A phone's own changes never hold up its next tap, so on and then off from one phone always works.
+// Not decidable from this message: a tap that travelled longer than this, against a change made in between.
+export const FLIP_UNSEEN_MS = 5000;
+export type PickTouch = { by: string; at: number };
+export function flipUnseen(last: PickTouch | undefined, by: string, now: number): boolean {
+  return !!last && last.by !== by && now - last.at < FLIP_UNSEEN_MS;
+}

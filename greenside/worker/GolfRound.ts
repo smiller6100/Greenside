@@ -11,7 +11,7 @@ import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catal
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
 import { applySyncReport, readDevicePending, noteJoin, noteScore, deviceStatuses, cleanDevId, type DevSync } from "./roundSync.ts"; // WS-LG / LGCID
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
-import { pickRefOf, pickKey, pickRead, pickValueOk, pickRefusal, pickSet, pickDecide, pickStale, pickNote, type PickRef } from "./roundPicks.ts"; // side-game picks as desired-state operations
+import { pickRefOf, pickKey, pickRead, pickValueOk, pickRefusal, pickSet, pickDecide, pickStale, pickNote, flipUnseen, type PickRef, type PickTouch } from "./roundPicks.ts"; // side-game picks as desired-state operations
 import { RoundStore } from "./roundStore.ts"; // STORE
 import { SpectHub, spectCtx } from "./spectHub.ts"; // SPECT — spectator board sockets
 import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
@@ -2116,8 +2116,9 @@ export class GolfRound implements DurableObject {
     } else if (data.type === "bbbPick") {
       const r = pickRefOf({ t: "bbb", hole: data.hole, which: data.which }); if (r) await this.legacyPick(ws, r, () => data.player);
     } else if (data.type === "press") {
-      // The old press message names no value: it flips whatever the round holds. Kept for phones on an earlier build.
-      const r = pickRefOf({ t: "press", hole: data.hole, game: data.game }); if (r) await this.legacyPick(ws, r, (cur) => !cur);
+      // The old press message names no value: it flips what that phone was showing. Kept for phones on an earlier build;
+      // not applied over another phone's change it cannot have seen yet (worker/roundPicks.ts flipUnseen).
+      const r = pickRefOf({ t: "press", hole: data.hole, game: data.game }); if (r) await this.legacyPick(ws, r, (cur) => !cur, true);
     } else if (data.type === "teamScore") {
       const hole = Number(data.hole);
       const strokes = Number(data.strokes);
@@ -2645,15 +2646,27 @@ export class GolfRound implements DurableObject {
     if (state.regManaged && !who.verified) return false;
     return inRound && !!groupOf(state, who.pid);
   }
+  // Which phone last changed each pick, and when. In memory only: it matters for a few seconds, and a restart of this
+  // object drops every connection, after which each phone is sent the state afresh.
+  _pickTouch = new Map<string, PickTouch>();
+  screenOf(ws: WebSocket): string { const pid = this.ident(ws).pid; return this.devOf(ws) || (pid ? "p:" + pid : ""); }
   // A pick from a phone on an earlier build (no operation id, no acknowledgement). `want(current)` gives the value.
-  async legacyPick(ws: WebSocket, r: PickRef, want: (current: any) => any): Promise<void> {
-    const s1 = await this.writeLegacyCell(pickKey(r), (st) => {
+  // `flip`: the message named no value. That phone shows its tap at once and is told nothing else, so when the round
+  // does not take it, the phone is sent the state that stands (its display would otherwise stay wrong).
+  async legacyPick(ws: WebSocket, r: PickRef, want: (current: any) => any, flip = false): Promise<void> {
+    const key = pickKey(r), by = this.screenOf(ws); let held = false;
+    const s1 = await this.writeLegacyCell(key, (st) => {
       if (st.tournament) return false;
       const cur = pickRead(st, r), value = want(cur);
-      if (!pickValueOk(r, value) || (cur ?? null) === (value ?? null) || pickRefusal(st, r, value)) return false;
-      pickSet(st, r, value);
+      if (!pickValueOk(r, value)) return false;
+      if ((cur ?? null) === (value ?? null)) { held = true; return false; }
+      if (flip && flipUnseen(this._pickTouch.get(key), by, Date.now())) return false;
+      if (pickRefusal(st, r, value)) return false;
+      pickSet(st, r, value); this._pickTouch.set(key, { by, at: Date.now() });   // inside the lock: the next tap in line sees it
     }, async (st) => this.canPickWho(await this.identLive(ws), st));
-    if (s1) this.broadcast({ type: "state", state: s1 });
+    if (s1) { this.broadcast({ type: "state", state: s1 }); return; }
+    if (held || this.retiredNow) return;
+    const st = await this.ctx.storage.get<any>("state"); if (st && !st.retired) this.delta.rebind(ws, st);
   }
   // The desired-state pick operation: { opId, kind:"pick", t, hole, which?, game?, value, scorer, seq, basis, code?, env? }.
   // Answered with the same `opAck` the scoring op uses, so one client outbox drives both:
@@ -2724,6 +2737,7 @@ export class GolfRound implements DurableObject {
       this.capMirror(st);
       if (this.retiredNow) return;
       await this.ctx.storage.put({ state: st, ["ao:" + opId]: { outcome: "applied", rev, cellKey: key, author, ts: Date.now() }, [shardKey]: shard });
+      this._pickTouch.set(key, { by: this.screenOf(ws), at: Date.now() });
       send({ applied: true, cellKey: key, rev });
       this.broadcast({ type: "state", state: st });
     });
