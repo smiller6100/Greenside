@@ -161,6 +161,10 @@ Unchanged. No deployment, live-branch push, paid service, test site or disabled 
 | 4. Weather | National Weather Service only. A reading must be under 45 minutes old and within 12 miles, otherwise its forecast for this hour is used and called an estimate. Old reports are shown as not used, with one tap to use them. Wind by hand always works | `worker/p13_caddie_test.mjs` F, and the live check below |
 | 5. Photo reading | Called experimental on every screen that offers it; manual entry comes first for simulator rounds. No simulator brand is claimed as supported | `ux/sim_app_test.mjs` |
 | 6. Rollback | Section 14 | `worker/p13_rollback_test.mjs` |
+| 7. WebKit | The built app was driven through sign up, friend requests, a live round, the map, a planned round and its guest link, simulator entry, dark and light, a scorecard correction and a round without signal, in WebKitGTK 2.52.6 on Linux. No WebKit-only fault. It showed one layout fault that Chromium has too: at 375 px "Putts" was drawn over the score's + button, and on a par 3 "Score" was cut short. Fixed and now checked | `ux/webkit_smoke.mjs` (run by hand; needs `webkit2gtk-driver` and `xvfb`), `ux/gap1_holeview_app_test.mjs` 6 |
+
+**What the WebKit run is not:** Safari, or an iPhone. It says nothing about touch, the iOS keyboard, the notch, Safari's moving toolbars, iOS date and list pickers, the camera, the share sheet,
+Apple's fonts, storage being cleared by iOS, or distances from a live position. Those need the owner's phone.
 
 **Live weather check, 26 December 2026** (read only, asked of the real National Weather Service with this code): 17 of 17 places in the United States answered, in 0.7 to 2.1 seconds.
 7 were station readings within 12 miles; 10 were the forecast for the hour, shown as an estimate. All 17 had a forecast for a planned round. Scotland had none, as expected.
