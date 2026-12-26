@@ -31,7 +31,7 @@ export function EventRow(p: EventRowProps) {
   const cls = "cm-roster cc-row ev-row" + (p.rowClass ? " " + p.rowClass : "") + (p.readOnly ? " ro" : "");
   const main = p.readOnly ? <div className={cls} data-testid={p.testId}>{body}</div>
     : p.href ? <a className={cls} href={p.href} onClick={p.onLinkClick} data-testid={p.testId}>{body}</a>
-    : <button type="button" className={cls} onClick={p.onOpen} aria-label={`Open ${p.name}`} data-testid={p.testId}>{body}</button>;
+    : <button type="button" className={cls} onClick={p.onOpen} data-testid={p.testId}>{body}</button>;
   if (!p.secondary) return main;
   return <div className="ev-wrap">{main}<button type="button" className="cm-btn ghost sm ev-sec" onClick={p.secondary.onClick}>{p.secondary.label}</button></div>;
 }

@@ -18,6 +18,7 @@ const { chromium } = reqOr("playwright", "/opt/npm-tools/node_modules/playwright
 const { WebSocketServer } = reqOr("ws", "/opt/npm-tools/node_modules/ws/index.js");
 const axePath = (() => { try { return require.resolve("axe-core/axe.min.js"); } catch { return "/tmp/qrtools/node_modules/axe-core/axe.min.js"; } })();
 const axeSource = require("fs").readFileSync(axePath, "utf8");
+import { CADDIE_ROUND, openCaddie } from "./ux/prem_personal_states.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http"; import { readFileSync, existsSync } from "node:fs"; import { extname, join } from "node:path";
 
@@ -190,6 +191,27 @@ KEY.push(
   ["Course Data Admin (course database)", "#/admin", { wait: 1200, before: async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(900); await page.locator(".cda-nav button", { hasText: "Courses" }).click(); await page.waitForTimeout(900); }, expect: { sel: ".cda-search" } }],
   ["Course Data Admin (review)", "#/admin", { wait: 1200, before: async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(900); await page.locator(".cda-nav button", { hasText: "Review" }).click(); await page.waitForTimeout(900); } }],
 );
+// Package 13 — planned rounds and their invitation sheet, an invitation's landing page, simulator entry, Friends with a
+// request waiting, the live club dashboard's events, and the Smart Caddie with its reasons.
+{
+  const day = (n) => { const d = new Date(Date.now() + n * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  await post("/api/friends/request", ALEX, { username: "a11ysam" });
+  const plan = (await post("/api/play", SAM, { holes: 18, date: day(5), time: "08:30", people: [{ name: "Cal" }] })).plan;
+  const inv = await post("/api/invite", ALEX, { to: `#/r/${RCODE}`, key: "A".repeat(20) });
+  const cad = await post("/api/round", SAM, CADDIE_ROUND("Sam Miller"));
+  const cadInit = { [`gs:me:${cad.code}`]: "p1", [`gs:claimed:${cad.code}`]: "1", [`gs:creator:${cad.code}`]: "1", [`gs:admin:${cad.code}`]: cad.adminToken };
+  const t = (id) => `[data-testid="${id}"]`, tap = (id) => async (page) => { await page.locator(t(id)).first().click({ timeout: 4000 }); await page.waitForTimeout(700); };
+  KEY.push(
+    ["invite to play (form)", "#/play/new", { wait: 1400, expect: { sel: t("pl-form") } }],
+    ["planned round (organizer)", `#/play/${plan?.id}`, { wait: 1500, expect: { sel: t("pl-invite") } }],
+    ["planned round (invite sheet)", `#/play/${plan?.id}`, { wait: 1500, before: tap("pl-invite"), expect: { sel: t("iv-code") } }],
+    ["invitation landing", `#/i/${inv.token}`, { wait: 1500, expect: { sel: t("invite-landing") } }],
+    ["simulator round (entry)", "#/import/sim", { wait: 1200, before: tap("sim-manual"), expect: { sel: t("sim-review") } }],
+    ["friends (request waiting)", "#/friends", { wait: 1400, expect: { sel: t("fr-incoming") } }],
+    ["Smart Caddie (hole view)", `#/r/${cad.code}`, { init: cadInit, wait: 900, before: openCaddie(false), expect: { sel: t("caddie-club") } }],
+    ["Smart Caddie (reasons)", `#/r/${cad.code}`, { init: cadInit, wait: 900, before: openCaddie(true), expect: { sel: t("caddie-sheet") } }],
+  );
+}
 console.log("\n== WS-H key screens × appearances ==");
 for (const appearance of ["coastal", "apex", "lowpower"]) {
   for (const [nm, hash, o] of KEY) await audit(`${nm} [${appearance}]`, hash, { ...o, acct: SAMA, appearance });

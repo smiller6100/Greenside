@@ -10,6 +10,20 @@
 import { seedRounds, PARS as S9PARS } from "./stats9_seed.mjs";
 
 export const OWNER = "PREM-PERSONAL";
+// The Smart Caddie on a mapped hole: a 400-yard hole running north with water at 205 to 235, the golfer 155 out, and an
+// observed wind. Both audits (this one and a2f_a11y.mjs) open it the same way on a round made with CADDIE_ROUND.
+const LAT = 43.178, LNG = -88.145, YD = 111320 * 1.0936133, up = (n) => LAT + n / YD, side = (e) => LNG + e / (YD * Math.cos((LAT * Math.PI) / 180));
+const box = (n, e, h, w) => [[up(n - h), side(e - w)], [up(n + h), side(e - w)], [up(n + h), side(e + w)], [up(n - h), side(e + w)]];
+const MAP = { available: true, counts: { holes: 1 }, holes: [{ ref: 1, par: 4, tee: [up(0), LNG], greenC: [up(400), LNG], green: box(400, 0, 14, 12), line: [[up(0), LNG], [up(400), LNG]], fairways: [box(200, 0, 160, 18)], rough: [], tees: [box(0, 0, 6, 6)], hazards: [{ kind: "bunker", poly: box(250, 40, 8, 8) }, { kind: "water", poly: box(220, 0, 15, 40) }], teeToGreenYds: 400 }] };
+export const CADDIE_ROUND = (name) => ({ name: "Saturday", courseName: "Practice GC", lat: LAT, lng: LNG, customCard: { reason: "test scorecard" }, players: [{ id: "p1", name, hcp: 10 }], course: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, yards: 400, si: i + 1 })) });
+export const openCaddie = (sheet) => async (p) => {
+  const c = p.context(); await c.grantPermissions(["geolocation"]); await c.setGeolocation({ latitude: up(245), longitude: LNG, accuracy: 4 });
+  const json = (b) => (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
+  await p.route(/\/api\/holemap/, json(MAP)); await p.route(/\/api\/weather/, json({ ok: true, kind: "observed", tempF: 70, windMph: 12, windDir: 0, gustMph: null, station: "Waukesha County Airport", miles: 6, at: Date.now() - 22 * 60000 }));
+  await p.reload({ waitUntil: "load" }); await p.locator("nav.tabs button", { hasText: "Play" }).click(); await p.locator(".glmap-gearbtn").click(); await p.locator(".glmap-menu button", { hasText: "Show my distance" }).click();
+  await p.locator('[data-testid="caddie-plays"]').waitFor(); if (await p.locator(".glmap-menu").count()) await p.locator(".glmap-gearbtn").click();
+  if (sheet) { await p.locator('[data-testid="caddie-block"]').click(); await p.locator('[data-testid="caddie-sheet"]').waitFor(); await p.waitForTimeout(500); }
+};
 const DAY = 86400000;
 
 export async function seedPersonal({ post, get, put, signup, HOLES, PAR, now }) {
@@ -47,9 +61,19 @@ export async function seedPersonal({ post, get, put, signup, HOLES, PAR, now }) 
   await post("/api/friends/block", RICH, { id: BLK.accountId, on: true, name: "Dana Whitlock" });
   await post("/api/account/friends", RICH, { add: { id: SENT.accountId, name: "Oluwaseun Adebayo-Williams" } });
   await put("/api/account/hcp", RICH, { index: 24.6 });
+  // Planned rounds: one Max is organizing (a friend and a plain name asked), one Priya asked Max to; a league invitation;
+  // and a round on a mapped hole for the caddie.
+  const day = (n) => { const d = new Date(now + n * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const mine = await post("/api/play", RICH, { holes: 18, title: "Annual Autumn Farewell Fourball", note: "Meet on the putting green twenty minutes before.", date: day(5), time: "08:30", people: [{ friend: PAL.accountId }, { name: "Bartholomew Wolfeschlegelsteinhausen" }] });
+  const theirs = await post("/api/play", PAL, { holes: 9, date: day(3), time: "16:10", people: [{ friend: RICH.accountId }] });
+  const lg = await post("/api/league/create", PAL, { name: "Wednesday Evening Twilight League", creatorName: "Priya Raman" });
+  const inv = await post("/api/invite", PAL, { to: `#/leagues/${lg.code}`, key: "P".repeat(20) });
+  const cad = await post("/api/round", RICH, CADDIE_ROUND(meName));
+  const links = { PPMINE: mine.plan?.id, PPTHEIRS: theirs.plan?.id, PPINVITE: inv.token, PPCADDIE: cad.code };
+  for (const [k, v] of Object.entries(links)) if (!v) throw new Error("seedPersonal: " + k + " was not created");
   const fr = await get("/api/friends", RICH);
   const seed = { friends: (fr.friends || []).length, incoming: (fr.incoming || []).length, outgoing: (fr.outgoing || []).length, blocked: (fr.blocked || []).length, rounds: rounds.length, bag: bag.length };
-  return { identity: { acct: acct(RICH), rounds, bag, shots: { PPHI118: shots }, hcpSeed: { index: 24.6, enteredAt: now - 3 * DAY, synced: true } }, seed, S9PARS };
+  return { identity: { acct: acct(RICH), rounds, bag, shots: { PPHI118: shots }, hcpSeed: { index: 24.6, enteredAt: now - 3 * DAY, synced: true }, round: [cad.code, cad.adminToken] }, seed, links, S9PARS };
 }
 
 // Every state. `who`: "rich" (the golfer above), "out" (signed out), "new" (a brand-new account, nothing yet).
@@ -113,6 +137,24 @@ export function personalRoutes(add) {
   add("pp_bag_empty", "My Bag", "new", "#/bag", { ...o });
   add("pp_bag_out", "My Bag", "out", "#/bag", { ...o });
   add("pp_bag_starter", "My Bag", "out", "#/bag", { ...o, ready: ".bagrow-edit", act: click(".mybag-starter") });
+  // ---- planned rounds and invitations ----
+  const t = (id) => `[data-testid="${id}"]`;
+  add("pp_play_new", "Invite to play", "rich", "#/play/new", { ...o, ready: t("pl-form") });
+  add("pp_play_new_out", "Invite to play", "out", "#/play/new", { ...o });
+  add("pp_play_list", "Invite to play", "rich", "#/play", { ...o });
+  add("pp_play_mine", "Invite to play", "rich", "#/play/PPMINE", { ...o, ready: t("pl-invite") });
+  add("pp_play_theirs", "Invite to play", "rich", "#/play/PPTHEIRS", { ...o, ready: t("pl-plan") });
+  add("pp_play_guest", "Invite to play", "out", "#/play/PPTHEIRS", { ...o, ready: t("pl-plan") });
+  add("pp_play_invite_sheet", "Invite to play", "rich", "#/play/PPMINE", { ...o, preReady: t("pl-invite"), ready: t("iv-code"), act: click(t("pl-invite")) });
+  add("pp_play_suggest", "Invite to play", "rich", "#/play/PPTHEIRS", { ...o, preReady: t("pl-suggest"), ready: "[role=dialog]", act: click(t("pl-suggest")) });
+  add("pp_play_offline", "Invite to play", "rich", "#/play/PPMINE", { ...o, net: "offline" });
+  add("pp_invite_landing", "Invite to play", "out", "#/i/PPINVITE", { ...o, ready: t("invite-landing") });
+  // ---- simulator ----
+  add("pp_sim", "Simulator round", "rich", "#/import/sim", { ...o, ready: t("sim-manual") });
+  add("pp_sim_manual", "Simulator round", "rich", "#/import/sim", { ...o, preReady: t("sim-manual"), ready: t("sim-review"), act: click(t("sim-manual")) });
+  // ---- Smart Caddie ----
+  add("pp_caddie", "Smart Caddie", "rich", "#/r/PPCADDIE", { ...o, ready: t("caddie-club"), act: openCaddie(false) });
+  add("pp_caddie_why", "Smart Caddie", "rich", "#/r/PPCADDIE", { ...o, ready: t("caddie-sheet"), act: openCaddie(true) });
   // ---- friends ----
   add("pp_friends", "Friends", "rich", "#/friends", { ...o, ready: '[data-testid="fr-incoming"]' });
   add("pp_friends_view", "Friends", "rich", "#/friends", { ...o, preReady: '[data-testid="fr-friends"] .fr-row', ready: '[data-testid="fr-view-stats"]', act: click('[data-testid="fr-friends"] button.fr-who') });

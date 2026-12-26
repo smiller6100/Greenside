@@ -298,6 +298,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (!map) return;
     if (!targetMk.current) {
       const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(ll).addTo(map);
+      t.getElement().setAttribute("role", "img"); t.getElement().setAttribute("aria-label", "Target");
       targetMk.current = t;
       const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
       t.on("drag", sync); t.on("dragend", sync);
@@ -591,7 +592,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     setCapActive("green");
     capActiveRef.current = "green";
 
-    const mkEl = (kind: "tee" | "green") => { const el = document.createElement("div"); el.className = `cap-pin ${kind}`; el.innerHTML = `<span class="cap-lbl">${kind === "tee" ? "Tee" : "Green"}</span><span class="cap-dot"></span>`; return el; };
+    const mkEl = (kind: "tee" | "green") => { const el = document.createElement("div"); el.className = `cap-pin ${kind}`; el.setAttribute("role", "img"); el.setAttribute("aria-label", kind === "tee" ? "Tee pin" : "Green pin"); el.innerHTML = `<span class="cap-lbl">${kind === "tee" ? "Tee" : "Green"}</span><span class="cap-dot"></span>`; return el; };
     const gEl = mkEl("green"), tEl = mkEl("tee");
     if (tSet) tEl.classList.add("set");
     const gm = new maplibregl.Marker({ element: gEl, draggable: true, anchor: "bottom" }).setLngLat(greenStart).addTo(map);
@@ -620,7 +621,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (meLL) {
       if (!meMk.current) {
         const el = document.createElement("div");
-        el.className = "gl-me";
+        el.className = "gl-me"; el.setAttribute("role", "img"); el.setAttribute("aria-label", "You");
         meMk.current = new maplibregl.Marker({ element: el }).setLngLat(meLL).addTo(map);
       } else meMk.current.setLngLat(meLL);
     } else if (meMk.current) {

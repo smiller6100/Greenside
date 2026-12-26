@@ -43,12 +43,13 @@ const KIND: Record<Pick["kind"], string> = { attack: "", layup: "Lay up", advanc
 export function CaddieBlock({ v, hasBag, onOpen }: { v: CaddieView | null; hasBag: boolean; onOpen: () => void }) {
   if (!v || v.state === "none" && !v.notes.length || v.state === "putt" || v.state === "short") return null;
   const differs = v.plays !== v.actual; const name = v.pick ? v.pick.club.name : v.state === "no-clubs" ? (hasBag ? "Add distances" : "Set up clubs") : "See advice";
-  const say = `Smart Caddie: ${differs ? `plays like ${dispDist(v.plays)} ${dispUnit()}, ` : ""}${v.pick ? `${KIND[v.pick.kind] ? KIND[v.pick.kind] + ", " : ""}${v.pick.club.name}` : name}. Open for the reasons`;
   return (
-    <button className="gp-club gp-caddie" data-testid="caddie-block" onClick={onOpen} aria-label={say}>
+    <button className="gp-club gp-caddie" data-testid="caddie-block" onClick={onOpen}>
+      <span className="sr-only">Smart Caddie: </span>
       {differs && <span className="gpcl-plays" data-testid="caddie-plays">Plays <b>{dispDist(v.plays)}</b></span>}
       <span className="gpcl-hdr">{v.pick ? KIND[v.pick.kind] || "Suggested" : "Caddie"}</span>
       <span className="gpcl-name" data-testid="caddie-club">{name}</span>
+      <span className="sr-only">. Open for the reasons</span>
     </button>
   );
 }
