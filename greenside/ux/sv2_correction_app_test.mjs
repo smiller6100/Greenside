@@ -20,11 +20,14 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _t0) / 1000).toFixed(1) + "s]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.SV2_PORT) || 21000 + Math.floor(Math.random() * 900), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs/review/scorevalid2"); mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.SV2_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "scorevalid2"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -80,7 +83,7 @@ async function sock(code) {
 const rstate = async (code, h) => { const r = await get(`/api/round/${code}`, h); return r.state || r; };
 const rcell = async (code, pid, h, hd) => { const s = await rstate(code, hd); return { s: s.scores?.[pid]?.[h] ?? null, p: s.stats?.[pid]?.[h]?.putts ?? null }; };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function page({ acct = null, init = {}, width = 390, map = false, hold = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1, timezoneId: "UTC" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());

@@ -9,8 +9,10 @@ import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8857, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", PLATFORM_OWNERS: "P" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -33,7 +35,7 @@ const acct = { id: su.accountId, secret: su.secret, name: su.name, username: su.
 const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "History Journey", players: [{ id: "p1", name: "You", hcp: 10 }], course: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 })), formats: { net: true } }) }));
 const code = made.code, adminToken = made.adminToken;
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function gotoHole(pg, target) { const cur = async () => { const t = await pg.locator(".hnum").first().innerText().catch(() => ""); const m = /Hole\s+(\d+)/.exec(t || ""); return m ? Number(m[1]) : NaN; }; const left = pg.locator("button.nav").first(), right = pg.locator("button.nav").last(); for (let i = 0; i < 24; i++) { const c = await cur(); if (c === target || Number.isNaN(c)) break; await (c < target ? right : left).click().catch(() => {}); await pg.waitForTimeout(55); } await pg.waitForTimeout(70); }
 async function scoreCurrent(pg, times) { const plus = pg.locator("button[aria-label*='one stroke more']"); if (!(await plus.count())) return; for (let i = 0; i < times; i++) { await plus.first().click().catch(() => {}); await pg.waitForTimeout(80); } }
 

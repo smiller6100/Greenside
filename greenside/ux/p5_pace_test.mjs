@@ -13,10 +13,13 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P5_PORT || 8917), DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.P5_PORT), DO = (c) => ({ className: c, useSQLite: true });
 // WS-F — evidence for this phase goes to docs/review/pace2/ (docs/review/pace/ keeps the earlier phases' shots).
-const SHOTS = join(ROOT, "docs", "review", "pace2"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "pace2"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" }, // TEST_MODE: only for the __test_prog history seam (reports)
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -93,7 +96,7 @@ ok((await post(`/api/org/${orgId}/ranger`, outsider, { code, group: "2", action:
 ok((await get(`/api/org/${orgId}/board`, outsider)).s === 403, "outsider cannot read the board");
 
 // ---------- browser ----------
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const ctxFor = async (acc, width, height, mode) => {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|maptiler|mapbox/, (r) => r.abort());

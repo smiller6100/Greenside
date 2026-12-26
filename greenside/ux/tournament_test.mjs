@@ -18,10 +18,13 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.TN_PORT) || 18000 + Math.floor(Math.random() * 2000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "tournament"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.TN_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const EVID = evidenceDir(ROOT, "tournament"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -29,21 +32,19 @@ await mf.ready;
 
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
-const WANAKI = { id: "wanaki1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", lat: 43.17, lng: -88.17,
-  holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[i] })),
-  tees: [{ name: "White", rating: 70.1, slope: 124, holes: PARS.map(() => ({ yards: 350 })).map((h, i) => ({ num: i + 1, ...h })) },
-         { name: "Blue", rating: 72.3, slope: 131, holes: PARS.map((_, i) => ({ num: i + 1, yards: 380 })) }], defaultTee: "White" };
+// Both courses are put into the REAL shared catalog the way golfers do it (a casual round banks its card), so the picker
+// finds them there and the server's competition check has a card to judge the event by (938e477). They used to be
+// canned answers of this server, which the catalog had never heard of, and publishing was then refused.
+const YDS = (d) => PARS.map((par, i) => (par === 3 ? 165 : par === 5 ? 520 : 385) + i - d);
+const mkCourse = (name, where, lat, lng, si, tees) => { const holes = PARS.map((par, i) => ({ num: i + 1, par, si: si[i], yards: YDS(0)[i] })); return { name, courseName: name, courseWhere: where, lat, lng, course: holes, teeName: tees[0].name, tees: tees.map(({ d, ...t }) => ({ ...t, holes: holes.map((h, i) => ({ ...h, yards: YDS(d)[i] })) })) }; };
+const WANAKI = mkCourse("Wanaki Golf Course", "Menomonee Falls, WI", 43.17, -88.17, SI, [{ name: "Blue", rating: 72.3, slope: 131, d: 0 }, { name: "White", rating: 70.1, slope: 124, d: 25 }]);
 // a second course for round 2 of the two-round event (per-round course snapshot)
-const CEDAR = { id: "cedar1", name: "Cedar Ridge Golf Club", where: "Cedarburg, WI", lat: 43.3, lng: -87.98,
-  holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[(i + 9) % 18] })),
-  tees: [{ name: "Gold", rating: 71.4, slope: 128, holes: PARS.map((_, i) => ({ num: i + 1, yards: 370 })) }], defaultTee: "Gold" };
+const CEDAR = mkCourse("Cedar Ridge Golf Club", "Cedarburg, WI", 43.3, -87.98, SI.map((_, i) => SI[(i + 9) % 18]), [{ name: "Gold", rating: 71.4, slope: 128, d: 0 }]);
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 let ipn = 0;
 const server = createServer(async (req, res) => {
   try {
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
-    if (u.pathname === "/api/courses/search") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ courses: [WANAKI, CEDAR].filter((c) => (u.searchParams.get("q") || "").length >= 3 && c.name.toLowerCase().includes((u.searchParams.get("q") || "").toLowerCase())).map((c) => ({ id: c.id, name: c.name, where: c.where, lat: c.lat, lng: c.lng })) })); return; }
-    if (u.pathname === "/api/courses/wanaki1" || u.pathname === "/api/courses/cedar1") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(u.pathname.endsWith("cedar1") ? CEDAR : WANAKI)); return; }
     if (u.pathname.startsWith("/api")) {
       const c = []; for await (const x of req) c.push(x);
       const headers = { ...req.headers, "cf-connecting-ip": `203.0.113.${(++ipn) % 250 + 1}` }; // spread per-IP limits across the many test devices
@@ -79,10 +80,15 @@ const SAM = await signup("tnsam", "Sam Host");
 const AVA = await signup("tnava", "Ava Reed");
 const others = [];
 for (const [u, n, idx] of [["tnben", "Ben Cole", 4.2], ["tncal", "Cal Diaz", 12.8], ["tndee", "Dee Park", 21.5], ["tneve", "Eve Lund", 8.1], ["tnfay", "Fay Ito", 15.3], ["tngus", "Gus Mora", 27.0]]) others.push({ ...(await signup(u, n)), idx });
+for (const c of [WANAKI, CEDAR]) {
+  const { name, ...card } = c; await api("/api/round", null, { name: "Casual", players: [{ name: "A" }], formats: { gross: true }, ...card });
+  const hit = ((await (await fetch(`${base}/api/courses/search?q=${encodeURIComponent(name.split(" ")[0])}`)).json()).courses || []).find((x) => x.name === name);
+  ok(!!hit?.id, `${name} is in the shared catalog`);
+}
 const ORG = (await api("/api/org/create", SAM, { name: "Riverside Golf Club" })).orgId;
 ok(!!ORG, "organizer's club exists");
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function ctxFor(acct, { w = 390, h = 900, ap = "coastal", init = {} } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
@@ -118,6 +124,13 @@ console.log("C tournaments running-app gate");
 const S = await ctxFor(SAM);
 const pg = S.pg;
 let CODE = "";
+// Starting and finalizing ask first, in the app's own dialog (5b5f172): the question is read, then answered with its button.
+const askThen = async (button, question) => {
+  await pg.getByRole("button", { name: button }).first().click();
+  const d = pg.locator("[data-m9-ask] [role=alertdialog]"); await d.waitFor();
+  ok(question.test(await d.innerText()), `${button}: asks first, and says what it does`);
+  await d.getByRole("button", { name: button }).click(); await d.waitFor({ state: "detached" });
+};
 try {
   // ---- 1. organizer: hub → create (3 decisions + More options) → publish ----
   // P13: a club's tournaments are made in Course Management; the golfer's Tournaments page no longer lists the club
@@ -205,7 +218,7 @@ try {
   ok((await A.pg.locator(".tn-me").innerText()).includes("Checked in"), "golfer sees their check-in");
   await shot(A.pg, "dashboard_390_signature_prestart_golfer");
   await pg.getByRole("tab", { name: "Manage" }).click();
-  await pg.getByRole("button", { name: "Start tournament" }).click();
+  await askThen("Start tournament", /Start the tournament\?[\s\S]*rules and handicaps are locked/);
   await pg.waitForSelector(".tn-chip-live");
   // [DESK8] #23 — the event page now says exactly what the spectator board and clubhouse display say ("Live"); the old
   // "In progress" chip disagreed with the public "Live" pill for the same event.
@@ -267,7 +280,7 @@ try {
   await pg.getByRole("tab", { name: "Manage" }).click(); await pg.waitForSelector(".tn-step-card");
   ok((await pg.locator(".tn-step-card").innerText()).includes("All cards complete"), "Manage says all cards are complete");
   await shot(pg, "manage_390_signature_live");
-  await pg.getByRole("button", { name: "Finalize results" }).click();
+  await askThen("Finalize results", /Finalize the results\?[\s\S]*official results and locks them/);
   await pg.waitForSelector(".tn-chip-final");
   ok((await pg.locator(".tn-chip").first().innerText()).includes("Final"), "finalized → Final");
   await pg.getByRole("tab", { name: "Leaderboard" }).click();
@@ -317,7 +330,7 @@ try {
   await pg.reload({ waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-roster");
   await pg.getByRole("button", { name: "Draw groups" }).click();
   await pg.waitForFunction(() => [...document.querySelectorAll(".tn-ro-grp")].every((e) => /Grp/.test(e.textContent)));
-  await pg.getByRole("button", { name: "Start tournament" }).click();
+  await askThen("Start tournament", /Start the tournament\?[\s\S]*rules and handicaps are locked/);
   await pg.waitForSelector(".tn-chip-live");
   ok((await pg.locator(".tn-hero").innerText()).includes("Round 1 of 2"), "hero: Round 1 of 2");
   const play2 = async (a) => { const p = await api(`/api/tournament/${C2}/play`, a, {}); return p; };
@@ -362,7 +375,7 @@ try {
   await A2.pg.getByRole("radio", { name: "Total" }).click();
   for (const [nm, , , o2] of field2) { if (!o2) continue; const card = cardFor(o2); for (let h = 10; h <= 18; h++) await r2[nm].s.score(r2[nm].pid, h, card[h - 1]); r2[nm].s.close(); }
   await pg.reload({ waitUntil: "domcontentloaded" }); await pg.getByRole("tab", { name: "Manage" }).click(); await pg.waitForSelector(".tn-step-card");
-  await pg.getByRole("button", { name: "Finalize results" }).first().click();
+  await askThen("Finalize results", /Finalize the results\?[\s\S]*official results and locks them/);
   await pg.waitForSelector(".tn-chip-final");
   await pg.getByRole("tab", { name: "Leaderboard" }).click(); await pg.waitForSelector(".tn-board-state.official");
   const rows2 = await pg.locator(".tn-lb-item .tn-lb-row").allInnerTexts();
@@ -403,12 +416,18 @@ try {
       if (ap === "coastal" || w === 390) await shot(p, `results_${w}_${ap}`);
       await p.getByRole("tab", { name: "Groups" }).click(); await audit("groups");
       if (ap === "coastal" && w !== 390) await shot(p, `groups_${w}_${ap}`, false);
+      if (w === 390 || w === 1280) {
+        await p.goto(`${base}/#/tournaments`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".tn-li");
+        ok((await p.locator(".tn-li").allInnerTexts()).some((t) => t.includes("Riverside Club Championship")), `${ap} ${w} hub: the golfer's own tournament is listed`);
+        await audit("hub");
+        if (w === 390 && ap !== "coastal") await shot(p, `hub_390_${ap}`);
+      }
       ok(golfer.errs.length === 0, `${ap} ${w}: no page errors ${golfer.errs[0] || ""}`);
       await golfer.ctx.close();
 
       const org = await ctxFor(SAM, { w, h: 900, ap });
       const q = org.pg;
-      await q.goto(`${base}/#/t/${CODE}`, { waitUntil: "domcontentloaded" }); await q.waitForSelector(".tn-lb");
+      await q.goto(`${base}/#/t/${CODE}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await q.waitForSelector(".tn-lb"); // P13 G (737d2b7): the club's address opens the club's controls
       await q.getByRole("tab", { name: "Manage" }).click(); await q.waitForSelector(".tn-roster");
       const r = await q.evaluate(CONTRAST, ".tn-frame"); ok(r.n > 5 && r.bad.length === 0, `${ap} ${w} manage: small text ≥ 4.5:1 (${r.n}) ${r.bad.slice(0, 4).join(" | ")}`);
       if (w === 1280) await q.getByRole("button", { name: /Event history/ }).click();
@@ -422,9 +441,9 @@ try {
         await q.getByRole("button", { name: /More options/ }).click();
         const rr = await q.evaluate(CONTRAST, ".tn-frame"); ok(rr.n > 5 && rr.bad.length === 0, `${ap} ${w} setup: small text ≥ 4.5:1 ${rr.bad.slice(0, 4).join(" | ")}`);
         if (ap === "coastal" && w === 1280) await shot(q, `setup_1280_${ap}`);
-        await q.goto(`${base}/#/tournaments`, { waitUntil: "domcontentloaded" }); await q.waitForSelector(".tn-li");
-        const rh = await q.evaluate(CONTRAST, ".tn-frame"); ok(rh.n > 3 && rh.bad.length === 0, `${ap} ${w} hub: small text ≥ 4.5:1 ${rh.bad.slice(0, 4).join(" | ")}`);
-        if (w === 390 && ap !== "coastal") await shot(q, `hub_390_${ap}`);
+        // P13 G: the club's own list is in Course Management; the golfer's list is checked from the golfer's phone above
+        await q.goto(`${base}/#/org/tournaments`, { waitUntil: "domcontentloaded" }); await q.getByText("Riverside Two-Day Open").first().waitFor();
+        const rh = await q.evaluate(CONTRAST, ".cm-content"); ok(rh.n > 3 && rh.bad.length === 0, `${ap} ${w} club list: small text ≥ 4.5:1 ${rh.bad.slice(0, 4).join(" | ")}`);
       }
       ok(org.errs.length === 0, `${ap} ${w} organizer: no page errors ${org.errs[0] || ""}`);
       await org.ctx.close();

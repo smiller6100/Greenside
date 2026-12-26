@@ -1,6 +1,7 @@
 // A.2b — BROWSER tests of the public signup + F1 lost-response/recovery flows against the REAL worker.
 // The SPA (dist) and the real worker share one origin: a tiny server serves static files and proxies
 // /api/* to miniflare (the actual worker + all DOs), so fetch() and localStorage behave as in prod.
+import { blockProductionAll } from "./p12_netguard.mjs";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("/opt/npm-tools/node_modules/playwright/index.js");
 import mfpkg from "miniflare";
@@ -13,7 +14,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
 
-const mf = new Miniflare({
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }),
   modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") },
@@ -54,7 +55,7 @@ async function run() {
   const A = await acct("Owner");
   const org = (await J(await api("/api/org/create", auth(A), { name: "Browser GC" }))).orgId;
 
-  const browser = await chromium.launch();
+  const browser = await blockProductionAll(await chromium.launch());
   const ctx = await browser.newContext({ viewport: { width: 390, height: 1000 } });
   // Block external fonts (sandbox has no internet) so page load settles deterministically.
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());

@@ -23,11 +23,14 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
 const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _t0) / 1000).toFixed(1) + "s]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.O5_PORT) || 8957, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs/review/owner5hole"); mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.O5_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "owner5hole"); mkdirSync(SHOTS, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
 const SHOT_TAG = process.env.O5_TAG || "after";   // "before" when run against the pre-fix build for evidence
 const QUICK = process.env.O5_QUICK === "1";
@@ -73,7 +76,9 @@ const holes = card.map((c, i) => {
   const b = BEARINGS[i], g = offs(tee, b, LENS[i] - 8);
   return { ref: c.num, par: c.par, tee, greenC: g, green: greenPoly(g, b), line: [tee, g], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: LENS[i] - 8 };
 });
-const holemap = { available: true, counts: { holes: 18 }, holes };
+// trusted: a person verified this map. That is the one kind whose tee-less hole 10 is still drawn; on an unverified map the
+// app withholds a hole that measures 14 yards against a 390-yard card (4529125), and this gate is about the camera.
+const holemap = { available: true, trusted: true, counts: { holes: 18 }, holes };
 const TEE8 = holes[7].tee;
 const BAG = [
   { id: "c1", type: "driver", name: "Driver", carry: 250, order: 1, updatedAt: 1 }, { id: "c3", type: "iron", name: "5 Iron", carry: 185, order: 3, updatedAt: 1 },
@@ -154,7 +159,7 @@ for (const format of FORMATS) {
 ok(FORMATS.every((f) => CUPS[f] && CUPS[f].mt), "setup: four real Cups (singles, four-ball Nassau, foursomes, scramble)");
 log("seeded", made.code, outing.code, lround.code, TCODE, FORMATS.map((f) => CUPS[f].C).join(","));
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const framed = (pg) => pg.waitForFunction(() => !document.querySelector(".glmap-framing"), null, { timeout: 25000 }).catch(() => {});
 async function open(kind, { width = 390, height = 844, appearance = "coastal", format = "singles", hole = 8, gpsAt = TEE8 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, timezoneId: "UTC", permissions: ["geolocation"], geolocation: { latitude: gpsAt[0], longitude: gpsAt[1], accuracy: 5 } });

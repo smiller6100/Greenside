@@ -17,9 +17,12 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.INTELNAV_PORT || 18963), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "intelnav"); mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.INTELNAV_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "intelnav"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -89,7 +92,7 @@ ok(b0.ok && b0.intel?.dedup?.groups === 1, `seeded field: the Cup / everyday ove
 const tvKey = (await post(`/api/org/${orgId}/tv-key`, owner, {})).key;
 
 // ---------------- browser ----------------
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const ctxFor = async (acc, width, height, mode = "coastal") => {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|maptiler|mapbox/, (r) => r.abort());
@@ -174,7 +177,7 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
   const ctx = await ctxFor(owner, 390, 844); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await sleep(700); await openMenu(pg); await sleep(500);
   const labels = await menuLabels(pg);
-  ok(JSON.stringify(labels) === JSON.stringify([...GOLFER_MENU, "Course management", "Course data admin"]), `club member: golf menu + Club group (${labels.join(" | ")})`);
+  ok(JSON.stringify(labels) === JSON.stringify([...GOLFER_MENU, "Course management", "Course Data Admin"]), `club member: golf menu + Club group (${labels.join(" | ")})`);
   await pg.screenshot({ path: join(SHOTS, "mobile_390_signature_member_menu.png") });
   await pg.locator(".drawer-nav button", { hasText: "Course management" }).click(); await pg.waitForSelector(".cm-main", { timeout: 10000 });
   ok(/#\/org/.test(pg.url()), "Course management opens from the menu");
@@ -272,7 +275,9 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["coastal", "
   const ctx = await ctxFor(owner, 320, 700); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/org/live`, { waitUntil: "load" }); await pg.waitForSelector(".inav-sum", { timeout: 15000 }); await sleep(500);
   ok(await pg.evaluate(() => { const s = document.querySelector(".inav-sum"); return !!s && s.getBoundingClientRect().right <= window.innerWidth + 1 && s.scrollWidth <= s.clientWidth + 1; }), "320 px: the summary fits");
-  await pg.addStyleTag({ content: "html{font-size:125%} .inav-sum, .inav-sum *{font-size:125% !important}" }); await sleep(200);
+  // Every text at exactly twice its own size (WCAG 1.4.4). A percentage on every nested element multiplied up instead,
+  // to about three times at the innermost ones, so the result depended on which evidence chip was on the board.
+  await pg.evaluate(() => { const els = [...document.querySelectorAll(".inav-sum, .inav-sum *")]; const px = els.map((e) => parseFloat(getComputedStyle(e).fontSize)); els.forEach((e, i) => e.style.setProperty("font-size", px[i] * 2 + "px", "important")); }); await sleep(200);
   ok(await pg.evaluate(() => { const s = document.querySelector(".inav-sum"); return !!s && s.scrollWidth <= s.clientWidth + 1; }), "320 px + larger text: the summary wraps instead of clipping");
   await pg.locator(".inav-sum").screenshot({ path: join(SHOTS, "mobile_320_signature_live_summary_largetext.png") }).catch(() => {});
   await ctx.close();
@@ -294,18 +299,35 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["coastal", "
 }
 
 // ===== PREMIUM_AUDIT fixes in the files this slice owns =====
-{ // #9 (P0): Course Management at landscape 844x390: no side-nav row under "Back to GS2 Golf"
-  const ctx = await ctxFor(owner, 844, 390); const pg = await ctx.newPage();
+{ // #9 (P0): the side menu in a short window (844x520, the shortest that shows it): no side-nav row under "Back to GS2 Golf".
+  // A phone on its side (844x390) has kept the phone layout since 2e87474; its own way out is checked right after this.
+  const ctx = await ctxFor(owner, 844, 520); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/org/staff`, { waitUntil: "load" }); await pg.waitForSelector(".cm-side .cm-backgolf", { timeout: 15000 }); await sleep(900);
   const ov = await pg.evaluate(() => { const bg = document.querySelector(".cm-side .cm-backgolf").getBoundingClientRect();
     return [...document.querySelectorAll(".cm-side .cm-nav button")].filter((b) => { const r = b.getBoundingClientRect(); return r.left < bg.right && bg.left < r.right && r.top < bg.bottom - 0.5 && bg.top < r.bottom - 0.5; }).map((b) => b.textContent.trim()); });
-  ok(ov.length === 0, `landscape 844x390: no Course Management nav row overlaps "Back to GS2 Golf" (${ov.join(", ") || "none"})`);
+  ok(ov.length === 0, `short window 844x520: no Course Management nav row overlaps "Back to GS2 Golf" (${ov.join(", ") || "none"})`);
   await pg.locator(".cm-side").evaluate((e) => { e.scrollTop = e.scrollHeight; }); await sleep(200);
   const hit = await pg.evaluate(() => { const b = document.querySelector(".cm-side .cm-backgolf"); const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); });
-  ok(hit, "landscape: scrolled to the end, \"Back to GS2 Golf\" is the element under its own centre");
+  ok(hit, "short window: scrolled to the end, \"Back to GS2 Golf\" is the element under its own centre");
   const cr = await pg.evaluate(CONTRAST, [".cm-brand .bm", ".cm-whoami .rl", ".cm-navlbl"]); const bad = cr.filter((x) => x.r < 4.5);
   ok(cr.length >= 3 && !bad.length, `CM side labels >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
+  await ctx.close();
+}
+{ // #9 on a phone held sideways (844x390): the phone layout, one way out in the top bar, nothing over it; the menu opens over the page
+  const ctx = await ctxFor(owner, 844, 390); const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/org/staff`, { waitUntil: "load" }); await pg.waitForSelector(".cm-top .cm-exit", { timeout: 15000 }); await sleep(900);
+  ok(await pg.locator(".cm-side").count() === 0 && await pg.locator('button[aria-label="Back to GS2 Golf"]').count() === 1, "landscape 844x390: phone layout, one \"Back to GS2 Golf\"");
+  const hit = await pg.evaluate(() => { const b = document.querySelector(".cm-top .cm-exit"); const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { on: !!e && b.contains(e), h: r.height, inView: r.left >= 0 && r.right <= window.innerWidth }; });
+  ok(hit.on && hit.inView && hit.h >= 44, `landscape 844x390: "Back to GS2 Golf" is on screen, 44 px and under its own centre (${JSON.stringify(hit)})`);
   await pg.screenshot({ path: join(SHOTS, "landscape_844x390_signature_cm_staff.png") });
+  await pg.locator(".cm-hamb").click(); await pg.waitForSelector(".cm-drawer-panel .cm-nav button", { timeout: 5000 }); await sleep(400);
+  const last = pg.locator(".cm-drawer-panel .cm-nav button").last(); await last.scrollIntoViewIfNeeded(); await sleep(150);
+  ok(await last.evaluate((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }), "landscape 844x390: the menu's last row can be reached and nothing covers it");
+  const cr = await pg.evaluate(CONTRAST, [".cm-brand .bm", ".cm-whoami .rl", ".cm-navlbl"]); const bad = cr.filter((x) => x.r < 4.5);
+  ok(cr.length >= 3 && !bad.length, `landscape menu labels >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
+  await pg.locator('.cm-drawer-panel button[aria-label^="Close"]').first().click(); await sleep(400);
+  await pg.locator(".cm-top .cm-exit").click(); await sleep(600);
+  ok(!/#\/org/.test(pg.url()), "landscape 844x390: \"Back to GS2 Golf\" leaves Course Management");
   await ctx.close();
 }
 for (const mode of ["coastal", "apex"]) { // #29 / #4: Overview text contrast; redundancy #2: the actions appear once

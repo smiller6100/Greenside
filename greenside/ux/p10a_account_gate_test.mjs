@@ -4,10 +4,13 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 35000 + Math.floor(Math.random() * 3000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "p10"); mkdirSync(EVID, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
+const EVID = evidenceDir(ROOT, "p10"); mkdirSync(EVID, { recursive: true });
 const until = async (fn, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await sleep(50); } return !!(await fn()); };
 console.log("P10-A account-required journey (leagues + Ryder Cup), running app");
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
@@ -35,7 +38,7 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
 const sig = async (p) => p.evaluate(() => location.hash);
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 for (const [label, vp, appearance] of [["mobile", { width: 390, height: 844 }, "coastal"], ["desktop", { width: 1440, height: 900 }, "apex"]]) {
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });
   const pg = await ctx.newPage();

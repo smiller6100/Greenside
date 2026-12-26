@@ -7,10 +7,13 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { deflateSync } from "node:zlib";
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 const pw = (await import("playwright").catch(() => import("/opt/npm-tools/node_modules/playwright/index.js"))).default; const { chromium } = pw;
 const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/ws/index.js")); const WebSocketServer = wsm.WebSocketServer || wsm.default.WebSocketServer;
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.LOAD9S_PORT || 8988);
-const SHOTS = join(ROOT, "docs", "review", "load9", "shots"); mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.LOAD9S_PORT);
+const SHOTS = evidenceDir(ROOT, "load9", "shots"); mkdirSync(SHOTS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; console.log("  ok  ", m); } else { FAIL++; console.log("  FAIL", m); } };
 
@@ -73,7 +76,7 @@ const mkRound = async () => post("/api/round", null, { name: "Saturday Group", c
 const acctOf = (a, name) => ({ id: a.accountId, secret: a.secret, name, username: name.toLowerCase().replace(/ /g, "") });
 
 
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const browser = await blockProductionAll(await chromium.launch({ args: ["--enable-unsafe-swiftshader"] }));
 async function page({ w, h, ap, acct = null, round = null, openScore = false, tiles = "ok" }) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: "block" });
   const T = { mode: tiles };

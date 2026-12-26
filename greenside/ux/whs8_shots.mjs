@@ -8,10 +8,13 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.WHS8_PORT) || 25000 + Math.floor(Math.random() * 5000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "whs8"); mkdirSync(EVID, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.WHS8_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const EVID = evidenceDir(ROOT, "whs8"); mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -19,7 +22,7 @@ await mf.ready;
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
 const NUMS = PARS.map((_, i) => i + 1);
-const COURSE = { id: "wan1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
+const COURSE = { customCard: { reason: "test scorecard" }, id: "wan1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 let ipn = 0;
 const server = createServer(async (req, res) => {
@@ -64,7 +67,7 @@ const LAT0 = 43.17, LNG0 = -88.145, YD = 111320 * 1.0936133;
 const HOLEMAP = { available: true, counts: { holes: 18 }, holes: PARS.map((par, i) => { const tee = [LAT0 + i * 0.006, LNG0]; const g = [tee[0] + 370 / YD, LNG0]; const d = 14 / YD, e = 0.00016;
   return { ref: i + 1, par, tee, greenC: g, green: [[g[0] - d, g[1] - e], [g[0] - d, g[1] + e], [g[0] + d, g[1] + e], [g[0] + d, g[1] - e]], line: [tee, g], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 370 }; }) };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function ctxFor(acctX, w = 390, appearance = "coastal") {
   const h = w === 390 ? 844 : w === 320 ? 640 : 900; // WHS8: 320 x 640
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
@@ -106,7 +109,8 @@ const evPage = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { wait
 const TIMES = [];
 // TOUR7b: timings stop at the first meaningful content (no fixed settle inside the measured span; the earlier
 // numbers included evPage's 400 ms settle).
-const evOpen = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); };
+// The club's own address (?cm=) opens the club's controls; the plain address is the golfer's page (P13 G, 737d2b7).
+const evOpen = async (pg, code, club = false) => { await pg.goto(`${base}/#/t/${code}${club ? `?cm=${ORG}` : ""}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); };
 const timed = async (label, fn) => { const t0 = Date.now(); await fn(); const ms = Date.now() - t0; TIMES.push([label, ms]); return ms; };
 
 console.log("WHS8 shots: allowance labels in setup, 95% default, locked allowance, foursomes conflict (running app)");
@@ -177,13 +181,13 @@ try {
       ok(P.errs.length === 0, `setup ${sfx}: no errors ${P.errs.join(" | ")}`); await P.ctx.close(); }
     // 2. a started event: the hero says the allowance is locked
     { const P = await ctxFor(OWN, w, ap); const pg = P.pg;
-      await timed(`started event (${sfx})`, async () => { await evOpen(pg, SP); await pg.waitForSelector(".tn-hero-facts"); }); await settle(pg, 300);
+      await timed(`started event (${sfx})`, async () => { await evOpen(pg, SP, true); await pg.waitForSelector(".tn-hero-facts"); }); await settle(pg, 300);
       ok(/Net stroke play · 95% handicap, locked/.test(await pg.locator(".tn-hero-facts").innerText()), `started event: "95% handicap, locked" (${sfx})`);
       if (w !== 320) await shot(pg, `whs8_locked_${sfx}`, false);
       ok(P.errs.length === 0, `locked ${sfx}: no errors ${P.errs.join(" | ")}`); await P.ctx.close(); }
     // 3. committee: the bracket flags the foursomes conflict; Resolve opens the sheet with both cards
     { const P = await ctxFor(OWN, w, ap); const pg = P.pg;
-      await timed(`bracket with conflict (${sfx})`, async () => { await evOpen(pg, FS); await tab(pg, "Leaderboard"); await pg.waitForSelector(".whs8-conflict"); }); await settle(pg, 300);
+      await timed(`bracket with conflict (${sfx})`, async () => { await evOpen(pg, FS, true); await tab(pg, "Leaderboard"); await pg.waitForSelector(".whs8-conflict"); }); await settle(pg, 300);
       const t = await pg.locator(".whs8-conflict").first().innerText();
       ok(/Cards differ: .* hole 2/.test(t), `bracket: "Cards differ … hole 2" (${sfx}: ${t.replace(/\n/g, " ")})`);
       const rb = await pg.locator(".whs8-conflict .tn-link").first().boundingBox();
@@ -215,7 +219,7 @@ try {
   }
   // resolving through the sheet (signature, 390): the flag clears
   { const P = await ctxFor(OWN, 390, "coastal"); const pg = P.pg;
-    await evOpen(pg, FS); await tab(pg, "Leaderboard"); await pg.waitForSelector(".whs8-conflict");
+    await evOpen(pg, FS, true); await tab(pg, "Leaderboard"); await pg.waitForSelector(".whs8-conflict");
     await pg.locator(".whs8-conflict .tn-link").first().click(); await pg.waitForSelector("text=one ball per pair");
     await pg.getByRole("button", { name: "Record 5" }).click();
     await pg.waitForSelector(".whs8-conflict", { state: "detached" }).catch(() => {});

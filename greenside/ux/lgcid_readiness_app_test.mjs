@@ -17,11 +17,14 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { autoAnswerAsk } from "./m9_ask.mjs";
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.LGCID_PORT) || 18951, DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "lgcid"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.LGCID_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const EVID = evidenceDir(ROOT, "lgcid"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -74,7 +77,7 @@ const R = await round([{ id: "a1", name: "Amy Day", hcp: 10 }, { id: "b1", name:
 const RP = await round([{ id: "a2", name: "Amy Day", hcp: 10 }, { id: "b2", name: "Ben Ross", hcp: 8 }], {});
 const RI = await round([{ id: "a3", name: "Amy Day", hcp: 10 }, { id: "b3", name: "Ben Ross", hcp: 8 }], { b3: 16 });
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const errs = [];
 const mkCtx = async (w, h, init) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });

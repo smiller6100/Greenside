@@ -3,13 +3,16 @@
 // Captures the multi-golfer personal entry and a scramble team-ball entry at 390 and tablet widths.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
-import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8851, DO = (c) => ({ className: c, useSQLite: true });
-mkdirSync(join(ROOT, "ux/shots"), { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "ux", "shots");
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -23,7 +26,9 @@ const base = `http://127.0.0.1:${PORT}`;
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return {}; } };
 const course = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 }));
 
-const browser = await chromium.launch();
+// the live card is the shared Scorecard since e2c0177: a golfer's own cells are its buttons
+const CELL = ".scard-nine tbody .scard-tap";
+const browser = await blockProductionAll(await chromium.launch());
 async function openRound(code, adminToken, width, outing) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
@@ -46,24 +51,24 @@ async function openRound(code, adminToken, width, outing) {
   // Score the first golfer (keep own score primary / top) and leave others empty to show mixed states.
   await pg.locator(".scorepad").first().locator(".sp-num").click().catch(() => {});
   await pg.waitForTimeout(500);
-  await pg.screenshot({ path: join(ROOT, "ux/shots/b2_group_390.png") });
+  await pg.screenshot({ path: join(SHOTS, "b2_group_390.png") });
   await ctx.close();
   // Tablet width.
   const t = await openRound(made.code, made.adminToken, 834);
   await t.pg.waitForTimeout(400);
-  await t.pg.screenshot({ path: join(ROOT, "ux/shots/b2_group_tablet.png") });
+  await t.pg.screenshot({ path: join(SHOTS, "b2_group_tablet.png") });
   await t.ctx.close();
 }
 
 // --- Team-ball (scramble) entry: one ScorePad for the team ball.
 {
-  const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Scramble", outing: true, teamMode: "scramble", players: [{ id: "p1", name: "You", hcp: 8, group: "1" }, { id: "p2", name: "Pat", hcp: 12, group: "1" }], course, formats: { net: true } }) }));
+  const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Scramble", outing: true, customCard: { reason: "test scorecard" }, teamMode: "scramble", players: [{ id: "p1", name: "You", hcp: 8, group: "1" }, { id: "p2", name: "Pat", hcp: 12, group: "1" }], course, formats: { net: true } }) }));
   const { ctx, pg } = await openRound(made.code, made.adminToken, 390, true);
   const txt = await pg.evaluate(() => document.body.innerText).catch(() => "");
   const hasTeam = /team score|scramble|one ball/i.test(txt);
   const pads = await pg.locator(".scorepad").count();
   ok(hasTeam && pads >= 1, `B2-team: the scramble team-ball ScorePad renders (${pads} pad, teamUI=${hasTeam})`);
-  await pg.screenshot({ path: join(ROOT, "ux/shots/b2_team_390.png") });
+  await pg.screenshot({ path: join(SHOTS, "b2_team_390.png") });
   await ctx.close();
 }
 
@@ -80,19 +85,19 @@ async function openRound(code, adminToken, width, outing) {
   await pg.waitForTimeout(600);
   await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
   await pg.waitForTimeout(600);
-  const cell = pg.locator("td.popcell.editable").first();
+  const cell = pg.locator(CELL).first();
   const hasCells = await cell.count();
   ok(hasCells > 0, `B2-fullcard: the full scorecard cells are editable (${hasCells} cells)`);
   await cell.click().catch(() => {});
   await pg.waitForTimeout(500);
   const popup = await pg.locator(".cellcard .scorepad").count();
   ok(popup > 0, "B2-fullcard: tapping a cell opens a ScorePad popover (shared controls, not a divergent editor)");
-  await pg.screenshot({ path: join(ROOT, "ux/shots/b2_fullcard_edit_390.png") });
+  await pg.screenshot({ path: join(SHOTS, "b2_fullcard_edit_390.png") });
   await pg.locator(".cellcard .sp-q", { hasText: "5" }).first().click().catch(() => {});
   await pg.waitForTimeout(500);
   await pg.getByText("Done", { exact: true }).click().catch(() => {});
   await pg.waitForTimeout(500);
-  const cellText = await pg.locator("td.popcell.editable").first().innerText().catch(() => "");
+  const cellText = await pg.locator(CELL).first().innerText().catch(() => "");
   ok(/5/.test(cellText), `B2-fullcard: the score set in the popover lands in the card cell (got "${cellText.trim()}")`);
   await ctx.close();
 }
@@ -113,23 +118,26 @@ async function remoteOp(code, op) { const res = await mf.dispatchFetch(`${base}/
   await pg.waitForTimeout(600);
   await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
   await pg.waitForTimeout(500);
-  await pg.locator("td.popcell.editable").first().click().catch(() => {});
+  await pg.locator(CELL).first().click().catch(() => {});
   await pg.waitForTimeout(400);
   await pg.locator(".cellcard .sp-q", { hasText: "5" }).first().click().catch(() => {});   // golfer sets 5 -> Undo appears, rev -> 1
-  await pg.waitForTimeout(1200);
+  const t0 = Date.now(); // Undo also goes away by itself after 4 s: everything below has to happen before that
+  await pg.waitForTimeout(700);
   const undoBefore = await pg.locator(".cellcard .sp-undo").count();
   ok(undoBefore > 0, "B: after the golfer's edit, Undo is offered");
   // A REMOTE correction returns the same cell to the SAME value (5) — bumps the authoritative revision.
   const rev = await serverCell(made.code, "score:p1:1");
   const a = await remoteOp(made.code, { opId: "rmt-" + Math.random().toString(36).slice(2), kind: "score", player: "p1", hole: 1, value: 5, scorer: "REMOTE", seq: 1, basis: rev });
   ok(a && a.applied, "B: a remote correction to the same value is applied (revision advances)");
-  await pg.waitForTimeout(1500);
-  const undoAfter = await pg.locator(".cellcard .sp-undo").count();
+  let undoAfter = 1, at = 0;
+  do { undoAfter = await pg.locator(".cellcard .sp-undo").count(); at = Date.now() - t0; } while (undoAfter && at < 3500 && !(await pg.waitForTimeout(50)));
+  ok(at < 3700, `B: and that was measured before Undo's own 4 s are up (${at} ms)`);
+  ok(await pg.locator(".cellcard .scorepad").count() > 0, "B: the editor is still open");
   ok(undoAfter === 0, "B: undo is INVALIDATED by the intervening revision even though the value is unchanged (revision-bound undo)");
   await ctx.close();
 }
 
-console.log(`B2 group/team shots -> ux/shots/b2_group_*.png, b2_team_390.png, b2_fullcard_edit_390.png  (${PASS} passed, ${FAIL} failed)`);
+console.log(`B2 group and team entry: ${PASS} passed, ${FAIL} failed`);
 await browser.close();
 await new Promise((r) => server.close(r));
 await mf.dispose();

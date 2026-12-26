@@ -8,7 +8,10 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8899, SHOTS = join(ROOT, "docs", "ux-evidence", "gs2");
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), SHOTS = evidenceDir(ROOT, "gs2");
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
 const server = createServer((req, res) => { try { const u = new URL(req.url, `http://127.0.0.1:${PORT}`); let p = normalize(join(DIST, decodeURIComponent(u.pathname))); if (!p.startsWith(DIST) || !existsSync(p) || !statSync(p).isFile()) p = join(DIST, "index.html"); res.setHeader("content-type", CT[extname(p)] || "application/octet-stream"); res.end(readFileSync(p)); } catch (e) { res.statusCode = 500; res.end(String(e)); } });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -29,7 +32,7 @@ const INJECT = (mode) => {
   });
 };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 for (const rm of ["no-preference", "reduce"]) {
   const ctx = await browser.newContext({ reducedMotion: rm, viewport: { width: 390, height: 844 } });
   const pg = await ctx.newPage();

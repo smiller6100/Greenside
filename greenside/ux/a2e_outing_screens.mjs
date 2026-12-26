@@ -5,21 +5,23 @@
 // overflow + control-reachability check at 320/375/390/430/768(tablet)/1280(desktop).
 //
 // Build first:  npx vite build  &&  npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
-// Run:          node a2e_shots.mjs
+// Run:          node ux/a2e_outing_screens.mjs
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require("/opt/npm-tools/node_modules/playwright/index.js");
 const { WebSocketServer } = require("/opt/npm-tools/node_modules/ws/index.js");
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http"; import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs"; import { extname, join } from "node:path";
-const jsQR = require("/tmp/qrtools/node_modules/jsqr/dist/jsQR.js");
-const { PNG } = require("/tmp/qrtools/node_modules/pngjs/lib/png.js");
+const jsQR = require("jsqr");
+const { PNG } = require("pngjs");
 const decodeQrPng = (buf) => { const png = PNG.sync.read(buf); const d = jsQR(new Uint8ClampedArray(png.data), png.width, png.height); return d ? d.data : null; };
 
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = process.cwd() + "/a2e_shots"; try { mkdirSync(SHOTS, { recursive: true }); } catch { /* */ }
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "test-admin-key" },
+const SHOTS = evidenceDir(process.cwd(), "a2e");
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "test-admin-key" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { _text: t }; } };
@@ -57,7 +59,7 @@ server.on("upgrade", async (req, socket, head) => {
     } catch { try { client.close(); } catch { /* */ } }
   });
 });
-await new Promise((r) => server.listen(0, r)); const PORT = server.address().port; const ORIGIN = `http://localhost:${PORT}`;
+await new Promise((r) => server.listen(0, "127.0.0.1", r)); const PORT = server.address().port; const ORIGIN = `http://localhost:${PORT}`;
 
 // ---------- 18-hole course so the staff leaderboard computes ----------
 const COURSE = [
@@ -79,7 +81,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const owner = await J(await mf.dispatchFetch("http://localhost/api/account/create", { method: "POST", body: JSON.stringify({ name: "Dale Morgan" }) }));
 const A = { "x-account-id": owner.accountId, "x-account-secret": owner.secret };
 const org = (await J(await api("/api/org/create", A, { name: "Pinecrest National" }))).orgId;
-const code = (await J(await api(`/api/org/${org}/outing`, A, { name: "Member-Guest Invitational", courseName: "Pinecrest National GC", courseWhere: "Brookfield, WI", lat: 43.06, lng: -88.1, course: COURSE }))).code;
+const code = (await J(await api(`/api/org/${org}/outing`, A, { name: "Member-Guest Invitational", courseName: "Pinecrest National GC", courseWhere: "Brookfield, WI", lat: 43.06, lng: -88.1, course: COURSE, customCard: { reason: "test scorecard" } }))).code;
 await api(`/api/org/${org}/outing/${code}/schedule`, A, { startsAt: Date.now() + 86400000 * 12, tz: "America/Chicago" });
 const link = (await J(await api(`/api/org/${org}/outing/${code}/registration`, A, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 200, waitlist: true, collectEmail: "optional" } }))).regLinkId;
 const pub = (await J(await api("/api/reg/resolve", {}, { regLinkId: link }))).event.pub;
@@ -99,12 +101,13 @@ const flat = roster.registrations.flatMap((r) => r.golfers);
 for (const g of flat.slice(0, 12)) await api(`/api/org/${org}/outing/${code}/registrations`, A, { action: "checkin", golferId: g.id, checkedIn: true });
 // groups + handicaps
 await api(`/api/org/${org}/outing/${code}/scoring/autofill-groups`, A, { size: 4, confirm: true });
+await api(`/api/org/${org}/outing/${code}/scoring/issue-passes`, A, { all: true }); // the print sheet carries issued passes only
 let snap = await J(await apiGet(`/api/org/${org}/outing/${code}/scoring`, A));
-for (let i = 0; i < snap.assignments.length; i += 40) await api(`/api/org/${org}/outing/${code}/scoring/set-hcp`, A, { updates: snap.assignments.slice(i, i + 40).map((s, j) => ({ golferId: s.golferId, hcp: (i + j) % 20 })) });
+for (let i = 0; i < snap.members.length; i += 40) await api(`/api/org/${org}/outing/${code}/scoring/set-hcp`, A, { updates: snap.members.slice(i, i + 40).map((s, j) => ({ golferId: s.golferId, hcp: (i + j) % 20 })) });
 // print passes, redeem + fully score the first two groups so the leaderboard is populated
 const cards = (await J(await api(`/api/org/${org}/outing/${code}/scoring/claim-cards`, A, {}))).cards;
 snap = await J(await apiGet(`/api/org/${org}/outing/${code}/scoring`, A));
-const byGroup = {}; for (const a2 of snap.assignments) (byGroup[a2.group] = byGroup[a2.group] || []).push(a2);
+const byGroup = {}; for (const a2 of snap.members) (byGroup[a2.group] = byGroup[a2.group] || []).push(a2);
 const scoreSlot = async (slot) => {
   const card = cards.find((c) => c.golferId === slot.golferId);
   const red = await J(await api("/api/reg/claim", {}, { orgId: org, pub, golferId: slot.golferId, secret: card.secret, recovery: "dev-" + slot.golferId + "-aaaaaaaa" }));
@@ -125,7 +128,7 @@ const liveMobile = freshOf("11");     // for live-scoring mobile
 const liveDesktop = freshOf("12");    // for live-scoring desktop
 
 // ============================ SCREENSHOTS ============================
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const VIEWPORTS = { "320": [320, 720], "375": [375, 812], "390": [390, 844], "430": [430, 932], tablet: [768, 1024], desktop: [1280, 900] };
 const captured = [];
 const overflowReport = [];
@@ -169,7 +172,7 @@ await shot("03_outingdetail_mobile", detail, { w: 390, h: 844, wait: 1400 });
 await shot("09_printpasses_desktop", detail, { w: 1280, h: 1000, wait: 1600, full: false, before: async (page) => {
   try {
     await page.locator("#od-groups").scrollIntoViewIfNeeded({ timeout: 3000 });
-    const btn = page.getByRole("button", { name: "Print scoring passes" });
+    const btn = page.getByRole("button", { name: "Print passes" });
     await btn.waitFor({ state: "visible", timeout: 5000 });
     await btn.click();
     await page.locator(".sa-print-overlay").waitFor({ state: "visible", timeout: 5000 });
@@ -215,7 +218,7 @@ for (const [vlabel, [w, h]] of Object.entries(VIEWPORTS)) {
 }
 
 writeFileSync(join(SHOTS, "_overflow_report.json"), JSON.stringify({ captured, overflowReport }, null, 2));
-console.log(`\nCaptured ${captured.length} screenshots into a2e_shots/. Overflow issues: ${overflowReport.length}`);
+console.log(`\nCaptured ${captured.length} screenshots . Overflow issues: ${overflowReport.length}`);
 if (overflowReport.length) console.log(JSON.stringify(overflowReport, null, 2));
 console.log(`A.2e Section 4 — responsive/usability: ${pass} passed, ${fail} failed`);
 await browser.close(); server.close(); await mf.dispose();

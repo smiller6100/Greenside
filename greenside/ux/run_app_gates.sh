@@ -11,6 +11,8 @@
 #     that the shards together ran every registered gate exactly once, each green with at least one check.
 # Screenshots are skipped (SHOTS=0). Logs: $GATE_LOG_DIR (default /tmp/gs2_app_gates). Exit 1 if any gate fails.
 # Add a journey's test here when it becomes established; never drop one because behaviour changed: update its setup.
+# Every browser test is in this list or, with a reason, in ux/gate_exceptions.json: ux/registry_static_test.mjs (a suite of
+# run_all_tests.sh) fails otherwise.
 GATES="
 ux/round8_round_home_test.mjs
 ux/live_scorecard_app_test.mjs
@@ -104,6 +106,60 @@ ux/modal9_app_test.mjs
 ux/commish_app_test.mjs
 ux/p13_cmdash_app_test.mjs
 ux/ctx9_app_test.mjs
+ux/b1_completion_test.mjs
+ux/b1_journey_test.mjs
+ux/b2_desktop_keyboard_test.mjs
+ux/b2_history_journey_test.mjs
+ux/b2_offline_conflict_test.mjs
+ux/b3_account_sync_test.mjs
+ux/b3_entry_test.mjs
+ux/b3_qr_join_test.mjs
+ux/b3_selection_test.mjs
+ux/b4_hole_experience_test.mjs
+ux/b5_import_test.mjs
+ux/b5_mybag_test.mjs
+ux/b6_players_test.mjs
+ux/b7_history_nav_test.mjs
+ux/b8_import_course_test.mjs
+ux/b9_account_friends_test.mjs
+ux/cup_commish_test.mjs
+ux/cupops_recovery_test.mjs
+ux/design9_appearance_test.mjs
+ux/games9_app_test.mjs
+ux/gs2_drawer_overlay_test.mjs
+ux/gs2_row_visibility_test.mjs
+ux/intel8_app_test.mjs
+ux/intelnav_app_test.mjs
+ux/lgcid_readiness_app_test.mjs
+ux/lgdash9_app_test.mjs
+ux/load9_app_test.mjs
+ux/mybag_dnd_edit_test.mjs
+ux/owner5_hole_app_test.mjs
+ux/p10a_account_gate_test.mjs
+ux/p5_pace_test.mjs
+ux/rshared_hole_experience_test.mjs
+ux/scorecard_visual_test.mjs
+ux/sv2_correction_app_test.mjs
+ux/tournament_test.mjs
+ux/b2_group_shots.mjs
+ux/b3_journeys_measure.mjs
+ux/gs2_drawer_parity.mjs
+ux/gs2_leaderboard_smoke.mjs
+ux/gs2_rendered_contrast.mjs
+ux/integrity3_gate_shots.mjs
+ux/load9_shots.mjs
+ux/p0_tour_shots.mjs
+ux/perf8_shots.mjs
+ux/tour7_shots.mjs
+ux/tournament_t3_shots.mjs
+ux/walkthrough.mjs
+ux/whs8_shots.mjs
+ux/a1_browser_test.mjs
+ux/a2b_browser_test.mjs
+ux/a2c_browser_test.mjs
+ux/a2d_browser_test.mjs
+ux/a2d_r2_browser_test.mjs
+ux/a2e_outing_screens.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"
 LIST=$(echo "$GATES" | grep -v '^$')

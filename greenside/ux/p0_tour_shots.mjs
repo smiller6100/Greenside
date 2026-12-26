@@ -5,10 +5,13 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.TN_PORT) || 18000 + Math.floor(Math.random() * 2000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "integrity4"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.TN_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const EVID = evidenceDir(ROOT, "integrity4"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1", TOUR_RETRY_MS: "600000" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -94,7 +97,7 @@ console.log("P0-TOUR interrupted correction (running app)");
 const SAM = await signup("p0sam", "Sam Host");
 const ORG = (await api("/api/org/create", SAM, { name: "Riverside Golf Club" })).orgId;
 const G = []; for (const [u, n] of [["p0ava", "Ava Reed"], ["p0ben", "Ben Cole"], ["p0cal", "Cal Diaz"]]) G.push(await signup(u, n));
-const COURSE = { id: "wanaki1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
+const COURSE = { customCard: { reason: "test scorecard" }, id: "wanaki1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const startsAt = Date.now() + 3600000;
 const cr = await api(`/api/org/${ORG}/tournament`, SAM, { cfg: { name: "Club Championship", startsAt, course: COURSE, format: "gross", rounds: 2, laterRounds: [{ startsAt: startsAt + 86400000, course: COURSE }], checkin: "off", groupSize: 3 } });
 const CODE = cr.code; const adm = (b) => api(`/api/org/${ORG}/tournament/${CODE}/admin`, SAM, b);
@@ -112,14 +115,14 @@ await setFlag("__tourCrashAt", "corr-afterCard");
 const c = await adm({ action: "correct", correctionId: "cor_shots_0001", pid: pids[1], round: 2, hole: 4, strokes: 3, reason: "Attested birdie" });
 ok(c.s === 500, "correction interrupted after the card write");
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const runs = [["coastal", 390, 844], ["apex", 390, 844], ["lowpower", 390, 844], ["coastal", 1280, 900]];
 for (const [ap, w, h] of runs) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([a, apx]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); } }, [{ id: SAM.accountId, secret: SAM.secret, name: SAM.name, username: SAM.username }, ap]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(9000); const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
-  await pg.goto(`${base}/#/t/${CODE}`, { waitUntil: "domcontentloaded" });
+  await pg.goto(`${base}/#/t/${CODE}?cm=${ORG}`, { waitUntil: "domcontentloaded" });
   await pg.getByRole("tab", { name: "Manage" }).click();
   await pg.waitForSelector(".tn-gate.pending");
   const txt = await pg.locator(".tn-gate.pending").innerText();
@@ -149,7 +152,7 @@ ok(corr.length === 1 && corr[0].detail.from === PARS[3] && corr[0].detail.to ===
 // TOUR4 — one unfinished correction at a time, and Discard for one whose card was never written (audited, nothing
 // changed). Evidence in docs/review/integrity5/.
 {
-  const EV5 = join(ROOT, "docs", "review", "integrity5"); if (SHOT) mkdirSync(EV5, { recursive: true });
+  const EV5 = evidenceDir(ROOT, "integrity5"); if (SHOT) mkdirSync(EV5, { recursive: true });
   const s5 = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EV5, name + ".png"), fullPage: false }); };
   const sy = await adm({ action: "sync" });
   ok(sy.ok && (sy.corrected || []).includes("cor_shots_0002"), "TOUR4: the earlier pending correction finished (Finish now)");
@@ -164,7 +167,7 @@ ok(corr.length === 1 && corr[0].detail.from === PARS[3] && corr[0].detail.to ===
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
     await ctx.addInitScript(([a, apx]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); } }, [{ id: SAM.accountId, secret: SAM.secret, name: SAM.name, username: SAM.username }, ap]);
     const pg = await ctx.newPage(); pg.setDefaultTimeout(9000); const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
-    await pg.goto(`${base}/#/t/${CODE}`, { waitUntil: "domcontentloaded" });
+    await pg.goto(`${base}/#/t/${CODE}?cm=${ORG}`, { waitUntil: "domcontentloaded" });
     await pg.getByRole("tab", { name: "Manage" }).click();
     await pg.waitForSelector(".tn-gate.pending");
     const row = pg.locator(".tn-gate.pending");

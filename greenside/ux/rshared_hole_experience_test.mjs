@@ -11,9 +11,11 @@ import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
 const _t0 = Date.now(); const T = () => ((Date.now() - _t0) / 1000).toFixed(1); const log = (...a) => console.log("[" + T() + "s]", ...a);
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8893, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -26,7 +28,8 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return {}; } };
 
-const TEE = [43.1780, -88.1450], GREEN = [43.1792, -88.1442];
+// the drawn hole measures about the 400 yards its card prints: the app withholds a hole whose map disagrees with its card
+const TEE = [43.1780, -88.1450], GREEN = [43.18125, -88.1442];
 const course = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, yards: 400, si: i + 1 }));
 const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ name: "Shared Hole", courseName: "Wanaki", lat: TEE[0], lng: TEE[1], players: [{ id: "p1", name: "Host", hcp: 10 }], course, formats: { net: true } }) }));
@@ -40,7 +43,7 @@ const BAG = [
   { id: "c3", type: "wedge", name: "PW", carry: 115, order: 3, updatedAt: 1 },
 ];
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function holeView({ clubRec = "on", bag = BAG } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["geolocation"], geolocation: { latitude: TEE[0], longitude: TEE[1], accuracy: 6 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
