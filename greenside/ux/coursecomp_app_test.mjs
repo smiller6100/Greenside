@@ -358,6 +358,7 @@ try {
         else { await p.locator(".cm-botnav button", { hasText: "Events" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: sec }).click(); }
         await p.waitForSelector(sec === "Tournaments" ? ".t5-orgtour-row" : ".cc-row");
         if (ap === "coastal") PERF[`${sec}_${w}`] = Date.now() - t0;
+        if (sec === "Tournaments") await p.waitForSelector(".t5-orgtour-row .cc-chip"); // the row opens with its name; date, status and next step arrive with its own answer
         await p.waitForTimeout(150);
         const noH = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
         ok(noH, `${ap} ${w} ${sec}: no horizontal scroll`);
