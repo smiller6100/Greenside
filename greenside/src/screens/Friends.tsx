@@ -55,8 +55,8 @@ export default function Friends() {
   const run = async (key: string, f: () => Promise<{ ok: boolean; error?: string }>, done?: string) => {
     setBusy(key); setMsg(null);
     const r = await f();
+    await load(); setBusy(""); // the list first, so the message never describes something the list does not show yet
     if (!r.ok) setMsg({ text: friendErr((r as any).error), err: true }); else if (done) setMsg({ text: done });
-    await load(); setBusy("");
     return r.ok;
   };
   const doAdd = async () => {
@@ -64,9 +64,9 @@ export default function Friends() {
     setBusy("add"); setMsg(null);
     // An account id (the friend code) starts "a_"; anything else is a username.
     const r = await friendRequest(/^a_[A-Za-z0-9]{6,}$/.test(v) ? { code: v } : { username: v });
+    await load(); setBusy("");
     if (r.ok) { setWho(""); setMsg({ text: r.state === "friends" ? `You and ${r.name} are already friends.` : r.state === "incoming" ? `${r.name} has already sent you a request. Accept or decline it below.` : `Request sent to ${r.name}. They will appear here once they accept.` }); }
     else setMsg({ text: friendErr(r.error), err: true });
-    await load(); setBusy("");
   };
   const open = async (f: FriendRef) => {
     setCard({ f, view: null }); setSc(null); setTheirs(null);

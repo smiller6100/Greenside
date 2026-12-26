@@ -2062,7 +2062,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .ps-field { display: block; margin-bottom: 13px; }
 .ps-field > span { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); margin-bottom: 5px; }
 .ps-field em { color: var(--mut); font-style: normal; font-weight: 400; }
-.ps-field input { width: 100%; font: inherit; font-size: 16px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 11px; background: #fcfdfd; color: var(--ink); }
+.ps-field input { width: 100%; min-height: 44px; font: inherit; font-size: 16px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 11px; background: #fcfdfd; color: var(--ink); }
 .ps-field input:focus { outline: none; border-color: var(--pine); box-shadow: 0 0 0 3px rgba(34,77,143,.12); }
 .ps-golfer { border: 1px solid var(--line); border-radius: 13px; padding: 13px; margin-bottom: 13px; background: #fafbfb; }
 .ps-golfer-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 700; color: var(--pine); margin-bottom: 9px; letter-spacing: .02em; }

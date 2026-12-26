@@ -1874,7 +1874,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         {!claimed && !(state as any).tournament && (
           /* MODAL9 — a required step: closing never joins or claims a seat ("Just watching" stays an explicit
              choice). X / Escape / Back leave to Home with nothing changed; a typed name asks before it is discarded. */
-          <Sheet title={state.outing ? (joinGroup ? `Join Group ${joinGroup}` : "Join the outing") : "Join this round"} onClose={() => { location.hash = "#/"; }} backdropClose={false} dirty={!!joinName.trim() && joinName.trim() !== joinSeed.name} dirtyMessage="Leave without joining? Your name isn't saved yet." testId="join-sheet">
+          <Sheet title={state.outing ? (joinGroup ? `Join Group ${joinGroup}` : "Join the outing") : "Join this round"} subtitle={[state.outing && state.name !== state.courseName ? state.name : "", state.courseName].filter(Boolean).join(" · ") || undefined} onClose={() => { location.hash = "#/"; }} backdropClose={false} dirty={!!joinName.trim() && joinName.trim() !== joinSeed.name} dirtyMessage="Leave without joining? Your name isn't saved yet." testId="join-sheet">
             {state.outing && (state as any).regManaged && !isCreator ? (
               /* A club-run outing with registration: groups come from the club's list, so nobody adds themselves here
                  (the server refuses it). The golfer finds their name and checks in with their group instead. */

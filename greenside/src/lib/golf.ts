@@ -12,6 +12,7 @@ export type HcpMode = "perHole" | "course" | "gross";
 export interface RoundState {
   code: string;
   name: string;
+  courseName?: string | null;
   formats: Formats;
   games?: Games;
   outing?: boolean;
