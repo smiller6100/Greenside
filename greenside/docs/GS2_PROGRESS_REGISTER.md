@@ -38,7 +38,12 @@ decisions, is `docs/review/p13/ACCEPTANCE.md`; the phone steps are `docs/review/
 | Upgrade from live, rollback, forward again | `worker/p13_upgrade_test.mjs` builds the exact live version |
 
 **Stage 4, integrated acceptance:** done on application revision `d1023c3`; results in section 8 of the review package. Not deployed.
-A release needs the owner's explicit yes; the rollback target would be `b9729a6`.
+A release needs the owner's explicit yes. The rollback is `b9729a6` with `tools/rollback/b9729a6-privacy.patch`, never bare.
+
+**Closeout after the review of `15644a1` (development only):** scorecard verification, invitation privacy, competitive rounds, weather from the National Weather Service only,
+photo reading marked experimental, privacy-safe rollback, browser-test registry. Details and proof: `docs/review/p13/ACCEPTANCE.md` sections 14 and 17. "Push to live" was given
+and then withdrawn ("Do not deploy"); the run was cancelled before its deploy step, so production did not change. The live branch's tip `bd99ba2` holds the undeployed `15644a1`:
+**do not press "Run workflow" on it.**
 
 **Deferred, on purpose:** slope in the caddie (no reliable elevation source connected), "My tournaments" across devices, a date for
 Ryder Cups, about 35 unregistered older browser tests.

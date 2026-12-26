@@ -92,7 +92,12 @@ desktop), personal and club tournament pages, outing join. Pictures of the caddi
 | `ux/premium_checks.mjs` (iPhone notch rule) | the map picture itself may run edge to edge, as it is meant to. Every control on it is still checked |
 | `ux/ctx9_app_test.mjs` section 9 | inverted: it required the Course Management link the owner reported |
 | Friends suites | asking back is no longer acceptance; six switches |
-| `worker/p11_corpus_test.mjs` | replacing a card no longer demands written evidence. Correcting single values on a verified card keeps it verified; swapping the whole card without evidence still drops it. **Please review this rule** |
+| `worker/p11_corpus_test.mjs` | replacing a card no longer demands written evidence, and is never verified by itself. Correcting one hole of a verified card keeps the rest verified and lists that hole as not confirmed (section 17, item 1) |
+| `worker/p11_gate_test.mjs`, `worker/p3_catalog_routes_test.mjs`, `worker/p11_identity_test.mjs`, `ux/p13_scorecard_app_test.mjs` | "Mark verified" now has to say what was compared; the older verify address too |
+| `worker/p13_play_test.mjs`, `ux/p13_play_app_test.mjs` | "maybe" no longer opens the round; guests read first names |
+| Eight league suites and three league gates | their stand-in league round is now started as competitive, which is what a counting round has to be. What an ordinary round does instead is tested in `worker/p13_compete_test.mjs` |
+| `worker/format_parity_test.mjs` (tournament line) | "allow suggestions" sent with a tournament round is now ignored; it used to win. No screen ever offered it |
+| `worker/gap4_test.mjs`, planned-round suites | the weather stand-in has the National Weather Service's shapes |
 | Administrator gates | typed reasons removed where the action is routine; every action is still logged |
 | `worker/b5_bag_test.mjs`, `worker/format_parity_test.mjs`, `ux/hole_parity_test.mjs` | the caddie replaced "nearest number": it compares where a shot finishes, keeps the driver on the tee, and is off in tournaments |
 | `ux/p12r3_conflict_app_test.mjs` | one doubtful hole is held and the course is saved, instead of the whole course not being saved |
@@ -103,22 +108,24 @@ desktop), personal and club tournament pages, outing join. Pictures of the caddi
 ## 10. Security and privacy
 - Friendship is checked in each route; strangers, former friends and signed-out callers get one fixed refusal.
 - Every account-card route was tested directly by address, not only through screens. New sharing switches start off after an upgrade.
-- A plan link shows first names and answers to whoever holds it. Cancelling a link stops new openings, not people already in.
+- A plan link shows first names and answers to whoever holds it, and nothing once the plan is cancelled or its holder was taken off (section 17, item 2).
 - Simulator cards are stored without the other golfers on the photo. The photo is not kept.
 
 ## 11. Cost and scale (assumptions stated; not a production measurement)
 - **Weather:** one shared answer per course area every five minutes. 20 courses for 12 hours is about 2,900 answers a day however many golfers play.
-  The National Weather Service charges nothing. The fallback allows 10,000 free calls a day, for **non-commercial** use only (owner decision 1).
+  The National Weather Service charges nothing and is the only source. The Open-Meteo fallback is switched off.
 - **Caddie calculations** run on the phone: no server cost.
 - **Friends, invitations, plans, simulator rounds:** small rows in objects GS2 already uses; no polling was added.
 - **Simulator photos:** the photo reader GS2 already uses; same limit of 40 scans in ten minutes. Its cost per scan was not measured.
 - 20 courses and 400 golfers, and the mixed scenario, are **local simulations**.
 
 ## 12. Remaining risks
-- No physical iPhone or WebKit check. Text, share sheet and calendar hand-offs depend on the phone.
-- An ordinary round filed to a league afterwards was played with the caddie available. Only rounds started from the league are restricted.
-- If released and rolled back: private things stay private and rounds are safe. The older version does not show the "estimate" mark on clubs, planned rounds
-  or invitations, and ignores "don't let people find me".
+- No physical iPhone check. The WebKit run in section 17 is Linux WebKit, not Safari on a phone. Text, share sheet and calendar hand-offs depend on the phone.
+- Photo reading has never been tried on a real photo here: the pictures are made up and the reader is a stand-in. The app calls it experimental.
+- The caddie's numbers have not been compared with measured shots. Weather covers the United States only; elsewhere the golfer sets the wind by hand.
+- "Competitive" switches GS2's own suggestions off. It cannot stop a golfer using another app or another phone.
+- If released and rolled back **with the prepared patch**: every privacy choice holds. The older version does not show the "estimate" mark on clubs, planned
+  rounds or invitations. Bare `b9729a6` must not be used: it would make golfers who switched "find me" off findable again.
 - On the very smallest screens (320 px wide, first iPhone SE size) the caddie gives way to the distances when a satellite notice takes the space; at
   130% zoom the score bar is crowded there, as it is on the live version.
 - Score and stat entry work offline; Edit round, players, contests and chat still do not queue offline.
@@ -127,13 +134,34 @@ desktop), personal and club tournament pages, outing join. Pictures of the caddi
 `docs/review/p13/IPHONE_CHECKLIST.md` (11 steps, for after a release).
 
 ## 14. Rollback readiness
-`worker/p13_upgrade_test.mjs` builds the exact live version and runs live, new, live, new on one set of data. A deployment needs the owner's explicit yes.
+**The rollback is `b9729a6` plus `tools/rollback/b9729a6-privacy.patch`, never bare `b9729a6`.** The patch only reads the newer "find me" choice and keeps a waiting
+league card with the commissioner. It is a file here, not a branch, so nothing can deploy it by accident.
+1. `bash tools/rollback/build.sh <empty folder>` writes the patched source and runs the privacy guard on it.
+2. In that folder run `run_all_tests.sh`; it includes the patch's own test.
+3. Only with the owner's explicit yes: commit that tree with the live branch's tip as first parent and push it. Never force-push.
+4. Forward again: promote the newer version the same way. No data step in either direction.
+
+`worker/p13_rollback_test.mjs` does this on one set of data: live version, this version with every privacy choice changed, bare `b9729a6` (shows the leak), patched
+rollback, this version again. `worker/p13_upgrade_test.mjs` covers rounds and events.
 
 ## 15. Owner decisions
-1. **Weather fallback:** keep the free estimate service while GS2 is free, then pay for it (about $29 a month, to be confirmed) or switch it off (`WEATHER_MODEL=off`) before charging or showing adverts.
-2. **Caddie in outings and Ryder Cups:** on, as casual golf. Say so if it should be off.
-3. **Merrill Hills hole 17:** the club's 2026 card says par 5, GS2 says 4. Correct it from the scorecard page after release.
-4. **Being found by exact username** starts on. It only lets someone send a request.
+1. **Merrill Hills hole 17:** the club's 2026 card says par 5, GS2 says 4. Correct it from the scorecard page after release.
+2. **Being found by exact username** starts on. It only lets someone send a request.
+3. **The caddie in casual outings and Ryder Cups** stays on. In leagues it is off until the commissioner allows it.
 
 ## 16. Production
 Unchanged. No deployment, live-branch push, paid service, test site or disabled feature was activated.
+
+## 17. Closeout after the review of `15644a1`
+| Item | What changed | Proof |
+|---|---|---|
+| 1. Scorecard verification | "Verified" now means a person compared it. Mark verified asks one question, no typing. A corrected hole is listed as not confirmed and the rest stays verified. More than three such holes (counted over all saves), a new unit, a replaced card or a restored one ends it. The older verify address uses the same check | `worker/p13_corrected_test.mjs` C, `ux/p13_scorecard_app_test.mjs` D |
+| 2. Invitations | Link holders read first names. A cancelled plan says only that. Scoring codes go to people who said "in" to the plan as it stands, never to a link opened after the start. Someone taken off cannot return by the link. On a shared phone nobody is taken for the last golfer | `worker/p13_play_test.mjs` P |
+| 3. Competitive rounds | A golfer can start a round as competitive; it cannot be changed later. League rounds are distances only unless the commissioner allows suggestions. An ordinary round filed to such a league waits for the commissioner's yes, also when the commissioner files it, and stays marked. Playing ahead and makeup still work | `worker/p13_compete_test.mjs`, `ux/p13_compete_app_test.mjs` |
+| 4. Weather | National Weather Service only. A reading must be under 45 minutes old and within 12 miles, otherwise its forecast for this hour is used and called an estimate. Old reports are shown as not used, with one tap to use them. Wind by hand always works | `worker/p13_caddie_test.mjs` F, and the live check below |
+| 5. Photo reading | Called experimental on every screen that offers it; manual entry comes first for simulator rounds. No simulator brand is claimed as supported | `ux/sim_app_test.mjs` |
+| 6. Rollback | Section 14 | `worker/p13_rollback_test.mjs` |
+
+**Live weather check, 26 December 2026** (read only, asked of the real National Weather Service with this code): 17 of 17 places in the United States answered, in 0.7 to 2.1 seconds.
+7 were station readings within 12 miles; 10 were the forecast for the hour, shown as an estimate. All 17 had a forecast for a planned round. Scotland had none, as expected.
+This shows the service answers and is read correctly. It says nothing about how close a report is to the wind on a hole.

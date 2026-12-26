@@ -4,7 +4,7 @@
 # It writes the patched source tree there and checks it with the privacy guard. It commits, pushes and deploys NOTHING.
 # Why a patch: b9729a6 has no "Find me by username" switch, so on its own it would make golfers who switched it off
 # findable again. The patch makes it read (never write) that stored choice. Never roll back to bare b9729a6.
-# Promotion, only when the owner asks: docs/review/p13/ROLLBACK.md.
+# Promotion, only when the owner asks: docs/review/p13/ACCEPTANCE.md, section 14.
 set -euo pipefail
 OUT="${1:?a new, empty directory}"; HERE="$(cd "$(dirname "$0")" && pwd)"; BASE=b9729a67344b7780b4a414a8039c4c68d24ce306; TOP="$(git -C "$HERE" rev-parse --show-toplevel)"
 mkdir -p "$OUT"; [ -z "$(ls -A "$OUT")" ] || { echo "$OUT is not empty"; exit 1; }
