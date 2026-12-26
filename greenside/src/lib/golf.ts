@@ -563,6 +563,7 @@ export type RoundDiff = { date: number; diff: number };
 export function roundDiffs(raw: any[]): RoundDiff[] {
   const out: RoundDiff[] = [];
   for (const r of raw || []) {
+    if (r?.sim) continue;                                // simulator golf never enters an outdoor handicap
     const course = holesFor<Hole>(r, r.me); const sc = (r.scores || {})[r.me] || {}; // the golfer's own card (tee / category)
     let gross = 0, par = 0, hp = 0;
     for (const h of course) { const s = sc[h.num]; if (s != null) { gross += s; par += h.par; hp++; } }

@@ -7123,6 +7123,55 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .pf-friend-x { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 11px; }
 .imp-holes button { min-height: 44px; }
 .imp-cancel { min-height: 44px; width: 100%; font: inherit; font-size: 14px; font-weight: 600; }
+/* Package 13 M: simulator golf (screens/SimRound.tsx, components/SimBits.tsx). Tokens only. */
+.sim-entry { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 44px; margin: 4px 0 0; color: var(--mut); font-weight: 600; }
+.sim-entry:hover { color: var(--ink); }
+.sim .imp-choose { gap: 10px; }
+.sim .imp-opt { font: inherit; }
+.sim-course .ghostbtn, .sim-acts .ghostbtn, .sim-warn .ghostbtn { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
+.sim-form { display: flex; flex-direction: column; gap: 14px; }
+.sim-form .field, .sim-form .seg { margin: 0; }
+.sim-form .hint { margin: 0; }
+.sim-form input[type="date"] { min-height: 48px; color-scheme: inherit; }
+.sim-course { display: flex; gap: 8px; align-items: stretch; }
+.sim-course input { flex: 1; min-width: 0; }
+.sim-course .ghostbtn { flex: none; width: auto; margin: 0; min-height: 48px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.sim-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; font-size: 15px; color: var(--ink); }
+.sim-row-t { min-width: 0; overflow-wrap: anywhere; }
+.sim-row .linkbtn, .sim-why { min-height: 44px; min-width: 44px; flex: none; }
+.sim-who { display: flex; flex-direction: column; gap: 8px; }
+.sim-who h3 { margin: 0 0 4px; font-size: var(--fs-t3); color: var(--ink); }
+.sim-who .pf-link span { min-width: 0; overflow-wrap: anywhere; }
+.sim-who-t { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sim-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sim-totals input { font-size: 24px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+.sim-form .sim-warn { background: color-mix(in srgb, var(--warn) 12%, var(--card)); border-color: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--ink); flex-wrap: wrap; font-size: 14px; }
+.sim-warn > svg { color: var(--warn); flex: none; }
+.sim-warn > span { flex: 1 1 180px; }
+.sim-warn .ghostbtn { flex: none; width: auto; margin: 0; min-height: 44px; }
+.sim-warn .seg { flex: 1 1 100%; }
+.sim-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sim-acts .ghostbtn { margin: 0; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.sim-cell { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; }
+button.sim-cell { cursor: pointer; }
+.sim-more { display: flex; flex-direction: column; gap: 14px; }
+.sim-sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.sim-sw em { display: block; font-style: normal; font-size: 13px; font-weight: 400; color: var(--mut); }
+.hist-badge.t-simulator { color: var(--select); background: color-mix(in srgb, var(--select) 14%, transparent); }
+:root:not([data-appearance^="apex"]) .hist-badge.t-simulator { color: color-mix(in srgb, var(--select) 82%, var(--ink)); }
+.sim-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 12px; font-size: 13px; }
+.sim-tag { color: var(--mut); font-weight: 600; }
+.sim-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); }
+.sim-total b { font-size: var(--fs-display); font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sim-total em { font-style: normal; font-size: 18px; font-weight: 700; color: var(--mut); }
+.sim-total span { flex: 1 1 100%; color: var(--mut); font-size: 14px; }
+.st-place { margin: 0 0 14px; }
+.sim-pb { font: inherit; text-align: inherit; cursor: pointer; min-height: 44px; }
+.sim-side { width: 100%; border-collapse: collapse; font-size: 15px; color: var(--ink); }
+.sim-side th, .sim-side td { padding: 9px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+.sim-side thead th { font-size: 12px; font-weight: 700; color: var(--mut); }
+.sim-side tbody th { text-align: left; font-weight: 600; }
+.sim-side td { font-weight: 800; font-variant-numeric: tabular-nums; }
 /* Account and Settings / Friends: captions sit under left-aligned fields, so they are left-aligned too (they were
    centred, which read as a second, unrelated column of text). */
 .pf-panel .hint, .pf-panel .err { text-align: left; }

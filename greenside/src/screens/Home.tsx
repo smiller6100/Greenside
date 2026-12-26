@@ -39,42 +39,18 @@ import { payloadFromGames, gamesFromRound, type RoundGames } from "../lib/games/
 import { gameDef } from "../lib/games/catalog"; // GAMES9
 import { recordCourse } from "../lib/courses";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
-import { QrCode, Briefcase, Users } from "lucide-react";
+import { QrCode, Briefcase, Users, MonitorPlay } from "lucide-react";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import { lazy, Suspense } from "react";
 const QrScannerLazy = lazy(() => import("../components/qr/QrScanner")); // Workstream G — loaded only when opened
 const QrScanner = (p: { onClose: () => void }) => <Suspense fallback={null}><QrScannerLazy {...p} /></Suspense>;
 import { Dialog } from "../components/ui/Dialog"; // MODAL9
+import { fileToJpeg } from "../lib/imageFile";
 
 // [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
 
 
 
-
-async function fileToJpeg(file: File, max = 2200, q = 0.85): Promise<Blob> {
-  // Decode to something drawable. createImageBitmap is fastest but throws on some iPhone HEIC photos,
-  // so fall back to an <img> element (Safari can render HEIC that way).
-  let src: CanvasImageSource; let iw: number; let ih: number;
-  try {
-    const bmp = await createImageBitmap(file);
-    src = bmp; iw = bmp.width; ih = bmp.height;
-  } catch {
-    const el = await new Promise<HTMLImageElement>((res, rej) => {
-      const im = new Image(); const url = URL.createObjectURL(file);
-      im.onload = () => { URL.revokeObjectURL(url); res(im); };
-      im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("decode")); };
-      im.src = url;
-    });
-    src = el; iw = el.naturalWidth; ih = el.naturalHeight;
-  }
-  if (!iw || !ih) throw new Error("empty");
-  const scale = Math.min(1, max / Math.max(iw, ih));
-  const w = Math.round(iw * scale), h = Math.round(ih * scale);
-  const canvas = document.createElement("canvas");
-  canvas.width = w; canvas.height = h;
-  canvas.getContext("2d")!.drawImage(src, 0, 0, w, h);
-  return await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("encode"))), "image/jpeg", q));
-}
 
 export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?: { code: string; group: string | null } | null; onEndedLinkDone?: () => void } = {}) {
   const signedIn = !!getAccount(); // account features (stats, leagues, rounds, cup, organizer tabs) require this
@@ -950,6 +926,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
             <p className="hint">Ask whoever started the round for the code, or scan the QR code they shared.</p>
           </div>
         )}
+
+        <button className="linkbtn sim-entry" data-testid="home-sim" onClick={() => { location.hash = "#/import/sim"; }}><MonitorPlay size={16} aria-hidden="true" /> Log a simulator round</button>
 
         {confirmNew && (
           /* MODAL9 — closing = Cancel: the old round is kept and no new round is created */

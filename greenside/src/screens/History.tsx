@@ -12,13 +12,15 @@ import { withCupRecords, hideCupRecord, refreshCupRecords } from "../lib/cupHist
 import { isCupRecord } from "../lib/cupRecords";
 import { useMediaQuery } from "../lib/useScrollLock"; // [DESK8] #24 list + detail side by side on desktop
 import { DESK_QUERY } from "../lib/deskNav";
+import { isSimulator, isSimTotalOnly, openSim } from "../lib/simRecord"; // Package 13 M: simulator rounds
+import { SimDetail, SimIcon } from "../components/SimBits";
 
 // Package A — one coherent personal golf history across GSS. Works on direct navigation (syncs on mount
 // when signed in); filters by type; team-only (scramble) rounds appear as participation, never with
 // fabricated individual results. Available to guests too (device rounds) — no sign-in wall to see your
 // own play.
 
-type Filter = "all" | "casual" | "import" | "outing" | "league" | "cup" | "tournament";
+type Filter = "all" | "outdoor" | "simulator" | "casual" | "import" | "outing" | "league" | "cup" | "tournament";
 
 function loadRounds(): RoundRecord[] { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }
 
@@ -41,7 +43,7 @@ function deleteCopy(r: RoundRecord): { title: string; msg: string; confirm: stri
   if (k === "unfinished") return { label: "Discard round", title: "Discard this round?", confirm: "Discard round", msg: `It leaves your history and Home on all your devices, and never counts in your stats.${Array.isArray(r.players) && r.players.length > 1 ? " Other players keep the round." : ""} ${keep}` };
   if (k === "shared") return { label: "Remove from my history", title: "Remove this round from your history?", confirm: "Remove round", msg: `It leaves your history, stats and handicap estimate on all your devices. The other players keep their own record of it. ${keep}` };
   if (k === "competition") return { label: "Remove from my history", title: "Remove this from your history?", confirm: "Remove", msg: `It leaves your personal history only. The competition's official results are not changed.${isCupRecord(r) ? "" : " " + keep}` };
-  return { label: "Delete round", title: "Delete this round?", confirm: "Delete round", msg: `It leaves your history, stats and handicap estimate on all your devices. ${keep}` };
+  return { label: "Delete round", title: "Delete this round?", confirm: "Delete round", msg: `It leaves your history${isSimulator(r) ? " and simulator statistics" : ", stats and handicap estimate"} on all your devices. ${keep}` };
 }
 const isoOf = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -63,6 +65,7 @@ function rowResult(r: RoundRecord): RowResult {
   // Never fabricate an individual score from a team ball.
   if (!isIndividualEligible(r)) return { status: { label: "Team round", tone: "team" } };
 
+  if (isSimTotalOnly(r)) { const { gross, par } = (r as any).sim; const d = par == null ? null : gross - par; return { gross: String(gross), toPar: d == null ? undefined : d > 0 ? `+${d}` : d < 0 ? String(d) : "E", status: { label: "Total only", tone: "done" } }; }
   const sc = (r.scores || {})[String(r.me)] || {};
   const holes: any[] = Array.isArray(r.course) ? holesFor<any>(r as any, String(r.me)) : []; // tee categories: the golfer's own par row
   // Validate every value: ignore blanks AND invalid entries (never silently coerce an invalid score to 0).
@@ -106,10 +109,10 @@ function rowTitle(r: RoundRecord): string {
 // on every sync — that made a November round read as its December sync date). No stored data is rewritten.
 function rowDate(r: RoundRecord): string { return fmtPlayedDate(r, "short"); }
 // Holes in this round's course layout (9 / 18), for the card metadata.
-function holeCount(r: RoundRecord): number { return Array.isArray(r.course) ? r.course.length : 0; }
+function holeCount(r: RoundRecord): number { return isSimulator(r) ? (r as any).sim.holes : Array.isArray(r.course) ? r.course.length : 0; }
 
-const typeIcon = (s: string) => (s === "cup" || s === "tournament" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
-const typeLabel = (s: string) => (s === "tournament" ? "Tournament" : s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : s === "import" ? "Imported" : "Casual");
+const typeIcon = (s: string) => (s === "simulator" ? <SimIcon /> : s === "cup" || s === "tournament" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
+const typeLabel = (s: string) => (s === "simulator" ? "Simulator" : s === "outdoor" ? "Outdoor" : s === "tournament" ? "Tournament" : s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : s === "import" ? "Imported" : "Casual");
 
 export default function History() {
   const [filter, setFilter] = useState<Filter>("all");
@@ -140,11 +143,11 @@ export default function History() {
   // out of date order ("Dec 16" above "Dec 17"). Unfinished rounds stay on top (the natural next action is to
   // resume them); everything else is newest play date first. Ties fall back to the revision order.
   const all = useMemo(() => {
-    const base = historyForDisplay(withCupRecords(loadRounds()), "prod");
+    const base = historyForDisplay(withCupRecords(loadRounds()), "prod").map((r) => openSim(r));
     const key = (r: RoundRecord) => playedAtOf(r) ?? revisionOf(r);
     return base.map((r, i) => ({ r, i })).sort((a, b) => (Number(isFinalized(a.r)) - Number(isFinalized(b.r))) || (key(b.r) - key(a.r)) || (a.i - b.i)).map((x) => x.r);
   }, [rev]);
-  const rounds = useMemo(() => (filter === "all" ? all : all.filter((r) => playedAsOf(r) === filter)), [all, filter]);
+  const rounds = useMemo(() => (filter === "all" ? all : filter === "outdoor" ? all.filter((r) => !isSimulator(r)) : all.filter((r) => playedAsOf(r) === filter)), [all, filter]);
   // B5 — lifetime history pagination: render a page at a time so a golfer with hundreds of rounds (a full
   // playing history is retained, never truncated) doesn't render them all at once. Reset on filter change.
   const PAGE = 20;
@@ -154,6 +157,7 @@ export default function History() {
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: all.length, casual: 0, import: 0, outing: 0, league: 0, cup: 0, tournament: 0 };
     for (const r of all) c[playedAsOf(r)] = (c[playedAsOf(r)] || 0) + 1;
+    if (c.simulator) c.outdoor = all.length - c.simulator;       // All / Outdoor / Simulator, once there is something to tell apart
     return c;
   }, [all]);
 
@@ -192,6 +196,7 @@ export default function History() {
   const [cardErr, setCardErr] = useState("");
   const [pickCourse, setPickCourse] = useState(false);
   const edit = (r: RoundRecord) => {
+    if (isSimulator(r)) { location.hash = "#/import/sim/" + r.code; return; }
     if ((r as any).imported) { location.hash = "#/import/edit/" + r.code; return; }
     setEditDate(isoOf(playedAtOf(r) || Date.now())); setEditing(r);
     setCardInfo(null); setCardErr(""); setTeeSel(""); setPSel({});
@@ -334,7 +339,7 @@ export default function History() {
   const goHome = () => { location.hash = ""; };
 
   // WS-H — imported rounds get their own label + chip (they used to read "Casual" and had no filter).
-  const chips: Filter[] = ["all", "casual", "import", "outing", "league", "cup", "tournament"];
+  const chips: Filter[] = ["all", "outdoor", "simulator", "casual", "import", "outing", "league", "cup", "tournament"];
 
   // A-01 — offline scorecard review for one round, rendered from the stored snapshot.
   // [DESK8] the review body is shared by the phone (full screen) and desktop (beside the list) layouts.
@@ -345,12 +350,13 @@ export default function History() {
           {/* PREMIUM (PA-14) — titled like its History row (a synced round's internal name, e.g. "Finished Round",
               no longer replaces the course); the course is not repeated when it already is the title. */}
           <p className="hint left">{[rowTitle(detail) !== detail.courseName ? (detail.courseName || null) : null, (detail as any).teeName ? `${(detail as any).teeName} tees` : null, fmtPlayedDate(detail, "long") || null, finished ? null : "in progress", (detail as any).cardFix ? "course or tee corrected" : null].filter(Boolean).join(" · ")}</p>
-          {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : <RoundSnapshot snap={detail} />}
+          {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : isSimulator(detail) ? <SimDetail snap={detail} /> : <RoundSnapshot snap={detail} />}
           {kindOf(detail) === "competition" && !isCupRecord(detail) && <p className="hint left">Scores in a competition are corrected by its organizer.</p>}
           <div className="hist-detail-acts">
             {/* P3 — later catalog association for a round imported without a course (scores keep their hole numbers). */}
-            {(detail as any).imported && !(detail as any).courseId && <button className="primary" onClick={() => { location.hash = "#/import/attach/" + detail.code; }}><MapPin size={15} /> Attach the course</button>}
+            {(detail as any).imported && !isSimulator(detail) && !(detail as any).courseId && <button className="primary" onClick={() => { location.hash = "#/import/attach/" + detail.code; }}><MapPin size={15} /> Attach the course</button>}
             {isCupRecord(detail) ? <button className="ghostbtn" onClick={() => { location.hash = "#/cup/" + (detail as any).cup.code; }}><Trophy size={15} /> Open the Cup</button>
+              : isSimulator(detail) ? null
               : finished
               ? <button className="ghostbtn" onClick={() => openLive(detail)}><Share2 size={15} /> Open live view</button>
               : <button className="primary" onClick={() => resume(detail)}><Play size={15} /> Resume scoring</button>}
@@ -387,7 +393,7 @@ export default function History() {
         {/* PREMIUM — a lone "All" chip (no rounds), or "All 30 / Casual 30" (nothing but everyday rounds), filtered
             nothing: the row appears once there is a second kind of round to pick out. */}
         {all.length > 0 && counts.casual < all.length && <div className="hist-filters">
-          {chips.map((f) => ((f === "all" || counts[f] > 0) && (
+          {chips.map((f) => ((f === "all" || counts[f] > 0 && (f === "outdoor" || f === "simulator" || counts[f] !== counts.outdoor)) && (
             <button key={f} className={"hist-chip " + (filter === f ? "on" : "")} aria-pressed={filter === f} onClick={() => setFilter(f)}>
               {f === "all" ? "All" : typeLabel(f)}{counts[f] ? <span className="hist-n">{counts[f]}</span> : null}
             </button>
