@@ -110,7 +110,7 @@ await cat.fetch("https://do/setcoords", { method: "POST", body: JSON.stringify({
 ok((await row(geo.id)).lat === 44.6, "null never erases");
 
 // 7. verified location: only admin changes it
-await cat.fetch("https://do/setverified", { method: "POST", body: JSON.stringify({ id: RID, verified: true }) });
+{ const raw = await (await cat.fetch(`https://do/getraw?id=${RID}`)).json(), v = await (await cat.fetch("https://do/setverified", { method: "POST", body: JSON.stringify({ id: RID, verified: true, baseVersion: raw.version, checked: "card" }) })).json(); ok(v.ok && v.verified, `(setup) the course is verified (${v.error || ""} ${JSON.stringify(v.issues || "").slice(0, 120)})`); }
 await cat.fetch("https://do/setcoords", { method: "POST", body: JSON.stringify({ id: RID, lat: 10, lng: 10, src: "geometry" }) });
 ok((await row(RID)).lat === before.lat, "a verified course's location is not replaced by a non-admin source");
 await cat.fetch("https://do/setcoords", { method: "POST", body: JSON.stringify({ id: RID, lat: before.lat + 0.001, lng: before.lng, src: "admin" }) });

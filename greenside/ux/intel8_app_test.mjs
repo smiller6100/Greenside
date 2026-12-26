@@ -11,9 +11,12 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.INTEL8_PORT || 18973), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "intel8"); mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.INTEL8_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "intel8"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -70,7 +73,7 @@ const b0 = await get(`/api/org/${orgId}/board`, owner);
 ok(b0.ok && b0.intel?.dedup?.uncertain === 1 && b0.intel.dedup.groups === 0, `after one hole: not proven, marked uncertain (${JSON.stringify(b0.intel?.dedup)})`);
 
 // ---------------- browser ----------------
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const ctxFor = async (acc, width, height, mode = "coastal") => {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|maptiler|mapbox/, (r) => r.abort());

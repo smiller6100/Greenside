@@ -9,8 +9,10 @@ import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8884, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", PLATFORM_OWNERS: "P" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -43,7 +45,7 @@ const acct = { id: su.accountId, secret: su.secret, name: su.name, username: su.
 const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Offline Conflict", players: [{ id: "p1", name: "You", hcp: 10 }], course, formats: { net: true } }) }));
 const code = made.code, adminToken = made.adminToken;
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
 await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
 await ctx.addInitScript(([c, tok, a]) => { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, tok); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem("gs:account", JSON.stringify(a)); }, [code, adminToken, acct]);

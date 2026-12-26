@@ -8,6 +8,7 @@
 //  3 imagery slow             held tiles: "loading" first, the slow chip after 8 s, clears when the tiles arrive
 //  4 no WebGL                 the map cannot be built: the hole is drawn as a plain outline, scoring works, hole changes work
 //  5 WebGL context lost       the same plain outline with Retry; restoring the context returns the map
+//  6 the score row          on 375 and 390 px phones, par 4 and par 3: no label is cut short or drawn over a button
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
@@ -219,6 +220,19 @@ console.log("5. WebGL context lost");
   await pg.evaluate(() => window.__lose.restoreContext());
   await pg.waitForFunction(() => !document.querySelector(".glmap-plain"), null, { timeout: 8000 }).catch(() => {});
   s = await st(pg); ok(s.gl === "ok" && !s.plain && !s.fail, "context restored: the map is back");
+  await ctx.close();
+}
+
+console.log("6. the score row on 375 and 390 px phones");
+for (const w of [375, 390]) {
+  const { ctx, pg } = await open({ w, tiles: "ok" }); await usable(pg);
+  for (const par of [4, 3]) {
+    if (par === 3) { for (let i = 0; i < 3; i++) { await pg.locator('.glmap-top button[aria-label*="ext"]').click(); await sleep(250); } await pg.locator('.gdk-num[aria-label="record par 3"]').waitFor(); await sleep(400); }
+    const bad = await pg.evaluate(() => { const out = [], dock = document.querySelector(".glmap-dock"), btn = [...dock.querySelectorAll("button")].map((b) => b.getBoundingClientRect()); if (!dock.querySelector(".gdk-putts")) out.push("no putts row");
+      for (const e of dock.querySelectorAll(".gdk-lbl")) { const r = e.getBoundingClientRect(); if (r.width < 2) continue; if (e.scrollWidth > e.clientWidth) out.push(`${e.textContent} cut to ${e.clientWidth} of ${e.scrollWidth}`); if (btn.some((b) => r.left < b.right - 2 && b.left < r.right - 2 && r.top < b.bottom && b.top < r.bottom)) out.push(`${e.textContent} over a button`); }
+      return out; });
+    ok(!bad.length, `${w} px, par ${par}: every label is whole and beside its buttons (${bad.join("; ")})`);
+  }
   await ctx.close();
 }
 

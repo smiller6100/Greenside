@@ -11,10 +11,13 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 20000 + Math.floor(Math.random() * 5000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "tournament2"); mkdirSync(EVID, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
+const EVID = evidenceDir(ROOT, "tournament2"); mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -22,7 +25,7 @@ await mf.ready;
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
 const NUMS = PARS.map((_, i) => i + 1);
-const COURSE = { id: "wan1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
+const COURSE = { customCard: { reason: "test scorecard" }, id: "wan1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 let ipn = 0;
 const server = createServer(async (req, res) => {
@@ -75,7 +78,7 @@ const pid = [];
 for (let i = 0; i < 14; i++) pid[i] = (await post(`/api/tournament/${A}/register`, G[i], { name: G[i].name, hcpIndex: IDX[i] })).pid;
 await admA({ action: "drawGroups", order: "flight" });
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function ctxFor(acct, w = 390, h = 844) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (x) => x.abort());
@@ -108,8 +111,8 @@ try {
     const h = w === 390 ? 844 : 900;
     const S = await ctxFor(SAM, w, h); const pg = S.pg;
     // 1. setup: templates + More options
-    await pg.goto(`${base}/#/tournaments`, { waitUntil: "domcontentloaded" });
-    await pg.getByRole("button", { name: "New tournament" }).click();
+    await pg.goto(`${base}/#/org/tournaments`, { waitUntil: "domcontentloaded" });
+    await pg.getByRole("link", { name: /New tournament/ }).first().click();
     await pg.waitForSelector(".tn-tpl");
     ok(await pg.locator(".tn-tpl-chip").count() >= 5, `${w}: setup offers templates and a past event`);
     await shot(pg, `t3_setup_templates_${w}`, false);
@@ -125,7 +128,7 @@ try {
     await shot(pg, `t3_setup_pastevent_${w}`, false);
 
     // 2. manage before the start: pairing draw, waitlist, substitution
-    await pg.goto(`${base}/#/t/${A}`, { waitUntil: "domcontentloaded" }); await pg.reload();
+    await pg.goto(`${base}/#/t/${A}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await pg.reload();
     await pg.waitForSelector(".tn-hero");
     await tab(pg, "Manage");
     await pg.waitForSelector(".tn-wait");
@@ -196,7 +199,7 @@ try {
   for (const w of [390, 1280]) {
     const h = w === 390 ? 844 : 900;
     const S = await ctxFor(SAM, w, h); const pg = S.pg;
-    await pg.goto(`${base}/#/t/${B}`, { waitUntil: "domcontentloaded" });
+    await pg.goto(`${base}/#/t/${B}?cm=${ORG}`, { waitUntil: "domcontentloaded" });
     await pg.waitForSelector(".tn-board");
     await pg.locator(".tn-boardsw").getByRole("radio", { name: "Order of merit" }).click();
     await pg.waitForSelector(".tn-ser");

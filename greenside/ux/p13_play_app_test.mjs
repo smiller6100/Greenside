@@ -13,10 +13,11 @@
 import { startApp, chromium, shotDir, until, T, noHScroll } from "./gap4_harness.mjs";
 import { readFileSync } from "node:fs"; import { join } from "node:path";
 import { freePort } from "./free_port.mjs";
+import { nwsFake, isNws } from "../worker/fixtures/nws_fake.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 console.log("P13: invitations and planned rounds (running app)");
 const SHOT = process.env.SHOTS !== "0", SHOTS = shotDir();
-const app = await startApp(await freePort(process.env.P13_PORT), { outbound: (req) => (new URL(req.url).hostname === "api.open-meteo.com" ? Response.json({ hourly: { temperature_2m: Array(24).fill(71.6), precipitation_probability: Array(24).fill(20), wind_speed_10m: Array(24).fill(9) } }) : new Response("no network in test", { status: 599 })) });
+const app = await startApp(await freePort(process.env.P13_PORT), { outbound: (req) => (isNws(req.url) ? nwsFake(req.url) : new Response("no network in test", { status: 599 })) });
 const { base, api } = app;
 const ANA = await app.signup("ana_golf", "Ana Ruiz"), BEN = await app.signup("ben_golf", "Ben Ross"), DEE = await app.signup("dee_golf", "Dee Park");
 await api("/api/friends/request", BEN, { username: "ana_golf" }); await api("/api/friends/respond", ANA, { id: BEN.id, accept: true });
@@ -67,7 +68,7 @@ await sheet.locator(".ci-copy").click(); ok(await until(async () => (await A.pg.
 await layout(A.pg, "1 invite sheet 390", T("invite-any")); await shot(A.pg, "invite_sheet_390");
 await sheet.getByRole("button", { name: "Close", exact: true }).click(); await sheet.waitFor({ state: "detached" });
 ok(/Proposed time, no tee time booked/.test(await A.pg.locator(T("pl-state")).innerText()) && (await people(A.pg, "in")).join() === "Ana Ruiz" && (await people(A.pg, "none")).join() === "Ben Ross,Cal", "1: Ana is in, the others have not answered, and no tee time is claimed");
-ok(!!(await until(async () => /72°F, 20% chance of rain, wind to 9 mph/.test(await A.pg.locator(T("pl-wx")).innerText().catch(() => "")))), "1: the forecast for that morning is shown with its source");
+ok(!!(await until(async () => /72°F, 20% chance of rain, wind to 9 mph\s*Forecast by the National Weather Service/.test(await A.pg.locator(T("pl-wx")).innerText().catch(() => "")))), "1: the forecast for that morning is shown with its source");
 await layout(A.pg, "1 plan 390", T("pl-plan")); await shot(A.pg, "plan_organizer_390");
 
 // ---- 2. Cal, a guest ----
@@ -76,7 +77,7 @@ ok(C.pg.url().endsWith(`#/play/${planId}`), "2: the texted link opens the plan i
 ok((await C.pg.locator(T("iv-installed")).innerText()).includes(code.replace(/(.{4})(?=.)/g, "$1 ")), "2: someone with GS2 on the home screen is told which code to type there");
 await C.pg.locator(T("pl-r-in")).click(); ok(await until(async () => /Add your name/.test(await C.pg.locator(".err").innerText().catch(() => ""))), "2: an answer without a name asks for one");
 await C.pg.locator(".pl-names button", { hasText: "Cal" }).click(); await C.pg.locator(T("pl-r-in")).click();
-ok(!!(await until(async () => (await people(C.pg, "in")).includes("Cal"))) && (await people(C.pg, "none")).join() === "Ben Ross", "2: one tap on the name and one on I'm in: Cal is in");
+ok(!!(await until(async () => (await people(C.pg, "in")).includes("Cal"))) && (await people(C.pg, "none")).join() === "Ben" && !/Ruiz|Ross/.test(await C.pg.locator(T("pl-plan")).innerText()), "2: a guest reads first names only; one tap on the name and one on I'm in: Cal is in");
 await layout(C.pg, "2 plan 390 dark", T("pl-plan")); await shot(C.pg, "plan_guest_390_dark");
 await C.pg.locator(T("pl-suggest")).click(); const sg = C.pg.locator(T("pl-sheet")); await sg.waitFor(); await sg.locator(T("pl-time")).fill("10:15"); await shot(C.pg, "suggest_390_dark"); await sg.locator(T("pl-save")).click(); await sg.waitFor({ state: "detached" });
 ok(/You suggested 10:15 AM/.test(await plan(C.pg).innerText()), "2: Cal suggests 10:15; the plan itself is unchanged");
@@ -113,7 +114,8 @@ const s1 = await start(A.pg);
 ok(s1.course === "Pine Hollow Golf Course" && s1.who === "Cal", `5: the course and the golfers who are in are already there (${JSON.stringify(s1)})`);
 const s2 = await start(A2.pg); ok(s2.code === s1.code, `5: starting it again on another device opens the same round (${s1.code} / ${s2.code})`);
 { const st = await api("/api/round/" + s1.code); ok(st.players?.map((p) => p.name).join() === "Ana Ruiz,Cal" && st.course?.length === 18, "5: one round, with both golfers and the full card"); }
-await go(B.pg, `#/play/${planId}`); await B.pg.locator(T("pl-open")).waitFor(); await B.pg.locator(T("pl-open")).click(); await B.pg.waitForURL(new RegExp(`#/r/${s1.code}$`)); ok(true, "5: Ben, who said maybe, opens the round from the plan");
+await go(B.pg, `#/play/${planId}`); await B.pg.locator(T("pl-nocode")).waitFor(); ok(/Say you're in to join it/.test(await B.pg.locator(T("pl-nocode")).innerText()) && await B.pg.locator(T("pl-open")).count() === 0 && !(await B.pg.content()).includes(s1.code), "5: Ben, who said maybe, is told to say he is in, and is not given the round");
+await B.pg.locator(T("pl-r-in")).click(); await B.pg.locator(T("pl-open")).click(); await B.pg.waitForURL(new RegExp(`#/r/${s1.code}$`)); ok(true, "5: one tap on I'm in, and he opens it from the plan");
 
 // ---- 6. a round's own invitation ----
 await A.pg.evaluate((c) => sessionStorage.setItem("gs:inviteOnOpen", c), s1.code); await A.pg.reload({ waitUntil: "load" });

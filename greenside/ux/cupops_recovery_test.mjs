@@ -43,11 +43,14 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
 const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _t0) / 1000).toFixed(1) + "s]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.CR_PORT || 8963), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs/review/cupops3");   // CUP3 (was cupops2) mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.CR_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "cupops3");   // CUP3 (was cupops2) mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -137,7 +140,7 @@ const INIT = ([acc, noIdb]) => {
   window.__outboxDump = () => new Promise((res) => { setTimeout(() => res([]), 4000); try { const r = indexedDB.open("gss-outbox", 1); r.onsuccess = () => { const db = r.result; try { const q = db.transaction("kv", "readonly").objectStore("kv").getAll(); q.onsuccess = () => { db.close(); res(q.result.filter((v) => v && v.opId)); }; q.onerror = () => res([]); } catch { res([]); } }; r.onerror = () => res([]); } catch { res([]); } });
 };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function newCtx(acc = SAMACC, { noIdb = false, w = 390, h = 844 } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());

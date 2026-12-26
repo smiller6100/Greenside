@@ -8,7 +8,9 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8902, DO = (c) => ({ className: c, useSQLite: true });
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -23,8 +25,8 @@ function lin(c){c/=255;return c<=0.03928?c/12.92:Math.pow((c+0.055)/1.055,2.4);}
 function Lum([r,g,b]){return 0.2126*lin(r)+0.7152*lin(g)+0.0722*lin(b);}
 function ratio(a,b){const l1=Lum(a),l2=Lum(b);return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);}
 
-const browser = await chromium.launch();
-let crit = 0, warn = 0, checked = 0;
+const browser = await blockProductionAll(await chromium.launch());
+let crit = 0, warn = 0, checked = 0, skipped = 0;
 
 // Each check: a selector to sample, a human label, an AA threshold, and whether it is critical.
 const CHECKS = [
@@ -66,7 +68,7 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
     await pg.waitForSelector(c.sel.split(",")[0].trim(), { timeout: 5000 }).catch(() => {});
     await pg.waitForTimeout(200);
     let s = null; try { s = await pg.evaluate(SAMPLE, c.sel); } catch (e) { console.log(`  [err] ${c.label}: ${String(e).split("\n")[0]}`); }
-    if (!s) { const n = await pg.evaluate((q) => document.querySelectorAll(q).length, c.sel.split(",")[0].trim()).catch(() => -1); console.log(`  [skip] ${c.label} — not sampled on ${c.route} (matches=${n})`); continue; }
+    if (!s) { const n = await pg.evaluate((q) => document.querySelectorAll(q).length, c.sel.split(",")[0].trim()).catch(() => -1); console.log(`  [skip] ${c.label} — not sampled on ${c.route} (matches=${n})`); skipped++; continue; }
     const r = ratio(s.fg, s.bg); const pass = r >= c.th; checked++;
     if (!pass) { if (c.crit) crit++; else warn++; }
     console.log(`  [${pass ? "PASS" : (c.crit ? "FAIL" : "warn")}] ${c.label}: ${r.toFixed(2)}:1 (need ${c.th})  fg=rgb(${s.fg.join(",")}) bg=rgb(${s.bg.map(x=>Math.round(x)).join(",")})`);
@@ -75,4 +77,6 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
 }
 await browser.close(); server.close(); await mf.dispose();
 console.log(`\nRendered contrast: ${checked} components sampled, ${crit} critical failures, ${warn} non-critical below target.`);
-process.exit(crit ? 1 : 0);
+if (skipped) console.log(`  FAIL: ${skipped} component(s) were not on screen, so their contrast was not measured`);
+console.log(`${checked - crit} passed, ${crit + skipped} failed`);
+process.exit(crit || skipped ? 1 : 0);

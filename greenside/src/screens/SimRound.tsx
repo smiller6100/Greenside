@@ -11,6 +11,7 @@ import { fileToJpeg } from "../lib/imageFile";
 import { afterOverlay } from "../lib/overlay9";
 import { statIssueOf } from "../lib/statValidity";
 import type { SimScan } from "../lib/simCard";
+import { PHOTO_TRIAL } from "../lib/scorecardImport";
 import { asSimScan, draftFromRecord, draftFromScan, draftProblem, draftTotal, emptyDraft, findSimDuplicate, recordFromDraft, sideCount, sideHoles, simSettings, withCourse, type Side, type SimDraft } from "../lib/simDraft";
 
 // Package 13 M — log a simulator round (#/import/sim), or correct one (#/import/sim/<code>).
@@ -110,13 +111,13 @@ export default function SimRound() {
         {reading ? <div className="imp-scanning" role="status"><span className="spin sm" /> Reading your scorecard…</div>
         : !draft && !scan ? (
           <div className="imp-choose">
+            <button className="imp-opt" data-testid="sim-manual" onClick={manual}><PenLine size={20} aria-hidden="true" /><div><b>Enter manually</b><span>Hole by hole, or just the total</span></div></button>
             <button className="imp-opt" data-testid="sim-camera" onClick={() => camRef.current?.click()}><Camera size={20} aria-hidden="true" /><div><b>Take a photo</b><span>The scorecard on the screen or a printout</span></div></button>
             <button className="imp-opt" data-testid="sim-upload" onClick={() => fileRef.current?.click()}><ImageUp size={20} aria-hidden="true" /><div><b>Upload a picture</b><span>A screenshot or a saved photo</span></div></button>
-            <button className="imp-opt" data-testid="sim-manual" onClick={manual}><PenLine size={20} aria-hidden="true" /><div><b>Enter manually</b><span>Hole by hole, or just the total</span></div></button>
             <input ref={camRef} type="file" accept="image/*" capture="environment" hidden data-testid="sim-camera-in" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; read(f); }} />
             <input ref={fileRef} type="file" accept="image/*" hidden data-testid="sim-upload-in" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; read(f); }} />
             {err && <div className="imp-err" role="alert"><AlertTriangle size={15} aria-hidden="true" /> {err}</div>}
-            <p className="imp-note">You check every score before it is saved. Pictures are not kept.</p>
+            <p className="imp-note" data-testid="photo-trial">{PHOTO_TRIAL} Pictures are not kept.</p>
           </div>
         ) : scan && !draft ? (
           <div className="sim-who" data-testid="sim-who">

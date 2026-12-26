@@ -1,8 +1,14 @@
 // Stage A.1 — real browser interaction test (Playwright). Covers the OutingDetail lifecycle across two
 // 20s polling cycles: (1) an open schedule edit is NOT clobbered by a background refresh, (2) a staff
-// member revoked while the page is open is shown "denied" on the next poll. Serve dist on :8099 first.
+// member revoked while the page is open is shown "denied" on the next poll. The built app (dist/) is served from a
+// free port; every API answer is canned here.
+import { blockProductionAll } from "./p12_netguard.mjs";
 import pkg from '/opt/npm-tools/node_modules/playwright/index.js';
+import { createServer } from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import { extname, join } from 'node:path';
 const { chromium } = pkg;
+const DIST = join(process.cwd(), 'dist'), types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
+const server = createServer((req, res) => { const u = req.url.split('?')[0]; let f = join(DIST, u === '/' ? 'index.html' : u); if (!existsSync(f)) f = join(DIST, 'index.html'); res.writeHead(200, { 'content-type': types[extname(f)] || 'application/octet-stream' }); res.end(readFileSync(f)); });
+await new Promise((r) => server.listen(0, '127.0.0.1', r)); const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  FAIL:', m); } };
 
@@ -19,7 +25,7 @@ const orgView = { ok: true, role: 'owner', org: { orgId: 'gss-test-club', name: 
 // mutable mock state we flip mid-test
 const S = { mode: 'ok', name: 'Member–Guest Scramble' };
 
-const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
+const browser = await blockProductionAll(await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch()));
 const page = await browser.newPage({ viewport: { width: 1200, height: 1000 } });
 await page.addInitScript(() => { try { localStorage.setItem('gs:account', JSON.stringify({ id: 'me', secret: 's', name: 'Sam' })); } catch (e) {} });
 await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
@@ -35,7 +41,7 @@ await page.route('**/api/holemap**', (r) => r.fulfill({ json: { available: false
 
 async function run() {
   console.log('Stage A.1 — browser interaction (2 polling cycles)');
-  await page.goto('http://localhost:8099/#/org/outing/gss-test-club/GSSX9A', { waitUntil: 'load' });
+  await page.goto(ORIGIN + '/#/org/outing/gss-test-club/GSSX9A', { waitUntil: 'load' });
   await page.waitForTimeout(1600);
   const title1 = await page.textContent('.od-top h2').catch(() => '');
   ok((title1 || '').includes('Member'), 'detail page loads the outing');
@@ -68,7 +74,7 @@ async function run() {
   ok(!stillEditing2, 'the schedule editor is closed when access is revoked');
 
   console.log(`\n${pass} passed, ${fail} failed`);
-  await browser.close();
+  await browser.close(); server.close();
   process.exit(fail ? 1 : 0);
 }
 run().catch((e) => { console.error(e); process.exit(1); });

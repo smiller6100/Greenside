@@ -6,13 +6,16 @@
 // and a dismissed suggestion never returns. Screenshots captured for the completion package.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
-import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.B4_PORT) || 8897, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "ux", "b4_shots"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.B4_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "b4");
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -27,8 +30,10 @@ const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); }
 
 // Two holes ~1 km apart near Wanaki (WI). [lat, lon]. The golfer will stand on hole 2's tee while the
 // scorecard still shows hole 1.
-const H1_TEE = [43.1780, -88.1450], H1_GREEN = [43.1792, -88.1442];
-const H2_TEE = [43.1855, -88.1360], H2_GREEN = [43.1872, -88.1350];
+// Each mapped hole measures about the 400 yards the card prints: the app withholds the distances (and so the GPS
+// suggestion) of a hole whose map disagrees with its card, and the earlier 170-yard drawings of 400-yard holes did.
+const H1_TEE = [43.1780, -88.1450], H1_GREEN = [43.18125, -88.1442];
+const H2_TEE = [43.1855, -88.1360], H2_GREEN = [43.18875, -88.1350];
 const course = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, yards: 400, si: i + 1 }));
 const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ name: "GPS Round", courseName: "Wanaki", lat: H1_TEE[0], lng: H1_TEE[1], players: [{ id: "p1", name: "Host", hcp: 10 }], course, formats: { net: true } }) }));
@@ -40,7 +45,7 @@ const holemap = { available: true, counts: { holes: 18 }, holes: [
   { ref: 2, par: 4, tee: H2_TEE, green: null, greenC: H2_GREEN, line: [H2_TEE, H2_GREEN], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 400 },
 ] };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["geolocation"], geolocation: { latitude: H2_TEE[0], longitude: H2_TEE[1], accuracy: 6 } });
 await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
 await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(holemap) }));

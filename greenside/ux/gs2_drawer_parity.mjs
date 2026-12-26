@@ -13,8 +13,11 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8909, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "ux-evidence", "gs2", "drawer"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "ux-evidence", "gs2", "drawer"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -31,7 +34,7 @@ if (!org.ok) console.log("org create failed:", JSON.stringify(org));
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const near = (a, b, t = 1) => a != null && b != null && Math.abs(a - b) <= t;
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 
 // Sample a drawer's computed style for the parity comparison.
 const SAMPLE = ({ panelSel, rowSel, sepSel, backSel }) => {

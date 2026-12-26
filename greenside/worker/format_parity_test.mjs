@@ -40,7 +40,7 @@ for (const dist of [205, 185, 162, 140, 128, 95, 60, 270]) {
 
 // ---- Cross-format ELIGIBILITY integration (each format's REAL restriction input) --------------------------
 // The two formats differ ONLY in their distance-assistance restriction. Everyday stroke play: the round's
-// noClubAssist flag (normally false). Ryder Cup (casual match play): no restriction. A future restricted
+// noClubAssist flag (false unless the golfer started it as competitive). Ryder Cup (casual match play): no restriction. A future restricted
 // tournament: restricted = true. All route through the one clubRecEligible rule.
 const FORMATS = {
   everydayStroke: { clubRecOn: true, bagSize: bag.length, restricted: false },   // Round.tsx: !!state.noClubAssist === false
@@ -73,7 +73,8 @@ const arOut = cwd + "/_ar_bundle.mjs"; await build({ entryPoints: [cwd + "/src/l
 const { adviceRestricted } = await import(arOut + "?t=" + Date.now()); try { unlinkSync(arOut); } catch {}
 ok(adviceRestricted({}) === false && adviceRestricted(null) === false && adviceRestricted({ lgStart: null }) === false, "everyday golf: advice allowed");
 ok(adviceRestricted({ tournament: { code: "X" } }) === true && adviceRestricted({ lgStart: { code: "L" } }) === true, "tournament and league rounds: advice off without a flag");
-ok(adviceRestricted({ noClubAssist: true }) === true && adviceRestricted({ tournament: { code: "X" }, noClubAssist: false }) === false, "the organizer's own setting wins either way");
+ok(adviceRestricted({ noClubAssist: true }) === true && adviceRestricted({ lgStart: { code: "L" }, noClubAssist: false }) === false, "a competitive round is off; a league whose commissioner allows suggestions is on");
+ok(adviceRestricted({ tournament: true, noClubAssist: false }) === true, "nothing sent with a tournament round can switch suggestions on");
 
 // ---- GPS display-policy parity (gpsPolicy.ts is the one classifier for every format) ----------------------
 // Cup previously passed no distReliable, so EVERY cup distance rendered "≈ approximate" regardless of fix

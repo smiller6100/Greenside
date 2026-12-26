@@ -63,6 +63,7 @@ export class CourseCatalog implements DurableObject {
       // P12R3 — the unit a course's scorecard distances are printed in ("yd" / "m"), recorded by an administrator
       // (card correction, audited). null = not recorded: the engine then infers it and says it is an inference.
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN card_unit TEXT"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN vinfo TEXT"); } catch {} // P13 — who confirmed the card, against what, and which holes were corrected since
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN verified INTEGER DEFAULT 0"); } catch {}
       // P11-E — structural defects the sanitizer found when this card was SAVED (rows removed etc.): kept so the cleaned
       // card is still reported as needing review, never as clean or verified. JSON array of issue codes or NULL.
@@ -977,6 +978,10 @@ export class CourseCatalog implements DurableObject {
     } catch { return null; }
   }
   // Routes after which the course is checked again: every admin correction of a map or a scorecard, and the bulk check.
+  // The note belongs to one version of the card. After a rollback the older build changes cards without touching the note;
+  // a note about another version is not shown as if somebody had compared this one.
+  static checkedOf(r: any): any { try { const v = JSON.parse(r.vinfo || "null"); return v && v.v === (Number(r.version) || 1) ? v : null; } catch { return null; } }
+  static OPEN_MAX = 3; // corrected holes a verified card may carry unconfirmed
   static MC_AFTER = /\/(mappublish|maprestore|mapedit|mapresolve|suggestion|correctcard|claimmap|setverified|geoqa|archive|merge|unmerge|delete|admincoords|setcoords|looplink|savemap|savehole|setteeassoc)$/;
   // P12R3 (review 3) — /savemap also banks automatic builds on a golfer's read (that read files its own report), and all
   // three answer 200 with ok:false when they refuse: only an ADMINISTRATOR's accepted write is a correction to re-check.
@@ -1913,7 +1918,7 @@ export class CourseCatalog implements DurableObject {
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
       return Response.json({ found: true, id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null,
         provenance: r.provenance || null, authoritative: CourseCatalog.authoritative(r), cardRev: CourseCatalog.cardRev(pj(r.holes, []), pj(r.tees, null), declaredUnit({ unit: r.card_unit })), unit: declaredUnit({ unit: r.card_unit }) || ((Array.isArray(pj(r.tees, null)) ? pj(r.tees, null) : []).map((t: any) => declaredUnit(t)).find(Boolean) || null), unitRecorded: !!declaredUnit({ unit: r.card_unit }), verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays,
-        audit: pj(r.audit, null), scanIssues: pj(r.scan_issues, []), corrections: pj(r.corrlog, []), aliases: pj(r.aliases, []), coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), mergedInto: r.merged_into && !String(r.merged_into).startsWith("~") ? r.merged_into : null }); // PAR9 + P11
+        audit: pj(r.audit, null), scanIssues: pj(r.scan_issues, []), checked: Number(r.verified) ? CourseCatalog.checkedOf(r) : null, corrections: pj(r.corrlog, []), aliases: pj(r.aliases, []), coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), mergedInto: r.merged_into && !String(r.merged_into).startsWith("~") ? r.merged_into : null }); // PAR9 + P11
     }
 
     // P3 — candidate retrieval for scorecard course identification: distinctive name/town tokens (LIKE),
@@ -1954,14 +1959,18 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ ok: true, id, status: "created" });
     }
 
-    // P3 — admin verification toggle (course QA). Verified rows are write-protected from every automatic path.
+    // P3 — the older verification switch. Turning it OFF is one tap. Turning it ON is the same act as "Mark verified" on
+    // the scorecard page, so it goes through the same door: the card version, what was checked, a complete valid card, the log.
     if (url.pathname.endsWith("/setverified") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       if (!b?.id) return Response.json({ ok: false });
-      sql.exec("UPDATE courses SET verified=? WHERE id=?", b.verified ? 1 : 0, String(b.id));
-      if (b.verified) sql.exec("UPDATE courses SET scan_issues=NULL WHERE id=?", String(b.id)); // P11-E: an admin reviewed it
+      if (b.verified) return this.fetch(new Request("https://do/correctcard", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: String(b.id), baseVersion: b.baseVersion, by: b.by, reason: b.reason, evidence: b.evidence, checked: b.checked, opId: b.opId, verify: true, holes: [] }) }));
+      const row: any = sql.exec("SELECT corrlog,version,verified FROM courses WHERE id=?", String(b.id)).toArray()[0]; if (!row) return Response.json({ ok: false, error: "not-found" });
+      let log: any[] = []; try { log = JSON.parse(row.corrlog || "[]"); } catch { /* */ } if (!Array.isArray(log)) log = [];
+      if (Number(row.verified)) log.push({ at: Date.now(), by: String(b.by || "admin").slice(0, 60), reason: "Verification removed", fromVersion: Number(row.version) || 1, mode: "unverify", opId: null, changes: [], kept: [], verified: false });
+      sql.exec("UPDATE courses SET verified=0, vinfo=NULL, corrlog=? WHERE id=?", JSON.stringify(log.slice(-50)), String(b.id));
       this.stampAudit(String(b.id)); // PAR9
-      return Response.json({ ok: true, verified: !!b.verified });
+      return Response.json({ ok: true, verified: false });
     }
 
     // PAR9 — run the scorecard trust validator over the WHOLE catalog (admin audit + review queue). Re-stamps each
@@ -1989,13 +1998,18 @@ export class CourseCatalog implements DurableObject {
     //            validateCard (exact holes per tee, par, SI permutation per tee, yards, printed totals, rating/slope).
     //   revert   {revertTo: <version>, evidence} — restores the card as it was before the correction made at that
     //            version (kept in the log); the reverted card is never verified automatically.
+    // VERIFIED means a person compared the card with the course's own scorecard. So verify:true has to say what was
+    // checked: `checked: "card"` (every hole), `checked: "changes"` (the corrected holes of a card that already is
+    // verified), or a stated source in `evidence`. A correction alone is not a confirmation: the values it changed are
+    // listed in vinfo.open until someone confirms them, and the rest of the card stays verified. More than three holes
+    // waiting (counted over all saves, so small steps add up), a new unit or a swapped card end the verification.
     // verify:true is accepted only when the resulting card passes validateCard completely. The log entry keeps the
     // previous card. Played rounds and competition snapshots keep their own course copy: nothing here changes them.
     if (url.pathname.endsWith("/correctcard") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       const id = String(b?.id || ""), by = String(b?.by || "admin").slice(0, 60); let reason = String(b?.reason || "").trim().slice(0, 200);
       if (!id) return Response.json({ ok: false, error: "not-found" });
-      const r: any = sql.exec("SELECT holes,tees,default_tee,provenance,verified,version,corrlog,scan_issues,card_unit FROM courses WHERE id = ?", id).toArray()[0];
+      const r: any = sql.exec("SELECT holes,tees,default_tee,provenance,verified,version,corrlog,scan_issues,card_unit,vinfo FROM courses WHERE id = ?", id).toArray()[0];
       if (!r) return Response.json({ ok: false, error: "not-found" });
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
       let log: any[] = pj(r.corrlog, []); if (!Array.isArray(log)) log = [];
@@ -2096,24 +2110,29 @@ export class CourseCatalog implements DurableObject {
       // real course: it needs authoritative evidence AND a complete, structurally valid card.
       const verifyIssues = b.verify ? validateCard({ holes, tees, defaultTee }, { complete: true }) : [];
       if (b.verify && verifyIssues.length) return Response.json({ ok: false, error: "not-verifiable", issues: verifyIssues.slice(0, 40) });
-      // A substantive edit to a VERIFIED card keeps verification only with evidence (structural validity alone is not
-      // proof of accuracy); otherwise the card drops to unverified until it is re-verified.
-      // P13 — an administrator's correction of a verified card is itself a person's check of that value: it stays verified
-      // while it is complete and valid, except when the whole card was swapped (replace / revert say verify themselves).
-      const verified = b.verify ? 1 : Number(r.verified) && (mode === "partial" || (mode === "replace" && evidence.length >= 8)) && !validateCard({ holes, tees, defaultTee }, { complete: true }).length ? 1 : 0;
+      const stated = evidence.length >= 8, was = !!Number(r.verified), partial = mode === "partial", unitCh = changes.some((c) => c.field === "unit");
+      if (b.verify && !stated && b.checked !== "card" && !(b.checked === "changes" && was && partial)) return Response.json({ ok: false, error: "check-required", message: "Say what was compared with the course's scorecard." }, { status: 400 });
+      const cellHole = (c: any) => `${c.nine || ""}#${c.hole}`, vi: any = was ? CourseCatalog.checkedOf(r) : null;
+      const touched = [...new Set([...(Array.isArray(vi?.open) ? vi.open : []), ...changes.filter((c) => c.hole != null).map(cellHole)])] as string[];
+      const confirmed = !!b.verify || (was && stated && mode !== "revert");
+      const keeps = was && partial && !unitCh && touched.length <= CourseCatalog.OPEN_MAX; // (a stated source confirms this save)
+      const verified = (confirmed || keeps) && !validateCard({ holes, tees, defaultTee }, { complete: true }).length ? 1 : 0;
+      const now5 = new Set(changes.filter((c) => c.hole != null).map(cellHole));
+      const vinfo = !verified ? null : confirmed && !b.verify && partial && !unitCh ? { ...(vi || {}), open: touched.filter((x) => !now5.has(x)) } // the source covers what this save changed, nothing else
+        : confirmed ? { at: Date.now(), by, checked: b.verify && b.checked === "changes" && !stated ? "changes" : "card", ...(stated ? { source: evidence } : {}), open: [] } : { ...(vi || {}), open: touched };
       if (reason.length < 3) reason = mode === "revert" ? `Reverted to version ${Number(b.revertTo)}` : mode === "replace" ? "Scorecard replaced" : changes.length ? `Corrected ${changes.slice(0, 5).map((c: any) => `${c.num ? `hole ${c.num} ` : ""}${c.field}${c.from != null || c.to != null ? ` ${c.from ?? "none"} to ${c.to ?? "none"}` : ""}`).join("; ")}${changes.length > 5 ? ` and ${changes.length - 5} more` : ""}`.slice(0, 200) : "Scorecard verified";
       // Open review findings are cleared only by a verified correction; a correction alone leaves them in place.
       let findings: string[] = []; try { findings = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { findings = []; }
       const findingsAfter = verified && b.verify ? [] : findings;
       const printedNotes = printedTotalNotes({ holes, tees });
       if (changes.some((c) => c.field === "unit")) for (const t of tees) { if (unit) t.unit = unit; else delete t.unit; }
-      if (b.preview) return Response.json({ ok: true, preview: true, id, version, mode, changes, kept, unit, proposed: { holes, tees, defaultTee }, verified: !!verified, findingsAfter, printedNotes });
-      const entry: any = { at: Date.now(), by, reason, evidence: evidence || null, fromVersion: version, mode, opId, changes, kept, verified: !!verified, previous: { ...previous, findings }, findingsCleared: findings.length && !findingsAfter.length ? findings : undefined, replaced: mode === "replace" || undefined };
+      if (b.preview) return Response.json({ ok: true, preview: true, id, version, mode, changes, kept, unit, proposed: { holes, tees, defaultTee }, verified: !!verified, unconfirmed: vinfo?.open || [], findingsAfter, printedNotes });
+      const entry: any = { at: Date.now(), by, reason, evidence: evidence || null, fromVersion: version, mode, opId, changes, kept, verified: !!verified, ...(confirmed ? { checked: vinfo?.checked } : {}), previous: { ...previous, findings }, findingsCleared: findings.length && !findingsAfter.length ? findings : undefined, replaced: mode === "replace" || undefined };
       log.push(entry);
       // Keep the full previous card on the last 12 entries (recovery); older entries keep their change list only.
       log = log.slice(-50).map((e, i, a) => (i < a.length - 12 ? { ...e, previous: undefined } : e));
-      sql.exec("UPDATE courses SET holes=?, tees=?, default_tee=?, version=?, provenance='admin', verified=?, corrlog=?, scan_issues=?, card_unit=? WHERE id=?",
-        JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, defaultTee, version + 1, verified, JSON.stringify(log), findingsAfter.length ? JSON.stringify(findingsAfter) : null, unit, id);
+      sql.exec("UPDATE courses SET holes=?, tees=?, default_tee=?, version=?, provenance='admin', verified=?, corrlog=?, scan_issues=?, card_unit=?, vinfo=? WHERE id=?",
+        JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, defaultTee, version + 1, verified, JSON.stringify(log), findingsAfter.length ? JSON.stringify(findingsAfter) : null, unit, vinfo ? JSON.stringify({ ...vinfo, v: version + 1 }) : null, id);
       if (changes.some((c) => c.field === "unit")) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "card-unit", `cid:${id}`, "admin", by, JSON.stringify({ reason, evidence: `scorecard distances: ${previous.unit === "m" ? "metres" : previous.unit === "yd" ? "yards" : "not recorded"} -> ${unit === "m" ? "metres" : unit === "yd" ? "yards" : "not recorded"}` })); } catch { /* the correction log already holds it */ }
       }
       // P13 — every saved map of this course is judged against the card as it now reads, and the open tasks are looked at
@@ -2124,7 +2143,7 @@ export class CourseCatalog implements DurableObject {
       if (changes.length || b.verify) { // (the open tasks of this course are looked at again after every administrator write: MC_AFTER_ADMIN)
         try { const mr: any = sql.exec("SELECT map,verified,validation,resolved FROM holemaps WHERE coordkey = ?", `cid:${id}`).toArray()[0]; const it = mr ? this.integrityOf(`cid:${id}`, mr) : null; const held = (it && it.hold) || []; if (it) map = held.length ? `The map still disagrees on hole${held.length > 1 ? "s" : ""} ${held.slice(0, 8).join(", ")}.` : it.withheld ? "The map still does not match this scorecard." : "The map matches."; } catch { map = null; } }
       const t = CourseCatalog.trustOf(holes, tees, "admin", verified);
-      return Response.json({ ok: true, id, version: version + 1, map, mode, changes, kept, unit, replaced: mode === "replace", status: t.status, parErrors: t.parErrors, verified: !!verified, findings: findingsAfter, printedNotes, entry: { ...entry, previous: undefined } });
+      return Response.json({ ok: true, id, version: version + 1, map, mode, changes, kept, unit, replaced: mode === "replace", status: t.status, parErrors: t.parErrors, verified: !!verified, unconfirmed: vinfo?.open || [], wasVerified: was, findings: findingsAfter, printedNotes, entry: { ...entry, previous: undefined } });
     }
     // P11-1 — RECONCILIATION (course QA). Duplicate detection with evidence, preview, admin-approved merge, undo.
     // A merge never deletes: the absorbed record stays, pointing at the survivor (merged_into), so every historical

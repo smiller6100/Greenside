@@ -72,7 +72,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
     note = <div className="lg9-card ok" data-testid="lg9-card-state"><Check size={16} aria-hidden="true" /><span><b>Card submitted</b>{card.detail}{mineRow && mineRow.counted ? ` · ${/^T/.test(String(mineRow.pos)) || !mineRow.place ? mineRow.pos : ordinal(mineRow.place)} · ${mineRow.points} pts` : ""}</span></div>;
   } else if (card.state === "pending") {
     note = <div className="lg9-card wait" data-testid="lg9-card-state"><Clock size={16} aria-hidden="true" /><span><b>{card.label}</b>{card.detail}</span></div>;
-    const mineToConfirm = card.pending && card.pending.proposedBy !== meId && card.pending.reason !== "unverified" && card.pending.reason !== "name_differs";
+    const mineToConfirm = card.pending && card.pending.proposedBy !== meId && card.pending.reason !== "unverified" && card.pending.reason !== "offdate" && card.pending.reason !== "assisted" && card.pending.reason !== "name_differs";
     if (mineToConfirm && onConfirm) action = big("Review my card", <Check size={20} aria-hidden="true" />, onConfirm, "lg9-confirm");
   } else if (start && (card.state === "playing" || card.state === "ready" || card.state === "rejected" || card.state === "removed") && !ev.finalizedAt) {
     note = <div className={`lg9-card ${card.state === "rejected" || card.state === "removed" ? "bad" : card.state === "ready" ? "ok" : ""}`} data-testid="lg9-card-state">

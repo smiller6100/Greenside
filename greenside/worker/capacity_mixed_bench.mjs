@@ -117,7 +117,7 @@ let un = 0; // golfer numbering
       const sid = sv.seasons?.[0]?.id;
       const ap = await J(await post(`/api/league/${lg.code}/admin`, ch, { op: "schedule.apply", seasonId: sid, schedule: { frequency: "weekly", playMode: "window", weekday: 2, partial: "include", holes: 18 } }, LA));
       const ev = (ap.events || []).find((e) => e.windowStart <= today && today <= e.windowEnd);
-      const rc = (await J(await post("/api/round", null, { name: `League night ${c + 1}`, courseName: name, players: [], course: holes, formats: { net: true }, handicapMode: "perHole" }))).code;
+      const rc = (await J(await post("/api/round", null, { noClubAssist: true, name: `League night ${c + 1}`, courseName: name, players: [], course: holes, formats: { net: true }, handicapMode: "perHole" }))).code;
       t.league = { code: lg.code, ch, LA, today, sid, eventId: ev?.id, round: rc, members: [] };
     }
     // Tournament

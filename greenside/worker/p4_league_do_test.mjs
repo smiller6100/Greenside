@@ -27,7 +27,7 @@ const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
 const course = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: SI[i] }));
 const HOST = {}; // round code -> host token (a round's creator device holds it)
 async function makeRound(players, rows) {
-  const r = await post("/api/round", { name: "League night", courseName: "Wanaki GC", players, course, formats: { net: true }, handicapMode: "perHole" });
+  const r = await post("/api/round", { name: "League night", noClubAssist: true, courseName: "Wanaki GC", players, course, formats: { net: true }, handicapMode: "perHole" });
   const ws = (await mf.dispatchFetch(`${base}/api/round/${r.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(30);
   for (const [pid, arr] of rows) arr.forEach((v, i) => { if (v != null) ws.send(JSON.stringify({ type: "score", playerId: pid, hole: i + 1, strokes: v })); });
   // Integrity 3: wait for the round's AUTHORITATIVE state, never a fixed sleep (a fixed sleep was the load-dependent flake).

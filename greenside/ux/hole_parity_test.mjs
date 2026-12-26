@@ -390,7 +390,7 @@ async function auditView(label, pg, errs, { expectHole = 8, wantPutts = true, ca
   const tot = await box(pg, ".glmap-tot"), cvb = await box(pg, ".glmap-canvas");
   ok(!!tot && !!cvb && tot.x + tot.width >= cvb.x + cvb.width - 14 && tot.y - cvb.y <= 80 && tot.y - cvb.y >= 50, `${label}: totals card top-right under the hole header (${tot && Math.round(tot.x + tot.width - cvb.x)}, ${tot && Math.round(tot.y - cvb.y)})`);
   ok(!/tap to score/i.test(await pg.locator(".glmap").innerText().catch(() => "")), `${label}: no "Tap to score" label`);
-  const noAdvice = /tournament/i.test(label); // P13 I: a competition keeps distances and loses advice (Rule 4.3a). The league round here is an ordinary round filed later; one STARTED by a league is covered in p13_caddie_app_test
+  const noAdvice = /tournament|league/i.test(label); // P13 I: a competition keeps distances and loses advice (Rule 4.3a); a round started as a league round is one, unless the league allows suggestions (p13_compete_app_test)
   ok((await pg.locator(".glmap-panel .gpcl-name").count()) === (noAdvice ? 0 : 1) && (!noAdvice || (await pg.locator(".gpcl-plays").count()) === 0), `${label}: ${noAdvice ? "no club or plays-like number in a competition" : "a club from My Bag in the shared panel"}`);
   ok((await pg.locator(".glmap-dock").count()) === (canScore ? 1 : 0), `${label}: score dock ${canScore ? "present" : "absent (read only)"}`);
   if (canScore) ok((await pg.locator(".glmap-dock .gdk-lbl", { hasText: "Putts" }).count()) === (wantPutts ? 1 : 0), `${label}: putts in the dock ${wantPutts ? "present" : "absent (team-ball rule)"}`);

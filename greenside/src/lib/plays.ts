@@ -4,7 +4,7 @@ import type { PlayCore, PlayCourse, Reply } from "./playPlan";
 
 export type Suggestion = { course?: PlayCourse | null; date?: string | null; time?: string | null; at?: number };
 export type PlayPerson = { pid: string; name: string; reply: Reply | null; old?: boolean; open?: boolean; org?: boolean; sug?: Suggestion };
-export type Play = PlayCore & { id: string; title: string; named: boolean; final: boolean; rev: number; by: string; exp: number; organizer: boolean; me: string | null; started: boolean; code?: string; people: PlayPerson[] };
+export type Play = PlayCore & { id: string; title: string; named: boolean; final: boolean; rev: number; by: string; exp: number; organizer: boolean; me: string | null; started: boolean; code?: string; late?: boolean; people: PlayPerson[] };
 export type WaitingInvite = { token: string; from: string; at: number; kind: string; name: string; sub: string };
 export type Seed = { name: string; friend?: string };
 type Res<T> = ({ ok: true } & T) | { ok: false; error: string; status: number };
@@ -32,7 +32,7 @@ export const playReply = (id: string, b: { reply: Reply; name?: string; pid?: st
 export const playEdit = (id: string, b: any) => call<{ plan: Play }>(`/${id}/edit`, b);
 export const playPeople = (id: string, b: { add?: Seed[]; remove?: string }) => call<{ plan: Play }>(`/${id}/people`, b);
 export const playCancel = (id: string) => call<{ plan: Play }>(`/${id}/cancel`, {});
-export const playOutlook = (id: string) => call<{ lowF: number; highF: number; rainPct: number | null; windMph: number }>(`/${id}/outlook`);
+export const playOutlook = (id: string) => call<{ lowF: number; highF: number; rainPct: number | null; windMph: number; by?: string }>(`/${id}/outlook`);
 /** Everything ahead of this golfer: their account's plans, or the ones this phone answered as a guest. */
 export async function upcoming(): Promise<{ plans: Play[]; invites: WaitingInvite[]; failed?: boolean }> {
   if (getAccount()) { const r = await playList(); return r.ok ? r : { plans: [], invites: [], failed: true }; }

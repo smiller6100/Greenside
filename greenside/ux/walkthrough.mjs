@@ -10,13 +10,16 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 
 const ROOT = process.cwd();
 const DIST = join(ROOT, "dist");
 const DO = (c) => ({ className: c, useSQLite: true });
-const PORT = 8813;
-let failures = 0; const bad = (m) => { failures++; console.log("  CRASH:", m); };
-const okp = (m) => console.log("  ok:", m);
+const PORT = await freePort();
+let failures = 0, passes = 0; const bad = (m) => { failures++; console.log("  CRASH:", m); };
+const okp = (m) => { passes++; console.log("  ok:", m); };
 
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
@@ -51,7 +54,8 @@ const outing = await J(await api(`/api/org/${org.orgId}/outing`, owner, { name: 
 const reg = await J(await api(`/api/org/${org.orgId}/outing/${outing.code}/registration`, owner, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 40, collectEmail: "optional" } }));
 const signupUrl = `${base}/#/signup/${reg.regLinkId}`;
 
-const browser = await chromium.launch();
+const SHOTS = evidenceDir(ROOT, "ux", "shots");
+const browser = await blockProductionAll(await chromium.launch());
 const newPage = async (inject) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   if (inject) await ctx.addInitScript((a) => localStorage.setItem("gs:account", JSON.stringify(a)), inject);
@@ -59,7 +63,7 @@ const newPage = async (inject) => {
   pg.on("pageerror", (e) => bad(`${pg.__label || "?"}: ${String(e.message || e).slice(0, 120)}`));
   return pg;
 };
-const step = async (pg, label, name, fn) => { pg.__label = label; if (fn) await fn(); await pg.waitForTimeout(400); await pg.screenshot({ path: `ux/shots/${name}.png`, fullPage: true }); };
+const step = async (pg, label, name, fn) => { pg.__label = label; if (fn) await fn(); await pg.waitForTimeout(400); await pg.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true }); };
 
 console.log("UX walkthrough — real screens, phone viewport\n[golfer] signing up as a group");
 let pg = await newPage();
@@ -86,4 +90,5 @@ await step(pg, "employee", "08_emp_groups", async () => { await pg.evaluate(() =
 
 await browser.close(); server.close(); await mf.dispose();
 console.log(`\nUX walkthrough: ${failures === 0 ? "PASS" : failures + " crash(es)"} — screenshots in ux/shots/`);
+console.log(`${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

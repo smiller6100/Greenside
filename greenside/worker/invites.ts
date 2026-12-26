@@ -105,7 +105,7 @@ async function live(d: InviteDeps, hash: string, kind: string): Promise<Live> {
   if ((m = hash.match(/^#\/leagues\/(\w+)$/))) { const r = await get(`/api/league/${m[1]}/info`); return say(r, r.b?.name); }
   if ((m = hash.match(/^#\/cup\/(\w+)\?invite=(\w+)$/))) { const r = await get(`/api/cup/${m[1]}/invite?i=${m[2]}`); return say(r, r.b?.name); }
   if ((m = hash.match(/^#\/t\/(\w+)$/))) { const r = await get("/api/tournament/" + m[1]); if (r.b?.status === "cancelled") return { ok: false, error: "ended" }; return say(r, r.b?.cfg?.name || r.b?.name, r.b?.cfg?.courseName); }
-  if ((m = hash.match(/^#\/play\/(\w+)$/))) { const r = await get("/api/play/" + m[1]); if (r.b?.plan?.cancelled) return { ok: false, error: "ended" }; const v = say(r, r.b?.plan?.title, r.b?.plan?.course?.name); return v.ok ? { ...v, exp: r.b?.plan?.exp } : v; }
+  if ((m = hash.match(/^#\/play\/(\w+)$/))) { const r = await get("/api/play/" + m[1]); if (r.b?.plan?.cancelled || r.b?.error === "cancelled") return { ok: false, error: "ended" }; const v = say(r, r.b?.plan?.title, r.b?.plan?.course?.name); return v.ok ? { ...v, exp: r.b?.plan?.exp } : v; }
   return gone;
 }
 /** Which links may be wrapped: what the scanner opens, minus one person's own seat, spectator links and other invitations. */

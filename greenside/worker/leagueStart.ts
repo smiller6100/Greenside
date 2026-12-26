@@ -122,7 +122,7 @@ export async function leagueStartDO(lg: any, request: Request, meta: any, role: 
     // rounds: no prod analytics, no shared-catalog writes, no real clubhouse/intelligence). Set here, never by a client.
     const own = normOwner(meta.owner);
     const prov = { env: meta.env === "test" ? "test" : "prod", owner: own.kind === "facility" ? own : null, orgId: own.kind === "facility" ? own.facilityId : null };
-    const lgStart = { code: meta.code, eventId: ev.id, seasonId: ev.seasonId, eventName: ev.name || null, date: ev.date, league: meta.name || "" };
+    const lgStart = { code: meta.code, eventId: ev.id, seasonId: ev.seasonId, eventName: ev.name || null, date: ev.date, league: meta.name || "", ...(season?.play?.clubAssist === true ? { clubAssist: true } : {}) };
     const rc = genCode(), host = genCode(20), tag = hex(12);
     res[me.id] = { nonce, at: now, owner: me.id, rc, host, tag, plan, seatKeys, lgStart, prov, skipped };
     for (const s of plan.seats) if (s.memberId && s.memberId !== me.id) res[s.memberId] = { nonce, at: now, owner: me.id };
@@ -268,7 +268,7 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
       courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, courseLayout: plan.courseLayout,
       lat: ll ? ll.lat : undefined, lng: ll ? ll.lng : undefined, // unknown: createRound geocodes the course by name (as for any round)
       rating: plan.rating, slope: plan.slope, holesPlayed: plan.holesPlayed, ...(plan.teeCategory ? { teeCategory: plan.teeCategory } : {}),
-      players: plan.players, seatKeys: d.seatKeys, lgStart: d.lgStart,
+      players: plan.players, seatKeys: d.seatKeys, lgStart: d.lgStart, noClubAssist: d.lgStart?.clubAssist !== true, // the commissioner's setting when the round began
       ...stamp, ...(courseCheck ? { courseCheck } : {}), // P12F: what the course gate accepted (catalog id + revision, or the league's own card)
       env: prov.env === "test" ? "test" : "prod", orgId: prov.orgId || null, owner: prov.owner || null, // P10-B: the league's own provenance
     }, d.roundCode && d.host && d.tag ? { code: String(d.roundCode), adminToken: String(d.host), tag: String(d.tag) } : undefined);

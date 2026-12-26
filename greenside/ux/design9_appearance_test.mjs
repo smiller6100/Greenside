@@ -13,9 +13,12 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 const pw = (await import("playwright").catch(() => import("/opt/npm-tools/node_modules/playwright/index.js"))).default; const { chromium } = pw;
 const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/ws/index.js")); const WebSocketServer = wsm.WebSocketServer || wsm.default.WebSocketServer;
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.D9_PORT || 8987), OUT = process.env.D9_OUT || join(ROOT, "docs", "review", "design9", "shots");
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.D9_PORT), OUT = process.env.D9_OUT || evidenceDir(ROOT, "design9", "shots");
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL", m); } };
@@ -43,7 +46,7 @@ const offs = (p, b, y) => [p[0] + (y * Math.cos(b * Math.PI / 180)) / YD, p[1] +
 const HOLEMAP = { available: true, counts: { holes: 18 }, holes: HOLES.map((h, i) => { const tee = [LAT0 + (i % 6) * 0.009, LNG0 + Math.floor(i / 6) * 0.014], g = offs(tee, 30, 370); return { ref: h.num, par: h.par, tee, greenC: g, green: [offs(g, 30, -14), offs(g, 120, 11), offs(g, 30, 14), offs(g, -60, 11)], line: [tee, g], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 370 }; }) };
 const r = await (await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.9" }, body: JSON.stringify({ name: "Saturday Group", courseName: "Pinecrest Golf Club", lat: LAT0, lng: LNG0, players: [{ id: "p1", name: "Sam Rivera", hcp: 11 }, { id: "p2", name: "Bo Lee", hcp: 4 }], course: HOLES, formats: { net: true }, handicapMode: "full" }) })).json();
 
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const browser = await blockProductionAll(await chromium.launch({ args: ["--enable-unsafe-swiftshader"] }));
 const COAST = { bg: "rgb(245, 246, 249)", ink: "rgb(20, 38, 64)", meta: "#F5F6F9" };
 const APEX = { bg: "rgb(16, 22, 36)", ink: "rgb(255, 255, 255)", meta: "#101624" };
 async function page(w, h, stored, { scheme = "light", openScore = false, attr = null } = {}) {

@@ -5,14 +5,16 @@
 // scores. Screenshots are written for eyeballing. DOM-only (no WebGL), so this runs fully headless.
 import { build } from "/opt/npm-tools/node_modules/esbuild/lib/main.js";
 import { createServer } from "node:http";
-import { readFileSync, existsSync, mkdirSync, writeFileSync, unlinkSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), PORT = 8894;
-const SHOTS = join(ROOT, "ux", "scard_shots"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
+const ROOT = process.cwd(), PORT = await freePort();
+const SHOTS = evidenceDir(ROOT, "scard");
 // A few representative screenshots are committed here so they can be reviewed from the pushed commit.
-const EVID = join(ROOT, "docs", "ux-evidence", "gs2", "scorecard"); try { mkdirSync(EVID, { recursive: true }); } catch {}
 const WIDTHS = [320, 375, 390, 430];
 
 const bundle = join(ROOT, "ux", "_scard_bundle.js");
@@ -27,7 +29,7 @@ const html = (appearance) => `<!doctype html><html data-appearance="${appearance
 const server = createServer((req, res) => { const ap = (req.url || "").slice(1) || "coastal"; res.setHeader("content-type", "text/html"); res.end(html(ap)); });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 for (const ap of ["coastal", "apex", "lowpower"]) {
  for (const W of WIDTHS) {
   const page = await browser.newPage({ viewport: { width: W, height: 1400 } });
@@ -70,12 +72,12 @@ for (const ap of ["coastal", "apex", "lowpower"]) {
 
   // Save a representative screenshot at 390px (common iPhone) per appearance — to scratch and to the committed
   // evidence folder so it can be reviewed from the pushed commit.
-  if (W === 390) { const png = await page.screenshot({ fullPage: true }); writeFileSync(join(SHOTS, `scorecard_${ap}.png`), png); writeFileSync(join(EVID, `scorecard_${ap}_390.png`), png); }
+  if (W === 390) { const png = await page.screenshot({ fullPage: true }); writeFileSync(join(SHOTS, `scorecard_${ap}.png`), png); }
   await page.close();
  }
 }
 
 await browser.close(); server.close();
 try { unlinkSync(bundle); } catch {}
-console.log(`Scorecard visual: ${PASS} passed, ${FAIL} failed  (screenshots in ux/scard_shots/)`);
+console.log(`Scorecard visual: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

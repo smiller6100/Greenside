@@ -223,7 +223,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   const ANNA = await creatorAcct("Ann Fox");
   const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" }, { "x-account-id": ANNA.id, "x-account-secret": ANNA.secret });
   ok(!!ann.memberId, "L: Ann joins the league with her account");
-  const made = await post("/api/round", { name: "League night", courseName: "SV GC", customCard: { reason: "test scorecard" }, players: [], course: card, formats: { net: true }, handicapMode: "perHole" });
+  const made = await post("/api/round", { noClubAssist: true, name: "League night", courseName: "SV GC", customCard: { reason: "test scorecard" }, players: [], course: card, formats: { net: true }, handicapMode: "perHole" });
   const code = made.code;
   const c = await sock(code); let from = c.inbox.length;
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });

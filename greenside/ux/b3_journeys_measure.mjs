@@ -7,8 +7,10 @@ import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8895, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -21,7 +23,7 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return {}; } };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const results = [];
 // A tap-counting wrapper: every tap() is one counted interaction.
 function tapper(pg) { let n = 0; return { get n() { return n; }, async tap(loc) { n++; await (typeof loc === "function" ? loc() : loc.click()); } }; }
@@ -41,7 +43,7 @@ async function scoreSelf(pg, t) {
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
   const pg = await ctx.newPage(); const t = tapper(pg); const t0 = Date.now();
   await pg.goto(`${base}/#/?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1000);
-  await pg.locator(".pname").first().fill("Alex");   // a first-timer types their name (not counted as a tap)
+  await pg.locator(".self-chip input.sc-inp").first().fill("Alex");   // a first-timer types their name (not counted as a tap)
   await t.tap(() => pg.getByText("Create round", { exact: true }).first().click());
   await pg.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {}); await pg.waitForTimeout(1200);
   await scoreSelf(pg, t);
@@ -108,13 +110,17 @@ async function scoreSelf(pg, t) {
   await ctx.addInitScript(() => { localStorage.setItem("gs:profile", JSON.stringify({ recent: [{ name: "Alex", hcp: 12 }, { name: "Jordan", hcp: 8 }], formats: { net: true } })); localStorage.setItem("gs:hcpSeed", JSON.stringify({ index: 12, enteredAt: Date.now(), source: "entered" })); });
   const pg = await ctx.newPage(); const t = tapper(pg); const t0 = Date.now();
   await pg.goto(`${base}/#/?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1000);
-  await t.tap(() => pg.locator(".rc-chip", { hasText: "Jordan" }).first().click());  // one-tap partner add
+  // the partner chips became the Add golfers list (6cc7786): open it, pick the recent partner, confirm
+  await t.tap(() => pg.locator(".addgolfers").first().click());
+  await t.tap(() => pg.locator(".ag-row", { hasText: "Jordan" }).first().click());
+  await t.tap(() => pg.locator(".ag-done").click());
   await t.tap(() => pg.getByText("Create round", { exact: true }).first().click());
   await pg.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {}); await pg.waitForTimeout(1200);
   await scoreSelf(pg, t);
   const okScore = await firstScoreShowing(pg);
   results.push({ persona: "Returning group", taps: t.n, secs: ((Date.now() - t0) / 1000).toFixed(1), reached: okScore });
-  ok(okScore, `measure: returning group (one-tap partner) reaches a first score (${t.n} taps)`);
+  ok(okScore, `measure: returning group (recent partner) reaches a first score (${t.n} taps)`);
+  ok(/Jordan/.test(await pg.evaluate(() => document.body.innerText)), "measure: and the partner is in the round");
   await ctx.close();
 }
 
@@ -130,7 +136,7 @@ async function scoreSelf(pg, t) {
   await pg.locator(".searchbox input").first().fill("Unmapped Links"); await pg.waitForTimeout(1600);
   await t.tap(() => pg.getByText("Unmapped Links", { exact: false }).first().click());
   await pg.locator(".coursecard").first().waitFor({ timeout: 10000 }).catch(() => {});
-  await pg.locator(".pname").first().fill("Alex");
+  await pg.locator(".self-chip input.sc-inp").first().fill("Alex");
   await t.tap(() => pg.getByText("Create round", { exact: true }).first().click());
   await pg.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {}); await pg.waitForTimeout(1200);
   await scoreSelf(pg, t);

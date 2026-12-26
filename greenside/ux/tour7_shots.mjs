@@ -8,10 +8,13 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.T7_PORT) || 25000 + Math.floor(Math.random() * 5000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "tournament7"); mkdirSync(EVID, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.T7_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const EVID = evidenceDir(ROOT, "tournament7"); mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -19,7 +22,7 @@ await mf.ready;
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
 const NUMS = PARS.map((_, i) => i + 1);
-const COURSE = { id: "wan1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
+const COURSE = { customCard: { reason: "test scorecard" }, id: "wan1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 let ipn = 0;
 const server = createServer(async (req, res) => {
@@ -90,7 +93,7 @@ const SP = await mk({ name: "Midweek Medal", format: "gross" });
 const ps = []; for (let i = 0; i < 4; i++) ps[i] = (await post(`/api/tournament/${SP}/register`, G[i], { name: NAMES[i], hcpIndex: 8 })).pid;
 await adm(SP)({ action: "drawGroups", order: "registration" }); await adm(SP)({ action: "start" });
 for (let i = 0; i < 2; i++) await playCard(SP, G[i], ps[i], (h) => (h <= 5 ? PARS[h - 1] + (h === 4 ? 1 : 0) : null));
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function ctxFor(acctX, w = 390, appearance = "coastal") {
   const h = w === 390 ? 844 : 900;
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
@@ -132,14 +135,15 @@ const evPage = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { wait
 const TIMES = [];
 // TOUR7b: timings stop at the first meaningful content (no fixed settle inside the measured span; the earlier
 // numbers included evPage's 400 ms settle).
-const evOpen = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); };
+// The club's own address (?cm=) opens the club's controls; the plain address is the golfer's page (P13 G, 737d2b7).
+const evOpen = async (pg, code, club = false) => { await pg.goto(`${base}/#/t/${code}${club ? `?cm=${ORG}` : ""}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); };
 const timed = async (label, fn) => { const t0 = Date.now(); await fn(); const ms = Date.now() - t0; TIMES.push([label, ms]); return ms; };
 try {
   for (const ap of AP) for (const w of [390, 1280]) {
     const sfx = `${w}_${ap}`;
     // 1. organizer: setup sheet with Foursomes selected
     { const P = await ctxFor(OWN, w, ap); const pg = P.pg;
-      await timed(`event manage (${sfx})`, async () => { await evOpen(pg, FS0); await tab(pg, "Manage"); await pg.getByRole("button", { name: /Edit details/ }).first().waitFor(); }); await settle(pg, 300);
+      await timed(`event manage (${sfx})`, async () => { await evOpen(pg, FS0, true); await tab(pg, "Manage"); await pg.getByRole("button", { name: /Edit details/ }).first().waitFor(); }); await settle(pg, 300);
       await pg.getByRole("button", { name: /Edit details/ }).first().click();
       const seg = pg.getByText("Handicaps and seeding").first(); await seg.waitFor(); await seg.scrollIntoViewIfNeeded(); await settle(pg, 300);
       const body = await pg.locator("body").innerText();

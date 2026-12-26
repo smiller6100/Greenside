@@ -32,7 +32,7 @@ const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).
 
 // A round created on ONE device (it holds the host token and every per-player key it minted).
 async function makeRound(players, rows) {
-  const r = await post("/api/round", { name: "League night", courseName: "Wanaki GC", players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
+  const r = await post("/api/round", { name: "League night", noClubAssist: true, courseName: "Wanaki GC", players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
   const ws = (await mf.dispatchFetch(`${base}/api/round/${r.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept();
   const sk = {}; ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.type === "session") sk[d.pid] = d.sk; } catch {} });
   await sleep(30);

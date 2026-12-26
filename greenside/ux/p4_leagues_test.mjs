@@ -66,7 +66,7 @@ const api = async (p, body, headers = {}) => { const r = await mf.dispatchFetch(
 const grossTo = (g) => { const b = Math.floor(g / 18), x = g - b * 18; return Array.from({ length: 18 }, (_, i) => b + (i < x ? 1 : 0)); };
 async function makeRound(players, grosses, played = 18) {
   const course = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: SI[i] }));
-  const r = await api("/api/round", { name: "League night", courseName: "Wanaki Golf Course", teeName: "Blue", players, course, formats: { net: true }, handicapMode: "perHole" });
+  const r = await api("/api/round", { name: "League night", noClubAssist: true, courseName: "Wanaki Golf Course", teeName: "Blue", players, course, formats: { net: true }, handicapMode: "perHole" });
   const ws = (await mf.dispatchFetch(`${base}/api/round/${r.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(30);
   players.forEach((p, k) => grossTo(grosses[k]).forEach((v, i) => { if (i < played) ws.send(JSON.stringify({ type: "score", playerId: p.id, hole: i + 1, strokes: v })); }));
   // WS-LG: wait for the round's AUTHORITATIVE state to hold every score (the league now refuses a card with missing

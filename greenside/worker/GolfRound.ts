@@ -6,6 +6,7 @@ import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { shotgunSlots } from "../src/lib/shotgun.ts"; // P11
 import { outingGroupLimit } from "../src/lib/outingGroups.ts";
+import { adviceAtStart } from "../src/lib/adviceRule.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catalog format + side games
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
@@ -232,6 +233,7 @@ export class GolfRound implements DurableObject {
         // GAMES9 — the catalog selection is cleaned (unknown / unplayable ids and unknown settings dropped); an
         // outing or tournament never carries one (their formats live in teamMode / the tournament config).
         delete rest.gameId; delete rest.gameConfig; delete rest.sideGames;
+        { const na = adviceAtStart(rest); if (na === undefined) delete rest.noClubAssist; else rest.noClubAssist = na; } // P13 — fixed here for the life of the round
         const g9c = rest.outing || rest.tournament ? null : cleanRoundGames(cfg);
         const g9 = g9c && (g9c.gameId || g9c.sideGames.length) ? g9c : {};
         await this.ctx.storage.put("state", { ...rest, ...g9, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, stats: {}, statBy: {}, wolf: {}, createdAt: Date.now() });
@@ -1070,7 +1072,8 @@ export class GolfRound implements DurableObject {
         const updates: any[] = Array.isArray(b.updates) ? b.updates : [];
         if (!updates.length) return Response.json({ ok: false, error: "no-updates" }, { status: 400, headers: nos });
         // Resolve golferId→pid before the block (SQL read); apply inside the serialized block (R2-F2).
-        const resolved = updates.map((u) => ({ pid: u.pid != null ? String(u.pid) : (u.golferId ? (store.claimInfo(String(u.golferId))?.pid || "") : ""), hcp: Number(u.hcp) }));
+        // A golfer seated before their scoring pass was issued has no claim yet; their player id is still the fixed one.
+        const resolved = await Promise.all(updates.map(async (u) => ({ pid: u.pid != null ? String(u.pid) : u.golferId ? (store.claimInfo(String(u.golferId))?.pid || "gp_" + (await sha256Hex("pid:" + String(u.golferId))).slice(0, 18)) : "", hcp: Number(u.hcp) })));
         let set = 0;
         const res = await this.mutateState((state) => {
           for (const u of resolved) {

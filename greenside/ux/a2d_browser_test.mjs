@@ -1,12 +1,13 @@
-// A.2d — browser tests + responsive screenshots: staff scoring-assignment panel, claim-card print sheet,
+// A.2d — browser tests: staff scoring-assignment panel, claim-card print sheet,
 // and the public scoring-pass redemption page. Real worker + built SPA on one origin.
+import { blockProductionAll } from "./p12_netguard.mjs";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("/opt/npm-tools/node_modules/playwright/index.js");
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http"; import { readFileSync, existsSync } from "node:fs"; import { extname, join } from "node:path";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "test-admin-key" },
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "test-admin-key" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const DIST = process.cwd() + "/dist";
@@ -17,7 +18,7 @@ const server = createServer(async (req, res) => {
   let p = u.split("?")[0]; if (p === "/" || !existsSync(join(DIST, p))) p = "/index.html";
   res.writeHead(200, { "content-type": types[extname(join(DIST, p))] || "application/octet-stream" }); res.end(readFileSync(join(DIST, p)));
 });
-await new Promise((r) => server.listen(0, r)); const PORT = server.address().port; const ORIGIN = `http://localhost:${PORT}`;
+await new Promise((r) => server.listen(0, "127.0.0.1", r)); const PORT = server.address().port; const ORIGIN = `http://localhost:${PORT}`;
 const J = async (r) => r.json();
 const api = (p, h, b) => mf.dispatchFetch("http://localhost" + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.9", ...h }, body: JSON.stringify(b || {}) });
 const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
@@ -37,7 +38,7 @@ await sgn("team", "Fairway Foursome", [{ name: "Riley Chen" }, { name: "Morgan D
 await sgn("individual", null, [{ name: "Taylor Brooks" }]);
 await sgn("individual", null, [{ name: "Robin Vale" }]);
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function staffPage(width, height) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
@@ -62,44 +63,51 @@ try {
   // assign the first unassigned golfer to group 1
   await page.evaluate(() => document.getElementById("od-groups")?.scrollIntoView({ block: "start" }));
   await page.waitForTimeout(300);
-  const firstRow = page.locator(".sa-col").first().locator(".sa-row").first();
-  await firstRow.locator(".sa-grp").fill("1");
-  await firstRow.locator("button[aria-label^='Assign']").evaluate((el) => el.click());
+  // the two teams that signed up together are seated already (groups 1 and 2): the golfer goes to a new group 3
+  const firstRow = page.locator(".sa-pool .sa-row").first();
+  const who = (await firstRow.locator(".sa-name").innerText()).trim();
+  await firstRow.locator(".sa-grp").fill("3");
+  await firstRow.locator("button[aria-label^='Add ']").evaluate((el) => el.click());
   await page.waitForTimeout(600);
-  ok(await page.$(".sa-group"), "assigning a golfer creates a visible group");
+  const g3 = await page.$$eval(".sa-group", (n) => n.filter((x) => /Group 3/.test(x.querySelector(".sa-gtitle")?.textContent || "")).map((x) => x.textContent).join("|"));
+  ok(who && g3.includes(who), `assigning a golfer creates a visible group with that golfer in it (${who})`);
   // auto-fill the rest
-  await page.locator("button:has-text('Auto-fill groups')").evaluate((el) => el.click());
-  await page.waitForSelector(".rm-confirm", { timeout: 4000 });
+  await page.locator("button:has-text('Auto-fill unassigned')").evaluate((el) => el.click());
+  await page.waitForSelector(".sa-confirm", { timeout: 4000 });
   ok(true, "auto-fill asks for explicit confirmation");
-  await page.locator(".rm-confirm button:has-text('Place them')").evaluate((el) => el.click());
+  await page.locator(".sa-confirm button:has-text('Place them')").evaluate((el) => el.click());
   await page.waitForTimeout(800);
   const groupCount = await page.$$eval(".sa-group", (n) => n.length);
   ok(groupCount >= 2, "auto-fill places everyone into groups");
+  ok(await page.locator(".sa-pool .sa-row").count() === 0, "and nobody is left unassigned");
+  // handicaps are asked for only when the organizer turns them on; the controls are on a group's Details tab
+  await page.locator(".sa-toggle", { hasText: "Handicaps" }).evaluate((el) => el.click());
+  await page.locator(".sa-toggle.on", { hasText: "Handicaps on" }).waitFor({ timeout: 8000 });
+  await page.locator(".sa-group").first().locator(".sa-tab", { hasText: "Details" }).evaluate((el) => el.click());
   // F4 — handicaps unset after assignment: the panel flags how many need one
   ok(await page.$(".rm-count.warn"), "the panel flags golfers who still need a handicap");
   // set one handicap via the inline control
   const firstHcp = page.locator(".sa-group .sa-row .sa-hcp").first();
   await firstHcp.fill("10");
   await page.locator(".sa-group .sa-row button[aria-label^='Save handicap']").first().evaluate((el) => el.click());
-  await page.waitForTimeout(500);
-  ok(await page.$(".sa-tag"), "each assigned golfer shows a pass status (not opened / pass active)");
+  await page.locator(".rm-count.warn", { hasText: "9" }).waitFor({ timeout: 8000 }).catch(() => {});
+  ok(/^9\b/.test((await page.textContent(".rm-count.warn").catch(() => "")) || ""), "saving a handicap takes that golfer off the count (10, then 9)");
+  const chips = await page.$$eval(".sa-group .sa-tabbody", (n) => n.map((b) => [b.querySelectorAll(".sa-row .sa-name").length, b.querySelectorAll(".sa-row .sa-pass").length, !!b.querySelector(".sa-hcp")])).then((x) => x.find((y) => y[2]));
+  ok(chips && chips[0] === 4 && chips[1] === 4, "each assigned golfer shows a pass status (not opened / pass active)");
   await page.evaluate(() => document.getElementById("od-groups")?.scrollIntoView({ block: "start" }));
   await page.waitForTimeout(300);
-  await page.screenshot({ path: "/tmp/a2d_desktop_groups.png" });
   // open the claim-card print sheet
-  await page.locator("button:has-text('Print scoring passes')").evaluate((el) => el.click());
+  await page.locator("button:has-text('Print passes')").evaluate((el) => el.click());
   await page.waitForSelector(".sa-print-overlay", { timeout: 5000 });
   await page.waitForSelector(".sa-card svg", { timeout: 5000 });
   const nCards = await page.$$eval(".sa-card", (n) => n.length);
   ok(nCards === 10, "claim-card sheet renders one QR card per assigned golfer");
-  await page.screenshot({ path: "/tmp/a2d_claim_cards.png" });
   await ctx.close();
 
   // ===== phone: staff groups panel responsive =====
   const ph = await staffPage(390, 1400);
   await ph.page.evaluate(() => document.getElementById("od-groups")?.scrollIntoView({ block: "start" }));
   await ph.page.waitForTimeout(400);
-  await ph.page.screenshot({ path: "/tmp/a2d_phone_groups.png", fullPage: false });
   await ph.ctx.close();
 
   // ===== public: a golfer opens their scoring pass link =====
@@ -118,7 +126,6 @@ try {
   // the credential is stored for the scoring app
   const stored = await pp.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("gs:sk:")));
   ok(stored, "redeeming the pass stores the scoring credential on the device");
-  await pp.screenshot({ path: "/tmp/a2d_public_pass.png" });
   await pctx.close();
 
   console.log(`\nA.2d browser: ${pass} passed, ${fail} failed`);

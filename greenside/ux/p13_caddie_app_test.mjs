@@ -79,6 +79,13 @@ console.log("B2/C2. unmapped ground, no weather, an old reading");
   for (const [v, w] of [[b, "no report"], [c, "a reading over two hours old"]]) { ok(await text(v.pg.locator(T("caddie-club"))) === "7 iron" && await v.pg.locator(T("caddie-plays")).count() === 0, `C: with ${w} the number is not adjusted`); await openIt(v.pg); ok(/No wind report/.test(await text(v.pg.locator(T("caddie-wind")))), `C: with ${w} the sheet says there is none`); }
   await Promise.all([a, b, c].map((v) => v.ctx.close())); }
 
+console.log("C2. a reading an hour old, and an estimate");
+{ const [o, m] = [await view({ age: 60 }), await view({ wx: { ...NORTH, kind: "model", station: undefined, miles: undefined }, age: 20 })]; await Promise.all([gps(o.pg), gps(m.pg)]);
+  ok(await text(o.pg.locator(T("caddie-club"))) === "7 iron" && await o.pg.locator(T("caddie-plays")).count() === 0, "C2: a reading an hour old changes no number"); await openIt(o.pg); const w = await text(o.pg.locator(".cad-wind"));
+  ok(/Not used: 12 mph into you/.test(w) && /1 h \d min ago\. Too old for club advice/.test(w), `C2: it is shown with its age, and called unused (${w})`); ok(!(await small(o.pg)).length && !(await wide(o.pg)), "C2: its button is big enough and fits"); await shot(o.pg, "caddie_old_wind_390");
+  await o.pg.locator(T("caddie-use-old")).click(); ok(/Plays like 17\d/.test(await text(o.pg.locator(T("caddie-sheet")))) && /Set by you/.test(await text(o.pg.locator(T("caddie-wx-src")))), "C2: one tap uses it, as the golfer's own wind");
+  await openIt(m.pg); ok(/Plays like 17\d/.test(await text(m.pg.locator(T("caddie-sheet")))) && /^Estimate for this area this hour, not a reading$/.test(await text(m.pg.locator(T("caddie-wx-src")))), "C2: an estimate is used and never called a reading"); await o.ctx.close(); await m.ctx.close(); }
+
 console.log("D. an empty bag");
 { const { ctx, pg } = await view({ bag: null }); await gps(pg); ok(await text(pg.locator(T("caddie-club"))) === "Set up clubs" && /Plays 17/.test(await text(pg.locator(T("caddie-plays")))), "D: with no clubs the plays-like distance still shows and one tap sets them up");
   await openIt(pg); await shot(pg, "caddie_setup_390"); for (let i = 0; i < 3; i++) await pg.locator('[aria-label="More"]').click(); await pg.locator(T("caddie-setup-go")).click(); await pg.locator(T("caddie-main")).waitFor();
@@ -92,7 +99,7 @@ console.log("E. water to carry (hole 2)");
   ok(/Lay up/.test(s) && /Short of the water at 20[3-7]/.test(s) && !["Driver", "3 wood"].includes(p), `E: from the tee it stops short of water in driving range (${s})`); await shot(pg, "caddie_water_390"); await ctx.close(); }
 
 console.log("F. competition rounds");
-for (const [n, patch] of [["tournament", { tournament: { code: "TT1", name: "Club Open" } }], ["league", { lgStart: { code: "LG1" } }]]) { const w0 = seen.wx; const { ctx, pg } = await view({ patch }); await gps(pg); await pg.waitForTimeout(500);
+for (const [n, patch] of [["tournament", { tournament: { code: "TT1", name: "Club Open" } }], ["league", { lgStart: { code: "LG1" }, noClubAssist: undefined }], ["started as competitive", null]]) { const w0 = seen.wx; const { ctx, pg } = await view({ patch, code: patch ? R : await mk({ noClubAssist: true }) }); await gps(pg); await pg.waitForTimeout(500);
   ok(Math.abs(Number(await text(pg.locator(".glmap-panel .dist-row.hi b"))) - 155) <= 2 && await pg.locator(".glmap-panel .gp-dist .dist-row").count() === 3, `F: ${n}: front, center and back stay`); ok(await pg.locator(`${T("caddie-block")}, .gpcl-name, .gpcl-plays`).count() === 0 && seen.wx === w0, `F: ${n}: no club, no plays-like, no weather asked for`);
   await menu(pg); ok(/Club suggestions are off in this competition/.test(await text(pg.locator(T("advice-off")))) && await pg.getByRole("button", { name: /Smart Caddie/ }).count() === 0, `F: ${n}: the menu says why, and it cannot be switched on`); if (n === "tournament") await shot(pg, "caddie_competition_390"); await ctx.close(); }
 

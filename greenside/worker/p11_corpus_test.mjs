@@ -152,7 +152,7 @@ const C = (b) => adm("/api/admin/courses/correct", { id, ...b });
   ok(g2.verified === true, "an edit WITH evidence to a verified card that stays complete keeps its verification"); }
 { const r = await C({ baseVersion: 3, reason: "test tee edit", holes: [{ num: 8, tee: "Red", par: 4 }] }); const g3 = (await api(`/api/courses/${id}`)).body;
   ok(r.body.ok && g3.tees.find((t) => t.name === "Red").holes[7].par === 4 && g3.tees.find((t) => t.name === "Orange").holes[7].par === 5 && g3.holes[7].par === 3, "a tee-targeted edit changes only that tee");
-  ok(g3.verified === true && r.body.verified === true, "P13 (E): an administrator's correction of single values is a person's check of them: the card stays verified while it is complete and valid"); }
+  ok(g3.verified === true && r.body.verified === true && r.body.unconfirmed.join() === "#8", "P13: correcting one hole leaves the rest of the card confirmed, and that hole is listed as not confirmed"); }
 { const v = (await adm("/api/admin/courses/correct", { id, baseVersion: 4, preview: true, replace: { ...OFFCARD, tees: OFFCARD.tees.map((t, i) => (i ? t : { ...t, holes: t.holes.map((h) => (h.num === 1 ? { ...h, yards: h.yards + 1 } : h.num === 2 ? { ...h, yards: h.yards - 1 } : h)) })) } })).body;
   ok(v.ok === true && v.verified === false, `swapping the WHOLE card without evidence still drops verification (structural validity is not proof of accuracy) (${JSON.stringify(v).slice(0, 140)})`); }
 { const r = await C({ baseVersion: 4, reason: "test si", holes: [{ num: 1, tee: "Red", si: 2 }] });

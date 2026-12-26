@@ -6,8 +6,10 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8889, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -27,7 +29,7 @@ const B = await J(await post("/api/account/signup", { username: "sync_bo", passw
 const authA = { "x-account-id": A.accountId, "x-account-secret": A.secret };
 await put("/api/account/prefs", { courses: [{ id: "c_bloss", name: "Blossom GC", where: "Verona, WI", fav: true, played: 500 }] }, authA);
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function openPicker(pg) { await pg.locator(".searchbox input").first().click().catch(() => {}); await pg.waitForTimeout(600); }
 
 // 1) CROSS-DEVICE — Ann on a fresh device sees her favorite after syncDown.

@@ -53,7 +53,7 @@ const flightName = (f: string) => (f ? `Flight ${f}` : "");
 // H: a handicap that isn't a league-entered index is always labelled.
 const hcpTag = (r?: { hcpStatus?: string } | null) => (r?.hcpStatus === "estimated" ? " · Est." : r?.hcpStatus === "provisional" ? " · Prov." : "");
 const hcpNote = (r: EventResult) => r.hcpStatus === "provisional" ? " — provisional: no league index, the round card's handicap was used" : r.hcpStatus === "estimated" ? " — estimated index (not entered by the league)" : "";
-const PENDING_WHY: Record<string, string> = { teammate: "Filed by a playing partner", substitute: "Substitute's card", name_differs: "Scorecard name differs from the roster", suggested: "Matched by name only", unverified: "Not verified on this round — the league admin confirms", offdate: "Played off the scheduled date — the commissioner approves" }; // LGSCHED9 offdate
+const PENDING_WHY: Record<string, string> = { teammate: "Filed by a playing partner", substitute: "Substitute's card", name_differs: "Scorecard name differs from the roster", suggested: "Matched by name only", unverified: "Not verified on this round — the league admin confirms", offdate: "Played off the scheduled date — the commissioner approves", assisted: "Club suggestions were available in this round, and the league doesn't allow them. The commissioner decides" }; // LGSCHED9 offdate
 const joinError = (e: string, name: string) => e === "claim_required" ? `${name} is already on this league's roster. Ask the league admin for your invite link to take that spot.`
   : e === "name_taken" ? `Someone named ${name} already joined this league. Ask the league admin for an invite link.`
   : e === "claim_invalid" ? "That invite link has expired or was already used. Ask the league admin for a new one."
@@ -364,7 +364,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   const formers: any[] = allMembers.filter((m) => m.removedAt && !m.former);
   const nameOf = (id: string) => allMembers.find((m) => m.id === id)?.name || "Former member";
   // C: cards filed for ME by a playing partner, waiting for my confirmation.
-  const myPending = data.me ? events.filter((e) => e.pending?.[data.me] && !e.pending[data.me].isSub) : [];
+  const myPending = data.me ? events.filter((e) => e.pending?.[data.me] && !e.pending[data.me].isSub && !["offdate", "assisted", "unverified", "name_differs"].includes(e.pending[data.me].reason)) : []; // only cards the golfer can confirm; the rest wait for the commissioner
 
   const seasonBar = seasons.length > 0 && season ? (
     <div className="lgx-season">
@@ -672,7 +672,7 @@ function EventPanel({ head, ev, season, comp, admin, meId, nameOf, onEdit, onSub
             const mine = mid === meId && !p.isSub;
             // C: a self-filed card that had no round credential waits for the admin; "It's mine" is offered only
             // for cards filed by someone else (the server still verifies this device's round credential).
-            const canClaim = mine && p.reason !== "unverified" && p.reason !== "name_differs" && p.reason !== "offdate"; // LGSCHED9: off-date cards need the commissioner
+            const canClaim = mine && p.reason !== "unverified" && p.reason !== "name_differs" && p.reason !== "offdate" && p.reason !== "assisted"; // LGSCHED9: off-date cards need the commissioner
             return (
               <div className="lgx-pendrow" key={mid}>
                 <span className="lgx-nm">{p.isSub ? `${p.playedBy} for ${nameOf(mid)}` : nameOf(mid)}<TimingTag timing={p.timing} playedOn={p.playedOn} /><em>{PENDING_WHY[p.reason] || "Needs confirmation"}{p.isSub || p.playedBy === nameOf(mid) ? "" : ` · card name "${p.playedBy}"`} · Gross {p.gross}, thru {p.thru}</em></span>
@@ -716,7 +716,7 @@ function EventPanel({ head, ev, season, comp, admin, meId, nameOf, onEdit, onSub
               <div key={r.memberId} className="lgx-rowwrap">
                 <button className={`lgx-tr wk${r.memberId === meId ? " me" : ""}${r.place === 1 ? " lead" : ""}${r.counted ? "" : " nc"}`} aria-expanded={openCard === r.memberId} onClick={() => setOpenCard(openCard === r.memberId ? null : r.memberId)}>
                   <span className="lgx-pos">{r.pos}</span>
-                  <span className="lgx-nm">{r.isSub ? r.playedBy : r.name}<TimingTag timing={res?.timing} playedOn={res?.playedOn} /><em>{r.isSub ? `Sub for ${r.name}` : r.note || `HCP ${res?.courseHcp ?? "–"}${hcpTag(res)}`}{r.isSub && r.note ? ` · ${r.note}` : ""}</em></span>
+                  <span className="lgx-nm">{r.isSub ? r.playedBy : r.name}<TimingTag timing={res?.timing} playedOn={res?.playedOn} />{res?.assisted && <span className="lgs-tag" data-testid="lg-assisted">Club suggestions on</span>}<em>{r.isSub ? `Sub for ${r.name}` : r.note || `HCP ${res?.courseHcp ?? "–"}${hcpTag(res)}`}{r.isSub && r.note ? ` · ${r.note}` : ""}</em></span>
                   <span className="lgx-sc">{r.display}</span>
                   <span className="lgx-gr">{r.thru ? r.gross : "–"}</span>
                   <span className="lgx-pts">{r.counted ? fmtPts(r.points) : "–"}</span>

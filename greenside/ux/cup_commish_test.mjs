@@ -14,9 +14,12 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8973, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "cup2"); mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "cup2"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -62,7 +65,7 @@ ok(hr.ok, "setup: Dana's handicap index (11.6) is on her account");
 const DACC = { id: dana.accountId, secret: dana.secret, name: "Dana Commish", username: "danawsb" };
 const JACC = { id: jane.accountId, secret: jane.secret, name: "Jane Whitfield", username: "janewsb" };
 
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const newCtx = async (w, h, { acc = null, mode = "coastal", admin = null, code = null, seed = null } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler/, (r) => r.abort());
@@ -129,9 +132,9 @@ const adm = await sock(C); const A = (o) => adm.send({ ...o, token: ADM });
 A({ type: "rosterAdd", reqId: "seed", players: [{ name: "Jane Whitfield", acctId: jane.accountId, hcp: 9 }, { name: "Ann Able", hcp: 4 }, { name: "Ben Bright", hcp: 12 }, { name: "Cal Carter", hcp: 6 }, { name: "Dee Dalton", hcp: 10 }, { name: "Eve Ellis", hcp: 3 }, { name: "Fay Fischer", hcp: 15 }, { name: "Gus Grant", hcp: 18 }] });
 // the course & tees (picked through the shared picker — covered by the P3 course tests) as a QA-clean snapshot
 const SI = [7, 3, 11, 1, 15, 5, 17, 13, 9, 8, 4, 12, 2, 16, 6, 18, 14, 10], PAR = [4, 5, 4, 3, 4, 4, 5, 3, 4, 4, 4, 5, 3, 4, 4, 3, 5, 4];
-A({ type: "addCourse", setDefault: true, course: { name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", teeName: "Blue", holes: PAR.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: par === 3 ? 170 : par === 5 ? 540 : 410 })) } });
-await sleep(400);
-let st = await cupState(C);
+A({ type: "addCourse", setDefault: true, course: { customCard: { reason: "test scorecard" }, name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", teeName: "Blue", holes: PAR.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: par === 3 ? 170 : par === 5 ? 540 : 410 })) } });
+let st = await cupState(C); // both messages are looked up server-side (course catalog, accounts) before they are stored: wait for them
+for (let t = 0; t < 100 && !(st.roster.length === 9 && st.courses[st.defaultCourseId]); t++) { await sleep(100); st = await cupState(C); }
 ok(st.courses[st.defaultCourseId]?.teeName === "Blue", "setup: course & tees set (Pine Ridge, Blue tees)");
 ok(st.roster.length === 9 && st.roster.every((p) => !p.team), "seed: 9 golfers waiting for a team");
 const idOf = (first) => st.roster.find((p) => p.name.startsWith(first)).id;
@@ -289,7 +292,7 @@ ok(await cp.locator(".cuph, .cup-panel").first().isVisible(), "back returns to t
 A({ type: "cupFinalize", reason: "Weekend called — rain" }); await sleep(400);
 await cp.reload({ waitUntil: "load" }); await settle(cp);
 if (!(await cp.locator(".cup-panel .cupl-prog").count())) { await cp.locator('button[aria-label="Setup"]').click(); await cp.waitForTimeout(300); }
-if (!(await cp.locator(".wsb-final").count())) { await cp.screenshot({ path: "/tmp/claude-0/s/019945020578/scratchpad/dbg.png" }); console.log("DBG", (await cp.locator("body").textContent()).slice(0, 400)); }
+if (!(await cp.locator(".wsb-final").count())) { await cp.screenshot({ path: join(SHOTS, "dbg.png") }); console.log("DBG", (await cp.locator("body").textContent()).slice(0, 400)); }
 ok(await cp.locator(".wsb-final").isVisible() && await cp.locator(".cup-check.open", { hasText: "Finalize the Cup" }).count() === 1, "finalized: setup opens on Finalize with the 'locked' note");
 ok((await cp.locator(".cup-check", { hasText: "Players & teams" }).locator(".cuc-head").getAttribute("aria-disabled")) === "true", "finalized: other steps are marked disabled");
 await cp.locator(".cup-check", { hasText: "Players & teams" }).locator(".cuc-head").click({ force: true }); await cp.waitForTimeout(150);

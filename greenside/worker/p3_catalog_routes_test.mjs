@@ -56,7 +56,9 @@ ok(qa.body.candidates.length === 1 && qa.body.candidates[0].provenance.source ==
 
 // ---- 2. Verified cards are write-protected ----
 { const bad = await api(`/api/admin/courses/verify`, { id: cid, verified: true }, { "x-admin-key": "nope" }); g = await api(`/api/courses/${cid}`); ok(bad.status === 401 && g.body.verified === false, `verify refused without the admin key (status ${bad.status})`); }
-const vr = await api(`/api/admin/courses/verify`, { id: cid, verified: true }, { "x-admin-key": "K" });
+{ const v0 = qa.body.version, bare = await api(`/api/admin/courses/verify`, { id: cid, verified: true }, { "x-admin-key": "K" }), nocheck = await api(`/api/admin/courses/verify`, { id: cid, verified: true, baseVersion: v0 }, { "x-admin-key": "K" }), stale = await api(`/api/admin/courses/verify`, { id: cid, verified: true, baseVersion: v0 + 7, checked: "card" }, { "x-admin-key": "K" }); g = await api(`/api/courses/${cid}`);
+  ok(!bare.body.ok && nocheck.body.error === "check-required" && !stale.body.ok && g.body.verified === false, `the older verify switch cannot skip the check: no version (${bare.body.error}), nothing compared (${nocheck.body.error}), another version (${stale.body.error})`); }
+const vr = await api(`/api/admin/courses/verify`, { id: cid, verified: true, baseVersion: qa.body.version, checked: "card" }, { "x-admin-key": "K" });
 ok(vr.body.ok && vr.body.verified, "admin marks the card verified");
 g = await api(`/api/courses/${cid}`); ok(g.body.verified === true, "verified flag visible on the record");
 const unauth = await api(`/api/admin/courses/qa?id=${cid}`);
