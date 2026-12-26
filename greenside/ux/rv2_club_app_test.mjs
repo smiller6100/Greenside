@@ -39,7 +39,7 @@ await sect("owner opens the test club", async () => {
   { const b = await btn.boundingBox({ timeout: 2000 }).catch(() => null); ok(!!b && b.height >= 44, `the button is a 44px target (${b && Math.round(b.height)})`); }
   await shot(O.pg, "rv2_owner_open_testclub_390.png");
   await btn.click({ timeout: 3000 });
-  ok(await until(async () => /GS2 Test Golf Club/.test(await O.pg.locator(".cm-hero").innerText()) && /Sandbox \(test\)/.test(await O.pg.locator(".cm-hero").innerText())), "one tap opens the GS2 Test Golf Club, marked Sandbox (test)");
+  ok(await until(async () => /GS2 Test Golf Club/.test(await O.pg.locator(".cm-hero").innerText()) && await O.pg.locator(T("cm-testclub")).isVisible()), "one tap opens the GS2 Test Golf Club, marked Test Club");
   const me = await app.api("/api/account/me", OWNER);
   ok((me.orgs || []).some((o) => o.orgId === "gss-test-club") && (me.orgs || []).some((o) => o.orgId === real.orgId), "the test club is added to the owner's clubs beside the real one");
   ok(await O.pg.locator(T("cm-open-testclub")).count() === 0, "the offer is gone once the test club is one of the owner's clubs");

@@ -311,8 +311,8 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["coastal", "
 for (const mode of ["coastal", "apex"]) { // #29 / #4: Overview text contrast; redundancy #2: the actions appear once
   const ctx = await ctxFor(owner, 390, 844, mode); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/org/overview`, { waitUntil: "load" }); await pg.waitForSelector(".cm-hero", { timeout: 15000 }); await sleep(900);
-  ok(await pg.locator(".cm-hero button").count() === 0 && await pg.locator(".cm-qacard", { hasText: "View Live Course" }).count() === 1, `[${mode}] Overview: Live Course / Invite staff offered once (cards), not again in the header`);
-  const cr = await pg.evaluate(CONTRAST, [".cm-tag.role", ".cm-empty .s", ".cm-stat .h"]); const bad = cr.filter((x) => x.r < 4.5);
+  ok(await pg.locator(".cm-hero button").count() === 0 && await pg.locator('[data-testid="cmd-card-live"]').count() === 1 && await pg.locator('[data-testid="cmd-card-staff"]').count() === 1, `[${mode}] Overview: Live Course / Invite staff offered once (cards), not again in the header`);
+  const cr = await pg.evaluate(CONTRAST, [".cm-tag.role", ".cmd-card .s", ".cmd-num .lab", ".cmd-num .h"]); const bad = cr.filter((x) => x.r < 4.5);
   ok(cr.length >= 2 && !bad.length, `[${mode}] Overview role tag / helper text >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
   const tiny = await pg.$$eval(".cm-hamb, .cm-top .cm-btn.ghost, .cm-botnav button, .cm-panel h3 .r", (bs) => bs.filter((b) => b.getBoundingClientRect().height > 0 && b.getBoundingClientRect().height < 44).map((b) => (b.textContent || b.className).trim().slice(0, 20) + " " + Math.round(b.getBoundingClientRect().height)));
   ok(tiny.length === 0, `[${mode}] Course Management header / tab / panel actions are 44 px targets (${tiny.join(", ") || "all"})`);

@@ -153,7 +153,7 @@ const checkSurface = async (pg, sel, label) => {
   const bad = await lowContrast(pg, sel); ok(bad.length === 0, `${label}: small text >= 4.5:1 ${bad.slice(0, 4).join(" | ")}`);
 };
 const AP = ["coastal", "apex", "lowpower"];
-const evPage = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); await settle(pg, 400); };
+const evPage = async (pg, code, staff) => { await pg.goto(`${base}/#/t/${code}${staff ? "?cm=" + ORG : ""}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); await settle(pg, 400); };
 const watchUrl = `${base}/#/watch/${ORG}/${spec.key}`;
 try {
   const ONLY = process.env.T6_ONLY || "";
@@ -229,7 +229,7 @@ try {
   // ======================================================== 3. organizer: pairs, seeding, golfer concessions setting
   if (!ONLY || ONLY === "org") {
     const O = await ctxFor(OWN, 390); const pg = O.pg;
-    await evPage(pg, FB); await tab(pg, "Manage"); await pg.waitForSelector(".t6-pairs");
+    await evPage(pg, FB, true); await tab(pg, "Manage"); await pg.waitForSelector(".t6-pairs");
     await pg.getByRole("button", { name: /Form pairs/ }).click();
     await pg.waitForFunction(() => document.querySelectorAll(".t6-pairlist li").length === 4);
     let fv = await view(FB);
@@ -252,7 +252,7 @@ try {
     ok(/ \/ /.test(JSON.stringify(fv.match.bracket.matches[0][0])) || fv.match.bracket.matches[0].length === 2, "bracket rows are pairs");
     await shot(pg, "t6_pairs_seeded_390");
     // golfer concessions toggle on the singles knockout
-    await evPage(pg, KO); await tab(pg, "Manage"); await pg.waitForSelector(".t6-selfc");
+    await evPage(pg, KO, true); await tab(pg, "Manage"); await pg.waitForSelector(".t6-selfc");
     ok(await pg.locator(".t6-selfc input").isChecked(), "golfer concessions are on by default");
     ok(a1 !== b1, "pair names distinct");
     ok(O.errs.length === 0, "organizer pages: no errors " + O.errs.join(" | "));
@@ -281,7 +281,7 @@ try {
     for (const w of [390, 1280]) {
       const O = await ctxFor(OWN, w); const pg = O.pg;
       await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" });
-      await pg.locator("button:visible", { hasText: /^\s*(Tournaments|Compete)/ }).first().click(); // COURSE-COMP: Tournaments is its own CM section (O5), no longer under Outings
+      await pg.locator('[data-testid="cmd-card-tournaments"]').click(); // P13: its own card on the Course Management overview
       await pg.waitForSelector(".t5-orgtour");
       await pg.waitForFunction(() => document.querySelectorAll(".t6-next").length >= 1, null, { timeout: 9000 }).catch(() => {});
       ok(await pg.locator(".t6-next").count() >= 1, `Tournaments panel shows each event's next step (${w})`);

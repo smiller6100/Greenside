@@ -333,7 +333,7 @@ ok(!!wkey && !!play.code, "setup: the tournament is live, on the display, with a
 // a real PNG logo (64x32, drawn in the browser that uploads it)
 {
   const S = await ctxFor(1280, 900, { account: OWNER }); const pg = S.pg;
-  await pg.goto(`${base}/#/t/${tr.code}`, { waitUntil: "load" });
+  await pg.goto(`${base}/#/t/${tr.code}?cm=${org}`, { waitUntil: "load" });
   await pg.getByRole("tab", { name: /Manage/ }).click({ timeout: 20000 });
   const open = pg.locator('[data-testid="evb-open"]'); await open.scrollIntoViewIfNeeded({ timeout: 15000 });
   const ob = await open.boundingBox(); ok(ob.height >= 44, `tournament Manage: the branding control is a 44px target (${Math.round(ob.height)})`);
