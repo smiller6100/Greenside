@@ -2,7 +2,7 @@
 // equal card per area), what is coming up and what needs a person. Every figure comes from a read the console already
 // makes; "—" means not known and is never written as 0 (rules in lib/cmNow.ts).
 import { useState, type ReactNode } from "react";
-import { Flag, Medal, Trophy, Swords, Activity, Users, BarChart3, MapPin, CalendarDays, ClipboardList, RotateCcw, AlertTriangle } from "lucide-react";
+import { Flag, Medal, Trophy, Swords, Activity, Users, BarChart3, MapPin, CalendarDays, ClipboardList, RotateCcw, AlertTriangle, ChevronRight } from "lucide-react";
 import { EventRow } from "../desk8/EventRow";
 import { openClubConsole, consoleErr } from "../../lib/facilityComp";
 import { eventHash } from "../../lib/navRoutes";
@@ -37,11 +37,11 @@ export function CmOverview(p: CmOverviewProps) {
   const num = (id: string, label: string, v: ReactNode, sub = "") => (
     <button className="cmd-num d8-stat" data-testid={"cmd-" + id} onClick={() => p.go("live")}>
       <span className="lab">{label}</span>
-      {wait ? <span className="num wait" aria-label="Loading"><i /></span> : <span className={"num" + (v == null ? " none" : "")}>{v ?? <><span aria-hidden="true">—</span><span className="sr-only">Not available</span></>}</span>}
+      {wait ? <span className="cmd-v wait" aria-label="Loading"><i /></span> : <span className={"cmd-v" + (v == null ? " none" : "")}>{v ?? <><span aria-hidden="true">—</span><span className="sr-only">Not available</span></>}</span>}
       {!wait && sub ? <span className="h">{sub}</span> : null}
     </button>
   );
-  const nextLine = (type: EventType, none: string) => { const x = nextOf(p.coming, type); return x ? `Next: ${whenText(x, t)}` : none; };
+  const nextLine = (type: EventType, none: string) => { const x = nextOf(p.coming, type); return x ? `Next: ${whenText({ ...x, dayOnly: true }, t)}` : none; };
   const cardEvent = (type: EventType, section: CmSection, title: string): CardIn => {
     const c = p.counts[type], loading = c == null && (type === "outing" || type === "tournament" || p.compsLoading);
     return { id: section, title, Icon: ICON[type], n: loading ? "wait" : c, line: loading ? "" : c == null ? "Not available" : c === 0 ? "None yet" : nextLine(type, type === "cup" && p.coming.some((x) => x.type === "cup") ? "Ready to play" : "No date coming up") };
@@ -56,7 +56,7 @@ export function CmOverview(p: CmOverviewProps) {
   return (
     <div className="cmd">
       <section className="cmd-now" aria-label="On the course now">
-        <div className="cmd-h"><h3><MapPin size={16} aria-hidden="true" /> On the course now</h3><button className="cmd-link" onClick={() => p.go("live")}>Live Course</button></div>
+        <div className="cmd-h"><h3><MapPin size={16} aria-hidden="true" /> On the course now</h3><button className="cmd-link" onClick={() => p.go("live")}>Live Course <ChevronRight size={16} aria-hidden="true" /></button></div>
         <div className="cmd-nums">
           {num("groups", "Groups", n.groups)}
           {num("golfers", "Golfers", n.golfers)}
@@ -65,7 +65,7 @@ export function CmOverview(p: CmOverviewProps) {
         </div>
         {(p.live === "stale" || p.live === "unavailable") && (
           <p className="cmd-warn" role="status"><AlertTriangle size={15} aria-hidden="true" /> <span>{p.live === "stale" ? `Not updating. Last read ${new Date(p.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "Live numbers are not available right now."}</span> <button className="cmd-link" onClick={p.retry}><RotateCcw size={14} aria-hidden="true" /> Try again</button></p>)}
-        {p.live !== "loading" && n.running.length > 0 && <ul className="cmd-run" aria-label="Playing now">{n.running.map((r) => <li key={r.src}>{r.src === "everyday" ? "Everyday golf" : SOURCE_LABEL[r.src] || r.src} <b>{r.groups}</b></li>)}</ul>}
+        {p.live !== "loading" && n.running.length > 0 && <ul className="cmd-run" aria-label="Playing now">{n.running.map((r) => <li key={r.src}>{r.src === "everyday" ? "Everyday golf" : SOURCE_LABEL[r.src] || r.src} <b>{plural(r.groups, "group")}</b></li>)}</ul>}
       </section>
 
       <section className="cmd-cards" aria-label="Manage">

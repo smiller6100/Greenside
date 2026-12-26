@@ -58,13 +58,13 @@ export function comingUp(events: OrgEv[], comps: Comp[], now: number): Coming[] 
 /** The next date of one format, for its card ("" when nothing is dated). */
 export const nextOf = (list: Coming[], type: EventType) => list.find((x) => x.type === type && (x.at != null || x.day)) || null;
 
-export function whenText(c: Pick<Coming, "at" | "day" | "tz">, now: number): string {
+export function whenText(c: Pick<Coming, "at" | "day" | "tz"> & { dayOnly?: boolean }, now: number): string {
   const d = c.at != null ? new Date(c.at) : c.day ? new Date(c.day + "T12:00:00") : null; if (!d) return "";
   const zone = c.at != null && c.tz ? { timeZone: c.tz } : {};
   const fmt = (o: Intl.DateTimeFormatOptions, x = d) => { try { return x.toLocaleString([], { ...o, ...zone }); } catch { return x.toLocaleString([], o); } };
   const day: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
   const label = fmt(day) === fmt(day, new Date(now)) ? "Today" : fmt(day);
-  return c.at != null ? `${label}, ${fmt({ hour: "numeric", minute: "2-digit" })}` : label;
+  return c.at != null && !c.dayOnly ? `${label}, ${fmt({ hour: "numeric", minute: "2-digit" })}` : label;
 }
 
 export type Todo = { key: string; text: string; sub: string; type: "live" | "league" | "cup"; code?: string };
