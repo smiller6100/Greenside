@@ -1,12 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
-import { Plus, X, ChevronUp, ChevronDown, ChevronLeft, GripVertical, Pencil, Trash2 } from "lucide-react";
-import { getBag, addClub, updateClub, removeClub, reorderClubs, subscribeBag, validateClubDraft,
+import { Minus, Plus, X, ChevronUp, ChevronDown, ChevronLeft, GripVertical, Pencil, Trash2 } from "lucide-react";
+import { getBag, addClub, updateClub, removeClub, reorderClubs, subscribeBag, validateClubDraft, estimateBag,
   type Club, type ClubType, type ClubDraft, type ClubErrors } from "../lib/bag";
 import { getDistUnit, setDistUnit, fromYards, unitLabel, type DistUnit } from "../lib/prefs";
 
+import { usualLoft } from "../lib/caddie";
+import { trackedByClub } from "../lib/useShotTracking";
+
 // B5 — My Bag configuration. Identity-scoped (works for guests and signed-in golfers; syncs when signed in).
-// Distances are ALWAYS golfer-entered — nothing here fabricates one. A golfer can play with no bag at all;
+// Distances are the golfer's own, or an estimate from their own 7 iron that is marked "est." A golfer can play with no bag at all;
 // this is never forced. Distances are stored canonically in yards; the unit toggle only changes display/entry.
 //
 // Ordering: each row has a dedicated drag HANDLE (the only place a drag can start, so scrolling the list never
@@ -21,15 +24,6 @@ const TYPES: { t: ClubType; label: string }[] = [
   { t: "iron", label: "Iron" }, { t: "wedge", label: "Wedge" }, { t: "putter", label: "Putter" }, { t: "custom", label: "Custom" },
 ];
 const typeLabel = (t: ClubType) => TYPES.find((x) => x.t === t)?.label || "Custom";
-// A standard set with NO distances (names only — the golfer fills in their own carries). Never fabricates.
-const STARTER: { type: ClubType; name: string; loft?: number }[] = [
-  { type: "driver", name: "Driver" }, { type: "wood", name: "3 wood" }, { type: "hybrid", name: "4 hybrid" },
-  { type: "iron", name: "5 iron" }, { type: "iron", name: "6 iron" }, { type: "iron", name: "7 iron" },
-  { type: "iron", name: "8 iron" }, { type: "iron", name: "9 iron" },
-  { type: "wedge", name: "Pitching wedge", loft: 46 }, { type: "wedge", name: "Gap wedge", loft: 50 },
-  { type: "wedge", name: "Sand wedge", loft: 56 }, { type: "wedge", name: "Lob wedge", loft: 60 }, { type: "putter", name: "Putter" },
-];
-
 const showDist = (yd: number | null | undefined, u: DistUnit) => (yd == null ? "" : String(fromYards(yd, u)));
 
 // ---------------------------------------------------------------------------------------------------------
@@ -365,7 +359,16 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
   })();
 
   // ---- Add / edit / remove through the one form ----
-  const addStarter = () => { for (const c of STARTER) addClub({ type: c.type, name: c.name, loft: c.loft ?? null, carry: null }); refresh(); announce("Standard set added. Add your carry distances with Edit."); };
+  // P13 I — starter estimates: one number (their 7 iron) fills every club that has no distance; each is marked "est."
+  const [seven, setSeven] = useState(140); const tracked = useMemo(trackedByClub, [bag]);
+  const noCarry = bag.filter((c) => c.type !== "putter" && c.carry == null && usualLoft(c) != null).length;
+  const estimate = () => { const n = estimateBag(seven); refresh(); announce(n ? `${n} distances estimated from your 7 iron. Change any with Edit.` : "Nothing to estimate."); };
+  const sevenAsk = (go: string) => (
+    <div className="mybag-seven" data-testid="bag-seven">
+      <p><b>How far do you carry a 7 iron?</b> The rest is estimated from it. Change any club with Edit.</p>
+      <div className="cad-step"><button type="button" aria-label="Less" onClick={() => setSeven((x) => Math.max(60, x - 5))}><Minus size={18} /></button><output aria-live="polite">{fromYards(seven, unit)} {unitLabel(unit)}</output><button type="button" aria-label="More" onClick={() => setSeven((x) => Math.min(230, x + 5))}><Plus size={18} /></button></div>
+      <button className="mybag-starter" onClick={estimate}>{go}</button>
+    </div>);
   const closeForm = () => { setForm(null); };
   useEffect(() => {
     if (form || !focusAfter.current) return;
@@ -382,7 +385,7 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
       // A distance the golfer did not touch keeps its stored yards exactly (no unit round-trip drift).
       const carry = draft.carry.trim() === initial.carry.trim() ? (c.carry ?? null) : v.carry;
       const total = draft.total.trim() === initial.total.trim() ? (c.total ?? null) : v.total;
-      updateClub(c.id, { name: v.name, type: v.type, brand: v.brand, model: v.model, loft: v.loft, carry, total });
+      updateClub(c.id, { name: v.name, type: v.type, brand: v.brand, model: v.model, loft: v.loft, carry, total, carryEst: carry != null && carry === c.carry ? c.carryEst : undefined }); // a distance they typed is no longer an estimate
       focusAfter.current = { kind: "edit", id: c.id };
       announce(`${v.name} saved.`);
     } else {
@@ -433,10 +436,9 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
       <div className="sr-only" aria-live="assertive" aria-atomic="true" data-testid="bag-live">{live}</div>
 
       {bag.length === 0 && (
-        <div className="mybag-empty">
-          <button className="mybag-starter" onClick={addStarter}>Add a standard set</button>
-        </div>
+        <div className="mybag-empty">{sevenAsk("Add a standard set")}</div>
       )}
+      {bag.length > 0 && noCarry > 0 && <details className="mybag-fill" data-testid="bag-fill"><summary>{noCarry} club{noCarry === 1 ? " has" : "s have"} no distance. Estimate {noCarry === 1 ? "it" : "them"}</summary>{sevenAsk("Estimate the missing ones")}</details>}
 
       {bag.length > 0 && (
         <div className={`mybag-list ${hold ? "is-holding" : ""}`} ref={listRef} aria-label="Clubs in your bag" role="list">
@@ -466,10 +468,11 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
                 <div className="bagrow-txt">
                   <div className="bagrow-nm">{c.name}</div>
                   <div className="bagrow-meta">{meta}</div>
+                  {tracked.has(c.id) && <div className="bagrow-meta" data-testid="bag-tracked">Tracked: about {fromYards(tracked.get(c.id)!.mid, unit)} with roll ({tracked.get(c.id)!.n} shots)</div>}
                 </div>
                 <div className="bagrow-d">
                   {c.carry != null
-                    ? <><b>{fromYards(c.carry, unit)}</b><span>{unitLabel(unit)} carry</span>{c.total != null && <span className="bagrow-tot">{fromYards(c.total, unit)} total</span>}</>
+                    ? <><b>{fromYards(c.carry, unit)}</b><span>{unitLabel(unit)} carry{c.carryEst ? <em className="bagrow-est"> est.</em> : null}</span>{c.total != null && <span className="bagrow-tot">{fromYards(c.total, unit)} total</span>}</>
                     : c.type === "putter" ? null : <span className="bagrow-none">No carry yet</span>}
                 </div>
                 <button type="button" className="bagrow-edit" ref={(el) => { if (el) editRefs.current.set(c.id, el); else editRefs.current.delete(c.id); }}

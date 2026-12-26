@@ -132,7 +132,7 @@ const ed = await adm("/api/admin/courses/mapedit", { id: cid, baseVersion: mv.sa
 ok(ed.ok, "E: the test course's map can be edited in the admin workspace (that is what it is for)");
 ok((await J(await post("/api/org/test-club/course-reset", GOLF, { reason: "x y z" }))).s === 403, "E: an ordinary golfer cannot reset it");
 ok((await J(await post("/api/org/test-club/course-reset", STAFF, { reason: "x y z" }))).s === 403, "E: test-club staff cannot reset it (platform owner only)");
-ok((await J(await post("/api/org/test-club/course-reset", OWN, {}))).s === 400, "E: a reset needs a reason");
+ok((await J(await post("/api/org/test-club/course-reset", OWN, {}))).s === 200, "E: the owner's reset asks for no written reason (P13)");
 const rs = await J(await post("/api/org/test-club/course-reset", OWN, { reason: "after editor testing" }));
 const mv2 = await adm(`/api/admin/courses/mapview?id=${cid}`);
 const h1b = mv2.saved.map.holes.find((h) => h.ref === 1);

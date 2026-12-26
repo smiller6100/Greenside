@@ -293,7 +293,8 @@ export function inPageAudit(opts) {
     // pinned to the viewport's top/bottom: fixed, or sticky on the vertical axis (a sticky-left table column still scrolls away)
     const pinned = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement) { const c = cssOf(n); if (c.position === "fixed" || (c.position === "sticky" && (c.top !== "auto" || c.bottom !== "auto"))) return n; } return null; };
     const judge = (el, r, what) => {
-      if (out.safeArea.length >= 20) return; const layer = pinned(el); const stop = layer ? layer.parentElement : null;
+      if (out.safeArea.length >= 20) return; if (el.matches("canvas.maplibregl-canvas") && r.left <= 0 && r.right >= W) return; // the map itself runs edge to edge on purpose; every control on it is still checked
+      const layer = pinned(el); const stop = layer ? layer.parentElement : null;
       const top = S.top && r.top < S.top - 1 && r.bottom > 2, bot = S.bottom && r.bottom > H - S.bottom + 1 && r.top < H - 2, lft = S.left && r.left < S.left - 1 && r.right > 2, rgt = S.right && r.right > W - S.right + 1 && r.left < W - 2;
       let edge = "";
       if (top && !room(el, "top", stop)) edge = "top";

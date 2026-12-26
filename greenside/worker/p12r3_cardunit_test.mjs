@@ -50,10 +50,10 @@ const C = await mk("Metric Pines Golf Club", 0, { holes: blueM, tees: teesM, def
 const v0 = (await raw(C.id)).version, rev0 = (await raw(C.id)).cardRev;
 { const noAdmin = await correct(C.id, { unit: "m", reason: "the printed card is metric", baseVersion: v0 }, false);
   const bad = await correct(C.id, { unit: "furlongs", reason: "the printed card is metric", baseVersion: v0 });
-  const noReason = await correct(C.id, { unit: "m", reason: "", baseVersion: v0 });
+  const noReason = await correct(C.id, { unit: "m", reason: "", baseVersion: v0, preview: true });
   const prev = await correct(C.id, { unit: "m", reason: "the printed card is metric", baseVersion: v0, preview: true });
   const r1 = await raw(C.id);
-  ok(noAdmin.status === 401 && bad.status === 400 && bad.j.error === "bad-unit" && noReason.j.error === "reason-required", "B: only an administrator, only yards or metres, only with a reason");
+  ok(noAdmin.status === 401 && bad.status === 400 && bad.j.error === "bad-unit" && noReason.j.ok, "B: only an administrator, only yards or metres; no written reason is asked for (P13)");
   ok(prev.j.ok && prev.j.preview && prev.j.unit === "m" && prev.j.changes.length === 1 && prev.j.changes[0].field === "unit" && prev.j.changes[0].from === null && prev.j.changes[0].to === "m" && r1.unit === null && r1.version === v0 && r1.cardRev === rev0, "B: a preview shows the unit change and writes nothing");
 }
 // ---------------------------------------------------------------- C. a wrong unit is not re-interpreted

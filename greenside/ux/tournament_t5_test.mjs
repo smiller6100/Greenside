@@ -147,7 +147,7 @@ try {
   if (!ONLY) {
     const S = await ctxFor(OWN, 390); const pg = S.pg;
     // 1a. pairing board: tap Ava (group 1) then Eve (group 2) swaps them
-    await pg.goto(`${base}/#/t/${PA}`, { waitUntil: "domcontentloaded" });
+    await pg.goto(`${base}/#/t/${PA}?cm=${ORG}`, { waitUntil: "domcontentloaded" });
     await tab(pg, "Manage"); await pg.waitForSelector(".t5-pair");
     const before = Object.fromEntries((await view(PA)).field.map((f) => [f.pid, f.group]));
     await pg.locator(".t5-golfer", { hasText: "Ava Reed" }).click();
@@ -180,7 +180,7 @@ try {
     ok(/#\/watch\/[A-Za-z0-9_-]+\/[A-Za-z0-9]{24}$/.test(watchLink) && !watchLink.includes(PA), "spectator link created (no event code in it)");
     ok(S.errs.length === 0, "organizer pages: no errors " + S.errs.join(" | "));
     // 1c. knockout: seed from the bracket panel
-    await pg.goto(`${base}/#/t/${MP}`, { waitUntil: "domcontentloaded" });
+    await pg.goto(`${base}/#/t/${MP}?cm=${ORG}`, { waitUntil: "domcontentloaded" });
     await tab(pg, "Manage"); await pg.waitForSelector(".t5-seed-card");
     await pg.getByRole("button", { name: /Seed bracket/ }).click();
     await settle(pg, 800);
@@ -209,7 +209,7 @@ try {
     ok(S.errs.length === 0, "bracket pages: no errors " + S.errs.join(" | "));
     // 1d. Course management lists the club's tournaments
     await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" });
-    await pg.locator("button:visible", { hasText: /^\s*(Tournaments|Compete)/ }).first().click(); // COURSE-COMP: Tournaments is its own CM section (O5), no longer under Outings
+    await pg.locator('[data-testid="cmd-card-tournaments"]').click(); // P13: its own card on the Course Management overview
     await pg.waitForSelector(".t5-orgtour");
     await pg.waitForFunction(() => document.querySelectorAll(".t5-orgtour-row").length >= 4, null, { timeout: 9000 }).catch(() => {});
     ok(await pg.locator(".t5-orgtour-row").count() >= 4, "Course management lists the club's tournaments");
@@ -301,7 +301,7 @@ try {
   for (const ap of ["coastal", "apex"]) for (const w of [390, 1280]) {
     const sfx = `${w}_${ap}`;
     const O = await ctxFor(OWN, w, ap); let pg = O.pg;
-    await pg.goto(`${base}/#/t/${PA}`, { waitUntil: "domcontentloaded" }); await tab(pg, "Manage"); await pg.waitForSelector(".t5-pair");
+    await pg.goto(`${base}/#/t/${PA}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await tab(pg, "Manage"); await pg.waitForSelector(".t5-pair");
     await pg.locator(".t5-golfer", { hasText: "Cal Diaz" }).click().catch(() => {});
     await pg.locator(".t5-pair").scrollIntoViewIfNeeded(); await settle(pg);
     await checkSurface(pg, ".t5-pair", `pairing board ${sfx}`);
@@ -309,12 +309,12 @@ try {
     await pg.locator(".t5-share").scrollIntoViewIfNeeded();
     await checkSurface(pg, ".t5-share", `sharing card ${sfx}`);
     await pg.locator(".t5-share").screenshot({ path: join(EVID, `t5_share_${sfx}.png`) });
-    await pg.goto(`${base}/#/t/${MP}`, { waitUntil: "domcontentloaded" }); await tab(pg, "Leaderboard"); await pg.waitForSelector(".t5-bracket"); await settle(pg);
+    await pg.goto(`${base}/#/t/${MP}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await tab(pg, "Leaderboard"); await pg.waitForSelector(".t5-bracket"); await settle(pg);
     await checkSurface(pg, ".t5-bracket", `bracket ${sfx}`);
     await shot(pg, `t5_bracket_organizer_${sfx}`);
     await pg.locator(".t5-bm").filter({ has: pg.getByRole("button", { name: /Record result|Change/ }) }).first().getByRole("button").click().catch(() => {});
     if (await pg.locator(".tn-sheet").count()) { await settle(pg, 300); await shot(pg, `t5_decide_sheet_${sfx}`, false); await pg.keyboard.press("Escape"); }
-    await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.locator("button:visible", { hasText: /^\s*(Tournaments|Compete)/ }).first().click(); // COURSE-COMP: Tournaments is its own CM section (O5), no longer under Outings await pg.waitForSelector(".t5-orgtour-flags"); await settle(pg, 500);
+    await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.locator('[data-testid="cmd-card-tournaments"]').click(); await pg.waitForSelector(".t5-orgtour-flags"); await settle(pg, 500); // P13: its own card
     await pg.locator(".t5-orgtour").scrollIntoViewIfNeeded();
     await checkSurface(pg, ".t5-orgtour", `course management tournaments ${sfx}`);
     await pg.locator(".t5-orgtour").screenshot({ path: join(EVID, `t5_coursemgmt_${sfx}.png`) });
@@ -348,7 +348,7 @@ try {
   // ======================================================== 5. revocation: organizer turns the link off
   {
     const O = await ctxFor(OWN, 390); const pg = O.pg;
-    await pg.goto(`${base}/#/t/${PA}`, { waitUntil: "domcontentloaded" }); await tab(pg, "Manage"); await pg.waitForSelector(".t5-share");
+    await pg.goto(`${base}/#/t/${PA}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await tab(pg, "Manage"); await pg.waitForSelector(".t5-share");
     await pg.getByRole("button", { name: /Turn off/ }).click();
     await pg.waitForSelector(".t5-share >> text=Create link");
     await O.ctx.close();

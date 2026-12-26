@@ -116,10 +116,10 @@ ok(rv2 && rv2.by === ACTOR && rv2.op === "admin-publish" && rv2.cardRev === card
 
 // ---- verified publish: the verified-conflict rule still applies
 await call("/api/admin/courses/mapdraft", { ...S, body: { id: C.id, op: "save", baseVersion: 2, holes: draftOf(s2.map.holes) } });
-const noEv = await call("/api/admin/courses/mappublish", { ...S, body: { id: C.id, baseVersion: 2, reason: "walked the course", verify: true } });
+const noEv = await call("/api/admin/courses/mappublish", { ...S, body: { id: C.id, baseVersion: 2, reason: "walked the course", verify: true, preview: true } });
 const p3 = await call("/api/admin/courses/mappublish", { ...S, body: { id: C.id, baseVersion: 2, reason: "walked the course", verify: true, evidence: "site visit 2026-12-22 with the superintendent (test)" } });
 const g3 = await golfer(); v = await view();
-ok(noEv.j.error === "evidence-required" && p3.j.ok && p3.j.verified === true && p3.j.version === 3 && g3.trusted === true && g3.geoState === "verified" && same(g3.conflict, [K]) && same(g3.holdHoles, [K]) && g3.guidance !== "withheld",
+ok(noEv.j.ok && noEv.j.preview && p3.j.ok && p3.j.verified === true && p3.j.version === 3 && g3.trusted === true && g3.geoState === "verified" && same(g3.conflict, [K]) && same(g3.holdHoles, [K]) && g3.guidance !== "withheld",
   `2: "Publish verified" does not bypass the scorecard: hole ${K} is flagged and still held on the verified map (conflict ${JSON.stringify(g3.conflict)}, hold ${JSON.stringify(g3.holdHoles)})`);
 ok(v.saved.verified === true && same(v.integrity.conflict, [K]) && same(v.integrity.hold, [K]) && v.issues.some((i) => i.code === "verified-conflict" && i.hole === K && i.severity === "block") && v.integrity.geoSig === p2.j.integrity.geoSig, "2: the admin view lists the verified conflict for the same geometry");
 

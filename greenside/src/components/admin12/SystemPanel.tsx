@@ -29,8 +29,8 @@ export default function SystemPanel({ adminKey }: { adminKey: string }) {
   };
   useEffect(() => { if (open && !d) void load(); /* eslint-disable-next-line */ }, [open]);
   const decide = async (path: string, id: string, decision: string, title: string) => {
-    const reason = await askText("Kept in the audit trail.", { title, label: "Reason", required: true, confirmLabel: "Record" } as any);
-    if (!reason) return;
+    const reason = await askText("A note is optional.", { title, label: "Note", confirmLabel: "Record" } as any);
+    if (reason == null) return;
     setMsg("");
     try {
       const r = await fetch(path, { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id, decision, reason }) });

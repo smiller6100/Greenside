@@ -29,6 +29,7 @@ const dialogs = [];
 const device = async (acc, w, h, mode) => { const ctx = await app.newCtx(browser, w, h, { acc, mode }); const pg = await ctx.newPage(); pg.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss().catch(() => {}); }); await pg.goto(`${base}/#/friends`, { waitUntil: "load" }); await pg.locator('[data-testid="friends"]').waitFor({ timeout: 8000 }); await pg.waitForFunction(() => !/Loading…/.test(document.querySelector('[data-testid="fr-friends"]')?.textContent || "Loading…"), null, { timeout: 8000 }); return { ctx, pg }; };
 const reload = async (pg) => { await pg.reload({ waitUntil: "load" }); await pg.locator('[data-testid="friends"]').waitFor({ timeout: 8000 }); await pg.waitForFunction(() => !/Loading…/.test(document.querySelector('[data-testid="fr-friends"]')?.textContent || "Loading…"), null, { timeout: 8000 }).catch(() => {}); };
 const layout = async (pg, tag) => {
+  await pg.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})))); // a sheet still sliding in measures 43.99
   const g = await pg.evaluate(() => { const vw = document.documentElement.clientWidth; const bad = [], small = [];
     for (const e of document.querySelectorAll('[data-testid="friends"] button, [data-testid="friends"] input, [data-testid="fr-view"] button')) { const r = e.getBoundingClientRect(); if (!r.width || !r.height) continue;
       if (r.right > vw + 0.5 || r.left < -0.5) bad.push(e.textContent || e.getAttribute("aria-label"));
@@ -44,7 +45,8 @@ const A = await device(ANA, 390, 844, "coastal"), B = await device(BEN, 1280, 90
 
 // ---- 1. request by username, acceptance ----
 ok((await B.pg.locator('[data-testid="fr-friends"] .fr-empty').innerText()) === "No friends yet. Send a request with their username above.", "1: Ben starts with no friends");
-ok(!(await B.pg.locator('[data-testid="fr-share-rounds"]').isChecked()) && !(await B.pg.locator('[data-testid="fr-share-stats"]').isChecked()), "1: both privacy switches start off");
+{ const on = await B.pg.locator('[data-testid^="fr-share-"]').evaluateAll((xs) => xs.map((x) => [x.dataset.testid.slice(9), x.checked]));
+  ok(JSON.stringify(on) === JSON.stringify([["rounds", false], ["cards", false], ["stats", false], ["hcp", false], ["friends", false], ["find", true]]), `1: six separate privacy switches; everything that shows golf starts off (${JSON.stringify(on)})`); }
 await B.pg.locator('[data-testid="fr-add-in"]').fill("ana"); await B.pg.locator('[data-testid="fr-add-go"]').click();
 await until(async () => /No golfer/.test(await msg(B.pg).innerText()));
 ok((await msg(B.pg).innerText()) === "No golfer has that exact username or code. Check the spelling and try again.", "1: part of a username finds nobody, and says so");
@@ -59,6 +61,10 @@ ok((await inc.count()) === 1 && /Ben Ross\s*@ben_golf/.test(await inc.innerText(
 ok((await inc.locator("button").allInnerTexts()).join("|") === "Accept|Decline|Block", "1: she can Accept, Decline or Block");
 await layout(A.pg, "1 Ana 390 (request waiting)");
 await shot(A.pg, "wsg_friends_request_390.png");
+// P13, owner report: typing the username of someone whose request is waiting must not accept it.
+await A.pg.locator('[data-testid="fr-add-in"]').fill("@ben_golf"); await A.pg.locator('[data-testid="fr-add-in"]').press("Enter");
+await until(async () => /already sent you a request/.test(await msg(A.pg).innerText()));
+ok((await msg(A.pg).innerText()) === "Ben Ross has already sent you a request. Accept or decline it below." && (await inc.count()) === 1 && (await A.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 0, "1: Ana adds Ben while his request waits: she is not made his friend, and is told to accept or decline");
 await inc.locator("button", { hasText: "Accept" }).click();
 await until(async () => (await A.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 1);
 ok((await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0 && /Ben Ross/.test(await A.pg.locator('[data-testid="fr-friends"] .fr-row').innerText()) && (await msg(A.pg).innerText()) === "You and Ben Ross are now friends.", "1: after Accept, Ben is in Ana's friends and the request is gone");
@@ -98,6 +104,32 @@ await until(async () => (await api("/api/friends", ANA)).privacy.rounds === fals
   await closeView(B.pg); }
 await shot(A.pg, "wsg_friends_list_390.png");
 await layout(A.pg, "2 Ana 390 (friends + privacy)");
+
+// ---- P13. one scorecard, handicap, friends list, everything private ----
+for (const k of ["rounds", "cards", "hcp", "friends"]) { await A.pg.locator(`[data-testid="fr-share-${k}"]`).check(); await until(async () => (await api("/api/friends", ANA)).privacy[k] === true); }
+await api("/api/account/round", ANA, { code: "WSGF2", me: "p1", savedAt: T + 864e5, endedAt: T + 864e5, courseName: "Virtual Dunes", course: [], players: [{ id: "p1", name: "Ana" }], scores: {}, imported: true, handicapExcluded: true, eventId: "-", sim: { v: 1, holes: 18, course: holes, scores: Object.fromEntries(holes.map((h) => [h.num, 3])), stats: {} }, source: "casual" }, "PUT");
+{ const v = await openAna(B.pg);
+  const rows = v.locator('[data-testid="fr-view-rounds"] .pf-cr');
+  ok((await rows.count()) === 2 && /^Virtual Dunes.*Simulator/.test((await rows.nth(0).innerText()).replace(/\n/g, " ")) && !/Simulator/.test(await rows.nth(1).innerText()), "P13: a simulator round carries a Simulator tag; the outdoor round does not");
+  ok(/^Handicap\s*–$/.test((await v.locator('[data-testid="fr-view-hcp"]').innerText()).trim()), "P13: with too few rounds for a handicap a dash is shown, not zero");
+  await v.locator('[data-testid="fr-view-friends"]').waitFor();
+  await layout(B.pg, "P13 Ben 1280 (friend view with everything shared)"); await shot(B.pg, "p13_friend_view_1280.png");
+  await rows.nth(1).click(); const c = v.locator('[data-testid="fr-view-card"]'); await c.waitFor();
+  const ct = (await c.innerText()).replace(/\s+/g, " ");
+  ok(/78 \(\+6\)/.test(ct) && /Ana Ruiz/.test(ct) && !/Hiddenpartner|WSGF/.test(await v.innerText()), "P13: tapping the round opens Ana's scorecard: her line only");
+  await layout(B.pg, "P13 Ben 1280 (scorecard)"); await shot(B.pg, "p13_friend_card_1280.png");
+  await B.pg.goBack(); await rows.first().waitFor();
+  ok((await c.count()) === 0 && (await v.count()) === 1, "P13: Back returns from the scorecard to Ana, not off the page");
+  await closeView(B.pg); }
+{ const P = await device(BEN, 390, 844, "apex"); const v = await openAna(P.pg); await v.locator('[data-testid="fr-view-friends"]').waitFor(); await layout(P.pg, "P13 Ben 390 dark (friend view)"); await shot(P.pg, "p13_friend_view_390_dark.png");
+  await v.locator('[data-testid="fr-view-rounds"] .pf-cr').nth(1).click(); await v.locator('[data-testid="fr-view-card"]').waitFor(); await layout(P.pg, "P13 Ben 390 dark (scorecard)"); await shot(P.pg, "p13_friend_card_390_dark.png"); await P.ctx.close(); }
+{ const c = await A.pg.evaluate(() => ["fr-share-rounds"].map((t) => { const e = document.querySelector(`[data-testid="${t}"]`); e.style.transition = "none"; const on = getComputedStyle(e).backgroundColor; e.checked = false; const off = getComputedStyle(e).backgroundColor; e.checked = true; e.style.transition = ""; return [on, off]; })[0]);
+  ok(c[0] !== c[1], `P13: a switch that is on is coloured differently from one that is off (${c.join(" / ")})`); }
+await shot(A.pg, "p13_privacy_390.png");
+await A.pg.locator('[data-testid="fr-make-private"]').click(); await A.pg.locator('[data-testid="fr-all-private"]').waitFor();
+ok(!!(await until(async () => Object.values((await api("/api/friends", ANA)).privacy).every((x) => x === false))) && (await A.pg.locator('[data-testid^="fr-share-"]:checked').count()) === 0, "P13: one tap makes everything private, on her account");
+{ const v = await openAna(B.pg); ok((await v.locator('[data-testid="fr-view-private"]').count()) === 1 && !/Pebble Creek|Virtual/.test(await v.innerText()), "P13: and Ben sees nothing the next time he opens her"); await closeView(B.pg); }
+await A.pg.locator('[data-testid="fr-share-find"]').check(); await until(async () => (await api("/api/friends", ANA)).privacy.find === true);
 
 // ---- 3. removal is immediate; a stranger sees nothing ----
 { const E = await device(EVE, 390, 844, "coastal");

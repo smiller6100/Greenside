@@ -390,7 +390,8 @@ async function auditView(label, pg, errs, { expectHole = 8, wantPutts = true, ca
   const tot = await box(pg, ".glmap-tot"), cvb = await box(pg, ".glmap-canvas");
   ok(!!tot && !!cvb && tot.x + tot.width >= cvb.x + cvb.width - 14 && tot.y - cvb.y <= 80 && tot.y - cvb.y >= 50, `${label}: totals card top-right under the hole header (${tot && Math.round(tot.x + tot.width - cvb.x)}, ${tot && Math.round(tot.y - cvb.y)})`);
   ok(!/tap to score/i.test(await pg.locator(".glmap").innerText().catch(() => "")), `${label}: no "Tap to score" label`);
-  ok((await pg.locator(".glmap-panel .gpcl-name").count()) === 1, `${label}: club recommendation from My Bag in the shared panel`);
+  const noAdvice = /tournament/i.test(label); // P13 I: a competition keeps distances and loses advice (Rule 4.3a). The league round here is an ordinary round filed later; one STARTED by a league is covered in p13_caddie_app_test
+  ok((await pg.locator(".glmap-panel .gpcl-name").count()) === (noAdvice ? 0 : 1) && (!noAdvice || (await pg.locator(".gpcl-plays").count()) === 0), `${label}: ${noAdvice ? "no club or plays-like number in a competition" : "a club from My Bag in the shared panel"}`);
   ok((await pg.locator(".glmap-dock").count()) === (canScore ? 1 : 0), `${label}: score dock ${canScore ? "present" : "absent (read only)"}`);
   if (canScore) ok((await pg.locator(".glmap-dock .gdk-lbl", { hasText: "Putts" }).count()) === (wantPutts ? 1 : 0), `${label}: putts in the dock ${wantPutts ? "present" : "absent (team-ball rule)"}`);
   ok((await pg.locator(".glmap-gearbtn").count()) === 1, `${label}: gear menu (map tools)`);
@@ -434,7 +435,7 @@ async function auditInteractive(label, pg) {
   ok(cap === "From you", `${label}: GPS on -> distances measured from you ("${cap}")`);
   await pg.click(".glmap-gearbtn"); await pg.waitForTimeout(150);
   const items = (await pg.locator(".glmap-menu").innerText().catch(() => "")).replace(/\s+/g, " ");
-  ok(/Recenter hole/.test(items) && /Stop GPS tracking/.test(items) && /club tips/.test(items) && /Track my shots/.test(items) && /About these yardages/.test(items), `${label}: same gear-menu tools (${items})`);
+  ok(/Recenter hole/.test(items) && /Stop GPS tracking/.test(items) && (/tournament/i.test(label) ? /Club suggestions are off/ : /Smart Caddie/).test(items) && /Track my shots/.test(items) && /About these yardages/.test(items), `${label}: same gear-menu tools (${items})`);
   await pg.locator(".glmap-menu button", { hasText: "Track my shots" }).click().catch(() => {});
   await pg.waitForTimeout(250);
   ok((await pg.locator(".shots-sheet .markbtn").count()) === 1, `${label}: shot tracking sheet with Mark button`);

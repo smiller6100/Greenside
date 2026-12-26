@@ -293,7 +293,11 @@ ok((await get(`/api/org/${org}/display?c=${SECOND.id}`, null, k(key2))).s === 40
   const wkey = (await post(`/api/org/${org}/tournament/${tr.code}/share`, A, { action: "create" })).key;
   const e1 = await wx(wkey);
   ok(e1.s === 200 && e1.ok && e1.brand.title === "Members Charity Classic" && e1.state === "mapped" && e1.course.name === "Riverside Links" && e1.map.holes.length === 18, `F: the spectator link gets the branding and the course drawing (${e1.s} ${e1.state} ${e1.map && e1.map.holes.length})`);
-  ok(Object.keys(e1).sort().join() === "brand,course,map,ok,s,state" && !/Eve Lund|markers|"lat"|"lng"/.test(JSON.stringify(e1)) && !JSON.stringify(e1).includes(tr.code) && !JSON.stringify(e1).includes(G.id), `F: nothing else: no golfer, no marker, no coordinates, no code (${Object.keys(e1).sort().join()})`);
+  // every word the answer carries (names, values and keys, not the picture's bytes or the drawing's numbers: a code made only of
+  // digits, about one in 200, also turns up inside 185 kB of coordinates)
+  const said = (v) => (typeof v === "string" ? (v.startsWith("data:image/") ? "" : v + "\n") : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => (Array.isArray(v) ? "" : k + "\n") + said(x)).join("") : "");
+  ok(said({ a: [{ note: "x" + tr.code }] }).includes(tr.code) && said({ [tr.code]: 1 }).includes(tr.code), "F: (the check itself finds a code in a value or a key)");
+  ok(Object.keys(e1).sort().join() === "brand,course,map,ok,s,state" && !/Eve Lund|markers|"lat"|"lng"/.test(JSON.stringify(e1)) && !said(e1).includes(tr.code) && !said(e1).includes(G.id), `F: nothing else: no golfer, no marker, no coordinates, no code (${Object.keys(e1).sort().join()})`);
   ok((await wx(null)).s === 403 && (await wx("WRONGKEY123")).s === 403 && (await wx(wkey, org9)).s === 403 && (await wx(tvk)).s === 403, "F: no key, a wrong key, the right key at another club and a DISPLAY key are all refused (403)");
   const c0 = osmCalls; await wx(wkey); ok(osmCalls === c0, "F: the spectator page never causes a provider request");
   const wkey2 = (await post(`/api/org/${org}/tournament/${tr.code}/share`, A, { action: "rotate" })).key;

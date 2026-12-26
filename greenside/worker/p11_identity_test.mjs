@@ -120,7 +120,7 @@ ok(Math.abs((await row(RID)).lat - (before.lat + 0.001)) < 1e-9 && (await row(RI
 const ADM = { "x-admin-key": "K" };
 { const cur = await row(RID); const L = (b) => api("/api/admin/courses/location", { id: RID, ...b }, ADM);
   ok((await api("/api/admin/courses/location", { id: RID, lat: 1, lng: 1, reason: "x x", evidence: "y y y y y y", expect: null })).status === 401, "location correction is admin-only");
-  ok((await L({ lat: 44, lng: -89, reason: "moved", expect: { lat: cur.lat, lng: cur.lng } })).body.error === "evidence-required", "location correction needs evidence");
+  ok((await L({ lat: 44, lng: -89, expect: { lat: cur.lat, lng: cur.lng }, preview: true })).body.ok, "a location correction asks for no written reason or evidence (P13)");
   ok((await L({ lat: 44, lng: -89, reason: "moved", evidence: "clubhouse survey 2026" })).body.error === "expect-required", "location correction must state the location it replaces");
   const st = await L({ lat: 44, lng: -89, reason: "moved", evidence: "clubhouse survey 2026", expect: { lat: 1, lng: 1 } });
   ok(st.status === 409 && st.body.error === "location-conflict", "a stale expected location is refused (409)");

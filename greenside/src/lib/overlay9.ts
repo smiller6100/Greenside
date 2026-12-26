@@ -78,6 +78,10 @@ function ensureListeners() {
   window.addEventListener("keydown", onKey, true);
 }
 
+/** Change the page after a dialog was just answered: a closing overlay is still taking its own history entry back, and a
+ *  hash set in that moment is undone by it. */
+export function afterOverlay(go: () => void): void { setTimeout(() => (backPending ? pushQueue.push(go) : go()), 0); }
+
 /** Number of overlays currently open (used by tests and by the PWA update prompt). */
 export function openOverlayCount(): number { return stack.length; }
 

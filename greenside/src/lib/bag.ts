@@ -1,7 +1,10 @@
 // B5 — My Bag: the golfer's clubs and their typical carry distances, used to suggest a club on the hole
 // view. Mirrors courses.ts exactly: identity-scoped localStorage, a debounced pusher injected by account.ts
 // (so this file stays account-free and reuses the ONE preference-sync architecture — no parallel system).
-// Distances are ALWAYS golfer-entered; nothing here fabricates a distance or overwrites one silently.
+// Distances are the golfer's own, or a starter estimate from their own 7 iron marked `carryEst`; a distance they entered
+// is never overwritten.
+
+import { STANDARD_SET, loftRatio, usualLoft } from "./caddie";
 
 export type ClubType = "driver" | "wood" | "hybrid" | "iron" | "wedge" | "putter" | "custom";
 
@@ -14,6 +17,7 @@ export interface Club {
   model?: string;
   carry?: number | null;   // golfer-entered typical CARRY distance (the number recommendations use)
   total?: number | null;   // optional golfer-entered typical TOTAL distance
+  carryEst?: boolean;      // P13: `carry` is a starter estimate (from the golfer's 7 iron), not a distance they entered
   order: number;           // display/sort order (longest→shortest by convention)
   orderAt?: number;        // when `order` last changed (ms) — the ORDER's own merge clock (see mergeBags)
   updatedAt: number;       // last CONTENT change (ms) — for concurrent-device merge
@@ -126,6 +130,15 @@ export function updateClub(id: string, patch: Partial<Club>): void {
   const list = readAll(); const i = list.findIndex((x) => x.id === id); if (i < 0) return;
   list[i] = { ...list[i], ...patch, id, updatedAt: Date.now(), removedAt: undefined };
   write(list);
+}
+/** P13 — starter estimates: the golfer gives the carry of their 7 iron, and clubs WITHOUT a carry get an estimate from
+ *  their loft. A distance the golfer entered is never touched. An empty bag gets a standard set first. */
+export function estimateBag(sevenYds: number): number {
+  const v = Math.round(Number(sevenYds)); if (!(v >= 40 && v <= 260)) return 0;
+  if (!getBag().length) for (const c of STANDARD_SET) addClub({ type: c.type, name: c.name, loft: c.loft, carry: null });
+  let n = 0; const list = readAll(), now = Date.now(); const own = list.some((c) => alive(c) && Number(c.carry) > 0 && !c.carryEst);
+  list.forEach((c, i) => { if (!alive(c) || c.type === "putter" || (Number(c.carry) > 0 && !c.carryEst)) return; const loft = usualLoft(c); if (loft == null) return; const seven = c.type === "iron" && /\b7/.test(c.name); list[i] = { ...c, carry: Math.round(v * loftRatio(loft)), carryEst: !(seven && !own) || undefined, updatedAt: now }; n++; });
+  if (n) write(list); return n;
 }
 export function removeClub(id: string): void {
   const list = readAll(); const i = list.findIndex((x) => x.id === id); if (i < 0) return;

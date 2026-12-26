@@ -120,11 +120,12 @@ const pg = S.pg;
 let CODE = "";
 try {
   // ---- 1. organizer: hub → create (3 decisions + More options) → publish ----
-  await pg.goto(`${base}/#/tournaments`, { waitUntil: "domcontentloaded" });
-  await pg.waitForSelector("text=Riverside Golf Club");
-  ok(await pg.getByRole("button", { name: "New tournament" }).isVisible(), "hub shows the club with New tournament for a manager");
+  // P13: a club's tournaments are made in Course Management; the golfer's Tournaments page no longer lists the club
+  await pg.goto(`${base}/#/org/tournaments`, { waitUntil: "domcontentloaded" });
+  await pg.getByRole("link", { name: /New tournament/ }).waitFor();
+  ok(true, "Course Management offers New tournament to a manager");
   await shot(pg, "hub_390_signature");
-  await pg.getByRole("button", { name: "New tournament" }).click();
+  await pg.getByRole("link", { name: /New tournament/ }).click();
   await pg.waitForSelector(".tn-setup");
   ok(await pg.locator(".tn-adv").count() === 0, "setup opens with only the essentials (More options collapsed)");
   await shot(pg, "setup_390_signature_essentials");
@@ -143,7 +144,7 @@ try {
   await shot(pg, "setup_390_signature_more_options");
   await pg.getByRole("button", { name: "Publish and open registration" }).click();
   await pg.waitForURL(/#\/t\/[A-Z0-9]+/);
-  CODE = pg.url().split("#/t/")[1];
+  CODE = pg.url().split("#/t/")[1].split("?")[0];
   // T6: events now default to the consent name policy (golfers see initials unless a golfer opts in).
   // This gate asserts full names on the golfer views, so the organizer chooses "Full names" here.
   ok((await api(`/api/org/${ORG}/tournament/${CODE}/share`, SAM, { action: "settings", names: "full" })).s === 200, "organizer chooses full names for the event page");
@@ -307,7 +308,7 @@ try {
   await shot(pg, "t2_setup_390_rounds_cut");
   await pg.getByRole("button", { name: "Publish and open registration" }).click();
   await pg.waitForURL(/#\/t\/[A-Z0-9]+/);
-  const C2 = pg.url().split("#/t/")[1];
+  const C2 = pg.url().split("#/t/")[1].split("?")[0];
   await pg.waitForSelector(".tn-hero .cx-title");
   ok((await pg.locator(".tn-hero-facts").innerText()).includes("2-round"), "hero says 2-round gross stroke play");
   ok((await pg.locator(".tn-hero-facts").innerText()).toLowerCase().includes("top 3"), "hero shows the cut rule");

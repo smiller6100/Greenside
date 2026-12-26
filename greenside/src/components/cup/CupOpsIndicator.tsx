@@ -6,6 +6,7 @@
 // detailed, never sent as the current golfer). Renders nothing when everything is saved.
 // CupOpsFlusher: mounted once at app level; sends queued Cup ops from anywhere in the app whenever the identity
 // that made them is the identity held now (the open Cup screen sends its own).
+import { eventHash } from "../../lib/navRoutes"; import { inMgmt, staffRec } from "../../lib/compContext"; // P13-NAV
 import { useEffect, useState } from "react";
 import { CloudUpload, AlertTriangle, ChevronRight, RefreshCw } from "lucide-react";
 import { cupOpsOverview, flushAllCups, onCupOps, type CupOpsRow } from "../../lib/cupOpsCore";
@@ -43,7 +44,7 @@ export function CupOpsIndicator({ exceptCode }: { exceptCode?: string }) {
           r.upgrade ? `${plural(r.upgrade, "change")} need the app update — reload to send` : "",   // CUP3
         ].filter(Boolean).join(" · ");
         return (
-          <button key={r.code + "|" + r.matchId} className="cupops-row" onClick={() => { location.hash = `#/cup/${r.code}${r.matchId ? "?match=" + encodeURIComponent(r.matchId) : ""}`; }}
+          <button key={r.code + "|" + r.matchId} className="cupops-row" onClick={() => { const to = eventHash("cup", r.code, inMgmt("cup", r.code) ? staffRec("cup", r.code)?.orgId || "" : ""); /* P13-NAV: staff changes reopen where they were made */ location.hash = to + (r.matchId ? (to.includes("?") ? "&" : "?") + "match=" + encodeURIComponent(r.matchId) : ""); }}
             aria-label={`Open ${r.name}${r.match ? ", " + r.match : ""}: ${parts}`}>
             <span className="cupops-txt"><b>{r.name}{r.match ? <> · {r.match}</> : null}</b><em>{parts}</em></span>
             <ChevronRight size={16} aria-hidden />

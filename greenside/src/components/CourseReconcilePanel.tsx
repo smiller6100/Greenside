@@ -1,13 +1,13 @@
 // P11 — course reconciliation (Home -> Admin -> Manage courses). Three queues, one place:
 //   Possible duplicates  every pair the catalog found, with its evidence and verdict. "Review" shows the exact merge
-//                        plan (a preview bound to the records as they are now); applying it needs a reason, and an
-//                        uncertain pair also needs evidence and the typed confirmation. Distinct courses can't be merged.
+//                        plan (a preview bound to the records as they are now); it is applied with one
+//                        tap, and an uncertain pair is confirmed once. Distinct courses can't be merged.
 //   Merge history        who, when and why; any merge can be undone.
-//   Identity conflicts   provider ids that point at two records, or listings that disagree; resolved with a note.
+//   Identity conflicts   provider ids that point at two records, or listings that disagree; resolved with one tap, a note is optional.
 // Nothing here deletes a record: a merged record keeps resolving to its survivor.
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { askText } from "./ui/ask9";
+import { askConfirm } from "./ui/ask9";
 
 type Tab = "dupes" | "history" | "conflicts";
 
@@ -20,9 +20,6 @@ export default function CourseReconcilePanel({ adminKey, onOpen }: { adminKey: s
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<string>("");       // pair key under review
   const [plan, setPlan] = useState<any>(null);         // preview answer (plan + token)
-  const [reason, setReason] = useState("");
-  const [evidence, setEvidence] = useState("");
-  const [confirm, setConfirm] = useState("");
   const [msg, setMsg] = useState("");
   const H = { "x-admin-key": adminKey, "content-type": "application/json" };
   const get = async (p: string) => (await fetch(p, { headers: H })).json() as Promise<any>;
@@ -37,37 +34,31 @@ export default function CourseReconcilePanel({ adminKey, onOpen }: { adminKey: s
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const key = (p: any) => `${p.a.id}>${p.b.id}`;
   const review = async (p: any, survivor: string, absorbed: string) => {
-    setMsg(""); setPlan(null); setConfirm(""); setOpen(key(p));
-    const r = await post("/api/admin/courses/merge", { survivor, absorbed, reason: "preview", preview: true }).catch(() => null);
+    setMsg(""); setPlan(null); setOpen(key(p));
+    const r = await post("/api/admin/courses/merge", { survivor, absorbed, preview: true }).catch(() => null);
     if (!r?.ok) { setMsg(r?.error === "distinct-courses" ? "These are different courses; they can't be merged." : "Couldn't build the merge plan."); return; }
     setPlan({ ...r, survivor, absorbed, verdict: p.verdict });
   };
   const apply = async () => {
     if (!plan) return;
     setMsg("");
-    const r = await post("/api/admin/courses/merge", { survivor: plan.survivor, absorbed: plan.absorbed, reason: reason.trim(), evidence: evidence.trim(), confirm: confirm.trim(), previewToken: plan.previewToken, opId: `rc-${plan.previewToken}` }).catch(() => null);
+    const r = await post("/api/admin/courses/merge", { survivor: plan.survivor, absorbed: plan.absorbed, confirm: plan.expected, previewToken: plan.previewToken, opId: `rc-${plan.previewToken}` }).catch(() => null);
     if (!r?.ok) {
-      setMsg(r?.error === "reason-required" ? "Add a reason."
-        : r?.error === "evidence-required" ? "This pair isn't certain: add the evidence you checked (club, card, map)."
-        : r?.error === "confirm-required" ? `Type exactly: ${r.expected}`
-        : r?.error === "stale-preview" ? "One of these records changed since the preview. Review it again."
+      setMsg(r?.error === "stale-preview" ? "One of these records changed since the preview. Review it again."
         : r?.error === "distinct-courses" ? "These are different courses; they can't be merged."
         : "Couldn't merge.");
       if (r?.error === "stale-preview") setPlan(null);
       return;
     }
-    setPlan(null); setOpen(""); setReason(""); setEvidence(""); setConfirm(""); void load();
+    setPlan(null); setOpen(""); void load();
   };
   const undo = async (m: any) => {
-    const why = (await askText("Why undo this merge?", { required: true, confirmLabel: "Undo merge", danger: true })) || "";
-    if (why.trim().length < 3) return;
-    const r = await post("/api/admin/courses/unmerge", { mergeId: m.id, reason: why.trim() }).catch(() => null);
+    if (!(await askConfirm("Undo this merge? Both records come back as they were.", { confirmLabel: "Undo merge" }))) return;
+    const r = await post("/api/admin/courses/unmerge", { mergeId: m.id }).catch(() => null);
     setMsg(r?.ok ? (r.notes?.length ? `Undone. ${r.notes.join("; ")}.` : "Undone.") : "Couldn't undo that merge."); void load();
   };
   const resolve = async (c: any) => {
-    const note = (await askText("How was this conflict resolved?", { required: true, confirmLabel: "Mark resolved" })) || "";
-    if (note.trim().length < 3) return;
-    await post("/api/admin/courses/conflicts/resolve", { id: c.id, resolution: note.trim() }).catch(() => null); void load();
+    await post("/api/admin/courses/conflicts/resolve", { id: c.id }).catch(() => null); void load();
   };
   const openConf = (conflicts || []).filter((c) => !c.resolved);
   const side = (s: any) => <span><b>{s.name}</b>{s.where ? ` · ${s.where}` : ""}<em> · {s.holes} holes{s.verified ? " · verified" : ""}{s.coordSrc ? ` · location: ${s.coordSrc}` : " · no location"}{Object.keys(s.ext || {}).length ? ` · ${Object.entries(s.ext).map(([k, v]) => `${k} ${v}`).join(", ")}` : ""}</em></span>;
@@ -96,12 +87,8 @@ export default function CourseReconcilePanel({ adminKey, onOpen }: { adminKey: s
             <div className="crc-plan" data-testid="merge-plan">
               <div className="cqa-row">Keep <b>{plan.plan.survivor.name}</b>; <b>{plan.plan.absorbed.name}</b> becomes an alias and its old links keep working.</div>
               <div className="cqa-row cqa-info">Provider ids moved: {plan.plan.mappingsMoved.length ? plan.plan.mappingsMoved.map((m: any) => `${m.provider} ${m.extId}`).join(", ") : "none"} · Location: {plan.plan.survivorLocation === "unchanged" ? "unchanged (keeps its map)" : "taken from the merged record"} · Its scorecard is kept as a candidate; the kept card doesn't change.</div>
-              <input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 200))} placeholder="Reason" aria-label="Merge reason" />
-              {plan.verdict === "ambiguous" && <>
-                <input value={evidence} onChange={(e) => { setEvidence(e.target.value.slice(0, 300)); setMsg(""); }} placeholder="Evidence (club website, scorecard, map)" aria-label="Merge evidence" />
-                <input value={confirm} onChange={(e) => setConfirm(e.target.value.slice(0, 200))} placeholder={plan.expected} aria-label="Type the confirmation" />
-              </>}
-              <div className="crc-act"><button className="primary sm" onClick={apply} disabled={reason.trim().length < 3}>Merge</button><button className="ghostbtn sm" onClick={() => { setOpen(""); setPlan(null); }}>Cancel</button></div>
+              {plan.verdict === "ambiguous" && <div className="cqa-row cqa-warn">It is not certain that these two are the same course. Merge only if you know they are. You can undo it.</div>}
+              <div className="crc-act"><button className="primary sm" onClick={apply}>Merge</button><button className="ghostbtn sm" onClick={() => { setOpen(""); setPlan(null); }}>Cancel</button></div>
             </div>
           )}
         </div>

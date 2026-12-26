@@ -15,6 +15,9 @@
 //  10 presentation: 390 / 320 / 1280, Signature / Daylight / Battery, no horizontal overflow, 44px targets, text
 //     contrast >= 4.5:1, render time of the touched screens
 // Screenshots -> docs/review/commish/. Needs: npx vite build + worker_bundle.mjs. Port: COMMISH_PORT (default 8991).
+import { evidenceDir } from "./evidence_dir.mjs";
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -22,8 +25,8 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.COMMISH_PORT) || 8991, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "commish"); mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.COMMISH_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = evidenceDir(ROOT, "commish");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 5000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(20); } return true; };
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
@@ -118,7 +121,7 @@ const INIT = ([acc, code, tok]) => {
   window.__outcomes = []; addEventListener("gs-cupop", (e) => window.__outcomes.push(e.detail));
   window.__outboxDump = () => new Promise((res) => { setTimeout(() => res([]), 4000); try { const r = indexedDB.open("gss-outbox", 1); r.onsuccess = () => { const db = r.result; try { const q = db.transaction("kv", "readonly").objectStore("kv").getAll(); q.onsuccess = () => { db.close(); res(q.result.filter((v) => v && v.opId)); }; } catch { res([]); } }; r.onerror = () => res([]); } catch { res([]); } });
 };
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function newCtx(acc, { tok = null, w = 390, h = 844 } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
@@ -391,7 +394,7 @@ ok(lpg.errs.length === 0 && gmp.errs.length === 0, `9: no page errors (${[...lpg
   const cl = await post(`/api/org/${ORG}/league`, { name: "Club League" }, authH(MGRA));
   const lctx2 = await newCtx(MACC); await lctx2.addInitScript(([id, code, g]) => { if (!localStorage.getItem("gs:staff9:" + id)) localStorage.setItem("gs:staff9:" + id, JSON.stringify({ v: 1, league: { [code]: { grant: g, name: "Club League", at: Date.now() } }, cup: {} })); sessionStorage.setItem("gs:ctx9:mgmt:league:" + code, id); }, [MACC.id, cl.code, cl.adminSecret]); // CTX9 correction: seeded as Course Management keeps it (staff store + management context), not in the personal gs:leagues
   const lp2 = await newPage(lctx2);
-  await lp2.goto(`${base}/#/leagues/${cl.code}`, { waitUntil: "domcontentloaded" }); await lp2.waitForSelector(".lgx-tabs", { timeout: 12000 }).catch(() => {});
+  await lp2.goto(`${base}/#/leagues/${cl.code}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await lp2.waitForSelector(".lgx-tabs", { timeout: 12000 }).catch(() => {});
   await lp2.locator(".lgx-tabs .seg-btn", { hasText: "Roster" }).click().catch(() => {}); await lp2.waitForTimeout(300);
   ok(await lp2.locator('.cmx-card [data-testid="commish-club"]').isVisible() && await lp2.locator(".cmx-card .cmx-add").count() === 0, "11 club league: the Commissioners card says the club's staff run it");
   await shot(lp2, "league_club_commish_390", ["coastal"]);

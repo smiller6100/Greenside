@@ -2,6 +2,9 @@
 // (miniflare, no network). Candidate earlier maps with provenance (where stored, source, who/when, holes, verified, why
 // the automatic copy refused); explicit identity confirmation (typed sentence + name); verified-map protection; history.
 // Screenshots -> docs/review/lgcid/ (390x844 signature + daylight, 1280 signature). Port: LGCID_CM_PORT (default 18953).
+import { evidenceDir } from "./evidence_dir.mjs";
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -10,8 +13,8 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.LGCID_CM_PORT) || 18953, DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "lgcid"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.LGCID_CM_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const EVID = evidenceDir(ROOT, "lgcid"); const SHOT = process.env.SHOTS !== "0";
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   outboundService: async () => new Response("blocked in tests", { status: 503 }),
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
@@ -39,7 +42,7 @@ const acc = await (await mf.dispatchFetch(base + "/api/account/signup", { method
 
 // P7 (INTEL-NAV O5-21): "Course data admin" is in the menu only for club members, so the admin owns a club.
 await mf.dispatchFetch(base + "/api/org/create", { method: "POST", headers: { "x-account-id": acc.accountId, "x-account-secret": acc.secret, "content-type": "application/json" }, body: JSON.stringify({ name: "LGCID Admin Club" }) });
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const errs = [];
 async function adminPage(w, h) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
@@ -56,7 +59,7 @@ async function adminPage(w, h) {
 const openClaim = async (pg, name) => {
   await pg.locator(".cda-nav button", { hasText: "Courses" }).click(); await pg.locator(".cda-search input").fill(name); await pg.locator(".cda-row", { hasText: name }).first().click(); // P12 §3: the full-screen workspace (database -> course -> Scorecard tab)
   await pg.locator('[data-testid="course-qa"]').waitFor({ timeout: 8000 });
-  await pg.getByRole("button", { name: /Earlier maps for this course/ }).click();
+  await pg.locator('[data-testid="course-advanced"] > summary').click(); await pg.getByRole("button", { name: /Earlier maps for this course/ }).click();
   await pg.locator('[data-testid="map-claim"] .cqa-h').first().waitFor({ timeout: 8000 });
   return pg.locator('[data-testid="map-claim"]');
 };
@@ -73,23 +76,18 @@ try {
   const txt = (await mc.innerText()).replace(/\s+/g, " ");
   ok(/Stored under a coordinate only/.test(txt) && /45\.1001,-90\.1002 · 0 m from the course/.test(txt) && /crowd · mapped as "Pat \(hand-mapped\)"/.test(txt) && /18 holes · v1 · not verified/.test(txt), `candidate shows where it was stored, source, who and holes (${txt.slice(0, 260)})`);
   ok(/Automatic copy: refused \(/.test(txt), "…and why the automatic copy refused it");
-  ok((await pg.getByTestId("map-claim-expected").innerText()) === "This map is Maple Creek North (whole course)", "the identity sentence to type names the course and layout");
-  const btn = mc.getByRole("button", { name: "Assign this map" });
-  ok(await btn.isDisabled(), "Assign is disabled until a map, the sentence and a name are given");
-  await mc.locator("input[type=radio]").first().check();
-  await mc.getByLabel("Confirm course and layout").fill("This map is Maple Creek South (whole course)");
-  await mc.getByLabel("Your name").fill("Sam Admin");
-  ok(await btn.isDisabled(), "the wrong course name keeps Assign disabled");
+  const btn = mc.getByRole("button", { name: "Use this map" });
+  ok(await btn.isDisabled(), "Use this map is disabled until a map is chosen");
   await shotEl(pg, mc, "claimmap_candidates_390");
-  await mc.getByLabel("Confirm course and layout").fill("This map is Maple Creek North (whole course)");
-  ok(!(await btn.isDisabled()), "the exact sentence enables Assign");
+  await mc.locator("input[type=radio]").first().check();
+  ok(!(await btn.isDisabled()) && (await pg.getByTestId("map-claim-expected").innerText()) === "This map is Maple Creek North (whole course)" && await mc.locator("input:not([type=radio]), textarea").count() === 0, "choosing it names the course and layout it will be used for; nothing has to be typed");
   await btn.click();
   await mc.locator("[role=status]").waitFor({ timeout: 8000 });
   const done = (await mc.locator("[role=status]").innerText()).replace(/\s+/g, " ");
   ok(/^Assigned: Maple Creek North \(whole course\) now uses the earlier map\. The earlier entry is unchanged\./.test(done), `assigned (${done})`);
   await pg.waitForTimeout(600);
   const after = (await mc.innerText()).replace(/\s+/g, " ");
-  ok(/This layout already has its own map: crowd v1, 18 holes/.test(after) && /Map assignment history/.test(after) && /Sam Admin · assigned/.test(after), `after: the layout's own map + history (${after.slice(0, 200)})`);
+  ok(/This layout already has its own map: crowd v1, 18 holes/.test(after) && /Map assignment history/.test(after) && /admin[^·]* · assigned/.test(after), `after: the layout's own map + history (${after.slice(0, 200)})`);
   ok(/saved \(crowd/.test(await pg.locator(".cqa-meta").innerText()), "course QA's map-source line now says saved");
   await shotEl(pg, mc, "claimmap_assigned_390");
   // the other course at the facility: the same earlier map is shown as already assigned
@@ -99,7 +97,7 @@ try {
   // verified protection
   mc = await openClaim(pg, "Verified Pines");
   const v = (await pg.getByTestId("map-claim-existing").innerText()).replace(/\s+/g, " ");
-  ok(/already has its own map: verified/.test(v) && /A verified map is never replaced\./.test(v) && await mc.getByRole("button", { name: "Assign this map" }).count() === 0 && await mc.locator("input[type=radio]").first().isDisabled(), `verified layout: shown, never replaceable (${v})`);
+  ok(/already has its own map: verified/.test(v) && /A verified map is never replaced\./.test(v) && await mc.getByRole("button", { name: "Use this map" }).count() === 0 && await mc.locator("input[type=radio]").first().isDisabled(), `verified layout: shown, never replaceable (${v})`);
   await shotEl(pg, mc, "claimmap_verified_390");
   await ctx.close();
   // ---- 1280 ----

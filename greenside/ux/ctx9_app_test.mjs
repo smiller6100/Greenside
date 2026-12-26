@@ -7,15 +7,19 @@
 //   node ux/ctx9_app_test.mjs   (CTX9_PORT to pin the port; SHOTS=0 to skip screenshots)
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
-import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { autoAnswerAsk } from "./m9_ask.mjs";
+import { evidenceDir } from "./evidence_dir.mjs";
+import { blockProduction } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.CTX9_PORT) || 31000 + Math.floor(Math.random() * 4000), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "ctx9"); const SHOT = process.env.SHOTS !== "0"; mkdirSync(EVID, { recursive: true });
+const until = async (f, ms = 9000) => { const t0 = Date.now(); for (;;) { let v = false; try { v = await f(); } catch { /* the page is moving on */ } if (v || Date.now() - t0 > ms) return v; await sleep(40); } };
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.CTX9_PORT), DO = (c) => ({ className: c, useSQLite: true });
+const EVID = evidenceDir(ROOT, "ctx9"); const SHOT = process.env.SHOTS !== "0";
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -79,6 +83,7 @@ const CONTRAST_FN = (root) => {
 const browser = await chromium.launch();
 async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 720 });
+  await blockProduction(ctx);
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([ac, apx, ini]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); if (ac) localStorage.setItem("gs:account", JSON.stringify(ac)); localStorage.setItem("gs:appearance", apx); for (const [k, v] of Object.entries(ini)) localStorage.setItem(k, v); } },
     [a ? { id: a.id, secret: a.secret, name: a.name, username: "u" + a.id.slice(0, 6) } : null, ap, init]);
@@ -92,6 +97,7 @@ async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
 const shot = async (pg, name, full = false) => { if (SHOT) await pg.screenshot({ path: join(EVID, name + ".png"), fullPage: full }); };
 const staffTok = (pg, a, kind, code) => pg.evaluate(([id, k, c]) => { try { return (JSON.parse(localStorage.getItem("gs:staff9:" + id) || "{}")[k] || {})[c]?.grant || ""; } catch { return ""; } }, [a.id, kind, code]);
 const myLeagueNames = async (pg) => { await pg.goto(`${base}/#/leagues`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".lgx-sec"); await pg.waitForTimeout(250); return pg.locator(".lg-item").allInnerTexts(); };
+const bodyHas = (pg, t) => until(async () => (await pg.locator("body").innerText()).includes(t)); // the page has settled on its answer: only then does "no controls" mean anything
 const isAdminView = async (pg) => (await pg.locator("button:has-text('Set up season'), button[aria-label='Edit season'], button:has-text('Add members')").count()) > 0;
 // switch the signed-in account the way the app stores it, WITHOUT the app's logout clean-up (stale storage injection)
 const rawSwitch = (pg, a) => pg.evaluate((ac) => { if (ac) localStorage.setItem("gs:account", JSON.stringify(ac)); else localStorage.removeItem("gs:account"); localStorage.setItem("gs:sessionGen", String(Number(localStorage.getItem("gs:sessionGen") || 0) + 1)); window.dispatchEvent(new Event("gs-account")); }, a ? { id: a.id, secret: a.secret, name: a.name } : null);
@@ -109,14 +115,14 @@ try {
   const M = await ctxFor(MGR); const pg = M.pg;
   await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cm-hero");
   let taps = 0;
-  await pg.locator(".cm-botnav button", { hasText: "Compete" }).click(); taps++; await pg.waitForSelector(".cc-switch");
+  await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); taps++; await pg.waitForSelector(".cc-switch");
   await pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); taps++;
   await pg.getByRole("button", { name: "New league" }).click(); taps++;
   await pg.getByPlaceholder(/Tuesday Men/).fill(LNAME);
   await pg.getByRole("button", { name: "Create and set up" }).click(); taps++;
   await pg.waitForURL(/#\/leagues\/[A-Z0-9]+/);
   TAPS.createClubLeague = taps;
-  const LCODE = pg.url().split("#/leagues/")[1];
+  const LCODE = pg.url().split("#/leagues/")[1].split("?")[0];
   await pg.waitForSelector(".ctx9-chip");
   ok(await isAdminView(pg), "1: the new club league opens in Course Management context with organizer controls");
   ok((await pg.locator(".ctx9-chip").innerText()).includes("Course Management"), "1: the screen says which context it is (Course Management)");
@@ -129,11 +135,11 @@ try {
   ok(!names.some((n) => n.includes(LNAME)), "2: OWNER REPRO — My leagues does NOT show the club league the staff member only manages " + JSON.stringify(names));
   await shot(pg, "my_leagues_not_listed_390_signature");
   // direct link outside Course Management = golfer context: no admin, not even the staff lane via the account
-  { const np = await M.ctx.newPage(); await np.goto(`${base}/#/leagues/${LCODE}`, { waitUntil: "domcontentloaded" }); await np.waitForTimeout(800);
+  { const np = await M.ctx.newPage(); await np.goto(`${base}/#/leagues/${LCODE}`, { waitUntil: "domcontentloaded" }); await bodyHas(np, LNAME);
     ok(!(await isAdminView(np)), "2: the league link opened in a new tab (outside Course Management) carries no organizer power"); await np.close(); }
   // Course Management still lists it
   await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cm-hero");
-  await pg.locator(".cm-botnav button", { hasText: "Compete" }).click(); await pg.waitForSelector(".cc-switch");
+  await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.waitForSelector(".cc-switch");
   await pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); await pg.waitForSelector("button.cc-row");
   ok(await pg.locator("button.cc-row", { hasText: LNAME }).count() === 1, "2: Course Management lists the club league");
   // ================================================================ 3. staff join as a golfer -> both contexts
@@ -146,7 +152,7 @@ try {
   ok(names.some((n) => n.includes(LNAME) && !/Admin/.test(n)), "3: the league now appears in My leagues, as a golfer (no Admin tag) " + JSON.stringify(names));
   await shot(pg, "my_leagues_playing_390_signature");
   await pg.locator(".lg-item", { hasText: LNAME }).click(); await pg.waitForSelector(".lgx-tabs");
-  await pg.waitForTimeout(400);
+  await bodyHas(pg, LNAME);
   ok(!(await isAdminView(pg)) && await pg.locator(".ctx9-chip").count() === 0, "3: opened from My leagues it is the golfer view: no organizer controls, no Course Management chip");
   await pg.getByRole("tab", { name: "Roster" }).click().catch(() => {});
   ok((await pg.locator(".lgx-panel").innerText()).includes("Sam Staff"), "3: the staff member is on the roster as a golfer");
@@ -154,19 +160,19 @@ try {
   // ================================================================ 4. account switch (stale storage, no logout clean-up)
   const mgrLeagues = await pg.evaluate(() => localStorage.getItem("gs:leagues") || "[]"); // this device's personal list (for section 6)
   await rawSwitch(pg, OTHER);
-  await pg.waitForTimeout(1300);
+  await until(async () => !(await isAdminView(pg)));
   ok(!(await isAdminView(pg)), "4: account switch while the league is open: the other account gets no organizer power");
   names = await myLeagueNames(pg);
   ok(!names.some((n) => n.includes(LNAME)), "4: the other account's My leagues does not show the previous account's league " + JSON.stringify(names));
-  // stale management context for the same tab + the previous account's grant copied into the new account's store (worst case)
+  // P13: the Course Management address itself, a stale management context for the same tab + the previous account's grant copied into the new account's store (worst case)
   await pg.evaluate(([code, prev, cur]) => { const g = JSON.parse(localStorage.getItem("gs:staff9:" + prev) || "{}"); localStorage.setItem("gs:staff9:" + cur, JSON.stringify(g)); sessionStorage.setItem("gs:ctx9:mgmt:league:" + code, cur); }, [LCODE, MGR.id, OTHER.id]);
-  await pg.goto(`${base}/#/leagues/${LCODE}`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(900);
+  await pg.goto(`${base}/#/leagues/${LCODE}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await until(async () => /different account|Course Management/.test(await pg.locator("body").innerText()));
   ok(!(await isAdminView(pg)), "4: even a copied grant + forged management context gives the other account nothing (server binds the grant)");
   ok((await pg.locator(".lgx-card[role='alert']").innerText().catch(() => "")).includes("different account") || (await pg.locator("body").innerText()).includes("Course Management"), "4: the screen says the access belongs to another account / reopen from Course Management");
   await shot(pg, "league_other_account_390_signature");
   // guest mode (signed out) with the stale store still on the device
   await rawSwitch(pg, null);
-  await pg.goto(`${base}/#/leagues/${LCODE}`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(700);
+  await pg.goto(`${base}/#/leagues/${LCODE}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await pg.reload({ waitUntil: "domcontentloaded" }); await until(async () => /Course Management|Sign in/i.test(await pg.locator("body").innerText()));
   ok(!(await isAdminView(pg)), "4: guest mode on the same device: no organizer power");
   ok((await post(`/api/league/${LCODE}/state`, null, {}, { "x-league-admin": await pg.evaluate((id) => JSON.parse(localStorage.getItem("gs:staff9:" + id) || "{}").league ? Object.values(JSON.parse(localStorage.getItem("gs:staff9:" + id)).league)[0].grant : "", MGR.id) })).role !== "admin", "4: the stale grant sent signed out is refused by the server");
   await M.ctx.close();
@@ -174,7 +180,7 @@ try {
   // ================================================================ 5. two tabs: tab A runs the club Cup, tab B switches account
   const T = await ctxFor(MGR); const ta = T.pg;
   await ta.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await ta.waitForSelector(".cm-hero");
-  await ta.locator(".cm-botnav button", { hasText: "Compete" }).click(); await ta.waitForSelector(".cc-switch");
+  await ta.locator(".cm-botnav button", { hasText: "Events" }).click(); await ta.waitForSelector(".cc-switch");
   await ta.locator(".cc-switch button", { hasText: "Ryder Cup" }).click();
   await ta.getByRole("link", { name: /New Ryder Cup/ }).click(); await ta.waitForSelector("h2:has-text('New club Ryder Cup')");
   await ta.getByPlaceholder(/Fall Classic/).fill("Staff Cup");
@@ -184,28 +190,28 @@ try {
   await ta.waitForSelector("button[aria-label='Setup']");
   ok(await ta.locator("button[aria-label='Setup']").count() === 1, "5: tab A (manager, Course Management) runs the club Cup");
   ok(!(JSON.parse(await ta.evaluate(() => localStorage.getItem("gs:cups") || "[]"))).some((c) => c.code === CCODE), "5: the club Cup is not in My cups");
-  await ta.goto(`${base}/#/cup`, { waitUntil: "domcontentloaded" }); await ta.waitForTimeout(700);
+  await ta.goto(`${base}/#/cup`, { waitUntil: "domcontentloaded" }); await ta.waitForSelector(".cuphome, .cuphome-item, button:has-text('Create'), a:has-text('Create')");
   ok(await ta.locator(".cuphome-item", { hasText: "Staff Cup" }).count() === 0, "5: Ryder Cup home (My cups) does not list it");
   await shot(ta, "my_cups_not_listed_390_signature");
   await ta.goBack(); await ta.waitForSelector("button[aria-label='Setup']");
   const tb = await T.ctx.newPage(); tb.setDefaultTimeout(9000);
   await tb.goto(`${base}/#/`, { waitUntil: "domcontentloaded" });
   await rawSwitch(tb, OTHER); // the other tab signs in as someone else (shared device storage)
-  await ta.waitForTimeout(1600);
+  await until(async () => (await ta.locator("button[aria-label='Setup']").count()) === 0, 3000);
   ok(await ta.locator("button[aria-label='Setup']").count() === 0, "5: tab A drops organizer controls within ~1 s of the account switch in tab B");
   await shot(ta, "cup_after_switch_390_signature");
-  await rawSwitch(tb, MGR); await ta.waitForTimeout(1600);
+  await rawSwitch(tb, MGR); await until(async () => (await ta.locator("button[aria-label='Setup']").count()) === 1);
   ok(await ta.locator("button[aria-label='Setup']").count() === 1, "5: switching back restores the manager's own access (their grant was kept for them)");
   await T.ctx.close();
 
   // ================================================================ 6. revocation: stale grant on the device
   const R = await ctxFor(MGR, { init: { "gs:leagues": mgrLeagues } }); const rp = R.pg; // same device storage as section 1-3
   await rp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await rp.waitForSelector(".cm-hero");
-  await rp.locator(".cm-botnav button", { hasText: "Compete" }).click(); await rp.waitForSelector(".cc-switch");
+  await rp.locator(".cm-botnav button", { hasText: "Events" }).click(); await rp.waitForSelector(".cc-switch");
   await rp.locator(".cc-switch button", { hasText: "Leagues" }).click(); await rp.waitForSelector("button.cc-row");
   await rp.locator("button.cc-row", { hasText: LNAME }).click(); await rp.waitForSelector(".ctx9-chip");
   await post(`/api/org/${ORG}/setrole`, OWN, { accountId: MGR.id, newRole: "viewer" });
-  await rp.reload({ waitUntil: "domcontentloaded" }); await rp.waitForTimeout(900);
+  await rp.reload({ waitUntil: "domcontentloaded" }); await bodyHas(rp, "Course Management");
   ok(!(await isAdminView(rp)) && (await rp.locator("body").innerText()).includes("Course Management"), "6: after demotion the stored grant is refused; the screen points back to Course Management");
   await shot(rp, "league_revoked_390_signature");
   names = await myLeagueNames(rp);
@@ -241,7 +247,7 @@ try {
   ok(names.filter((n) => n.includes(LNAME)).length === 1 && names.some((n) => n.includes("My Private Skins")), "7: migration is idempotent (second pass changes nothing)");
   // the moved grant still opens the league from Course Management
   await gp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await gp.waitForSelector(".cm-hero");
-  await gp.locator(".cm-botnav button", { hasText: "Compete" }).click(); await gp.waitForSelector(".cc-switch");
+  await gp.locator(".cm-botnav button", { hasText: "Events" }).click(); await gp.waitForSelector(".cc-switch");
   await gp.locator(".cc-switch button", { hasText: "Leagues" }).click(); await gp.waitForSelector("button.cc-row");
   await gp.locator("button.cc-row", { hasText: "Legacy Club League" }).click(); await gp.waitForSelector(".ctx9-chip");
   ok(await isAdminView(gp), "7: after migration the staff member still runs the club league from Course Management");
@@ -257,10 +263,11 @@ try {
   ok(!(await isAdminView(Gc.pg)), "8: ...without organizer controls");
   await Gc.ctx.close();
 
-  // ================================================================ 9. Tournaments hub: club events live in Course Management
+  // ================================================================ 9. Tournaments hub: a golfer's own, whoever is signed in (P13)
   const TV = await ctxFor(MGR); await TV.pg.goto(`${base}/#/tournaments`, { waitUntil: "domcontentloaded" }); await TV.pg.waitForSelector(".tn-hub");
-  await TV.pg.waitForSelector(".ctx9-cmlink", { timeout: 6000 }).catch(() => {});
-  ok(await TV.pg.locator(".ctx9-cmlink").count() === 1, "9: Tournaments hub: staff get one link to the club's tournaments in Course Management (no club list in the personal hub)");
+  // P13 correction: this asserted the owner's defect (a club manager's personal Tournaments led into Course Management).
+  await until(() => TV.pg.evaluate(() => document.readyState === "complete")); await bodyHas(TV.pg, "My tournaments");
+  ok(await TV.pg.locator(".ctx9-cmlink, .tn-hub a[href*='#/org'], .tn-hub a[href*='cm=']").count() === 0 && !/Lakeside GC|Course Management/i.test(await TV.pg.locator(".tn-hub").innerText()), "9: Tournaments hub: club staff see a golfer's page: no club, no way into Course Management");
   await shot(TV.pg, "tournaments_hub_staff_390_signature");
   await TV.ctx.close();
 
@@ -269,7 +276,7 @@ try {
     const V = await ctxFor(MGR, { w, h, ap }); const p = V.pg;
     await p.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".cm-hero");
     if (await p.locator(".cm-side").count()) { await p.locator(".cm-side .cm-nav button", { hasText: "Leagues" }).first().click(); }
-    else { await p.locator(".cm-botnav button", { hasText: "Compete" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: "Leagues" }).click(); }
+    else { await p.locator(".cm-botnav button", { hasText: "Events" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: "Leagues" }).click(); }
     await p.waitForSelector("button.cc-row");
     await p.locator("button.cc-row", { hasText: LNAME }).click(); await p.waitForSelector(".ctx9-chip");
     const sw = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

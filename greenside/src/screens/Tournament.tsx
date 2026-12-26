@@ -1,18 +1,19 @@
 // Tournaments — golfer + organizer screens (T0/T1/T2).
-//   #/tournaments                 hub: join with a code, my tournaments, organize (clubs where I'm staff)
+//   #/tournaments                 hub: join with a code, my tournaments, organize for friends (club events: Course Management)
 //   #/tournaments/new/<orgId>     setup (three decisions; everything else under More options)
 //   #/t/<CODE>                    the event: identity, my entry (register → group/tee time → ONE-tap start/resume),
-//                                 leaderboard (live provisional / official), groups, and Manage for staff.
+//                                 leaderboard (live provisional / official) and groups; Manage for a private event's organizer.
+//   #/t/<CODE>?cm=<club>          the same event run from Course Management (P13-NAV): Manage for the club's staff.
 // Play happens in the everyday Round screen (#/r/<CODE>) — the tournament round IS a GolfRound round.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, Trophy, Plus, ChevronRight, Flag, Clock, Users, MapPin, Play, RotateCcw, CheckCircle2, AlertTriangle, LogIn, Hash, Building2, PauseCircle, CircleSlash, ShieldCheck, UserCheck, Lock } from "lucide-react";
-import { getAccount, authHeaders, golfName } from "../lib/account";
+import { getAccount, golfName } from "../lib/account";
 import { useHandicap } from "../lib/handicap";
 import { isPreStart, isOfficial, isLive, fmtRelPar, fmtHcp, parseIndex, HCP_SOURCE_LABEL, ROUND_STATUS_LABEL, type TourConfig } from "../lib/tournament";
 import { fmtToPar } from "../lib/golf";
 import { CompetitionHeader } from "../components/competition";
-import { getTournament, registerTournament, playTournament, tourSelf, createTournament, tourAdmin, rememberTournament, knownTournaments, errText, fmtWhen, staffOnlyView, forgetTournament, type TourView, type KnownTour } from "../lib/tournamentApi";
+import { getTournament, registerTournament, playTournament, tourSelf, createTournament, tourAdmin, rememberTournament, knownTournaments, errText, fmtWhen, staffOnlyView, forgetTournament, personalView, type TourView, type KnownTour } from "../lib/tournamentApi";
 import { StatusChip, TnSheet, Seg } from "../components/tournament/TourPrimitives";
 import TourLeaderboard, { useMyRow } from "../components/tournament/TourLeaderboard";
 // TOUR7b — the organizer's tools (setup form, Manage console and its pairing/share/bracket-setup sheets) load as their
@@ -25,13 +26,13 @@ import { BoardSwitch, GroupCard, PastEventStart } from "../components/tournament
 import Bracket, { MyMatch } from "../components/tournament/Bracket";
 import TeamBoard from "../components/tournament/TeamBoard";
 import { tourConsent, linkSeriesPass } from "../lib/tournamentApi";
-import { goTourBack, tourBackTarget } from "../components/tournament/OrgTournaments"; // T6 — Back returns to Course management when opened from there
+import { cmOrgOf, eventHash } from "../lib/navRoutes"; import { CmStrip } from "../components/facility/CmContext"; // P13-NAV
 import { useSpectLive } from "../lib/useSpectLive"; // SPECT — live board socket
-import { PRIVATE_ORG } from "../lib/tournamentApi"; import { privateToursAvailable } from "../lib/facilityComp"; // COURSE-COMP
+import { PRIVATE_ORG } from "../lib/tournamentApi"; import { privateToursAvailable, backToCourseMgmt } from "../lib/facilityComp"; // COURSE-COMP
 
-function route(): { kind: "hub" } | { kind: "new"; orgId: string } | { kind: "event"; code: string } {
+function route(): { kind: "hub" } | { kind: "new"; orgId: string } | { kind: "event"; code: string; cm: string } {
   const h = location.hash;
-  let m = h.match(/^#\/t\/([A-Za-z0-9]{3,12})/); if (m) return { kind: "event", code: m[1].toUpperCase() };
+  let m = h.match(/^#\/t\/([A-Za-z0-9]{3,12})/); if (m) return { kind: "event", code: m[1].toUpperCase(), cm: cmOrgOf(h) };
   m = h.match(/^#\/tournaments\/new\/([A-Za-z0-9_-]+)/); if (m) return { kind: "new", orgId: m[1] };
   return { kind: "hub" };
 }
@@ -41,17 +42,16 @@ export default function Tournament() {
   useEffect(() => { const on = () => setR(route()); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
   return (
     <div className="gs"><div className="frame home tn-frame">
-      {r.kind === "event" ? <EventScreen key={r.code} code={r.code} /> : r.kind === "new" ? <NewScreen orgId={r.orgId} /> : <Hub />}
+      {r.kind === "event" ? <EventScreen key={r.code + "|" + r.cm} code={r.code} cm={r.cm} /> : r.kind === "new" ? <NewScreen orgId={r.orgId} /> : <Hub />}
     </div></div>
   );
 }
 
-// WSF — a golfer (anyone who is not staff or the organizer of THIS event) always goes back to Tournaments. The
-// "opened from Course management" marker is a staff convenience; on a shared device it can outlive the staff
-// session, and it must never send an ordinary golfer into Course management.
-const goHubBack = () => { try { sessionStorage.removeItem("gs:tour:from"); } catch { /* */ } location.hash = "#/tournaments"; };
+// P13-NAV — Back follows the address: an event run from Course Management returns to its Tournaments section there; the
+// golfer page always returns to the golfer's Tournaments, whoever is signed in.
+const goTourBack = () => { if (!backToCourseMgmt()) location.hash = "#/tournaments"; };
 function Head({ title, back, right }: { title: string; back: () => void; right?: React.ReactNode }) {
-  return <header className="dash-head tn-head"><button className="backbtn" onClick={back} aria-label={back === goTourBack ? `Back to ${tourBackTarget().label}` : back === goHubBack ? "Back to Tournaments" : "Back"}><ChevronLeft size={20} /></button><h2>{title}</h2>{right || <span />}</header>;
+  return <header className="dash-head tn-head"><button className="backbtn" onClick={back} aria-label={back === goTourBack ? (cmOrgOf(location.hash) ? "Back to Course management" : "Back to Tournaments") : "Back"}><ChevronLeft size={20} /></button><h2>{title}</h2>{right || <span />}</header>;
 }
 
 // ---------------------------------------------------------------- hub
@@ -59,11 +59,9 @@ function Hub() {
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [mine, setMine] = useState<KnownTour[]>(knownTournaments);
-  const [orgs, setOrgs] = useState<{ orgId: string; name: string; role: string; events: { code: string; name: string; startsAt?: number; status?: string }[] }[]>([]);
   const signedIn = !!getAccount();
   const [privOk, setPrivOk] = useState(false); // COURSE-COMP — private tournaments only where tournaments are open
   useEffect(() => { if (signedIn) privateToursAvailable().then(setPrivOk); }, [signedIn]);
-  useEffect(() => { try { sessionStorage.removeItem("gs:tour:from"); } catch { /* */ } }, []); // T6 — opened from the hub: Back goes to the hub
   useEffect(() => {
     let live = true;
     (async () => {
@@ -71,18 +69,6 @@ function Hub() {
       const list = knownTournaments().slice(0, 12);
       const upd = await Promise.all(list.map(async (k) => { const v = await getTournament(k.code); if (v.ok && staffOnlyView(v as TourView)) { forgetTournament(k.code); return null; } /* CTX9: staff-only club view leaves My tournaments */ return v.ok ? { ...k, name: (v as TourView).cfg.name, startsAt: (v as TourView).cfg.startsAt, status: (v as TourView).status } : k; }));
       if (live) setMine(upd.filter(Boolean) as KnownTour[]);
-      if (!signedIn) return;
-      try {
-        const me: any = await (await fetch("/api/account/me", { headers: authHeaders() })).json();
-        const os = await Promise.all((me.orgs || []).map(async (o: any) => {
-          const g: any = await (await fetch(`/api/org/${encodeURIComponent(o.orgId)}/get`, { headers: authHeaders() })).json().catch(() => ({}));
-          if (!g.ok) return null;
-          const evs = (g.events || []).filter((e: any) => e.type === "tournament").slice(0, 12);
-          const withStatus = evs.map((e: any) => ({ code: e.code, name: e.name, startsAt: e.startsAt })); // CTX9: counted only; listed in Course Management
-          return { orgId: o.orgId, name: g.org?.name || o.name, role: g.role, events: withStatus };
-        }));
-        if (live) setOrgs(os.filter(Boolean).filter((o: any) => ["owner", "admin", "manager", "proshop", "viewer"].includes(o.role)) as any);
-      } catch { /* offline */ }
     })();
     return () => { live = false; };
   }, [signedIn]);
@@ -111,18 +97,7 @@ function Hub() {
             <p className="tn-empty">A private event you run for your group. The course you play doesn't get access to it.</p>
           </section>
         )}
-        {orgs.map((o) => (
-          <section key={o.orgId} className="tn-card">
-            <div className="tn-card-head"><h3><Building2 size={17} /> {o.name}</h3>
-              {["owner", "admin", "manager"].includes(o.role) && <button className="tn-btn primary sm" onClick={() => { location.hash = `#/tournaments/new/${o.orgId}`; }}><Plus size={15} /> New tournament</button>}
-            </div>
-            {/* CTX9 — club events are run (and listed) in Course Management, not in this personal hub */}
-            <button className="tn-li ctx9-cmlink" onClick={() => { try { sessionStorage.setItem("gs:cm:return", "tournaments"); } catch { /* */ } location.hash = "#/org"; }}>
-              <span><b>Club tournaments</b><small>{o.events.length ? `${o.events.length} in Course Management` : "Run in Course Management"}</small></span><ChevronRight size={18} />
-            </button>
-          </section>
-        ))}
-        {!mine.length && !orgs.length && <p className="tn-empty center"><Trophy size={22} /><br />Your organizer shares a code or link. {signedIn ? "" : "Sign in to keep results in your history."}</p>}
+        {!mine.length && <p className="tn-empty center"><Trophy size={22} /><br />Your organizer shares a code or link. {signedIn ? "" : "Sign in to keep results in your history."}</p>}
       </div>
     </>
   );
@@ -154,9 +129,9 @@ function NewScreen({ orgId }: { orgId: string }) {
           onSubmit={async (cfg: TourConfig, publish: boolean) => {
             const r = await createTournament(orgId, cfg);
             if (!r.ok || !r.code) return errText(r.error);
-            if (publish) { const p = await tourAdmin(orgId, r.code, { action: "publish" }); if (!p.ok) { location.hash = `#/t/${r.code}`; return null; } }
+            if (publish) { const p = await tourAdmin(orgId, r.code, { action: "publish" }); if (!p.ok) { location.hash = eventHash("tournament", r.code, priv ? "" : orgId); return null; } }
             if (priv) rememberTournament({ code: r.code, name: cfg.name, startsAt: cfg.startsAt }); // CTX9: a club event is listed in Course Management
-            location.hash = `#/t/${r.code}`; return null;
+            location.hash = eventHash("tournament", r.code, priv ? "" : orgId); return null;
           }} /></Suspense>
       </div>
     </>
@@ -165,7 +140,8 @@ function NewScreen({ orgId }: { orgId: string }) {
 
 // ---------------------------------------------------------------- event
 type Tab = "board" | "groups" | "manage";
-function EventScreen({ code }: { code: string }) {
+function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the club running it from Course Management ("" = golfer page)
+  const ctx = useCallback((d: TourView) => (cm ? d : personalView(d)), [cm]);
   const [v, setV] = useState<TourView | null>(null);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<Tab | null>(null);
@@ -175,12 +151,14 @@ function EventScreen({ code }: { code: string }) {
     const d = await getTournament(code, { fresh: !!fresh }); // SPECT: repeat reads are conditional (304)
     if (my !== seq.current) return;
     if (!d.ok) { setErr(errText((d as any).error)); return; }
-    const tv = d as TourView;
+    const tv = ctx(d as TourView);
     // A round code (e.g. CODER2 from the Round screen) resolves server-side to its parent: show the parent's URL.
-    if (tv.code && tv.code !== code) { location.replace(`#/t/${tv.code}`); return; }
+    if (tv.code && tv.code !== code) { location.replace(eventHash("tournament", tv.code, cm)); return; }
+    // Not this club's staff (or a golfer's private event): there is nothing to run here, so show the golfer page.
+    if (cm && (!tv.role || tv.owner?.kind === "golfer")) { location.replace(eventHash("tournament", code)); return; }
     setErr(""); setV(tv);
     if (staffOnlyView(tv)) forgetTournament(code); else rememberTournament({ code, name: tv.cfg.name, startsAt: tv.cfg.startsAt, status: tv.status }); // CTX9
-  }, [code]);
+  }, [code, cm, ctx]);
   useEffect(() => { load(); }, [load]);
   // SPECT — live refresh while play is on or registration is open: one socket pushes the board when it changes
   // (paused while the page is hidden; nothing at all for finished or not-yet-open events). Without a ticket (an older
@@ -190,7 +168,7 @@ function EventScreen({ code }: { code: string }) {
   const live = useSpectLive<TourView>({
     path: liveOn && v?.live ? `/api/tournament/${encodeURIComponent(v.code)}/live` : null,
     protocols: () => (ticket.current && ticket.current.exp > Date.now() + 5000 ? ["gs2-spect.1", "t." + ticket.current.t] : null),
-    onData: (d) => { if (d && (d as any).ok) { seq.current++; setV((prev) => ({ ...d, live: prev?.live, role: prev?.role ?? d.role, canManage: prev?.canManage ?? d.canManage, canBoard: prev?.canBoard ?? d.canBoard, owner: (prev as any)?.owner, organizer: (prev as any)?.organizer } as TourView)); } },
+    onData: (d) => { if (d && (d as any).ok) { seq.current++; setV((prev) => ctx({ ...d, live: prev?.live, role: prev?.role ?? d.role, canManage: prev?.canManage ?? d.canManage, canBoard: prev?.canBoard ?? d.canBoard, owner: (prev as any)?.owner, organizer: (prev as any)?.organizer, staffOf: prev?.staffOf } as TourView)); } },
     refresh: () => load(true), pollMs: !liveOn ? 0 : v && isLive(v.status) ? 15000 : 45000, stop: !liveOn,
   });
   const defaultTab: Tab = v && (isLive(v.status) || isOfficial(v.status)) ? "board" : v && v.canManage && isPreStart(v.status) ? "manage" : "groups";
@@ -208,8 +186,9 @@ function EventScreen({ code }: { code: string }) {
   const staffAct = async (body: Record<string, unknown>): Promise<string | null> => { const r = await tourAdmin(v.orgId || "", v.code, body); if (!r.ok) return errText(r.error); await load(); return null; };
   return (
     <>
-      <Head title="Tournament" back={staffView ? goTourBack : goHubBack} />
+      <Head title="Tournament" back={goTourBack} />
       <div className="panel tn-event">
+        {cm && <CmStrip>{v.me && <span className="ctx9-note">You also play: it's in My tournaments</span>}</CmStrip>}
         <section className="tn-hero" aria-label="Tournament">
           <CompetitionHeader
             eyebrow={<span className="tn-hero-top"><StatusChip status={v.status} conn={isLive(v.status) ? live.status : undefined} round={curR ? { n: v.cur, of: v.rounds.length, status: curR.status } : null} /* [DESK8] #23 */ />{v.multi && (isOfficial(v.status) || isPreStart(v.status) ? <span className="tn-chip tn-chip-pre">{((n) => `${n} round${n === 1 ? "" : "s"}`)(v.rounds.filter((r) => r.status !== "cancelled" || !isOfficial(v.status)).length) /* [P8-INTEG] redundancy 20: never "1 rounds" */}</span> : <span className="tn-chip tn-chip-pre">Round {v.cur} of {v.rounds.length}{curR && curR.status !== "live" && !isPreStart(v.status) && !isOfficial(v.status) ? ` · ${ROUND_STATUS_LABEL[curR.status]}` : ""}</span>)}{v.env === "test" && <span className="tn-sandbox">Sandbox</span>}<OwnerChip v={v} /></span>}
@@ -224,7 +203,7 @@ function EventScreen({ code }: { code: string }) {
             {v.match ? <span>Match play knockout · {v.match.rule.method === "gross" ? "gross" : `${v.match.rule.allowance}% handicap`}</span>
               : v.team ? <span>{v.team.label} · {fmt === "both" ? "Gross + Net" : fmt === "net" ? "Net" : "Gross"}</span>
               : <span>{v.multi ? `${v.rounds.length}-round ` : ""}{fmt === "both" ? "Gross + Net" : fmt === "net" ? "Net" : "Gross"} stroke play{fmt !== "gross" ? ` · ${allowance}% handicap${v.frozen ? ", locked" : ""}` /* WHS8: the allowance is locked once play starts */ : ""}</span>}
-            <span><Users size={14} /> {v.counts.entered}{v.cfg.capacity ? ` / ${v.cfg.capacity}` : ""} golfers{v.counts.waitlist && isPreStart(v.status) ? ` · ${v.counts.waitlist} waiting` : ""}</span>
+            <span><Users size={14} /> {v.counts.entered}{v.cfg.capacity ? ` / ${v.cfg.capacity}` : ""} {v.counts.entered === 1 && !v.cfg.capacity ? "golfer" : "golfers"}{v.counts.waitlist && isPreStart(v.status) ? ` · ${v.counts.waitlist} waiting` : ""}</span>
             {(v.frozen?.flights || v.cfg.flights).length > 0 && <span>{(v.frozen?.flights || v.cfg.flights).length} flights</span>}
             {v.start && v.start.type !== "tee" && <span>{v.start.type === "shotgun" ? "Shotgun start" : "Two-tee start"}{v.start.waves === 2 ? " · two waves" : ""}</span>}
             {v.skins && <span>{v.skins.competition === "net" ? "Net" : "Gross"} skins</span>}

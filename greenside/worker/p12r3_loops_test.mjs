@@ -68,8 +68,8 @@ const rows = (cand, n, nine) => Array.from({ length: n }, (_, i) => { const h = 
   const lk0 = (await call(`/api/admin/courses/looplinks?id=${C.id}`, { admin: true })).j;
   ok(lk0.ok && lk0.nines.map((n) => n.nine).join() === "red,white,blue" && lk0.nines[0].label === "Red" && lk0.links.length === 0 && lk0.loops.length === 3 && lk0.loops.every((l) => Array.isArray(l.start)), "I: the administrator is shown the course's nines and the loops mapped on its ground");
   // refusals
-  const r401 = await link(C.id, "red", "birr", "x y z", false), rNine = await link(C.id, "gold", "birr"), rWhole = await link(C.id, "", "birr"), rReason = await link(C.id, "red", "birr", " "), rLoop = await link(C.id, "red", "loop9");
-  ok(r401.status === 401 && rNine.status === 400 && rNine.j.error === "unknown-nine" && rWhole.j.error === "unknown-nine" && rReason.j.error === "reason-required" && rLoop.status === 400 && rLoop.j.error === "unknown-loop" && (await call(`/api/admin/courses/looplinks?id=${C.id}`, { admin: true })).j.links.length === 0, "I: only an administrator, only one of the course's own nines, only a loop mapped on this ground, and only with a reason");
+  const r401 = await link(C.id, "red", "birr", "x y z", false), rNine = await link(C.id, "gold", "birr"), rWhole = await link(C.id, "", "birr"), rLoop = await link(C.id, "red", "loop9");
+  ok(r401.status === 401 && rNine.status === 400 && rNine.j.error === "unknown-nine" && rWhole.j.error === "unknown-nine" && rLoop.status === 400 && rLoop.j.error === "unknown-loop" && (await call(`/api/admin/courses/looplinks?id=${C.id}`, { admin: true })).j.links.length === 0, "I: only an administrator, only one of the course's own nines, only a loop mapped on this ground");
   const a1 = await link(C.id, "Red", "birr"), aDup = await link(C.id, "white", "birr"), a2 = await link(C.id, "white", "loop1");
   ok(a1.j.ok && aDup.status === 409 && aDup.j.error === "loop-in-use" && aDup.j.nine === "red" && a2.j.ok && a2.j.links.length === 2, "I: Red = Birr and White = loop 1 are stored; one loop cannot be two nines");
   // the identity now carries the assignment and selects the loops
@@ -163,7 +163,7 @@ const rows = (cand, n, nine) => Array.from({ length: n }, (_, i) => { const h = 
   const lw = await hm(C, "n:lakes+woods");
   ok(lw.loopBy === "assigned" && lw.loop.join() === "n,e" && refs(lw) === seq(18) && near(teeOf(lw, 1), P.loops.n.start) && near(teeOf(lw, 10), P.loops.e.start) && lw.validation?.status === "ok" && (await saved(`cid:${C.id}/n:lakes+woods`)).found, "E: Lakes + Woods is served as the N then E loops, validated and banked");
   const hl = await hm(C, "n:hills+lakes");
-  ok(hl.loopBy === "assigned" && hl.loop.join() === "s,n" && hl.holes.length === 17 && !hl.holes.some((h) => h.ref === 6) && hl.struct.missing.join() === "6" && hl.validation && hl.validation.status !== "ok" && hl.validation.banked === false && !(await saved(`cid:${C.id}/n:hills+lakes`)).found, `E: Hills + Lakes is served with hole 6 reported missing (never invented), judged "${hl.validation?.status}" and not banked`);
+  ok(hl.loopBy === "assigned" && hl.loop.join() === "s,n" && hl.holes.length === 17 && !hl.holes.some((h) => h.ref === 6) && hl.struct.missing.join() === "6" && hl.validation && hl.validation.status !== "ok" && !hl.guidance && (await saved(`cid:${C.id}/n:hills+lakes`)).map?.holes?.length === 17, `E: Hills + Lakes (an administrator's own assignment) is served and kept with its 17 mapped holes; hole 6 is reported missing, never invented (judged "${hl.validation?.status}")`);
 }
 
 // ---------------------------------------------------------------- G. Grand Geneva: two unnamed 18s, two courses
@@ -177,7 +177,7 @@ const rows = (cand, n, nine) => Array.from({ length: n }, (_, i) => { const h = 
   ok((await link(H.id, "back", "loop2")).j.error === "unknown-nine", "G: a course with no named nines is assigned as a whole (nine \"\"), not by a made-up nine");
   const a = await link(H.id, "", "loop2", "The Highlands is the northern 18 on the resort map (test)");
   const post = await hm(H);
-  ok(a.j.ok && post.available && !post.ambiguous && post.loopBy === "assigned" && post.loop.join() === "loop2" && refs(post) === seq(18) && near(teeOf(post, 1), P.loops.loop2.start) && !near(teeOf(post, 1), P.loops.loop1.start), "G: assigned as a whole course, The Highlands is served loop 2 and only loop 2");
+  ok(a.j.ok && post.available && !post.ambiguous && post.loopBy === "assigned" && !post.guidance && post.loop.join() === "loop2" && refs(post) === seq(18) && near(teeOf(post, 1), P.loops.loop2.start) && !near(teeOf(post, 1), P.loops.loop1.start), "G: assigned as a whole course, The Highlands is served loop 2 and only loop 2");
   // an assignment decides which loop is SERVED; it never passes validation by itself. A course whose card is loop 2's
   // (so the card alone selects loop 2, validated and banked) is assigned to loop 1: served loop 1, not ok, not banked.
   const X = { ...(await cat("upsert", { name: "Grand Geneva Resort — Card Of Loop Two", where: "Lake Geneva, WI", ...at(0.0002), holes: rows(P.cands.loop2, 18), source: "provider", coordSrc: "provider" })), ...at(0.0002) };

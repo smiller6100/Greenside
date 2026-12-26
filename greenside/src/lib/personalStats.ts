@@ -19,7 +19,7 @@
 import { fairwayOf } from "./fairway";
 import { holesFor } from "./teeCat.ts"; // tee categories: a golfer's own card
 import { validHoleStat } from "./statValidity";
-import { sourceOf, playedAsOf, playedAtOf, type RoundRecord, type Source } from "./history";
+import { playedAsOf, playedAtOf, type RoundRecord, type PlayedAs } from "./history";
 
 // STATS-CI — `invalid` counts par 4/5 fairway entries that cannot be trusted and are left out of every figure:
 // a result on a hole with no recorded score (nothing to attach the tee shot to), an unrecognised stored value, or a
@@ -54,7 +54,7 @@ export function fairwayTally(course: any[], scores: Record<string, any>, stats: 
 }
 
 export type RM = {
-  id: string; date: number; name: string; code: string; courseName: string; source: Source;
+  id: string; date: number; name: string; code: string; courseName: string; source: PlayedAs;
   courseKey: string; // P11 — canonical course identity: "c:<catalog id>" (merges resolved) or "n:<name|town>" when the round has no catalog id
   hp: number; gross: number; par: number; toPar: number; toPar18: number;
   fw: FairwayTally; girC: number; girElig: number; putts: number; puttsN: number;
@@ -99,7 +99,7 @@ export function roundMetrics(r: RoundRecord): RM | null {
     if (s != null && cl.putts != null) {
       girElig++; const gir = s - cl.putts <= h.par - 2; if (gir) girC++;
       if (!gir) { scrTries++; if (s <= h.par) scrMade++; } // scrambling: saved par after missing the green
-    }
+    } else if (s != null && typeof cl.gir === "boolean") { girElig++; if (cl.gir) girC++; } // a simulator card that printed greens but no putts
     if (cl.putts != null) { putts += cl.putts; puttsN++; if (cl.putts <= 1) putt1++; if (cl.putts >= 3) putt3++; }
   }
   if (hp === 0) return null;

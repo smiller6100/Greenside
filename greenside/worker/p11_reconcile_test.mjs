@@ -62,7 +62,7 @@ ok(pwk && pwk.verdict === "distinct" && pwk.reasons.some((r) => /9 holes|18 vs 9
 const p0BB = await playsOf(BB), p0LB = await playsOf(LB);
 const pv = await adm("/api/admin/courses/merge", { survivor: BB, absorbed: LB, reason: "same course, alternate spelling", preview: true });
 ok(pv.body.ok && pv.body.preview && pv.body.previewToken && pv.body.plan.mappingsMoved.some((m) => m.provider === "golfcore") && pv.body.plan.aliasesAdded.includes("Legend at Brandybrook") && (await list()).some((c) => c.id === LB), "preview shows the plan (mapping to move, name kept as alias), a token, and changes nothing");
-ok((await adm("/api/admin/courses/merge", { survivor: BB, absorbed: LB })).body.error === "reason-required", "a merge needs a reason");
+ok((await adm("/api/admin/courses/merge", { survivor: BB, absorbed: LB })).body.error !== "reason-required" && (await list()).some((c) => c.id === LB), "a merge asks for no written reason (P13), but never happens without a preview of the current records");
 { const r = await adm("/api/admin/courses/merge", { survivor: BB, absorbed: LB, reason: "same course, alternate spelling", ...BBOK });
   ok(r.status === 409 && r.body.error === "preview-required", "a merge without a preview of the current records is refused"); }
 // A change to either record after the preview makes it stale.
@@ -94,7 +94,7 @@ ok((raw.candidates || []).some((c) => c.provenance?.source === "merge" && c.prov
 { const r1 = await adm("/api/admin/courses/merge", { survivor: MH, absorbed: MH2, reason: "same club", evidence: "golfer typed the club name without the town; club confirmed by phone" });
   ok(r1.status === 400 && r1.body.error === "confirm-required" && r1.body.expected === "Merge Merrill Hills into Merrill Hills Country Club", "an ambiguous merge needs the admin to type the confirmation");
   const r2 = await adm("/api/admin/courses/merge", { survivor: MH, absorbed: MH2, reason: "same club", confirm: r1.body.expected });
-  ok(r2.body.error === "evidence-required", "and evidence (asked for first)");
+  ok(r2.body.error === "preview-required", "no written evidence is asked for (P13); the preview of the current records still is");
   const r3 = await adm("/api/admin/courses/merge", { survivor: MH, absorbed: MH2, reason: "same club", confirm: r1.body.expected, evidence: "golfer typed the club name without the town; club confirmed by phone" });
   ok(r3.body.error === "preview-required", "and a preview of the current records");
   const p3 = await adm("/api/admin/courses/merge", { survivor: MH, absorbed: MH2, reason: "same club", preview: true });

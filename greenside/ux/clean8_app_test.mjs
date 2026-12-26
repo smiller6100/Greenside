@@ -14,6 +14,8 @@
 //   SHOTS=1 MODE=after  -> docs/review/clean8/after/      (assertions on)
 //   SHOTS=1 MODE=before DIST=<old dist> -> docs/review/clean8/before/   (assertions off; screenshots of the old build)
 // Needs: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
+import { evidenceDir } from "./evidence_dir.mjs";
+import { blockProductionAll } from "./p12_netguard.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -23,7 +25,7 @@ import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketSe
 const MODE = process.env.MODE === "before" ? "before" : "after";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (MODE === "before") return; if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = process.env.DIST || join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = process.env.SHOTS ? join(ROOT, "docs", "review", "clean8", MODE) : null; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const SHOTS = process.env.SHOTS && process.env.SHOTS !== "0" ? evidenceDir(ROOT, "clean8", MODE) : null;
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -129,7 +131,7 @@ const mkRound = (code, d, fir) => ({ code, me: "p1", courseName: "Wanaki Golf Co
 const ROUNDS = [mkRound("R_A1", 2, true), mkRound("R_A2", 6, false), mkRound("R_A3", 12, true)];
 
 // ---------------- browser ----------------
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const COMBOS = [[390, 844, "coastal", 1], [390, 844, "apex", 1], [390, 844, "lowpower", 1], [320, 700, "coastal", 1], [1280, 860, "apex", 1], [390, 844, "coastal", 1.3]];
 const tag = ([w, , mode, z]) => `${w}_${mode}${z !== 1 ? "_text130" : ""}`;
 async function newCtx([w, h, mode, zoom], o = {}) {

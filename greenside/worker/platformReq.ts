@@ -63,9 +63,9 @@ export function platformReqDO(sql: any, b: any): Response {
   if (op === "decide") { // the platform owner's recorded decision. It changes this row and writes an audit line. Nothing else.
     const r: any = sql.exec("SELECT * FROM platform_requests WHERE id = ?", String(b.id || "")).toArray()[0];
     if (!r) return J({ ok: false, error: "not-found" }, 404);
-    const decision = String(b.decision || ""), reason = String(b.reason || "").trim().slice(0, 300), by = String(b.by || "").slice(0, 60);
+    const decision = String(b.decision || ""), reason = String(b.reason || "").trim().slice(0, 300) || "No note given", by = String(b.by || "").slice(0, 60);
     if (!DECISIONS[r.kind as ReqKind].includes(decision)) return J({ ok: false, error: "bad-decision", allowed: DECISIONS[r.kind as ReqKind] }, 400);
-    if (reason.length < 3) return J({ ok: false, error: "reason-required", message: "Say why (kept in the audit trail)." }, 400);
+
     if (!by) return J({ ok: false, error: "actor-required" }, 400);
     if (r.status !== "requested") return J({ ok: false, error: "already-decided", status: r.status }, 409);
     const dec = { decision, reason, by, at: now, granted: [] as string[] }; // granted: always empty — a decision gives no access

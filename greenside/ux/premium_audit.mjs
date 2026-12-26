@@ -153,7 +153,7 @@ const IDS = {
   out: { acct: null },
   in: { acct: accOf(SAM), rounds: ROUNDS, leagues: LEAGUES, cups: [{ code: cup.code, name: "Blue Ridge Cup", ts: now }], cupTok: { [cup.code]: cup.adminToken }, round: [live.code, live.adminToken], round2: [done.code, done.adminToken] },
   new: { acct: accOf(NEWB) },
-  rich: { acct: PP.identity.acct, rounds: PP.identity.rounds, extra: { ["gs:bag:" + PP.identity.acct.id]: PP.identity.bag, "gs:hcpSeed": PP.identity.hcpSeed, ...Object.fromEntries(Object.entries(PP.identity.shots).map(([c, v]) => ["gs:shots:" + c, v])) } },
+  rich: { acct: PP.identity.acct, round: PP.identity.round, rounds: PP.identity.rounds, extra: { ["gs:bag:" + PP.identity.acct.id]: PP.identity.bag, "gs:hcpSeed": PP.identity.hcpSeed, ...Object.fromEntries(Object.entries(PP.identity.shots).map(([c, v]) => ["gs:shots:" + c, v])) } },
 };
 
 // ---------------- routes / journey states ----------------
@@ -234,7 +234,7 @@ add("offline_home", "Offline", "in", "#/", { offline: "#/", owner: "PREMIUM" });
 add("offline_history", "Offline", "in", "#/", { offline: "#/history", owner: "PREMIUM" });
 add("offline_round", "Offline", "in", "#/r/LIVE", { offline: "", owner: "OWNER5-HOLE" });
 personalRoutes(add);
-const fill = (h) => h.replace("LIVE", live.code).replace("DONE", done.code).replace("CUP", cup.code).replace("LEAGUE", league.code).replace("TOUR", TCODE || "NONE").replace("WATCHKEY", share.key || "none").replace("TVKEY", tvKey || "none").replace("REGLINK", reg.regLinkId || "none").replace("REGPUB", REGPUB).replace("OUTING", outing.code || "NONE").replace(/ORG/g, ORG);
+const fill = (h) => Object.entries(PP.links).reduce((x, [k, v]) => x.replace(k, v), h.replace("LIVE", live.code).replace("DONE", done.code).replace("CUP", cup.code).replace("LEAGUE", league.code).replace("TOUR", TCODE || "NONE").replace("WATCHKEY", share.key || "none").replace("TVKEY", tvKey || "none").replace("REGLINK", reg.regLinkId || "none").replace("REGPUB", REGPUB).replace("OUTING", outing.code || "NONE").replace(/ORG/g, ORG));
 const ROUTES = R.filter((r) => (!ONLY || ONLY.split(",").includes(r.id)) && (!AREA || (AREA === "personal" && r.owner === PERSONAL)));
 
 // ---------------- matrix ----------------

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
-import { assocReport, holesToHold, selectedTeeRows, ASSOC_ENGINE } from "../../lib/holeAssoc"; // P12 §2
+import { assocReport, holesToHold, selectedTeeRows, adminPublished, ASSOC_ENGINE } from "../../lib/holeAssoc"; // P12 §2
 import { pinOwner, readPins, writePins } from "../../lib/pinStore"; // P12R3 — own pins are per account
 import { authHeaders } from "../../lib/account"; // P12R §3 — the test course's map is for eligible accounts only
 import { courseMapIdent, idCacheKey, mapFitsIdent, type MapIdent } from "../../lib/courseMapIdentity";
@@ -25,6 +25,9 @@ export const cardYards = (v: number | null | undefined, unit: "yd" | "m"): numbe
 export const isSelection = (layout: unknown, nines: unknown): boolean => (Array.isArray(nines) && nines.length > 0) || (layout != null && layout !== "" && layout !== "18" && layout !== "9");
 const cardInYards = <T extends { yards?: number | null }>(card: T[], unit: "yd" | "m"): T[] => (unit === "m" ? card.map((h) => ({ ...h, yards: cardYards(h.yards, unit) })) : card);
 
+/** P13 — a map a person stands behind: verified, or published by an administrator for this course. The server lists the
+ *  holes to hold; a wrong par on this round's own copy of the card never hides it. */
+const personMap = (m: any): boolean => !!m && (m.trusted === true || adminPublished(m));
 const HOLEMAP_CACHE_MAX = 8;
 // B-4 — bounded offline hole-map cache (moved verbatim from Round.tsx: same keys, same LRU index format).
 export function cacheHoleMap(key: string, data: any) {
@@ -118,7 +121,7 @@ export function useHoleGeometry(opts: {
     // attribution the map shows); satellite imagery is never stored (see HoleMapGL ESRI_TILES).
     // P12 §2 — a map on this device is re-validated against THIS round's scorecard before it is shown: a copy saved
     // before the server learned it was another course's holes (Greywalls showing Heritage) is dropped, not flashed.
-    const trusted = (m: any) => m && m.trusted === true; // verified by a person (server-stamped)
+    const trusted = personMap; // a person verified it, or an administrator published it for this course
     const layouted = isSelection(opts.courseLayout, opts.nines); // a selection of nines is not validated yet
     // P12R3 (review) — the round's card is ONE tee's yardages: a floor for the mapped length, never a ceiling (a forward
     // tee of the right course is far shorter than a line drawn from the tips). A declared metric card is read in yards.
@@ -227,8 +230,8 @@ export function useHoleGeometry(opts: {
     // the moment it arrives. (What no offline device can know: a conflict created after the copy was saved that this
     // round's own card does not show.)
     const kept = holeMap.cached === true || holeMap.offline === true;
-    if (holeMap.trusted === true && !kept) return out;
-    if (holeMap.trusted === true) for (const l of [holeMap.conflict, holeMap.resolvedHoles]) for (const x of Array.isArray(l) ? l : []) out.add(Number(x));
+    if (personMap(holeMap) && !kept) return out;
+    if (personMap(holeMap)) for (const l of [holeMap.conflict, holeMap.resolvedHoles]) for (const x of Array.isArray(l) ? l : []) out.add(Number(x));
     // P12R3 (review) — when the server judged this map against the catalog's own scorecard (every tee), its list IS the
     // answer: this device's card is one selected tee and must not hold a hole the full card accepts. Without such a
     // verdict the device still checks, but the selected tee's yardage only sets a floor (see selectedTeeRows).

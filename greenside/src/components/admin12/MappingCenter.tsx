@@ -4,7 +4,7 @@
 //   - tasks grouped by course -> layout -> hole, most severe and most-met first; one task per issue (repeats are counted);
 //   - a task opens the exact course and hole in the mapping workspace with the issue highlighted; the task's own panel
 //     shows the official scorecard row, the mapped (estimated) measurements and what OpenStreetMap geometry is there;
-//   - assignment, in progress, resolve / dismiss / reopen (reason required), full history;
+//   - assignment, in progress, resolve / dismiss / reopen (one tap; who and when are recorded), full history;
 //   - tasks resolve themselves when a correction is published and checked, and re-open if the problem is met again;
 //   - a map provider that could not be reached is listed apart ("Provider outages"): it is retried and clears itself;
 //   - (P12F) "Not in the catalog": courses golfers typed that the catalog does not hold, one row per course, by demand;
@@ -12,20 +12,20 @@
 //     scorecard on record. It reads only: it files tasks here and never changes a stored map.
 import { useEffect, useState } from "react";
 import { RefreshCw, ChevronRight, ChevronDown, AlertTriangle, MapPinned, UserCheck, Play, Check, X, RotateCcw, ScanSearch } from "lucide-react";
-import { askText } from "../ui/ask9";
+import { askConfirm } from "../ui/ask9";
 import { measureHole } from "../../lib/holeAssoc";
 
 export const MC_LABEL: Record<string, string> = {
-  "map-missing": "No map: nothing drawn in OpenStreetMap", "provider-outage": "Map provider could not be reached", "card-absent": "No scorecard", "card-incomplete": "Scorecard incomplete",
+  "map-missing": "No map: nothing drawn in OpenStreetMap", "provider-outage": "Map provider could not be reached", "card-absent": "No scorecard", "card-incomplete": "Scorecard incomplete", "card-par-doubt": "Scorecard par looks wrong",
   "hole-missing": "Hole not mapped", "hole-unnumbered": "Mapped holes without numbers", "tee-missing": "Tee not mapped", "green-missing": "Green not mapped", "hole-fails-card": "Hole does not fit the scorecard",
-  "duplicate-number": "Hole number mapped twice", "ambiguous-build": "Several courses or nines blended", "course-mismatch": "Map does not match the scorecard", "map-unvalidated": "Hole map awaiting verification", "numbering-suggestion": "Hole numbers look wrong",
+  "duplicate-number": "Hole number mapped twice", "ambiguous-build": "Several courses or nines blended", "course-mismatch": "Map does not match the scorecard", "map-unvalidated": "Map not confirmed yet: golfers get no distances", "numbering-suggestion": "Hole numbers look wrong",
   "verified-conflict": "Verified map and scorecard disagree", "routing-break": "Routing break", "hole-outside": "Hole outside the course boundary", "reversed-suspect": "Hole may be drawn backwards",
   "swap-suspect": "Hole numbers may be swapped", "shift-suspect": "Numbering may be shifted",
   "loop-unassigned": "Nine not assigned to its mapped loop", "pin-suggestion": "Golfer pin waiting for review", "location-missing": "No saved location: golfers get no map",
-  "card-conflict": "Scorecards disagree", "identity-duplicate": "Duplicate or ambiguous course record", "provider-failing": "Map provider keeps failing for this course" };
+  "edit-check": "Look at this hole once: drawn while the editor had a fault", "card-conflict": "Scorecards disagree", "identity-duplicate": "Duplicate or ambiguous course record", "provider-failing": "Map provider keeps failing for this course" };
 /** Tasks that are not corrected in the mapping editor: the course page (location, scorecard) is where they are fixed. */
-const COURSE_PAGE = new Set(["location-missing", "card-conflict", "identity-duplicate"]);
-const COURSE_ACT: Record<string, string> = { "location-missing": "Open the course to set its location", "card-conflict": "Open the course to review its scorecards", "identity-duplicate": "Open the course to reconcile its records" };
+const COURSE_PAGE = new Set(["location-missing", "card-conflict", "identity-duplicate", "card-par-doubt", "card-incomplete", "card-absent"]);
+const COURSE_ACT: Record<string, string> = { "location-missing": "Open the course to set its location", "card-conflict": "Open the course to review its scorecards", "identity-duplicate": "Open the course to reconcile its records", "card-par-doubt": "Open the scorecard", "card-incomplete": "Open the scorecard", "card-absent": "Open the scorecard" };
 const SEV: Record<string, [string, string]> = { block: ["Distances withheld", "bad"], review: ["Needs review", "warn"], info: ["For information", ""] };
 const HIST: Record<string, string> = { detected: "Detected", reopened: "Met again: reopened", "auto-resolved": "Resolved automatically", assigned: "Assigned", unassigned: "Assignment removed", started: "Work started", stopped: "Work paused", resolved: "Marked resolved", dismissed: "Dismissed", retry: "Checked again" };
 const VIEWS: [string, string][] = [["active", "Outstanding"], ["in-progress", "In progress"], ["resolved", "Completed"], ["dismissed", "Dismissed"], ["outage", "Provider outages"], ["missing", "Not in the catalog"], ["audit", "Stored maps check"]];
@@ -68,15 +68,11 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
     if (!facts[fk]) { try { const m: any = await (await fetch(`/api/admin/courses/mapview?id=${encodeURIComponent(t.cid)}${t.layout ? `&layout=${encodeURIComponent(t.layout)}` : ""}`, { headers: H })).json(); setFacts((f) => ({ ...f, [fk]: m && m.ok ? m : { ok: false } })); } catch { setFacts((f) => ({ ...f, [fk]: { ok: false } })); } }
   };
   const act = async (t: any, action: string, extra: Record<string, unknown> = {}) => {
-    let reason = "";
-    if (action === "resolve" || action === "dismiss" || action === "reopen") {
-      reason = (await askText(action === "resolve" ? "What was done? (kept in the task's history)" : action === "dismiss" ? "Why is this not a problem to correct? A dismissed task stays closed even if it is met again." : "Why is this task being reopened?", { required: true, confirmLabel: action === "resolve" ? "Mark resolved" : action === "dismiss" ? "Dismiss" : "Reopen" })) || "";
-      if (!reason) return;
-    }
+    if (action === "dismiss" && !(await askConfirm("Dismiss this? It stays closed even if it is met again. You can reopen it.", { title: "Not a problem", confirmLabel: "Dismiss" }))) return;
     setBusy(true); setNote("");
     try {
-      const j: any = await (await fetch("/api/admin/courses/mapcenter/task", { method: "POST", headers: H, body: JSON.stringify({ id: t.id, action, reason, ...extra }) })).json();
-      if (!j.ok) setNote(j.error === "reason-required" ? "A reason is required." : j.error === "closed" ? "This task is already closed." : j.error === "not-an-open-outage" ? "This outage is already closed." : "Couldn't update the task.");
+      const j: any = await (await fetch("/api/admin/courses/mapcenter/task", { method: "POST", headers: H, body: JSON.stringify({ id: t.id, action, ...extra }) })).json();
+      if (!j.ok) setNote(j.error === "closed" ? "This task is already closed." : j.error === "not-an-open-outage" ? "This outage is already closed." : "Couldn't update the task.");
       else if (action === "retry") setNote(j.retried === "map" ? "The provider answered: the course has a map. This outage is closed." : j.retried === "no-geometry" ? "The provider answered: nothing is mapped there. The outage is closed and a missing-map task was filed." : j.retried === "still-unavailable" ? "The provider still could not be reached." : "Checked again.");
       await load(view);
       if (j.ok) { try { const g: any = await (await fetch(`/api/admin/courses/mapcenter/task?id=${t.id}`, { headers: H })).json(); if (g.ok) setDetail(g); } catch { /* */ } }
@@ -114,7 +110,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
     if (!m) return <p className="hint left"><span className="spin xs" /> Loading the scorecard and the map…</p>;
     if (!m.ok) return <p className="hint left">The scorecard and map for this course could not be loaded.</p>;
     const cardState = m.integrity?.cardState || (m.cardAuthoritative ? "authoritative" : (m.course?.holes || []).length ? "not-authoritative" : "absent");
-    const cardTxt = cardState === "authoritative" ? "Official scorecard" : cardState === "layout" ? "Scorecard (a selection of nines: not checked hole by hole yet)" : cardState === "absent" ? "No scorecard in the catalog" : "Scorecard from a golfer (not official: it validates nothing)";
+    const cardTxt = cardState === "authoritative" ? "Official scorecard" : cardState === "layout" ? "Scorecard (a selection of nines: not checked hole by hole yet)" : cardState === "absent" ? "No scorecard in the catalog" : "Scorecard (not confirmed by a person yet)";
     // (review 3) with nothing published, the facts are those of the OpenStreetMap build golfers are served now
     const liveB = !m.saved && m.live && Array.isArray(m.live.holes) ? m.live : null;
     const holesMapped = Array.isArray(m.saved?.map?.holes) ? m.saved.map.holes : liveB ? liveB.holes : [];
@@ -136,7 +132,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
   return (
     <div data-testid="mapping-center" className="mc">
       <div className="cda-h"><h1>Mapping Center</h1><button className="cda-icon" onClick={() => void load(view)} aria-label="Refresh"><RefreshCw size={18} /></button></div>
-      <p className="hint left mc-lead">Problems the server found with course maps while serving golfers. Nobody has to report them, and golfers are never asked to fix a map: they keep scoring and simply see no distance where a map cannot be trusted.</p>
+      <p className="hint left mc-lead">Course map and scorecard problems, found while golfers play. Open one, fix it, publish. It closes by itself.</p>
       {err && <p className="err" role="alert">{err}</p>}
       {c && (
         <div className="cda-tiles mc-tiles" data-testid="mc-counts">
@@ -225,6 +221,13 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
                               <div className="mc-acts">
                                 {!outage && (COURSE_PAGE.has(t.code) ? <button className="primary" onClick={() => go(`course/${t.cid}`)}><MapPinned size={15} /> {COURSE_ACT[t.code]}</button> : <button className="primary" onClick={() => go(taskLink(t, view))}><MapPinned size={15} /> Open in the mapping editor</button>)}
                                 {outage && !closed && <button className="primary" disabled={busy} onClick={() => void act(t, "retry")}><RefreshCw size={15} /> Check again now</button>}
+                                {!closed && !outage && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "resolve")}><Check size={15} /> Mark resolved</button>}
+                                {!closed && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "dismiss")}><X size={15} /> Dismiss</button>}
+                                {closed && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "reopen")}><RotateCcw size={15} /> Reopen</button>}
+                              </div>
+                              {note && <p className="hint left" role="status">{note}</p>}
+                              <details className="mc-extra-d" data-testid="mc-more"><summary>History{!closed && !outage ? " and assignment" : ""}</summary>
+                                {!closed && !outage && <div className="mc-acts">
                                 {!closed && !outage && t.assignee !== d.me && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "assign")}><UserCheck size={15} /> Assign to me</button>}
                                 {!closed && !outage && (d.admins || []).filter((a: any) => a.actor !== d.me).length > 0 && (
                                   <select className="mc-assign" aria-label="Assign to an administrator" value="" disabled={busy} onChange={(e) => { if (e.target.value) void act(t, "assign", { assignee: e.target.value }); }}>
@@ -234,14 +237,11 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
                                 {!closed && t.assignee && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "unassign")}>Unassign</button>}
                                 {t.status === "open" && !outage && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "start")}><Play size={15} /> Start work</button>}
                                 {t.status === "in-progress" && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "stop")}>Pause work</button>}
-                                {!closed && !outage && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "resolve")}><Check size={15} /> Mark resolved</button>}
-                                {!closed && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "dismiss")}><X size={15} /> Dismiss</button>}
-                                {closed && <button className="ghostbtn" disabled={busy} onClick={() => void act(t, "reopen")}><RotateCcw size={15} /> Reopen</button>}
-                              </div>
-                              {note && <p className="hint left" role="status">{note}</p>}
+                                </div>}
                               <ol className="mc-hist" data-testid="mc-history" aria-label="Task history">
                                 {(detail?.task?.id === t.id ? detail.history : []).map((h: any, i: number) => <li key={i}><b>{HIST[h.op] || h.op}</b> · {when(h.at)} · {h.by === "system" ? "automatic" : who(h.by)}{h.reason ? <span> · {h.reason}</span> : null}</li>)}
                               </ol>
+                              </details>
                             </div>
                           )}
                         </div>); })}
@@ -253,7 +253,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
           </section>
         ))}
       </div>
-      {caps && <p className="hint left cda-foot">One task per course, layout, hole and problem; repeats are counted, not duplicated. A completed task is kept {caps.resolvedDays} days; a dismissed task is kept for as long as golfers still meet the problem, and {caps.resolvedDays} days after the last time (at most {caps.keepResolved} closed tasks). Limits: {caps.maxActive} open tasks, {caps.perCourse} per course, {caps.newPerHour} new per hour.</p>}
+      {caps && <details className="mc-extra-d"><summary>How this list works</summary><p className="hint left cda-foot">One task per course, layout, hole and problem; repeats are counted, not duplicated. A completed task is kept {caps.resolvedDays} days; a dismissed task is kept for as long as golfers still meet the problem, and {caps.resolvedDays} days after the last time (at most {caps.keepResolved} closed tasks). Limits: {caps.maxActive} open tasks, {caps.perCourse} per course, {caps.newPerHour} new per hour.</p></details>}
     </div>
   );
 }

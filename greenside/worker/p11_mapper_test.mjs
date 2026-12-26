@@ -53,7 +53,7 @@ ok((await adm(`/api/admin/courses/mapedit`, { id: bb.id, reason: "x", edits: [] 
   const r = await mf.dispatchFetch(base + `/api/admin/courses/mapedit`, { method: "POST", headers: { "x-account-id": a.accountId, "x-account-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ id: bb.id, reason: "x", edits: [] }) });
   ok(r.status === 401, "a signed-in golfer account (not a platform admin) cannot edit maps"); }
 let v = (await adm(`/api/admin/courses/mapview?id=${bb.id}`)).body;
-ok(v.ok && v.location && v.saved === null && v.layouts.length === 1, `opens any catalog course: location known, no saved map yet, one layout (${v.layouts?.length})`);
+ok(v.ok && v.location && v.saved && v.saved.version === 1 && v.saved.provenance === "osm" && v.layouts.length === 1, `opens any catalog course: location known, one layout, and a map good enough for golfers is saved by itself the first time anybody opens it (P13; version ${v.saved?.version}, ${v.saved?.provenance})`);
 // discover + generate (the same call a round makes)
 const gen = await api("/api/holemap", { lat: LAT, lng: LNG, holes: 18, course: OFF.course, courseId: bb.id, card: BLUE.holes.map((h) => ({ num: h.num, par: h.par, si: h.si })) });
 ok(gen.status === 200 && gen.body.available, `Discover generates the map from OSM (${gen.status})`);
@@ -76,7 +76,7 @@ ok(rec.holes[7].par === 4 && rec.holes[12].par === 5, "the catalog card keeps th
 // audited admin correction of hole 5's green and tee
 const ver = v.saved.version, h5 = sh.find((x) => Number(x.ref) === 5);
 const newG = [h5.greenC[0] + 0.0001, h5.greenC[1] + 0.0001];
-ok((await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: ver, edits: [{ ref: 5, greenC: newG }] })).body.error === "reason-required", "an edit needs a reason");
+ok((await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: ver, edits: [{ ref: 5, greenC: newG }], preview: true })).body.ok, "an edit needs no written reason (P13)");
 const pv = (await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: ver, reason: "green centre on the putting surface", edits: [{ ref: 5, greenC: newG }], preview: true })).body;
 ok(pv.ok && pv.preview && pv.changes.length === 1 && (await adm(`/api/admin/courses/mapview?id=${bb.id}`)).body.saved.version === ver, "a preview lists the change and writes nothing");
 const e1 = (await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: ver, reason: "green centre on the putting surface", edits: [{ ref: 5, greenC: newG }] })).body;
@@ -86,10 +86,10 @@ ok(stale.status === 409 && stale.body.error === "stale-map", "an edit made from 
 v = (await adm(`/api/admin/courses/mapview?id=${bb.id}`)).body; const h5b = v.saved.map.holes.find((x) => Number(x.ref) === 5);
 ok(v.saved.provenance === "admin" && Math.abs(h5b.greenC[0] - newG[0]) < 1e-6 && h5b.adminEdited && Array.isArray(h5b.green), "the saved map carries the admin placement (green outline moved with it)");
 // verification
-ok((await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: e1.version, reason: "walked", verify: true })).body.error === "evidence-required", "verifying needs evidence");
+ok((await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: e1.version, verify: true, preview: true })).body.ok, "verifying asks for no written reason or evidence (P13)");
 const vf = (await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: e1.version, reason: "checked every hole", evidence: "satellite + club yardage book, Dec 2026", verify: true })).body;
 ok(vf.ok && vf.verified, "verified with evidence");
-ok((await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: vf.version, reason: "tweak", edits: [{ ref: 1, tee: h5.greenC }] })).body.error === "evidence-required", "changing a verified map needs evidence");
+ok((await adm("/api/admin/courses/mapedit", { id: bb.id, baseVersion: vf.version - 1, edits: [{ ref: 1, tee: h5.greenC }] })).status === 409, "a change made against an older version of a verified map is refused");
 // automated regeneration never replaces the verified map
 const calls0 = osmCalls; const again = await api("/api/holemap", { lat: LAT, lng: LNG, holes: 18, course: OFF.course, courseId: bb.id, card: BLUE.holes });
 ok(again.body.available && Math.abs(again.body.holes.find((x) => Number(x.ref) === 5).greenC[0] - newG[0]) < 1e-6 && osmCalls === calls0, "rounds get the verified admin map, with no OSM call");

@@ -4,6 +4,7 @@
 import { plural } from "../../lib/spectStatus";
 import { askConfirm } from "../ui/ask9";
 import { useState } from "react";
+import { cmOrgOf, eventHash } from "../../lib/navRoutes"; // P13-NAV
 import { Play, Pause, CheckCircle2, CircleSlash, Shuffle, UserPlus, Copy, Check, History, Pencil, ShieldAlert, ClipboardCheck, Send, Lock, Flag, Scissors, RefreshCw, Trophy, Timer, Repeat, ArrowUpToLine, UserRoundCog, X } from "lucide-react";
 import { tourAdmin, errText, fmtWhen, duplicateTournament, type TourView, type TourEntryView } from "../../lib/tournamentApi";
 import { PAIRING_LABEL, type PairingMode } from "../../lib/tourFormats";
@@ -16,6 +17,7 @@ import { BracketSetup } from "./Bracket";
 import ShareCard from "./ShareCard";
 import { QRCodeSVG } from "qrcode.react"; // Workstream G
 import QrShare from "../qr/QrShare"; // Workstream G
+import InviteSheet from "../invite/InvitePanel"; // P13-H
 import { fixText } from "../../lib/statValidity";   // SV2
 
 type Busy = string | null;
@@ -67,6 +69,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
     await reload(); return null;
   };
   const link = `${location.origin}/#/t/${v.code}`;
+  const [inviting, setInviting] = useState(false);
   const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* */ } };
   const roster = v.roster || [];
   const active = roster.filter((e) => !e.wait && !(e.status === "wd" && pre));
@@ -211,7 +214,9 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
 
       {!official && v.status !== "cancelled" && <section className="tn-card tn-share">
         <div><h3>Invite golfers</h3><p>Code <b className="tn-code">{v.code}</b> — golfers open GS2, choose Tournaments and enter it, or use the link.</p></div>
+        <button className="tn-btn sm" data-testid="tn-invite" onClick={() => setInviting(true)}><Send size={15} /> Invite</button>
         <button className="tn-btn ghost sm" onClick={copy}>{copied ? <><Check size={15} /> Copied</> : <><Copy size={15} /> Copy link</>}</button>
+        {inviting && <InviteSheet to={`#/t/${v.code}`} code={false} title={v.cfg.name || "Tournament"} text={`You're invited to ${v.cfg.name || "our tournament"} on GS2. Register here:`} caption="Scan to register" onClose={() => setInviting(false)} />}{/* P13-H */}
         <div className="tn-share-qr">
           <div className="qrwrap" role="img" aria-label="Registration QR code"><QRCodeSVG title="Registration QR code" value={link} size={132} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
           <QrShare value={link} title={`Register for ${v.cfg.name || "the tournament"}`} />
@@ -356,7 +361,7 @@ function DuplicateSheet({ v, onClose }: { v: TourView; onClose: () => void }) {
     setBusy(false);
     if (!r.ok || !r.code) { setErr(errText(r.error)); return; }
     // CTX9: a club copy is Course Management work; the event screen lists it personally only for an entrant
-    onClose(); location.hash = `#/t/${r.code}`;
+    onClose(); location.hash = eventHash("tournament", r.code, cmOrgOf(location.hash));
   };
   return <TnSheet title="Run it again" onClose={onClose}>
     <p className="tn-sheet-intro">A new draft with the same course, rules, rounds{v.cfg.flights.length ? ", flights" : ""}{v.series ? " and series" : ""}. Every round keeps its spacing from round 1. Entries, groups and results don't carry over.</p>

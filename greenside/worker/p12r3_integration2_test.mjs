@@ -94,10 +94,9 @@ const H = (n) => REAL.holes.find((h) => h.ref === n);
   const t1c = await waitTask(C, "pin-suggestion", 2, "active", (x) => /^2 golfer pins/.test(x.detail));
   const q = (await queue()).filter((x) => x.hole === 2);
   ok(t1b && t1c && t1c.id === t1.id && q.length === 2 && (await tasksOf(C)).filter((x) => x.code === "pin-suggestion").length === 1, `P: two pins and three reporters on one hole are still ONE task (${t1c && t1c.detail})`);
-  const noR = await decide(q[0].id, "dismiss", "");
-  const d1 = await decide(q[0].id, "dismiss", "not on the green (test)");
+  const d1 = await decide(q[0].id, "dismiss", ""); // P13: one tap, no written reason
   const still = await find(C, "pin-suggestion", 2);
-  ok(noR.status === 400 && d1.j.ok && still && still.id === t1.id && /a golfer's pin is waiting/.test(still.detail), "P: dismissing one of two pins keeps the task open for the other");
+  ok(d1.j.ok && still && still.id === t1.id && /a golfer's pin is waiting/.test(still.detail), "P: dismissing one of two pins keeps the task open for the other");
   const d2 = await decide(q[1].id, "dismiss", "also not on the green (test)");
   const done = await waitTask(C, "pin-suggestion", 2, "resolved");
   const hist = done ? (await detail(done.id)).history.map((x) => x.op) : [];

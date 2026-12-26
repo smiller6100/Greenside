@@ -1,7 +1,7 @@
 // P11-A — scorecard provider conversions (GolfCourseAPI, GolfCore), kept pure so they can be unit-tested with
 // realistic provider fixtures. Never estimates or defaults authoritative scoring attributes.
 import { validLatLng } from "./geoValid";
-import { sameForDisplay, townKey, kmApart, CORROBORATE_KM } from "../src/lib/courseAlias";
+import { sameForDisplay, tidyCourseName, townKey, kmApart, CORROBORATE_KM } from "../src/lib/courseAlias";
 
 export function courseName(club: any, course: any): string {
   const a = String(club || "").trim();
@@ -133,8 +133,9 @@ export function poolListings(saved: any[], gc: any[], online: any[]): any[] {
   // same-named courses): never collapsed. Collapsing is only across sources.
   const tagged = [...saved.map((c: any) => ({ c, src: "saved" })), ...gc.map((c: any) => ({ c, src: "gc" })), ...online.map((c: any) => ({ c, src: "gca" }))];
   const srcOf = new Map<any, string>();
-  for (const { c, src } of tagged) {
-    if (!norm(c.name)) continue;
+  for (const { c: c0, src } of tagged) {
+    if (!norm(c0.name)) continue;
+    const nm = tidyCourseName(c0.name), c = nm === c0.name ? c0 : { ...c0, name: nm };
     // Same PROVIDER, different ids = distinct there (layouts / namesakes). Two saved catalog records may be shown as one
     // (display only, both kept as aliases) when the alias evidence below holds; they stay separate records.
     const other = (p: any) => !(src !== "saved" && srcOf.get(p) === src && String(p.id) !== String(c.id));

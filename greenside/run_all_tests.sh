@@ -194,18 +194,21 @@ bundle src/lib/pickQueue.ts         pickqueue_bundle.mjs
 bundle src/lib/holeNav.ts           holenav_bundle.mjs
 bundle src/lib/gpsPolicy.ts         gpspolicy_bundle.mjs
 bundle src/lib/bag.ts               bag_bundle.mjs
-bundle src/lib/clubrec.ts           clubrec_bundle.mjs
+bundle src/lib/caddie.ts            caddie_bundle.mjs
+bundle worker/weather.ts            weather_bundle.mjs
 bundle src/lib/scorecardImport.ts   scimport_bundle.mjs
 bundle src/lib/history.ts           hist_bundle.mjs
 bundle src/lib/handicap.ts          hcp_bundle.mjs --alias:react=./worker/_mock_react.mjs
 bundle src/lib/highlights.ts        highlights_bundle.mjs
 bundle src/lib/pace.ts              pace_bundle.mjs
+bundle src/lib/playPlan.ts          playplan_bundle.mjs
 bundle worker/_intel_entry.ts       intel_bundle.mjs
 bundle worker/_intel8_entry.ts      intel8_bundle.mjs   # INTEL8
 bundle src/lib/tournament.ts        tourcore_bundle.mjs
 bundle worker/tournament.ts         tourengine_bundle.mjs
 bundle worker/_t5_entry.ts          t5formats_bundle.mjs   # WS-T5
 bundle worker/_pstats_entry.ts      pstats_bundle.mjs
+bundle worker/_sim_entry.ts         sim_bundle.mjs   # simulator golf
 bundle worker/_cupstats_entry.ts    cupstats_bundle.mjs   # WS-CUPSTATS
 bundle src/lib/tourFormats.ts       tourformats_bundle.mjs
 bundle src/lib/roundDelta.ts        rounddelta_bundle.mjs   # WS-DELTA
@@ -225,6 +228,7 @@ bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
 bundle worker/_games9_entry.ts        games9_bundle.mjs   # GAMES9
 bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
+bundle worker/_p13nav_entry.ts       p13nav_bundle.mjs # P13 addresses + Course Management figures
 bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement + hole association
 bundle worker/_rv1_entry.ts           rv1_bundle.mjs --alias:react=./worker/_mock_react.mjs   # RV1
@@ -347,6 +351,8 @@ run "WS-H personal stats pipeline"  "node" worker/ws_h_stats_test.mjs
 run "WS-SV stats exclude impossible values" "node" worker/ws_sv_stats_test.mjs
 run "WS-SV score/stat integrity (server paths)" "node" worker/ws_sv_integrity_test.mjs
 run "SV2 putts/strokes corrections (every format)" "node" worker/ws_sv2_corrections_test.mjs
+run "Simulator golf: record, card reader, statistics" "node" worker/sim_unit_test.mjs
+run "Simulator golf: scan route, storage, privacy" "node" worker/sim_routes_test.mjs
 run "WS-CUPSTATS cup history export" "node" worker/ws_cupstats_test.mjs
 run "CUPSTATS2 cup history integrity" "node" worker/ws_cupstats2_test.mjs
 run "T3 tournament formats (pure)" "node" worker/t3_tourformats_core_test.mjs
@@ -440,6 +446,7 @@ run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 run "PREMIUM ops staff roster names" "node" worker/prem_ops_staffnames_test.mjs
 run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
+run "P13 personal and Course Management addresses, dashboard figures, golfer view of a club event" "node" worker/p13_cmdash_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
 run "MODAL9 popup dismissal contract (static)" "node" worker/modal9_static_test.mjs
 run "LOAD9 loading: 4404 socket, durable push skip, loader contract" "node" worker/load9_unit_test.mjs
@@ -456,6 +463,8 @@ run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_
 run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
 run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
 run "WSG friends with consent (security)" "node" worker/wsg_friends_test.mjs
+run "P13 invitations: one scheme, participation only" "node" worker/p13_invite_test.mjs
+run "P13 planned rounds: replies, privacy, one round" "node" worker/p13_play_test.mjs
 run "Privacy closure: who can read another account (route matrix)" "node" worker/privx_matrix_test.mjs
 run "Privacy closure: live-build data, patched rollback, roll-forward" "node" worker/privx_recovery_test.mjs
 run "WSG event branding validation (sponsors)" "node" worker/wsg_sponsors_test.mjs
@@ -476,6 +485,10 @@ run "WCA: guidance only from a positively validated or verified map; wrong pairi
 # QA4 — par order alone must not establish physical course identity. The verifier's adversarial corpus (another course's real
 # holes re-ordered to the map's par order; scaled tees; the other nine of the same facility), own cards, identity evidence,
 # the Mapping Center task and the club-display drawing rule. Bundles: worker, assoc, displaycourse (built above).
+run "P13 the owner's 17 real course records with real OpenStreetMap data, as a golfer's phone asks" "node" worker/p13_realcatalog_test.mjs
+run "P13 corrected scorecards on rounds already played; maps drawn during the editor fault" "node" worker/p13_corrected_test.mjs
+run "P13 Smart Caddie calculations and shared course weather" "node" worker/p13_caddie_test.mjs
+run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "QA4: par order alone never establishes course identity (76,250 re-ordered wrong pairings shown: zero)" "node" worker/qa4_parorder_test.mjs
 run "RV1 units: league label, outing foursomes, map ends, loopback host" "node" worker/rv1_units_test.mjs
 run "RV2 units: Cup team labels, test-round state, diagram credit, season dates" "node" worker/rv2_units_test.mjs

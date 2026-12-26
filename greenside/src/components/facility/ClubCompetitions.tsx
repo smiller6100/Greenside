@@ -3,25 +3,28 @@
 // pattern, one create pattern, one boundary note. Lists come from the server, which lists only events whose record
 // carries this club's facility owner marker — a golfer's private event at this course never appears here.
 import { useEffect, useState, type ReactNode } from "react";
-import { Trophy, Swords, Medal, Plus, Lock, AlertTriangle } from "lucide-react";
-import { listClubCompetitions, createClubLeague, openClubConsole, consoleErr, markFromCourseMgmt, type ClubComp, type CompSummaryLeague, type CompSummaryCup } from "../../lib/facilityComp";
+import { Trophy, Swords, Medal, Flag, Plus, Lock, AlertTriangle } from "lucide-react";
+import { listClubCompetitions, clubCompsVersion, createClubLeague, openClubConsole, consoleErr, type ClubComp, type CompSummaryLeague, type CompSummaryCup } from "../../lib/facilityComp";
+import { eventHash } from "../../lib/navRoutes"; // P13-NAV
+import type { EventSection } from "./CmNav";
 import { EventRow, type EventChipTone } from "../desk8/EventRow"; // [DESK8] one event row
 
 export type CompSection = "tournaments" | "leagues" | "cups";
 
 // Cached per club so the console re-renders (it re-creates sections on every poll) keep rows steady.
-const CACHE = new Map<string, { at: number; v: ClubComp[]; canManage: boolean }>();
+const CACHE = new Map<string, { at: number; ver: number; v: ClubComp[]; canManage: boolean }>();
 export function useClubComps(orgId: string, tick = 0) {
   const c = CACHE.get(orgId);
-  const [state, setState] = useState<{ list: ClubComp[] | null; canManage: boolean; err: string }>({ list: c ? c.v : null, canManage: c?.canManage ?? false, err: "" });
+  const [state, setState] = useState<{ list: ClubComp[] | null; canManage: boolean; err: string; known: boolean }>({ list: c ? c.v : null, canManage: c?.canManage ?? false, err: "", known: !!c }); // known: the server answered (an empty list is then a real zero)
   useEffect(() => {
     if (!orgId) return;
     let live = true;
     const hit = CACHE.get(orgId);
-    if (hit && Date.now() - hit.at < 15000 && !tick) { setState({ list: hit.v, canManage: hit.canManage, err: "" }); return; }
+    if (hit && hit.ver === clubCompsVersion() && Date.now() - hit.at < 15000 && !tick) { setState({ list: hit.v, canManage: hit.canManage, err: "", known: true }); return; }
+    const ver = clubCompsVersion();
     listClubCompetitions(orgId).then((d) => {
       if (!live) return;
-      if (d.ok) { CACHE.set(orgId, { at: Date.now(), v: d.competitions || [], canManage: !!d.canManage }); setState({ list: d.competitions || [], canManage: !!d.canManage, err: "" }); }
+      if (d.ok) { CACHE.set(orgId, { at: Date.now(), ver, v: d.competitions || [], canManage: !!d.canManage }); setState({ list: d.competitions || [], canManage: !!d.canManage, err: "", known: true }); }
       else setState((s) => ({ ...s, list: s.list || [], err: d.error === "offline" ? "You're offline. Showing the last list." : "Couldn't load the club's competitions." }));
     });
     return () => { live = false; };
@@ -30,13 +33,14 @@ export function useClubComps(orgId: string, tick = 0) {
 }
 export function forgetClubComps(orgId: string) { CACHE.delete(orgId); }
 
-// The switch shared by the three competition sections (same place, same look in each).
-export function CompSwitch({ cur, go, counts }: { cur: CompSection; go: (s: CompSection) => void; counts: Partial<Record<CompSection, number>> }) {
-  const items: { id: CompSection; label: string; Icon: any }[] = [
+// The switch shared by the event sections (same place, same look in each).
+export function CompSwitch({ cur, go, counts }: { cur: EventSection; go: (s: EventSection) => void; counts: Partial<Record<EventSection, number>> }) {
+  const items: { id: EventSection; label: string; Icon: any }[] = [
+    { id: "outings", label: "Outings", Icon: Flag }, // P13-NAV: the four formats side by side
     { id: "tournaments", label: "Tournaments", Icon: Medal }, { id: "leagues", label: "Leagues", Icon: Trophy }, { id: "cups", label: "Ryder Cup", Icon: Swords },
   ];
   return (
-    <div className="cc-wrap-q">{/* [DESK8] container for the switch's width-based layout */}<div className="cc-switch" role="tablist" aria-label="Competitions">
+    <div className="cc-wrap-q">{/* [DESK8] container for the switch's width-based layout */}<div className="cc-switch" role="tablist" aria-label="Events">
       {items.map(({ id, label, Icon }) => (
         <button key={id} role="tab" aria-selected={cur === id} className={cur === id ? "on" : ""} onClick={() => go(id)}>
           <Icon size={15} /><span>{label}</span>{counts[id] ? <em>{counts[id]}</em> : null}
@@ -117,8 +121,8 @@ export function ClubLeagues({ orgId, canEvents }: { orgId: string; canEvents: bo
     const r = await createClubLeague(orgId, n);
     setBusy(false);
     if (!r.ok || !r.code) { setCerr(consoleErr(r.error)); return; }
-    forgetClubComps(orgId); markFromCourseMgmt("leagues");
-    location.hash = `#/leagues/${r.code}`;
+    forgetClubComps(orgId);
+    location.hash = eventHash("league", r.code, orgId);
   };
   return (
     <div className="cm-panel cc-panel">
@@ -147,7 +151,7 @@ export function ClubCups({ orgId, canEvents }: { orgId: string; canEvents: boole
   return (
     <div className="cm-panel cc-panel">
       <div className="cc-head"><h3><Swords size={15} /> Club Ryder Cups</h3>
-        {canEvents && <a className="cm-btn primary sm" href={`#/cup-club/${orgId}`} style={{ textDecoration: "none" }} onClick={() => markFromCourseMgmt("cups")}><Plus size={15} /> New Ryder Cup</a>}</div>
+        {canEvents && <a className="cm-btn primary sm" href={`#/cup-club/${orgId}`} style={{ textDecoration: "none" }}><Plus size={15} /> New Ryder Cup</a>}</div>
       <p className="cc-lede">Two teams, match play sessions (four-ball, foursomes, singles), live match status and a running Cup score. Your staff run teams, pairings, scoring corrections and the final result.</p>
       {err && <p className="cc-err">{err}</p>}
       <CompList orgId={orgId} kind="cup" list={list} canManage={canManage && canEvents}

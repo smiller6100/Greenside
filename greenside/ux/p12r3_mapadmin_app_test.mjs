@@ -94,16 +94,11 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const box = pg.locator('[data-testid="mw-conflict"]'); await box.waitFor({ timeout: 12000 });
   const row = (await pg.locator(`[data-testid="mw-conflict-${K}"]`).innerText()).replace(/\s+/g, " ");
   const mapped = Number((row.match(/Mapped (\d+) yds/) || [])[1]);
-  ok(/contradicts this verified map on hole 3/.test(await box.innerText()) && /Scorecard par 3 · 140 yds/.test(row) && mapped > 250, `${tag}: the contradicted hole is shown with the scorecard (par 3, 140 yds) beside the mapped length (${mapped} yds)`);
+  ok(/scorecard and the map disagree on hole 3/.test(await box.innerText()) && /Scorecard par 3 · 140 yds/.test(row) && mapped > 250, `${tag}: the contradicted hole is shown with the scorecard (par 3, 140 yds) beside the mapped length (${mapped} yds)`);
   const go = pg.locator('[data-testid="mw-conflict-go"]');
-  const dis0 = await go.isDisabled();
-  await pg.locator('[data-testid="mw-conflict-reason"]').fill("hole 3 plays from the forward tee this season");
-  const dis1 = await go.isDisabled();
-  await pg.locator('[data-testid="mw-conflict-evidence"]').fill("short");
-  const dis2 = await go.isDisabled();
-  ok(dis0 && dis1 && dis2 && JSON.stringify((await golfer(CA)).holdHoles) === `[${K}]`, `${tag}: nothing can be recorded without a reason AND real evidence`);
+  const dis0 = await go.isDisabled(); await pg.locator(`[data-testid="mw-conflict-${K}"] input[type="checkbox"]`).uncheck(); const dis1 = await go.isDisabled(); await pg.locator(`[data-testid="mw-conflict-${K}"] input[type="checkbox"]`).check();
+  ok(!dis0 && dis1 && await box.locator("textarea, input[type=text]").count() === 0 && JSON.stringify((await golfer(CA)).holdHoles) === `[${K}]`, `${tag}: the held hole is already ticked, nothing has to be written, and nothing is recorded until the button is tapped`);
   if (SHOT) { await box.scrollIntoViewIfNeeded(); await pg.screenshot({ path: join(SHOTS, `conflict_resolve_${tag}.png`) }); }
-  await pg.locator('[data-testid="mw-conflict-evidence"]').fill("superintendent note 2026-12-20, checked on aerial imagery (test)");
   // Wait on the save itself, not on the "Recorded." line: the panel is keyed by the held holes, so the reload that
   // follows a successful save remounts it and the line is on screen only until that reload lands (a race on a fast run).
   const saved = (() => { const w = pg.waitForResponse((r) => r.url().includes("/api/admin/courses/mapresolve") && r.request().method() === "POST", { timeout: 15000 }).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) })); return () => w; });
@@ -112,18 +107,15 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const rs1 = await savedResolve();
   const mv1 = await adm(`/api/admin/courses/mapview?id=${CA.id}`), g1 = await golfer(CA);
   const act = (await cat(`adminactivity?key=${encodeURIComponent("cid:" + CA.id)}`)).activity;
-  ok(rs1.ok === true && JSON.stringify(mv1.integrity.hold) === "[]" && JSON.stringify(mv1.integrity.resolved) === `[${K}]` && !g1.holdHoles && JSON.stringify(g1.resolvedHoles) === `[${K}]` && act.some((a) => a.op === "conflict-resolve" && /forward tee/.test(a.reason) && /superintendent note/.test(a.evidence)), `${tag}: the resolution is recorded with its reason and evidence; golfers see hole ${K} again`);
-  await pg.locator(`[data-testid="mw-conflict-${K}"] .cda-chip`, { hasText: "Resolved" }).waitFor({ timeout: 8000 });
+  ok(rs1.ok === true && JSON.stringify(mv1.integrity.hold) === "[]" && JSON.stringify(mv1.integrity.resolved) === `[${K}]` && !g1.holdHoles && JSON.stringify(g1.resolvedHoles) === `[${K}]` && act.some((a) => a.op === "conflict-resolve" && /checked for these holes/.test(a.reason) && !a.evidence && !!a.by), `${tag}: one tap; it is recorded with who and when, and claims no evidence nobody gave; golfers see hole ${K} again`);
+  await pg.locator(`[data-testid="mw-conflict-${K}"] .cda-chip`, { hasText: "Shown" }).waitFor({ timeout: 8000 });
   ok(!(await overflowX(pg)), `${tag}: the conflict panel fits the screen width`);
   if (SHOT) { await pg.locator('[data-testid="mw-conflict"]').scrollIntoViewIfNeeded(); await pg.screenshot({ path: join(SHOTS, `conflict_resolved_${tag}.png`) }); }
-  await pg.locator(`[data-testid="mw-conflict-${K}"]`).getByRole("button", { name: "Reopen" }).click();
-  const d = pg.locator('[data-testid="m9-ask-text"]').last(); await d.locator("textarea").waitFor({ timeout: 6000 });
-  const noReason = await d.locator('button[type="submit"]').isDisabled();
-  await d.locator("textarea").fill("resolution recorded for the wrong hole (test)"); const savedReopen = saved(); await d.locator('button[type="submit"]').click();
+  await pg.locator(`[data-testid="mw-conflict-${K}"]`).getByRole("button", { name: "Hide again" }).waitFor(); const savedReopen = saved(); await pg.locator(`[data-testid="mw-conflict-${K}"]`).getByRole("button", { name: "Hide again" }).click();
   const rs2 = await savedReopen();
   await pg.locator(`[data-testid="mw-conflict-${K}"] input[type="checkbox"]`).waitFor({ timeout: 8000 }); // the hole is selectable again: the reloaded panel shows it held
   const g2 = await golfer(CA);
-  ok(rs2.ok === true && noReason && JSON.stringify(g2.holdHoles) === `[${K}]` && (await cat(`adminactivity?key=${encodeURIComponent("cid:" + CA.id)}`)).activity.some((a) => a.op === "conflict-reopen"), `${tag}: reopening needs a reason, is audited, and the hole is held for golfers again`);
+  ok(rs2.ok === true && JSON.stringify(g2.holdHoles) === `[${K}]` && (await cat(`adminactivity?key=${encodeURIComponent("cid:" + CA.id)}`)).activity.some((a) => a.op === "conflict-reopen"), `${tag}: hiding it again is one tap, is audited, and the hole is held for golfers again`);
   // ---- B. assign the earlier map
   const E = EARLY[W];
   const mvE = await adm(`/api/admin/courses/mapview?id=${E.id}`);
@@ -133,16 +125,12 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   ok(/earlier map of this ground \(18 holes/.test(await eb.innerText()) && /not assigned to this course/.test(await eb.innerText()), `${tag}: the workspace says an earlier 18-hole map exists and is not assigned`);
   if (SHOT) await pg.screenshot({ path: join(SHOTS, `earlier_map_${tag}.png`) });
   await pg.locator('[data-testid="mw-earlier-go"]').click();
-  const c1 = pg.locator('[data-testid="m9-ask-text"]').last(); await c1.locator("textarea").waitFor({ timeout: 6000 });
-  const expected = await c1.locator("textarea").getAttribute("placeholder");
-  ok(new RegExp(E.name).test(expected || "") && (await adm(`/api/admin/courses/mapview?id=${E.id}`)).saved === null, `${tag}: assigning asks for the typed sentence naming the course ("${expected}"); nothing is copied yet`);
-  await c1.locator("textarea").fill(expected || ""); await c1.locator('button[type="submit"]').click();
-  const c2 = pg.locator('[data-testid="m9-ask-text"]').last(); await c2.locator("textarea", { hasNotText: "\u0000" }).waitFor({ timeout: 6000 });
-  await pg.waitForFunction(() => /Who is assigning/.test(document.querySelector('[data-testid="m9-ask-text"]')?.textContent || ""), null, { timeout: 6000 });
-  await c2.locator("textarea").fill("Dana (test admin)"); await c2.locator('button[type="submit"]').click();
+  const c1 = pg.locator('[data-testid="m9-ask-confirm"]').last(); await c1.waitFor({ timeout: 6000 });
+  ok(/Use this earlier 18-hole map/.test(await c1.innerText()) && await c1.locator("input, textarea").count() === 0 && (await adm(`/api/admin/courses/mapview?id=${E.id}`)).saved === null, `${tag}: assigning asks one plain question with nothing to type; nothing is copied yet`);
+  await c1.getByRole("button", { name: "Use it" }).click();
   await pg.locator('[data-testid="mw-earlier-msg"]', { hasText: /now this course's map/ }).waitFor({ timeout: 10000 });
   const mvE2 = await adm(`/api/admin/courses/mapview?id=${E.id}`); const actE = (await cat(`adminactivity?key=${encodeURIComponent("cid:" + E.id)}`)).activity;
-  ok(mvE2.saved && mvE2.saved.map.holes.length === 18 && !mvE2.earlier && (await cat(`getmap?key=${encodeURIComponent(E.legacy)}`)).found && actE.some((a) => a.op === "claim" && /Dana/.test(a.by)), `${tag}: the earlier map is now the course's own map (audited, with who); the earlier entry is unchanged`);
+  ok(mvE2.saved && mvE2.saved.map.holes.length === 18 && !mvE2.earlier && (await cat(`getmap?key=${encodeURIComponent(E.legacy)}`)).found && actE.some((a) => a.op === "claim" && !!a.by), `${tag}: the earlier map is now the course's own map (audited, with who); the earlier entry is unchanged`);
   // the confirmation line appears when the save answers; the notice goes when the reload that follows lands. Wait for
   // that state (it used to be read in the same instant as the line appeared), then assert it.
   await pg.locator('[data-testid="mw-earlier"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
@@ -156,16 +144,15 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const opts = await pg.locator('[data-testid="mw-loop-pick-red"] option').allInnerTexts();
   ok(/3 loops here/.test(lt) && (await lb.locator(".cfr-row").count()) === 3 && opts.length === 4 && opts.some((o) => /birr \(9 holes\)/i.test(o)) && opts.filter((o) => /unnamed in OpenStreetMap/.test(o)).length === 2 && (await pg.locator('[data-testid="mw-loop-go-red"]').isDisabled()), `${tag}: the workspace lists the three nines, each with the three mapped loops to choose from; nothing is assigned yet`);
   const assign = async (nine, loop) => { await pg.locator(`[data-testid="mw-loop-pick-${nine}"]`).selectOption(loop); await pg.locator(`[data-testid="mw-loop-go-${nine}"]`).click();
-    const dl = pg.locator('[data-testid="m9-ask-text"]').last(); await dl.locator("textarea").waitFor({ timeout: 6000 }); const blocked = await dl.locator('button[type="submit"]').isDisabled();
-    await dl.locator("textarea").fill("checked against the club's course guide (test)"); await dl.locator('button[type="submit"]').click();
-    await pg.locator(`[data-testid="mw-loop-cur-${nine}"]`).waitFor({ timeout: 10000 }); return blocked; };
-  const blk = await assign("red", "birr"); await assign("white", "loop1");
+    
+    await pg.locator(`[data-testid="mw-loop-cur-${nine}"]`).waitFor({ timeout: 10000 }); };
+  await assign("red", "birr"); await assign("white", "loop1");
   if (SHOT) { await lb.scrollIntoViewIfNeeded(); await pg.screenshot({ path: join(SHOTS, `loop_assign_${tag}.png`) }); }
   const p1 = await pair(L); const actL = (await cat(`adminactivity?key=${encodeURIComponent("cid:" + L.id)}`)).activity;
-  ok(blk && p1.available && !p1.ambiguous && p1.loopBy === "assigned" && (p1.loop || []).join() === "birr,loop1" && p1.holes.length === 18 && actL.filter((a) => a.op === "loop-map" && /course guide/.test(a.reason)).length === 2, `${tag}: after assigning Red and White (a reason is required, both audited) golfers playing Red + White are served those two loops as holes 1-18`);
+  ok(p1.available && !p1.ambiguous && p1.loopBy === "assigned" && (p1.loop || []).join() === "birr,loop1" && p1.holes.length === 18 && actL.filter((a) => a.op === "loop-map" && /Loop assigned/.test(a.reason) && !!a.by).length === 2, `${tag}: after assigning Red and White (one tap each, both audited) golfers playing Red + White are served those two loops as holes 1-18`);
   ok(/Assigned by/.test(await pg.locator('[data-testid="mw-loop-cur-red"]').innerText()) && (await pg.locator('[data-testid="mw-loop-go-red"]').isDisabled()) && !(await overflowX(pg)), `${tag}: the row shows who assigned it; the panel fits the screen width`);
   await pg.locator('[data-testid="mw-loop-rm-white"]').click();
-  const dr = pg.locator('[data-testid="m9-ask-text"]').last(); await dr.locator("textarea").waitFor({ timeout: 6000 }); await dr.locator("textarea").fill("wrong loop (test)"); await dr.locator('button[type="submit"]').click();
+  await pg.locator('[data-testid="m9-ask-confirm"]').getByRole("button", { name: "Remove" }).click();
   await pg.locator('[data-testid="mw-loop-msg"]', { hasText: /no longer assigned/ }).waitFor({ timeout: 10000 });
   await pg.locator('[data-testid="mw-loop-cur-white"]').waitFor({ state: "detached", timeout: 10000 }).catch(() => {}); // same: the row changes when the reload lands
   const p2 = await pair(L);
@@ -177,17 +164,16 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.waitForFunction(() => document.querySelector('[data-testid="mw-card-unit"]')?.getAttribute("data-how") === "inferred", null, { timeout: 10000 }).catch(() => {});
   ok((await cu.getAttribute("data-how")) === "inferred" && (await cu.getAttribute("data-unit")) === "m" && /worked out from the mapped lengths, not recorded/.test(await cu.innerText()), `${tag}: with no unit recorded the workspace says metres is only worked out from the mapped lengths ("${(await cu.innerText()).slice(0, 80)}")`);
   await pg.evaluate((id) => { location.hash = `#/admin/course/${id}/scorecard`; }, Mc.id);
+  await pg.locator('[data-testid="course-advanced"] > summary').click(); // P13: the technical parts are one tap away
   const us = pg.locator('[data-testid="cqa-unit"]'); await us.waitFor({ timeout: 15000 });
   const before = await us.locator("option:checked").innerText();
-  await us.selectOption("m"); await pg.locator('[data-testid="cqa-unit-save"]').click();
-  await pg.locator('[data-testid="course-trust"] .cqa-err', { hasText: /reason/i }).waitFor({ timeout: 8000 });
+  await us.selectOption("m"); await pg.locator('[data-testid="cqa-unit-save"]').waitFor({ timeout: 8000 });
   const stillNone = (await cat(`getraw?id=${Mc.id}`)).unit === null;
-  await pg.locator('[aria-label="Correction reason"]').fill("the club's printed card is in metres (test)");
   if (SHOT) { await pg.locator('[data-testid="cqa-unit-row"]').scrollIntoViewIfNeeded(); await pg.screenshot({ path: join(SHOTS, `card_unit_editor_${tag}.png`) }); }
   await pg.locator('[data-testid="cqa-unit-save"]').click();
-  await pg.waitForFunction(() => /card distances not recorded→metres/.test(document.querySelector('[data-testid="course-trust"]')?.textContent || ""), null, { timeout: 10000 });
+  await pg.waitForFunction(() => /card distances not recorded to metres/.test(document.querySelector('[data-testid="course-trust"]')?.textContent || ""), null, { timeout: 10000 });
   const rawM = await cat(`getraw?id=${Mc.id}`);
-  ok(/^Not recorded/.test(before) && stillNone && rawM.unit === "m" && rawM.unitRecorded === true && (await us.inputValue()) === "m" && (await pg.locator('[data-testid="cqa-unit-save"]').count()) === 0, `${tag}: the scorecard editor records metres only with a reason; the correction list shows the change`);
+  ok(/^Not recorded/.test(before) && stillNone && rawM.unit === "m" && rawM.unitRecorded === true && (await us.inputValue()) === "m" && (await pg.locator('[data-testid="cqa-unit-save"]').count()) === 0, `${tag}: choosing metres changes nothing until Save; the change list then shows it`);
   await pg.evaluate((id) => { location.hash = `#/admin/course/${id}/map`; }, Mc.id);
   await pg.waitForFunction(() => document.querySelector('[data-testid="mw-card-unit"]')?.getAttribute("data-how") === "recorded", null, { timeout: 15000 });
   const head = (await pg.locator('[data-testid="mw-table"] thead').innerText()).replace(/\s+/g, " "), row1 = (await pg.locator('[data-testid="mw-table"] tbody tr').first().innerText()).replace(/\s+/g, " ");

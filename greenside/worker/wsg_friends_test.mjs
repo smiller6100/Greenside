@@ -132,6 +132,86 @@ const leaks = (r) => /Zqx Links|WSGA1|WSGA2|Secretpartner/.test(r._text);
   const late = await post("/api/friends/respond", ANA, { id: CAL.id, accept: true });
   ok(late.s === 409 && (await get("/api/friends", ANA)).friends.length === 0, "D: a withdrawn request cannot be accepted afterwards"); }
 
+// ---- P13. six independent controls, the last 15 completed rounds, one permitted scorecard ----
+{ const DEE = await signup("dee_golf", "Dee Hart"), FAY = await signup("fay_golf", "Fay Moss"), GIL = await signup("gil_golf", "Gil Ames");
+  const link = async (a, b, bn) => { await post("/api/friends/request", a, { username: bn }); await post("/api/friends/respond", b, { id: a.id, accept: true }); };
+  await link(DEE, FAY, "fay_golf"); await link(DEE, GIL, "gil_golf");
+  const v2 = (viewer, owner) => get(`/api/friends/view/${owner.id}?v=2`, viewer);
+  const part = (viewer, owner, p) => get(`/api/friends/view/${owner.id}/${p}`, viewer);
+  const priv = (a, b) => put("/api/friends/privacy", a, b);
+  const NONE = { find: false, friends: false, hcp: false, stats: false, rounds: false, cards: false };
+  const first = (await get("/api/friends", DEE)).privacy;
+  ok(JSON.stringify(first) === JSON.stringify({ rounds: false, stats: false, find: true, friends: false, hcp: false, cards: false }), `P13: a new golfer shares nothing; only being found by exact username is on (${JSON.stringify(first)})`);
+  // seventeen finished rounds (two at one course), one unfinished, one cut short, one simulator, one team round, one unofficial competition round
+  for (let i = 0; i < 17; i++) { const r = await put("/api/account/round", DEE, { ...snap("P13R" + String(i).padStart(2, "0"), T + i * 86400000, 4 + (i % 2)), courseName: i >= 15 ? "Same Course" : "Course " + i }); if (!r.ok) ok(false, "P13 setup " + r._text); }
+  const st = (await mf.getDurableObjectNamespace("USER_PROFILE")); const dd = st.get(st.idFromName(DEE.id));
+  const raw = (rec) => dd.fetch("https://do/round", { method: "PUT", headers: { "x-secret": DEE.secret, "content-type": "application/json" }, body: JSON.stringify(rec) });
+  // the stored form of a simulator round: the card sealed inside `sim`, the record's own course and scores empty
+  const sealed = (n, each) => ({ course: [], scores: {}, stats: {}, imported: true, handicapExcluded: true, eventId: "-", source: "casual", sim: { v: 1, holes: n, course: Array.from({ length: n }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: null })), scores: Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, each])), stats: {} } });
+  const live = snap("P13LIVE", T + 40 * 86400000, 4); delete live.endedAt; await raw({ ...live, courseName: "Unfinished Course" });
+  const cut = snap("P13CUT", T + 41 * 86400000, 4); cut.scores.p1 = Object.fromEntries(Object.entries(cut.scores.p1).slice(0, 12)); await raw({ ...cut, courseName: "Cutshort Course" });
+  await raw({ ...snap("P13SIM", T + 42 * 86400000, 2), courseName: "Virtual Dunes", ...sealed(18, 2) });
+  await raw({ ...snap("P13TEAM", T + 43 * 86400000, 3), courseName: "Scramble Course", teamMode: "scramble" });
+  await raw({ ...snap("P13PROV", T + 44 * 86400000, 3), courseName: "Unofficial Course", source: "tournament", provisional: true });
+
+  await priv(DEE, { rounds: true });
+  let v = await v2(FAY, DEE);
+  const names = (v.rounds || []).map((r) => r.courseName);
+  ok(v.rounds.length === 15, `P13: a friend sees the last 15 completed rounds (${v.rounds.length})`);
+  ok(names[0] === "Scramble Course" && v.rounds[0].team === true && v.rounds[0].gross === null, "P13: a team round is listed as a team round, never with a personal score");
+  ok(names[1] === "Virtual Dunes" && v.rounds[1].sim === true && v.rounds[1].gross === 36 && v.rounds[1].toPar === -36 && v.rounds.filter((r) => r.sim).length === 1, `P13: a simulator round is listed with its own score and marked as one; outdoor rounds are not (${JSON.stringify(v.rounds[1])})`);
+  ok(names.filter((n) => n === "Same Course").length === 2, "P13: two rounds at one course are two rounds, not one course");
+  ok(!/Unfinished|Cutshort|Unofficial/.test(v._text), "P13: a round in progress, one cut short and one without an official result are not completed rounds");
+  ok(v.rounds.every((r) => r.key === undefined) && v.stats === undefined && v.hcp === undefined && v.shares.cards === false && v.shares.find === undefined, "P13: rounds alone carry no scorecard handle, statistics or handicap");
+  const old = await view(FAY, DEE), oldCard = await card(FAY, DEE);
+  ok(old.rounds.length === 13 && old.rounds.every((r) => typeof r.gross === "number" && typeof r.toPar === "number" && !r.sim) && oldCard.rounds.length === 13, "P13: an older copy of the app gets only rows it can print truthfully (no team or simulator round)");
+  await priv(DEE, { rounds: false, cards: true });
+  v = await v2(FAY, DEE); ok(v.rounds === undefined && !/key/.test(v._text), "P13: scorecards on with rounds off opens nothing");
+  await priv(DEE, { rounds: true });
+  v = await v2(FAY, DEE); const row = v.rounds.find((r) => r.courseName === "Course 14");
+  ok(/^[0-9a-f]{24}$/.test(row.key) && v.rounds[0].key === undefined, "P13: with scorecards on, a round has a handle; a team round has none");
+  ok(!/P13R|P13SIM|P13TEAM|Secretpartner|"players"|"scores"/.test(v._text), "P13: no round code and no other golfer in the list");
+  let c = await part(FAY, DEE, "card/" + row.key);
+  ok(c.s === 200 && c.card.courseName === "Course 14" && c.card.gross === 72 && c.card.holes.length === 18 && c.card.holes.every((h) => h.score === 4 && h.par === 4), `P13: the scorecard opens with her own strokes hole by hole (${c._text.slice(0, 120)})`);
+  ok(!/P13R|Secretpartner|putts|"p2"|players/.test(c._text), "P13: the scorecard names no other golfer, no round code, and leaves putts to the statistics control");
+  ok((await part(EVE, DEE, "card/" + row.key)).s === 403 && (await part(null, DEE, "card/" + row.key)).s === 401, "P13: a stranger or a signed-out caller holding the same address is refused");
+  ok((await part(FAY, DEE, "card/" + "0".repeat(24))).s === 403 && (await part(FAY, DEE, "card/P13R14")).s === 404, "P13: a guessed handle or a round code opens nothing");
+  ok((await part(FAY, GIL, "card/" + row.key)).s === 403, "P13: the handle opens nothing under another golfer");
+  await priv(DEE, { cards: false }); ok((await part(FAY, DEE, "card/" + row.key)).s === 403, "P13: scorecards switched off: the same address is refused at once");
+  await priv(DEE, { cards: true, rounds: false }); ok((await part(FAY, DEE, "card/" + row.key)).s === 403, "P13: rounds switched off closes the scorecards too");
+  // statistics and handicap: outdoor only
+  await priv(DEE, { cards: false, stats: true });
+  v = await v2(FAY, DEE);
+  ok(v.stats.rounds === 18 && v.stats.full18.n === 17 && v.stats.full18.best === 72 && v.rounds === undefined && v.hcp === undefined, `P13: statistics count the 17 full outdoor rounds (and the holes played of the one cut short); the simulator 36 and the scramble are in no figure (${JSON.stringify(v.stats)})`);
+  await priv(DEE, { stats: false, hcp: true });
+  v = await v2(FAY, DEE);
+  ok(v.hcp && v.hcp.basis === "estimate" && v.hcp.index >= 0 && v.stats === undefined && v.rounds === undefined, `P13: handicap alone, from outdoor rounds (${JSON.stringify(v.hcp)})`);
+  await priv(GIL, { hcp: true }); ok((await v2(DEE, GIL)).hcp === null, "P13: a golfer with no handicap shows none, not zero");
+  // friends list: named only with that golfer's own agreement
+  ok((await part(FAY, DEE, "friends")).error === "private", "P13: her friends list is closed until she shares it");
+  await priv(DEE, { friends: true });
+  let l = await part(FAY, DEE, "friends"); ok(l.s === 200 && l.friends.length === 0 && !/gil/i.test(l._text), "P13: Dee shares her list, but Gil has not agreed to be shown: he is not named");
+  await priv(GIL, { friends: true }); l = await part(FAY, DEE, "friends");
+  ok(l.friends.join() === "Gil Ames" && !new RegExp(GIL.id + "|gil_golf").test(l._text), "P13: once Gil shares his too, he appears by name only");
+  await post("/api/friends/block", GIL, { id: FAY.id, on: true }); ok((await part(FAY, DEE, "friends")).friends.length === 0, "P13: a golfer who blocked the viewer is not named to them");
+  await post("/api/friends/block", GIL, { id: FAY.id, on: false });
+  ok((await part(EVE, DEE, "friends")).s === 403, "P13: a stranger cannot read the friends list");
+  // discoverability
+  await priv(DEE, { find: false });
+  const nf = await post("/api/friends/request", EVE, { username: "dee_golf" }), un = await post("/api/friends/request", EVE, { username: "nobody_here" });
+  ok(nf.s === 404 && nf._text === un._text, "P13: switched off, her username answers exactly like one nobody has");
+  const f1 = await get("/api/account/find?u=dee_golf", EVE), f2 = await get("/api/account/find?u=nobody_here", EVE);
+  ok(f1.found === false && f1._text === f2._text, "P13: the player picker's username lookup answers the same way");
+  ok((await get("/api/account/find?u=dee_golf", FAY)).found === true, "P13: her own friends still find her");
+  ok((await post("/api/friends/request", EVE, { code: DEE.id })).state === "sent", "P13: the friend code she hands out still sends a request");
+  await post("/api/friends/cancel", EVE, { id: DEE.id });
+  // everything private in one call; an older copy of the app
+  await priv(DEE, { rounds: true, stats: true, cards: true, hcp: true, friends: true, find: true });
+  const p = await priv(DEE, NONE); v = await v2(FAY, DEE);
+  ok(Object.values(p.privacy).every((x) => x === false) && v.s === 200 && v.rounds === undefined && v.stats === undefined && v.hcp === undefined && (await part(FAY, DEE, "friends")).s === 403, "P13: one call makes everything private");
+  await priv(DEE, { rounds: true }); const after = (await get("/api/friends", DEE)).privacy;
+  ok(after.rounds === true && !after.cards && !after.stats && !after.hcp && !after.friends && !after.find, "P13: an older copy switching rounds on opens rounds only, and leaves every newer choice as it was"); }
+
 // ---- E. abuse controls ----
 { await post("/api/friends/request", BEN, { username: "ana_golf" }); await post("/api/friends/respond", ANA, { id: BEN.id, accept: true });
   ok((await view(BEN, ANA)).rounds.length === 2, "E: control: Ben is Ana's friend again");
@@ -151,9 +231,21 @@ const leaks = (r) => /Zqx Links|WSGA1|WSGA2|Secretpartner/.test(r._text);
   ok(byCode.ok === true && byCode.state === "sent" && (await get("/api/friends", EVE)).incoming.some((x) => x.id === CAL.id), "E: a friend code sends a request, never a friendship");
   const badCode = await post("/api/friends/request", CAL, { code: "a_NOSUCHACCOUNT00" });
   ok(badCode.s === 404 && badCode.error === "not-found", "E: an unknown code finds nobody");
-  // crossed requests become a friendship
+  // P13, owner report: asking someone who already asked you used to accept their request without showing it
   const cross = await post("/api/friends/request", EVE, { username: "cal_golf" });
-  ok(cross.state === "friends" && (await get("/api/friends", CAL)).friends.some((f) => f.id === EVE.id) && (await get("/api/friends", EVE)).friends.some((f) => f.id === CAL.id), "E: asking someone who already asked you makes you friends");
+  const [le, lc] = [await get("/api/friends", EVE), await get("/api/friends", CAL)];
+  ok(cross.state === "incoming" && !le.friends.some((f) => f.id === CAL.id) && !lc.friends.some((f) => f.id === EVE.id) && le.incoming.some((f) => f.id === CAL.id), "E: asking someone who already asked you makes nobody friends; their request is still waiting for an answer");
+  ok((await view(EVE, CAL)).s === 403 && (await view(CAL, EVE)).s === 403, "E: and neither can see the other");
+  const no = await post("/api/friends/respond", EVE, { id: CAL.id, accept: false });
+  ok(no.state === "declined" && !(await get("/api/friends", EVE)).incoming.length && !(await get("/api/friends", CAL)).outgoing.some((f) => f.id === EVE.id), "E: and it can be declined");
+  // both ask at the same moment: each gets a request to answer, never a friendship
+  await Promise.all([post("/api/friends/request", EVE, { username: "cal_golf" }), post("/api/friends/request", CAL, { code: EVE.id })]);
+  const [se, sc] = [await get("/api/friends", EVE), await get("/api/friends", CAL)];
+  ok(!se.friends.some((f) => f.id === CAL.id) && !sc.friends.some((f) => f.id === EVE.id) && (se.incoming.some((f) => f.id === CAL.id) || sc.incoming.some((f) => f.id === EVE.id)), "E: two requests at the same moment do not make a friendship either");
+  const [who, other] = se.incoming.some((f) => f.id === CAL.id) ? [EVE, CAL] : [CAL, EVE];
+  const yes = await post("/api/friends/respond", who, { id: other.id, accept: true }); const [a1, a2] = [await get("/api/friends", who), await get("/api/friends", other)];
+  ok(yes.state === "friends" && a1.friends.some((f) => f.id === other.id) && a2.friends.some((f) => f.id === who.id) && ![a1, a2].some((l) => [...l.incoming, ...l.outgoing].some((f) => f.id === who.id || f.id === other.id)), "E: one tap on Accept makes them friends on both sides, with nothing left waiting");
+  ok((await post("/api/friends/request", EVE, { username: "cal_golf" })).state === "friends", "E: asking an existing friend changes nothing");
   // rate limit: 20 requests an hour per account
   const SPAM = await signup("spam_golf", "Spam");
   let limited = 0, lastOk = 0;

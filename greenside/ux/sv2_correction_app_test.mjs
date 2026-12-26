@@ -336,7 +336,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
   ok(fin.ok, `T: official (${fin.status})`);
   for (const width of [390, 1280]) {
     const { ctx, pg, errs } = await page({ acct: { id: OWN.accountId, secret: OWN.secret, name: "Sam Owner", username: "sv2own" }, width });
-    await pg.goto(`${base}/#/t/${CODE}`, { waitUntil: "domcontentloaded", timeout: 20000 });
+    await pg.goto(`${base}/#/t/${CODE}?cm=${org}`, { waitUntil: "domcontentloaded", timeout: 20000 });
     await pg.getByRole("tab", { name: "Manage" }).click(); await pg.waitForTimeout(600);
     await pg.locator(".tn-ro-main", { hasText: "Ava Reed" }).click(); await pg.waitForTimeout(300);
     await pg.locator(".tn-menu button", { hasText: "Correct a score" }).click(); await pg.waitForTimeout(300);

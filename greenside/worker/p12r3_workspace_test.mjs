@@ -85,7 +85,7 @@ ok(pv.changes.some((c) => c.ref === 7 && c.field === "green") && pv.changes.some
 { const g = await golfer(); ok((await view()).saved.version === 1 && same(g.holes.find((h) => h.ref === 7).greenC, pub7.greenC), "a preview publishes nothing"); }
 
 // ---- 4. publish: reason required, version-checked, audited, a revision; the draft is consumed
-ok((await call("/api/admin/courses/mappublish", { body: { id: GW.id, baseVersion: 1, reason: "" } })).j.error === "reason-required", "publishing needs a reason");
+ok((await call("/api/admin/courses/mappublish", { body: { id: GW.id, baseVersion: 1, reason: "", preview: true } })).j.ok, "publishing asks for no written reason (P13)");
 ok((await call("/api/admin/courses/mappublish", { body: { id: GW.id, baseVersion: 4, reason: "wrong version" } })).status === 409, "publishing against another version is refused");
 ok((await view()).saved.version === 1, "refused publishes changed nothing");
 const p1 = (await call("/api/admin/courses/mappublish", { body: { id: GW.id, baseVersion: 1, reason: "hole 7 green re-centred from imagery" } })).j;
@@ -120,10 +120,9 @@ revs = (await call(`/api/admin/courses/maprevs?id=${GW.id}`)).j;
 ok(revs.revisions[0].op === "admin-publish-override" && /club renumbered/.test(revs.revisions[0].override) && revs.revisions[0].assoc.status === "mismatch" && revs.revisions[0].assoc.authoritative === true, "the revision records the override and the failed association");
 { const a = (await audit()).find((x) => x.op === "admin-publish-override"); const g = await golfer();
   ok(a && a.reason === "swap for testing", "the audit trail marks it as an override publish");
-  ok(g.guidance === "withheld", `an unverified map that fails the card still shows golfers no distances (${g.guidance})`); }
+  ok(!g.guidance && !g.trusted && g.assoc?.status === "mismatch", `the administrator was told which holes disagree and published anyway: golfers get the published map (P13), it is not called verified, and the disagreement stays on record (${g.guidance || "shown"}, ${g.assoc?.status})`); }
 
 // ---- 6. restore an earlier revision: a NEW revision; nothing is destroyed
-ok((await call("/api/admin/courses/maprestore", { body: { id: GW.id, rev: REV2, baseVersion: 3, reason: "" } })).j.error === "reason-required", "restoring needs a reason");
 ok((await call("/api/admin/courses/maprestore", { body: { id: GW.id, rev: REV2, baseVersion: 2, reason: "stale" } })).status === 409, "restoring against another version is refused");
 ok((await call("/api/admin/courses/maprestore", { body: { id: GW.id, rev: 99999, baseVersion: 3, reason: "unknown" } })).status === 404, "an unknown revision cannot be restored");
 ok((await call("/api/admin/courses/maprestore", { body: { id: GW.id, rev: revs.revisions[0].id, baseVersion: 3, reason: "same" } })).j.error === "no-changes", "the published revision cannot be 'restored' onto itself");
@@ -148,16 +147,15 @@ ok((await call(`/api/admin/courses/maprevs?id=${GW.id}`)).j.revisions[0].op === 
 ok((await call("/api/admin/courses/mapdraft", { body: { id: GW.id, op: "save", baseVersion: 5, holes: d3 } })).j.ok && (await view()).draft.stale === false, "the administrator can carry the draft onto the new version");
 ok((await call("/api/admin/courses/mapdraft", { body: { id: GW.id, op: "discard" } })).j.discarded === true && (await view()).draft === null && (await view()).saved.version === 5, "discarding a draft removes only the draft");
 
-// ---- 8. verified maps: publishing as verified needs evidence; later changes need evidence
+// ---- 8. verified maps: publishing as verified, and later changes, ask for no written evidence (P13); every version stays restorable
 const d4 = draftOf(v.saved.map.holes); d4.find((h) => h.ref === 4).greenC = [d4.find((h) => h.ref === 4).greenC[0] + 0.00003, d4.find((h) => h.ref === 4).greenC[1]];
 await call("/api/admin/courses/mapdraft", { body: { id: GW.id, op: "save", baseVersion: 5, holes: d4 } });
-ok((await call("/api/admin/courses/mappublish", { body: { id: GW.id, baseVersion: 5, reason: "walked the course", verify: true } })).j.error === "evidence-required", "publishing as verified needs evidence");
-const pvf = (await call("/api/admin/courses/mappublish", { body: { id: GW.id, baseVersion: 5, reason: "walked the course", evidence: "club yardage book 2026, all 18 holes", verify: true } })).j;
-ok(pvf.ok && pvf.verified && (await golfer()).trusted === true, "published as verified, golfers get it flagged verified");
+const pvf = (await call("/api/admin/courses/mappublish", { body: { id: GW.id, baseVersion: 5, verify: true } })).j;
+ok(pvf.ok && pvf.verified && (await golfer()).trusted === true && (await audit())[0].reason.length > 5 && /^admin-key:/.test((await audit())[0].by), `published as verified in one action, golfers get it flagged verified; the history describes the change by itself ("${(await audit())[0].reason}")`);
 v = await view(); const d5 = draftOf(v.saved.map.holes); d5.find((h) => h.ref === 5).greenC = [d5.find((h) => h.ref === 5).greenC[0] + 0.00003, d5.find((h) => h.ref === 5).greenC[1]];
 await call("/api/admin/courses/mapdraft", { body: { id: GW.id, op: "save", baseVersion: 6, holes: d5 } });
-ok((await call("/api/admin/courses/mappublish", { body: { id: GW.id, baseVersion: 6, reason: "small move" } })).j.error === "evidence-required", "a draft over a verified map cannot be published without evidence");
-ok((await call("/api/admin/courses/maprestore", { body: { id: GW.id, rev: REV2, baseVersion: 6, reason: "back to v2" } })).j.error === "evidence-required", "nor can a verified map be replaced by a restore without evidence");
+ok((await call("/api/admin/courses/mappublish", { body: { id: GW.id, baseVersion: 6, preview: true } })).j.ok && (await view()).saved.version === 6, "a draft over a verified map can be published without written evidence; a preview changes nothing");
+ok((await call("/api/admin/courses/maprestore", { body: { id: GW.id, rev: REV2, baseVersion: 5 } })).status === 409 && (await view()).saved.version === 6, "a verified map is never replaced by a restore made against an older version");
 await call("/api/admin/courses/mapdraft", { body: { id: GW.id, op: "discard" } });
 
 // ---- 9. a course OpenStreetMap has nothing for: scorecard + an empty map, hand-drawn through the same workflow
@@ -178,12 +176,11 @@ const hp = (await call("/api/admin/courses/mappublish", { body: { id: HAND.id, b
 hv = await view(HAND.id);
 ok(hp.ok && hp.version === 1 && hv.saved.version === 1 && hv.saved.provenance === "admin" && hv.saved.map.holes[0].teeToGreenYds > 140 && hv.draft === null, "publishing creates the map as version 1");
 { const g = await golfer(HAND, "Hand Drawn Nine", 9, { lat: 46.9, lng: -87.9 }); const hrev = (await call(`/api/admin/courses/maprevs?id=${HAND.id}`)).j;
-  // WCA — published, not verified, and one hand-drawn hole proves nothing against a nine-hole card: the app receives the
-  // hole (it applies the hold itself) marked as awaiting verification, and shows no distance from it; a client that
-  // does not apply holds receives no geometry. Publishing AS VERIFIED (section 8 above) is what shows distances.
+  // P13 (owner) — what an administrator publishes reaches golfers, at once and on every client, with no second
+  // "verify" step. It is not called verified until somebody says so.
   const gApp = await (await mf.dispatchFetch(`${B}/api/holemap?lat=46.9&lng=-87.9&holes=9&course=${encodeURIComponent("Hand Drawn Nine")}&cid=${HAND.id}&hv=1`)).json();
-  ok(gApp.available && gApp.cid === HAND.id && gApp.holes.length === 1 && same(gApp.holes[0].greenC, gr1) && gApp.guidance === "withheld" && gApp.guidanceWhy === "unvalidated", `the published hand-drawn hole is the course's map, awaiting verification: no distances yet (${gApp.guidance}/${gApp.guidanceWhy})`);
-  ok(g.available && g.cid === HAND.id && g.holes.length === 1 && g.holes[0].held === true && g.holes[0].greenC == null && g.serverHeld === "all", "a client that does not apply holds itself gets no geometry from it");
+  ok(gApp.available && gApp.cid === HAND.id && gApp.holes.length === 1 && same(gApp.holes[0].greenC, gr1) && !gApp.guidance && gApp.trusted !== true, `the published hand-drawn hole is the course's map and golfers get its distances (${gApp.guidance || "shown"})`);
+  ok(g.available && g.cid === HAND.id && g.holes.length === 1 && !g.holes[0].held && same(g.holes[0].greenC, gr1), "an older copy of the app gets it too");
   ok(hrev.revisions.length === 1 && hrev.revisions[0].op === "admin-publish" && hrev.revisions[0].holes === 1, "and its history starts with that publish"); }
 // another course's revision cannot be restored onto this map
 ok((await call("/api/admin/courses/maprestore", { body: { id: HAND.id, rev: REV2, baseVersion: 1, reason: "cross-course" } })).status === 404, "a revision of another course's map cannot be restored here");

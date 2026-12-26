@@ -7,7 +7,7 @@ import { askConfirm } from "../components/ui/ask9"; // WSF: removing a golfer as
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode, Play, Lock, Shield, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import QrShare from "../components/qr/QrShare"; // Workstream G
+import { InviteActions, InviteQr, InviteCode } from "../components/invite/InvitePanel"; // P13-H
 import { cupTotals, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
 import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../lib/golfStats";
 
@@ -17,7 +17,7 @@ import { getAccount, syncDown, addAccountCup, removeAccountCup, authHeaders, get
 import { compFetch, sbxCompKnown, sbxCompMark } from "../lib/sandboxPass"; // GAP-4a
 import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { AccountRequired } from "../components/AccountRequired";
-import { mgmtGrant, isGrant, dropStaffGrant, keepStaffGrant, leaveMgmt } from "../lib/compContext"; // CTX9
+import { mgmtGrant, isGrant, dropStaffGrant, keepStaffGrant, staffGrant, syncMgmt } from "../lib/compContext"; // CTX9
 import HoleExperience from "../components/hole/HoleExperience";
 import { useHoleGeometry } from "../components/hole/useHoleGeometry";
 import { useHoleNav } from "../components/hole/useHoleNav";
@@ -49,7 +49,8 @@ import { SetupProgress, StartMonitor, FinalizeCup, HolderPicker } from "../compo
 import SeatManager, { type SeatInfo, type SeatRotated } from "../components/cup/SeatManager";
 import CourseCardCheck from "../components/cup/CourseCardCheck"; // PAR9
 import { DEMO_COURSE, isTeamBall, courseForSession, effCourseId, matchInputs, cupStanding, matchResultFor, setupSteps, matchStrokes } from "../lib/cupState"; // CUP9 matchStrokes
-import { backToCourseMgmt, clearCourseMgmtOrigin, createClubCup, markFromCourseMgmt, consoleErr } from "../lib/facilityComp"; // COURSE-COMP
+import { backToCourseMgmt, createClubCup, consoleErr } from "../lib/facilityComp"; // COURSE-COMP
+import { cmOrgOf, eventHash } from "../lib/navRoutes"; import { CmStrip, CmReopen } from "../components/facility/CmContext"; // P13-NAV
 
 const FORMATS: { id: Format; label: string; sub: string; team: boolean }[] = [
   { id: "fourball", label: "Four-Ball", sub: "2v2 · each plays own ball, best counts", team: false },
@@ -152,16 +153,22 @@ function scoreCup(state: any): { a: number; b: number; matches: number; allDone:
 export default function Cup() {
   const [code, setCode] = useState<string | null>(parseCup());
   const [club, setClub] = useState<string | null>(parseClubCup()); // COURSE-COMP
-  useEffect(() => { const on = () => { setCode(parseCup()); setClub(parseClubCup()); }; window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  // P13-NAV — #/cup/CODE?cm=<club> is the Cup run from Course Management; #/cup/CODE is the golfer page for everyone.
+  const [cm, setCm] = useState(() => cmOrgOf(location.hash));
+  const acctKey = useAccountKey();
+  const [, setGen] = useState(0);
+  useEffect(() => { const on = () => { setCode(parseCup()); setClub(parseClubCup()); setCm(cmOrgOf(location.hash)); }; window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
   if (club) return <CupCreate club={club} onBack={() => { if (!backToCourseMgmt()) location.hash = "#/org"; }} />; // COURSE-COMP — Course management > Ryder Cup > New
-  return code ? <CupBoard code={code} /> : <CupHome />;
+  if (!code) return <CupHome />;
+  syncMgmt("cup", code, cm);
+  if (cm && !staffGrant("cup", code)) return <CmReopen key={acctKey + code} orgId={cm} kind="cup" code={code} onReady={() => setGen((n) => n + 1)} />;
+  return <CupBoard key={code + "|" + (cm ? "m" : "g")} code={code} cm={cm} />;
 }
 // COURSE-COMP — #/cup-club/<orgId>: a club Ryder Cup, created by the club's staff with the SAME create screen + engine.
 function parseClubCup(): string | null { const m = location.hash.match(/^#\/cup-club\/([A-Za-z0-9_-]+)/); return m ? m[1] : null; }
 
 /* ------------------------------------------------------------------ Home list */
 function CupHome() {
-  useEffect(() => { clearCourseMgmtOrigin(); }, []); // COURSE-COMP
   const [cups, setCups] = useState<any[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [joinCode, setJoinCode] = useState("");
@@ -190,8 +197,8 @@ function CupHome() {
       <div className="panel">
         <button className="primary" onClick={() => setCreating(true)}><Trophy size={16} style={{ marginRight: 6, verticalAlign: "-3px" }} /> Create a new Cup</button>
         <div className="pf-coderow" style={{ marginTop: 10 }}>
-          <input className="dash-pw" style={{ margin: 0 }} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="Join with a Cup code" aria-label="Cup code" maxLength={6} enterKeyHint="go" onKeyDown={(e) => { if (e.key === "Enter" && joinCode.length >= 4) { leaveMgmt("cup", joinCode); location.hash = "#/cup/" + joinCode; } }} />
-          <button className="primary pf-codebtn" aria-label="Join the Cup" disabled={joinCode.length < 4} onClick={() => { leaveMgmt("cup", joinCode); location.hash = "#/cup/" + joinCode; }}><ChevronRight size={16} aria-hidden="true" /></button>
+          <input className="dash-pw" style={{ margin: 0 }} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="Join with a Cup code" aria-label="Cup code" maxLength={6} enterKeyHint="go" onKeyDown={(e) => { if (e.key === "Enter" && joinCode.length >= 4) { location.hash = "#/cup/" + joinCode; } }} />
+          <button className="primary pf-codebtn" aria-label="Join the Cup" disabled={joinCode.length < 4} onClick={() => { location.hash = "#/cup/" + joinCode; }}><ChevronRight size={16} aria-hidden="true" /></button>
         </div>
 
         {cups === null ? <p className="hint" style={{ textAlign: "center", marginTop: 18 }}><span className="spin sm" /> Loading your cups…</p> : cups.length === 0 ? (
@@ -200,7 +207,7 @@ function CupHome() {
           <div className="cuphome-list">
             <div className="cup-sub" style={{ marginTop: 18 }}><Trophy size={14} /> My cups</div>
             {cups.map((c) => (
-              <button key={c.code} className="cuphome-item" onClick={() => { leaveMgmt("cup", c.code); location.hash = "#/cup/" + c.code; }}>{/* CTX9: from My cups = the golfer context */}
+              <button key={c.code} className="cuphome-item" onClick={() => { location.hash = "#/cup/" + c.code; }}>
                 <div className="chi-main">
                   <b>{c.name}</b>
                   {c.gone ? <span className="chi-sub">no longer available</span>
@@ -252,7 +259,6 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
       // COURSE-COMP — a club Cup is created through the club route (server-checked staff role + facility owner marker).
       // [COMMISH] a private Cup created signed in makes my account its lead commissioner; a club Cup is run by the club's staff.
       const d: any = club ? await createClubCup(club, cfg) : await (await fetch("/api/cup/create", { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ ...cfg, creatorName: acct ? acct.name || acct.username || "" : "" }) })).json();
-      if (club && d.ok) markFromCourseMgmt("cups");
       if (!d.code) { setErr(club && d.error && d.error !== "offline" ? consoleErr(d.error) : "Couldn't create the Cup — check your connection and try again."); return; }
       if (!club) { try { localStorage.setItem("gs:cup:" + d.code + ":token", d.adminToken); markCupBinding(d.code, "token"); } catch { /* */ } }   // CUP3 tag; CTX9: a club grant is staff authority (createClubCup keeps it), never this commissioner slot
       if (playing && acct) {
@@ -265,7 +271,7 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
         } catch { /* */ }
       }
       if (!club || (playing && acct)) addMyCup(d.code, name.trim() || "Ryder Cup"); // CTX9: a club Cup is personal only for staff who play in it
-      location.hash = "#/cup/" + d.code;
+      location.hash = eventHash("cup", d.code, club || "");
     } catch { setErr("Couldn't create the Cup — check your connection and try again."); } finally { setBusy(false); }
   };
   const rulesLine = `${SCORINGS.find((x) => x.id === scoring)!.label} · ${METHODS.find((m) => m.id === method)!.label} · ${trackStats ? "putts & fairways" : "scores only"}`;
@@ -346,7 +352,7 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
 }
 
 /* ------------------------------------------------------------------ Board + management */
-function CupBoard({ code }: { code: string }) {
+function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club running it from Course Management ("" = golfer page)
   // CUP3 — the seat, credentials and commissioner token read below are the SIGNED-IN account's: another account's
   // binding is stashed (and restored when it signs back in). `acctKey` re-renders this screen on an account switch.
   const acctKey = useAccountKey();
@@ -427,7 +433,7 @@ function CupBoard({ code }: { code: string }) {
     return () => { alive = false; };
   }, [code, invite]);
   const [openTab, setOpenTab] = useState<"map" | "scorecard" | null>(deepMatch ? "scorecard" : null);
-  useEffect(() => { if (deepMatch) { try { history.replaceState(null, "", location.pathname + location.search + "#/cup/" + code); } catch { /* */ } } }, []);
+  useEffect(() => { if (deepMatch) { try { history.replaceState(null, "", location.pathname + location.search + eventHash("cup", code, cm)); } catch { /* */ } } }, []);
   const openMatch = (id: string) => { setOpenTab(null); setMatchId(id); };
   const openCard = (id: string) => { setOpenTab("scorecard"); setMatchId(id); };
 
@@ -630,7 +636,7 @@ function CupBoard({ code }: { code: string }) {
     if (missing) return (
       <div className="gs"><div className="frame home cupx">
         <header className="dash-head">
-          <button className="backbtn" onClick={() => { location.hash = ""; }} aria-label="Back"><ChevronLeft size={20} /></button>
+          <button className="backbtn" onClick={() => { if (!backToCourseMgmt()) location.hash = ""; }} aria-label="Back"><ChevronLeft size={20} /></button>
           <h2>Ryder Cup</h2>
         </header>
         <div className="cup-missing" role="alert">
@@ -674,6 +680,7 @@ function CupBoard({ code }: { code: string }) {
       {conn !== "online" && (
         <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> {offlineCopy(ops)}</>}</div>
       )}
+      {cm && <CmStrip>{mePlayer && <span className="ctx9-note">You also play: it's in My cups</span>}</CmStrip>}{/* P13-NAV */}
       <CupOpsSummary ops={ops} conn={conn} hub />
       {cinv && ( /* [COMMISH] commissioner invite landing */
         <div className="cup-join cmx-accept" data-testid="commish-accept">
@@ -687,7 +694,7 @@ function CupBoard({ code }: { code: string }) {
           </div>
         </div>
       )}
-      {staffNote && <div className="cup-saveerr" role="alert">{staffNote}<div style={{ display: "flex", gap: 18, justifyContent: "center", marginTop: 6 }}><button className="linkbtn" style={{ minHeight: 44 }} onClick={() => { setStaffNote(""); location.hash = "#/org"; }}>Open Course Management</button><button className="linkbtn" style={{ minHeight: 44 }} onClick={() => setStaffNote("")} aria-label="Dismiss">Dismiss</button></div></div>}{/* FACSEC8 */}
+      {staffNote && <div className="cup-saveerr" role="alert">{staffNote}<div style={{ display: "flex", gap: 18, justifyContent: "center", marginTop: 6 }}><button className="linkbtn" style={{ minHeight: 44 }} onClick={() => { setStaffNote(""); if (!backToCourseMgmt()) location.hash = "#/org/cups"; }}>Open Course Management</button><button className="linkbtn" style={{ minHeight: 44 }} onClick={() => setStaffNote("")} aria-label="Dismiss">Dismiss</button></div></div>}{/* FACSEC8 */}
       {idDenied && !isAdmin && <div className="cup-saveerr" role="alert">This device isn't linked to your seat yet. {myId.startsWith("acct_") ? "Sign in to your GS2 account on this device." : "Ask the commissioner for a recovery link."}</div>}
 
       {!mePlayer && !isAdmin && inviteState === "invalid" && (
@@ -1033,7 +1040,6 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
 const CUP_ROSTER_MAX = 64;
 function CupInvite({ open, onClose, state, send, code, token, conn, denied }: any) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const src = useGolferSources(pickerOpen);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -1044,7 +1050,7 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
   const openerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!open) {
-      setConfirmReset(false); setCopied(false);
+      setConfirmReset(false);
       const el = openerRef.current; openerRef.current = null;
       if (el) setTimeout(() => { if (document.contains(el)) el.focus(); }, 0);
     } else {
@@ -1074,16 +1080,6 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
   };
 
   const url = token ? cupInviteUrl(code, token) : "";
-  const msg = `You're invited to play in ${state.name} on GS2. Tap to join: ${url}`;
-  const smsHref = url ? `sms:?&body=${encodeURIComponent(msg)}` : undefined;
-  const mailHref = url ? `mailto:?subject=${encodeURIComponent(`Join ${state.name}`)}&body=${encodeURIComponent(`${msg}\n\nOr scan the QR code on the first tee.`)}` : undefined;
-  const canShare = typeof navigator !== "undefined" && typeof (navigator as any).share === "function";
-  const copy = () => {
-    if (!url) return;
-    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 1600); };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(done).catch(() => {});
-  };
-  const share = async () => { if (!url) return; try { await (navigator as any).share({ title: `Join ${state.name}`, text: `You're invited to play in ${state.name} on GS2.`, url }); } catch { /* cancelled */ } };
 
   return (
     <>
@@ -1107,17 +1103,9 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
               : !url ? <div className="ci-wait">{conn === "online" ? <><span className="spin xs" /> Getting your invite link…</> : "Connect to the internet to get your invite link."}</div>
               : (
                 <>
-                  <div className="ci-qr">
-                    <div className="qrwrap ci-qrbox" aria-label="Invite QR code" role="img"><QRCodeSVG title="Invite QR code" value={url} size={168} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
-                    <span className="ci-qrcap"><QrCode size={14} /> Scan to join — great on the first tee</span>
-                    <QrShare value={url} title={`Join ${state.name}`} />
-                  </div>
-                  <div className={`ci-acts ${canShare ? "four" : ""}`}>
-                    <a className="ci-act ci-sms" href={smsHref}><MessageSquare size={18} /><span>Text</span></a>
-                    <a className="ci-act ci-mail" href={mailHref}><Mail size={18} /><span>Email</span></a>
-                    <button className="ci-act ci-copy" onClick={copy}>{copied ? <Check size={18} /> : <Copy size={18} />}<span>{copied ? "Copied" : "Copy link"}</span></button>
-                    {canShare && <button className="ci-act ci-share" onClick={share}><Share2 size={18} /><span>More</span></button>}
-                  </div>
+                  <InviteQr value={url} title={`Join ${state.name}`} caption="Scan to join — great on the first tee" />
+                  <InviteActions url={url} title={`Join ${state.name}`} text={`You're invited to play in ${state.name} on GS2. Tap to join:`} />{/* P13-H: the shared invitation controls */}
+                  <InviteCode to={`#/cup/${code}?invite=${token}`} />
                   <div className="ci-foot">
                     {!confirmReset
                       ? <><span>Anyone with this link can join until you reset it.</span><button className="linkbtn ci-reset" onClick={() => setConfirmReset(true)}>Reset link</button></>
@@ -1565,7 +1553,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     scorePending: saving,
     pops,
     trackFor: (id) => (teamBall ? undefined : trackAt(id, h)),
-    adviceRestricted: false,              // casual match play: no distance-assistance restriction
+    adviceRestricted: (state as any)?.noClubAssist === true, // casual match play: allowed unless the event says no
     readOnlyNote: finalized ? "This Cup is finalized — scores are locked." : "Watching live. Only this match's players and the commissioner can score.",
     shotsNote: "Your shots are personal to you — they don't change the match score.",
     noMapScoring: (

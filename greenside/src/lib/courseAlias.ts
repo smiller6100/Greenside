@@ -13,8 +13,18 @@
 const FILLER = new Set(["the", "at", "of", "and", "golf", "club", "course", "courses", "links", "country", "cc", "gc", "g", "c", "llc", "inc"]);
 export const CORROBORATE_KM = 3;
 
+const partKey = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/['\u2019]/g, "").split(/[^a-z0-9]+/).filter((w) => w && !FILLER.has(w)).join(" ");
+/** "Western Lakes — Western Lakes" is one name written twice (a provider's club name and course name): the first is
+ *  kept. Names whose parts differ ("Whistling Straits — Irish") are untouched. Display and matching only: a stored
+ *  record keeps the name it has. */
+export function tidyCourseName(name: unknown): string {
+  const s = String(name ?? "").trim(); const parts = s.split(/\s+[\u2014\u2013-]\s+/); if (parts.length < 2) return s;
+  const out: string[] = []; for (const p of parts) if (!out.some((o) => partKey(o) !== "" && partKey(o) === partKey(p))) out.push(p);
+  return out.length === parts.length ? s : out.join(" \u2014 ");
+}
+
 export function courseAliasKey(name: unknown): string {
-  const words = String(name ?? "").toLowerCase().replace(/&/g, " and ").replace(/['\u2019]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ");
+  const words = tidyCourseName(name).toLowerCase().replace(/&/g, " and ").replace(/['\u2019]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ");
   const kept = words.filter((w) => w && !FILLER.has(w)).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
   return kept.join(" ");
 }

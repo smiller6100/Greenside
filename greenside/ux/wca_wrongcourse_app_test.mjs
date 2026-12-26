@@ -3,7 +3,7 @@
 // The catalog course "WCA Wrong Nine" holds Merrill Hills' official front nine (every tee) and sits on the ground of
 // another course's front nine (the Timber Ridge fixture). The earlier engine called that pairing "ok", banked it and
 // showed its distances. Journey: Home search -> the course -> tee -> Create round -> hole view:
-//   - "Hole map awaiting verification. Scoring is unaffected." and no distance of any kind, on every hole walked;
+//   - "No hole map for this course yet. Scoring works as normal." and no distance of any kind, on every hole walked;
 //   - a copy of that map kept on the phone by the earlier build is not flashed, and is removed;
 //   - scores are entered and saved hole by hole as normal;
 //   - ONE Mapping Center task (course + layout) is waiting for an administrator, shown in the Mapping Center.
@@ -141,7 +141,7 @@ const distUi = (pg) => pg.evaluate(() => document.querySelectorAll(".holemap-leg
   const flashed = await pg.evaluate(() => !!document.querySelector(".holemap-legend, .glmap-top, .glmap-panel .dist-row"));
   await pg.locator('[data-testid="map-withheld"]').waitFor({ timeout: 20000 }).catch(() => {});
   const note = ((await pg.locator('[data-testid="map-withheld"]').first().textContent().catch(() => "")) || "").trim();
-  ok(note === "Hole map awaiting verification. Scoring is unaffected.", `the golfer is told, calmly and once: "${note}"`);
+  ok(note === "No hole map for this course yet. Scoring works as normal.", `the golfer is told, calmly and once: "${note}"`);
   ok(!flashed, "the copy an earlier build kept on the phone was not shown while the server was asked");
   const served = maps[maps.length - 1];
   ok(served && served.guidance === "withheld" && served.guidanceWhy === "unvalidated" && served.cid === WRONG.id, `the server's answer for this round: guidance withheld, unvalidated (${served?.guidance}/${served?.guidanceWhy})`);
@@ -177,8 +177,8 @@ const distUi = (pg) => pg.evaluate(() => document.querySelectorAll(".holemap-leg
   await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click();
   await pg.locator(".cda-nav button", { hasText: "Mapping Center" }).click();
   await pg.locator('[data-testid="mapping-center"]').waitFor({ timeout: 8000 }).catch(() => {});
-  const seenUi = await pg.waitForFunction(() => { const t = (document.querySelector('[data-testid="mapping-center"]') || document.body).innerText; return /WCA Wrong Nine/.test(t) && /Hole map awaiting verification/.test(t); }, null, { timeout: 15000 }).then(() => true).catch(() => false);
-  ok(seenUi, `an administrator sees it in the Mapping Center as "Hole map awaiting verification" (${(await pg.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 160)))})`);
+  const seenUi = await pg.waitForFunction(() => { const t = (document.querySelector('[data-testid="mapping-center"]') || document.body).innerText; return /WCA Wrong Nine/.test(t) && /Map not confirmed yet/.test(t); }, null, { timeout: 15000 }).then(() => true).catch(() => false);
+  ok(seenUi, `an administrator sees it in the Mapping Center as "Map not confirmed yet" (${(await pg.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 160)))})`);
   if (SHOT) await pg.screenshot({ path: join(SHOTS, "wca_mapping_center_task_1280.png") });
   await ctx.close(); }
 

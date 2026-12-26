@@ -51,8 +51,6 @@ let r = await claim({ id: north, sourceKey: K });
 ok(r.status === 400 && r.body.error === "confirm-required" && r.body.expected === "This map is Maple Creek North (whole course)", "no confirmation -> refused with the exact sentence to type");
 r = await claim({ id: north, sourceKey: K, confirm: "This map is Maple Creek South (whole course)", by: "Sam" });
 ok(r.body.error === "confirm-required", "confirming another course's name is refused");
-r = await claim({ id: north, sourceKey: K, confirm: "This map is Maple Creek North (whole course)" });
-ok(r.body.error === "by-required", "the admin must say who they are");
 r = await claim({ id: north, sourceKey: lk([46, -91]), confirm: "This map is Maple Creek North (whole course)", by: "Sam" });
 ok(r.body.error === "bad-source", "a map stored at another facility can't be picked");
 r = await claim({ id: north, sourceKey: "cid:" + south, confirm: "This map is Maple Creek North (whole course)", by: "Sam" });

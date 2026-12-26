@@ -50,7 +50,7 @@ const noBoxes = (hs) => hs.map((h) => { const c = { ...h }; delete c.tees; retur
 const part = (t, [lo, hi], sc = 1) => t.holes.slice(lo, hi).map((h, i) => ({ num: i + 1, par: h.par, si: h.si, yards: Math.round(h.yards * sc) }));
 const geoOf = (slug, seg) => GEOS.find((g) => g.slug === slug && g.seg[0] === seg[0] && g.seg[1] === seg[1]);
 ok(MAPS.length === 28 && MAPS.filter((m) => m.map.available).length === 26 && GEOS.length === 61 && CARDED.every((s) => geoOf(s, [0, 18]).holes.every((h) => (h.tees || []).length > 0 && h.q && Number.isFinite(h.par))), `setup: ${MAPS.length} fixtures, ${GEOS.length} complete mapped 18s and nines; the four carded courses have a tee box and a par tag on every hole`);
-ok(ASSOC_ENGINE === 10, `the engine revision is 10 (${ASSOC_ENGINE}): stored stamps made under the earlier rules are judged again`);
+ok(ASSOC_ENGINE === 11, `the engine revision is 11 (${ASSOC_ENGINE}): stored stamps made under the earlier rules are judged again`);
 
 // ------------------------------------------------------------------------------------------ A. the measurement
 console.log("A. the whole fixture corpus: what is shown");
@@ -108,12 +108,14 @@ console.log("B. what counts as positive evidence");
   const idOk = assocReport(g18, cardFromRecord(bg.tees[0].holes.map((h) => ({ num: h.num, par: h.par, si: h.si })), null), { identity: true });
   ok(idOk.status === "ok" && idOk.validated === true && idOk.proof.kind === "identity", `with identity evidence the same card is validated (${idOk.proof && idOk.proof.kind})`);
   const noStamp = assocReport(g18.map((h) => { const c = { ...h }; delete c.q; return c; }), cardFromRecord(bg.tees[0].holes.map((h) => ({ num: h.num, par: h.par })), null), { identity: true });
-  ok(noStamp.validated === false, "identity evidence without the map source's own par tags (a hole a golfer pinned or an administrator added carries the CARD's par): not validated");
+  ok(noStamp.validated === true && noStamp.proof.kind === "identity", "identity evidence (name + place + one whole course) stands without the map source's own par tags (P13): par was never what identified the ground");
   const onePar = assocReport(g18.map((h) => (h.ref === 4 ? { ...h, par: h.par === 4 ? 5 : 4 } : h)), cardFromRecord(bg.tees[0].holes.map((h) => ({ num: h.num, par: h.par })), null), { identity: true });
-  ok(onePar.validated === false, "one disagreeing par tag is enough to lose it");
-  // par as a NECESSARY condition of the yardage proofs: the official card on its own map, with five par tags changed
+  ok(onePar.validated === true, "one disagreeing par is a question about the scorecard, not about which course this is (P13)");
+  const manyPar = assocReport(g18.map((h) => (h.ref <= 5 ? { ...h, par: h.par === 4 ? 5 : 4 } : h)), cardFromRecord(bg.tees[0].holes.map((h) => ({ num: h.num, par: h.par })), null), { identity: true });
+  ok(manyPar.validated === false, "five disagreeing pars with no yardage to settle it: identity evidence is not enough");
+  // P13: par is NOT a condition of the yardage proofs: the official card on its own map, with five par tags changed. The measured lengths are the evidence
   const fivePar = assocReport(g18.map((h) => (h.ref <= 5 ? { ...h, par: h.par === 4 ? 5 : 4 } : h)), cardFromRecord(bg.tees[0].holes, bg.tees));
-  ok(fivePar.validated === false && fivePar.proof == null && /the map's own par tags disagree with the scorecard on holes 1, 2, 3, 4, 5/.test(fivePar.issues.join(" | ")), `the right yardages on a map whose par tags contradict the card on 5 holes: no proof is accepted (${fivePar.status})`);
+  ok(fivePar.validated === true && fivePar.proof && fivePar.proof.kind !== "identity", `the right yardages on a map whose par tags contradict the card on 5 holes: the course map is still shown, on the yardages (${fivePar.status}, ${fivePar.proof?.kind})`);
   // the seven far-forward family-tee nines of the corpus
   let f9 = 0, f9shown = 0;
   for (const c of CARDS) for (const seg of [[0, 9], [9, 18]]) for (const t of c.tees) { const r = assocReport(geoOf(c.slug, seg).holes, selectedTeeRows(part(t, seg))); if (r.selTee.farForward && !r.selTee.follows) { f9++; if (shownBy(r)) f9shown++; } }

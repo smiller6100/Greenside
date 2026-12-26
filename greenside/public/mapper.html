@@ -392,9 +392,21 @@
     } else fallbackCopy(txt);
   }
   function mappedCount(){ return HOLES.filter(function(H){ return data[H.h] && data[H.h].center; }).length; }
+  // The password is asked for in the page (hidden while it is typed), never in a browser pop-up.
+  function askPassword(){
+    return new Promise(function(done){
+      var d=document.createElement('dialog'); d.setAttribute('aria-label','Save this course map');
+      d.style.cssText='border:0;border-radius:16px;padding:18px;width:min(340px,90vw);font-family:inherit;color:var(--ink);background:var(--card)';
+      d.innerHTML='<form method="dialog"><label style="display:block;font-weight:700;font-size:15px">Admin password<input type="password" autocomplete="current-password" style="display:block;box-sizing:border-box;width:100%;min-height:44px;margin:8px 0 14px;padding:10px;border:1px solid #9fb3a6;border-radius:10px;font-size:16px"></label><div style="display:flex;gap:8px"><button value="cancel" type="button" class="btn ghost" style="min-height:44px;flex:1">Cancel</button><button value="ok" class="btn primary" style="min-height:44px;flex:1">Save map</button></div></form>';
+      document.body.appendChild(d); var i=d.querySelector('input');
+      d.querySelector('button[type=button]').onclick=function(){ d.close(''); };
+      d.addEventListener('close',function(){ var v=d.returnValue==='ok'?i.value:''; d.remove(); done(v); });
+      d.showModal(); i.focus();
+    });
+  }
   async function saveToGreenside(){
     if(mappedCount()===0){ flash('Map at least one green first'); return; }
-    var pw=window.prompt('Admin password to save this course map to Greenside:');
+    var pw=await askPassword();
     if(!pw) return;
     flash('Saving to Greenside…');
     try{

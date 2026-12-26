@@ -67,7 +67,7 @@ export function protectedReason(st: any, lgTag: any): string | null {
   if (st.retired) return "retired";
   if (st.outing || st.orgId || st.owner) return "competition";
   if (st.tournament || st.tourParent) return "competition";
-  if (lgTag || st.league || st.leagueId || st.lgStart) return "competition";
+  if ((lgTag && !String(lgTag).startsWith("pl:")) || st.league || st.leagueId || st.lgStart) return "competition";
   if (st.cup || st.cupCode || st.eventId) return "competition";
   const rt = String(st.roundType || "").toLowerCase();
   if (rt && rt !== "casual") return "competition";
@@ -99,6 +99,7 @@ export async function cardCorrect(self: any, request: Request): Promise<Response
     // Tee categories — one golfer's tee / category can be corrected on its own (an everyday round only).
     teeCats: Array.isArray(st.tees) ? Object.fromEntries(st.tees.map((t: any) => [String(t.name || ""), categoryOptions(t)]).filter((e: any) => e[1].length)) : {},
     players: (Array.isArray(st.players) ? st.players : []).map((p: any) => { const pc = st.playerCards?.[p.id]; return { id: String(p.id), name: String(p.name || ""), tee: pc ? String(pc.tee) : String(st.teeName || ""), category: pc ? (pc.category ?? null) : (st.teeCategory ?? null), own: !!pc }; }),
+    card: { holes: (st.course || []).map((h: any) => ({ num: h.num, par: h.par, si: h.si, yards: h.yards, nine: h.nine || null })), category: st.teeCategory ?? null, nines: st.courseLayout === "nines" || (Array.isArray(st.nines) && st.nines.length > 0) },
     audit });
   if (request.method === "GET") return J({ ok: true, ...view() });
 
@@ -154,6 +155,14 @@ export async function cardCorrect(self: any, request: Request): Promise<Response
     next = { course: c.holes, tees, courseName, courseWhere: str(k.courseWhere, 120), courseId: typeof k.courseId === "string" && k.courseId ? k.courseId.slice(0, 80) : null, courseLayout: before.courseLayout,
       teeName, defaultTee: teeName, ...ratingOf({ rating: k.rating, slope: k.slope }, c.holes.length), lat: hasLL ? lat : null, lng: hasLL ? lng : null, nines: null, siEstimated: false, playerCards: null, teeCategory: null }; // another course: every golfer is on its card
     kind = "course";
+    // P13 — the SAME course and tee with its corrected scorecard (the Worker builds this card from the catalog): a golfer
+    // who played another tee stays on it, with that tee's corrected rows; one whose tee is no longer listed keeps their card
+    if (b.refresh === true && next.courseId && next.courseId === before.courseId && teeName === String(st.teeName || "")) {
+      kind = "refresh"; next.teeCategory = cleanCat(k.teeCategory) || null; const pcs: Record<string, any> = {};
+      for (const [pid, pc] of Object.entries(st.playerCards || {}) as [string, any][]) { const tc = resolveTeeCard(tees || [], String(pc.tee), pc.category ?? null, c.holes.map((h) => ({ num: h.num, nine: h.nine || null }))); const x = tc ? cleanHoles(tc.holes, st.course || []) : null;
+        pcs[pid] = tc && x && x.ok ? { tee: tc.tee, category: tc.category, ...ratingOf(tc, x.holes.length), holes: x.holes, src: "round" } : pc; }
+      if (Object.keys(pcs).length) next.playerCards = pcs;
+    }
   } else return J({ ok: false, error: "bad-request" }, 400);
 
   if (JSON.stringify(brief(next)) === JSON.stringify(brief(before)) && JSON.stringify(next.course) === JSON.stringify(before.course) && JSON.stringify(next.playerCards ?? null) === JSON.stringify(before.playerCards ?? null)) return J({ ok: true, unchanged: true, ...view() });

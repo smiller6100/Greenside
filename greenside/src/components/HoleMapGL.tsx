@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Settings, Crosshair, ArrowLeft, ArrowRight } from "lucide-react";
-import { recommendClub } from "../lib/clubrec";
-import type { Club } from "../lib/bag";
+import { CaddieBlock, CaddieSheet, useCaddie, type CaddieProps } from "./hole/Caddie";
 import { dispDist, dispUnit } from "../lib/prefs";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -102,7 +101,7 @@ function PlainHole({ fc }: { fc: any }) {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string; putts?: number | null };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending, totalsHead }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending, totalsHead }: {
   totalsHead?: { label: string; value: string; detail?: string; tone?: string };
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
@@ -130,12 +129,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   teeCaption?: string | null;         // WS-G: tee-specific origin caption ("From White tee" / "≈ White tee") when associated
   // WS-A2 — a score/stat write for this match is still in flight: switching the score target needs a second tap.
   scorePending?: boolean;
-  // B5 My Bag — personalized club suggestion for THIS golfer. `bag` is the viewer's own clubs; `clubRecOn`
-  // is off when a competition disables club assistance or the golfer turned it off. `distLabel` conveys GPS
+  // P13 I — the Smart Caddie for THIS golfer (their bag, the wind). Null when a competition does not allow advice or
+  // the golfer turned it off: then no club, plays-like number or reason is shown. `distLabel` conveys GPS
   // reliability (current/approximate/last-known/tee-reference) so a suggestion is never shown as confident
   // from stale/absent GPS.
-  bag?: Club[];
-  clubRecOn?: boolean;
+  caddie?: CaddieProps | null;
   distLabel?: string;
   distReliable?: boolean;
   // §4 — extra controls (GPS, share, club tips, shots) live behind a gear menu ON the map so nothing scrolls
@@ -300,6 +298,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (!map) return;
     if (!targetMk.current) {
       const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(ll).addTo(map);
+      t.getElement().setAttribute("role", "img"); t.getElement().setAttribute("aria-label", "Target");
       targetMk.current = t;
       const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
       t.on("drag", sync); t.on("dragend", sync);
@@ -544,21 +543,20 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // Likewise the totals card may not run under the B/C/F panel (--gm-panel-r caps its width) and, in landscape, the
   // dock keeps clear of the card's real width (--gm-tot-w) instead of an assumed 170px.
   const hasTot = !!(players && players.length > 0 && !capture);
-  const panelFullH = useRef(0);
   useEffect(() => {
     const root = rootRef.current;
     if (!root || typeof ResizeObserver === "undefined") return;
     const q = (s: string) => root.querySelector(s) as HTMLElement | null;
     const set = () => {
       const top = q(".glmap-top"), panel = q(".glmap-panel"), tot = q(".glmap-tot"), dock = q(".glmap-dock") || q(".glmap-attrib");
-      // A short map (small phone, larger text, landscape) drops the panel's secondary rows (club tip, origin caption)
-      // rather than letting the panel run into the dock. The full height is remembered while it's shown, so hiding
-      // the rows can't flip the decision back (no flicker).
+      // A short map (small phone, larger text, landscape) makes the panel shorter rather than letting it run into what is
+      // below it: first the captions step aside and the caddie keeps its plays-like and club ("tight"); only when that
+      // still does not fit does the caddie go too ("tightest"). Each size is measured before anything is painted.
       if (panel && dock) {
-        const tight = root.classList.contains("gm-tight");
-        if (!tight) panelFullH.current = panel.offsetHeight;
-        const need = panel.offsetTop + panelFullH.current + 8 > dock.offsetTop;
-        if (need !== tight) root.classList.toggle("gm-tight", need);
+        const below = [dock, q(".gsl-imgchip")].filter((e): e is HTMLElement => !!e && e.offsetHeight > 0 && e.getBoundingClientRect().left < panel.getBoundingClientRect().right).map((e) => e.getBoundingClientRect().top - root.getBoundingClientRect().top);
+        const limit = Math.min(root.clientHeight - 28, ...below), fits = () => panel.offsetTop + panel.offsetHeight + 8 <= limit;
+        root.classList.remove("gm-tight", "gm-tightest");
+        if (!fits()) { root.classList.add("gm-tight"); if (!fits()) root.classList.add("gm-tightest"); }
       }
       if (top) root.style.setProperty("--gm-top-b", `${Math.round(top.offsetTop + top.offsetHeight + 8)}px`);
       if (panel && panel.offsetWidth) root.style.setProperty("--gm-panel-r", `${Math.round(panel.offsetLeft + panel.offsetWidth)}px`);
@@ -569,7 +567,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     const ro = new ResizeObserver(set);
     [root, q(".glmap-top"), q(".glmap-panel"), q(".glmap-tot"), q(".glmap-dock")].forEach((e) => { if (e) ro.observe(e); });
     return () => ro.disconnect();
-  }, [!!nav, hasTot, capture]);
+  }, [!!nav, hasTot, capture, imagery]);
 
   // CAPTURE setup ("Map this hole"). The capture mount remounts per hole (its React key includes the hole),
   // so this runs once per mount once the map is ready: show the hole geometry, frame it, and drop the two
@@ -593,7 +591,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     setCapActive("green");
     capActiveRef.current = "green";
 
-    const mkEl = (kind: "tee" | "green") => { const el = document.createElement("div"); el.className = `cap-pin ${kind}`; el.innerHTML = `<span class="cap-lbl">${kind === "tee" ? "Tee" : "Green"}</span><span class="cap-dot"></span>`; return el; };
+    const mkEl = (kind: "tee" | "green") => { const el = document.createElement("div"); el.className = `cap-pin ${kind}`; el.setAttribute("role", "img"); el.setAttribute("aria-label", kind === "tee" ? "Tee pin" : "Green pin"); el.innerHTML = `<span class="cap-lbl">${kind === "tee" ? "Tee" : "Green"}</span><span class="cap-dot"></span>`; return el; };
     const gEl = mkEl("green"), tEl = mkEl("tee");
     if (tSet) tEl.classList.add("set");
     const gm = new maplibregl.Marker({ element: gEl, draggable: true, anchor: "bottom" }).setLngLat(greenStart).addTo(map);
@@ -622,7 +620,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (meLL) {
       if (!meMk.current) {
         const el = document.createElement("div");
-        el.className = "gl-me";
+        el.className = "gl-me"; el.setAttribute("role", "img"); el.setAttribute("aria-label", "You");
         meMk.current = new maplibregl.Marker({ element: el }).setLngLat(meLL).addTo(map);
       } else meMk.current.setLngLat(meLL);
     } else if (meMk.current) {
@@ -695,7 +693,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // target, recommend for THAT distance instead (memo §2). Suggestion belongs to the viewer (their own bag).
   const [recOpen, setRecOpen] = useState(false);
   const recDist = recommendationDistance(td, gd.center);
-  const rec = !capture && clubRecOn && bag && bag.length && recDist != null ? recommendClub(bag, recDist) : null;
+  const flip = (p: LL | null | undefined): [number, number] | null => (p ? [p[1], p[0]] : null);
+  const advice = useCaddie(capture ? null : caddie, { hole: hole as any, num: nav?.num ?? 0, from: flip(originLL), me: me && meLL ? { ll: [me.lat, me.lng], acc: me.acc } : null,
+    target: flip(td.show ? target : greenCLL), toGreen: !td.show, yds: recDist, front: gd.front, back: gd.back, fresh: !meLL || distReliable !== false });
 
   const par = nav?.par ?? hole.par ?? null;
   const myP = players?.find((p) => p.isMe) || null;
@@ -833,15 +833,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             {targetToGreen != null && <span className="gp-tgt-sub">{dispDist(targetToGreen)} to green</span>}
           </div>
         )}
-        {/* Suggested club — when advice is available. The yardage is NOT repeated here: it's the target
-            distance above when a target is set, otherwise the center-green distance already shown as C. */}
-        {rec && rec.club && (
-          <div className="gp-club">
-            <span className="gpcl-hdr">Suggested</span>
-            <span className="gpcl-name">{rec.club.name}</span>
-          </div>
-        )}
+        {/* P13 I — the caddie: plays-like and a club, one tap from the reasons. */}
+        <CaddieBlock v={advice} hasBag={!!caddie?.bag.length} onOpen={() => setRecOpen(true)} />
       </div>
+      {recOpen && advice && caddie && <CaddieSheet v={advice} c={caddie} onClose={() => setRecOpen(false)} targetLabel={td.show ? "to your target" : "to the center"} />}
       {/* OWNER-4 — ONE totals card, upper-right, in EVERY format (everyday · outing · league · tournament · Cup).
           Where one phone scores the whole group/match (selectableScoreTarget), each row is also the tap-to-pick
           score target for the dock: the selected row gets a subtle IN-BOUNDS highlight (inset, never an outer

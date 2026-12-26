@@ -357,7 +357,8 @@ export function setRoundPlayedDate(code: string, ts: number): boolean {
 // the handicap estimate are derived from it) and is pushed to the account so the golfer's other devices follow.
 export type CardBrief = { courseName: string; courseId: string | null; teeName: string; par: number; yards: number; rating: number | null; slope: number | null };
 export type CardInfo = { ok: boolean; status: number; error?: string; reason?: string; current?: CardBrief; asPlayed?: CardBrief | null; corrected?: boolean; tees?: { name: string; total: number; par: number; rating: number | null; slope: number | null }[]; audit?: any[];
-  teeCats?: Record<string, { value: string; label: string }[]>; players?: { id: string; name: string; tee: string; category: string | null; own: boolean }[] };
+  teeCats?: Record<string, { value: string; label: string }[]>; players?: { id: string; name: string; tee: string; category: string | null; own: boolean }[];
+  newer?: { tee: string; changes: { hole: number; field: "par" | "si" | "yards"; from: number; to: number }[] } | null }; // P13: the course's scorecard was corrected after this round
 const roundToken = (code: string): string => { try { return localStorage.getItem(`gs:admin:${code}`) || ""; } catch { return ""; } };
 export async function roundCardInfo(code: string): Promise<CardInfo> {
   try {
@@ -367,7 +368,7 @@ export async function roundCardInfo(code: string): Promise<CardInfo> {
     return { ...d, ok: r.ok && d.ok === true, status: r.status };
   } catch { return { ok: false, status: 0, error: "offline" }; }
 }
-export async function correctRoundCard(code: string, change: { tee?: string; card?: any; revert?: boolean; reason?: string; player?: string; category?: string | null }): Promise<CardInfo & { unchanged?: boolean }> {
+export async function correctRoundCard(code: string, change: { tee?: string; card?: any; revert?: boolean; refresh?: boolean; reason?: string; player?: string; category?: string | null }): Promise<CardInfo & { unchanged?: boolean }> {
   let d: any = {}; let status = 0;
   try {
     const r = await fetch(`/api/round/${code}/card-correction`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ ...change, token: roundToken(code) }) });

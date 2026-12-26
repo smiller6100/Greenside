@@ -22,8 +22,11 @@ const PublicSignup = lazyScreen(() => import("./screens/PublicSignup"));
 const GroupCheckin = lazyScreen(() => import("./screens/GroupCheckin"));
 const JoinOuting = lazyScreen(() => import("./screens/JoinOuting"));
 const ImportRound = lazyScreen(() => import("./screens/ImportRound"));
+const SimRound = lazyScreen(() => import("./screens/SimRound")); // Package 13 M: simulator golf
 const MyBag = lazyScreen(() => import("./components/MyBag"));
 const Friends = lazyScreen(() => import("./screens/Friends"));
+const Invite = lazyScreen(() => import("./screens/Invite")); // P13-H
+const Play = lazyScreen(() => import("./screens/Play")); // P13-K
 import PendingReconciler from "./components/PendingReconciler";
 import { CupOpsFlusher } from "./components/cup/CupOpsIndicator"; // P0-CUP
 const ClubTv = lazyScreen(() => import("./screens/ClubTv"));
@@ -105,6 +108,9 @@ export default function App() {
     if (hash.startsWith("#/tv/")) return <ClubTv key={hash} />; // F-D — public clubhouse display (display key, no sign-in)
     if (hash.startsWith("#/pace-share/")) return <PaceShare key={hash} />; // F2 — share a round's pace with a club
     if (hash.startsWith("#/admin")) return <CourseDataAdmin />; // P12 §3 — platform Course Data Admin (own full-screen shell)
+    if (imp && hash.startsWith("#/import/sim")) return <SimRound key={hash} />;
+    if (hash.startsWith("#/i/")) return <Invite key={hash} />;
+    if (hash.startsWith("#/play")) return <Play key={hash} />;
     if (imp) return <ImportRound key={hash} />;
     if (bag) return <MyBag key={hash} />;
     if (friends) return <Friends key={hash} />;
@@ -130,7 +136,7 @@ export default function App() {
   // P0-CUP: CupOpsFlusher sends queued Ryder Cup ops from anywhere in the app (identity-checked per op).
   // [DESK8] #24 — golfer screens get the persistent desktop rail at >= 1024 px (invisible below). Not the round / hole view,
   // Course Management (own shell), public spectator / display pages or the sign-up / join / check-in flows.
-  const golferScreen = !hash.startsWith("#/admin") && !hash.startsWith("#/watch/") && !hash.startsWith("#/tv/") && !hash.startsWith("#/pace-share/") && !join && !gci && !signup && !org && !(route && !stats && !profile && !leagues && !cup && !tour && !hist && !imp && !bag && !friends);
+  const golferScreen = !hash.startsWith("#/admin") && !hash.startsWith("#/watch/") && !hash.startsWith("#/tv/") && !hash.startsWith("#/pace-share/") && !hash.startsWith("#/i/") && !join && !gci && !signup && !org && !(route && !stats && !profile && !leagues && !cup && !tour && !hist && !imp && !bag && !friends);
   // PERF8 — one Suspense/chunk-error boundary for the routed screen (keyed by route so a failed chunk can retry). [P8-INTEG] It sits
   // INSIDE the DESK8 rail so the rail stays put while a lazy screen chunk loads.
   return <><DesktopShell hash={hash} enabled={golferScreen}><RouteBoundary routeKey={hash + (route?.code || "")}>{screen}</RouteBoundary></DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /><UpdatePrompt routeCode={route?.code || null} /></>;

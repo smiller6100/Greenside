@@ -86,10 +86,10 @@ log("server up, round seeded:", code);
   await ctx.close();
 }
 
-// C — an empty bag means no recommendation (shared eligibility rule, in the running app).
+// C — an empty bag names no club; the caddie offers to set one up (P13 I).
 {
   const { ctx, pg } = await holeView({ bag: [] });
-  ok((await pg.locator(".gpcl-name").count()) === 0, "empty bag -> no recommendation shown");
+  const t = (await pg.locator(".gpcl-name").first().innerText().catch(() => "")).trim(); ok(t === "Set up clubs", `empty bag -> no club is named, one tap starts the bag (saw "${t}")`);
   log("C done");
   await ctx.close();
 }

@@ -26,7 +26,7 @@
 //      count cap for resolved tasks, and a bounded history per task. A cap that is hit is recorded and shown.
 //   6. Every state change is written to the task's history with actor, time and reason; an administrator's change is
 //      also written to the catalog's audit trail (mapaudit).
-import { mapIssues, structuralEvidence, structSummary, structuralHolds, geoSigOf, type CardHole } from "../src/lib/holeAssoc";
+import { mapIssues, wholeCourseMap, identityFor, structuralEvidence, structSummary, structuralHolds, geoSigOf, type CardHole } from "../src/lib/holeAssoc";
 
 export type McSeverity = "block" | "review" | "info";
 export type McIssue = { code: string; severity: McSeverity; hole: number; detail: string };
@@ -47,12 +47,12 @@ export type McReport = { cid: string; layout: string | null; src: "golfer" | "wa
 /** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
  *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make
  *  in the mapping workspace, and the last one would file a task for every golfer-created course. */
-export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "map-unvalidated", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing"]);
+export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "card-par-doubt", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "map-unvalidated", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing", "edit-check"]);
 /** Codes whose tasks are kept from the catalog's own records (mcDirect), not from a map report: a report neither files
  *  nor resolves them. `pin-suggestion`: a golfer's pin waiting for review is an outstanding correction.
  *  `location-missing`: golfers start rounds at a catalog course that has no saved location, so no map can be asked for
  *  (filed from round creation, op `nolocation`; closed when the catalog record has a location). */
-export const MC_DIRECT = new Set(["pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing"]);
+export const MC_DIRECT = new Set(["pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing", "edit-check"]);
 // P12F — three more catalog-held codes (same rule: kept equal to what the catalog holds, closed only when it no longer holds it):
 //   card-conflict       the scorecard on record is flagged (a scan / import disagreed with it, or it is structurally
 //                       broken): conflicting scorecards. Closed when the record carries no flag.
@@ -71,12 +71,12 @@ export function buildReport(i: { cid: string; layout: string | null; src: McRepo
   return r;
 }
 const revTxt = (v: any): string | null => (typeof v === "string" && /^[A-Za-z0-9~_.:+-]{1,64}$/.test(v) ? v : null);
-function buildReport0(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any; idKey?: string | null }): McReport {
+function buildReport0(i: { cid: string; layout: string | null; src: McReport["src"]; map: any | null; card: CardHole[] | null; cardState?: string | null; verified?: boolean; resolved?: number[]; stamp?: any; cardRev?: string | null; idKey?: string | null }): McReport {
   const m = i.map, avail = !!(m && m.available && Array.isArray(m.holes) && m.holes.length);
   const outage = !avail && !!m && m.reason === "provider-unavailable";
   const none = !avail && !!m && m.reason === "no-geometry";
   const cs = (["authoritative", "not-authoritative", "absent", "layout"] as const).find((x) => x === i.cardState) || null;
-  const card = cs === "authoritative" && Array.isArray(i.card) && i.card.length >= 3 ? i.card : null;
+  const card = (cs === "authoritative" || cs === "not-authoritative") && Array.isArray(i.card) && i.card.length >= 3 ? i.card : null;
   const refs: number[] = avail ? m.holes.map((h: any) => Number(h?.ref)).filter((n: number) => Number.isInteger(n) && n >= 1 && n <= 99).slice(0, 80) : [];
   const basis: McBasis = { map: avail, outage, none, card: avail && !!card, cardState: cs, verified: !!i.verified, refs };
   const out: McIssue[] = []; const seen = new Set<string>();
@@ -89,7 +89,7 @@ function buildReport0(i: { cid: string; layout: string | null; src: McReport["sr
   const amb = avail && !i.verified && m.ambiguous && typeof m.ambiguous === "object" ? m.ambiguous : null;
   const loopTask = !!(amb && amb.loopChoice === true && Array.isArray(m.loops) && m.loops.length > 1);
   if (loopTask) add("loop-unassigned", "block", `${m.loops.length} loops are mapped on this ground (${m.loops.slice(0, 6).map((l: any) => String(l?.label || l?.key || "?").slice(0, 24)).join(", ")}) and none is assigned to ${i.layout ? "each nine of this selection" : "this course"}${amb.why ? `: ${String(amb.why).slice(0, 110)}` : ""}`);
-  const raw = cs ? mapIssues({ map: avail ? m : null, card, cardState: cs, verified: !!i.verified, resolved: i.resolved || [], stamp: i.stamp, banked: true, idKey: i.idKey ?? null }) : [];
+  const raw = cs ? mapIssues({ map: avail ? m : null, card, cardState: cs, verified: !!i.verified, resolved: i.resolved || [], stamp: i.stamp, banked: true, idKey: i.idKey ?? null, cardRev: i.cardRev ?? null }) : [];
   for (const x of raw) {
     if (x.code === "map-missing") { if (none) add("map-missing", "review", m.detail === "no-holes-mapped" ? `OpenStreetMap has the course${m.osmName ? ` (${String(m.osmName).slice(0, 60)})` : ""} but no holes drawn in it` : "OpenStreetMap has no golf holes mapped here"); continue; } // an unknown "no map" is not evidence of anything
     // On a VERIFIED map a contradicted hole is one task, `verified-conflict` (it closes when an administrator corrects the
@@ -98,7 +98,7 @@ function buildReport0(i: { cid: string; layout: string | null; src: McReport["sr
     if (loopTask && x.code === "ambiguous-build") continue;
     add(x.code, x.severity, x.detail, x.hole);
   }
-  basis.validated = avail && (!!i.verified || (!!card && !loopTask && !raw.some((x) => x.code === "course-mismatch" || x.code === "map-unvalidated" || x.code === "ambiguous-build")));
+  basis.validated = avail && (!!i.verified || ((!!card || wholeCourseMap(m, identityFor(m, i.idKey ?? null))) && !loopTask && !raw.some((x) => x.code === "course-mismatch" || x.code === "map-unvalidated" || x.code === "ambiguous-build")));
   // Structural evidence (card or no card). A person verified a verified map: its routing is not second-guessed.
   if (avail && !i.verified) {
     let s: any = null, se: any = null; try { se = structuralEvidence(m); s = m.struct && typeof m.struct === "object" ? m.struct : structSummary(se); } catch { s = null; }
@@ -131,6 +131,7 @@ export function gone(code: string, hole: number, b: McBasis): string | null {
     case "map-missing": return b.map ? "the course now has mapped holes" : null;
     case "card-absent": return b.cardState && b.cardState !== "absent" ? "the course now has a scorecard" : null;
     case "card-incomplete": return b.cardState === "authoritative" && (!b.map || b.card) ? "the scorecard is now complete" : null;
+    case "card-par-doubt": return b.card ? "the scorecard's par and yardage now agree" : null;
     case "hole-missing": return b.map && has >= 1 ? "the hole is now mapped" : null;
     case "duplicate-number": return b.map && has === 1 ? "the hole number is now mapped once" : null;
     case "tee-missing": case "green-missing": return b.map && has >= 1 ? "the hole now has it mapped" : null;
@@ -482,10 +483,10 @@ function mapCenterDO0(sql: Sql, host: McHost, b: any, audit: (op: string, key: s
   }
   if (op === "act") {
     const r = one(sql, "SELECT * FROM mc_task WHERE id = ?", Number(b.id)); if (!r) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
-    const by = String(b.by || "admin").slice(0, 60), action = String(b.action || ""), reason = String(b.reason || "").trim().slice(0, 300);
+    const by = String(b.by || "admin").slice(0, 60), action = String(b.action || ""), given = String(b.reason || "").trim().slice(0, 300);
+    const reason = given || ({ resolve: "Marked as fixed", dismiss: "Dismissed", reopen: "Reopened" } as Record<string, string>)[action] || ""; // P13 — a note is optional; who and when are recorded either way
     const key = `cid:${r.cid}${r.layout ? "/" + r.layout : ""}`;
     const fin = (opName: string, why: string) => { log(sql, r.id, now, by, opName, why); audit(`task-${opName}`, key, by, { reason: why, task: Number(r.id), code: r.code, hole: Number(r.hole) || null }); return Response.json({ ok: true, task: taskOut(one(sql, "SELECT * FROM mc_task WHERE id = ?", r.id)) }); };
-    const needReason = () => Response.json({ ok: false, error: "reason-required" }, { status: 400 });
     const closed = r.status === "resolved" || r.status === "dismissed";
     if (action === "assign") {
       const to = String(b.assignee || by).trim().slice(0, 60); if (!to) return Response.json({ ok: false, error: "assignee-required" }, { status: 400 });
@@ -497,13 +498,11 @@ function mapCenterDO0(sql: Sql, host: McHost, b: any, audit: (op: string, key: s
     if (action === "stop") { if (r.status !== "in-progress") return Response.json({ ok: false, error: "not-in-progress" }, { status: 409 }); sql.exec("UPDATE mc_task SET status = 'open' WHERE id = ?", r.id); return fin("stopped", reason || "work paused"); }
     if (action === "resolve" || action === "dismiss") {
       if (closed) return Response.json({ ok: false, error: "closed" }, { status: 409 });
-      if (reason.length < 3) return needReason();
       sql.exec("UPDATE mc_task SET status = ?, resolved_at = ?, resolved_by = ?, resolution = ? WHERE id = ?", action === "resolve" ? "resolved" : "dismissed", now, by, reason, r.id);
       return fin(action === "resolve" ? "resolved" : "dismissed", reason);
     }
     if (action === "reopen") {
       if (!closed) return Response.json({ ok: false, error: "not-closed" }, { status: 409 });
-      if (reason.length < 3) return needReason();
       sql.exec("UPDATE mc_task SET status = 'open', resolved_at = NULL, resolved_by = NULL, resolution = NULL, reopened = reopened + 1 WHERE id = ?", r.id); return fin("reopened", reason);
     }
     return Response.json({ ok: false, error: "bad-action" }, { status: 400 });

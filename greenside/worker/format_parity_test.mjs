@@ -17,10 +17,11 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const cwd = process.cwd();
 const recOut = cwd + "/_clubrec_bundle.mjs";
 const hxOut = cwd + "/_hx_bundle.mjs";
-await build({ entryPoints: [cwd + "/src/lib/clubrec.ts"], bundle: true, format: "esm", outfile: recOut, logLevel: "silent" });
+await build({ entryPoints: [cwd + "/src/lib/caddie.ts"], bundle: true, format: "esm", outfile: recOut, logLevel: "silent" });
 // Bundle ONLY the pure helpers from useHoleExperience (clubRecEligible) — the hook itself needs React/DOM.
 await build({ stdin: { contents: `export { clubRecEligible } from "${cwd}/src/lib/useHoleExperience.ts";`, resolveDir: cwd, loader: "ts" }, bundle: true, format: "esm", outfile: hxOut, logLevel: "silent", external: ["react"] });
-const { recommendClub } = await import(recOut + "?t=" + Date.now());
+const { advise, caddieClubs } = await import(recOut + "?t=" + Date.now());
+const recommendClub = (b, yds) => { const r = advise({ yds, clubs: caddieClubs(b), lie: "fairway" }); return { ...r, club: r.pick ? r.pick.club : null }; }; // P13 I: the caddie has no format parameter either
 const { clubRecEligible } = await import(hxOut + "?t=" + Date.now());
 
 console.log("R-SHARED-1 shared-logic (helper property + cross-format eligibility)");
@@ -29,8 +30,8 @@ console.log("R-SHARED-1 shared-logic (helper property + cross-format eligibility
 // recommendClub has no format parameter: identical (bag, distance) -> identical output, by construction. This
 // guards against anyone re-introducing a per-format recommendation path (req 4: one authoritative impl).
 const bag = [
-  { name: "Dr", carry: 250 }, { name: "3w", carry: 225 }, { name: "5i", carry: 185 },
-  { name: "7i", carry: 160 }, { name: "9i", carry: 135 }, { name: "PW", carry: 115 }, { name: "SW", carry: 90 },
+  { id: "a", type: "driver", name: "Dr", carry: 250 }, { id: "b", type: "wood", name: "3w", carry: 225 }, { id: "c", type: "iron", name: "5i", carry: 185 },
+  { id: "d", type: "iron", name: "7i", carry: 160 }, { id: "e", type: "iron", name: "9i", carry: 135 }, { id: "f", type: "wedge", name: "PW", carry: 115 }, { id: "g", type: "wedge", name: "SW", carry: 90 },
 ];
 for (const dist of [205, 185, 162, 140, 128, 95, 60, 270]) {
   const a = recommendClub(bag, dist), b = recommendClub(bag, dist);
@@ -65,7 +66,14 @@ ok((clubRecEligible(FORMATS.everydayNoAssist) ? recommendClub(bag, 162) : null) 
 
 // Eligibility edge cases shared by every format.
 ok(clubRecEligible({ clubRecOn: false, bagSize: bag.length, restricted: false }) === false, "preference off -> not eligible (any format)");
-ok(clubRecEligible({ clubRecOn: true, bagSize: 0, restricted: false }) === false, "empty bag -> not eligible (any format)");
+ok(clubRecEligible({ clubRecOn: true, restricted: false }) === true && recommendClub([], 162).club === null, "empty bag -> the caddie opens (plays-like, one question to start) and names no club (any format)");
+
+// ---- P13 I: where advice is allowed is ONE rule, and competitions are covered without anyone setting a flag ------
+const arOut = cwd + "/_ar_bundle.mjs"; await build({ entryPoints: [cwd + "/src/lib/adviceRule.ts"], bundle: true, format: "esm", outfile: arOut, logLevel: "silent" });
+const { adviceRestricted } = await import(arOut + "?t=" + Date.now()); try { unlinkSync(arOut); } catch {}
+ok(adviceRestricted({}) === false && adviceRestricted(null) === false && adviceRestricted({ lgStart: null }) === false, "everyday golf: advice allowed");
+ok(adviceRestricted({ tournament: { code: "X" } }) === true && adviceRestricted({ lgStart: { code: "L" } }) === true, "tournament and league rounds: advice off without a flag");
+ok(adviceRestricted({ noClubAssist: true }) === true && adviceRestricted({ tournament: { code: "X" }, noClubAssist: false }) === false, "the organizer's own setting wins either way");
 
 // ---- GPS display-policy parity (gpsPolicy.ts is the one classifier for every format) ----------------------
 // Cup previously passed no distReliable, so EVERY cup distance rendered "≈ approximate" regardless of fix

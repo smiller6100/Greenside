@@ -1,5 +1,6 @@
 // Renders a vector hole diagram from OSM geometry (lat/lng) projected to SVG.
 // `hole` shape comes from the worker /api/holemap response.
+import { playsLike as caddiePlays } from "../lib/caddie";
 import { diagramHazards } from "../lib/diagramHazards";
 import { useState, useEffect } from "react";
 
@@ -144,15 +145,7 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
   // "Plays like": adjust the center-green yardage for head/tail wind (dominant) and temperature.
   // Only meaningful when we have your GPS position and current weather.
   let playsLike: number | null = null;
-  if (meInfo && weather && weather.windMph != null) {
-    const heading = bearing(refPt, hole.greenC);
-    const windTo = (weather.windDir + 180) % 360; // direction the wind is blowing toward
-    const tail = weather.windMph * Math.cos(((windTo - heading) * Math.PI) / 180); // +tailwind / −headwind
-    const head = -tail;
-    const windYds = head > 0 ? meInfo.center * head * 0.01 : meInfo.center * head * 0.005;
-    const tempYds = meInfo.center * (70 - weather.tempF) * 0.0003; // cold air plays longer
-    playsLike = Math.round(meInfo.center + windYds + tempYds);
-  }
+  if (meInfo && weather && weather.windMph != null) playsLike = caddiePlays(meInfo.center, { wind: { mph: weather.windMph, from: weather.windDir }, bearing: bearing(refPt, hole.greenC), tempF: weather.tempF }).yds; // P13 I: the one model (lib/caddie)
 
   const svg = (
     <svg className="holemap" viewBox={`0 0 ${BOXW} ${BOXH}`} preserveAspectRatio="xMidYMid meet" onClick={onMapClick} style={{ cursor: "crosshair" }}>

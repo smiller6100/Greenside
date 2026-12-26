@@ -4,7 +4,10 @@
 // A friendship is MUTUAL and exists only after one golfer asks and the other accepts. It is stored on BOTH accounts
 // (`fr2:<other id>`), and what a friend may see is decided by the OWNER's account object at read time:
 //   * the viewer must be in the owner's `fr2:` list, AND
-//   * the owner must have switched the matching privacy control on (both are OFF until the golfer turns them on).
+//   * the owner must have switched the matching privacy control on (all sharing is OFF until the golfer turns it on).
+// Package 13: six independent controls. `rounds` and `stats` stay in the original `privacy` key, so an earlier build
+// after a rollback still honours them; the four newer ones live in `privacy2`, which an earlier build neither reads
+// (it has nothing to show for them) nor overwrites.
 // So removing a friend, blocking, or switching a control off takes effect on the very next read: there is no cache.
 //
 // The older `friends` list on the account stays what the rest of the app uses it for: the golfer's own list of
@@ -13,7 +16,11 @@
 // Everything here runs inside the account's Durable Object (single-threaded per account). The `/fr-peer/*` routes are
 // called only by the Worker after it has authenticated the OTHER account; account objects are not publicly reachable.
 import { roundMetrics, scoringSummary } from "../src/lib/personalStats";
-import { playedAtOf } from "../src/lib/history";
+import { playedAtOf, isActive, isFinalized, isProvisional, isIndividualEligible, hasUsablePar, eligibleForIndividualStats, eligibleForHandicapInput, type RoundRecord } from "../src/lib/history";
+import { roundDiffs, estimateHandicap } from "../src/lib/golf";
+import { holesFor } from "../src/lib/teeCat.ts";
+import { openSim } from "../src/lib/simRecord.ts";
+import { inviteDeliver, dropInvitesFrom } from "./invites.ts";
 
 export const FR_MAX_FRIENDS = 200;
 export const FR_MAX_PENDING = 50;
@@ -23,8 +30,17 @@ const cleanName = (v: unknown) => String(v ?? "").replace(/[\u0000-\u001f\u007f<
 const cleanUser = (v: unknown) => { const s = String(v ?? "").toLowerCase(); return /^[a-z0-9_]{3,20}$/.test(s) ? s : null; };
 export const friendIdOk = (v: unknown): v is string => typeof v === "string" && ID_OK.test(v);
 
-export type Privacy = { rounds: boolean; stats: boolean };
-const privacyOf = (p: any): Privacy => ({ rounds: !!(p && p.rounds === true), stats: !!(p && p.stats === true) });
+export const FR_RECENT = 15;             // completed rounds a friend may see
+export const FR_LIST_SHOWN = 60;         // names shown of a friend's own friends list
+
+/** find: others can find me by my exact username. The rest: what an accepted friend sees. Only `find` starts on (being
+ *  found by an exact username only lets someone SEND a request); everything that shows golf starts off. */
+export type Privacy = { find: boolean; friends: boolean; hcp: boolean; stats: boolean; rounds: boolean; cards: boolean };
+const PRIV_KEYS = ["find", "friends", "hcp", "stats", "rounds", "cards"] as const;
+async function privacyOf(s: DurableObjectStorage): Promise<Privacy> {
+  const m = await s.get<any>(["privacy", "privacy2"]); const p = m.get("privacy"), q = m.get("privacy2");
+  return { rounds: p?.rounds === true, stats: p?.stats === true, find: q?.find !== false, friends: q?.friends === true, hcp: q?.hcp === true, cards: q?.cards === true };
+}
 
 type S = DurableObjectStorage;
 const J = (b: any, status = 200) => Response.json(b, { status, headers: { "cache-control": "no-store" } });
@@ -47,28 +63,74 @@ async function partnerDrop(s: S, id: string) {
 }
 async function dropAll(s: S, id: string) {
   await s.delete(["fr2:" + id, "frq:in:" + id, "frq:out:" + id]);
-  await partnerDrop(s, id);
+  await partnerDrop(s, id); await dropInvitesFrom(s, id);
 }
 async function me(s: S) {
   return { name: cleanName(await s.get<string>("name")), username: cleanUser(await s.get<string>("username")) };
 }
 
-/** What a permitted friend may see. Production rounds only: sandbox rounds live under another prefix and a record
- *  marked `env: "test"` or hidden is left out as well. Round codes are never included (a code opens the round). */
-async function viewPayload(s: S, privacy: Privacy) {
-  const out: any = { ok: true, name: cleanName(await s.get<string>("name")), shares: privacy };
-  if (!privacy.rounds && !privacy.stats) return out;
-  const map = await s.list<any>({ prefix: "round:" });
-  const recs: any[] = []; for (const [, v] of map) if (v && v.env !== "test" && !v.hidden) recs.push(v);
-  const rms: any[] = []; const rows: any[] = [];
+// A round's handle in a friend's list: derived from the code with a secret of this account, so it opens one permitted
+// scorecard through the check below and tells nobody the round code (a code opens the round itself).
+async function cardKeyer(s: S): Promise<(code: string) => Promise<string>> {
+  const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  let salt = await s.get<string>("frcardsalt");
+  if (!salt) { salt = hex(crypto.getRandomValues(new Uint8Array(16))); await s.put("frcardsalt", salt); }
+  return async (code) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + ":" + code))).slice(0, 12));
+}
+/** A simulator round carries an explicit `sim` object. It is listed (tagged) but never enters an outdoor figure. */
+const isSim = (r: any) => !!r && !!r.sim && typeof r.sim === "object";
+/** Its card is stored sealed inside `sim` (course and scores there, the record's own left empty), so that nothing which
+ *  does not know simulator rounds can count one. Opened here for the list and the scorecard only, never written back. */
+const openRound = (r: any) => openSim<any>(r);
+const metricsOf = (r: any) => { try { return roundMetrics(r); } catch { return null; } };
+const num = (v: any) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+
+// Real, visible records only: sandbox rounds live under another prefix, and one marked `env: "test"` is left out too.
+async function visibleRounds(s: S): Promise<RoundRecord[]> {
+  const out: RoundRecord[] = [];
+  for (const [, v] of await s.list<any>({ prefix: "round:" })) if (v && v.env !== "test" && !v.hidden && isActive(v)) out.push(openRound(v));
+  return out;
+}
+type Row = { rec: RoundRecord; row: any };
+/** The last completed rounds, newest first. Completed = finished (an official result for a competition) with all nine
+ *  or eighteen holes scored; a round in progress or cut short is not one. Two rounds at one course are two rounds. */
+function completedRows(recs: RoundRecord[]): Row[] {
+  const out: Row[] = [];
   for (const r of recs) {
-    let m: any = null; try { m = roundMetrics(r); } catch { m = null; }
-    if (!m) continue;
-    rms.push(m);
-    rows.push({ courseName: String(r.courseName || r.name || "Round").slice(0, 80), playedAt: playedAtOf(r) || 0, gross: m.gross, toPar: m.toPar, holesPlayed: m.hp, kind: m.kind });
+    if (isProvisional(r) || !isFinalized(r)) continue;
+    const sim = isSim(r), m = metricsOf(r), team = !isIndividualEligible(r), any = r as any;
+    const full = !!m && m.kind !== "partial";
+    const total = full ? m!.gross : sim && !m ? num(any.sim.gross) ?? num(any.sim.total) ?? num(any.gross) : null; // a simulator total entered without holes
+    if (total == null) continue;
+    out.push({ rec: r, row: {
+      courseName: String(any.courseName || any.name || "Round").slice(0, 80), playedAt: playedAtOf(r) || 0,
+      gross: team ? null : total, toPar: team || !full || !hasUsablePar(r) ? null : m!.toPar,
+      holesPlayed: full ? m!.hp : num(any.sim?.holes), kind: full ? m!.kind : "total",
+      ...(team ? { team: true } : {}), ...(sim ? { sim: true } : {}),
+    } });
   }
-  if (privacy.rounds) { rows.sort((a, b) => b.playedAt - a.playedAt); out.rounds = rows.slice(0, 20); }
+  return out.sort((a, b) => b.row.playedAt - a.row.playedAt).slice(0, FR_RECENT);
+}
+const hasHoles = (r: Row) => !r.row.team && r.row.kind !== "total";
+
+/** What a permitted friend may see. Round codes and other golfers are never included. */
+async function viewPayload(s: S, privacy: Privacy) {
+  const { find: _f, ...shares } = privacy;
+  const out: any = { ok: true, name: cleanName(await s.get<string>("name")), shares };
+  if (!privacy.rounds && !privacy.stats && !privacy.hcp) return out;
+  const recs = await visibleRounds(s);
+  if (privacy.rounds) {
+    const keyOf = privacy.cards ? await cardKeyer(s) : null; out.rounds = [];
+    for (const r of completedRows(recs)) out.rounds.push(keyOf && hasHoles(r) ? { ...r.row, key: await keyOf(String(r.rec.code)) } : r.row);
+  }
+  const outdoor = recs.filter((r) => !isSim(r));
+  if (privacy.hcp) {
+    let est: any = null; try { est = estimateHandicap(roundDiffs(eligibleForHandicapInput(outdoor))); } catch { est = null; }
+    const seed = await s.get<any>("hcpSeed");
+    out.hcp = est && Number.isFinite(est.index) ? { index: est.index, basis: "estimate" } : seed && Number.isFinite(seed.index) ? { index: seed.index, basis: "entered" } : null;
+  }
   if (privacy.stats) {
+    const rms: any[] = []; for (const r of eligibleForIndividualStats(outdoor)) { const m = metricsOf(r); if (m) rms.push(m); }
     const sc = scoringSummary(rms);
     const r1 = (n: number | null) => (n == null ? null : Math.round(n * 10) / 10);
     const fwHit = rms.reduce((t, r) => t + r.fw.hit, 0), fwOpp = rms.reduce((t, r) => t + r.fw.opps, 0);
@@ -85,6 +147,19 @@ async function viewPayload(s: S, privacy: Privacy) {
   return out;
 }
 
+/** One permitted scorecard: the owner's own strokes hole by hole. Putts and fairways belong to the statistics control,
+ *  so they are not here; neither is anyone else who played. */
+async function cardPayload(s: S, key: string) {
+  const keyOf = await cardKeyer(s);
+  for (const r of completedRows(await visibleRounds(s))) {
+    if (!hasHoles(r) || (await keyOf(String(r.rec.code))) !== key) continue;
+    const rec: any = r.rec, sc = (rec.scores || {})[String(rec.me)] || {};
+    const holes = holesFor<any>(rec, String(rec.me)).map((h: any) => ({ num: Number(h.num), par: num(Number(h.par)), si: num(Number(h.si)), yards: num(Number(h.yards)), score: num(Number(sc[h.num])) }));
+    return { ok: true, card: { ...r.row, holes } };
+  }
+  return null;
+}
+
 /** Routes the Worker calls on the OTHER account's object. No secret: the Worker authenticated the acting account. */
 export async function friendsPeer(s: S, request: Request, path: string, url: URL): Promise<Response | null> {
   if (!path.includes("/fr-peer/")) return null;
@@ -93,7 +168,33 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
     const viewer = url.searchParams.get("viewer") || "";
     // One answer for "no such account", "not a friend" and "blocked": nothing can be learned by probing ids.
     if (!exists || !friendIdOk(viewer) || !(await s.get("fr2:" + viewer))) return J({ ok: false, error: "not-friends" }, 403);
-    return J(await viewPayload(s, privacyOf(await s.get("privacy"))));
+    const priv = await privacyOf(s);
+    const card = url.searchParams.get("card");
+    if (card != null) {
+      const c = priv.rounds && priv.cards && /^[0-9a-f]{24}$/.test(card) ? await cardPayload(s, card) : null;
+      return c ? J(c) : J({ ok: false, error: "private" }, 403);     // switched off, not theirs, too old: one answer
+    }
+    return J(await viewPayload(s, priv));
+  }
+  // My friends list, for one of my friends. The Worker then asks each person on it (/fr-peer/listed) before naming them.
+  if (path.endsWith("/fr-peer/list") && request.method === "GET") {
+    const viewer = url.searchParams.get("viewer") || "";
+    if (!exists || !friendIdOk(viewer) || !(await s.get("fr2:" + viewer))) return J({ ok: false, error: "not-friends" }, 403);
+    if (!(await privacyOf(s)).friends) return J({ ok: false, error: "private" }, 403);
+    return J({ ok: true, ids: (await listPrefix(s, "fr2:")).map((f) => f.id).filter((id) => id !== viewer).slice(0, FR_LIST_SHOWN) });
+  }
+  // May I be named on `of`'s friends list, to `viewer`? Only when I share my own friends list, we are still friends on
+  // my side as well, and I have not blocked whoever is looking.
+  if (path.endsWith("/fr-peer/listed") && request.method === "GET") {
+    const of = url.searchParams.get("of") || "", viewer = url.searchParams.get("viewer") || "";
+    const yes = exists && friendIdOk(of) && friendIdOk(viewer) && !!(await s.get("fr2:" + of)) && !(await s.get("blk:" + viewer)) && (await privacyOf(s)).friends;
+    return J(yes ? { ok: true, name: cleanName(await s.get<string>("name")) || "Golfer" } : { ok: false });
+  }
+  // May `viewer` find this account by its username? Someone already connected to it always can.
+  if (path.endsWith("/fr-peer/findable") && request.method === "GET") {
+    const viewer = url.searchParams.get("viewer") || "";
+    const known = friendIdOk(viewer) && ((await s.get("fr2:" + viewer)) || (await s.get("frq:out:" + viewer)));
+    return J({ ok: exists && (!!known || (await privacyOf(s)).find) });
   }
   if (request.method !== "POST") return J({ ok: false }, 405);
   const b = await request.json<any>().catch(() => ({}));
@@ -105,12 +206,8 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
     if (!exists || (await s.get("blk:" + from))) return J({ ok: true, state: "sent" });
     if (await s.get("fr2:" + from)) return J({ ok: true, state: "friends", ...mine });
     const name = cleanName(b.name) || "Golfer", username = cleanUser(b.username);
-    if (await s.get("frq:out:" + from)) {                       // both asked each other: that is an acceptance
-      if ((await countPrefix(s, "fr2:")) >= FR_MAX_FRIENDS) return J({ ok: true, state: "sent" });
-      await s.put("fr2:" + from, { id: from, name, username, since: Date.now() }); await s.delete("frq:out:" + from);
-      await partnerAdd(s, from, name);
-      return J({ ok: true, state: "friends", ...mine });
-    }
+    // Two golfers who asked each other at the same moment each get the other's request to answer. Nothing but a tap on
+    // Accept makes a friendship (owner, 2026-12-26).
     if (!(await s.get("frq:in:" + from))) {
       // Device accounts (no username) cost nothing to make, so together they may hold only a small share of the
       // inbox, and the OLDEST of them gives way to a newer request. A flood of throwaway accounts can therefore
@@ -136,10 +233,11 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
     if (out) {
       const name = cleanName(b.name) || cleanName(out.name) || "Golfer";
       await s.put("fr2:" + from, { id: from, name, username: cleanUser(b.username) || out.username || null, since: Date.now() });
-      await s.delete("frq:out:" + from); await partnerAdd(s, from, name);
+      await s.delete(["frq:out:" + from, "frq:in:" + from]); await partnerAdd(s, from, name);
     }
     return J({ ok: true });
   }
+  if (path.endsWith("/fr-peer/invite")) return inviteDeliver(s, b); // P13-H: a friend passes on an event invitation
   if (path.endsWith("/fr-peer/drop")) { await dropAll(s, from); return J({ ok: true }); }
   return J({ ok: false }, 404);
 }
@@ -150,7 +248,7 @@ export async function friendsOwn(s: S, request: Request, path: string): Promise<
   if (path.endsWith("/fr/list") && request.method === "GET") {
     const byName = (a: any, b: any) => String(a.name || "").localeCompare(String(b.name || ""));
     return J({ ok: true, friends: (await listPrefix(s, "fr2:")).sort(byName), incoming: (await listPrefix(s, "frq:in:")).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
-      outgoing: (await listPrefix(s, "frq:out:")).sort(byName), blocked: (await listPrefix(s, "blk:")).sort(byName), privacy: privacyOf(await s.get("privacy")) });
+      outgoing: (await listPrefix(s, "frq:out:")).sort(byName), blocked: (await listPrefix(s, "blk:")).sort(byName), privacy: await privacyOf(s) });
   }
   if (path.endsWith("/fr/has") && request.method === "GET") {
     const id = new URL(request.url).searchParams.get("id") || "";
@@ -158,9 +256,10 @@ export async function friendsOwn(s: S, request: Request, path: string): Promise<
   }
   if (path.endsWith("/fr/privacy") && request.method === "PUT") {
     const b = await request.json<any>().catch(() => ({}));
-    const cur = privacyOf(await s.get("privacy"));
-    const next: Privacy = { rounds: typeof b?.rounds === "boolean" ? b.rounds : cur.rounds, stats: typeof b?.stats === "boolean" ? b.stats : cur.stats };
-    await s.put("privacy", next);
+    const next = await privacyOf(s);
+    for (const k of PRIV_KEYS) if (typeof b?.[k] === "boolean") next[k] = b[k];       // only what was sent changes
+    const { rounds, stats, ...rest } = next;
+    await s.put({ privacy: { rounds, stats }, privacy2: rest });
     return J({ ok: true, privacy: next });
   }
   if (request.method !== "POST") return null;
@@ -171,7 +270,7 @@ export async function friendsOwn(s: S, request: Request, path: string): Promise<
     const mine = await me(s);
     if (await s.get("blk:" + id)) return J({ ok: false, error: "blocked-by-you" }, 409);
     if (await s.get("fr2:" + id)) return J({ ok: true, state: "friends", me: mine });
-    if (await s.get("frq:in:" + id)) return J({ ok: true, state: "incoming", me: mine });   // they already asked: accept instead
+    if (await s.get("frq:in:" + id)) return J({ ok: true, state: "incoming", me: mine });   // they already asked: the golfer is shown that request to accept or decline
     if (!(await s.get("frq:out:" + id))) {
       if ((await countPrefix(s, "frq:out:")) >= FR_MAX_PENDING) return J({ ok: false, error: "too-many-pending" }, 409);
       if ((await countPrefix(s, "fr2:")) >= FR_MAX_FRIENDS) return J({ ok: false, error: "too-many-friends" }, 409);
@@ -186,7 +285,7 @@ export async function friendsOwn(s: S, request: Request, path: string): Promise<
     if (inc) {
       if ((await countPrefix(s, "fr2:")) >= FR_MAX_FRIENDS) return J({ ok: false, error: "too-many-friends" }, 409);
       await s.put("fr2:" + id, { id, name: cleanName(inc.name) || "Golfer", username: inc.username || null, since: Date.now() });
-      await s.delete("frq:in:" + id); await partnerAdd(s, id, cleanName(inc.name) || "Golfer");
+      await s.delete(["frq:in:" + id, "frq:out:" + id]); await partnerAdd(s, id, cleanName(inc.name) || "Golfer");
     }
     return J({ ok: true, me: mine });
   }

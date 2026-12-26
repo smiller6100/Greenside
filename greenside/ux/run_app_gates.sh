@@ -39,6 +39,10 @@ ux/p12r3_workspace_app_test.mjs
 ux/p12r3_mapcenter_app_test.mjs
 ux/p12f_mapaudit_app_test.mjs
 ux/p12r3_pins_app_test.mjs
+ux/p13_scorecard_app_test.mjs
+ux/p13_caddie_app_test.mjs
+ux/lgcid_claimmap_app_test.mjs
+ux/p3b_course_geometry_test.mjs
 ux/p12r3_mapadmin_app_test.mjs
 ux/p12f_workspace_journey_app_test.mjs
 ux/display_course_app_test.mjs
@@ -65,12 +69,16 @@ ux/p11_reconcile_app_test.mjs
 ux/p11_mapper_app_test.mjs
 ux/wsg_brand_app_test.mjs
 ux/wsg_friends_app_test.mjs
+ux/sim_app_test.mjs
+ux/p13_play_app_test.mjs
 ux/privx_signup_app_test.mjs
 ux/gap1_holeview_app_test.mjs
 ux/gap1_mapdiag_app_test.mjs
 
 ux/gap4_sandbox_app_test.mjs
 ux/gap4_account_app_test.mjs
+ux/test_site_app_test.mjs
+ux/test_site_own_app_test.mjs
 ux/prem_golfer_app_test.mjs
 ux/prem_compete_app_test.mjs
 ux/prem_ops_app_test.mjs
@@ -88,6 +96,13 @@ ux/pickq_identity_app_test.mjs
 ux/held_scores_app_test.mjs
 ux/perf8_pwa_test.mjs
 ux/acc_course_app_test.mjs
+ux/p13_nav_app_test.mjs
+ux/desk8_app_test.mjs
+ux/clean8_app_test.mjs
+ux/modal9_app_test.mjs
+ux/commish_app_test.mjs
+ux/p13_cmdash_app_test.mjs
+ux/ctx9_app_test.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"
 LIST=$(echo "$GATES" | grep -v '^$')

@@ -170,6 +170,20 @@ export function selectedTeeRows(card: { num: number; par?: number | null; yards?
   });
 }
 
+/** P13 — a scorecard row can contradict ITSELF: "par 5, 170 yds" is a wrong par (or a wrong yardage), and says nothing
+ *  about whether the map is right. Such a row's par is not used as evidence against the map (its yardage still is, and
+ *  the row is reported as a scorecard question). When a third of the rows or more contradict themselves the card as a
+ *  whole is not readable that way and is left as it is. A card that prints par 4 on every one of nine holes or more is a
+ *  provider's placeholder: it states no pars. Nothing here changes a scorecard. */
+export function cardParDoubts(rows: CardHole[]): { doubt: number[]; placeholder: boolean } {
+  const placeholder = rows.length >= 9 && rows.every((r) => Number(r.par) === 4);
+  const doubt: number[] = [];
+  if (!placeholder) for (const r of rows) { const b = PAR_BAND[Number(r.par)], ys = (r.tees || []).map(Number).filter((y) => y > 0), top = ys.length ? Math.max(...ys) : r.yards != null && r.yardsMin == null ? Number(r.yards) : r.yardsMax != null && r.yardsMin !== undefined && !r.tees ? Number(r.yardsMax) : NaN;
+    if (b && top > 0 && (top < b[0] || top > b[1])) doubt.push(Number(r.num)); }
+  return { doubt: doubt.length * 3 >= rows.length ? [] : doubt, placeholder };
+}
+const readablePars = (rows: CardHole[]): CardHole[] => { const d = cardParDoubts(rows); return d.placeholder ? rows.map((r) => ({ ...r, par: null })) : d.doubt.length ? rows.map((r) => (d.doubt.includes(Number(r.num)) ? { ...r, par: null } : r)) : rows; };
+
 /** Fit of one mapped hole to one scorecard hole. cost 0 (fits) .. 1 (cannot be this hole). */
 export function holeFit(card: CardHole, m: HoleMeasure): { cost: number; verdict: HoleVerdict; notes: string[] } {
   const notes: string[] = [];
@@ -298,6 +312,9 @@ export function assocReport(mapHoles: any[], card: CardHole[], opt?: { /** the h
   const lenOf = (rows: CardHole[]) => rows.map((c) => { const m = ms.find((x) => x.ref === Number(c.num)); return m ? (m.lineYds ?? m.straightYds) : null; });
   const unit = inferCardUnit(lenOf(cardRows), cardRows);
   if (unit.source === "inferred" && unit.unit === "m") { cardRows = rowsToYards(cardRows); issues.push("the card's distances look like metres (inferred from the mapped lengths; the record declares no unit) and were compared as metres"); }
+  const doubts = cardParDoubts(cardRows); const shownPar = new Map(cardRows.map((c) => [Number(c.num), Number.isInteger(Number(c.par)) && c.par != null ? Number(c.par) : null]));
+  if (doubts.placeholder) issues.push("the scorecard says par 4 on every hole (a placeholder): its pars were not used"); else if (doubts.doubt.length) issues.push(`the scorecard's own par and yardage disagree on hole${doubts.doubt.length > 1 ? "s" : ""} ${doubts.doubt.join(", ")}: check the scorecard`);
+  cardRows = readablePars(cardRows);
   const empty = (status: AssocStatus, why: string): AssocReport => ({ status, confidence: 0, holes: [], issues: [why], storedCost: 0, bestCost: 0, fails: 0, measured: 0, perTee: null, unit, suggestion: null });
   if (!cardRows.length) return empty("unknown", "no scorecard to compare against");
   if (!ms.length) return empty("unknown", "no mapped holes");
@@ -314,7 +331,7 @@ export function assocReport(mapHoles: any[], card: CardHole[], opt?: { /** the h
 
   // The mapping as stored: card hole N <- the mapped hole numbered N.
   const holes: HoleEvidence[] = cardRows.map((c) => {
-    const m = (byRef.get(Number(c.num)) || [])[0]; const r = cardRange(c); const par = Number.isInteger(Number(c.par)) ? Number(c.par) : null;
+    const m = (byRef.get(Number(c.num)) || [])[0]; const r = cardRange(c); const par = shownPar.get(Number(c.num)) ?? null;
     if (!m) return { num: Number(c.num), ref: null, par, cardMin: r.min, cardMax: r.max, lineYds: null, straightYds: null, verdict: "unknown" as HoleVerdict, cost: 0.5, notes: ["not mapped"] };
     const f = holeFit(c, m);
     return { num: Number(c.num), ref: m.ref, par, cardMin: r.min, cardMax: r.max, lineYds: m.lineYds, straightYds: m.straightYds, verdict: f.verdict, cost: f.cost, notes: f.notes };
@@ -455,12 +472,15 @@ export function assocReport(mapHoles: any[], card: CardHole[], opt?: { /** the h
   // is mapped twice is held by itself; a missing hole has nothing to show) while the card as a whole is positively tied
   // to the ground (a hole that could not be measured has no distance to show, and the proof itself needs most of the
   // holes). Never: numbers taken from this card, or mapped holes with no number.
-  const validated = status === "ok" || (status === "review" && !!proof && !opt?.numberedFromCard && !unnumbered);
+  const validated = status === "ok" || (status === "review" && !!proof && !opt?.numberedFromCard && !unnumbered)
+    // P13 — a scorecard that says nothing that can be compared (a provider's "par 4 everywhere", no yardages) neither
+    // confirms nor contradicts: the map stands or falls on its identity, exactly as with no scorecard at all.
+    || (status === "unknown" && !judged.length && proof?.kind === "identity" && !opt?.numberedFromCard && !unnumbered && !dups.length);
   if (status === "mismatch" && !suggestion && fails) issues.push(`${fails} of ${nJ} mapped holes cannot be the scorecard hole with the same number (likely another course's or layout's holes)`);
   const yardJudged = holes.filter((h) => h.cardMin != null && h.verdict !== "unknown").length;
   // Confidence: how well it fits, discounted when the only evidence is par (no yardages to compare).
   const confidence = status === "unknown" ? 0 : Math.max(0, Math.min(1, (1 - storedCost * 1.6) * (0.55 + 0.45 * (yardJudged / Math.max(1, cardRows.length))) * (nJ / cardRows.length)));
-  return { status, confidence: Math.round(confidence * 100) / 100, holes, issues, storedCost: Math.round(storedCost * 1000) / 1000, bestCost: Math.round(bestCost * 1000) / 1000, fails, measured: nJ, perTee, unit, suggestion, ...(sel ? { selTee: sel } : {}), proof: status === "mismatch" || status === "unknown" ? null : proof, validated };
+  return { status, confidence: Math.round(confidence * 100) / 100, holes, issues, storedCost: Math.round(storedCost * 1000) / 1000, bestCost: Math.round(bestCost * 1000) / 1000, fails, measured: nJ, perTee, unit, suggestion, ...(sel ? { selTee: sel } : {}), proof: status === "mismatch" || (status === "unknown" && !validated) ? null : proof, validated };
 }
 
 /** WCA / QA4 — POSITIVE VALIDATION. The owner's rulings: a map that was merely not rejected ("review") is not proof that
@@ -545,14 +565,17 @@ export function assocProof(ms: HoleMeasure[], rows: CardHole[], _tf?: TeeFit[], 
   // does not contradict the map, which the classification in assocReport decides.
   if (identity === "person") return rows.length >= 3 ? { kind: "identity", hit: rows.length, of: rows.length } : null;
   // the server's own build (see identityEvidence): name + place + one whole course are the caller's; here, the card's
-  // part: every hole of the card has a mapped hole whose own par tag equals the card's par, and nothing else is mapped.
+  // part is that it describes the same set of holes and does not contradict the map. P13: the owner's ruling is that a
+  // par that differs on a hole or two is a question about the scorecard, not about which course this is, so the pars
+  // no longer have to agree on every hole (they may not disagree on more than parTagSlack of them, checked above, and
+  // assocReport still rejects a card whose lengths cannot be these holes).
+  void sel;
   const byRef = new Map<number, HoleMeasure | null>(); for (const m of ms) if (m.ref != null) byRef.set(m.ref, byRef.has(m.ref) ? null : m);
   const numbered = ms.filter((m) => m.ref != null).length;
-  if (rows.length >= PROOF_MIN_HOLES && numbered === rows.length && ms.length === rows.length && rows.every((c) => { const m = byRef.get(Number(c.num)); return !!m && m.parTag === true && m.osmPar != null && Number.isInteger(Number(c.par)) && m.osmPar === Number(c.par); }) && (!sel || sel.miss <= 1)) return { kind: "identity", hit: rows.length, of: rows.length };
+  if (rows.length >= PROOF_MIN_HOLES && numbered === rows.length && ms.length === rows.length && rows.every((c) => !!byRef.get(Number(c.num)))) return { kind: "identity", hit: rows.length, of: rows.length };
   return null;
 }
 function yardageProof(ms: HoleMeasure[], rows: CardHole[]): AssocProof | null {
-  const pc = parTagConflicts(ms, rows); if (pc.against.length > parTagSlack(pc.tagged)) return null; // par: necessary, never sufficient
   const vecs = teeVectors(rows); if (!vecs.length) return null; // no yardage on the card: nothing physical to measure
   const byRef = new Map<number, HoleMeasure | null>(); for (const m of ms) if (m.ref != null) byRef.set(m.ref, byRef.has(m.ref) ? null : m); // a number mapped twice anchors nothing
   const minN = Math.max(PROOF_MIN_HOLES, Math.ceil(rows.length * 0.8));
@@ -616,6 +639,7 @@ export function geoStateOf(r: AssocReport | null | undefined, verified: boolean)
   if (verified) return "verified";
   if (!r) return "unchecked";
   if (r.status === "mismatch") return "conflicting";
+  if (r.status === "unknown" && r.validated && !r.holes.some((h) => h.ref == null)) return "plausible"; // P13: identity alone (the card says nothing comparable)
   if (r.status === "unknown" || r.holes.some((h) => h.ref == null) || r.holes.filter((h) => h.verdict === "unknown").length > 1) return "incomplete";
   return "plausible";
 }
@@ -630,10 +654,26 @@ export const guidanceWithheld = (r: AssocReport | null | undefined, verified: bo
  *  the workspace: `tiedBy: "admin-osm"`, set only by the catalog on that audited action).
  *  That is a person's decision about which holes are this course's, so a map the scorecard does not contradict is
  *  shown without further proof; a scorecard that contradicts it (mismatch) still withholds it. */
-export const adminTied = (map: any): boolean => !!map && (map.loopBy === "assigned" || map.tiedBy === "admin-osm") && !(map.numbering && map.numbering.by === "card");
+export const adminTied = (map: any): boolean => !!map && (map.loopBy === "assigned" || map.tiedBy === "admin-osm" || map.tiedBy === "admin") && !(map.numbering && map.numbering.by === "card");
 /** QA4 — is the IDENTITY of this map's ground established for the catalog course with this key: by a person (adminTied)
  *  or by the three-factor evidence of the server's own build (identityEvidence)? What assocReport's `identity` option takes. */
 export const identityFor = (map: any, key: string | null | undefined): boolean | "person" => (adminTied(map) ? "person" : identityEvidence(map, key));
+/** P13 — may a map be shown with NO scorecard to compare it with? The owner's ruling: a missing scorecard must not
+ *  invalidate reliable geometry. Yes when WHICH ground this is stands on its own evidence (identityFor: a person tied
+ *  it, or name + place + one whole course) and the map is a complete course by itself: holes numbered 1..9 or 1..18,
+ *  each number once, each with a tee and a green. Nothing is said about par or yardage: only measured distances show. */
+export function wholeCourseMap(map: any, identity: boolean | "person"): boolean {
+  if (!identity || !map || map.available === false || map.ambiguous) return false;
+  if (identity === "person") return true;
+  const ms = (Array.isArray(map.holes) ? map.holes : []).map(measureHole), refs = new Set(ms.map((m: HoleMeasure) => m.ref));
+  return (ms.length === 9 || ms.length === 18) && refs.size === ms.length && ms.every((m: HoleMeasure) => m.ref != null && m.ref >= 1 && m.ref <= ms.length && m.hasTee && m.hasGreen && (m.lineYds ?? 0) >= PAR_BAND[3][0] && (m.lineYds ?? 0) <= PAR_BAND[6][1]);
+}
+/** P13 — an administrator edited or published THIS course's map in the workspace (`tiedBy: "admin"`, set only by the
+ *  catalog on that audited action). `tiedCard` is the scorecard revision the administrator was told it does not match
+ *  and published anyway: the disagreement is then a decision a person made, for that scorecard revision only. */
+export const adminPublished = (map: any): boolean => !!map && map.tiedBy === "admin";
+export const adminAccepted = (map: any, cardRev: string | null | undefined): boolean => adminPublished(map) && typeof map.tiedCard === "string" && !!map.tiedCard && map.tiedCard === cardRev;
+
 /** Why it is withheld, for the answer and the Mapping Center: "mismatch" (cannot be this scorecard) or "unvalidated". */
 export const withheldWhy = (r: AssocReport | null | undefined): "mismatch" | "unvalidated" => (r && r.status === "mismatch" ? "mismatch" : "unvalidated");
 
@@ -644,7 +684,7 @@ export const withheldWhy = (r: AssocReport | null | undefined): "mismatch" | "un
 //               yardage, hole numbering, nines or tees changes it; nothing else does.
 //   geoSigOf    signature of stored hole geometry: numbers, tee, green centre and every centerline point (to ~1 m).
 //   ASSOC_ENGINE bumped whenever holeFit / assocReport classify differently.
-export const ASSOC_ENGINE = 10; // 10: par order alone never validates (the par-tags proof is gone; par tags are a necessary condition only); every proof is measured against other courses' real holes re-ordered to this map's par order; a card with no yardages, a far-forward tee and one tee on a nine away from the drawn tee are withheld until verified (QA4) · 9: "ok" needs positive evidence (assocProof: tee positions, tee sequence on 12+ holes, par tags); a map that is not positively validated gives no guidance; par tags excuse a far-forward tee on few holes (WCA) · 8: on fewer than 12 holes a one-tee card needs a positive tee anchor to be "ok" and a far-forward tee is not excused; a yardage contradicted by the mapped tee positions is a mismatch; numbers taken from the card are never "ok" by that card (review 1) · 7: a multi-tee card none of whose tees is followed or anchored is a mismatch; unnumbered holes numbered from the card only on a decisive margin (GAP1c) · 6: a one-tee card is judged against mapped tee positions; far-forward tees judged on par (P12F) · 4: per-tee wrong-course test + card unit handling (P12R3 universal engine) · 5: unchecked holes are not "ok"; metres inferred only from a constant factor
+export const ASSOC_ENGINE = 11; // 11: a map may be shown without a perfect scorecard: par is no longer a condition of a physical proof (measured: still no wrong pairing), a row whose own par and yardage disagree is a scorecard question, name + place + one whole course stands with a few par differences or with no scorecard, and a map an administrator published is shown (P13) · 10: par order alone never validates (the par-tags proof is gone; par tags are a necessary condition only); every proof is measured against other courses' real holes re-ordered to this map's par order; a card with no yardages, a far-forward tee and one tee on a nine away from the drawn tee are withheld until verified (QA4) · 9: "ok" needs positive evidence (assocProof: tee positions, tee sequence on 12+ holes, par tags); a map that is not positively validated gives no guidance; par tags excuse a far-forward tee on few holes (WCA) · 8: on fewer than 12 holes a one-tee card needs a positive tee anchor to be "ok" and a far-forward tee is not excused; a yardage contradicted by the mapped tee positions is a mismatch; numbers taken from the card are never "ok" by that card (review 1) · 7: a multi-tee card none of whose tees is followed or anchored is a mismatch; unnumbered holes numbered from the card only on a decisive margin (GAP1c) · 6: a one-tee card is judged against mapped tee positions; far-forward tees judged on par (P12F) · 4: per-tee wrong-course test + card unit handling (P12R3 universal engine) · 5: unchecked holes are not "ok"; metres inferred only from a constant factor
 const fnv = () => { let h = 2166136261 >>> 0; return { str(s: string) { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } }, out: () => h.toString(36) }; };
 export function cardRevOf(holes: any[] | null | undefined, tees?: any[] | null): string {
   const f = fnv(); const row = (h: any) => `${String(h?.nine ?? "")}#${Number(h?.num) || 0}:${Number(h?.par) || 0}:${Number(h?.si) || 0}:${Number(h?.yards) || 0};`;
@@ -671,7 +711,7 @@ export function geoSigOf(mapHoles: any[] | null | undefined, v1 = false): string
 export const geoSigV1Of = (mapHoles: any[] | null | undefined): string => geoSigOf(mapHoles, true);
 export const geoSigMatches = (stored: unknown, mapHoles: any[] | null | undefined): boolean => typeof stored === "string" && !!stored && (stored === geoSigOf(mapHoles) || stored === geoSigV1Of(mapHoles));
 /** The stored validation stamp of a shared map: what it was judged against, and the verdict. */
-export type MapValidation = { cardRev: string; geoSig: string; engine: number; status: AssocStatus; hold: number[]; at: number };
+export type MapValidation = { cardRev: string; geoSig: string; engine: number; status: AssocStatus; hold: number[]; at: number; /** P13 — AssocReport.validated */ validated?: boolean };
 export const validationCurrent = (v: Partial<MapValidation> | null | undefined, cardRev: string | null, geoSig: string | null) =>
   !!v && !!cardRev && !!geoSig && v.cardRev === cardRev && v.geoSig === geoSig && v.engine === ASSOC_ENGINE;
 /** An administrator's resolution of one contradicted hole on a verified map: honoured only for the exact scorecard
@@ -688,8 +728,9 @@ export type MapIssueCode =
   | "map-missing"            // no map: OpenStreetMap answered and has no golf geometry here (genuinely absent)
   | "provider-outage"        // no map: no geometry source could be reached (retry; says nothing about the course)
   | "card-absent"            // the catalog has no scorecard for this course
-  | "card-not-authoritative" // a scorecard exists but came from a golfer (round / scan / custom): it validates nothing
+  | "card-not-authoritative" // a scorecard exists that no provider or administrator stands behind: used as it is, and worth a look (P13)
   | "card-incomplete"        // authoritative scorecard with holes that have no par, or too few holes to judge
+  | "card-par-doubt"         // P13 — one scorecard row contradicts itself (a par its own yardage rules out): the scorecard needs correcting, the map is not in question
   | "layout-unvalidated"     // a selection of nines: not validated hole by hole yet
   | "hole-missing"           // a scorecard hole with no mapped hole
   | "hole-unnumbered"        // mapped holes that carry no hole number
@@ -721,6 +762,8 @@ export type MapIssueInput = {
   banked?: boolean;
   /** QA4 — the catalog's identity key for this course (identityKey), when its coordinate is not name-derived */
   idKey?: string | null;
+  /** P13 — the scorecard revision (an administrator's acceptance of a disagreement is bound to it) */
+  cardRev?: string | null;
 };
 /** GAP1(c) — why the card did not number the holes, with the measured margin (the parser records it on the map). */
 const numNote = (m: any): string => { const n = m && m.numbering; if (!n || n.by !== "withheld") return ""; return `; the scorecard did not settle the numbering${n.margin != null ? ` (margin ${n.margin}, needed ${n.need})` : ""}${n.why ? `: ${n.why}` : ""}`; };
@@ -728,9 +771,10 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
   const out: MapIssue[] = []; const add = (code: MapIssueCode, severity: MapIssue["severity"], detail: string, hole?: number) => out.push(hole == null ? { code, severity, detail } : { code, severity, hole, detail });
   const cs = i.cardState || (i.card && i.card.length ? "authoritative" : "absent");
   if (cs === "absent") add("card-absent", "review", "no scorecard in the catalog: the map cannot be validated");
-  else if (cs === "not-authoritative") add("card-not-authoritative", "review", "the only scorecard came from a golfer; it validates nothing");
+  else if (cs === "not-authoritative") add("card-not-authoritative", "info", "the scorecard has not been confirmed by a person");
   else if (cs === "layout") add("layout-unvalidated", "info", "a selection of nines is not validated hole by hole yet");
-  const card = cs === "authoritative" && Array.isArray(i.card) ? i.card : null;
+  const card = (cs === "authoritative" || cs === "not-authoritative") && Array.isArray(i.card) ? i.card : null;
+  if (card && card.length >= 3) for (const n of cardParDoubts(card).doubt) { const r = card.find((c) => Number(c.num) === n), g = r ? cardRange(r) : { min: null, max: null }; add("card-par-doubt", "review", `the scorecard says par ${r?.par} at ${g.max ?? "?"} yards`, n); }
   if (cs === "authoritative") {
     const noPar = (card || []).filter((c) => !(Number(c.par) >= 3 && Number(c.par) <= 6)).map((c) => c.num);
     if (!card || card.length < 3) add("card-incomplete", "review", "the scorecard has too few holes to validate a map");
@@ -756,7 +800,7 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
     if (un) add("hole-unnumbered", "review", `${un} mapped hole${un > 1 ? "s have" : " has"} no hole number` + numNote(m));
     // WCA — no authoritative scorecard can validate this map, so no golfer is shown distances from it on the catalog's
     // word (a golfer's own scorecard may still positively match it, for that golfer only). One task for the layout.
-    if (!i.verified && !amb && cs !== "absent") add("map-unvalidated", "review", cs === "layout" ? "this selection of nines has no validated hole map: golfers are shown distances only where their own scorecard positively matches the mapped holes. Assign each nine its loop, or verify the map" : "no authoritative scorecard validates this hole map: golfers are shown distances only where their own scorecard positively matches the mapped holes. Verify the map, or add the official scorecard");
+    if (!i.verified && !amb && cs !== "absent" && !wholeCourseMap(m, identityFor(m, i.idKey))) add("map-unvalidated", "review", cs === "layout" ? "this selection of nines has no validated hole map: golfers are shown distances only where their own scorecard positively matches the mapped holes. Assign each nine its loop, or verify the map" : "no authoritative scorecard validates this hole map: golfers are shown distances only where their own scorecard positively matches the mapped holes. Verify the map, or add the official scorecard");
     return out;
   }
   const byCard = !!(m.numbering && m.numbering.by === "card") && !i.verified;
@@ -764,7 +808,9 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
   if (byCard) add("hole-unnumbered", "review", `${Number(m.numbering.holes) || "some"} mapped holes have no hole number in the source: the numbers shown were taken from the scorecard${m.numbering.margin != null ? ` (margin ${m.numbering.margin}, needed ${m.numbering.need})` : ""} and stay unconfirmed until a person verifies the map`);
   const dup = new Set<number>(); for (const s of rep.issues) { const x = /^duplicate mapped hole numbers?: (.+)$/.exec(s); if (x) x[1].split(",").forEach((v) => dup.add(Number(v.trim()))); }
   if (rep.issues.some((s) => /no hole number$/.test(s))) add("hole-unnumbered", "review", (rep.issues.find((s) => /no hole number$/.test(s)) as string) + numNote(m));
+  const accepted = !i.verified && adminAccepted(m, i.cardRev);
   for (const h of rep.holes) {
+    if (!i.verified && adminPublished(m) && resolved.has(h.num)) { add("verified-conflict-resolved", "info", "an administrator published this hole knowing that the scorecard differs", h.num); continue; }
     if (h.ref == null) { add("hole-missing", "review", "no mapped hole for this scorecard hole", h.num); continue; }
     const bad = h.verdict === "fails" || dup.has(h.num);
     if (dup.has(h.num)) add("duplicate-number", i.verified ? "review" : "block", "this hole number is mapped more than once", h.num);
@@ -774,10 +820,10 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
       else add("verified-conflict", "block", "the verified map and the official scorecard disagree on this hole: guidance is withheld until an administrator resolves it", h.num);
     }
   }
-  if (rep.status === "mismatch" && !i.verified) add("course-mismatch", "block", rep.issues[rep.issues.length - 1] || "the geometry cannot be this scorecard");
+  if (rep.status === "mismatch" && !i.verified && !accepted) add("course-mismatch", "block", rep.issues[rep.issues.length - 1] || "the geometry cannot be this scorecard");
   // WCA — not rejected is not validated: golfers are shown no distances from this map. ONE task for the course and
   // layout; it closes only when a later check positively validates the map or a person verifies it.
-  else if (!i.verified && !amb && rep.validated !== true && !(adminTied(m) && rep.status !== "unknown")) add("map-unvalidated", "block", `golfers are shown no distances from this map: ${rep.issues.filter((x) => !/^(duplicate mapped|no mapped hole for|\d+ mapped holes? ha)/.test(x)).slice(-1)[0] || "nothing positively ties it to the scorecard"}`);
+  else if (!i.verified && !accepted && !amb && rep.validated !== true && !adminTied(m)) add("map-unvalidated", "block", `golfers are shown no distances from this map: ${rep.issues.filter((x) => !/^(duplicate mapped|no mapped hole for|\d+ mapped holes? ha)/.test(x)).slice(-1)[0] || "nothing positively ties it to the scorecard"}`);
   if (rep.suggestion) add("numbering-suggestion", "review", rep.suggestion.detail);
   return out;
 }

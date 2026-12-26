@@ -232,6 +232,7 @@ let cupCode = "";
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
   await pg.locator(".cda-nav button", { hasText: "Courses" }).click(); await pg.locator(".cda-search input").fill("Fixture Hills"); await pg.locator(".cda-row", { hasText: "Fixture Hills" }).first().click(); // P12 §3: the full-screen workspace (database -> course -> Scorecard tab)
   await pg.locator('[data-testid="course-qa"]').waitFor({ timeout: 6000 }).catch(() => {});
+  await pg.locator('[data-testid="course-advanced"] > summary').click(); // P13: the technical parts are one tap away
   await pg.locator(".cqa-tees button", { hasText: "White" }).click(); await pg.waitForTimeout(800);
   const flagRow = await pg.locator(".cqa-tbl tr.flag").first().textContent().catch(() => "");
   ok(/^8/.test(flagRow.trim()) && /343/.test(flagRow) && /Back-tee mapping/.test(flagRow), `course QA flags hole 8 with its likely cause ("${flagRow.slice(0, 140)}")`);

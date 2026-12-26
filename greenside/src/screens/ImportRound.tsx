@@ -283,7 +283,7 @@ export default function ImportRound() {
             <button className="imp-opt" onClick={() => fileRef.current?.click()}>
               <Camera size={20} /><div><b>Scan your finished card</b><span>Take or upload a photo of the card you played</span></div>
             </button>
-            <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
+            <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
             <button className="imp-opt" onClick={startManual}>
               <PenLine size={20} /><div><b>Enter it by hand</b><span>Type the scores from a past round</span></div>
             </button>

@@ -4,7 +4,7 @@ import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"
 import { useState, useEffect, useRef, useMemo } from "react";
 import { NavDrawer } from "../components/NavDrawer";
 import { GolferNavItems } from "../components/intelnav/GolferNav"; // [INTEL-NAV]
-import { Plus, X, Search, Camera, MapPin, ChevronDown, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield, Medal } from "lucide-react";
+import { Plus, X, Search, Camera, MapPin, ChevronDown, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield, Medal, CalendarPlus } from "lucide-react";
 
 // Stroke index must be a complete 1..N set (1..18 for 18 holes, 1..9 per nine). Report any gaps or
 // repeats so a bad scan is obvious and quick to correct.
@@ -38,43 +38,23 @@ import GamesField from "../components/games/GamesField"; // GAMES9 — format pi
 import { payloadFromGames, gamesFromRound, type RoundGames } from "../lib/games/round"; // GAMES9
 import { gameDef } from "../lib/games/catalog"; // GAMES9
 import { recordCourse } from "../lib/courses";
+import { parseGs2Link } from "../lib/gs2Link";
+import PlayUpcoming from "../components/play/PlayUpcoming"; // P13-K
+import { takeStart, invitePlay } from "../lib/plays";
+import { fetchCourse } from "../components/CoursePicker";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
-import { QrCode, Briefcase, Users } from "lucide-react";
+import { QrCode, Briefcase, Users, MonitorPlay } from "lucide-react";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import { lazy, Suspense } from "react";
 const QrScannerLazy = lazy(() => import("../components/qr/QrScanner")); // Workstream G — loaded only when opened
 const QrScanner = (p: { onClose: () => void }) => <Suspense fallback={null}><QrScannerLazy {...p} /></Suspense>;
 import { Dialog } from "../components/ui/Dialog"; // MODAL9
+import { fileToJpeg } from "../lib/imageFile";
 
 // [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
 
 
 
-
-async function fileToJpeg(file: File, max = 2200, q = 0.85): Promise<Blob> {
-  // Decode to something drawable. createImageBitmap is fastest but throws on some iPhone HEIC photos,
-  // so fall back to an <img> element (Safari can render HEIC that way).
-  let src: CanvasImageSource; let iw: number; let ih: number;
-  try {
-    const bmp = await createImageBitmap(file);
-    src = bmp; iw = bmp.width; ih = bmp.height;
-  } catch {
-    const el = await new Promise<HTMLImageElement>((res, rej) => {
-      const im = new Image(); const url = URL.createObjectURL(file);
-      im.onload = () => { URL.revokeObjectURL(url); res(im); };
-      im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("decode")); };
-      im.src = url;
-    });
-    src = el; iw = el.naturalWidth; ih = el.naturalHeight;
-  }
-  if (!iw || !ih) throw new Error("empty");
-  const scale = Math.min(1, max / Math.max(iw, ih));
-  const w = Math.round(iw * scale), h = Math.round(ih * scale);
-  const canvas = document.createElement("canvas");
-  canvas.width = w; canvas.height = h;
-  canvas.getContext("2d")!.drawImage(src, 0, 0, w, h);
-  return await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("encode"))), "image/jpeg", q));
-}
 
 export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?: { code: string; group: string | null } | null; onEndedLinkDone?: () => void } = {}) {
   const signedIn = !!getAccount(); // account features (stats, leagues, rounds, cup, organizer tabs) require this
@@ -277,6 +257,17 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     setSiEstimated(!!data.siEstimated || (siUnknown && holes.some((h) => Number(h.yards) > 0))); setScanned(false); setLoaded(true);
     if (!nameTouched) setRoundName(data.name || hit.name);
   }
+  // P13-K — "Start this round" on a plan: its course, holes and golfers are filled in here, in the ordinary setup. The
+  // plan's id travels with the round, and the server gives a plan one round however often it is started.
+  const [plan, setPlan] = useState<{ id: string; title: string } | null>(null);
+  useEffect(() => {
+    const s = takeStart(); if (!s) return;
+    setPlan({ id: s.id, title: s.title }); setPlayers(s.players.slice(0, 7).map((name) => ({ name, hcp: "", group: "A" })));
+    const c = s.course; if (!c) return;
+    const hit = { id: c.id || "", name: c.name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null };
+    if (!c.id) { keepCourseIdentity(hit); setMsg("no-card"); return; }
+    void fetchCourse(c.id).then((r) => { if (!r.ok || !r.data?.holes?.length) { keepCourseIdentity(hit); setMsg("no-card"); return; } applyCatalogCourse(r.data, hit); if (s.holes === 9 && r.data.holes.length === 18) setPlayNine("front"); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // No scorecard on file: keep the course identity + location, so a scan (or starting anyway) still gets a
   // satellite hole map instead of a dead end.
   function keepCourseIdentity(hit: CourseHit) {
@@ -507,7 +498,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   async function submitPayload(payload: any) {
     setBusy(true);
     try {
-      const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify(payload) });
+      const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify(plan ? { ...payload, playId: plan.id } : payload) });
       const made: any = await r.json().catch(() => ({}));
       // A refused round (a course that cannot host it, or the test course for a non-tester) says why; nothing is opened.
       if (!r.ok || !made || !made.code) { setErr(String(made?.message || "Couldn't create the round. Try again.")); setBusy(false); return; }
@@ -585,6 +576,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const [scanOpen, setScanOpen] = useState(false); // Workstream G — in-app QR scanner (opened from the Join panel)
   function join() {
     const c = joinCode.trim().toUpperCase();
+    { const l = parseGs2Link(c, location.origin); if (l.ok && l.kind === "invite") { location.hash = l.hash; return; } } // P13-H
     if (c.length < 3) { setErr("Enter the round code."); return; }
     localStorage.removeItem(`gs:ended:${c.split("-")[0]}`); // explicit re-entry clears the ended block
     // D-entry — one front door. A bare outing code goes through the unified Join flow (which routes a
@@ -617,6 +609,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
 
         {/* ROUND8 (#27) — Resume round: one prominent action, plus a chooser when several rounds are in progress. */}
         <HomeResume items={resumeItems} editCode={last.code} />
+        <PlayUpcoming />{/* P13-K: nothing at all unless something is planned */}
 
         {/* A link or QR for a round ended on this phone does not reopen it silently, and does not fail silently either. */}
         {endedLink && (
@@ -637,6 +630,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
 
         {mode === "create" ? (
           <div className="panel">
+            {plan && <p className="pl-from" data-testid="plan-start"><span>Starting <b>{plan.title}</b>{msg === "no-card" && !loaded ? `. We couldn't load the scorecard for ${courseName || "the course"}. Search for it below, or start without it.` : ""}</span><button type="button" className="rm" aria-label="Not this planned round" onClick={() => setPlan(null)}><X size={15} /></button></p>}
             <div className="field">
               <span>Course</span>
               {!loaded ? (
@@ -887,6 +881,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
             {err && <p className="err">{err}</p>}
             <button className="primary" disabled={busy} onClick={onCreatePress}>{busy ? "Creating…" : "Create round"}</button>
             <p className="hint">You'll get a short code to share with the group.</p>
+            <button className="ghostbtn pl-homebtn" data-testid="home-invite-play" onClick={() => invitePlay()}><CalendarPlus size={17} aria-hidden="true" /> Plan a round and invite friends</button>
           </div>
         ) : mode === "quick" ? (
           <div className="panel">
@@ -941,8 +936,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
         ) : (
           <div className="panel">
             <label className="field">
-              <span>Round code</span>
-              <input className="code-in" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} placeholder="ABCD or ABCD-1" maxLength={8} />
+              <span>Round or invitation code</span>
+              <input className="code-in" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9 -]/g, ""))} placeholder="ABCD or ABCD-1" maxLength={14} />
             </label>
             {err && <p className="err">{err}</p>}
             <button className="primary" onClick={join}>Join round</button>
@@ -950,6 +945,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
             <p className="hint">Ask whoever started the round for the code, or scan the QR code they shared.</p>
           </div>
         )}
+
+        <button className="linkbtn sim-entry" data-testid="home-sim" onClick={() => { location.hash = "#/import/sim"; }}><MonitorPlay size={16} aria-hidden="true" /> Log a simulator round</button>
 
         {confirmNew && (
           /* MODAL9 — closing = Cancel: the old round is kept and no new round is created */

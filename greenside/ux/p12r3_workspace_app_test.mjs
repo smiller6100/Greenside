@@ -66,7 +66,8 @@ for (const w of [390, 1280]) { const W = WITH[w]; const o = await adm(`/api/admi
 const golfer = async (c, name, n = 18, at = CLUB) => (await (await mf.dispatchFetch(`${base}/api/holemap?lat=${at.lat}&lng=${at.lng}&holes=${n}&hv=1&course=${encodeURIComponent(name)}&cid=${c.id}`)).json());
 const browser = await chromium.launch();
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name + ".png") }); };
-const answer = async (pg, text) => { const d = pg.locator('[data-testid="m9-ask-text"]').last(); await d.locator("textarea").waitFor({ timeout: 6000 }); await d.locator("textarea").fill(text); await d.locator('button[type="submit"]').click(); await pg.waitForTimeout(200); };
+const yes = async (pg, re) => { const d = pg.locator('[data-testid="m9-ask-confirm"]').last(); await d.waitFor({ timeout: 10000 }); const t = (await d.innerText()).replace(/\s+/g, " "); if (re && !re.test(t)) { FAIL++; console.log("  FAIL: the question reads: " + t); } await d.locator("button.primary, button.dangerbtn").click(); await d.waitFor({ state: "detached", timeout: 6000 }).catch(() => {}); return t; }; // P13: one plain question, nothing to write
+const typing = (pg) => pg.locator('[data-testid="m9-ask-text"]').count(); // P13: no course-administration action asks for text
 const login = async (pg) => { await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); };
 const label = (pg) => pg.locator(".mw-svg").getAttribute("aria-label");
 const canvas = async (pg) => { await pg.locator(".mw-canvas").scrollIntoViewIfNeeded(); await pg.evaluate(() => document.querySelector(".mw-canvas").scrollIntoView({ block: "center" })); return pg.locator(".mw-svg").boundingBox(); };
@@ -168,12 +169,12 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   ok((await adm(`/api/admin/courses/mapview?id=${C.c.id}`)).saved.version === 1, `${tag}: previewing published nothing`);
   await pg.getByRole("button", { name: "Close preview" }).click();
 
-  // ---- 8. publish with a reason
-  await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "hole 3 green re-centred");
+  // ---- 8. publish
+  await pg.getByRole("button", { name: /^Publish$/ }).click(); 
   // P12F — imagery is blocked in this browser, so these positions were placed with no reference on screen: the publish
-  // asks what they were checked against (ux/p12f_workspace_journey_app_test.mjs covers that rule itself)
-  await answer(pg, "checked against the club yardage book");
-  await pg.locator(".mw-msg", { hasText: /Published version 2/ }).waitFor({ timeout: 10000 });
+  // asks once (ux/p12f_workspace_journey_app_test.mjs covers that rule itself)
+  await yes(pg, /no satellite picture or map/);
+  await pg.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 });
   { const v = await adm(`/api/admin/courses/mapview?id=${C.c.id}`); const g = await golfer(C.c, C.name);
     ok(v.saved.version === 2 && v.draft === null && same(v.saved.map.holes.find((h) => h.ref === 3).greenC, moved) && !(await pg.locator('[data-testid="mw-dirty"]').count()), `${tag}: the draft is published as version 2 and the draft is gone`);
     ok(same(g.holes.find((h) => h.ref === 3).greenC, moved), `${tag}: golfers now receive the published green`);
@@ -183,14 +184,14 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.getByRole("button", { name: "History" }).click();
   await pg.locator('[data-testid="mw-revs"] .mw-rev').first().waitFor({ timeout: 8000 });
   { const rows = await pg.locator('[data-testid="mw-revs"] .mw-rev').allTextContents();
-    ok(rows.length === 2 && /Version 2 \(published\)/.test(rows[0]) && /hole 3 green re-centred/.test(rows[0]) && /admin-key:/.test(rows[0]) && /Version 1/.test(rows[1]) && /setup: the OSM course/.test(rows[1]), `${tag}: history lists both revisions with who, when and why`);
+    ok(rows.length === 2 && /Version 2 \(published\)/.test(rows[0]) && /hole 3/i.test(rows[0]) && /admin-key:/.test(rows[0]) && /Version 1/.test(rows[1]) && /setup: the OSM course/.test(rows[1]), `${tag}: history lists both revisions with who, when and why`);
     ok(await pg.locator('.mw-rev[data-rev="2"] button').count() === 0 && await pg.locator('.mw-rev[data-rev="1"] button').count() === 1, `${tag}: only an earlier revision offers Restore`); }
   await pg.locator('[data-testid="mw-revs"]').scrollIntoViewIfNeeded(); await shot(pg, `workspace_history_${tag}`);
-  await pg.locator('.mw-rev[data-rev="1"]').getByRole("button", { name: "Restore" }).click(); await answer(pg, "the move was wrong");
-  await pg.locator(".mw-msg", { hasText: /Version 1 restored as version 3/ }).waitFor({ timeout: 10000 });
+  await pg.locator('.mw-rev[data-rev="1"]').getByRole("button", { name: "Restore" }).click();
+  await pg.locator(".mw-msg", { hasText: /^Version 1 restored\./ }).waitFor({ timeout: 10000 });
   { const v = await adm(`/api/admin/courses/mapview?id=${C.c.id}`); const rv = await adm(`/api/admin/courses/maprevs?id=${C.c.id}`);
     ok(v.saved.version === 3 && same(v.saved.map.holes.find((h) => h.ref === 3).greenC, pub3) && same((await golfer(C.c, C.name)).holes.find((h) => h.ref === 3).greenC, pub3), `${tag}: version 1's geometry is published again as version 3`);
-    ok(rv.revisions.length === 3 && rv.revisions[0].op === "admin-restore" && rv.revisions[0].reason === "the move was wrong", `${tag}: nothing was removed from the history (3 revisions)`); }
+    ok(rv.revisions.length === 3 && rv.revisions[0].op === "admin-restore" && /^Version 1 restored/.test(rv.revisions[0].reason), `${tag}: nothing was removed from the history (3 revisions)`); }
 
   // ---- 10. a draft that fails the scorecard needs an override (once, on the desktop pass)
   if (desktop) {
@@ -199,14 +200,14 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     await pg.locator('[data-testid="mw-table"] tbody tr').nth(p5 - 1).locator("select").selectOption(String(p3));
     await pg.locator('[data-testid="mw-assoc"]', { hasText: "Does not match the scorecard" }).waitFor({ timeout: 6000 });
     await draftSaved(pg);
-    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "swap for testing");
-    const od = pg.locator('[data-testid="m9-ask-text"]').last(); await od.locator("textarea").waitFor({ timeout: 6000 });
-    ok(/does not match the scorecard/.test(await od.textContent()) && /state the evidence/.test(await od.textContent()), "1280: publishing a draft that fails the scorecard asks for an evidence-based override");
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); 
+    const od = pg.locator('[data-testid="m9-ask-confirm"]').last(); await od.waitFor({ timeout: 8000 });
+    ok(/not match the scorecard/.test(await od.textContent()) && new RegExp(`\\b${Math.min(p3, p5)}\\b`).test(await od.textContent()) && await od.locator("textarea").count() === 0, `1280: publishing a draft that fails the scorecard names the holes and asks once (${(await od.textContent()).slice(0, 160)})`);
     await shot(pg, "workspace_override_1280");
-    await answer(pg, "club renumbered these two holes for 2027; card not reissued");
-    await pg.locator(".mw-msg", { hasText: /with an override/ }).waitFor({ timeout: 10000 });
+    await yes(pg);
+    await pg.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 });
     const rv = await adm(`/api/admin/courses/maprevs?id=${C.c.id}`);
-    ok(rv.version === 4 && rv.revisions[0].op === "admin-publish-override" && /club renumbered/.test(rv.revisions[0].override), "1280: it is published and recorded as an override");
+    ok(rv.version === 4 && rv.revisions[0].op === "admin-publish-override" && !!rv.revisions[0].override && !/club|book|survey/.test(rv.revisions[0].override), `1280: it is published and recorded as going against the scorecard (${rv.revisions[0].override})`);
   }
   { const bad = await targets(pg); ok(!bad.length, `${tag}: every workspace control is at least 44px and shows its whole label (${bad.slice(0, 5).join("; ")})`); }
   ok(!(await overflowX(pg)), `${tag}: no sideways scroll on the course with a map`);
@@ -253,8 +254,8 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await draftSaved(pg);
   { const g = await golfer(N.c, N.name, 9, N.at); ok(!g.available, `${tag}: before publishing, golfers get no map for this course`); }
   await shot(pg, `workspace_handdrawn_${tag}`);
-  await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "hole 1 traced by hand"); await answer(pg, "checked against the club yardage book");
-  await pg.locator(".mw-msg", { hasText: /Published version 1/ }).waitFor({ timeout: 10000 });
+  await pg.getByRole("button", { name: /^Publish$/ }).click(); await yes(pg, /no satellite picture or map/);
+  await pg.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 });
   { const v = await adm(`/api/admin/courses/mapview?id=${N.c.id}`); const g = await golfer(N.c, N.name, 9, N.at);
     ok(v.saved && v.saved.version === 1 && v.saved.map.holes.length === 1 && v.saved.map.holes[0].marks?.[0]?.geom === "point" && v.saved.map.holes[0].teeSets?.Red?.src === "admin" && v.saved.map.holes[0].teeToGreenYds > 20, `${tag}: the hand-drawn hole is published as version 1 (${v.saved?.map?.holes?.[0]?.teeToGreenYds} yds)`);
     ok(g.available && g.holes.length === 1 && same(g.holes[0].greenC, v.saved.map.holes[0].greenC), `${tag}: golfers now receive it`); }
@@ -265,14 +266,14 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     await pg.getByRole("button", { name: /^Bunker$/ }).waitFor({ timeout: 8000 }); sv = await canvas(pg);
     await pg.getByRole("button", { name: /^Bunker$/ }).click(); await pg.mouse.click(sv.x + sv.width * 0.42, sv.y + sv.height * 0.4); await pg.getByRole("button", { name: /Finish bunker/ }).click();
     await draftSaved(pg);
-    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "a second bunker"); await answer(pg, "checked against the club yardage book");
-    const fd = pg.locator('[data-testid="m9-ask-text"]', { hasText: /stored location/ }).last(); const asked = await fd.locator("textarea").waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); 
+    const fd = pg.locator('[data-testid="m9-ask-confirm"]', { hasText: /saved location/ }).last(); const asked = await fd.waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
     const askedText = asked ? await fd.textContent() : "";
     const v1 = await adm(`/api/admin/courses/mapview?id=${N.c.id}`);
-    ok(loc.ok && asked && /Hole 1 would be 5\d\.\d km from this course's stored location/.test(askedText) && v1.saved.version === 1, `${tag}: publishing geometry ~55 km from the course's stored location stops and asks for a reason; nothing is published yet (${askedText.slice(0, 90)})`);
-    if (asked) { await answer(pg, "the stored location is the mistake; the hole is where the imagery shows it"); await pg.locator(".mw-msg", { hasText: /Published version 2/ }).waitFor({ timeout: 10000 }).catch(() => {}); }
+    ok(loc.ok && asked && /Hole 1 would be 5\d\.\d km from this course's saved location/.test(askedText) && v1.saved.version === 1, `${tag}: publishing geometry ~55 km from the course's stored location stops and asks; nothing is published yet (${askedText.slice(0, 90)})`);
+    if (asked) { await yes(pg); await pg.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 }).catch(() => {}); }
     const v2 = await adm(`/api/admin/courses/mapview?id=${N.c.id}`); const rv = await adm(`/api/admin/courses/maprevs?id=${N.c.id}`);
-    ok(v2.saved.version === 2 && /far from the course's location \(5\d\.\d km\): the stored location is the mistake/.test(rv.revisions[0].override || ""), `${tag}: with the reason it is published as version 2 and the override is on the revision (${(rv.revisions[0].override || "").slice(0, 70)})`);
+    ok(v2.saved.version === 2 && /far from the course's location \(5\d\.\d km\)/.test(rv.revisions[0].override || ""), `${tag}: after the answer it is published as version 2 and the distance is on the revision (${(rv.revisions[0].override || "").slice(0, 70)})`);
   }
   { const bad = await targets(pg); ok(!bad.length, `${tag}: touch targets hold on the hand-mapped course too (${bad.slice(0, 5).join("; ")})`); }
   ok(!(await overflowX(pg)), `${tag}: no sideways scroll on the hand-mapped course`);

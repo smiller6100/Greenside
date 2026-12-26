@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette, Users } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, peekReturnTo, takeReturnTo } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
-import { friendList } from "../lib/friendsApi"; // GAP-4e
 import { undeliveredCount } from "../lib/heldScores";
 import { askConfirm } from "../components/ui/ask9";
 import AccountData from "../components/AccountData"; // GAP-4g
@@ -24,9 +23,6 @@ export default function Profile() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [section, setSection] = useState<Section>("");
-  // GAP-4e — friend requests waiting: a discreet count on the existing Friends entry (read when Settings opens; no push).
-  const [frReq, setFrReq] = useState(0);
-  useEffect(() => { if (!acc) { setFrReq(0); return; } let live = true; friendList().then((r) => { if (live) setFrReq(r.ok ? r.incoming.length : 0); }); return () => { live = false; }; }, [acc?.id]);
   // Handicap destination — reads the ONE authoritative shared service (same estimate as Stats / everyday
   // golf) and the account-synced entered seed. No independent recompute, no raw-storage seed writes.
   const { hcp, ready: hcpReady, status: hcpStatus, seed, saveSeed: saveSeedGuarded, removeSeed } = useHandicap("prod");
@@ -239,7 +235,6 @@ export default function Profile() {
             <div className="acct-list">
               <button className="pf-link" onClick={() => setSection("personal")}><User size={18} /><span>Personal information</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("handicap")}><Flag size={18} /><span>Handicap</span><ChevronRight size={16} /></button>
-              <button className="pf-link" data-testid="pf-friends" onClick={() => { location.hash = "#/friends"; }}><Users size={18} /><span>Friends</span>{frReq > 0 && <em className="pf-count" data-testid="pf-friend-requests" aria-label={`${frReq} friend request${frReq === 1 ? "" : "s"} waiting`}>{frReq > 9 ? "9+" : frReq}</em>}<ChevronRight size={16} /></button>{/* [INTEL-NAV] moved from the main menu */}
               <button className="pf-link" onClick={() => setSection("prefs")}><SlidersHorizontal size={18} /><span>Golf preferences</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("appearance")}><Palette size={18} /><span>Appearance</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("security")}><ShieldIcon size={18} /><span>Security &amp; devices</span><ChevronRight size={16} /></button>
@@ -339,7 +334,7 @@ export default function Profile() {
               <div className="field"><span>Privacy</span>
                 <p className="hint" style={{ margin: "0 0 8px" }}>Your rounds and data stay private to your account.</p>
                 {/* PREMIUM — was a 17 px word inside a sentence ("lives on the Friends page"); now the row itself. */}
-                <button className="pf-link" data-testid="pf-privacy-friends" onClick={() => { location.hash = "#/friends"; }}><Users size={18} /><span>Friend code and what friends see</span><ChevronRight size={16} /></button>
+                <button className="pf-link" data-testid="pf-privacy-friends" onClick={() => { location.hash = "#/friends"; }}><Users size={18} /><span>What friends can see</span><ChevronRight size={16} /></button>
               </div>
             </>)}
           </>

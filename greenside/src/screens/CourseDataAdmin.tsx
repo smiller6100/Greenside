@@ -20,7 +20,7 @@ import MapWorkspace, { type MapLink } from "../components/admin12/MapWorkspace";
 import MappingCenter from "../components/admin12/MappingCenter";
 import SystemPanel from "../components/admin12/SystemPanel"; // GAP-4h
 import PinReview from "../components/admin12/PinReview"; // P12R3 — golfer pin review
-import { askText, askConfirm } from "../components/ui/ask9";
+import { askConfirm } from "../components/ui/ask9";
 import { adminSessionEnd, adminKeyGet, adminKeySet, adminKeyClear, adminAccess, adminSignIn, adminWhoGet, adminWhoClear, type AdminAccess, type AdminWho } from "../lib/adminSession";
 
 type Row = any;
@@ -29,18 +29,22 @@ type Row = any;
 const NAV: [string, string, any, string][] = [["", "Dashboard", LayoutDashboard, "Home"], ["courses", "Courses", Database, "Courses"], ["mapping", "Mapping Center", MapPinned, "Mapping"], ["review", "Review", ClipboardCheck, "Review"], ["duplicates", "Duplicates", GitMerge, "Dupes"], ["imports", "Imports", DownloadCloud, "Imports"], ["activity", "Activity", HistoryIcon, "Activity"]];
 const FILTERS: [string, string, (c: Row) => boolean][] = [
   ["all", "All", (c) => !c.archived],
-  ["review", "Needs review", (c) => !c.archived && c.review.length > 0],
+  ["review", "Needs attention", (c) => !c.archived && c.review.length > 0],
   ["mismatch", "Map does not match", (c) => !c.archived && c.map.assoc === "mismatch"],
   ["nomap", "No map", (c) => !c.archived && c.map.status === "none"],
   ["partial", "Map incomplete", (c) => !c.archived && c.map.status === "partial"],
   ["noloc", "No location", (c) => !c.archived && !c.located],
-  ["cardreview", "Scorecard in doubt", (c) => !c.archived && c.card.status === "review"],
-  ["cardincomplete", "Scorecard incomplete", (c) => !c.archived && c.card.status === "incomplete"],
+  ["cardreview", "Scorecard needs attention", (c) => !c.archived && c.card.level === "attention"],
+  ["cardincomplete", "Scorecard usable, not complete", (c) => !c.archived && c.card.level === "usable"],
+  ["cardcomplete", "Scorecard complete, not verified", (c) => !c.archived && c.card.level === "complete"],
+  ["cardverified", "Scorecard verified", (c) => !c.archived && c.card.level === "verified"],
   ["verified", "Map verified", (c) => !c.archived && c.map.status === "verified"],
   ["archived", "Archived", (c) => c.archived],
 ];
-const CARD_CHIP: Record<string, [string, string]> = { complete: ["Scorecard complete", "ok"], review: ["Scorecard in doubt", "bad"], incomplete: ["Scorecard incomplete", "warn"] };
-const MAP_CHIP: Record<string, [string, string]> = { verified: ["Map verified", "ok"], complete: ["Map complete", ""], partial: ["Map incomplete", "warn"], none: ["No map", "warn"] };
+// the same four words for a scorecard and for a map (src/lib/cardLevel.ts): nothing is called complete that is not
+const CARD_TONE: Record<string, string> = { verified: "ok", complete: "ok", usable: "warn", attention: "bad" };
+const CARD_WORD: Record<string, string> = { verified: "Scorecard verified", complete: "Scorecard complete", usable: "Scorecard usable", attention: "Scorecard needs attention" };
+const MAP_CHIP: Record<string, [string, string]> = { verified: ["Map verified", "ok"], complete: ["Map complete", ""], partial: ["Map usable", "warn"], none: ["No map", "warn"] };
 const OP_LABEL: Record<string, string> = { "admin-edit": "Map edited", "admin-verify": "Map verified", "admin-create": "Map started", "admin-replace": "Map replaced from OpenStreetMap", "admin-publish": "Map published", "admin-publish-override": "Map published with an override", "admin-restore": "Earlier map revision restored", "admin-restore-override": "Earlier map revision restored with an override", "conflict-resolve": "Scorecard conflict resolved", "conflict-reopen": "Scorecard conflict reopened", "course-archive": "Course archived", "course-restore": "Course restored", claim: "Earlier map assigned", "claim.refused": "Map assignment refused", "admin-action": "Admin change", "admin-grant": "Administrator added", "admin-revoke": "Administrator removed", "suggestion-accept": "Golfer pin accepted", "suggestion-dismiss": "Golfer pin dismissed", "suggestion-accept.refused": "Out-of-date golfer pin not accepted", "admin-pin": "Administrator pin", "loop-map": "Nine assigned to an OpenStreetMap loop", "loop-unmap": "Nine-to-loop assignment removed", "card-unit": "Scorecard unit recorded", "task-assigned": "Mapping task assigned", "task-unassigned": "Mapping task unassigned", "task-started": "Mapping task started", "task-stopped": "Mapping task paused", "task-resolved": "Mapping task resolved", "task-dismissed": "Mapping task dismissed", "task-reopened": "Mapping task reopened" };
 const when = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
 const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const [p, q] = h.split("?"); const seg = p.split("/").filter(Boolean); const qs = new URLSearchParams(q || "");
@@ -51,14 +55,13 @@ const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const
 const go = (p: string) => { location.hash = `#/admin${p ? "/" + p : ""}`; };
 
 export function Chips({ c }: { c: Row }) {
-  const cc = CARD_CHIP[c.card.status] || ["Scorecard", ""], mc = MAP_CHIP[c.map.status] || ["Map", ""];
+  const lv = c.card.level || "attention", mc = MAP_CHIP[c.map.status] || ["Map", ""], off = c.map.assoc === "mismatch";
   return (
     <span className="cda-chips">
-      <span className={`cda-chip ${c.card.verified ? "ok" : cc[1]}`}>{c.card.verified ? "Scorecard verified" : cc[0]}</span>
-      <span className={`cda-chip ${mc[1]}`}>{mc[0]}{c.map.status === "partial" && c.map.holes != null ? ` ${c.map.holes}/${c.map.want}` : ""}</span>
-      {c.map.assoc === "mismatch" && <span className="cda-chip bad">Map does not match</span>}
+      <span className={`cda-chip ${CARD_TONE[lv]}`} data-level={lv}>{CARD_WORD[lv]}</span>
+      {off ? <span className="cda-chip bad">Map needs attention</span> : <span className={`cda-chip ${mc[1]}`}>{mc[0]}{c.map.status === "partial" && c.map.holes != null ? ` ${c.map.holes}/${c.map.want}` : ""}</span>}
       {!c.located && <span className="cda-chip warn">No location</span>}
-      {c.conflicts > 0 && <span className="cda-chip warn">Identity conflict</span>}
+      {c.conflicts > 0 && <span className="cda-chip warn">Possible duplicate</span>}
       {c.archived && <span className="cda-chip">Archived</span>}
     </span>
   );
@@ -186,26 +189,26 @@ function Dashboard({ dash, adminKey, onRefresh }: { dash: any; adminKey: string;
       <div className="cda-h"><h1>Dashboard</h1><button className="cda-icon" onClick={onRefresh} aria-label="Refresh"><RefreshCw size={18} /></button></div>
       <h2>Needs attention</h2>
       <div className="cda-tiles">
-        <Tile n={c.needsReview} label="Courses needing review" to="courses?f=review" tone={c.needsReview ? "warn" : ""} />
+        <Tile n={c.needsReview} label="Courses needing attention" to="courses?f=review" tone={c.needsReview ? "warn" : ""} />
         <Tile n={c.mapMismatch} label="Maps that do not match the scorecard" to="courses?f=mismatch" tone={c.mapMismatch ? "bad" : ""} />
-        <Tile n={c.cardReview} label="Scorecards in doubt" to="courses?f=cardreview" tone={c.cardReview ? "warn" : ""} />
-        <Tile n={c.conflicts} label="Identity conflicts open" to="duplicates" tone={c.conflicts ? "warn" : ""} />
+        <Tile n={c.cardAttention} label="Scorecards needing attention" to="courses?f=cardreview" tone={c.cardAttention ? "warn" : ""} />
+        <Tile n={c.conflicts} label="Possible duplicates" to="duplicates" tone={c.conflicts ? "warn" : ""} />
       </div>
       <h2>Catalog</h2>
       <div className="cda-tiles">
         <Tile n={c.courses} label="Courses" to="courses" />
-        <Tile n={c.cardComplete} label="Complete scorecards" />
-        <Tile n={c.cardVerified} label="Verified scorecards" />
+        <Tile n={c.cardVerified} label="Verified scorecards" to="courses?f=cardverified" />
+        <Tile n={c.cardComplete - c.cardVerified} label="Complete, not verified" to="courses?f=cardcomplete" />
+        <Tile n={c.cardUsable} label="Usable, not complete" to="courses?f=cardincomplete" />
         <Tile n={c.mapComplete} label="Complete maps" />
         <Tile n={c.mapVerified} label="Verified maps" to="courses?f=verified" />
         <Tile n={c.mapPartial} label="Incomplete maps" to="courses?f=partial" />
         <Tile n={c.mapMissing} label="Courses with no map" to="courses?f=nomap" />
         <Tile n={c.noLocation} label="Courses with no location" to="courses?f=noloc" />
-        <Tile n={c.cardIncomplete} label="Incomplete scorecards" to="courses?f=cardincomplete" />
         <Tile n={c.merges} label="Duplicates merged" to="duplicates" />
         <Tile n={c.archived} label="Archived" to="courses?f=archived" />
       </div>
-      {c.mapUnchecked > 0 && <p className="hint left">{c.mapUnchecked} saved map{c.mapUnchecked > 1 ? "s have" : " has"} not been checked against the scorecard yet — run the geometry check under Review.</p>}
+      {c.mapUnchecked > 0 && <p className="hint left">{c.mapUnchecked} saved map{c.mapUnchecked > 1 ? "s have" : " has"} not been compared with the scorecard yet. Use "Check all maps" under Review.</p>}
       <h2>Usage</h2>
       <div className="cda-tiles">
         <Tile n={c.rounds7} label="Rounds · last 7 days" />
@@ -272,9 +275,8 @@ function CoursePage({ id, tab, row, adminKey, onChanged, link, from }: { id: str
   };
   const archive = async () => {
     const restore = !!row?.archived;
-    const reason = await askText(restore ? "Why is this course being restored?" : "Why is this course being archived? It is hidden from golfer search; its scorecard, maps and played rounds are kept and it can be restored.", { required: true, confirmLabel: restore ? "Restore" : "Archive" });
-    if (!reason) return;
-    try { const d: any = await (await fetch("/api/admin/courses/archive", { method: "POST", headers: H, body: JSON.stringify({ id, reason, restore }) })).json(); setMsg(d.ok ? (restore ? "Course restored." : "Course archived.") : "Couldn't update the course."); if (d.ok) onChanged(); }
+    if (!restore && !(await askConfirm("Archive this course? Golfers no longer find it in search. Its scorecard, maps and played rounds are kept, and you can restore it.", { confirmLabel: "Archive" }))) return;
+    try { const d: any = await (await fetch("/api/admin/courses/archive", { method: "POST", headers: H, body: JSON.stringify({ id, restore }) })).json(); setMsg(d.ok ? (restore ? "Course restored." : "Course archived.") : "Couldn't update the course."); if (d.ok) onChanged(); }
     catch { setMsg("Couldn't update the course — check the connection."); }
   };
   const tabs: [string, string][] = [["scorecard", "Scorecard"], ["map", "Map"], ["history", "History"]];
@@ -300,7 +302,7 @@ function CoursePage({ id, tab, row, adminKey, onChanged, link, from }: { id: str
         )}
       </div>
       {msg && <p className="hint left" role="status">{msg}</p>}
-      {row?.map.assoc === "mismatch" && tab !== "map" && <div className="mw-suggest"><span>This course's saved map does not match its scorecard{row.map.assocNote ? ` (${row.map.assocNote})` : ""}. Golfers are not shown its distances until it is corrected.</span><button className="ghostbtn" onClick={() => go(`course/${id}/map`)}>Open the map</button></div>}
+      {row?.map.assoc === "mismatch" && tab !== "map" && <div className="mw-suggest"><span>The map and the scorecard do not match{row.map.assocNote ? ` (${row.map.assocNote})` : ""}. Golfers get no distances until one of them is corrected.</span><button className="ghostbtn" onClick={() => go(`course/${id}/map`)}>Open the map</button></div>}
       <div className="cda-tabs" role="tablist">{tabs.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => go(`course/${id}${t === "scorecard" ? "" : "/" + t}`)}>{l}</button>)}</div>
       {tab === "scorecard" && <div className="cda-panel"><CourseQAPanel id={id} adminKey={adminKey} /></div>}
       {tab === "map" && <PinReview adminKey={adminKey} onChanged={onChanged} cid={id} go={go} />}
@@ -319,7 +321,7 @@ function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: s
     setNote(""); let after = "", done = 0, total = 0;
     try {
       do { const d: any = await (await fetch("/api/admin/courses/geoqa", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ after, limit: 10 }) })).json(); if (!d.ok) break; done += d.checked.length; total = d.total; after = d.next || ""; setRun({ done, total }); } while (after);
-      setNote(`Checked ${done} saved map${done === 1 ? "" : "s"} against their scorecards. Nothing was changed.`);
+      setNote(`Checked ${done} saved map${done === 1 ? "" : "s"}. The ones that need attention are listed here.`);
     } catch { setNote("The check stopped — check the connection and run it again."); }
     setRun(null); onChanged();
   };
@@ -327,8 +329,8 @@ function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: s
     <div data-testid="cda-review">
       <div className="cda-h"><h1>Review</h1></div>
       <div className="cda-panel">
-        <div className="cda-h"><h2>Maps to check{list ? ` · ${maps.length}` : ""}</h2><button className="ghostbtn" disabled={!!run} onClick={() => void check()}>{run ? `Checking… ${run.done}/${run.total}` : "Run geometry check"}</button></div>
-        <p className="hint left">Every saved map is measured against its course's scorecard. The check only records what it finds; it never changes a map.</p>
+        <div className="cda-h"><h2>Maps to check{list ? ` · ${maps.length}` : ""}</h2><button className="ghostbtn" disabled={!!run} onClick={() => void check()}>{run ? `Checking… ${run.done}/${run.total}` : "Check all maps"}</button></div>
+        <p className="hint left">Maps that do not fit their scorecard. Open one to fix the map or the scorecard.</p>
         {note && <p className="hint left" role="status">{note}</p>}
         <div className="cda-list">{maps.map((c) => (
           <button key={c.id} className="cda-row" onClick={() => go(`course/${c.id}/map`)}>
@@ -393,7 +395,7 @@ function ActivityList({ rows, showCourse }: { rows: any[]; showCourse: boolean }
       {rows.map((a, i) => (
         <li key={i}>
           <div><b>{OP_LABEL[a.op] || a.op}</b>{showCourse && a.course ? <button className="cda-link" onClick={() => a.courseId && go(`course/${a.courseId}/history`)}>{a.course}</button> : null}</div>
-          <p>{a.reason}{a.evidence ? ` · Evidence: ${a.evidence}` : ""}{a.changes ? ` · ${a.changes} change${a.changes > 1 ? "s" : ""}` : ""}</p>
+          <p>{a.reason}{a.evidence ? ` · ${a.evidence}` : ""}{a.changes ? ` · ${a.changes} change${a.changes > 1 ? "s" : ""}` : ""}</p>
           <span>{when(a.at)} · {String(a.by || "").startsWith("acct:") ? (a.byName || `Account ${String(a.by).slice(5, 13)}`) : String(a.by || "").startsWith("recovery-key") ? "Recovery password" : a.by}</span>
         </li>
       ))}
@@ -401,7 +403,7 @@ function ActivityList({ rows, showCourse }: { rows: any[]; showCourse: boolean }
   );
 }
 // P12R3 — who may administer the platform. Owners only (the server enforces it; this panel is not shown otherwise).
-// Adding and removing need a reason and are recorded with the acting account.
+// Adding and removing are confirmed and recorded with the acting account.
 const whoLabel = (a: any, me: string) => (a.account === me ? "You" : a.label || `Account ${String(a.account).slice(0, 8)}`);
 function Administrators({ adminKey, me }: { adminKey: string; me: string }) {
   const [d, setD] = useState<any>(null);
@@ -420,15 +422,12 @@ function Administrators({ adminKey, me }: { adminKey: string; me: string }) {
   };
   const add = async () => {
     const u = uname.trim().toLowerCase(); if (!u) return;
-    const reason = await askText(`Add ${u} as ${role === "owner" ? "a platform owner (can add and remove administrators)" : "a data admin (course scorecards and maps)"}? Say why; it is kept in the audit trail.`, { title: "Add administrator", placeholder: "Reason", confirmLabel: "Add" });
-    if (!reason || !reason.trim()) return;
-    await send({ action: "grant", username: u, role, reason: reason.trim() }, `${u} added.`);
+    if (!(await askConfirm(`Add ${u} as ${role === "owner" ? "a platform owner? They can add and remove administrators" : "a data admin? They can change course scorecards and maps"}.`, { title: "Add administrator", confirmLabel: "Add" }))) return;
+    await send({ action: "grant", username: u, role }, `${u} added.`);
   };
   const remove = async (a: any) => {
     if (!(await askConfirm(`Remove ${whoLabel(a, me)} as an administrator? Their access ends immediately, including any session they have open.`, { confirmLabel: "Remove" }))) return;
-    const reason = await askText("Say why; it is kept in the audit trail.", { title: "Remove administrator", placeholder: "Reason", confirmLabel: "Remove" });
-    if (!reason || !reason.trim()) return;
-    await send({ action: "revoke", accountId: a.account, reason: reason.trim() }, "Administrator removed.");
+    await send({ action: "revoke", accountId: a.account }, "Administrator removed.");
   };
   if (!d || !d.ok) return null;
   const active = (d.admins as any[]).filter((a) => a.active);

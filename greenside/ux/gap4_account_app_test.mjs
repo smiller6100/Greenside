@@ -2,7 +2,7 @@
 //   b  "My leagues" follows the account: a league joined on one device is listed on a second device after sign-in
 //   c  the coordinator panel's Delete group / Remove golfer ask in the app's own dialog (never a native box); the X
 //      closes it with nothing removed
-//   e  friend requests waiting: a discreet count on the existing Friends row in Settings; gone once answered
+//   e  friend requests waiting: a discreet count on the Friends entry of the menu (P13: it was a row in Settings); gone once answered
 //   g  Settings > Privacy & data: download my data; ask to delete my account (recorded only: the account keeps working)
 //   h  Course Data Admin > Dashboard > System: read-only readiness and health, with no new navigation entry
 //   i  "Claim this course" from Course Management onboarding; the owner reviews the evidence in System; an approved
@@ -28,22 +28,25 @@ const closeX = (pg, testId) => pg.locator(T(testId)).getByRole("button", { name:
 try {
   // ================================================================ e. friend requests waiting
   const A = await device(ANN);
-  await fresh(A.pg, "#/profile"); await A.pg.locator(T("pf-friends")).waitFor();
-  ok((await A.pg.locator(T("pf-friend-requests")).count()) === 0, "e: with no request waiting, the Friends row carries no count");
+  const FR = '.drawer-nav [data-nav="friends"]';
+  const openMenu = async (pg) => { await fresh(pg, "#/"); await pg.locator(".gs-topbar-btn").first().click(); await pg.locator(FR).waitFor(); await pg.waitForLoadState("networkidle"); };
+  await openMenu(A.pg);
+  ok((await A.pg.locator(T("nav-friend-requests")).count()) === 0, "e: with no request waiting, the Friends row carries no count");
   { const r = await app.api("/api/friends/request", BEN, { username: "g4ann" }); ok(r.ok === true && r.state === "sent", `e: (setup) Ben sends Ann a friend request (${r.status})`); }
-  await fresh(A.pg, "#/profile"); await A.pg.locator(T("pf-friend-requests")).waitFor();
-  { const b = A.pg.locator(T("pf-friend-requests")); const box = await settledBox(b), row = await settledBox(A.pg.locator(T("pf-friends")));
+  await openMenu(A.pg); await A.pg.locator(T("nav-friend-requests")).waitFor();
+  { const b = A.pg.locator(T("nav-friend-requests")); const box = await settledBox(b), row = await settledBox(A.pg.locator(FR));
     ok((await b.innerText()).trim() === "1" && (await b.getAttribute("aria-label")) === "1 friend request waiting", "e: the Friends row shows 1, announced as \"1 friend request waiting\"");
-    ok(box.height <= 24 && box.y >= row.y && box.y + box.height <= row.y + row.height && row.height >= 44 && (await noHScroll(A.pg)), `e: the count sits inside the existing row (${Math.round(box.width)}x${Math.round(box.height)} in a ${Math.round(row.height)}px row); nothing else was added`);
-    ok((await A.pg.locator(".acct-list .pf-link").count()) === 7, `e: Settings still has its seven entries (${await A.pg.locator(".acct-list .pf-link").count()})`); }
+    ok(box.height <= 24 && box.y >= row.y && box.y + box.height <= row.y + row.height && row.height >= 44 && (await noHScroll(A.pg)), `e: the count sits inside the existing row (${Math.round(box.width)}x${Math.round(box.height)} in a ${Math.round(row.height)}px row); nothing else was added`); }
   await shot(A.pg, "gap4e_friend_request_count_390.png");
-  await A.pg.locator(T("pf-friends")).click(); await A.pg.waitForURL(/#\/friends/);
+  await A.pg.locator(FR).click(); await A.pg.waitForURL(/#\/friends/);
   await until(async () => /Ben/.test(await text(A.pg)));
   if (process.env.G4_DEBUG) console.log("  friends:", (await text(A.pg)).slice(0, 400));
   ok(/Ben/.test(await text(A.pg)), "e: the row opens Friends, where the request from Ben is waiting");
   { const r = await app.api("/api/friends/respond", ANN, { id: BEN.id, accept: true }); ok(r.ok === true, "e: (setup) Ann accepts"); }
-  await fresh(A.pg, "#/profile"); await A.pg.locator(T("pf-friends")).waitFor(); await A.pg.waitForLoadState("networkidle");
-  ok((await A.pg.locator(T("pf-friend-requests")).count()) === 0, "e: once answered, the count is gone");
+  await openMenu(A.pg);
+  ok((await A.pg.locator(T("nav-friend-requests")).count()) === 0, "e: once answered, the count is gone");
+  await fresh(A.pg, "#/profile"); await A.pg.locator(".acct-list .pf-link").first().waitFor();
+  ok((await A.pg.locator(".acct-list .pf-link").count()) === 6, `e: Settings has its six entries; Friends is not listed twice (${await A.pg.locator(".acct-list .pf-link").count()})`);
 
   // ================================================================ g. export + deletion request
   await A.pg.getByRole("button", { name: /Privacy & data/ }).click(); await A.pg.locator(T("acct-data")).waitFor();
@@ -119,7 +122,7 @@ try {
     await row.getByRole("button", { name: "Acknowledge" }).click(); await O.pg.locator(T("m9-ask-text")).waitFor();
     await O.pg.locator(T("m9-ask-text")).locator("input, textarea").first().fill("Will write to the golfer"); await O.pg.locator(T("m9-ask-text")).getByRole("button", { name: "Record" }).click();
     await O.pg.locator(T("sys-deletions") + ' .sys-req[data-status="acknowledged"]').waitFor();
-    ok(/Recorded\. No access or data was changed\./.test(await O.pg.locator(T("sys-msg")).innerText()), "g: the decision is recorded with its reason"); }
+    ok(/Recorded\. No access or data was changed\./.test(await O.pg.locator(T("sys-msg")).innerText()), "g: the decision is recorded with its note"); }
   { const me = await app.api("/api/account/me", ANN), fr = await app.api("/api/friends", ANN), login = await app.api("/api/account/login", null, { username: "g4ann", password: "secret123" });
     ok(me.status === 200 && me.username === "g4ann" && fr.friends.length === 1 && login.ok === true && login.accountId === ANN.id, "g: after the owner's decision the account is intact: it signs in with its password and still has its friend"); }
   await fresh(A.pg, "#/profile"); await A.pg.getByRole("button", { name: /Privacy & data/ }).click(); await A.pg.locator(T("acct-delete-status")).waitFor();
@@ -130,7 +133,7 @@ try {
     ok((await row.count()) === 1 && /Zqx Pines Golf Club, Dellwood/.test(t) && /Head professional · proshop@zqxpines\.example/.test(t) && /listed as head professional on the staff page/.test(t), `i: the owner sees the claim with the course, role, contact and the evidence text (${t.slice(0, 90)})`);
     await row.scrollIntoViewIfNeeded(); await shot(O.pg, "gap4i_owner_claim_review_390.png");
     await row.getByRole("button", { name: "Approve" }).click(); await O.pg.locator(T("m9-ask-text")).waitFor();
-    ok(await O.pg.locator(T("m9-ask-text")).getByRole("button", { name: "Record" }).isDisabled(), "i: a decision needs a reason");
+    ok(!(await O.pg.locator(T("m9-ask-text")).getByRole("button", { name: "Record" }).isDisabled()), "i: a note is optional (P13)");
     await O.pg.locator(T("m9-ask-text")).locator("input, textarea").first().fill("Confirmed by phone with the pro shop"); await O.pg.locator(T("m9-ask-text")).getByRole("button", { name: "Record" }).click();
     await O.pg.locator(T("sys-claims") + ' .sys-req[data-status="approved"]').waitFor();
     const log = await O.pg.locator(T("sys-security") + " li").evaluateAll((els) => els.map((e) => e.getAttribute("data-op")));

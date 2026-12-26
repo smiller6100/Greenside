@@ -3,6 +3,46 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
+## Package 13 checkpoint (2026-12-26, development only; production unchanged at `b9729a6`)
+
+**Friends (`ba29e27`, CI green).** Every request needs an explicit Accept or Decline.
+
+**Stage 1 A/B/C/D/E: mapping, scorecards, administrator screens (done).**
+
+| Fault | Root cause | Why tests missed it | Now | Test |
+|---|---|---|---|---|
+| Correct course maps were hidden (1 of 17 real courses shown) | records with no recorded source counted as "no scorecard", so maps were withheld and never saved | tests stored every card as official | 12 of 17 shown; the other 5 are withheld for a real reason. A map with up to three doubtful holes is saved, with only those holes held | `worker/p13_realcatalog_test.mjs` (the real records) |
+| Administrator map edits did not stick | an edit was treated as an automatic map and replaced | tests used the verified path | edit and publish persist and reach golfers | `p12f_workspace_journey`, `p12r3_mapadmin` gates |
+| Merrill Hills pars 8, 9, 16 | an old Ryder Cup snapshot; the old editor opened only doubted holes | tests used an already-correct card | every hole can be edited in one table with one Save | `ux/p13_scorecard_app_test.mjs` |
+| A corrected par was called wrong again | the old wrong copy kept counting as evidence | no test looked again after a correction | an administrator's par is settled; the other copy is listed as a note | `worker/par9_{scorecard,routes}_test.mjs` |
+| An old round kept the wrong card with no way to fix it | saving the same tee again was refused | not covered | Edit round shows what was corrected, one tap applies it; strokes are untouched, the original card is kept, competition rounds are protected | `worker/p13_corrected_test.mjs` |
+| Written reasons and repeated confirmations | each safeguard was added on its own | tests required them | course tools are one tap with an automatic who/when/before/after. Reasons stay for final results, penalties, deletions with cards and entitlement overrides | updated administrator gates |
+
+**Maps drawn during the editor fault (2026-12-24 00:13 to 2026-12-25 23:59 UTC).** Holes changed then are listed in the
+Mapping Center for a person to compare with the picture. No map is changed automatically. The list cannot be read until
+this is released, so which live courses are affected is **not known yet**.
+
+**Merrill Hills hole 17:** the catalog says par 4; the club's own 2026 card and OpenStreetMap say par 5. The 2026 card also
+has a different stroke index and several different yardages. Nothing was changed in production: this is an owner correction.
+
+**Stages 2 and 3, merged into development (2026-12-26).** The full review package, with the crosswalk, results, risks and owner
+decisions, is `docs/review/p13/ACCEPTANCE.md`; the phone steps are `docs/review/p13/IPHONE_CHECKLIST.md`.
+
+| Stream | State |
+|---|---|
+| G personal golf and Course Management | the address decides (`?cm=<club>`); `ux/p13_nav_app_test.mjs` |
+| L club dashboard | live figures, six equal cards, no "Get Started"; `ux/p13_cmdash_app_test.mjs` |
+| J friends and privacy, H invitations, K Invite to Play | `ux/wsg_friends_app_test.mjs`, `ux/p13_play_app_test.mjs`, `worker/p13_{invite,play}_test.mjs` |
+| M simulator golf | sealed in the `sim` field, never in an outdoor figure; `ux/sim_app_test.mjs` |
+| I Smart Caddie and course weather | `src/lib/caddie.ts`, `worker/weather.ts`, `src/lib/adviceRule.ts`; `ux/p13_caddie_app_test.mjs` |
+| Upgrade from live, rollback, forward again | `worker/p13_upgrade_test.mjs` builds the exact live version |
+
+**Stage 4, integrated acceptance:** done on application revision `d1023c3`; results in section 8 of the review package. Not deployed.
+A release needs the owner's explicit yes; the rollback target would be `b9729a6`.
+
+**Deferred, on purpose:** slope in the caddie (no reliable elevation source connected), "My tournaments" across devices, a date for
+Ryder Cups, about 35 unregistered older browser tests.
+
 ## Baseline (reconciled 2026-12-16 against GitHub Actions + git; see `docs/GS2_DEPLOY_ROLLBACK.md`)
 | | SHA | Notes |
 |---|---|---|
@@ -586,7 +626,9 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 | Scores held on the phone for a round that is gone or closed, under another sign-in, on an unconfirmed seat, or that the phone could not store | Fixed on the review branch, NOT deployed. Each is said on the round and on Home, kept until delivered or discarded by the golfer; another sign-in's are only counted. `ux/held_scores_app_test.mjs` |
 | Phones still on the live build after a deploy: an old press message only says "flip" | Refused when another phone changed the same press under 5 seconds earlier. Open: a flip delayed longer than that over another golfer's change is still applied; the old message carries nothing to tell by. Ends when the phone updates. Nothing forces an update |
 | Reopening the app with no signal after its first visit, or after a deploy arrived during a round | Failed on the live build too. Fixed on the review branch, NOT deployed; `ux/perf8_pwa_test.mjs` now behaves like the hosting and is in the release gate. Open: raising `VERSION` in `public/sw.js` deletes the stored page on activation; a launch with no signal straight after could fail (from the code; `VERSION` is unchanged) |
-| Separate test site for the iPhone acceptance | Prepared (`wrangler.test.jsonc`, `tools/test_site.mjs`, `.github/workflows/test-site.yml`), NOT created; needs the owner's authorisation |
+| Separate test site for the iPhone acceptance | Not created: the owner decided on 2026-12-25 to test on the live app instead. The tools stay in the repository; the branch `test-site` publishes only when pushed |
+| Maps drawn or edited on the live site since 2026-12-24 00:13 UTC | Possibly shifted by the old editor (most iPhone widths, and 1280 px); the owner's Activity screen lists them; not checked, nothing changed. `QA_REVIEW_FIXES.md` section 9 |
+| `/mapper.html` replaces the app's offline copy until the next online start | Open, low; found while preparing the test site |
 | Live scoring card cell width (28 px) and tee-card number boxes | Owner decision |
 | Imagery: Esri licence and tracing permission; OSM share-alike | Not approved; owner to establish |
 | Billing | Inactive by instruction |
@@ -599,7 +641,7 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 | Map workspace publishes a draft with no green | P3, open |
 | Club displays / TV: hole-number markers overlap where tees adjoin; an unvalidated map is drawn without distances | P3, open |
 | Release safeguards added in development (not deployed): deploy needs the release gate's verdict for the exact commit (suites, running-app gates, accessibility audit, premium audit); privacy deploy guard; build stamp `/version.json`; `tools/verify_live.sh` | Awaiting the first GitHub Actions run and owner authorisation to deploy. The live build `41550ee` has no build stamp, so the script cannot confirm it |
-| Physical iPhone acceptance checklist | Written, with test site setup and the steps that need the phone most: `docs/review/p12/accept/IPHONE_CHECKLIST.md`; no step has been done on a device |
+| Physical iPhone acceptance checklist | For the live app: 10 steps, `docs/review/p12/accept/IPHONE_CHECKLIST_LIVE.md`. For a test site: 25 steps, `IPHONE_CHECKLIST.md`. No step has been done on a device |
 | Legacy verified-map sweep; Brandybrook correction; official scorecards for Greywalls, Heritage, Wanaki, Timber Ridge | Earlier owner decisions still open |
 | Shot Tracker / Swing Sim | Deferred |
 | `p0_tour_integrity_test` A1 (interrupted projection apply) failed 2 checks in CI shard 2 on `8af667b`, twice in a row, then passed on a re-run of the job; not reproducible locally at first (3 single runs, one full shard run). EXPLAINED: a test race, not an integrity defect. The injected fault is consumed by the intended apply and the parent does not acknowledge it; the parent's retry alarm then re-delivers 250 ms later (TOUR_RETRY_MS in the test; the designed recovery), and on a stalled runner that happened before the test read the interrupted state. Reproduced deterministically (`P0_STEP_DELAY_MS=400 node worker/p0_tour_integrity_test.mjs` on the old test: the same two A1 checks plus A2, F1, E1) and under CPU load (15 of 40 runs failed before, 0 of 40 after). Fix: the test holds the retry alarm (TEST_MODE flag `__tourHoldAlarm`) while it inspects an interrupted state and releases it afterwards; no assertion removed. The same race was found and closed in `tour4_integrity_test` (R1, R3, R9) and `integrity3_tour_gate_test` (S11) | Closed in development (not deployed) |

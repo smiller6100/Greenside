@@ -147,9 +147,9 @@ export async function adminAuthDO(sql: any, env: any, b: any): Promise<Response>
   }
 
   if (op === "grant" || op === "revoke") {
-    const account = String(b.account || "").trim(), reason = String(b.reason || "").trim().slice(0, 200), by = String(b.by || "").slice(0, 60), label = String(b.label || "").slice(0, 40);
+    const account = String(b.account || "").trim(), reason = String(b.reason || "").trim().slice(0, 200) || (op === "grant" ? "Added as an administrator" : "Removed as an administrator"), by = String(b.by || "").slice(0, 60), label = String(b.label || "").slice(0, 40);
     if (!/^[A-Za-z0-9_-]{6,80}$/.test(account)) return Response.json({ ok: false, error: "bad-account" }, { status: 400 });
-    if (reason.length < 3) return Response.json({ ok: false, error: "reason-required", message: "Say why (kept in the audit trail)." }, { status: 400 });
+
     if (!by) return Response.json({ ok: false, error: "actor-required" }, { status: 400 });
     if (cfg.owners.includes(account)) return Response.json({ ok: false, error: "bootstrap-owner", message: "This account is a bootstrap owner (PLATFORM_OWNERS). It is changed in the deployment's configuration, not here." }, { status: 409 });
     const cur = rowOf(account);
