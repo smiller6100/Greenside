@@ -3,7 +3,10 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Package 13 checkpoint (2026-12-26, development only; production unchanged at `b9729a6`)
+## Package 13: DEPLOYED 2026-12-26 22:31 UTC as `6aa6d73` (tree = dev `9c35dfa`), owner: "I want to deploy"
+
+Deploy run 52016751692: every gate and the deploy passed; `verify_live.sh` 13/0. Rollback: `b9729a6` with `tools/rollback/b9729a6-privacy.patch`, never bare (`docs/review/p13/ACCEPTANCE.md` section 14).
+Open: the owner's iPhone checklist, ChatGPT's review of `9c35dfa`, Merrill Hills hole 17 par, finding golfers by username on by default. The text below was written before the release.
 
 **Friends (`ba29e27`, CI green).** Every request needs an explicit Accept or Decline.
 
@@ -43,7 +46,7 @@ A release needs the owner's explicit yes. The rollback is `b9729a6` with `tools/
 **Closeout after the review of `15644a1` (development only):** scorecard verification, invitation privacy, competitive rounds, weather from the National Weather Service only,
 photo reading marked experimental, privacy-safe rollback, browser-test registry. Details and proof: `docs/review/p13/ACCEPTANCE.md` sections 14 and 17. "Push to live" was given
 and then withdrawn ("Do not deploy"); the run was cancelled before its deploy step, so production did not change. The live branch's tip `bd99ba2` holds the undeployed `15644a1`:
-**do not press "Run workflow" on it.**
+superseded by `6aa6d73`.
 All 35 unregistered browser tests and 19 more scripts are registered (90 gates became 145), with a guard. They found three faults that are on the live site and fixed only here: Ryder Cup changes
 lost while a course is checked, handicaps not saved before a pass is issued, score controls overlapping (section 18). Results: section 8.
 
