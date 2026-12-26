@@ -232,7 +232,7 @@ try {
   const MID = Object.fromEntries(lst.members.map((m) => [m.name, m.id])); const EV = lst.events[0].id;
   // a round played that day, scored over the real socket, filed by the admin with explicit assignments
   const course = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: SI[i] }));
-  const rr = await post("/api/round", null, { name: "League night", courseName: LAKE.name, customCard: { reason: "test scorecard" }, teeName: "Blue", lat: LAKE.lat, lng: LAKE.lng, players: [{ id: "a", name: "Al Hart", hcp: 5 }, { id: "b", name: "Bea Cole", hcp: 9 }, { id: "c", name: "Cy Park", hcp: 13 }], course, formats: { net: true }, handicapMode: "perHole" });
+  const rr = await post("/api/round", null, { noClubAssist: true, name: "League night", courseName: LAKE.name, customCard: { reason: "test scorecard" }, teeName: "Blue", lat: LAKE.lat, lng: LAKE.lng, players: [{ id: "a", name: "Al Hart", hcp: 5 }, { id: "b", name: "Bea Cole", hcp: 9 }, { id: "c", name: "Cy Park", hcp: 13 }], course, formats: { net: true }, handicapMode: "perHole" });
   { const ws = (await mf.dispatchFetch(`${base}/api/round/${rr.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(30);
     ["a", "b", "c"].forEach((pid, k) => PARS.forEach((par, i) => ws.send(JSON.stringify({ type: "score", playerId: pid, hole: i + 1, strokes: par + k }))));
     for (let i = 0; i < 300; i++) { const s = await get(`/api/round/${rr.code}`); if (Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0) >= 54) break; await sleep(20); }

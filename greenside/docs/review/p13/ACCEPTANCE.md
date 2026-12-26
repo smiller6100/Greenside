@@ -95,7 +95,7 @@ desktop), personal and club tournament pages, outing join. Pictures of the caddi
 | `worker/p11_corpus_test.mjs` | replacing a card no longer demands written evidence, and is never verified by itself. Correcting one hole of a verified card keeps the rest verified and lists that hole as not confirmed (section 17, item 1) |
 | `worker/p11_gate_test.mjs`, `worker/p3_catalog_routes_test.mjs`, `worker/p11_identity_test.mjs`, `ux/p13_scorecard_app_test.mjs` | "Mark verified" now has to say what was compared; the older verify address too |
 | `worker/p13_play_test.mjs`, `ux/p13_play_app_test.mjs` | "maybe" no longer opens the round; guests read first names |
-| Eight league suites and three league gates | their stand-in league round is now started as competitive, which is what a counting round has to be. What an ordinary round does instead is tested in `worker/p13_compete_test.mjs` |
+| Eleven league suites and four league gates | their stand-in league round is now started as competitive, which is what a counting round has to be. What an ordinary round does instead is tested in `worker/p13_compete_test.mjs` |
 | `worker/format_parity_test.mjs` (tournament line) | "allow suggestions" sent with a tournament round is now ignored; it used to win. No screen ever offered it |
 | `worker/gap4_test.mjs`, planned-round suites | the weather stand-in has the National Weather Service's shapes |
 | Administrator gates | typed reasons removed where the action is routine; every action is still logged |

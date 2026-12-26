@@ -149,7 +149,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
   const ANN_AH = await creatorH("Ann Fox");
   const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" }, ANN_AH);
   ok(!!ann.memberToken, "L: Ann joins the league signed in");
-  const LR = await post("/api/round", { name: "League night", courseName: "Wanaki GC", customCard: { reason: "test scorecard" }, players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
+  const LR = await post("/api/round", { noClubAssist: true, name: "League night", courseName: "Wanaki GC", customCard: { reason: "test scorecard" }, players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
   const c = await connect(LR.code); const from = c.inbox.length;
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });
   const ses = await c.waitFor((m) => m.type === "session" && m.pid === "a1", 2000, from); await c.identify("a1", { sk: ses?.sk });
