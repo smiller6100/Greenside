@@ -80,14 +80,13 @@ ok(await pg.getByText(/no starting index set/i).first().isVisible().catch(() => 
 await pg.locator(".dash-head .backbtn").first().click(); await pg.waitForTimeout(300);
 
 // ---- Friends is its OWN destination ----
-// [INTEL-NAV] corrected: the owner's golfer menu is now exactly Everyday golf / Ryder Cup / Tournaments / Leagues /
-// History / Stats / My Bag / Settings, so Friends moved into Settings (the account screen). It still opens its own
-// #/friends route; the old assertion required a Friends row in the main menu, which the new menu spec forbids.
+// P13 (owner: "I do not see Friends in the menu"): Friends is an entry of the golfer menu again, under My golf. It had
+// been moved into Settings when the menu was reduced; the owner's Package 13 asks for it in the menu.
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(800);
 await pg.locator(".gs-topbar-btn").first().click(); await pg.waitForTimeout(300);
-await pg.locator(".drawer-nav button", { hasText: "Settings" }).first().click(); await pg.waitForTimeout(700);
-ok(await pg.locator(".pf-link", { hasText: "Friends" }).first().isVisible().catch(() => false), "Settings has a dedicated Friends destination");
-await pg.locator(".pf-link", { hasText: "Friends" }).first().click(); await pg.waitForTimeout(700);
+await pg.locator(".drawer-nav button", { hasText: "Friends" }).first().waitFor();
+ok(await pg.locator(".drawer-nav button", { hasText: "Friends" }).count() === 1, "the menu has one Friends destination");
+await pg.locator(".drawer-nav button", { hasText: "Friends" }).first().click(); await pg.waitForTimeout(700);
 ok(/#\/friends/.test(pg.url()), `Friends opens its own route (${pg.url().split("#")[1] || ""})`);
 ok(await pg.getByText("Add a friend").first().isVisible().catch(() => false), "the Friends page lets you add a friend");
 ok(await pg.getByText("Your friend code").first().isVisible().catch(() => false), "the Friends page shows your friend code");

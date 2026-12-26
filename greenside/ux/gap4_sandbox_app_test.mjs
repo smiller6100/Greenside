@@ -63,6 +63,10 @@ try {
   ok(!!C.outing, `tester: the outing is created from the builder and is listed among the test club's events (${C.outing})`);
   await until(async () => (await text(O.pg)).includes(NAMES.outing), 10000);
   ok((await text(O.pg)).includes(NAMES.outing) && new RegExp("#/org/outing/gss-test-club/" + C.outing).test(O.pg.url()), `tester: the new outing opens in its Course Management detail (${O.pg.url().split("#")[1]})`);
+  // P13 — the same invitation sheet as every other event, from the outing's own page
+  { await O.pg.locator(T("od-invite")).click(); const sh = O.pg.locator(T("invite-any")); await sh.locator(".ci-sms").waitFor(); const u = decodeURIComponent(await sh.locator(".ci-sms").getAttribute("href")).match(/https?:\/\/\S+$/)[0];
+    const iv = await app.api("/api/invite/" + u.slice(-12)); ok(/#\/i\/[A-Z0-9]{12}$/.test(u) && iv.ok === true && iv.to === "#/join/" + C.outing && !/secret|key|org/i.test(JSON.stringify(iv)), `tester: an outing's invitation opens its sign-up page and nothing else (${JSON.stringify(iv).slice(0, 160)})`);
+    await sh.getByRole("button", { name: "Close", exact: true }).click(); await sh.waitFor({ state: "detached" }); }
   if (process.env.G4_DEBUG) console.log("  after outing:", O.pg.url(), (await text(O.pg)).slice(0, 500));
   await shot(O.pg, "gap4a_tester_outing_390.png");
 

@@ -5,6 +5,7 @@ import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords, ShieldCheck } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import QrShare from "../components/qr/QrShare"; // Workstream G
+import { InvitePanel, InviteActions } from "../components/invite/InvitePanel"; // P13-H
 import { getAccount, syncDown, signInThenReturn } from "../lib/account";
 import { AccountRequired } from "../components/AccountRequired";
 import { useHandicap } from "../lib/handicap";
@@ -188,7 +189,7 @@ export default function Leagues() {
           </section>
         )}
         {!getAccount() ? (
-          <AccountRequired title="Sign in to start or join a league" returnTo="#/leagues" testId="league-account-required" />
+          <AccountRequired title="Sign in to start or join a league" returnTo={hashCode() ? `#/leagues/${hashCode()}` : "#/leagues"} testId="league-account-required" />
         ) : (<>
         <section className="lgx-sec">
           <label className="lgx-lbl" htmlFor="lgx-new">Start a league</label>
@@ -467,9 +468,10 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
 
       {sheet?.kind === "share" && (
         <Sheet title="Invite golfers" onClose={() => setSheet(null)}>
-          <p className="lgx-help">New golfers open Leagues in GS2 and join with this code. To give a golfer a spot already on the roster, open them in the Roster and create an invite link.</p>
+          <p className="lgx-help">New golfers join with this code or the link below. To give a golfer a spot already on the roster, open them in the Roster and create an invite link.</p>
           <div className="lgx-code" aria-label={`League code ${l.code}`}>{l.code}</div>
-          <button className="ag-done lgx-full" onClick={copyCode}>{copied ? "Copied" : "Copy code"}</button>
+          <button className="ag-cancel lgx-full" onClick={copyCode}>{copied ? "Copied" : "Copy code"}</button>
+          <InvitePanel to={`#/leagues/${l.code}`} code={false} title={`Join ${l.name}`} text={`You're invited to join ${l.name} on GS2.`} />{/* P13-H */}
         </Sheet>
       )}
       {/* LGSCHED9: progressive season setup + schedule; event editor with windows, per-event rules, exceptions */}
@@ -855,12 +857,12 @@ function MemberSheet({ m, code, season, curFlight, onClose, act, actFull }: { m:
               <div className="qrwrap lgx-qr" role="img" aria-label="Invite QR code"><QRCodeSVG title="Invite QR code" value={inviteUrl(code, invite.code)} size={152} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
               <QrShare value={inviteUrl(code, invite.code)} title={`${m.name} league invite`} />
               <div className="lgx-invite-code" aria-label={`Invite code ${invite.code}`}>{invite.code.replace(/(.{4})(?=.)/g, "$1 ")}</div>
-              <button className="ag-done lgx-full" onClick={() => { navigator.clipboard?.writeText(inviteUrl(code, invite.code)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); }}><Link2 size={15} /> {copied ? "Copied" : "Copy invite link"}</button>
+              <InviteActions url={inviteUrl(code, invite.code)} title="League invite" text={`${m.name}, this is your spot in our league on GS2.`} />{/* P13-H */}
               <p className="lgx-help left">Works once, for {m.name} only, until {new Date(invite.expires).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.{m.linked ? " Using it signs out the device currently linked." : ""}</p>
             </div>
           ) : (
             <>
-              <p className="lgx-help left">{m.linked ? `${m.name} is linked${m.account ? " to a GS2 account" : " on a device"}. A new invite moves the spot to another phone.` : `${m.name} hasn't linked a phone yet. Send an invite link or let them scan the QR code — no account needed.`}</p>
+              <p className="lgx-help left">{m.linked ? `${m.name} is linked${m.account ? " to a GS2 account" : " on a device"}. A new invite moves the spot to another phone.` : `${m.name} hasn't linked a phone yet. Send an invite link or let them scan the QR code. They sign in to GS2 to take it.`}</p>
               <button className="lgx-btn" onClick={async () => { const r = await actFull("member.invite", { memberId: m.id }); if (r?.ok && r.claim) setInvite(r.claim); else setErr(r?.error || "Couldn't create the invite."); }}><Link2 size={15} /> {m.linked ? "New invite link" : "Create invite link"}</button>
             </>
           )}

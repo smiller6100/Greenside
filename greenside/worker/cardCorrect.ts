@@ -67,7 +67,7 @@ export function protectedReason(st: any, lgTag: any): string | null {
   if (st.retired) return "retired";
   if (st.outing || st.orgId || st.owner) return "competition";
   if (st.tournament || st.tourParent) return "competition";
-  if (lgTag || st.league || st.leagueId || st.lgStart) return "competition";
+  if ((lgTag && !String(lgTag).startsWith("pl:")) || st.league || st.leagueId || st.lgStart) return "competition";
   if (st.cup || st.cupCode || st.eventId) return "competition";
   const rt = String(st.roundType || "").toLowerCase();
   if (rt && rt !== "casual") return "competition";

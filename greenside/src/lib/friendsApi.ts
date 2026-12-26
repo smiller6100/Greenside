@@ -2,10 +2,16 @@
 import { authHeaders } from "./account";
 
 export type FriendRef = { id: string; name: string; username?: string | null; since?: number; ts?: number };
-export type FriendList = { friends: FriendRef[]; incoming: FriendRef[]; outgoing: FriendRef[]; blocked: FriendRef[]; privacy: { rounds: boolean; stats: boolean } };
+export type FriendList = { friends: FriendRef[]; incoming: FriendRef[]; outgoing: FriendRef[]; blocked: FriendRef[]; privacy: Privacy };
+/** find: others can find me by username. The rest is what an accepted friend sees; all of it is off until switched on. */
+export type Privacy = { find: boolean; friends: boolean; hcp: boolean; stats: boolean; rounds: boolean; cards: boolean };
+export const ALL_PRIVATE: Privacy = { find: false, friends: false, hcp: false, stats: false, rounds: false, cards: false };
+/** `key` is present when the scorecard may be opened. `gross` is null for a team round; `kind` "total" = a total with no holes. */
+export type FriendRound = { courseName: string; playedAt: number; gross: number | null; toPar: number | null; holesPlayed: number | null; kind: "full18" | "full9" | "partial" | "total"; key?: string; team?: boolean; sim?: boolean };
+export type FriendCard = FriendRound & { holes: { num: number; par: number | null; si: number | null; yards: number | null; score: number | null }[] };
 export type FriendView = {
-  name: string; shares: { rounds: boolean; stats: boolean };
-  rounds?: { courseName: string; playedAt: number; gross: number; toPar: number; holesPlayed: number; kind: "full18" | "full9" | "partial" }[];
+  name: string; shares: Partial<Omit<Privacy, "find">>;
+  rounds?: FriendRound[]; hcp?: { index: number; basis: "estimate" | "entered" } | null;
   stats?: { rounds: number; full18: { n: number; avgGross: number | null; avgToPar: number | null; best: number | null }; full9: { n: number; avgToPar: number | null }; puttsPerHole: number | null; fairways: { hit: number; of: number } | null; greens: { hit: number; of: number } | null };
 };
 type Res<T = {}> = ({ ok: true } & T) | { ok: false; error: string; status: number };
@@ -24,8 +30,13 @@ export const friendRespond = (id: string, accept: boolean) => call<{ state: stri
 export const friendCancel = (id: string) => call("/api/friends/cancel", "POST", { id });
 export const friendRemove = (id: string) => call("/api/friends/remove", "POST", { id });
 export const friendBlock = (id: string, on: boolean, name?: string) => call<{ blocked: boolean }>("/api/friends/block", "POST", { id, on, name });
-export const friendPrivacy = (p: { rounds?: boolean; stats?: boolean }) => call<{ privacy: { rounds: boolean; stats: boolean } }>("/api/friends/privacy", "PUT", p);
-export const friendView = (id: string) => call<FriendView>(`/api/friends/view/${encodeURIComponent(id)}`);
+export const friendPrivacy = (p: Partial<Privacy>) => call<{ privacy: Partial<Privacy> }>("/api/friends/privacy", "PUT", p);
+export const friendView = (id: string) => call<FriendView>("/api/friends/view/" + encodeURIComponent(id) + "?v=2");
+export const friendCard = (id: string, key: string) => call<{ card: FriendCard }>("/api/friends/view/" + encodeURIComponent(id) + "/card/" + key);
+export const friendFriends = (id: string) => call<{ friends: string[] }>("/api/friends/view/" + encodeURIComponent(id) + "/friends");
+/** Anything that shows how many requests are waiting listens for this (sent when a list was read or changed). */
+export const FRIENDS_EVENT = "gs-friends";
+export const announceRequests = (n: number) => { try { window.dispatchEvent(new CustomEvent(FRIENDS_EVENT, { detail: n })); } catch { /* */ } };
 
 export const FRIEND_ERR: Record<string, string> = {
   "not-found": "No golfer has that exact username or code. Check the spelling and try again.",
@@ -36,6 +47,7 @@ export const FRIEND_ERR: Record<string, string> = {
   "too-many-friends": "Your friends list is full.",
   "no-request": "That request is no longer there.",
   "not-friends": "You can only view a friend's golf.",
+  private: "They no longer share this.",
   offline: "You're offline. Try again when you have a connection.",
   failed: "That didn't go through. Try again.",
 };

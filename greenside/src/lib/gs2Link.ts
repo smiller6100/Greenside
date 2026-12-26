@@ -5,7 +5,7 @@
 // route, free text) is refused with a reason the scanner shows. The result is always a hash route inside this app;
 // a scanned address is never navigated to as-is.
 export type Gs2Link =
-  | { ok: true; hash: string; kind: "round" | "outing" | "league" | "cup" | "tournament" | "watch"; label: string }
+  | { ok: true; hash: string; kind: "round" | "outing" | "league" | "cup" | "tournament" | "watch" | "invite" | "play"; label: string }
   | { ok: false; reason: "empty" | "not-gs2" | "not-supported" };
 
 const C = "[A-Za-z0-9]";
@@ -19,14 +19,18 @@ const ROUTES: { re: RegExp; kind: Extract<Gs2Link, { ok: true }>["kind"]; label:
   { re: new RegExp(`^#/leagues/${C}{3,12}$`), kind: "league", label: "League" },
   { re: new RegExp(`^#/cup/${C}{3,12}(?:\\?(?:invite=${C}{8,64}|seat=[A-Za-z0-9_-]{1,24}\\.${C}{16,64}))?$`), kind: "cup", label: "Ryder Cup" },
   { re: new RegExp(`^#/t/${C}{3,12}$`), kind: "tournament", label: "Tournament" },
+  { re: /^#\/i\/[A-Za-z0-9]{12}$/, kind: "invite", label: "Invitation" },        // P13-H: a short code in front of one of these
+  { re: /^#\/play\/[A-Z0-9]{10}$/, kind: "play", label: "Planned round" }, // P13-K
   { re: /^#\/watch\/[A-Za-z0-9_-]{3,80}(?:\/[A-Za-z0-9_-]{1,80})?$/, kind: "watch", label: "Tournament leaderboard" },
 ];
-const GS2_ROUTE = /^#\/(?:r|join|gci|signup|leagues|cup|t|watch|manage|claim|tv|pace-share|admin|org|profile|friends|stats|history|import|bag|tournaments|cup-club)(?:[/?]|$)/;
+const GS2_ROUTE = /^#\/(?:r|i|play|join|gci|signup|leagues|cup|t|watch|manage|claim|tv|pace-share|admin|org|profile|friends|stats|history|import|bag|tournaments|cup-club)(?:[/?]|$)/;
 
 export function parseGs2Link(raw: unknown, appOrigin: string): Gs2Link {
   const text = String(raw ?? "").trim();
   if (!text) return { ok: false, reason: "empty" };
   if (text.length > 600) return { ok: false, reason: "not-gs2" };
+  // An invitation code, as printed under its QR code: ABCD EFGH JKLM (spaces or dashes optional). Join codes are 4 to 6 long.
+  { const t = text.replace(/[\s-]/g, ""); if (/^[A-Za-z0-9]{12}$/.test(t) && /^[A-Za-z0-9]{4}[\s-]?[A-Za-z0-9]{4}[\s-]?[A-Za-z0-9]{4}$/.test(text)) return { ok: true, hash: `#/i/${t.toUpperCase()}`, kind: "invite", label: "Invitation" }; }
   // A bare join code typed by hand (ABCD or ABCD-1).
   if (/^[A-Za-z0-9]{3,12}$/.test(text)) return { ok: true, hash: `#/join/${text.toUpperCase()}`, kind: "outing", label: "Join a round or outing" };
   if (/^[A-Za-z0-9]{3,12}-\d{1,2}$/.test(text)) return { ok: true, hash: `#/r/${text.toUpperCase()}`, kind: "round", label: "Round scorecard" };

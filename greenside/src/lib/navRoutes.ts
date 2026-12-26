@@ -11,7 +11,7 @@
 // #/claim registration, #/watch/<id> spectator links, #/tv/<org>/<key> revocable clubhouse display links,
 // #/pace-share/<org> and the organizer's in-round invite / QR sheets.
 
-export type GolferNavId = "everyday" | "cup" | "tournaments" | "leagues" | "history" | "stats" | "bag" | "settings";
+export type GolferNavId = "everyday" | "cup" | "tournaments" | "leagues" | "history" | "stats" | "bag" | "friends" | "settings";
 export const GOLFER_NAV: { id: GolferNavId; label: string; hash: string; needsAccount?: boolean }[] = [
   { id: "everyday", label: "Everyday golf", hash: "" },
   { id: "cup", label: "Ryder Cup", hash: "#/cup", needsAccount: true },
@@ -20,6 +20,7 @@ export const GOLFER_NAV: { id: GolferNavId; label: string; hash: string; needsAc
   { id: "history", label: "History", hash: "#/history" },
   { id: "stats", label: "Stats", hash: "#/stats", needsAccount: true },
   { id: "bag", label: "My Bag", hash: "#/bag" },
+  { id: "friends", label: "Friends", hash: "#/friends", needsAccount: true },
   { id: "settings", label: "Settings", hash: "#/profile" },
 ];
 

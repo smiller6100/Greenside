@@ -1,13 +1,14 @@
 // [INTEL-NAV] The ordinary golfer menu: golf only — Everyday golf, Ryder Cup, Tournaments, Leagues, History, Stats,
-// My Bag, Settings. Course Management (where the facility dashboards now live) appears only for members of a club,
+// My Bag, Friends, Settings. Course Management (where the facility dashboards now live) appears only for members of a club,
 // in its own "Club" group; the course-data admin tool sits with it. Hiding is convenience, not security: every
 // dashboard data endpoint authorizes the caller server-side.
 import { useEffect, useState } from "react";
-import { Flag, Swords, Medal, Trophy, ListChecks, BarChart3, Briefcase, Settings, Shield, Wrench, Lock } from "lucide-react";
+import { Flag, Swords, Medal, Trophy, ListChecks, BarChart3, Briefcase, Users, Settings, Shield, Wrench, Lock } from "lucide-react";
 import { authHeaders, getAccount } from "../../lib/account";
+import { friendList, FRIENDS_EVENT } from "../../lib/friendsApi";
 import { GOLFER_NAV, type GolferNavId } from "../../lib/navRoutes";
 
-const ICON: Record<GolferNavId, any> = { everyday: Flag, cup: Swords, tournaments: Medal, leagues: Trophy, history: ListChecks, stats: BarChart3, bag: Briefcase, settings: Settings };
+const ICON: Record<GolferNavId, any> = { everyday: Flag, cup: Swords, tournaments: Medal, leagues: Trophy, history: ListChecks, stats: BarChart3, bag: Briefcase, friends: Users, settings: Settings };
 const MEMBER_KEY = "gs:club-member"; // cache of the last membership answer (display only; never authorization)
 
 /** Whether the signed-in account belongs to any club (live from the account; cached for an instant first paint). */
@@ -24,6 +25,21 @@ export function useClubMember(signedIn: boolean): boolean {
     return () => { live = false; };
   }, [signedIn]);
   return member;
+}
+
+/** Friend requests waiting for an answer: read when the menu appears, then kept in step by the Friends screen. */
+function useFriendRequests(signedIn: boolean): number {
+  const [n, setN] = useState(0);
+  const acct = signedIn ? getAccount()?.id || "" : "";
+  useEffect(() => {
+    if (!acct) { setN(0); return; }
+    let live = true;
+    friendList().then((r) => { if (live && r.ok) setN(r.incoming.length); });
+    const on = (e: Event) => { const d = (e as CustomEvent).detail; if (typeof d === "number") setN(d); };
+    window.addEventListener(FRIENDS_EVENT, on);
+    return () => { live = false; window.removeEventListener(FRIENDS_EVENT, on); };
+  }, [acct]);
+  return n;
 }
 
 const PADMIN_KEY = "gs:platform-role"; // cache of the last answer (display only; never authorization)
@@ -54,6 +70,7 @@ export function usePlatformAdmin(signedIn: boolean, member: boolean): boolean {
 
 export function GolferNavItems({ signedIn, onClose, onAdmin, current = "everyday" }: { signedIn: boolean; roundsCount?: number /* [CLEAN8] unused; kept so callers stay valid */; onClose: () => void; onAdmin: () => void; current?: GolferNavId | "course-mgmt" | null }) { // [DESK8] current: the persistent desktop rail marks the screen it is on
   const member = useClubMember(signedIn);
+  const requests = useFriendRequests(signedIn);
   const platformAdmin = usePlatformAdmin(signedIn, member);
   const go = (hash: string, needsAccount?: boolean) => {
     onClose();
@@ -67,6 +84,7 @@ export function GolferNavItems({ signedIn, onClose, onAdmin, current = "everyday
       <button key={id} data-nav={id} className={locked ? "locked" : ""} aria-current={id === current ? "page" : undefined} onClick={() => go(it.hash, it.needsAccount)}>
         <Ic size={18} /> {it.label}
         {/* [CLEAN8] no History count badge: a round count needs no attention (device rounds to add are flagged in Settings) */}
+        {id === "friends" && requests > 0 && <em className="pf-count dn-count" data-testid="nav-friend-requests" aria-label={`${requests} friend request${requests === 1 ? "" : "s"} waiting`}>{requests > 9 ? "9+" : requests}</em>}
         {locked && <Lock size={14} className="dn-lock" />}
       </button>
     );
@@ -76,7 +94,7 @@ export function GolferNavItems({ signedIn, onClose, onAdmin, current = "everyday
       <div className="drawer-sep">Play</div>
       {(["everyday", "cup", "tournaments", "leagues"] as GolferNavId[]).map(row)}
       <div className="drawer-sep">My golf</div>
-      {(["history", "stats", "bag", "settings"] as GolferNavId[]).map(row)}
+      {(["history", "stats", "bag", "friends", "settings"] as GolferNavId[]).map(row)}
       {member && <>
         <div className="drawer-sep">Club</div>
         <button data-nav="course-mgmt" onClick={() => go("#/org")}><Shield size={18} /> Course management</button>

@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
-import { ChevronLeft, RotateCcw, Shield, Search, Copy, Check } from "lucide-react";
+import { ChevronLeft, RotateCcw, Shield, Search, Copy, Check, Send } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import InviteSheet from "../components/invite/InvitePanel"; // P13-H
 import { computeStandings, fmtToPar } from "../lib/golf";
 import { getAccount, authHeaders } from "../lib/account";
 
@@ -162,6 +163,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
   const paceOf = (thru: number) => { const b = expected - thru; if (b >= 2) return { label: "Behind", cls: "behind" }; if (b <= -1) return { label: "Ahead", cls: "ahead" }; return { label: "On pace", cls: "onpace" }; };
   const val = (s: any) => (s ? `${s.gross || "–"} (${fmtToPar(useNet ? s.toParNet : s.toParGross)})` : "—");
   const gc = state?.groupCount || groupKeys.length || 1;
+  const [inviting, setInviting] = useState(false);
   const joinBase = `${location.origin}${location.pathname}#/r/${codeRef.current}`;
   const dateLabel = state?.date ? new Date(state.date + "T00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
   const registered = state?.players?.length || 0;
@@ -277,6 +279,8 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                 <div className="regmeta">
                   <b>{registered} registered</b><span>of {gc * 4} spots</span>
                   <button className="copybtn" onClick={() => copy("reg", joinBase)}>{copied === "reg" ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy sign-up link</>}</button>
+                  <button className="copybtn" data-testid="od-invite" onClick={() => setInviting(true)}><Send size={13} /> Invite</button>
+                  {inviting && <InviteSheet to={`#/r/${codeRef.current}`} code={false} title={state.name || "Outing"} text={`You're invited to ${state.name || "our golf outing"}. Pick your foursome here:`} onClose={() => setInviting(false)} />}{/* P13-H */}
                 </div>
               </div>
               <p className="hint" style={{ margin: "10px 0 0" }}>Share this one link or QR. Players scan it, pick their foursome, add their name — and they're on the live scorecard.</p>
