@@ -11,6 +11,9 @@ import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCa
 import { applyTeeCards } from "./teeCards"; // tee categories
 import { courseGate, sandboxGate, namesSandbox } from "./compGate"; // P11-4 (review 3): one fail-closed gate
 import { handleFriends, endFriendship, findable } from "./friendRoutes"; // Workstream G
+import { handleInvites } from "./invites"; // P13-H
+import { handlePlays, reserveStart, commitStart } from "./plays"; // P13-K
+import { readOutlook, outlookRange } from "./outlook"; // P13-K
 import { friendIdOk } from "./friends";
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
@@ -2736,7 +2739,7 @@ const app = {
       // outing starting from one clubhouse network inside an hour uses 36.
       const rAcct = request.headers.get("x-account-id") ? await accountAuth(env, request) : null;
       if (await softLimited(env, rAcct ? [{ key: "round-create:acct:" + rAcct.id, windowMs: 3600000, max: 120 }] : ipKnown(request) ? [{ key: "round-create:ip:" + clientIp(request), windowMs: 3600000, max: 240 }] : [])) return RL_TOO_MANY("rounds were started");
-      const { lgStart: _lg, seatKeys: _sk, ...cfg } = await request.json<any>(); // LGDASH9: league association + seat keys come only from /api/league/:code/start
+      const { lgStart: _lg, seatKeys: _sk, playId, ...cfg } = await request.json<any>(); // LGDASH9: league association + seat keys come only from /api/league/:code/start
       // Public/independent path: never org-owned and never test — those only come via org routes.
       cfg.env = "prod";
       const gate = await competitionCourseGate(env, cfg); // P11-4: an API-declared outing/league round is gated too
@@ -2754,7 +2757,14 @@ const app = {
       // P12E — the VERIFIED account that started an everyday round is remembered privately by the round (never in its
       // public state), so the same golfer can correct the round's course / tee from any of their devices.
       const creator = rAcct;
-      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: sandboxRound ? "test" : "prod", owner: null, ...(sandboxRound ? { sbxRound: true } : {}) }, undefined, creator ? creator.id : null); // COURSE-COMP: never a client-declared owner
+      // P13-K — a planned round has ONE round: its code is reserved in the plan before anything is created.
+      let play = playId ? await reserveStart(env, playId, creator?.id || null) : null;
+      if (playId && !play) return Response.json({ ok: false, error: "plan", message: "This planned round can only be started by its organizer." }, { status: 403 });
+      if (play?.done) return Response.json({ code: play.code, adminToken: play.adminToken, existed: true }, { headers: { "cache-control": "no-store" } });
+      const make = (fixed?: { code: string; adminToken: string; tag: string }) => createRound(env, ctx, { ...cfg, orgId: null, env: sandboxRound ? "test" : "prod", owner: null, ...(sandboxRound ? { sbxRound: true } : {}) }, fixed, creator ? creator.id : null); // COURSE-COMP: never a client-declared owner
+      let made; try { made = await make(play || undefined); }
+      catch (e) { if (!play || !(play = await reserveStart(env, playId, creator!.id, true))) throw e; made = await make(play); } // the reserved code was already another round's
+      const { code, adminToken } = made; if (play) await commitStart(env, playId, creator!.id, code);
       let sbx: string | undefined;
       if (sandboxRound) ctx.waitUntil(catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ note: { code, by: sbxBy!.id } }) }).catch(() => {}));
       let sbt: string | undefined, sbxExp: number | undefined;
@@ -3039,6 +3049,20 @@ const app = {
     if (path.startsWith("/api/friends") || path.startsWith("/api/account/card/")) {
       const fr = await handleFriends(env, request, path, { accountAuth, rateLimited, rlReject, clientIp, credStub, normUser, USERNAME_RE });
       if (fr) return fr;
+    }
+
+    // P13-H / P13-K — invitations and planned rounds. `ask` is this app's own public API as a signed-out visitor sees it.
+    if (path === "/api/invite" || path.startsWith("/api/invite/") || path === "/api/play" || path.startsWith("/api/play/")) {
+      const ask = (p: string, body?: any) => app.fetch(new Request(url.origin + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": request.headers.get("cf-connecting-ip") || "" }, body: body ? JSON.stringify(body) : undefined }), env, ctx);
+      const deps = { accountAuth, rateLimited, rlReject, clientIp, ask };
+      const outlook = async (lat: number, lng: number, date: string, time: string | null) => {
+        const key = `https://cache/outlook/${lat.toFixed(2)},${lng.toFixed(2)}/${date}/${time ? time.slice(0, 2) : "day"}`;
+        if (!outlookRange(date, Date.now())) return Response.json({ ok: false });
+        if (await provOver(env, request)) return (await cachedOnly(key)) || Response.json({ ok: false }, { headers: { "cache-control": "no-store" } });
+        return cachedJson(key, 10800, async () => { provCount(env, ctx, request); try { const o = await readOutlook(lat, lng, date, time); return Response.json(o, o.ok ? undefined : { status: 502 }); } catch { return Response.json({ ok: false }, { status: 502 }); } });
+      };
+      const pr = (await handleInvites(env, request, path, deps)) || (await handlePlays(env, request, path, url, { ...deps, outlook }));
+      if (pr) return pr;
     }
 
     // Add a registered golfer by EXACT username (the player picker). Deliberately not a fuzzy directory

@@ -7,7 +7,7 @@ import { askConfirm } from "../components/ui/ask9"; // WSF: removing a golfer as
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode, Play, Lock, Shield, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import QrShare from "../components/qr/QrShare"; // Workstream G
+import { InviteActions, InviteQr, InviteCode } from "../components/invite/InvitePanel"; // P13-H
 import { cupTotals, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
 import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../lib/golfStats";
 
@@ -1033,7 +1033,6 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
 const CUP_ROSTER_MAX = 64;
 function CupInvite({ open, onClose, state, send, code, token, conn, denied }: any) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const src = useGolferSources(pickerOpen);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -1044,7 +1043,7 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
   const openerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!open) {
-      setConfirmReset(false); setCopied(false);
+      setConfirmReset(false);
       const el = openerRef.current; openerRef.current = null;
       if (el) setTimeout(() => { if (document.contains(el)) el.focus(); }, 0);
     } else {
@@ -1074,16 +1073,6 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
   };
 
   const url = token ? cupInviteUrl(code, token) : "";
-  const msg = `You're invited to play in ${state.name} on GS2. Tap to join: ${url}`;
-  const smsHref = url ? `sms:?&body=${encodeURIComponent(msg)}` : undefined;
-  const mailHref = url ? `mailto:?subject=${encodeURIComponent(`Join ${state.name}`)}&body=${encodeURIComponent(`${msg}\n\nOr scan the QR code on the first tee.`)}` : undefined;
-  const canShare = typeof navigator !== "undefined" && typeof (navigator as any).share === "function";
-  const copy = () => {
-    if (!url) return;
-    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 1600); };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(done).catch(() => {});
-  };
-  const share = async () => { if (!url) return; try { await (navigator as any).share({ title: `Join ${state.name}`, text: `You're invited to play in ${state.name} on GS2.`, url }); } catch { /* cancelled */ } };
 
   return (
     <>
@@ -1107,17 +1096,9 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
               : !url ? <div className="ci-wait">{conn === "online" ? <><span className="spin xs" /> Getting your invite link…</> : "Connect to the internet to get your invite link."}</div>
               : (
                 <>
-                  <div className="ci-qr">
-                    <div className="qrwrap ci-qrbox" aria-label="Invite QR code" role="img"><QRCodeSVG title="Invite QR code" value={url} size={168} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
-                    <span className="ci-qrcap"><QrCode size={14} /> Scan to join — great on the first tee</span>
-                    <QrShare value={url} title={`Join ${state.name}`} />
-                  </div>
-                  <div className={`ci-acts ${canShare ? "four" : ""}`}>
-                    <a className="ci-act ci-sms" href={smsHref}><MessageSquare size={18} /><span>Text</span></a>
-                    <a className="ci-act ci-mail" href={mailHref}><Mail size={18} /><span>Email</span></a>
-                    <button className="ci-act ci-copy" onClick={copy}>{copied ? <Check size={18} /> : <Copy size={18} />}<span>{copied ? "Copied" : "Copy link"}</span></button>
-                    {canShare && <button className="ci-act ci-share" onClick={share}><Share2 size={18} /><span>More</span></button>}
-                  </div>
+                  <InviteQr value={url} title={`Join ${state.name}`} caption="Scan to join — great on the first tee" />
+                  <InviteActions url={url} title={`Join ${state.name}`} text={`You're invited to play in ${state.name} on GS2. Tap to join:`} />{/* P13-H: the shared invitation controls */}
+                  <InviteCode to={`#/cup/${code}?invite=${token}`} />
                   <div className="ci-foot">
                     {!confirmReset
                       ? <><span>Anyone with this link can join until you reset it.</span><button className="linkbtn ci-reset" onClick={() => setConfirmReset(true)}>Reset link</button></>

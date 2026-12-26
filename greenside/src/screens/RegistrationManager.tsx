@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import QrShare from "../components/qr/QrShare"; // Workstream G
-import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ChevronDown, ArrowUpCircle, UserCheck, Eye, AlertTriangle } from "lucide-react";
+import InviteSheet from "../components/invite/InvitePanel"; // P13-H
+import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ChevronDown, ArrowUpCircle, UserCheck, Eye, AlertTriangle, Send } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
@@ -131,6 +132,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
   const disable = async () => { const d = await regPost({ disable: true }); if (d.ok) { setCfg(d.config); setRegLink(null); flash("Registration closed. You can still manage existing registrations."); } };
   const patchCfg = async (patch: any) => { const d = await regPost({ patch }); if (d.ok) setCfg(d.config); else flash(labelErr(d.detail || d.error)); };
 
+  const [inviting, setInviting] = useState(false);
   const signupUrl = regLink ? `${location.origin}${location.pathname}#/signup/${regLink}` : null;
 
   // ---- CSV ----
@@ -189,7 +191,9 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
               {signupUrl ? (
                 <><div className="rm-link" title={signupUrl}>{signupUrl}</div>
                 <button className="rm-ghost sm" onClick={() => { navigator.clipboard?.writeText(signupUrl); setCopied(true); setTimeout(() => setCopied(false), 1600); }}><Link2 size={13} /> {copied ? "Copied" : "Copy link"}</button>
-                <QrShare value={signupUrl} title="Outing registration" /></>
+                <button className="rm-ghost sm" data-testid="rm-invite" onClick={() => setInviting(true)}><Send size={13} /> Invite</button>
+                <QrShare value={signupUrl} title="Outing registration" />
+                {inviting && <InviteSheet to={signupUrl.slice(signupUrl.indexOf("#"))} title="Outing registration" text="You're invited to our golf outing. Sign up here:" caption="Scan to sign up" onClose={() => setInviting(false)} />}{/* P13-H */}</>
               ) : canManage ? <button className="rm-ghost sm" onClick={showLink}><Eye size={13} /> Show signup link &amp; QR</button> : <div className="rm-muted">Registration is open.</div>}
             </div>
           </div>

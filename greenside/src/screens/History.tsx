@@ -1,12 +1,13 @@
 import { holesFor } from "../lib/teeCat";
 import { useMemo, useState, useEffect, useRef } from "react";
-import { ChevronLeft, Flag, Users, Trophy, ChevronRight, Pencil, Trash2, RotateCcw, Play, Share2, Plus, MapPin, ChevronDown } from "lucide-react";
+import { ChevronLeft, Flag, Users, Trophy, ChevronRight, Pencil, Trash2, RotateCcw, Play, Share2, Plus, MapPin, ChevronDown, CalendarPlus } from "lucide-react";
 import { getAccount, syncDown, deleteRound, restoreRound, listDeletedRounds, setRoundPlayedDate, roundCardInfo, correctRoundCard, type CardInfo } from "../lib/account";
 import CoursePicker, { type CoursePick } from "../components/CoursePicker";
 import { askConfirm } from "../components/ui/ask9";
 import { Sheet } from "../components/ui/Sheet";
 import { historyForDisplay, sourceOf, playedAsOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, playedAtOf, revisionOf, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
+import { invitePlay } from "../lib/plays"; // P13-K
 import CupRecordDetail, { CupRowMeta } from "../components/cup/CupRecordDetail"; // WS-CUPSTATS
 import { withCupRecords, hideCupRecord, refreshCupRecords } from "../lib/cupHistory";
 import { isCupRecord } from "../lib/cupRecords";
@@ -111,6 +112,8 @@ function holeCount(r: RoundRecord): number { return Array.isArray(r.course) ? r.
 const typeIcon = (s: string) => (s === "cup" || s === "tournament" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
 const typeLabel = (s: string) => (s === "tournament" ? "Tournament" : s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : s === "import" ? "Imported" : "Casual");
 
+// P13-K — a new plan for the same golfers at the same course. Names only: the round keeps no account ids.
+const playAgain = (r: any) => invitePlay({ people: (r.players || []).filter((p: any) => p.id !== r.me && String(p.name || "").trim()).slice(0, 23).map((p: any) => ({ name: String(p.name).trim() })), course: r.courseName ? { id: r.courseId || null, name: r.courseName, where: r.courseWhere || "", lat: r.lat ?? null, lng: r.lng ?? null } : null, holes: (r.course || []).length === 9 ? 9 : 18 });
 export default function History() {
   const [filter, setFilter] = useState<Filter>("all");
   const [syncing, setSyncing] = useState(() => !!getAccount());
@@ -346,6 +349,7 @@ export default function History() {
               : finished
               ? <button className="ghostbtn" onClick={() => openLive(detail)}><Share2 size={15} /> Open live view</button>
               : <button className="primary" onClick={() => resume(detail)}><Play size={15} /> Resume scoring</button>}
+            {finished && !isCupRecord(detail) && !(detail as any).tournament && (detail.players || []).length > 1 && <button className="ghostbtn" data-testid="hist-again" onClick={() => playAgain(detail)}><CalendarPlus size={15} /> Play again with this group</button>}{/* P13-K */}
             {canEdit(detail) && finished && <button className="ghostbtn" onClick={() => edit(detail)}><Pencil size={15} /> Edit round</button>}
             <button className="ghostbtn hist-del" onClick={() => remove(detail)}><Trash2 size={15} /> {deleteCopy(detail).label}</button>
           </div>

@@ -19,6 +19,7 @@ import { roundMetrics, scoringSummary } from "../src/lib/personalStats";
 import { playedAtOf, isActive, isFinalized, isProvisional, isIndividualEligible, hasUsablePar, eligibleForIndividualStats, eligibleForHandicapInput, type RoundRecord } from "../src/lib/history";
 import { roundDiffs, estimateHandicap } from "../src/lib/golf";
 import { holesFor } from "../src/lib/teeCat.ts";
+import { inviteDeliver, dropInvitesFrom } from "./invites.ts";
 
 export const FR_MAX_FRIENDS = 200;
 export const FR_MAX_PENDING = 50;
@@ -61,7 +62,7 @@ async function partnerDrop(s: S, id: string) {
 }
 async function dropAll(s: S, id: string) {
   await s.delete(["fr2:" + id, "frq:in:" + id, "frq:out:" + id]);
-  await partnerDrop(s, id);
+  await partnerDrop(s, id); await dropInvitesFrom(s, id);
 }
 async function me(s: S) {
   return { name: cleanName(await s.get<string>("name")), username: cleanUser(await s.get<string>("username")) };
@@ -77,13 +78,16 @@ async function cardKeyer(s: S): Promise<(code: string) => Promise<string>> {
 }
 /** A simulator round carries an explicit `sim` object. It is listed (tagged) but never enters an outdoor figure. */
 const isSim = (r: any) => !!r && !!r.sim && typeof r.sim === "object";
+/** Its card is stored sealed inside `sim` (course and scores there, the record's own left empty), so that nothing which
+ *  does not know simulator rounds can count one. Opened here for the list and the scorecard only, never written back. */
+const openRound = (r: any) => (isSim(r) && Array.isArray(r.sim.course) && r.sim.course.length && r.sim.scores ? { ...r, course: r.sim.course, scores: { [String(r.me)]: r.sim.scores } } : r);
 const metricsOf = (r: any) => { try { return roundMetrics(r); } catch { return null; } };
 const num = (v: any) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
 
 // Real, visible records only: sandbox rounds live under another prefix, and one marked `env: "test"` is left out too.
 async function visibleRounds(s: S): Promise<RoundRecord[]> {
   const out: RoundRecord[] = [];
-  for (const [, v] of await s.list<any>({ prefix: "round:" })) if (v && v.env !== "test" && !v.hidden && isActive(v)) out.push(v);
+  for (const [, v] of await s.list<any>({ prefix: "round:" })) if (v && v.env !== "test" && !v.hidden && isActive(v)) out.push(openRound(v));
   return out;
 }
 type Row = { rec: RoundRecord; row: any };
@@ -232,6 +236,7 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
     }
     return J({ ok: true });
   }
+  if (path.endsWith("/fr-peer/invite")) return inviteDeliver(s, b); // P13-H: a friend passes on an event invitation
   if (path.endsWith("/fr-peer/drop")) { await dropAll(s, from); return J({ ok: true }); }
   return J({ ok: false }, 404);
 }

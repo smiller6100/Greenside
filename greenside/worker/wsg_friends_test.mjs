@@ -146,9 +146,11 @@ const leaks = (r) => /Zqx Links|WSGA1|WSGA2|Secretpartner/.test(r._text);
   for (let i = 0; i < 17; i++) { const r = await put("/api/account/round", DEE, { ...snap("P13R" + String(i).padStart(2, "0"), T + i * 86400000, 4 + (i % 2)), courseName: i >= 15 ? "Same Course" : "Course " + i }); if (!r.ok) ok(false, "P13 setup " + r._text); }
   const st = (await mf.getDurableObjectNamespace("USER_PROFILE")); const dd = st.get(st.idFromName(DEE.id));
   const raw = (rec) => dd.fetch("https://do/round", { method: "PUT", headers: { "x-secret": DEE.secret, "content-type": "application/json" }, body: JSON.stringify(rec) });
+  // the stored form of a simulator round: the card sealed inside `sim`, the record's own course and scores empty
+  const sealed = (n, each) => ({ course: [], scores: {}, stats: {}, imported: true, handicapExcluded: true, eventId: "-", source: "casual", sim: { v: 1, holes: n, course: Array.from({ length: n }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: null })), scores: Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, each])), stats: {} } });
   const live = snap("P13LIVE", T + 40 * 86400000, 4); delete live.endedAt; await raw({ ...live, courseName: "Unfinished Course" });
   const cut = snap("P13CUT", T + 41 * 86400000, 4); cut.scores.p1 = Object.fromEntries(Object.entries(cut.scores.p1).slice(0, 12)); await raw({ ...cut, courseName: "Cutshort Course" });
-  await raw({ ...snap("P13SIM", T + 42 * 86400000, 2), courseName: "Virtual Dunes", sim: { app: "x" } });
+  await raw({ ...snap("P13SIM", T + 42 * 86400000, 2), courseName: "Virtual Dunes", ...sealed(18, 2) });
   await raw({ ...snap("P13TEAM", T + 43 * 86400000, 3), courseName: "Scramble Course", teamMode: "scramble" });
   await raw({ ...snap("P13PROV", T + 44 * 86400000, 3), courseName: "Unofficial Course", source: "tournament", provisional: true });
 
@@ -157,7 +159,7 @@ const leaks = (r) => /Zqx Links|WSGA1|WSGA2|Secretpartner/.test(r._text);
   const names = (v.rounds || []).map((r) => r.courseName);
   ok(v.rounds.length === 15, `P13: a friend sees the last 15 completed rounds (${v.rounds.length})`);
   ok(names[0] === "Scramble Course" && v.rounds[0].team === true && v.rounds[0].gross === null, "P13: a team round is listed as a team round, never with a personal score");
-  ok(names[1] === "Virtual Dunes" && v.rounds[1].sim === true && v.rounds.filter((r) => r.sim).length === 1, "P13: a simulator round is marked as one; outdoor rounds are not");
+  ok(names[1] === "Virtual Dunes" && v.rounds[1].sim === true && v.rounds[1].gross === 36 && v.rounds[1].toPar === -36 && v.rounds.filter((r) => r.sim).length === 1, `P13: a simulator round is listed with its own score and marked as one; outdoor rounds are not (${JSON.stringify(v.rounds[1])})`);
   ok(names.filter((n) => n === "Same Course").length === 2, "P13: two rounds at one course are two rounds, not one course");
   ok(!/Unfinished|Cutshort|Unofficial/.test(v._text), "P13: a round in progress, one cut short and one without an official result are not completed rounds");
   ok(v.rounds.every((r) => r.key === undefined) && v.stats === undefined && v.hcp === undefined && v.shares.cards === false && v.shares.find === undefined, "P13: rounds alone carry no scorecard handle, statistics or handicap");

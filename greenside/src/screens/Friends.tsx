@@ -5,6 +5,7 @@ import { fmtToPar, fmtIndex } from "../lib/golf";
 import Scorecard from "../components/Scorecard";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import { askConfirm } from "../components/ui/ask9";
+import { invitePlay } from "../lib/plays";
 import { friendList, friendRequest, friendRespond, friendCancel, friendRemove, friendBlock, friendPrivacy, friendView, friendCard, friendFriends, friendErr, announceRequests, ALL_PRIVATE, type FriendList, type FriendRef, type FriendView, type FriendRound, type FriendCard, type Privacy } from "../lib/friendsApi";
 
 // Friends (My golf in the menu). Workstream G: a friend is someone who ACCEPTED your request (or whose request you
@@ -253,6 +254,7 @@ export default function Friends() {
                   <p className="fr-names" data-testid="fr-view-friends">{theirs.length ? theirs.join(", ") : "No friends to show."}</p>
                 </>)}
               </>)}
+            <button className="primary" onClick={() => invitePlay({ people: [{ name: card.f.name, friend: card.f.id }] })} data-testid="fr-invite">Invite to play</button>{/* P13-K */}
             <button className="ghostbtn" onClick={() => remove(card.f)} data-testid="fr-remove">Remove friend</button>
             <button className="ghostbtn" onClick={() => block(card.f)} data-testid="fr-block">Block</button>
             </>)}

@@ -6,6 +6,7 @@ import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode, Lock } from "lucide-react";
 import { Flag as R8Flag, LogOut as R8LogOut } from "lucide-react"; // ROUND8 (#11) tab icons
 import { QRCodeSVG } from "qrcode.react";
+import { InvitePanel } from "../components/invite/InvitePanel"; // P13-H
 import { LogoMark } from "../components/Logo";
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { warmHoleMap, preconnectImagery, preloadHoleMap } from "../lib/mapWarm"; // LOAD9
@@ -1998,7 +1999,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                   <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={150} level="M" title="Scan to join this round" />
                 </div>
                 <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
-                <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share join link</button>
+                <InvitePanel to={`#/r/${code}`} qr={false} code={false} title={state?.name || "Round"} text={`Join my round${(state as any).courseName ? ` at ${(state as any).courseName}` : ""} on GS2.`} />{/* P13-H; the QR above stays the round's own code, so it works with no signal */}
                 <button className="primary" onClick={() => setInviteOpen(false)} style={{ marginTop: 10 }}>Start scoring</button>
                 <div className="m9-invite-row">
                   <button className="ghostbtn m9-invite-home" onClick={leaveKeep}>Back to Home</button>

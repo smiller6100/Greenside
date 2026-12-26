@@ -107,7 +107,7 @@ await layout(A.pg, "2 Ana 390 (friends + privacy)");
 
 // ---- P13. one scorecard, handicap, friends list, everything private ----
 for (const k of ["rounds", "cards", "hcp", "friends"]) { await A.pg.locator(`[data-testid="fr-share-${k}"]`).check(); await until(async () => (await api("/api/friends", ANA)).privacy[k] === true); }
-await api("/api/account/round", ANA, { code: "WSGF2", me: "p1", savedAt: T + 864e5, endedAt: T + 864e5, courseName: "Virtual Dunes", course: holes, players: [{ id: "p1", name: "Ana" }], scores: { p1: Object.fromEntries(holes.map((h) => [h.num, 3])) }, sim: { app: "x" }, source: "casual" }, "PUT");
+await api("/api/account/round", ANA, { code: "WSGF2", me: "p1", savedAt: T + 864e5, endedAt: T + 864e5, courseName: "Virtual Dunes", course: [], players: [{ id: "p1", name: "Ana" }], scores: {}, imported: true, handicapExcluded: true, eventId: "-", sim: { v: 1, holes: 18, course: holes, scores: Object.fromEntries(holes.map((h) => [h.num, 3])), stats: {} }, source: "casual" }, "PUT");
 { const v = await openAna(B.pg);
   const rows = v.locator('[data-testid="fr-view-rounds"] .pf-cr');
   ok((await rows.count()) === 2 && /^Virtual Dunes.*Simulator/.test((await rows.nth(0).innerText()).replace(/\n/g, " ")) && !/Simulator/.test(await rows.nth(1).innerText()), "P13: a simulator round carries a Simulator tag; the outdoor round does not");

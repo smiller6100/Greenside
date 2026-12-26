@@ -213,9 +213,11 @@ suite	worker/cup9_intel_eval_test.mjs	0	9
 suite	worker/par9_scorecard_test.mjs	0	68
 suite	worker/par9_routes_test.mjs	5	27
 suite	worker/wsg_friends_test.mjs	3	100
+suite	worker/p13_invite_test.mjs	3	56
+suite	worker/p13_play_test.mjs	3	56
 suite	worker/wsg_sponsors_test.mjs	4	35
 suite	worker/wsg_links_test.mjs	2	14
-suite	worker/wsg_gs2link_test.mjs	0	44
+suite	worker/wsg_gs2link_test.mjs	0	51
 suite	worker/gap4_test.mjs	10	76
 suite	worker/p12f_integration_test.mjs	17	109
 suite	worker/final2_teecat_test.mjs	6	55
@@ -291,6 +293,7 @@ gate	ux/p11_reconcile_app_test.mjs	9	16
 gate	ux/p11_mapper_app_test.mjs	8	20
 gate	ux/wsg_brand_app_test.mjs	23	126
 gate	ux/wsg_friends_app_test.mjs	11	62
+gate	ux/p13_play_app_test.mjs	25	51
 gate	ux/privx_signup_app_test.mjs	65	12
 gate	ux/gap1_holeview_app_test.mjs	18	71
 gate	ux/gap1_mapdiag_app_test.mjs	49	78

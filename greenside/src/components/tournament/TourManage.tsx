@@ -16,6 +16,7 @@ import { BracketSetup } from "./Bracket";
 import ShareCard from "./ShareCard";
 import { QRCodeSVG } from "qrcode.react"; // Workstream G
 import QrShare from "../qr/QrShare"; // Workstream G
+import InviteSheet from "../invite/InvitePanel"; // P13-H
 import { fixText } from "../../lib/statValidity";   // SV2
 
 type Busy = string | null;
@@ -67,6 +68,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
     await reload(); return null;
   };
   const link = `${location.origin}/#/t/${v.code}`;
+  const [inviting, setInviting] = useState(false);
   const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* */ } };
   const roster = v.roster || [];
   const active = roster.filter((e) => !e.wait && !(e.status === "wd" && pre));
@@ -211,7 +213,9 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
 
       {!official && v.status !== "cancelled" && <section className="tn-card tn-share">
         <div><h3>Invite golfers</h3><p>Code <b className="tn-code">{v.code}</b> — golfers open GS2, choose Tournaments and enter it, or use the link.</p></div>
+        <button className="tn-btn sm" data-testid="tn-invite" onClick={() => setInviting(true)}><Send size={15} /> Invite</button>
         <button className="tn-btn ghost sm" onClick={copy}>{copied ? <><Check size={15} /> Copied</> : <><Copy size={15} /> Copy link</>}</button>
+        {inviting && <InviteSheet to={`#/t/${v.code}`} code={false} title={v.cfg.name || "Tournament"} text={`You're invited to ${v.cfg.name || "our tournament"} on GS2. Register here:`} caption="Scan to register" onClose={() => setInviting(false)} />}{/* P13-H */}
         <div className="tn-share-qr">
           <div className="qrwrap" role="img" aria-label="Registration QR code"><QRCodeSVG title="Registration QR code" value={link} size={132} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
           <QrShare value={link} title={`Register for ${v.cfg.name || "the tournament"}`} />

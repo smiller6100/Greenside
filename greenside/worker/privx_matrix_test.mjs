@@ -137,7 +137,7 @@ for (const [who, A] of AUD) { let bad = [];
   ok(paths.length >= 30 && paths.includes("/me") && paths.includes("/fr-peer/view") && paths.includes("/fr/list"), `the account object's routes were read from its source (${paths.length})`);
   // Secretless by design: Worker-internal only (objects are not publicly addressable). Anything else must be 401.
   const OPEN = new Set(["/create", "/ident", "/currentsecret", "/lifecycle", "/acctlog", "/__age-tomb", "/fr-peer/", "/fr-peer/view", "/fr-peer/incoming", "/fr-peer/accepted", "/fr-peer/drop",
-    "/fr-peer/list", "/fr-peer/listed", "/fr-peer/findable"]); // P13: ids of a shared friends list; "may I be named?"; "may I be found?" (each checked below)
+    "/fr-peer/list", "/fr-peer/listed", "/fr-peer/findable", "/fr-peer/invite"]); // P13: ids of a shared friends list; "may I be named?"; "may I be found?"; an event invitation from a friend (each checked below)
   const ns = await mf.getDurableObjectNamespace("USER_PROFILE"), stub = ns.get(ns.idFromName(ANA.id));
   const probe = "zz_probe_0000"; const unexpected = [], leaky = [];
   for (const p of paths) for (const m of ["GET", "POST", "PUT", "DELETE"]) {
@@ -154,7 +154,9 @@ for (const [who, A] of AUD) { let bad = [];
   // P13 — the three routes added for the friends list and for discoverability answer a stranger with nothing.
   for (const [who, A] of [["a stranger", STRANGER], ["a legacy friend", LEGACY], ["a pending requester", PENDING], ["a blocked golfer", BLOCKED]]) {
     const l = await stub.fetch("https://do/fr-peer/list?viewer=" + A.id), n = await stub.fetch(`https://do/fr-peer/listed?of=${A.id}&viewer=${A.id}`), c = await stub.fetch(`https://do/fr-peer/view?viewer=${A.id}&card=${"0".repeat(24)}`); const nt = await n.text();
-    ok(l.status === 403 && (await l.text()) === REFUSAL && nt === '{"ok":false}' && c.status === 403, `account object: ${who} is refused the friends list, the name and a scorecard by the owner's object itself (${l.status} ${nt} ${c.status})`); }
+    ok(l.status === 403 && (await l.text()) === REFUSAL && nt === '{"ok":false}' && c.status === 403, `account object: ${who} is refused the friends list, the name and a scorecard by the owner's object itself (${l.status} ${nt} ${c.status})`);
+    const iv = await stub.fetch("https://do/fr-peer/invite", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: A.id, name: "Eve", token: "ABCDEFGHJKLM", kind: "round", to: "#/r/ABCD" }) });
+    ok(iv.status === 403 && !leaks({ _text: await iv.text() }), `account object: an invitation from ${who} is not taken in (${iv.status})`); }
   { const r = await stub.fetch("https://do/fr-peer/view"); ok(r.status === 403, "account object: a view with no viewer is refused"); }
   // a forged "accepted" from the Worker side for a request Ana never sent creates nothing
   const fa = await stub.fetch("https://do/fr-peer/accepted", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: STRANGER.id, name: "Eve" }) });
@@ -170,6 +172,7 @@ for (const [who, A] of AUD) { let bad = [];
   expect("do/fr-peer/list?", { "friendRoutes.ts": 1 });                   // after /fr/has as well
   expect("do/fr-peer/listed", { "friendRoutes.ts": 1 });                  // only for ids the shared list gave
   expect("do/fr-peer/findable", { "friendRoutes.ts": 1 });
+  expect("do/fr-peer/invite", { "invites.ts": 1 });                        // sender signed in; the receiver's object takes it from a friend only
   expect("do/fr-peer/view", { "friendRoutes.ts": 1 });                    // after /fr/has on the viewer's own account
   expect("do/currentsecret", { "index.ts": 2, "tournamentRoutes.ts": 1 }); // login reconcile, recovery redeem, tournament history write
   expect("do/lifecycle", { "gap4Routes.ts": 1 });                          // platform owner's deletion preview

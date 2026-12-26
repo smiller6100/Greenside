@@ -12,10 +12,13 @@ const good = [
   [`${O}/#/cup/CUP12?invite=abcdefgh12345678abcdefgh`, "#/cup/CUP12?invite=abcdefgh12345678abcdefgh", "cup"], [`${O}/#/cup/CUP12`, "#/cup/CUP12", "cup"],
   [`${O}/#/t/TRN1`, "#/t/TRN1", "tournament"], [`${O}/#/watch/org1/key_2`, "#/watch/org1/key_2", "watch"],
   ["#/t/TRN1", "#/t/TRN1", "tournament"], ["abcd", "#/join/ABCD", "outing"], ["  ABCD-1 ", "#/r/ABCD-1", "round"],
+  // P13 — an invitation (link, or its 12-character code as people type it) and a planned round
+  [`${O}/#/i/ABCDEFGHJKLM`, "#/i/ABCDEFGHJKLM", "invite"], ["ABCDEFGHJKLM", "#/i/ABCDEFGHJKLM", "invite"], ["abcd efgh jklm", "#/i/ABCDEFGHJKLM", "invite"], ["ABCD-EFGH-JKLM", "#/i/ABCDEFGHJKLM", "invite"],
+  [`${O}/#/play/ABCDEFGHJK`, "#/play/ABCDEFGHJK", "play"],
 ];
 for (const [input, hash, kind] of good) { const r = parseGs2Link(input, O); ok(r.ok === true && r.hash === hash && r.kind === kind, `accepted: ${input} -> ${hash} (${JSON.stringify(r)})`); }
 const notGs2 = [
-  "https://evil.example/#/cup/CUP12?invite=abcdefgh12345678", "https://app.example.test.evil.example/#/r/ABCD", "https://app.example.test@evil.example/#/r/ABCD",
+  "https://evil.example/#/i/ABCDEFGHJKLM", "https://evil.example/#/play/ABCDEFGHJK", "https://evil.example/#/cup/CUP12?invite=abcdefgh12345678", "https://app.example.test.evil.example/#/r/ABCD", "https://app.example.test@evil.example/#/r/ABCD",
   "https://user:pw@app.example.test/#/r/ABCD", "http://app.example.test/#/r/ABCD", "https://app.example.test:8443/#/r/ABCD", "javascript:alert(1)",
   "data:text/html,<script>alert(1)</script>", "WIFI:S:FreeGolf;T:WPA;P:pw;;", "tel:+15551234567", "hello world", `${O}/#/r/ABCD<script>`, `${O}/#/r/AB%0aCD`,
   `${O}/`, `${O}/#/nothing/here`, "x".repeat(700), "//evil.example/#/r/ABCD",
