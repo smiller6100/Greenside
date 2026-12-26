@@ -98,7 +98,9 @@ const id = ((await api("/api/courses/search?q=brandybrook")).body.courses || [])
 ok(!!id && !!code, "defective record and a round on it exist");
 const before = (await api(`/api/round/${code}`)).body.course?.map((h) => h.par);
 // Refusals.
-ok((await adm("/api/admin/courses/correct", { id, baseVersion: 1, reason: "Official 2026 card", replace: OFFCARD })).body.error === "evidence-required", "replacement without evidence is refused");
+{ // P13 (E): a written reason or evidence is no longer demanded; without evidence nothing claims to be verified. (Preview: nothing is written here.)
+  const r = (await adm("/api/admin/courses/correct", { id, baseVersion: 1, replace: OFFCARD, preview: true })).body, v = (await adm("/api/admin/courses/correct", { id, baseVersion: 1, preview: true, replace: OFFCARD, evidence: "" })).body;
+  ok(r.ok === true && r.preview === true && !r.verified && !v.verified, `a replacement without evidence is accepted, and is not called verified (${JSON.stringify(r).slice(0, 120)})`); }
 ok((await api("/api/admin/courses/correct", { id, baseVersion: 1, reason: "x", evidence: "official card url", replace: OFFCARD })).status === 401, "replacement without the admin key is refused");
 { const bad = JSON.parse(JSON.stringify(OFFCARD)); bad.tees.push({ name: "Par", holes: OFF.rows.parMen.holes.map((p, i) => ({ num: i + 1, yards: p })) });
   const r = await adm("/api/admin/courses/correct", { id, baseVersion: 1, reason: "Official 2026 card", evidence: "thelegendclubs.com Brandybrook_2026.pdf", replace: bad });
@@ -150,7 +152,9 @@ const C = (b) => adm("/api/admin/courses/correct", { id, ...b });
   ok(g2.verified === true, "an edit WITH evidence to a verified card that stays complete keeps its verification"); }
 { const r = await C({ baseVersion: 3, reason: "test tee edit", holes: [{ num: 8, tee: "Red", par: 4 }] }); const g3 = (await api(`/api/courses/${id}`)).body;
   ok(r.body.ok && g3.tees.find((t) => t.name === "Red").holes[7].par === 4 && g3.tees.find((t) => t.name === "Orange").holes[7].par === 5 && g3.holes[7].par === 3, "a tee-targeted edit changes only that tee");
-  ok(g3.verified === false && r.body.verified === false, "an edit WITHOUT evidence drops verification (structural validity is not proof of accuracy)"); }
+  ok(g3.verified === true && r.body.verified === true, "P13 (E): an administrator's correction of single values is a person's check of them: the card stays verified while it is complete and valid"); }
+{ const v = (await adm("/api/admin/courses/correct", { id, baseVersion: 4, preview: true, replace: { ...OFFCARD, tees: OFFCARD.tees.map((t, i) => (i ? t : { ...t, holes: t.holes.map((h) => (h.num === 1 ? { ...h, yards: h.yards + 1 } : h.num === 2 ? { ...h, yards: h.yards - 1 } : h)) })) } })).body;
+  ok(v.ok === true && v.verified === false, `swapping the WHOLE card without evidence still drops verification (structural validity is not proof of accuracy) (${JSON.stringify(v).slice(0, 140)})`); }
 { const r = await C({ baseVersion: 4, reason: "test si", holes: [{ num: 1, tee: "Red", si: 2 }] });
   ok(r.body.error === "si-not-permutation", "a single SI edit that duplicates another hole is refused"); }
 { const r = await C({ baseVersion: 4, reason: "test si swap", holes: [{ num: 1, tee: "Red", si: 2 }, { num: 2, tee: "Red", si: 10 }] }); const g4 = (await api(`/api/courses/${id}`)).body;

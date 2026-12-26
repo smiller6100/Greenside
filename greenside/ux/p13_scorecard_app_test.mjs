@@ -7,7 +7,7 @@
 //   B. hole 17, which nothing doubts, is corrected the same way; a golfer who opens the course gets par 5
 //   C. what is still protected: two holes with one stroke index are refused in plain words and nothing is stored; a
 //      scorecard somebody else changed meanwhile is not overwritten; a value outside the possible range cannot be typed
-//   D. Mark verified: one tap; the status changes; later edits do not claim to be verified
+//   D. Mark verified: one tap; the status changes
 //   E. a tee printed on the card is added by typing its yards; a course that only has a placeholder (every hole par 4,
 //      no index, no yards) is entered by hand
 //   F. a round already played keeps the card it was played on, and its scores

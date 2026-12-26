@@ -7,6 +7,8 @@
 //   D. Scorecard import: ambiguous name (two Fox Hollow courses) and a 27-hole facility card both require the
 //      golfer to choose; nothing is attached or saved before that.
 // Screenshots -> docs/review/p3b/ (390x844 and 1280). Needs: npx vite build + worker_bundle.mjs.
+import { blockProductionAll } from "./p12_netguard.mjs";
+import { freePort } from "./free_port.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -15,7 +17,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { CATALOG, CARDS, simulatedRead } from "./fixtures/scorecards/corpus.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P3B_PORT || 8971), DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.P3B_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "p3b"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   outboundService: () => new Response("blocked in tests", { status: 503 }),
@@ -87,7 +89,7 @@ const acc = await api("/api/account/signup", { username: "p3bgolfer", password: 
 const accLs = { "gs:account": JSON.stringify({ id: acc.accountId, secret: acc.secret, name: "Sam", username: "p3bgolfer" }), "gs:rounds": "[]" };
 // P7 (INTEL-NAV O5-21): "Course data admin" is in the menu only for club members, so this admin owns a club.
 await mf.dispatchFetch(base + "/api/org/create", { method: "POST", headers: { "x-account-id": acc.accountId, "x-account-secret": acc.secret, "content-type": "application/json" }, body: JSON.stringify({ name: "P7 Admin Club" }) });
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 async function ctxPage(w, h, ls0 = {}) {
   const ls = { "gs:account": accLs["gs:account"], ...ls0 };
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });

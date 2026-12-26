@@ -19,6 +19,7 @@ import { roundMetrics, scoringSummary } from "../src/lib/personalStats";
 import { playedAtOf, isActive, isFinalized, isProvisional, isIndividualEligible, hasUsablePar, eligibleForIndividualStats, eligibleForHandicapInput, type RoundRecord } from "../src/lib/history";
 import { roundDiffs, estimateHandicap } from "../src/lib/golf";
 import { holesFor } from "../src/lib/teeCat.ts";
+import { openSim } from "../src/lib/simRecord.ts";
 import { inviteDeliver, dropInvitesFrom } from "./invites.ts";
 
 export const FR_MAX_FRIENDS = 200;
@@ -80,7 +81,7 @@ async function cardKeyer(s: S): Promise<(code: string) => Promise<string>> {
 const isSim = (r: any) => !!r && !!r.sim && typeof r.sim === "object";
 /** Its card is stored sealed inside `sim` (course and scores there, the record's own left empty), so that nothing which
  *  does not know simulator rounds can count one. Opened here for the list and the scorecard only, never written back. */
-const openRound = (r: any) => (isSim(r) && Array.isArray(r.sim.course) && r.sim.course.length && r.sim.scores ? { ...r, course: r.sim.course, scores: { [String(r.me)]: r.sim.scores } } : r);
+const openRound = (r: any) => openSim<any>(r);
 const metricsOf = (r: any) => { try { return roundMetrics(r); } catch { return null; } };
 const num = (v: any) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
 

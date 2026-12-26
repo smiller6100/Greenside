@@ -332,3 +332,8 @@ suite	worker/p13_caddie_test.mjs	6	49
 gate	ux/p13_nav_app_test.mjs	21	96
 gate	ux/p13_cmdash_app_test.mjs	16	64
 gate	ux/ctx9_app_test.mjs	30	55
+gate	ux/desk8_app_test.mjs	60	234
+gate	ux/clean8_app_test.mjs	60	378
+gate	ux/modal9_app_test.mjs	46	102
+gate	ux/commish_app_test.mjs	36	95
+suite	worker/p13_upgrade_test.mjs	12	24

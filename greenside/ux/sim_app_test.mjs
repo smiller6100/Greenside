@@ -4,6 +4,7 @@
 // its filters; edit, delete, undo; My stats; and that the outdoor handicap, records and course list do not move.
 // The vision model cannot run here: ux/ai_stub.mjs answers for it with the text of the picture. The pictures are drawn by
 // this test in layouts GS2 made up (worker/fixtures/sim_cards.mjs); they are not samples of any simulator product.
+import { blockProductionAll } from "./p12_netguard.mjs";
 import { startApp, chromium, shotDir, until, T, noHScroll } from "./gap4_harness.mjs";
 import { freePort } from "./free_port.mjs";
 import { CARDS, PAR, AVA, BO } from "../worker/fixtures/sim_cards.mjs";
@@ -19,7 +20,7 @@ const out = [1, 2, 3, 4].map((i) => { const at = Date.parse(`2026-10-0${i}T17:00
 for (const r of out) ok((await api("/api/account/round", ANA, r, "PUT")).ok === true, "setup: an outdoor round");
 const searchBefore = JSON.stringify((await api("/api/courses/search?q=Cedar")).courses || (await api("/api/courses/search?q=Cedar")).results || []);
 const cardOf = (id) => CARDS.find((c) => c.id === id).reply;
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 
 // ---- a device; every request it makes is kept
 const device = async (acc, w, h, mode = "coastal") => {

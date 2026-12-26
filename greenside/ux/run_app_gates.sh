@@ -97,6 +97,10 @@ ux/held_scores_app_test.mjs
 ux/perf8_pwa_test.mjs
 ux/acc_course_app_test.mjs
 ux/p13_nav_app_test.mjs
+ux/desk8_app_test.mjs
+ux/clean8_app_test.mjs
+ux/modal9_app_test.mjs
+ux/commish_app_test.mjs
 ux/p13_cmdash_app_test.mjs
 ux/ctx9_app_test.mjs
 "

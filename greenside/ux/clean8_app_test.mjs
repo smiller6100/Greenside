@@ -14,6 +14,7 @@
 //   SHOTS=1 MODE=after  -> docs/review/clean8/after/      (assertions on)
 //   SHOTS=1 MODE=before DIST=<old dist> -> docs/review/clean8/before/   (assertions off; screenshots of the old build)
 // Needs: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
+import { blockProductionAll } from "./p12_netguard.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -129,7 +130,7 @@ const mkRound = (code, d, fir) => ({ code, me: "p1", courseName: "Wanaki Golf Co
 const ROUNDS = [mkRound("R_A1", 2, true), mkRound("R_A2", 6, false), mkRound("R_A3", 12, true)];
 
 // ---------------- browser ----------------
-const browser = await chromium.launch();
+const browser = await blockProductionAll(await chromium.launch());
 const COMBOS = [[390, 844, "coastal", 1], [390, 844, "apex", 1], [390, 844, "lowpower", 1], [320, 700, "coastal", 1], [1280, 860, "apex", 1], [390, 844, "coastal", 1.3]];
 const tag = ([w, , mode, z]) => `${w}_${mode}${z !== 1 ? "_text130" : ""}`;
 async function newCtx([w, h, mode, zoom], o = {}) {

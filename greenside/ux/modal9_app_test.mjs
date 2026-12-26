@@ -7,6 +7,7 @@
 // The owner's reproduction ("Invite your group" had no close; he force-closed the app) is the first journey.
 // Screenshots -> docs/review/modal9/ (set M9_SHOTS_DIR + M9_DIST to capture the "before" build).
 // Needs: npx vite build + worker_bundle.mjs.  Port: M9_PORT (default 8929).
+import { freePort } from "./free_port.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -15,7 +16,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { blockProduction } from "./p12_netguard.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = process.env.M9_DIST || join(ROOT, "dist"), PORT = +(process.env.M9_PORT || 8929), DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = process.env.M9_DIST || join(ROOT, "dist"), PORT = await freePort(process.env.M9_PORT), DO = (c) => ({ className: c, useSQLite: true });
 const BEFORE = !!process.env.M9_BEFORE; // capture-only mode against the pre-MODAL9 build (no assertions)
 const SHOTS = process.env.M9_SHOTS_DIR || join(ROOT, "docs", "review", "modal9"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",

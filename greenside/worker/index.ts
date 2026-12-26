@@ -3084,7 +3084,7 @@ const app = {
         const key = `https://cache/outlook/${lat.toFixed(2)},${lng.toFixed(2)}/${date}/${time ? time.slice(0, 2) : "day"}`;
         if (!outlookRange(date, Date.now())) return Response.json({ ok: false });
         if (await provOver(env, request)) return (await cachedOnly(key)) || Response.json({ ok: false }, { headers: { "cache-control": "no-store" } });
-        return cachedJson(key, 10800, async () => { provCount(env, ctx, request); try { const o = await readOutlook(lat, lng, date, time); return Response.json(o, o.ok ? undefined : { status: 502 }); } catch { return Response.json({ ok: false }, { status: 502 }); } });
+        return cachedJson(key, 10800, async () => { provCount(env, ctx, request); try { if (String((env as any).WEATHER_MODEL || "on") === "off") return Response.json({ ok: false }, { status: 502 }); const o = await readOutlook(lat, lng, date, time); return Response.json(o, o.ok ? undefined : { status: 502 }); } catch { return Response.json({ ok: false }, { status: 502 }); } });
       };
       const pr = (await handleInvites(env, request, path, deps)) || (await handlePlays(env, request, path, url, { ...deps, outlook }));
       if (pr) return pr;
