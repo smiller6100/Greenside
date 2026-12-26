@@ -111,7 +111,7 @@ const adm = async (p, b) => (await mf.dispatchFetch(`${base}${p}`, { method: b ?
 const C = await cat("upsert", { name: "Conflict Pines Golf Club", where: "Hartland, WI", holes: tees.find((t) => t.name === "Blue").holes, tees, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT });
 // The map a person verified: the real geometry (seeded as the verified admin map; `force` is test seeding only).
 const live = await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${C.id}&course=x`)).json();
-ok(live.available && live.holes.length === 18 && JSON.stringify(live.holdHoles) === `[${K}]` && live.validation?.banked === false, `setup: the live build fails hole ${K} against the card and is not banked (${JSON.stringify(live.holdHoles)})`);
+ok(live.available && live.holes.length === 18 && JSON.stringify(live.holdHoles) === `[${K}]` && live.validation?.banked === true, `setup: the map disagrees with the card on hole ${K} alone, so it is saved with that one hole held (P13 A: up to three doubtful holes no longer hide a course) (${JSON.stringify(live.holdHoles)})`);
 await cat("savemap", { coordkey: `cid:${C.id}`, name: "admin", provenance: "admin", verified: true, force: true, map: { available: true, holes: live.holes, counts: live.counts, osmName: live.osmName } });
 const goHole = async (pg, n) => { for (let i = 1; i < n; i++) { await pg.getByRole("button", { name: "Next hole" }).click(); await pg.waitForTimeout(120); } await pg.waitForTimeout(500); };
 const prevHole = async (pg) => { await pg.getByRole("button", { name: /Previous hole|Prev/ }).first().click(); await pg.waitForTimeout(600); };
