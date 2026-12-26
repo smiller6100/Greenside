@@ -158,7 +158,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const issuePasses = async (scope: any, label: string) => { const d = await op("issue-passes", { ...scope, code }); if (d && d.ok) { flash(d.issued ? `Issued ${d.issued} pass${d.issued === 1 ? "" : "es"} (${label}).` : `Everyone in ${label} already has a pass.`); load(); } };
   const doAutofill = async () => { setConfirmFill(false); const d = await op("autofill-groups", { size: groupSize, confirm: true, code }); if (d && d.ok) { flash(`Placed ${d.placed} golfer${d.placed === 1 ? "" : "s"}.` + (d.skipped ? ` ${d.skipped} left for you to place (a group bigger than ${groupSize}, or the roster is full).` : "")); load(); } };
   const printPasses = async () => { const need = members.filter((m) => !m.pass.issued).length; if (need) await op("issue-passes", { all: true, code }); const d = await op("claim-cards", {}); if (d && d.ok) setCards({ cards: d.cards || [], pub: d.pub, outingName: d.outingName, courseName: d.courseName }); };
-  const setHcp = async (golferId: string) => { const raw = (hcpInput[golferId] ?? "").trim(); if (raw === "") return; const h = Number(raw); if (!isFinite(h) || h < 0 || h > 54) { flash("Handicap must be 0–54."); return; } const d = await op("set-hcp", { updates: [{ golferId, hcp: h }] }); if (d && d.set) { flash("Handicap saved."); setHcpInput((s) => { const n = { ...s }; delete n[golferId]; return n; }); load(); } };
+  const setHcp = async (golferId: string) => { const raw = (hcpInput[golferId] ?? "").trim(); if (raw === "") return; const h = Number(raw); if (!isFinite(h) || h < 0 || h > 54) { flash("Handicap must be 0–54."); return; } const d = await op("set-hcp", { updates: [{ golferId, hcp: h }] }); if (d && d.set) { flash("Handicap saved."); setHcpInput((s) => { const n = { ...s }; delete n[golferId]; return n; }); load(); } else if (d && d.ok) flash("Handicap not saved. Refresh and try again."); };
   const checkInOne = async (golferId: string, on: boolean) => { const d = await regAction({ action: "checkin", golferId, checkedIn: on }); if (d) { setCheckin((s) => ({ ...s, [golferId]: on ? "checkedin" : "none" })); } };
   const checkInGroup = async (grp: string) => { for (const m of inGroup(grp)) if (m.golferId && checkin[m.golferId] !== "checkedin") await checkInOne(m.golferId, true); load(); };
   const checkInAll = async () => { for (const x of [...members, ...pool]) { const gid = (x as any).golferId; if (gid && checkin[gid] !== "checkedin") await checkInOne(gid, true); } load(); };
@@ -418,6 +418,7 @@ function labelErr(e: string): string {
     : e === "scored" ? "That golfer has scores — keep them in a group."
     : e === "roster-full" ? "The roster is full."
     : e === "group-full" ? "That group is already full."
+    : e === "below-occupancy" ? "A group already has more golfers than that. Move them first."
     : e === "bad-group" ? "That group isn't valid."
     : e === "conflict" ? "Busy — please try again."
     : "That didn't work.";

@@ -5305,6 +5305,7 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .seg.wrap.hx-seg .seg-btn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* short map: the origin caption and the caddie's small heading step aside; the caddie itself goes only when nothing else fits */
 .glmap.gm-tight .dist-cap, .glmap.gm-tight .gpcl-hdr, .glmap.gm-tightest .gp-club { display: none; }
+.glmap.gm-tightest .dist-row > b { line-height: 1.02; }
 .glmap.gm-tight .gp-club { padding-top: 4px; padding-bottom: 5px; justify-content: center; }
 /* map overlays under the hole header: follow its real bottom edge (set by HoleMapGL), 70px is the floor */
 .glmap-panel, .glmap-tot { top: max(70px, var(--gm-top-b, 70px)); }
@@ -7063,6 +7064,26 @@ button.fr-who { cursor: pointer; }
   .glmap-dock .gdk-scoregrp { align-items: flex-start; }
   .glmap-dock:has(.gdk-putts) > .gdk-cap, .glmap-dock:has(.gdk-fir) > .gdk-cap { text-align: center; }
   .glmap-dock .gdk-grp:has(.gdk-fir) { justify-self: center; }
+}
+/* The narrowest phones (320): beside its buttons the word "Putts" was drawn over the score's +. It goes above them. */
+@media (max-width: 345px) {
+  .glmap-dock .gdk-grp:has(.gdk-putts) { flex-direction: column; align-items: center; gap: 3px; }
+  .glmap.gm-tight .glmap-dock:has(.gdk-fir) > .gdk-cap:not(.ask):not(.sv2-dock-note) { display: none; }   /* larger text: the hint took five lines beside the fairway buttons */
+}
+/* A phone on its side: the dock stands between the distances and the players' card. With two or four players it was
+   narrower than its own controls, so + lay under the fairway arrow. Names in the card are shorter here, the dock uses
+   the freed width, and on the shortest phones it goes back to two lines. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .glmap-tot.pick > .gmt-row > span { max-width: 48px; }   /* a percentage here would not narrow the card */
+  .glmap-dock { left: max(calc(132px + var(--sa-l)), calc(50% - 245px)); padding: 8px; }
+  .glmap-dock:has(.gdk-putts) { column-gap: 6px; }
+  .glmap-dock .gdk-score, .glmap-dock .gdk-putts, .glmap-dock .gdk-fir { gap: 2px; }
+}
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 759px) {
+  .glmap:has(.glmap-tot > .gmt-row:nth-of-type(2)) .glmap-dock:has(.gdk-fir) { grid-template-areas: "score putts" "fir cap"; grid-template-columns: auto minmax(0, 1fr); }
+  .glmap:has(.glmap-tot > .gmt-row:nth-of-type(2)) .glmap-dock:has(.gdk-putts):not(:has(.gdk-fir)) { grid-template-areas: "score putts" "cap cap"; grid-template-columns: auto minmax(0, 1fr); }
+  .glmap:has(.glmap-tot > .gmt-row:nth-of-type(2)) .glmap-dock .gdk-grp:not(:has(.gdk-who)) { flex-direction: row; gap: 4px; }
+  .glmap:has(.glmap-tot > .gmt-row:nth-of-type(2)) .glmap-dock .gdk-scoregrp > .gdk-lbl:not(.gdk-who) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 /* 3. Numbers a golfer reads outdoors. A suggested (not yet recorded) score was drawn at 32-40% opacity: 2.1:1 on

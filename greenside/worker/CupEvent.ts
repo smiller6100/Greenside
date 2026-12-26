@@ -719,6 +719,10 @@ export class CupEvent implements DurableObject {
     // A private 403-style refusal to this socket only (WebSocket has no status line, so it rides the frame).
     const deny = (action: string, error: string) => { try { ws.send(JSON.stringify({ type: "denied", status: 403, action, error, reqId: data.reqId || null })); } catch { /* */ } };
 
+    // An outside call (catalog, account) lets other messages in while it waits. Whoever makes one reads the Cup again
+    // before changing it, or the copy it saves would erase what arrived meanwhile (golfers just added, a score).
+    const reread = async () => { const fresh = await this.ctx.storage.get<CupState>("state"); if (fresh) { for (const k of Object.keys(state)) delete (state as any)[k]; Object.assign(state, normalize(fresh)); } return !(state.finalizedAt && FINAL_LOCKED.has(data.type)); };
+
     if (state.finalizedAt && FINAL_LOCKED.has(data.type)) {
       if (data.type === "join") { try { ws.send(JSON.stringify({ type: "joindenied", status: 409, error: FINAL_MSG, reason: "finalized" })); } catch { /* */ } return; }
       if (data.type === "claim") { try { ws.send(JSON.stringify({ type: "claimdenied", id: String(data.id || ""), reason: "finalized", error: FINAL_MSG })); } catch { /* */ } return; }
@@ -748,6 +752,7 @@ export class CupEvent implements DurableObject {
         if (!data.course || !Array.isArray(data.course.holes) || !data.course.holes.length) return;
         if (snapshotInputProblems(data.course).length) return; // PAR9 — the legacy path had NO card gate
         if (await this.courseFlagged(data.course)) return deny("course", "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet.");
+        if (!(await reread())) return deny("course", FINAL_MSG);
         const snap = makeSnapshot(state.courses,data.course);
         state.courses![snap.id] = snap;
         state.defaultCourseId = snap.id;
@@ -762,6 +767,7 @@ export class CupEvent implements DurableObject {
         if (!c || !Array.isArray(c.holes) || !c.holes.length) return;
         if (snapshotInputProblems(c).length) return; // P3 — structural card QA gate (par / SI / hole identity)
         if (await this.courseFlagged(c)) return deny("addCourse", "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet."); // P11-4
+        if (!(await reread())) return deny("addCourse", FINAL_MSG);
         const snap = makeSnapshot(state.courses,c);
         state.courses![snap.id] = snap;
         if (data.setDefault || !state.defaultCourseId) { state.defaultCourseId = snap.id; state.course = snapshotToLegacy(snap); }
@@ -867,7 +873,7 @@ export class CupEvent implements DurableObject {
         }));
         // WS-B: the profile lookups above leave the DO's input gate open, so another message may have changed
         // the Cup meanwhile — re-read before mutating so this batch can never overwrite that change (lost update).
-        { const fresh = await this.ctx.storage.get<CupState>("state"); if (fresh) Object.assign(state, normalize(fresh)); }
+        await reread();
         if (state.finalizedAt) return deny("rosterAdd", FINAL_MSG);
         const results: { name: string; id: string | null; status: string }[] = [];
         let added = 0, skipped = 0;

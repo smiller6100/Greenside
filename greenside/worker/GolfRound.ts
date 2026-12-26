@@ -1072,7 +1072,8 @@ export class GolfRound implements DurableObject {
         const updates: any[] = Array.isArray(b.updates) ? b.updates : [];
         if (!updates.length) return Response.json({ ok: false, error: "no-updates" }, { status: 400, headers: nos });
         // Resolve golferId→pid before the block (SQL read); apply inside the serialized block (R2-F2).
-        const resolved = updates.map((u) => ({ pid: u.pid != null ? String(u.pid) : (u.golferId ? (store.claimInfo(String(u.golferId))?.pid || "") : ""), hcp: Number(u.hcp) }));
+        // A golfer seated before their scoring pass was issued has no claim yet; their player id is still the fixed one.
+        const resolved = await Promise.all(updates.map(async (u) => ({ pid: u.pid != null ? String(u.pid) : u.golferId ? (store.claimInfo(String(u.golferId))?.pid || "gp_" + (await sha256Hex("pid:" + String(u.golferId))).slice(0, 18)) : "", hcp: Number(u.hcp) })));
         let set = 0;
         const res = await this.mutateState((state) => {
           for (const u of resolved) {

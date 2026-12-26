@@ -458,6 +458,7 @@ async function bannerSuite(format, appearance) {
     await check(`banner ${format} ${appearance} landscape 844x390 notch insets`);
     if (SHOT) await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_844x390_landscape.jpg`), type: "jpeg", quality: 62 });
     await setText(pg, 1.3); await check(`banner ${format} ${appearance} landscape 844x390 text 1.3x`, { big: true }); await setText(pg, 1);
+    await setInsets(pg, null); for (const [w, h] of [[667, 375], [740, 360]]) { await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(300); await check(`banner ${format} ${appearance} landscape ${w}x${h}`); }   // smaller phones on their side
   }
   await setInsets(pg, null);
   // desktop 1280: the same surface, overlap-free

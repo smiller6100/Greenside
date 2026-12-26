@@ -100,6 +100,7 @@ desktop), personal and club tournament pages, outing join. Pictures of the caddi
 | `worker/gap4_test.mjs`, planned-round suites | the weather stand-in has the National Weather Service's shapes |
 | Administrator gates | typed reasons removed where the action is routine; every action is still logged |
 | `worker/b5_bag_test.mjs`, `worker/format_parity_test.mjs`, `ux/hole_parity_test.mjs` | the caddie replaced "nearest number": it compares where a shot finishes, keeps the driver on the tee, and is off in tournaments |
+| `ux/hole_parity_test.mjs` | a round started as a league round shows distances only |
 | `ux/p12r3_conflict_app_test.mjs` | one doubtful hole is held and the course is saved, instead of the whole course not being saved |
 | `worker/display_gap3_test.mjs` | its "no code in the answer" check searched map coordinates too, so an all-digit code could match by chance. It now reads every name, value and key, and proves it finds a code |
 | `worker/p12f_commercial_test.mjs` | a new round now looks up its map, so the null rate is measured on a fresh server |
@@ -169,3 +170,33 @@ Apple's fonts, storage being cleared by iOS, or distances from a live position. 
 **Live weather check, 26 December 2026** (read only, asked of the real National Weather Service with this code): 17 of 17 places in the United States answered, in 0.7 to 2.1 seconds.
 7 were station readings within 12 miles; 10 were the forecast for the hour, shown as an estimate. All 17 had a forecast for a planned round. Scotland had none, as expected.
 This shows the service answers and is read correctly. It says nothing about how close a report is to the wind on a hole.
+
+## 18. Browser tests that were outside the release gates
+All 35 were read, run, and registered. None was obsolete or a copy of another; overlap was judged from their check texts, and only `b5_mybag` and `mybag_dnd_edit` were compared
+closely. A search by content found 19 more browser scripts (13 under other names, 6 in the app's root folder); they are registered too. No check was removed or loosened to get a pass.
+
+**It found three real faults, all on the live site too, all fixed here:**
+| Fault | Effect | Cause | Proof |
+|---|---|---|---|
+| Ryder Cup changes lost while a course is checked | golfers the commissioner was told were added, or a new name, disappeared | the Cup saved the copy it had read before waiting for the course catalog | `worker/p13_cuprace_test.mjs`: on the old code 23 of 24 Cups lost golfers when the course came first; now 0 of 48. The other places that wait for another service were read; they read the state after the wait |
+| Handicap not saved, with no message | for a golfer given a seat before a scoring pass | looked the golfer up by the pass only | `ux/a2d_browser_test.mjs`; the screen now also says when nothing was saved |
+| Score controls on top of each other | 320 px phones; phones held sideways in a Ryder Cup, where + lay under the fairway arrow | the row was narrower than its controls | `ux/owner5_hole_app_test.mjs`, now also at 667x375 and 740x360 |
+
+| Tests | Decision |
+|---|---|
+| b1_completion, b1_journey, b2_desktop_keyboard, b2_history_journey, b2_offline_conflict, b3_account_sync, b3_entry, b3_qr_join, b3_selection, b5_import, b5_mybag, b6_players, b7_history_nav, b8_import_course, b9_account_friends, cupops_recovery, design9_appearance, games9_app, gs2_drawer_overlay, gs2_row_visibility, intel8_app, lgdash9_app, load9_app, mybag_dnd_edit, p10a_account_gate, p5_pace, scorecard_visual, sv2_correction_app | registered; checks unchanged |
+| lgcid_readiness_app | registered; its league round is now started as competitive |
+| b4_hole_experience, rshared_hole_experience | registered; the made-up greens now match the card, because a map that disagrees with its card is withheld |
+| cup_commish | registered; the course is sent as a custom scorecard, and a fixed wait became a wait for the stored result |
+| intelnav_app | registered; new menu label; "large text" is now 2x (nested sizes made it 3x); one check moved to 844x520, with new ones for the phone layout |
+| owner5_hole_app | registered; the made-up map is marked as checked by a person |
+| tournament | registered; courses are in the catalog, the Start and Finalize question is answered, organizer pages use the club's address |
+| b2_group_shots, b3_journeys_measure, gs2_drawer_parity, gs2_leaderboard_smoke, gs2_rendered_contrast, integrity3_gate_shots, p0_tour_shots, load9_shots, perf8_shots, tour7_shots, tournament_t3_shots, whs8_shots, walkthrough | also found, registered, brought up to date where a screen or rule had changed |
+| a1, a2b, a2c, a2d, a2d_r2 (`_browser_test`), a2e_outing_screens | also found in the root folder; moved to `ux/` and registered |
+| `ux/p12f_imagery_live_check.mjs`, `ux/webkit_smoke.mjs` | listed as run by hand, with the reason: one needs real map servers, the other needs WebKit installed |
+
+**So it cannot happen again:** `ux/registry_static_test.mjs`, in the server regression, fails when any file that drives a browser is neither registered nor listed in `ux/gate_exceptions.json` with a
+status and a reason. It finds them by name and by content, also in `worker/`, `tools/`, `scripts/` and the root folder. GitHub's checks take their list from the same registry, and fail if a
+registered gate did not run exactly once.
+
+**Gaps that remain:** some older tests still wait a fixed time, which a slower machine may not honour; `ux/load9_bench.mjs` and `ux/perf8_bench.mjs` measure and give no verdict.
