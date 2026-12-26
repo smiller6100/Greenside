@@ -7045,12 +7045,12 @@ button.fr-who { cursor: pointer; }
 .glmap-dock .gdk-grp:has(.gdk-putts) { grid-area: putts; justify-self: end; }
 .glmap-dock .gdk-grp:has(.gdk-fir) { grid-area: fir; justify-self: start; }
 .glmap-dock > .gdk-cap { grid-area: cap; text-align: right; min-width: 0; }
-.glmap-dock:has(.gdk-putts) { grid-template-areas: "score putts" "cap cap"; grid-template-columns: auto auto; justify-content: space-between; }
+.glmap-dock:has(.gdk-putts) { grid-template-areas: "score putts" "cap cap"; grid-template-columns: auto minmax(0, 1fr); }   /* a par 3: the same columns as a par 4, so the score's label is not cut to "SC..." */
 .glmap-dock:has(.gdk-putts) > .gdk-cap { text-align: center; }
 .glmap-dock:has(.gdk-fir) { grid-template-areas: "score putts" "fir cap"; grid-template-columns: auto minmax(0, 1fr); }
 .glmap-dock:has(.gdk-fir) > .gdk-cap { text-align: right; }
 .glmap-dock:has(.gdk-fir) .gdk-grp:has(.gdk-putts) { justify-self: end; }
-@media (max-width: 374px) {   /* small phones: the score needs no label (the number sits between its own - and +) */
+@media (max-width: 389px) {   /* small phones: the score needs no label (the number sits between its own - and +). At 375 the two labels do not fit: "Putts" was drawn over the score's + */
   .glmap-dock .gdk-scoregrp > .gdk-lbl:not(.gdk-who) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .glmap-dock { padding: 8px 6px; column-gap: 6px; }
   .glmap-dock .gdk-grp { gap: 4px; }
