@@ -32,13 +32,13 @@ try {
   await O.pg.goto(app.base + "/#/org");
   await O.pg.getByRole("button", { name: "Set up / open the test club" }).click();
   await O.pg.waitForSelector(".cm-hero");
-  ok(/GS2 Test Golf Club/.test(await O.pg.locator(".cm-hero").innerText()) && /Sandbox \(test\)/.test(await O.pg.locator(".cm-hero").innerText()), "tester: Course Management opens the GS2 Test Golf Club, marked Sandbox (test)");
+  ok(/GS2 Test Golf Club/.test(await O.pg.locator(".cm-hero").innerText()) && await O.pg.locator(T("cm-testclub")).isVisible(), "tester: Course Management opens the GS2 Test Golf Club, marked Test Club");
   // the second tester is a member of the test club (invited the ordinary way; the invite is not what is under test)
   { const inv = await app.api("/api/org/gss-test-club/invite", OWNER, { role: "proshop" }); const acc = await app.api("/api/org/gss-test-club/accept", TESTER, { code: inv.code });
     ok(inv.ok === true && acc.ok === true, `setup: a second account is a member of the test club (${inv.status}/${acc.status})`); }
 
   // ---- tournament
-  await O.pg.locator(".cm-botnav button", { hasText: "Compete" }).click(); await O.pg.waitForSelector(".cc-switch");
+  await O.pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await O.pg.waitForSelector(".cc-switch"); await O.pg.locator(".cc-switch button", { hasText: "Tournaments" }).click();
   await O.pg.getByRole("link", { name: /New tournament/ }).click(); await O.pg.waitForSelector(".tn-setup");
   await O.pg.getByLabel("Tournament name").fill(NAMES.tour);
   await O.pg.getByRole("button", { name: /Choose course/ }).click();
@@ -46,7 +46,7 @@ try {
   await O.pg.locator(".cp-sheet .ag-row", { hasText: "GS2 Test Golf Club" }).click();
   await O.pg.locator(".cp-sheet .ag-done").click();
   await O.pg.getByRole("button", { name: "Publish and open registration" }).click();
-  await O.pg.waitForURL(/#\/t\/[A-Z0-9]+/); C.tour = O.pg.url().split("#/t/")[1];
+  await O.pg.waitForURL(/#\/t\/[A-Z0-9]+/); C.tour = O.pg.url().split("#/t/")[1].split("?")[0];
   await O.pg.waitForSelector(".tn-hero .cx-title");
   { const t = await text(O.pg); ok(t.includes(NAMES.tour) && /SANDBOX/i.test(t) && /Registration open/.test(t) && /GS2 Test Golf Club/.test(t), `tester: the tournament is created at the test course and opens, marked Sandbox (${C.tour})`); }
   await shot(O.pg, "gap4a_tester_tournament_390.png");
@@ -72,19 +72,19 @@ try {
 
   // ---- league
   await fresh(O.pg, "#/org"); await O.pg.waitForSelector(".cm-hero");
-  await O.pg.locator(".cm-botnav button", { hasText: "Compete" }).click(); await O.pg.waitForSelector(".cc-switch");
+  await O.pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await O.pg.waitForSelector(".cc-switch");
   await O.pg.locator(".cc-switch button", { hasText: "Leagues" }).click();
   await O.pg.getByRole("button", { name: "New league" }).click();
   await O.pg.getByPlaceholder(/Tuesday Men/).fill(NAMES.league);
   await O.pg.getByRole("button", { name: "Create and set up" }).click();
-  await O.pg.waitForURL(/#\/leagues\/[A-Z0-9]+/); C.league = O.pg.url().split("#/leagues/")[1];
+  await O.pg.waitForURL(/#\/leagues\/[A-Z0-9]+/); C.league = O.pg.url().split("#/leagues/")[1].split("?")[0];
   await until(async () => (await text(O.pg)).includes(NAMES.league));
   { const t = await text(O.pg); ok(t.includes(NAMES.league) && !(await O.pg.locator(T("test-club-only")).count()), `tester: the league is created and its console opens (${C.league})`); }
   await shot(O.pg, "gap4a_tester_league_390.png");
 
   // ---- Ryder Cup
   await fresh(O.pg, "#/org"); await O.pg.waitForSelector(".cm-hero");
-  await O.pg.locator(".cm-botnav button", { hasText: "Compete" }).click(); await O.pg.waitForSelector(".cc-switch");
+  await O.pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await O.pg.waitForSelector(".cc-switch");
   await O.pg.locator(".cc-switch button", { hasText: "Ryder Cup" }).click();
   await O.pg.getByRole("link", { name: /New Ryder Cup/ }).click();
   await O.pg.waitForSelector("h2:has-text('New club Ryder Cup')");

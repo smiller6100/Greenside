@@ -41,3 +41,31 @@ export function cmSectionOf(hash: string): CmDeep | null {
   return m && (CM_DEEP as readonly string[]).includes(m[1]) ? (m[1] as CmDeep) : null;
 }
 export const isCmBuilder = (hash: string) => /^#\/org\/new-outing\/?$/.test(String(hash || ""));
+
+// [P13-NAV] The ADDRESS says whether an event is opened as a golfer or run from Course Management.
+//   #/t/CODE  #/leagues/CODE  #/cup/CODE              the golfer page, for everyone, club owners and staff included
+//   the same with ?cm=<club>                          the same screen run from Course Management
+//   #/tournaments/new/<club>  #/cup-club/<club>       creating a club event: always Course Management
+// It used to be a marker kept beside the address (leagues, Cups) or nothing at all (tournaments), so a refresh, Back, a
+// link or the menu could show one context's address with the other context's screen. The address grants nothing: the
+// server checks the role on every request (lib/compContext, worker/facsec8.ts).
+export type EventKind = "tournament" | "league" | "cup";
+const EVENT_PATH: Record<EventKind, string> = { tournament: "#/t/", league: "#/leagues/", cup: "#/cup/" };
+/** The club an address is being run for in Course Management ("" = a personal golf address). */
+export function cmOrgOf(hash: string): string {
+  const h = String(hash || "");
+  const make = h.match(/^#\/(?:tournaments\/new|cup-club)\/([A-Za-z0-9_-]{1,64})/);
+  if (make) return make[1] === "private" ? "" : make[1];
+  if (!/^#\/(?:t|leagues|cup)\/[A-Za-z0-9]+\/?\?/.test(h)) return ""; // invite links (#/leagues/claim/..) are golfer links
+  const m = h.match(/[?&]cm=([A-Za-z0-9_-]{1,64})(?:&|$)/);
+  return m ? m[1] : "";
+}
+/** Is this address Course Management at all (its own screens, or a club event run from it)? */
+export const isCmAddress = (hash: string) => /^#\/org(\/|$|\?)/.test(String(hash || "")) || !!cmOrgOf(hash);
+export const eventHash = (kind: EventKind, code: string, orgId = "") => EVENT_PATH[kind] + code + (orgId ? `?cm=${orgId}` : "");
+/** Where Back goes from an event run in Course Management: its own section there (null = a personal golf address). */
+export function cmBackOf(hash: string): string | null {
+  if (!cmOrgOf(hash)) return null;
+  const h = String(hash);
+  return h.startsWith("#/cup") ? "#/org/cups" : h.startsWith("#/leagues") ? "#/org/leagues" : "#/org/tournaments";
+}

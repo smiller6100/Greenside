@@ -207,14 +207,15 @@ try {
   {
     const D = await ctxFor(OWN, { w: 1280, h: 860 });
     PERF.cm_overview_1280 = await timeTo(D.pg, `${base}/#/org`, ".cm-hero");
-    await D.pg.waitForSelector(".cc-stat"); await sleep(400);
+    await D.pg.waitForSelector('[data-testid="cmd-card-tournaments"]'); await sleep(400);
     ok(await exits(D.pg) === 1 && await D.pg.locator(".cm-side .cm-backgolf").count() === 1, `desktop CM: exactly one exit (sidebar "Back to GS2 Golf"; the top-bar "GS2 Golf" duplicate is gone) — ${await exits(D.pg)}`);
-    const stats = await D.pg.evaluate(() => [...document.querySelectorAll(".cm-stats > *")].map((e) => e.tagName));
-    ok(stats.length === 4 && stats.every((t) => t === "BUTTON"), `CM Overview: every summary opens its detail view (${stats.join(",")})`);
-    const ctxt = await D.pg.locator(".cc-stat", { hasText: "Competitions" }).innerText();
-    ok(!/\b1 (tournaments|leagues|Cups)\b/.test(ctxt) && /2 tournaments/.test(ctxt) && /1 league\b/.test(ctxt) && /1 Cup\b/.test(ctxt), `CM Overview: correct plurals (${ctxt.replace(/\s+/g, " ")})`);
+    const stats = await D.pg.evaluate(() => [...document.querySelectorAll(".cmd-cards > *")].map((e) => e.tagName));
+    ok(stats.length === 6 && stats.every((t) => t === "BUTTON"), `CM Overview: every summary opens its detail view (${stats.join(",")})`);
+    const cardTxt = async (k) => (await D.pg.locator(`[data-testid="cmd-card-${k}"]`).innerText()).replace(/\s+/g, " ").trim(); // P13: one card per format
+    const ctxt = [await cardTxt("tournaments"), await cardTxt("leagues"), await cardTxt("cups")].join(" | ");
+    ok(/Tournaments 2\b/.test(ctxt) && /Leagues 1\b/.test(ctxt) && /Ryder Cup 1\b/.test(ctxt), `CM Overview: each format shows its own count (${ctxt.replace(/\s+/g, " ")})`);
     await shot(D.pg, "cm_overview_1280_signature");
-    await D.pg.locator(".cm-stat", { hasText: "Outings" }).click(); await D.pg.waitForSelector(".od-row");
+    await D.pg.locator('[data-testid="cmd-card-outings"]').click(); await D.pg.waitForSelector(".od-row");
     ok(await D.pg.locator(".cm-top h1", { hasText: "Outings" }).count() === 1, "CM Overview: the Outings summary opens Outings");
     // one event row everywhere
     ok(await D.pg.locator(".od-row.ev-row").count() >= 1 && await D.pg.locator(".ev-wrap .ev-sec", { hasText: "Live Course" }).count() >= 1, "Outings: the shared event row, Live Course as its own button");
@@ -225,9 +226,9 @@ try {
     const chips = await D.pg.locator(".t5-orgtour-row .cc-chip").allInnerTexts();
     ok(chips.includes("Live") && chips.some((c) => /Registration open|Scheduled/.test(c)), `Tournaments: rows use the shared public status words (${chips.join(" / ")})`);
     await shot(D.pg, "cm_tournaments_1280_signature");
-    await D.pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); await D.pg.waitForSelector(".cc-row");
+    await D.pg.locator(".cm-side .cm-nav button", { hasText: "Leagues" }).click(); await D.pg.waitForSelector(".cc-row");
     ok(await D.pg.locator(".ev-row", { hasText: "Tuesday League" }).count() === 1, "Leagues: the shared event row");
-    await D.pg.locator(".cc-switch button", { hasText: "Ryder Cup" }).click(); await D.pg.waitForSelector(".ev-row");
+    await D.pg.locator(".cm-side .cm-nav button", { hasText: "Ryder Cup" }).click(); await D.pg.waitForSelector(".ev-row");
     ok(await D.pg.locator(".ev-row", { hasText: "Lakeside Member Cup" }).count() === 1, "Ryder Cup: the shared event row");
     await shot(D.pg, "cm_cups_1280_signature");
     await D.pg.locator(".cm-side .cm-nav button", { hasText: "Settings" }).click(); await sleep(400);
@@ -248,22 +249,22 @@ try {
   for (const [w, h] of [[390, 844], [320, 700]]) {
     const M = await ctxFor(OWN, { w, h });
     PERF[`cm_overview_${w}`] = await timeTo(M.pg, `${base}/#/org`, ".cm-hero");
-    await M.pg.waitForSelector(".cc-stat"); await sleep(300);
+    await M.pg.waitForSelector('[data-testid="cmd-card-tournaments"]'); await sleep(300);
     ok(await exits(M.pg) === 1 && await M.pg.locator(".cm-top .cm-exit").count() === 1, `${w} CM: exactly one exit (top bar)`);
     await M.pg.locator(".cm-hamb").click(); await sleep(300);
     ok(await M.pg.locator(".cm-drawer-panel .cm-backgolf").count() === 0, `${w} CM: the drawer does not repeat the exit`);
     await M.pg.keyboard.press("Escape"); await sleep(250);
     const sub = await M.pg.evaluate(() => { const e = document.querySelector(".cm-top .sub"); return e ? e.getBoundingClientRect().height : 0; });
     ok(sub <= 18, `${w} CM: the title subtitle stays on one line (${sub}px)`);
-    await M.pg.locator(".cm-botnav button", { hasText: "Compete" }).click(); await M.pg.waitForSelector(".cc-switch");
+    await M.pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await M.pg.waitForSelector(".cc-switch");
     await M.pg.locator(".cc-switch button", { hasText: "Tournaments" }).click(); await M.pg.waitForFunction(() => document.querySelectorAll(".t5-orgtour-row .cc-chip").length >= 2, null, { timeout: 9000 }).catch(() => {});
     const nm = await M.pg.evaluate(() => [...document.querySelectorAll(".t5-orgtour-row .nm")].map((e) => e.scrollWidth <= e.clientWidth + 1));
     ok(nm.length === 2 && nm.every(Boolean), `${w} CM tournament rows: names are not squeezed by the status chip (${JSON.stringify(nm)})`);
     const sw = await M.pg.evaluate(() => { const s = document.querySelector(".cc-switch"); return { over: s.scrollWidth - s.clientWidth, clipped: [...s.querySelectorAll("button")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent) }; });
-    ok(sw.over <= 0 && sw.clipped.length === 0, `${w} CM Compete switch: all three fit, none clipped (${JSON.stringify(sw)})`);
+    ok(sw.over <= 0 && sw.clipped.length === 0, `${w} CM Compete switch: all four fit, none clipped (${JSON.stringify(sw)})`);
     ok(await hOverflow(M.pg) <= 0, `${w} CM: no horizontal overflow`);
     await shot(M.pg, `cm_compete_${w}_signature`);
-    await M.pg.locator(".cm-botnav button", { hasText: "Outings" }).click(); await M.pg.waitForSelector(".od-row");
+    await M.pg.locator(".cc-switch button", { hasText: "Outings" }).click(); await M.pg.waitForSelector(".od-row");
     ok(await hOverflow(M.pg) <= 0, `${w} CM Outings: no horizontal overflow with the row + Live Course button`);
     await shot(M.pg, `cm_outings_${w}_signature`);
     await M.ctx.close();
@@ -346,7 +347,7 @@ try {
   }
   for (const [w, h] of [[390, 844], [1280, 900]]) {
     const Z = await ctxFor(OWN, { w, h, init: INIT, zoom: 1.3 });
-    for (const [lab, url, sel] of [["CM overview", "#/org/overview", ".cm-hero"], ["CM compete", "#/org/tournaments", ".cc-switch"], ["History", "#/history", ".hist-card"], ["Stats", "#/stats", ".dash-head"]]) {
+    for (const [lab, url, sel] of [["CM overview", "#/org/overview", ".cm-hero"], ["CM compete", "#/org/tournaments", ".t5-orgtour"], ["History", "#/history", ".hist-card"], ["Stats", "#/stats", ".dash-head"]]) {
       await Z.pg.goto(`${base}/${url}`); await Z.pg.waitForSelector(sel, { timeout: 12000 }); await sleep(400);
       ok(await hOverflow(Z.pg) <= 1, `1.3x text ${w} ${lab}: no horizontal overflow`);
       if (lab === "CM compete" && w === 390) { const c = await Z.pg.evaluate(() => [...document.querySelectorAll(".cc-switch button")].filter((b) => b.scrollWidth > b.clientWidth + 1).length); ok(c === 0, `1.3x text 390: the Compete switch still fits (${c} clipped)`); }

@@ -22,17 +22,14 @@ export function useCmDeepLink(setSection: (s: CmDeep) => void): [boolean, () => 
       const h = cur();
       setBuilder(isCmBuilder(h));
       const s = isCmBuilder(h) ? "outings" : cmSectionOf(h); // the builder lives under Events > Outings
-      if (s) setSection(s);
+      if (s) setSection(s); else if (/^#\/org\/?$/.test(h)) setSection("overview"); // P13-NAV: the address decides (Back, refresh)
     };
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const close = () => {
-    setBuilder(false);
-    if (isCmBuilder(location.hash) || cmSectionOf(location.hash)) { try { history.replaceState(null, "", location.pathname + location.search + "#/org"); } catch { /* */ } }
-  };
+  const close = () => setBuilder(false); // P13-NAV: the caller moves the address to the section it opens
   return [builder, close];
 }
 

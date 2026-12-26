@@ -10,6 +10,7 @@ import { useMediaQuery } from "../../lib/useScrollLock";
 import { getAccount } from "../../lib/account";
 import { GolferNavItems } from "../intelnav/GolferNav";
 import { navIdOf } from "../../lib/deskNav";
+import { cmOrgOf } from "../../lib/navRoutes"; import { CmRail } from "../facility/CmNav"; // P13-NAV
 
 export { DESK_QUERY } from "../../lib/deskNav";
 import { DESK_QUERY } from "../../lib/deskNav";
@@ -21,9 +22,11 @@ export default function DesktopShell({ hash, enabled, children }: { hash: string
   const wide = useMediaQuery(DESK_QUERY);
   const on = wide && enabled;
   const cur = navIdOf(hash);
+  const cm = cmOrgOf(hash); // P13-NAV: a club event being created or run keeps Course Management's menu beside it
   return (
     <div className={"dk-shell" + (on ? " dk-on" : "")} data-dk-screen={on ? (cur || "other") : undefined}>
-      {on && (
+      {on && cm && <CmRail orgId={cm} hash={hash} />}
+      {on && !cm && (
         <aside className="dk-rail" aria-label="GS2 menu">
           <a className="dk-brand" href="#" onClick={(e) => { e.preventDefault(); location.hash = ""; }} aria-label="GS2 home">
             <img className="gs2mark gs2mark-coastal" src="/gs2-logo-coastal.png" width="720" height="257" alt="GS2" decoding="async" /><img className="gs2mark gs2mark-apex" src="/gs2-logo-apex.png" width="720" height="257" alt="" aria-hidden="true" decoding="async" />{/* DESIGN9: palette-matched wordmarks; CSS shows the one for the appearance */}

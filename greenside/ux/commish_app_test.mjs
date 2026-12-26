@@ -391,7 +391,7 @@ ok(lpg.errs.length === 0 && gmp.errs.length === 0, `9: no page errors (${[...lpg
   const cl = await post(`/api/org/${ORG}/league`, { name: "Club League" }, authH(MGRA));
   const lctx2 = await newCtx(MACC); await lctx2.addInitScript(([id, code, g]) => { if (!localStorage.getItem("gs:staff9:" + id)) localStorage.setItem("gs:staff9:" + id, JSON.stringify({ v: 1, league: { [code]: { grant: g, name: "Club League", at: Date.now() } }, cup: {} })); sessionStorage.setItem("gs:ctx9:mgmt:league:" + code, id); }, [MACC.id, cl.code, cl.adminSecret]); // CTX9 correction: seeded as Course Management keeps it (staff store + management context), not in the personal gs:leagues
   const lp2 = await newPage(lctx2);
-  await lp2.goto(`${base}/#/leagues/${cl.code}`, { waitUntil: "domcontentloaded" }); await lp2.waitForSelector(".lgx-tabs", { timeout: 12000 }).catch(() => {});
+  await lp2.goto(`${base}/#/leagues/${cl.code}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await lp2.waitForSelector(".lgx-tabs", { timeout: 12000 }).catch(() => {});
   await lp2.locator(".lgx-tabs .seg-btn", { hasText: "Roster" }).click().catch(() => {}); await lp2.waitForTimeout(300);
   ok(await lp2.locator('.cmx-card [data-testid="commish-club"]').isVisible() && await lp2.locator(".cmx-card .cmx-add").count() === 0, "11 club league: the Commissioners card says the club's staff run it");
   await shot(lp2, "league_club_commish_390", ["coastal"]);

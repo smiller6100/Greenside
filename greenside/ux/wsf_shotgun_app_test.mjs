@@ -56,7 +56,7 @@ try {
   ok(/Shotgun start: every group off together from its own hole/.test(sum) && !/Minutes apart/.test(sum), "choosing Shotgun explains the start and removes the tee-interval control");
   await shot(pg, "wsf_shotgun_setup_390", true);
   await pg.getByRole("button", { name: "Publish and open registration" }).click();
-  await pg.waitForURL(/#\/t\/[A-Z0-9]+/); CODE = pg.url().split("#/t/")[1];
+  await pg.waitForURL(/#\/t\/[A-Z0-9]+/); CODE = pg.url().split("#/t/")[1].split("?")[0]; // P13: staff run it at ?cm=<club>; golfers open the plain address
   await pg.waitForSelector(".tn-manage");
   const hero = (await pg.locator(".tn-hero").innerText()).replace(/\s+/g, " ");
   ok(/Registration open/.test(hero) && /Member Shotgun/.test(hero) && /Shotgun start/.test(hero) && /Gross stroke play/.test(hero), `the event page: registration open, shotgun start, gross stroke play ("${hero.slice(0, 120)}")`);
@@ -121,7 +121,7 @@ try {
   ok(await noHScroll(pg), "tee times at 390: no horizontal scroll");
   await shot(pg, "wsf_shotgun_teetimes_390", true);
   const W = await A.ctxFor(browser, OWN, { w: 1280 });
-  await W.pg.goto(`${A.base}/#/t/${CODE}`, { waitUntil: "domcontentloaded" }); await W.pg.waitForSelector(".tn-manage");
+  await W.pg.goto(`${A.base}/#/t/${CODE}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await W.pg.waitForSelector(".tn-manage");
   await W.pg.getByRole("tab", { name: /Tee times/ }).click(); await W.pg.waitForSelector(".tn-grp");
   const wide = await cardsInReadingOrder(W.pg, ".tn-groups .tn-grp");
   ok(eq(wide.map(holeOf), want19), `1280: in the multi-column grid the cards still read 1A, 1B, 2 ... 18 row by row (${wide.map(holeOf).slice(0, 5)} ...)`);
@@ -186,7 +186,7 @@ try {
   await cp.waitForSelector(".tn-hub");
   ok(/My tournaments/.test(await cp.locator(".tn-hub").innerText()) && /Member Shotgun/.test(await cp.locator(".tn-hub").innerText()), "Tournaments lists the event under My tournaments");
   // the organizer, opened from Course management, still goes back there
-  await W.pg.evaluate(() => sessionStorage.setItem("gs:tour:from", "#/org"));
+  // P13: the way back is part of the address (?cm=), so it survives a reload with no session marker
   await W.pg.reload({ waitUntil: "domcontentloaded" }); await W.pg.waitForSelector(".tn-event .tn-tabs");
   ok(await W.pg.getByRole("tab", { name: /Manage/ }).count() === 1 && (await W.pg.locator(".tn-head .backbtn").getAttribute("aria-label")) === "Back to Course management", "club staff who came from Course management keep their way back there");
 

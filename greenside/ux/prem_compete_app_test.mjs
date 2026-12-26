@@ -191,11 +191,11 @@ add("tn_new_options", "commish", `#/tournaments/new/${ORG}`, { preReady: ".tn-se
 add("tn_golfer_live", "member", `#/t/${T1}`, { ready: ".tn-me", big: true });
 add("tn_board", "member", `#/t/${T1}`, { preReady: ".tn-me", act: tab(/Leaderboard/), big: true });
 add("tn_teetimes", "member", `#/t/${T1}`, { preReady: ".tn-me", act: tab(/Tee times|Pairings|Groups/), big: true });
-add("tn_manage_live", "commish", `#/t/${T1}`, { preReady: ".tn-manage, .tn-me", act: tab(/Manage/), ready: ".tn-manage", big: true });
-add("tn_manage_open", "commish", `#/t/${T2}`, { preReady: ".tn-manage, .tn-me", act: tab(/Manage/), ready: ".tn-manage" });
-add("tn_add_golfer", "commish", `#/t/${T2}`, { preReady: ".tn-manage, .tn-me", act: async (p) => { await p.getByRole("tab", { name: /Manage/ }).click(); await p.getByRole("button", { name: "Add golfer" }).click(); }, ready: "[role=dialog]" });
+add("tn_manage_live", "commish", `#/t/${T1}?cm=${ORG}`, { preReady: ".tn-manage, .tn-me", act: tab(/Manage/), ready: ".tn-manage", big: true });
+add("tn_manage_open", "commish", `#/t/${T2}?cm=${ORG}`, { preReady: ".tn-manage, .tn-me", act: tab(/Manage/), ready: ".tn-manage" });
+add("tn_add_golfer", "commish", `#/t/${T2}?cm=${ORG}`, { preReady: ".tn-manage, .tn-me", act: async (p) => { await p.getByRole("tab", { name: /Manage/ }).click(); await p.getByRole("button", { name: "Add golfer" }).click(); }, ready: "[role=dialog]" });
 add("tn_enter", "new", `#/t/${T2}`, { ready: ".tn-me" });
-add("tn_empty_field", "commish", `#/t/${T3}`, { preReady: ".tn-manage, .tn-me", act: tab(/Manage/), ready: ".tn-manage" });
+add("tn_empty_field", "commish", `#/t/${T3}?cm=${ORG}`, { preReady: ".tn-manage, .tn-me", act: tab(/Manage/), ready: ".tn-manage" });
 add("tn_signed_out", "out", `#/t/${T2}`);
 add("tn_not_found", "out", "#/t/ZZZZZZ", { expect4xx: true });
 // Spectator + public boards

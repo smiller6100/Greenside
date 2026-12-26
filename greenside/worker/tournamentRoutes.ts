@@ -135,9 +135,14 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
   // Staff of the owning org may see their own event in any env; everyone else only where public access is open.
   let role: string | null = null;
   if (viewer && st.orgId) { try { const m: any = await (await orgStub(String(st.orgId)).fetch(`https://do/meta?accountId=${encodeURIComponent(viewer.id)}`)).json(); if (m.ok && m.env === String(st.env || "prod")) role = m.role || null; } catch { role = null; } }
-  const staff = !!role && can(role as any, "view");
+  let staff = !!role && can(role as any, "view");
   const tOwner = ownerOf("tournament", st), organizer = golferOrganizer(tOwner, await organizerKey(viewer?.id)); // COURSE-COMP — private organizer
   if (!publicEnvAllowed(String(st.env || "prod")) && !staff) return J({ ok: false, error: "not-found" }, 404); // COURSE-COMP: a private tournament follows the public gate exactly
+  // P13-NAV — this app says when the event is opened from personal golf (outside Course Management): the club's own staff
+  // then get exactly the golfer's view, and a live ticket without the staff flag. It only ever takes away; older builds
+  // send nothing and are answered as before.
+  const staffOf = staff && (!op || op === "series") && request.method === "GET" && request.headers.get("x-gs-ctx") === "golfer";
+  if (staffOf) { staff = false; role = null; }
   const guest = { guestPid: String(request.headers.get("x-tour-guest-pid") || "").slice(0, 40), guestToken: String(request.headers.get("x-tour-guest") || "").slice(0, 128) };
 
   if (!op && request.method === "GET") {
@@ -149,7 +154,7 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
       // An entrant who opens an official result re-syncs their own history record (covers a missed fan-out).
       if (viewer && r.me && (r.status === "finalized" || r.status === "corrected")) ctx.waitUntil(syncTournamentHistory(env, code, viewer.id).catch(() => 0));
     }
-    return J(r.ok && !(staff || organizer) ? publicEvent(r) : r, r.ok ? 200 : 400); // PRIV8 — allowlist incl. the route fields
+    return J(r.ok && !(staff || organizer) ? { ...publicEvent(r), ...(staffOf ? { staffOf: true } : {}) } : r, r.ok ? 200 : 400); // PRIV8 — allowlist incl. the route fields
   }
   if (op === "series" && request.method === "GET") { const sd = await seriesStandingsFor(env, code, String(st.orgId || ""), String(st.env || "prod")); return J(staff ? sd : publicSeries(maskSeries(sd, await ownSeriesKey(viewer?.id)))); } // PRIV8 — allowlist // T6 — names by each golfer's setting
   if (op && request.method === "POST") {

@@ -150,7 +150,7 @@ try {
   await adm({ action: "drawGroups" });
   ok((await tview()).status === "registration" && pids.every(Boolean), `setup: a club tournament with two entrants, registration open (${(await tview()).status})`);
   const S = await seeded(OWN); const sp = S.pg;
-  await sp.goto(`${A.base}/#/t/${T}`, { waitUntil: "domcontentloaded" }); await sp.getByRole("tab", { name: /Manage/ }).click();
+  await sp.goto(`${A.base}/#/t/${T}?cm=${org}`, { waitUntil: "domcontentloaded" }); await sp.getByRole("tab", { name: /Manage/ }).click();
   const ask = sp.locator("[data-testid=m9-ask-confirm]");
   await sp.getByRole("button", { name: "Start tournament" }).click();
   ok(await until(async () => await ask.count() === 1, 4000), "Start tournament asks first");

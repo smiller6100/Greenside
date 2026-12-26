@@ -136,10 +136,10 @@ try {
   const M = await ctxFor(MGR);
   const pg = M.pg;
   PERF.overview = await timeTo(pg, `${base}/#/org`, ".cm-hero");
-  await pg.waitForSelector(".cc-stat");
+  await pg.waitForSelector('[data-testid="cmd-card-tournaments"]');
   ok(await pg.locator("text=/Planned/").count() === 0, "overview: no 'Planned' placeholder anywhere");
-  ok(/competitions/i.test(await pg.locator(".cc-stat").innerText()), "overview: a real Competitions stat (replaces the planned leagues tile)");
-  ok(await pg.getByRole("button", { name: /Run a competition/ }).count() === 1, "overview: 'Run a competition' quick action for an event manager");
+  ok((await pg.locator(".cmd-card .t").allInnerTexts()).join() === "Outings,Tournaments,Leagues,Ryder Cup,Live Course,Reports", "overview: P13 one equal card per area, every format among them; a manager, who cannot change staff, gets Reports in that place");
+  ok(await pg.getByText(/Get started|Run a competition/).count() === 0, "overview: P13 no Get started section");
   await shot(pg, "overview_390_signature");
   await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(300);
   const navTxt = (await pg.locator(".cm-drawer-panel .cm-nav").innerText()).replace(/\s+/g, " ");
@@ -150,14 +150,15 @@ try {
   if (await pg.locator(".cm-drawer-panel").isVisible().catch(() => false)) { await pg.mouse.click(380, 400); await pg.waitForTimeout(250); }
 
   // ================================================================ 2. tournament
-  await pg.locator(".cm-botnav button", { hasText: "Compete" }).click();
+  await pg.locator(".cm-botnav button", { hasText: "Events" }).click();
   await pg.waitForSelector(".cc-switch");
-  ok(await pg.locator(".cc-switch button.on", { hasText: "Tournaments" }).count() === 1, "Compete opens the Tournaments section (its own section)");
+  ok(await pg.locator(".cc-switch button").count() === 4, "P13: Events holds all four formats side by side"); await pg.locator(".cc-switch button", { hasText: "Tournaments" }).click(); await pg.waitForSelector(".t5-orgtour");
+  ok(await pg.locator(".cc-switch button.on", { hasText: "Tournaments" }).count() === 1, "Tournaments is its own section");
   ok(await pg.locator(".t5-orgtour").count() === 1, "Tournaments section renders the club tournaments panel");
   ok(await pg.locator(".cc-scope").count() === 1, "boundary note: private events never appear here");
   await navTo(pg, "Outings"); await pg.waitForTimeout(200);
   ok(await pg.locator(".t5-orgtour").count() === 0, "Outings no longer carries the tournaments panel");
-  await pg.locator(".cm-botnav button", { hasText: "Compete" }).click(); await pg.waitForSelector(".t5-orgtour");
+  await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.waitForSelector(".cc-switch"); await pg.locator(".cc-switch button", { hasText: "Tournaments" }).click(); await pg.waitForSelector(".t5-orgtour");
   await shot(pg, "tournaments_empty_390_signature");
   await pg.getByRole("link", { name: /New tournament/ }).click();
   await pg.waitForSelector(".tn-setup");
@@ -167,7 +168,7 @@ try {
   await pg.locator(".cp-tees button", { hasText: "Blue" }).click().catch(() => {}); await pg.locator(".cp-sheet .ag-done").click();
   await pg.getByRole("button", { name: "Publish and open registration" }).click();
   await pg.waitForURL(/#\/t\/[A-Z0-9]+/);
-  const TCODE = pg.url().split("#/t/")[1];
+  const TCODE = pg.url().split("#/t/")[1].split("?")[0];
   await pg.waitForSelector(".tn-hero .cx-title");
   ok(await pg.getByRole("tab", { name: "Manage" }).getAttribute("aria-selected") === "true", "tournament: staff land on Manage after publishing");
   ok(await pg.locator(".cc-own-chip").count() === 0, "club tournament carries no private chip");
@@ -212,7 +213,7 @@ try {
   await shot(pg, "leagues_create_390_signature");
   await pg.getByRole("button", { name: "Create and set up" }).click();
   await pg.waitForURL(/#\/leagues\/[A-Z0-9]+/);
-  const LCODE = pg.url().split("#/leagues/")[1];
+  const LCODE = pg.url().split("#/leagues/")[1].split("?")[0];
   // CTX9 correction: this asserted the defect (the club grant stored in the golfer's personal list gs:leagues, which is
   // what put the club league in the manager's "My leagues"). The grant is staff authority: account-scoped store, and it
   // is presented with its own account.
@@ -335,7 +336,7 @@ try {
   // ================================================================ 6. viewer: read-only status
   const V = await ctxFor(VIEW);
   await V.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await V.pg.waitForSelector(".cm-hero");
-  await V.pg.locator(".cm-botnav button", { hasText: "Compete" }).click(); await V.pg.waitForSelector(".cc-switch");
+  await V.pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await V.pg.waitForSelector(".cc-switch");
   await V.pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); await V.pg.waitForSelector(".cc-row");
   ok(await V.pg.locator(".cc-row.ro").count() === 1 && await V.pg.locator("button.cc-row").count() === 0, "viewer: league row is read-only");
   ok(await V.pg.getByRole("button", { name: "New league" }).count() === 0, "viewer: no New league");
@@ -354,7 +355,7 @@ try {
       for (const sec of ["Tournaments", "Leagues", "Ryder Cup"]) {
         const t0 = Date.now();
         if (w > 800) await p.locator(".cm-side .cm-nav button", { hasText: sec }).click();
-        else { await p.locator(".cm-botnav button", { hasText: "Compete" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: sec }).click(); }
+        else { await p.locator(".cm-botnav button", { hasText: "Events" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: sec }).click(); }
         await p.waitForSelector(sec === "Tournaments" ? ".t5-orgtour-row" : ".cc-row");
         if (ap === "coastal") PERF[`${sec}_${w}`] = Date.now() - t0;
         await p.waitForTimeout(150);
@@ -377,7 +378,7 @@ try {
   { const C = await ctxFor(MGR, { w: 390, h: 844 }); const p = C.pg;
     await p.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".cm-hero");
     await p.evaluate(() => { document.documentElement.style.zoom = "1.3"; });
-    await p.locator(".cm-botnav button", { hasText: "Compete" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: "Leagues" }).click(); await p.waitForSelector(".cc-row"); await p.waitForTimeout(200);
+    await p.locator(".cm-botnav button", { hasText: "Events" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: "Leagues" }).click(); await p.waitForSelector(".cc-row"); await p.waitForTimeout(200);
     const clip = await p.evaluate(() => [...document.querySelectorAll(".cc-switch button, .cc-chip, .cc-head h3, .cc-head .cm-btn")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).length);
     ok(clip === 0, "zoom 130%: no clipped switch / chip / header");
     await shot(p, "leagues_390_signature_zoom130");
@@ -392,7 +393,7 @@ try {
     const RM = await ctxFor(R);
     const rp = RM.pg;
     await rp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await rp.waitForSelector(".cm-hero");
-    await rp.locator(".cm-botnav button", { hasText: "Compete" }).click(); await rp.waitForSelector(".cc-switch");
+    await rp.locator(".cm-botnav button", { hasText: "Events" }).click(); await rp.waitForSelector(".cc-switch");
     await rp.locator(".cc-switch button", { hasText: "Ryder Cup" }).click(); await rp.waitForSelector("button.cc-row");
     await rp.locator("button.cc-row", { hasText: "Lakeside Member Cup" }).click();
     await rp.waitForURL(/#\/cup\/[A-Z0-9]+/); await rp.waitForSelector(".frame");
@@ -404,7 +405,7 @@ try {
     // second tab on the club league, opened the same way
     const lp = await RM.ctx.newPage(); lp.setDefaultTimeout(9000);
     await lp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await lp.waitForSelector(".cm-hero");
-    await lp.locator(".cm-botnav button", { hasText: "Compete" }).click(); await lp.waitForSelector(".cc-switch");
+    await lp.locator(".cm-botnav button", { hasText: "Events" }).click(); await lp.waitForSelector(".cc-switch");
     await lp.locator(".cc-switch button", { hasText: "Leagues" }).click(); await lp.waitForSelector("button.cc-row");
     await lp.locator("button.cc-row", { hasText: "Tuesday Men's League" }).click();
     await lp.waitForURL(/#\/leagues\/[A-Z0-9]+/); await lp.waitForSelector(".lgx-season-nm");
@@ -442,7 +443,7 @@ try {
     async function pg_reopen_check() {
       const M2 = await ctxFor(MGR); const p2 = M2.pg;
       await p2.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p2.waitForSelector(".cm-hero");
-      await p2.locator(".cm-botnav button", { hasText: "Compete" }).click(); await p2.waitForSelector(".cc-switch");
+      await p2.locator(".cm-botnav button", { hasText: "Events" }).click(); await p2.waitForSelector(".cc-switch");
       await p2.locator(".cc-switch button", { hasText: "Leagues" }).click(); await p2.waitForSelector("button.cc-row");
       await p2.locator("button.cc-row", { hasText: "Tuesday Men's League" }).click();
       await p2.waitForURL(/#\/leagues\/[A-Z0-9]+/); await p2.waitForSelector(".lgx-season-nm");
