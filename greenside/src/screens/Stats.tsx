@@ -4,6 +4,9 @@ import { fmtIndex } from "../lib/golf";
 import { useHandicap } from "../lib/handicap";
 import { eligibleForIndividualStats, historyForDisplay, isFinalized, isIndividualEligible } from "../lib/history";
 import { personalBests } from "../lib/highlights";
+import { isSimulator } from "../lib/simRecord";
+import { simBests, simEntries, simMetrics } from "../lib/simStats"; // Package 13 M: simulator rounds, kept apart
+import { PlaceTabs, SideBySide, SimRecords, type Place } from "../components/SimBits";
 import { getAccount, unassociatedGuestCount } from "../lib/account";
 import { dataSourceNote } from "../lib/dataSource"; // [CLEAN8]
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
@@ -72,7 +75,7 @@ export default function Stats() {
   // individual gross/FIR/GIR/putts/differential.
   const eligible = useMemo(() => eligibleForIndividualStats(settled, "prod"), [settled]);
   const shownRounds = useMemo(() => historyForDisplay(rawRounds, "prod"), [rawRounds]);
-  const played = shownRounds.length;
+  const played = shownRounds.filter((r) => !isSimulator(r)).length;
   // STATS9 — why there is nothing to show, honestly: rounds still in progress are not "team or scramble play".
   const inProgress = useMemo(() => shownRounds.filter((r) => !isFinalized(r) && isIndividualEligible(r)).length, [shownRounds]);
   const rawRms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
@@ -85,7 +88,13 @@ export default function Stats() {
     fetch(`/api/courses/canonical?ids=${encodeURIComponent(ids.slice(0, 200).join(","))}`).then((r) => r.json()).then((j: any) => { if (live && j && j.ok) setCanon((m) => ({ ...m, ...(j.ids || {}) })); }).catch(() => {});
     return () => { live = false; };
   }, [rawRms]); // eslint-disable-line react-hooks/exhaustive-deps
-  const allRms = useMemo(() => canonicalizeCourses(rawRms, canon), [rawRms, canon]);
+  // Outdoor (as always) unless the golfer picks otherwise; the choice only exists once a simulator round does.
+  const sims = useMemo(() => simEntries(rawRounds, "prod"), [rawRounds]);
+  const sb = useMemo(() => simBests(sims), [sims]);
+  const [placeSel, setPlace] = useState<Place | null>(null);
+  const place: Place = !sims.length ? "outdoor" : placeSel ?? (rawRms.length ? "outdoor" : "simulator");
+  const outRms = useMemo(() => canonicalizeCourses(rawRms, canon), [rawRms, canon]);
+  const allRms = useMemo(() => (place === "outdoor" ? outRms : place === "simulator" ? simMetrics(sims, false) : [...outRms, ...simMetrics(sims, true)]), [place, outRms, sims]);
   // WS-H — performance filters (date range / format / course). They narrow the PERFORMANCE figures only; the
   // handicap estimate and personal bests always use the full eligible history (an index is never "filtered").
   const [filter, setFilter] = useState<StatsFilter>(DEFAULT_FILTER);
@@ -130,7 +139,7 @@ export default function Stats() {
     return { fw, holes, girC, girElig, putts, puttsN, byPar, dist, distTotal, putt1, putt3, scrTries, scrMade, excl, score: scoringSummary(rms) };
   }, [rms, N]);
 
-  const hasAny = allRms.length > 0;
+  const hasAny = allRms.length > 0 || sims.length > 0;
   const src = dataSourceNote({ signedIn: !!getAccount(), syncing, syncOk, deviceOnly: getAccount() ? unassociatedGuestCount() : 0 }); // [CLEAN8]
   const hasStats = !!agg && (agg.fw.opps > 0 || agg.girElig > 0 || agg.puttsN > 0);
 
@@ -174,13 +183,18 @@ export default function Stats() {
             {hcpStatus === "unavailable" && (
               <div className="st-unavail">Can’t confirm which rounds are settled right now — these figures may update once it reconciles. Retrying…</div>
             )}
-            <div className="st-hcp">
+            {sims.length > 0 && <PlaceTabs place={place} setPlace={(p) => { setPlace(p); setFilter(DEFAULT_FILTER); }} />}
+            {place !== "simulator" && <><div className="st-hcp">
               <div className="st-hcp-v">{hcpStatus === "unavailable" ? "n/a" : !hcpReady ? "…" : hcp ? fmtIndex(hcp.index) : "–"}</div>
-              <div className="st-hcp-l"><b>GS2 estimate</b><span>{hcpStatus === "unavailable" ? "unavailable — retrying" : !hcpReady ? "calculating…" : hcp ? `unofficial · best ${hcp.used} of your last ${hcp.n} eligible` : `building — ${seed ? "" : "enter your index, or "}play ${Math.max(0, 3 - allRms.length)} more eligible round${3 - allRms.length === 1 ? "" : "s"}`}</span></div>
+              <div className="st-hcp-l"><b>GS2 estimate{sims.length ? " (outdoor)" : ""}</b><span>{hcpStatus === "unavailable" ? "unavailable — retrying" : !hcpReady ? "calculating…" : hcp ? `unofficial · best ${hcp.used} of your last ${hcp.n} eligible` : `building — ${seed ? "" : "enter your index, or "}play ${Math.max(0, 3 - outRms.length)} more eligible round${3 - outRms.length === 1 ? "" : "s"}`}</span></div>
             </div>
-            {renderSeed()}
-            <FilterBar filter={filter} setFilter={setFilter} kinds={opts.kinds} courses={opts.courses} />
-            {!agg ? (
+            {renderSeed()}</>}
+            {place === "simulator" && <SimRecords b={sb} />}
+            {place === "all" && <SideBySide out={scoringSummary(outRms)} sim={sb} />}
+            {allRms.length > 0 && <FilterBar filter={filter} setFilter={setFilter} kinds={opts.kinds} courses={opts.courses} />}
+            {!allRms.length ? (
+              <p className="hint left" data-testid="st-noholes">{place === "outdoor" ? "No outdoor rounds yet." : "Enter scores and par hole by hole to see more here."}</p>
+            ) : !agg ? (
               <div className="st-nomatch" role="status">
                 <p>No eligible rounds match {describeFilter(filter, opts.courses.find((c) => c.key === filter.course)?.label)}.</p>
                 <button className="ghostbtn st-clear" onClick={() => setFilter(DEFAULT_FILTER)}>Show all rounds</button>
@@ -189,10 +203,10 @@ export default function Stats() {
             <p className="st-sample" role="status">
               <b>{plural(N, "round")}</b> · {agg.holes} holes{filtered ? <> · {describeFilter(filter, opts.courses.find((c) => c.key === filter.course)?.label)}</> : null}
               {agg.score.partial.length ? <span className="st-sample-x"> · {agg.score.partial.length} partial</span> : null}
-              {allRms.length !== played ? <span className="st-sample-x"> · team and scramble rounds are participation only and never counted</span> : null}
+              {place === "outdoor" && allRms.length !== played ? <span className="st-sample-x"> · team and scramble rounds are participation only and never counted</span> : null}
             </p>
 
-            <ScoringTiles s={agg.score} hasPutts={hasStats && agg.puttsN > 0} />
+            {place !== "all" && <ScoringTiles s={agg.score} hasPutts={hasStats && agg.puttsN > 0} />}
             {agg.score.partial.length > 0 && <PartialNote rounds={agg.score.partial} />}
             {agg.excl.length > 0 && <Exclusions list={agg.excl} />}
 
@@ -202,7 +216,7 @@ export default function Stats() {
               <section className="st-section s9-card" aria-labelledby="s9-green-h">
                 <h3 className="st-h" id="s9-green-h">Greens &amp; putting</h3>
                 <div className="st-bars">
-                  {agg.girElig > 0 && <Meter label="Greens in regulation" n={agg.girC} d={agg.girElig} sub={`${agg.girC} of ${plural(agg.girElig, "hole")} with putts`} />}
+                  {agg.girElig > 0 && <Meter label="Greens in regulation" n={agg.girC} d={agg.girElig} sub={`${agg.girC} of ${plural(agg.girElig, "hole")}${place === "outdoor" ? " with putts" : ""}`} />}
                   {agg.puttsN > 0 && <Meter label="One-putt holes" n={agg.putt1} d={agg.puttsN} sub={`${agg.putt1} of ${agg.puttsN}`} />}
                   {agg.puttsN > 0 && <Meter label="Three-putt holes" n={agg.putt3} d={agg.puttsN} sub={`${agg.putt3} of ${agg.puttsN} · lower is better`} warn />}
                   {agg.scrTries > 0 && <Meter label="Scrambling" n={agg.scrMade} d={agg.scrTries} sub={`par saved on ${agg.scrMade} of ${plural(agg.scrTries, "green")} missed`} />}
@@ -229,7 +243,7 @@ export default function Stats() {
               {agg.distTotal > 0 && <Distribution dist={agg.dist} total={agg.distTotal} />}
             </section>
 
-            {trend.rounds.length >= 2 && (
+            {place !== "all" && trend.rounds.length >= 2 && (
               <section className="st-section s9-card" aria-labelledby="s9-trend-h">
                 <h3 className="st-h" id="s9-trend-h">Recent rounds <span className="st-h-sub">{trend.mode === "18" ? "18-hole rounds, vs par" : "average vs par per hole"}</span></h3>
                 <Trend rounds={trend.rounds} mode={trend.mode} />
@@ -237,7 +251,7 @@ export default function Stats() {
             )}
 
             {(() => {
-              if (!pb || pb.rounds === 0) return null;
+              if (place === "simulator" || !pb || pb.rounds === 0) return null;
               const fmtWhen = (t: number) => t ? new Date(t).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "";
               const items: { label: string; val: string; sub: string }[] = [];
               if (pb.mostBirdies) items.push({ label: "Most birdies+", val: String(pb.mostBirdies.birdies + pb.mostBirdies.eagles), sub: `${pb.mostBirdies.course || "—"} · ${fmtWhen(pb.mostBirdies.when)}` });
@@ -247,7 +261,7 @@ export default function Stats() {
               if (!items.length) return null;
               return (
                 <section className="st-section" aria-labelledby="s9-pb-h">
-                  <h3 className="st-h" id="s9-pb-h">Personal bests <span className="st-h-sub">all time</span></h3>
+                  <h3 className="st-h" id="s9-pb-h">{sims.length ? "Outdoor bests" : "Personal bests"} <span className="st-h-sub">all time</span></h3>
                   <div className="st-pbs">
                     {items.map((it, i) => (
                       <div className="st-pb" key={i}><b>{it.val}</b><span className="st-pb-l">{it.label}</span><span className="st-pb-s">{it.sub}</span></div>
@@ -257,7 +271,7 @@ export default function Stats() {
               );
             })()}
 
-            {clubs.length > 0 && (
+            {place !== "simulator" && clubs.length > 0 && (
               <section className="st-section" aria-labelledby="s9-club-h">
                 <h3 className="st-h" id="s9-club-h">Club distances <span className="st-h-sub">your tracked shots</span></h3>
                 <div className="st-clubs">
@@ -426,13 +440,13 @@ function FilterBar({ filter, setFilter, kinds, courses }: { filter: StatsFilter;
           {(Object.keys(RANGE_LABEL) as RangeKey[]).map((k) => <option key={k} value={k}>{RANGE_LABEL[k]}</option>)}
         </select>
       </label>
-      <label className="st-fsel"><span>Format</span>
+      {kinds.length > 0 && <label className="st-fsel"><span>Format</span>
         <select value={filter.kind} onChange={(e) => setFilter({ ...filter, kind: e.target.value as KindKey })}>
           <option value="all">{KIND_LABEL.all}</option>
           {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
           {filter.kind !== "all" && !kinds.includes(filter.kind) ? <option value={filter.kind}>{KIND_LABEL[filter.kind]}</option> : null}
         </select>
-      </label>
+      </label>}
       <label className="st-fsel"><span>Course</span>
         <select value={filter.course} onChange={(e) => setFilter({ ...filter, course: e.target.value })}>
           <option value="">All courses</option>
