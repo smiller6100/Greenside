@@ -19,7 +19,7 @@ async function call<T>(path: string, method = "GET", body?: any): Promise<Res<T>
   } catch { return { ok: false, error: "offline", status: 0 }; }
 }
 export const friendList = () => call<FriendList>("/api/friends");
-export const friendRequest = (who: { username: string } | { code: string }) => call<{ state: "sent" | "friends"; id: string; name: string }>("/api/friends/request", "POST", who);
+export const friendRequest = (who: { username: string } | { code: string }) => call<{ state: "sent" | "friends" | "incoming"; id: string; name: string }>("/api/friends/request", "POST", who);
 export const friendRespond = (id: string, accept: boolean) => call<{ state: string }>("/api/friends/respond", "POST", { id, accept });
 export const friendCancel = (id: string) => call("/api/friends/cancel", "POST", { id });
 export const friendRemove = (id: string) => call("/api/friends/remove", "POST", { id });

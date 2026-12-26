@@ -100,17 +100,9 @@ export async function handleFriends(env: Env, request: Request, path: string, d:
     const o = await json(await own(a, "/fr/out", "POST", { id: target, name, username }));
     if (!o || !o.ok) return J({ ok: false, error: (o && o.error) || "failed" }, 409);
     if (o.state === "friends") return J({ ok: true, state: "friends", id: target, name });
-    if (o.state === "incoming") {                                // they had already asked me: this is my acceptance
-      const acc = await json(await own(a, "/fr/accept", "POST", { id: target }));
-      if (!acc || !acc.ok) return J({ ok: false, error: (acc && acc.error) || "failed" }, 409);
-      await peer(env, target, "/fr-peer/accepted", { from: a.id, name: acc.me?.name, username: acc.me?.username });
-      return J({ ok: true, state: "friends", id: target, name });
-    }
-    const inc = await json(await peer(env, target, "/fr-peer/incoming", { from: a.id, name: o.me?.name, username: o.me?.username }));
-    if (inc && inc.state === "friends") {                        // crossed requests: complete my side
-      await profile(env, a.id).fetch("https://do/fr-peer/accepted", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: target, name: inc.name || name, username: inc.username || username }) });
-      return J({ ok: true, state: "friends", id: target, name });
-    }
+    // They had already asked. That request is still theirs to be answered: asking back is not an acceptance.
+    if (o.state === "incoming") return J({ ok: true, state: "incoming", id: target, name });
+    await peer(env, target, "/fr-peer/incoming", { from: a.id, name: o.me?.name, username: o.me?.username });
     return J({ ok: true, state: "sent", id: target, name });
   }
 

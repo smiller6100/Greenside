@@ -51,7 +51,7 @@ export default function Friends() {
     setBusy("add"); setMsg(null);
     // An account id (the friend code) starts "a_"; anything else is a username.
     const r = await friendRequest(/^a_[A-Za-z0-9]{6,}$/.test(v) ? { code: v } : { username: v });
-    if (r.ok) { setWho(""); setMsg({ text: r.state === "friends" ? `You and ${r.name} are now friends.` : `Request sent to ${r.name}. They will appear here once they accept.` }); }
+    if (r.ok) { setWho(""); setMsg({ text: r.state === "friends" ? `You and ${r.name} are already friends.` : r.state === "incoming" ? `${r.name} has already sent you a request. Accept or decline it below.` : `Request sent to ${r.name}. They will appear here once they accept.` }); }
     else setMsg({ text: friendErr(r.error), err: true });
     await load(); setBusy("");
   };

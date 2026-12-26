@@ -59,6 +59,10 @@ ok((await inc.count()) === 1 && /Ben Ross\s*@ben_golf/.test(await inc.innerText(
 ok((await inc.locator("button").allInnerTexts()).join("|") === "Accept|Decline|Block", "1: she can Accept, Decline or Block");
 await layout(A.pg, "1 Ana 390 (request waiting)");
 await shot(A.pg, "wsg_friends_request_390.png");
+// P13, owner report: typing the username of someone whose request is waiting must not accept it.
+await A.pg.locator('[data-testid="fr-add-in"]').fill("@ben_golf"); await A.pg.locator('[data-testid="fr-add-in"]').press("Enter");
+await until(async () => /already sent you a request/.test(await msg(A.pg).innerText()));
+ok((await msg(A.pg).innerText()) === "Ben Ross has already sent you a request. Accept or decline it below." && (await inc.count()) === 1 && (await A.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 0, "1: Ana adds Ben while his request waits: she is not made his friend, and is told to accept or decline");
 await inc.locator("button", { hasText: "Accept" }).click();
 await until(async () => (await A.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 1);
 ok((await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0 && /Ben Ross/.test(await A.pg.locator('[data-testid="fr-friends"] .fr-row').innerText()) && (await msg(A.pg).innerText()) === "You and Ben Ross are now friends.", "1: after Accept, Ben is in Ana's friends and the request is gone");

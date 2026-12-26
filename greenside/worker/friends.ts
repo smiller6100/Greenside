@@ -105,12 +105,8 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
     if (!exists || (await s.get("blk:" + from))) return J({ ok: true, state: "sent" });
     if (await s.get("fr2:" + from)) return J({ ok: true, state: "friends", ...mine });
     const name = cleanName(b.name) || "Golfer", username = cleanUser(b.username);
-    if (await s.get("frq:out:" + from)) {                       // both asked each other: that is an acceptance
-      if ((await countPrefix(s, "fr2:")) >= FR_MAX_FRIENDS) return J({ ok: true, state: "sent" });
-      await s.put("fr2:" + from, { id: from, name, username, since: Date.now() }); await s.delete("frq:out:" + from);
-      await partnerAdd(s, from, name);
-      return J({ ok: true, state: "friends", ...mine });
-    }
+    // Two golfers who asked each other at the same moment each get the other's request to answer. Nothing but a tap on
+    // Accept makes a friendship (owner, 2026-12-26).
     if (!(await s.get("frq:in:" + from))) {
       // Device accounts (no username) cost nothing to make, so together they may hold only a small share of the
       // inbox, and the OLDEST of them gives way to a newer request. A flood of throwaway accounts can therefore
@@ -136,7 +132,7 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
     if (out) {
       const name = cleanName(b.name) || cleanName(out.name) || "Golfer";
       await s.put("fr2:" + from, { id: from, name, username: cleanUser(b.username) || out.username || null, since: Date.now() });
-      await s.delete("frq:out:" + from); await partnerAdd(s, from, name);
+      await s.delete(["frq:out:" + from, "frq:in:" + from]); await partnerAdd(s, from, name);
     }
     return J({ ok: true });
   }
@@ -171,7 +167,7 @@ export async function friendsOwn(s: S, request: Request, path: string): Promise<
     const mine = await me(s);
     if (await s.get("blk:" + id)) return J({ ok: false, error: "blocked-by-you" }, 409);
     if (await s.get("fr2:" + id)) return J({ ok: true, state: "friends", me: mine });
-    if (await s.get("frq:in:" + id)) return J({ ok: true, state: "incoming", me: mine });   // they already asked: accept instead
+    if (await s.get("frq:in:" + id)) return J({ ok: true, state: "incoming", me: mine });   // they already asked: the golfer is shown that request to accept or decline
     if (!(await s.get("frq:out:" + id))) {
       if ((await countPrefix(s, "frq:out:")) >= FR_MAX_PENDING) return J({ ok: false, error: "too-many-pending" }, 409);
       if ((await countPrefix(s, "fr2:")) >= FR_MAX_FRIENDS) return J({ ok: false, error: "too-many-friends" }, 409);
@@ -186,7 +182,7 @@ export async function friendsOwn(s: S, request: Request, path: string): Promise<
     if (inc) {
       if ((await countPrefix(s, "fr2:")) >= FR_MAX_FRIENDS) return J({ ok: false, error: "too-many-friends" }, 409);
       await s.put("fr2:" + id, { id, name: cleanName(inc.name) || "Golfer", username: inc.username || null, since: Date.now() });
-      await s.delete("frq:in:" + id); await partnerAdd(s, id, cleanName(inc.name) || "Golfer");
+      await s.delete(["frq:in:" + id, "frq:out:" + id]); await partnerAdd(s, id, cleanName(inc.name) || "Golfer");
     }
     return J({ ok: true, me: mine });
   }

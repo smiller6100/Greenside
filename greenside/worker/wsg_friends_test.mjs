@@ -151,9 +151,21 @@ const leaks = (r) => /Zqx Links|WSGA1|WSGA2|Secretpartner/.test(r._text);
   ok(byCode.ok === true && byCode.state === "sent" && (await get("/api/friends", EVE)).incoming.some((x) => x.id === CAL.id), "E: a friend code sends a request, never a friendship");
   const badCode = await post("/api/friends/request", CAL, { code: "a_NOSUCHACCOUNT00" });
   ok(badCode.s === 404 && badCode.error === "not-found", "E: an unknown code finds nobody");
-  // crossed requests become a friendship
+  // P13, owner report: asking someone who already asked you used to accept their request without showing it
   const cross = await post("/api/friends/request", EVE, { username: "cal_golf" });
-  ok(cross.state === "friends" && (await get("/api/friends", CAL)).friends.some((f) => f.id === EVE.id) && (await get("/api/friends", EVE)).friends.some((f) => f.id === CAL.id), "E: asking someone who already asked you makes you friends");
+  const [le, lc] = [await get("/api/friends", EVE), await get("/api/friends", CAL)];
+  ok(cross.state === "incoming" && !le.friends.some((f) => f.id === CAL.id) && !lc.friends.some((f) => f.id === EVE.id) && le.incoming.some((f) => f.id === CAL.id), "E: asking someone who already asked you makes nobody friends; their request is still waiting for an answer");
+  ok((await view(EVE, CAL)).s === 403 && (await view(CAL, EVE)).s === 403, "E: and neither can see the other");
+  const no = await post("/api/friends/respond", EVE, { id: CAL.id, accept: false });
+  ok(no.state === "declined" && !(await get("/api/friends", EVE)).incoming.length && !(await get("/api/friends", CAL)).outgoing.some((f) => f.id === EVE.id), "E: and it can be declined");
+  // both ask at the same moment: each gets a request to answer, never a friendship
+  await Promise.all([post("/api/friends/request", EVE, { username: "cal_golf" }), post("/api/friends/request", CAL, { code: EVE.id })]);
+  const [se, sc] = [await get("/api/friends", EVE), await get("/api/friends", CAL)];
+  ok(!se.friends.some((f) => f.id === CAL.id) && !sc.friends.some((f) => f.id === EVE.id) && (se.incoming.some((f) => f.id === CAL.id) || sc.incoming.some((f) => f.id === EVE.id)), "E: two requests at the same moment do not make a friendship either");
+  const [who, other] = se.incoming.some((f) => f.id === CAL.id) ? [EVE, CAL] : [CAL, EVE];
+  const yes = await post("/api/friends/respond", who, { id: other.id, accept: true }); const [a1, a2] = [await get("/api/friends", who), await get("/api/friends", other)];
+  ok(yes.state === "friends" && a1.friends.some((f) => f.id === other.id) && a2.friends.some((f) => f.id === who.id) && ![a1, a2].some((l) => [...l.incoming, ...l.outgoing].some((f) => f.id === who.id || f.id === other.id)), "E: one tap on Accept makes them friends on both sides, with nothing left waiting");
+  ok((await post("/api/friends/request", EVE, { username: "cal_golf" })).state === "friends", "E: asking an existing friend changes nothing");
   // rate limit: 20 requests an hour per account
   const SPAM = await signup("spam_golf", "Spam");
   let limited = 0, lastOk = 0;
