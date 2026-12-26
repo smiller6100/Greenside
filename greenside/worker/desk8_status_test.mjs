@@ -53,7 +53,7 @@ ok(NO_VALUE === "–" && cell("") === "–" && cell("-") === "–" && cell("—"
 ok(plural(1, "tournament") === "1 tournament" && plural(2, "tournament") === "2 tournaments" && plural(0, "league") === "0 leagues" && plural(1, "Cup") === "1 Cup" && plural(3, "match", "matches") === "3 matches", "pluralization");
 
 // --- desktop rail: route -> golfer-menu item
-const R = { "": "everyday", "#/": "everyday", "#/cup": "cup", "#/cup/ABC123": "cup", "#/tournaments": "tournaments", "#/t/T1": "tournaments", "#/leagues/L1": "leagues", "#/history": "history", "#/import": "history", "#/stats": "stats", "#/bag": "bag", "#/profile": "settings", "#/friends": "settings", "#/org": null, "#/watch/a/b": null };
+const R = { "": "everyday", "#/": "everyday", "#/cup": "cup", "#/cup/ABC123": "cup", "#/tournaments": "tournaments", "#/t/T1": "tournaments", "#/leagues/L1": "leagues", "#/history": "history", "#/import": "history", "#/stats": "stats", "#/bag": "bag", "#/profile": "settings", "#/friends": "friends", "#/org": null, "#/watch/a/b": null };
 for (const [h, want] of Object.entries(R)) ok(navIdOf(h) === want, `rail: ${h || "(home)"} -> ${want} (got ${navIdOf(h)})`);
 
 console.log(`\nDESK8 status + shell routing: ${pass} passed, ${fail} failed`);

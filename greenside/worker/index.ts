@@ -10,7 +10,7 @@ import { validLatLng } from "./geoValid"; // P10-F
 import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCards"; // P11-A/B
 import { applyTeeCards } from "./teeCards"; // tee categories
 import { courseGate, sandboxGate, namesSandbox } from "./compGate"; // P11-4 (review 3): one fail-closed gate
-import { handleFriends, endFriendship } from "./friendRoutes"; // Workstream G
+import { handleFriends, endFriendship, findable } from "./friendRoutes"; // Workstream G
 import { friendIdOk } from "./friends";
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
@@ -3056,6 +3056,7 @@ const app = {
       if (rl.limited) return rlReject(rl);
       const rec: any = await (await credStub(env, uname).fetch("https://do/record")).json().catch(() => null);
       if (!rec || !rec.exists || !rec.accountId) return Response.json({ ok: true, found: false });
+      if (rec.accountId !== a.id && !(await findable(env, String(rec.accountId), a.id))) return Response.json({ ok: true, found: false }); // their discoverability choice
       // Minimal identity lookup — just the display name, not the full card/history.
       const idn: any = await (await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(rec.accountId)).fetch("https://do/ident")).json().catch(() => null);
       const name = idn && idn.name ? String(idn.name).slice(0, 40) : uname;

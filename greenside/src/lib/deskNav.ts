@@ -14,6 +14,7 @@ export function navIdOf(hash: string): GolferNavId | null {
   if (h.startsWith("#/history") || h.startsWith("#/import")) return "history";
   if (h.startsWith("#/stats")) return "stats";
   if (h.startsWith("#/bag")) return "bag";
-  if (h.startsWith("#/profile") || h.startsWith("#/friends")) return "settings";
+  if (h.startsWith("#/friends")) return "friends";
+  if (h.startsWith("#/profile")) return "settings";
   return null;
 }

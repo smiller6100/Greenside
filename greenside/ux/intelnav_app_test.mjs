@@ -125,7 +125,7 @@ const timed = async (label, pg, hash, sel) => {
 };
 const menuLabels = async (pg) => pg.$$eval(".drawer-nav button", (bs) => bs.map((b) => b.textContent.replace(/\s+/g, " ").trim().replace(/\s*\d+$/, "")));
 const openMenu = async (pg) => { await pg.locator(".gs-topbar-btn").first().click(); await pg.waitForSelector(".drawer-nav button", { timeout: 5000 }); await pg.waitForTimeout(250); };
-const GOLFER_MENU = ["Everyday golf", "Ryder Cup", "Tournaments", "Leagues", "History", "Stats", "My Bag", "Settings"];
+const GOLFER_MENU = ["Everyday golf", "Ryder Cup", "Tournaments", "Leagues", "History", "Stats", "My Bag", "Friends", "Settings"]; // P13: + Friends (owner)
 
 // ===== 1. Golfer menu (signed in, no club) in three appearances =====
 for (const mode of ["coastal", "apex", "lowpower"]) {
@@ -135,8 +135,8 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
   await openMenu(pg);
   await sleep(500); // membership answer arrives
   const labels = await menuLabels(pg);
-  ok(JSON.stringify(labels) === JSON.stringify(GOLFER_MENU), `[${mode}] golfer menu is exactly the eight golf destinations (${labels.join(" | ")})`);
-  ok(!labels.some((l) => /Outing dashboard|Clubhouse|Course management|Admin|Friends|Import/.test(l)), `[${mode}] no facility dashboards or management items for an ordinary golfer`);
+  ok(JSON.stringify(labels) === JSON.stringify(GOLFER_MENU), `[${mode}] golfer menu is exactly the nine golf destinations (${labels.join(" | ")})`);
+  ok(!labels.some((l) => /Outing dashboard|Clubhouse|Course management|Admin|Import/.test(l)), `[${mode}] no facility dashboards or management items for an ordinary golfer`);
   const seps = await pg.$$eval(".drawer-sep", (xs) => xs.map((x) => x.textContent.trim()));
   ok(JSON.stringify(seps) === JSON.stringify(["Play", "My golf"]), `[${mode}] two groups: Play, My golf (${seps})`);
   const hs = await pg.$$eval(".drawer-nav button", (bs) => bs.map((b) => Math.round(b.getBoundingClientRect().height)));
@@ -150,21 +150,21 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
   if (mode === "coastal") {
     await pg.locator(".drawer-nav button", { hasText: "Settings" }).click(); await sleep(500);
     ok(/#\/profile/.test(pg.url()), "Settings opens the account settings");
-    ok(await pg.locator(".pf-link", { hasText: "Friends" }).count() === 1, "Friends lives in Settings now (not lost)");
+    ok(await pg.locator(".pf-link", { hasText: "Friends" }).count() === 0, "Friends is in the menu, so Settings does not list it a second time (P13)");
     await pg.goto(`${base}/#/history`, { waitUntil: "load" }); await sleep(500);
     ok(await pg.locator(".hist-import").count() === 1, "Import a scorecard lives in History (not lost)");
   }
   await ctx.close();
 }
-// signed out: same eight, account-only ones locked
+// signed out: same nine, account-only ones locked
 {
   const ctx = await ctxFor(null, 320, 700); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await sleep(500); await openMenu(pg);
   const labels = await menuLabels(pg);
-  ok(JSON.stringify(labels) === JSON.stringify(GOLFER_MENU), `signed out (320 px): the same eight items (${labels.join(" | ")})`);
-  ok(await pg.locator(".drawer-nav button.locked").count() === 3, "signed out: Ryder Cup, Leagues and Stats show a lock");
+  ok(JSON.stringify(labels) === JSON.stringify(GOLFER_MENU), `signed out (320 px): the same nine items (${labels.join(" | ")})`);
+  ok(await pg.locator(".drawer-nav button.locked").count() === 4, "signed out: Ryder Cup, Leagues, Stats and Friends show a lock");
   { const cr = await pg.evaluate(CONTRAST, [".drawer-nav button.locked"]); const bad = cr.filter((x) => x.r < 4.5);
-    ok(cr.length === 3 && !bad.length, `signed out: locked rows read at >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))}; PREMIUM_AUDIT #25)`); }
+    ok(cr.length === 4 && !bad.length, `signed out: locked rows read at >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))}; PREMIUM_AUDIT #25)`); }
   ok(await pg.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), "320 px: no horizontal overflow with the menu open");
   await ctx.close();
 }
