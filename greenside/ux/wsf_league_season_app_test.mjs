@@ -19,6 +19,7 @@
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import { startApp, sleep, noHScroll, lowContrast, smallTargets, shooter, PARS, NUMS } from "./wsf_harness.mjs";
 import { freePort } from "./free_port.mjs";
+import { settledBox } from "./gap4_harness.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), PORT = await freePort(process.env.WSF_LG_PORT);
 const A = await startApp(ROOT, PORT); const shot = shooter(ROOT);
@@ -42,7 +43,8 @@ const pg = O.pg, ap = G.pg;
 let CODE = "", W;
 const lstate = () => A.get(`/api/league/${CODE}/state`, SAM);
 const evNamed = async (name) => (await lstate()).events.find((e) => e.name === name);
-const openLeague = async (p) => { await p.goto(`${A.base}/#/`, { waitUntil: "domcontentloaded" }); await p.goto(`${A.base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await p.getByRole("tab", { name: "Overview" }).click(); await p.waitForSelector("[data-testid=lg9-overview]"); };
+// Wait until Home is on screen before going back: two address changes within one frame leave the league (and its open week) as it was.
+const openLeague = async (p) => { await p.goto(`${A.base}/#/`, { waitUntil: "domcontentloaded" }); await p.locator("[data-testid=home-invite-play]").waitFor(); await p.goto(`${A.base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await p.getByRole("tab", { name: "Overview" }).click(); await p.waitForSelector("[data-testid=lg9-overview]"); };
 const openWeek = async (p, name) => { await openLeague(p); await p.getByRole("tab", { name: "Schedule" }).click(); await p.locator(".lgx-ev", { hasText: name }).click(); await p.waitForSelector("[data-testid=lg9-week]"); };
 // Finish a started round through the golfer's own seat on the round socket, holes `from`..18.
 async function finishCard(p, who, strokes, from = 1) {
@@ -72,7 +74,7 @@ try {
   await pg.waitForURL(/#\/leagues\/[A-Z0-9]+/); CODE = pg.url().split("#/leagues/")[1];
   const setup = pg.getByRole("button", { name: "Set up season" }).first(); await setup.waitFor(); await setup.click();
   const dlg = pg.getByRole("dialog", { name: "New season" }); await dlg.waitFor();
-  const xb = await dlg.getByRole("button", { name: "Close" }).first().boundingBox();
+  const xb = await settledBox(dlg.getByRole("button", { name: "Close" }).first());
   ok(!!xb && xb.width >= 44 && xb.height >= 44, `season setup has a visible Close X of at least 44px (${xb && Math.round(xb.width)}x${xb && Math.round(xb.height)})`);
   { // RV2: a season that crosses New Year shows the year on both dates, and is named for both years
     await pg.fill("#lgs-start", "2026-12-14"); await pg.fill("#lgs-end", "2027-01-10"); await pg.locator("#lgs-sec-schedule").click();
