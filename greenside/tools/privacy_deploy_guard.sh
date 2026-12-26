@@ -30,11 +30,14 @@ echo "privacy deploy guard: $DIR"
 # 1. the open read is gone
 has worker/UserProfile.ts 'endsWith\("/card"\)' && say "worker/UserProfile.ts answers \"/card\" without the account secret (the 19749e4 exposure)"
 has worker/index.ts 'https://do/card["`?]' && say "worker/index.ts fetches the account object's \"/card\" read (the 19749e4 exposure)"
+# the refusal has to stand in the route itself: the same line elsewhere in the file proves nothing about this one
+refuses() { [ -f "$DIR/worker/friends.ts" ] && grep -F -A4 "path.endsWith(\"$1\")" "$DIR/worker/friends.ts" | grep -qE '!\(await s\.get\("fr2:" \+ viewer\)\)\) return J\(.*, 403\)'; }
 # 2. one of the two closed builds, with its test registered
 consent() {
   has worker/friendRoutes.ts '/fr/has\?id=' || say "worker/friendRoutes.ts: the viewer-side friendship check (/fr/has) is missing"
   has worker/friendRoutes.ts '/fr-peer/view\?viewer=' || say "worker/friendRoutes.ts: the owner-side consent read (/fr-peer/view) is missing"
-  has worker/friends.ts 's\.get\("fr2:" \+ viewer\)' || say "worker/friends.ts: the owner's object no longer refuses a viewer it holds no friendship with"
+  refuses /fr-peer/view || say "worker/friends.ts: the owner's object no longer refuses a viewer it holds no friendship with"
+  if has worker/friends.ts 'endsWith\("/fr-peer/list"\)'; then refuses /fr-peer/list || say "worker/friends.ts: the shared friends list no longer refuses a viewer who is not a friend"; fi
 }
 if registered worker/privx_matrix_test.mjs; then
   kind="consent build"

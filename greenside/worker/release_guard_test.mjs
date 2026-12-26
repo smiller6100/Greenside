@@ -217,6 +217,7 @@ writeSb({ g_a: good(3), g_b: `console.log("0 passed, 0 failed");`, g_c: `console
     ["the viewer-side friendship check is removed", { "worker/friendRoutes.ts": (t) => must(t, '"/fr/has?id="', '"/fr/x?id="') }, /viewer-side friendship check/],
     ["the owner-side consent read is replaced", { "worker/friendRoutes.ts": (t) => must(t, "/fr-peer/view?viewer=", "/card?viewer=") }, /owner-side consent read/],
     ["the owner's object stops checking the friendship", { "worker/friends.ts": (t) => must(t, ' || !(await s.get("fr2:" + viewer))', "") }, /no longer refuses a viewer/],
+    ["the shared friends list stops checking the friendship", { "worker/friends.ts": (t) => { const i = t.indexOf('path.endsWith("/fr-peer/list")'); return t.slice(0, i) + must(t.slice(i), ' || !(await s.get("fr2:" + viewer))', ""); } }, /shared friends list no longer refuses/],
     ["the 19749e4 secretless /card read is back in the account object", { "worker/UserProfile.ts": (t) => t + '\n// if (path.endsWith("/card")) { return rounds }\n' }, /answers "\/card" without the account secret/],
     ["the Worker fetches the account object's /card again", { "worker/index.ts": (t) => t + '\n// env.USER_PROFILE.get(id).fetch("https://do/card");\n' }, /fetches the account object's "\/card" read/],
   ];
