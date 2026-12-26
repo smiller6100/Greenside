@@ -4,5 +4,11 @@
     "status": "manual",
     "coveredBy": [],
     "reason": "Needs the real map tile hosts (server.arcgisonline.com, tile.openstreetmap.org), which a gate may not depend on; a person runs it to see real imagery load. The same workspace is gated on local synthetic tiles by ux/p12f_workspace_journey_app_test.mjs."
+  },
+  {
+    "file": "ux/webkit_smoke.mjs",
+    "status": "manual",
+    "coveredBy": [],
+    "reason": "Needs WebKitGTK and its WebDriver, which the CI machines do not have (Chromium only); a person runs it before a release. It is not Safari and not a physical iPhone."
   }
 ]
