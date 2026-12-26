@@ -37,6 +37,9 @@ decisions, is `docs/review/p13/ACCEPTANCE.md`; the phone steps are `docs/review/
 | I Smart Caddie and course weather | `src/lib/caddie.ts`, `worker/weather.ts`, `src/lib/adviceRule.ts`; `ux/p13_caddie_app_test.mjs` |
 | Upgrade from live, rollback, forward again | `worker/p13_upgrade_test.mjs` builds the exact live version |
 
+**Stage 4, integrated acceptance:** done on application revision `d1023c3`; results in section 8 of the review package. Not deployed.
+A release needs the owner's explicit yes; the rollback target would be `b9729a6`.
+
 **Deferred, on purpose:** slope in the caddie (no reliable elevation source connected), "My tournaments" across devices, a date for
 Ryder Cups, about 35 unregistered older browser tests.
 

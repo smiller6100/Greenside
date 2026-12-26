@@ -66,7 +66,25 @@ No new object class, migration, package or paid service.
   weather service has not been called from here: its answers were simulated in tests from its published format.
 
 ## 8. Results
-RESULTS
+Run on 26 December 2026. The application is the one in `d1023c3`; later commits on the branch change only one test and these documents.
+
+| Gate | Result | Revision |
+|---|---|---|
+| Every browser gate (90) | 33,557 passed, 0 failed | `d1023c3` |
+| Full server regression, all processors busy | 13,699 passed, 1 failed across 248 runs. The failure was the test's own (section 9, `display_gap3`); corrected and rerun, 96 passed | `7571781` |
+| Accessibility audit, now with Package 13 screens | 193 passed, 0 failed | `cddaef8` |
+| Premium visual audit, now with Package 13 screens | 10,596 passed, 0 failed | `cddaef8` |
+| Upgrade from live, rollback, forward again | 24 passed, 0 failed | in the regression |
+| Friends and privacy by direct address | 109 passed, 0 failed | in the regression |
+| Deploy privacy guard | passes | `7571781` |
+| Types | no new errors (baseline 106 client, 19 server, unchanged) | `d1023c3` |
+
+The server code is the same from `7571781` on; after it only screens, styles and tests changed. GitHub's own checks run the whole set again on
+the pushed revision; their result is in the hand-off message, not claimed here. On `cddaef8` they passed except one check: `coursecomp` measured
+a tournament row before its date and status had arrived. That was reproduced with a slowed answer (3 failures), then fixed by waiting for the row (0).
+
+**Screens looked at by eye:** the caddie (light, dark, sideways, small phone), friends, privacy, planned rounds, invitations, club dashboard (phone and
+desktop), personal and club tournament pages, outing join. Pictures of the caddie are in this folder.
 
 ## 9. Test expectations changed, and why
 | Test | Change |
