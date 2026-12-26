@@ -4,6 +4,7 @@
 import { plural } from "../../lib/spectStatus";
 import { askConfirm } from "../ui/ask9";
 import { useState } from "react";
+import { cmOrgOf, eventHash } from "../../lib/navRoutes"; // P13-NAV
 import { Play, Pause, CheckCircle2, CircleSlash, Shuffle, UserPlus, Copy, Check, History, Pencil, ShieldAlert, ClipboardCheck, Send, Lock, Flag, Scissors, RefreshCw, Trophy, Timer, Repeat, ArrowUpToLine, UserRoundCog, X } from "lucide-react";
 import { tourAdmin, errText, fmtWhen, duplicateTournament, type TourView, type TourEntryView } from "../../lib/tournamentApi";
 import { PAIRING_LABEL, type PairingMode } from "../../lib/tourFormats";
@@ -356,7 +357,7 @@ function DuplicateSheet({ v, onClose }: { v: TourView; onClose: () => void }) {
     setBusy(false);
     if (!r.ok || !r.code) { setErr(errText(r.error)); return; }
     // CTX9: a club copy is Course Management work; the event screen lists it personally only for an entrant
-    onClose(); location.hash = `#/t/${r.code}`;
+    onClose(); location.hash = eventHash("tournament", r.code, cmOrgOf(location.hash));
   };
   return <TnSheet title="Run it again" onClose={onClose}>
     <p className="tn-sheet-intro">A new draft with the same course, rules, rounds{v.cfg.flights.length ? ", flights" : ""}{v.series ? " and series" : ""}. Every round keeps its spacing from round 1. Entries, groups and results don't carry over.</p>

@@ -1,6 +1,7 @@
 // Tournaments — client calls. No authority lives here: the server (worker/tournament.ts inside the round's
 // GolfRound object) decides everything; the UI only hides controls the server would refuse anyway.
 import { authHeaders, getAccount } from "./account";
+import { isCmAddress } from "./navRoutes"; // P13-NAV
 import type { TourConfig, TourStatus, Board, EntryStatus, AggBoard, RoundStatus, Playoff, CutRule, HcpSource } from "./tournament";
 
 export interface TourEntryView {
@@ -72,6 +73,7 @@ export interface TourView {
   share?: { names: NamesMode; display?: boolean; spectator?: boolean; spectatorAt?: number | null };
   me: TourEntryView | null;
   privacy?: { names: NamesMode; you: "entrant" | "visitor" };   // T6 — present when names were masked for this viewer
+  staffOf?: boolean; // P13-NAV — golfer page: this account runs the event for its club (from Course Management, not here)
   role?: string | null; canManage?: boolean; canBoard?: boolean; orgId?: string | null;
   owner?: { kind: "golfer" | "facility"; facilityId?: string }; organizer?: boolean; // COURSE-COMP — who runs it; true for a private event's organizer
   roster?: TourEntryView[]; audit?: { id: number; at: number; actor: string | null; action: string; detail: any }[];
@@ -94,7 +96,15 @@ export type KnownTour = { code: string; name: string; startsAt: number | null; s
 export function knownTournaments(): KnownTour[] { try { return JSON.parse(localStorage.getItem("gs:tournaments") || "[]"); } catch { return []; } }
 // CTX9 — a club tournament viewed by staff who are not entered in it is Course Management work, not "My tournaments".
 // (A golfer-organized private event, an entry, or a plain code/link view by a golfer stays personal.)
-export const staffOnlyView = (v: { owner?: { kind: string } | null; role?: string | null; me?: unknown }) => v.owner?.kind !== "golfer" && !!v.role && !v.me;
+export const staffOnlyView = (v: { owner?: { kind: string } | null; role?: string | null; staffOf?: boolean; me?: unknown }) => v.owner?.kind !== "golfer" && (!!v.role || !!v.staffOf) && !v.me;
+// P13-NAV — outside Course Management a club's staff see their club's event as any golfer does (the address decides,
+// lib/navRoutes). The server is asked for the golfer's view; personalView() says the same of an answer from an older
+// server that ignores the header. A golfer's own private event keeps its organizer.
+const ctxHead = (): Record<string, string> => (isCmAddress(location.hash) ? {} : { "x-gs-ctx": "golfer" });
+export function personalView(v: TourView): TourView {
+  if (v.owner?.kind === "golfer" || !v.role) return v;
+  return { ...v, role: null, canManage: false, canBoard: false, staffOf: true };
+}
 export function forgetTournament(code: string) { try { localStorage.setItem("gs:tournaments", JSON.stringify(knownTournaments().filter((x) => x.code !== code))); } catch { /* */ } }
 export function rememberTournament(t: KnownTour) {
   try { const list = knownTournaments().filter((x) => x.code !== t.code); list.unshift(t); localStorage.setItem("gs:tournaments", JSON.stringify(list.slice(0, 30))); } catch { /* */ }
@@ -105,8 +115,8 @@ export function rememberTournament(t: KnownTour) {
 const viewTags = new Map<string, { etag: string; data: any }>();
 export async function getTournament(code: string, opts?: { fresh?: boolean }): Promise<TourView | { ok: false; error: string; status?: number }> {
   try {
-    const h: Record<string, string> = { ...authHeaders(), ...guestHeaders(code) };
-    const key = `${code}|${h["x-account-id"] || ""}|${h["x-tour-guest-pid"] || ""}`;
+    const h: Record<string, string> = { ...authHeaders(), ...guestHeaders(code), ...ctxHead() };
+    const key = `${code}|${h["x-gs-ctx"] || ""}|${h["x-account-id"] || ""}|${h["x-tour-guest-pid"] || ""}`;
     const prev = opts?.fresh ? undefined : viewTags.get(key);
     const r = await fetch(`/api/tournament/${encodeURIComponent(code)}`, { headers: prev ? { ...h, "if-none-match": prev.etag } : h, cache: "no-store" });
     if (r.status === 304 && prev) return prev.data;
@@ -132,7 +142,7 @@ export interface SeriesView { ok: boolean; error?: string; series: string | null
   flights?: { name: string; rows: SeriesRowView[] }[] }   // WS-T5: per-flight standings
 export interface SeriesRowView { key: string; name: string; points: number; events: number; wins: number; best: number | null; perEvent: Record<string, number | null>; pos: number; posLabel: string }
 export async function getSeries(code: string): Promise<SeriesView | { ok: false; error: string }> {
-  try { const d: any = await (await fetch(`/api/tournament/${encodeURIComponent(code)}/series`, { headers: { ...authHeaders() }, cache: "no-store" })).json(); return d; }
+  try { const d: any = await (await fetch(`/api/tournament/${encodeURIComponent(code)}/series`, { headers: { ...authHeaders(), ...ctxHead() }, cache: "no-store" })).json(); return d; }
   catch { return { ok: false, error: "offline" }; }
 }
 export async function tourAdmin(orgId: string, code: string, body: Record<string, unknown>): Promise<any> {

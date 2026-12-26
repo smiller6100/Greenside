@@ -10,6 +10,7 @@ import Scorecard from "../Scorecard";
 import { strokesOn } from "../../lib/golf";
 import { fmtHcp, isLive, isOfficial } from "../../lib/tournament";
 import { getSeries, duplicateTournament, errText, fmtWhen, getTournament, roundHeaders, type TourView, type SeriesView } from "../../lib/tournamentApi";
+import { eventHash } from "../../lib/navRoutes"; // P13-NAV
 import { Seg, TnSheet } from "./TourPrimitives";
 
 type BoardKind = "stroke" | "skins" | "series";
@@ -132,7 +133,7 @@ export function PastEventStart({ orgId }: { orgId: string }) {
     setBusy(false);
     if (!r.ok || !r.code) { setErr(errText(r.error)); return; }
     // CTX9: a club copy is Course Management work; the event screen lists it personally only for an entrant
-    location.hash = `#/t/${r.code}`;
+    location.hash = eventHash("tournament", r.code, orgId);
   };
   return <>
     <button type="button" className="tn-tpl-chip past" onClick={() => setOpen(true)}><b><Repeat size={13} /> A past event</b><small>Copy one of your club's tournaments</small></button>

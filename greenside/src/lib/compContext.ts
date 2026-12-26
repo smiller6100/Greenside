@@ -10,8 +10,9 @@
 //     made them (`acct`), so another account on the same device never sees or presents them.
 //   - Club STAFF AUTHORITY lives in a separate, account-scoped store: gs:staff9:<accountId> (new key). Only the account
 //     it was issued to ever reads it; logout removes it (it is re-issued by Course Management after a live role check).
-//   - The MANAGEMENT CONTEXT is explicit and per tab: opening an event from Course Management enters it
-//     (sessionStorage gs:ctx9:mgmt:<kind>:<CODE> = the account that entered). Only inside it is a staff grant presented.
+//   - The MANAGEMENT CONTEXT is explicit and comes from the ADDRESS (?cm=<club>, lib/navRoutes cmOrgOf). syncMgmt() mirrors
+//     it per tab (sessionStorage gs:ctx9:mgmt:<kind>:<CODE> = the account that entered) so the Cup op queue can still send
+//     what staff entered after they leave the Cup screen. Only inside it is a staff grant presented.
 //     Opening the same event from a personal list leaves it (golfer view, no admin power), even for staff who also play.
 //   - The server binds every grant to its account (worker/facsec8.ts presenterMatches), so even a stale copy presented
 //     by another account, a signed-out device or another tab after a switch is refused there too.
@@ -75,6 +76,8 @@ export function clearStaffGrants(acct: string) { if (acct) ls.del(STAFF_KEY(acct
 // ---- management context (per tab, bound to the account that entered it) ----
 export function enterMgmt(kind: StaffKind, code: string) { const a = currentAcct(); if (a) ss.set(MGMT_KEY(kind, code), a); }
 export function leaveMgmt(kind: StaffKind, code: string) { ss.del(MGMT_KEY(kind, code)); }
+/** [P13-NAV] The address decides: called by a screen before it reads the event it is about to show. */
+export function syncMgmt(kind: StaffKind, code: string, orgId: string) { if (orgId) enterMgmt(kind, code); else leaveMgmt(kind, code); }
 export function inMgmt(kind: StaffKind, code: string): boolean { const a = currentAcct(); return !!a && ss.get(MGMT_KEY(kind, code)) === a; }
 function clearMgmtAll() {
   try { const ks: string[] = []; for (let i = 0; i < sessionStorage.length; i++) { const k = sessionStorage.key(i); if (k && k.startsWith("gs:ctx9:mgmt:")) ks.push(k); } ks.forEach((k) => sessionStorage.removeItem(k)); } catch { /* */ }
