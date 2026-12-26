@@ -26,8 +26,8 @@ function writeClubRecPref(on: boolean): void { try { localStorage.setItem(CLUBRE
 // stroke play has no restriction; Ryder Cup (casual match play) has none; a future restricted tournament
 // would pass restricted=true and the SAME rule hides club tips. This is the authoritative gate both the
 // hole view's map prop and the club-tips toggle consult, so eligibility can never diverge between screens.
-export function clubRecEligible(opts: { clubRecOn: boolean; bagSize: number; restricted?: boolean }): boolean {
-  return !!opts.clubRecOn && opts.bagSize > 0 && !opts.restricted;
+export function clubRecEligible(opts: { clubRecOn: boolean; restricted?: boolean }): boolean {
+  return !!opts.clubRecOn && !opts.restricted; // P13: an empty bag still gets the plays-like distance and one question to start
 }
 
 export interface HoleExperience {
@@ -47,7 +47,7 @@ function bagSnapshot(): Club[] {
   // Signature includes the ACTIVE ACCOUNT (so an A->B switch always invalidates, even if two accounts share
   // a club id) and the club CONTENT (carry/name/type/loft), not just id/updatedAt/order — a content change
   // that somehow didn't bump updatedAt still produces a new snapshot.
-  const sig = activeAcctId() + "#" + b.map((c) => `${c.id}:${c.updatedAt || 0}:${c.order || 0}:${c.carry ?? ""}:${c.name}:${c.type}:${c.loft ?? ""}`).join("|");
+  const sig = activeAcctId() + "#" + b.map((c) => `${c.id}:${c.updatedAt || 0}:${c.order || 0}:${c.carry ?? ""}${c.carryEst ? "e" : ""}:${c.total ?? ""}:${c.name}:${c.type}:${c.loft ?? ""}`).join("|");
   if (sig !== _bagSig) { _bagSig = sig; _bagSnap = b; }
   return _bagSnap;
 }

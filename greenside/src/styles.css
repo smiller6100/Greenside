@@ -7557,3 +7557,23 @@ button.sim-cell { cursor: pointer; }
 .hist-newer { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--pine) 6%, var(--card)); }
 .hist-newer p { margin: 0; font-size: 14px; }
 .hist-newer .primary { min-height: 44px; }
+
+/* P13 I — Smart Caddie: the block on the map, its sheet, and the starter question in My Bag */
+.gp-caddie { width: 100%; min-height: 44px; background: none; border: 0; border-top: 1px solid rgba(255,255,255,.12); font: inherit; text-align: left; cursor: pointer; }
+.gp-caddie:focus-visible { outline: 2px solid #ffd60a; outline-offset: -2px; }
+.gpcl-plays { font-size: 11.5px; font-weight: 600; color: rgba(255,255,255,.82); } .gpcl-plays b { color: #ffd60a; font-size: 14px; }
+.gp-caddie .gpcl-hdr { color: rgba(255,255,255,.72); }
+.glmap-menu .gm-note { margin: 0; padding: 8px 12px; font-size: 13px; color: rgba(255,255,255,.82); max-width: 240px; }
+.cad { display: grid; gap: 16px; }
+.cad-club { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .cad-club b { font-size: 28px; line-height: 1.1; } .cad-main p, .cad-setup p { margin: 6px 0 0; }
+.cad-kind { font-weight: 700; color: var(--mut); } .cad-est { font-size: 12px; font-weight: 650; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--mut); }
+.cad-alt, .cad-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .cad-alt li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; } .cad-alt i { font-style: normal; font-weight: 700; color: var(--mut); margin-right: 8px; } .cad-alt span { display: block; color: var(--mut); margin-top: 2px; }
+.cad-notes li { font-size: 14px; color: var(--mut); padding-left: 12px; border-left: 3px solid var(--line); }
+.cad-sum { margin: 0; display: grid; } .cad-sum div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); } .cad-sum dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; } .cad-sum .tot { border: 0; font-weight: 700; }
+.cad-lie { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .cad-lie legend { font-weight: 650; padding: 0 0 8px; }
+.cad-lie button, .cad-dirs button { min-height: 44px; padding: 0 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; } .cad-lie button.on, .cad-dirs button.on { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); font-weight: 700; }
+.cad-windrow { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; } .cad-windrow small { display: block; color: var(--mut); font-size: 13px; } .cad-windrow .ghostbtn, .cad-foot .ghostbtn { min-height: 44px; }
+.cad-windset { display: grid; gap: 10px; margin-top: 10px; } .cad-dirs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.cad-step { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; gap: 10px; margin: 12px 0; } .cad-step button { display: grid; place-items: center; height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); cursor: pointer; } .cad-step output { text-align: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cad-foot { display: grid; grid-template-columns: auto 1fr; gap: 10px; } .cad .cad-foot .ghostbtn, .cad .cad-windrow .ghostbtn, .cad .cad-windset > .ghostbtn { width: auto; margin: 0; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font-size: 14px; min-height: 44px; } .cad > .hint { margin: 0; } .cad-setup .primary { width: 100%; min-height: 48px; }
+.mybag-seven p { margin: 0; } .mybag-fill { margin: 0 0 12px; } .mybag-fill summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; } .bagrow-est { font-style: normal; font-weight: 700; }

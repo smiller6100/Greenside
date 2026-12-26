@@ -102,3 +102,11 @@ export function useShotTracking(storageKey: string): ShotTracking {
   const countFor = useCallback((holeNum: number) => shots[holeNum]?.length || 0, [shots]);
   return { shots, open, setOpen, countFor, mark, undo };
 }
+
+/** P13 I — what the golfer's own tracked shots say about each club: the middle distance of the last 20 (it includes the
+ *  roll and the misses, so it is shown beside the carry and never replaces it). Fewer than 3 shots say nothing. */
+export function trackedByClub(): Map<string, { n: number; mid: number }> {
+  const by = new Map<string, { at: number; d: number }[]>();
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ""; if (!/^gs:(cup)?shots:/.test(k)) continue; for (const list of Object.values(loadMap(k))) for (const s of Array.isArray(list) ? list : []) if (s && s.clubId && Number(s.dist) >= 10 && Number(s.dist) <= 420) { const a = by.get(s.clubId) || []; a.push({ at: Number(s.recordedAt) || 0, d: Number(s.dist) }); by.set(s.clubId, a); } } } catch { /* storage unavailable */ }
+  const out = new Map<string, { n: number; mid: number }>(); for (const [id, a] of by) { if (a.length < 3) continue; const l = a.sort((x, y) => y.at - x.at).slice(0, 20).map((x) => x.d).sort((x, y) => x - y); out.set(id, { n: l.length, mid: l.length % 2 ? l[(l.length - 1) / 2] : Math.round((l[l.length / 2 - 1] + l[l.length / 2]) / 2) }); } return out;
+}

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Settings, Crosshair, ArrowLeft, ArrowRight } from "lucide-react";
-import { recommendClub } from "../lib/clubrec";
-import type { Club } from "../lib/bag";
+import { CaddieBlock, CaddieSheet, useCaddie, type CaddieProps } from "./hole/Caddie";
 import { dispDist, dispUnit } from "../lib/prefs";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -102,7 +101,7 @@ function PlainHole({ fc }: { fc: any }) {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string; putts?: number | null };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending, totalsHead }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending, totalsHead }: {
   totalsHead?: { label: string; value: string; detail?: string; tone?: string };
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
@@ -130,12 +129,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   teeCaption?: string | null;         // WS-G: tee-specific origin caption ("From White tee" / "≈ White tee") when associated
   // WS-A2 — a score/stat write for this match is still in flight: switching the score target needs a second tap.
   scorePending?: boolean;
-  // B5 My Bag — personalized club suggestion for THIS golfer. `bag` is the viewer's own clubs; `clubRecOn`
-  // is off when a competition disables club assistance or the golfer turned it off. `distLabel` conveys GPS
+  // P13 I — the Smart Caddie for THIS golfer (their bag, the wind). Null when a competition does not allow advice or
+  // the golfer turned it off: then no club, plays-like number or reason is shown. `distLabel` conveys GPS
   // reliability (current/approximate/last-known/tee-reference) so a suggestion is never shown as confident
   // from stale/absent GPS.
-  bag?: Club[];
-  clubRecOn?: boolean;
+  caddie?: CaddieProps | null;
   distLabel?: string;
   distReliable?: boolean;
   // §4 — extra controls (GPS, share, club tips, shots) live behind a gear menu ON the map so nothing scrolls
@@ -695,7 +693,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // target, recommend for THAT distance instead (memo §2). Suggestion belongs to the viewer (their own bag).
   const [recOpen, setRecOpen] = useState(false);
   const recDist = recommendationDistance(td, gd.center);
-  const rec = !capture && clubRecOn && bag && bag.length && recDist != null ? recommendClub(bag, recDist) : null;
+  const flip = (p: LL | null | undefined): [number, number] | null => (p ? [p[1], p[0]] : null);
+  const advice = useCaddie(capture ? null : caddie, { hole: hole as any, num: nav?.num ?? 0, from: flip(originLL), me: me && meLL ? { ll: [me.lat, me.lng], acc: me.acc } : null,
+    target: flip(td.show ? target : greenCLL), toGreen: !td.show, yds: recDist, front: gd.front, back: gd.back, fresh: !meLL || distReliable !== false });
 
   const par = nav?.par ?? hole.par ?? null;
   const myP = players?.find((p) => p.isMe) || null;
@@ -833,15 +833,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             {targetToGreen != null && <span className="gp-tgt-sub">{dispDist(targetToGreen)} to green</span>}
           </div>
         )}
-        {/* Suggested club — when advice is available. The yardage is NOT repeated here: it's the target
-            distance above when a target is set, otherwise the center-green distance already shown as C. */}
-        {rec && rec.club && (
-          <div className="gp-club">
-            <span className="gpcl-hdr">Suggested</span>
-            <span className="gpcl-name">{rec.club.name}</span>
-          </div>
-        )}
+        {/* P13 I — the caddie: plays-like and a club, one tap from the reasons. */}
+        <CaddieBlock v={advice} hasBag={!!caddie?.bag.length} onOpen={() => setRecOpen(true)} />
       </div>
+      {recOpen && advice && caddie && <CaddieSheet v={advice} c={caddie} onClose={() => setRecOpen(false)} targetLabel={td.show ? "to your target" : "to the center"} />}
       {/* OWNER-4 — ONE totals card, upper-right, in EVERY format (everyday · outing · league · tournament · Cup).
           Where one phone scores the whole group/match (selectableScoreTarget), each row is also the tap-to-pick
           score target for the dock: the selected row gets a subtle IN-BOUNDS highlight (inset, never an outer

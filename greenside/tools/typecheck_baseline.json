@@ -26,7 +26,6 @@
   "src/screens/RegistrationManager.tsx TS2698 Spread types may only be created from object types.": 1,
   "src/screens/Round.tsx TS2339 Property 'lat' does not exist on type '{}'.": 2,
   "src/screens/Round.tsx TS2339 Property 'lng' does not exist on type '{}'.": 2,
-  "src/screens/Round.tsx TS2339 Property 'ok' does not exist on type '{}'.": 1,
   "src/screens/Round.tsx TS2345 Argument of type 'RoundState | null' is not assignable to parameter of type 'RoundState'.": 1
  },
  "server": {

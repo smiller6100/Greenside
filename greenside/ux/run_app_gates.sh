@@ -40,6 +40,7 @@ ux/p12r3_mapcenter_app_test.mjs
 ux/p12f_mapaudit_app_test.mjs
 ux/p12r3_pins_app_test.mjs
 ux/p13_scorecard_app_test.mjs
+ux/p13_caddie_app_test.mjs
 ux/lgcid_claimmap_app_test.mjs
 ux/p3b_course_geometry_test.mjs
 ux/p12r3_mapadmin_app_test.mjs

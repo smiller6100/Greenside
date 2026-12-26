@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { courseWeather } from "./weather"; // P13 I
 import { resolveTeeCard } from "../src/lib/teeCat"; // P13 corrected card of a played round
 import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
 import { sandboxEligibleId, sbxScopedNs } from "./sandboxAccess"; // P12R3
@@ -4815,23 +4816,14 @@ const app = {
       }
     }
 
-    // ---- Current weather at the course (Open-Meteo, no key) for rangefinder "plays like" ----
+    // ---- Weather at the course, shared by everyone on it (worker/weather.ts): a real station reading, else an estimate ----
     if (path === "/api/weather" && request.method === "GET") {
       const lat = parseFloat(url.searchParams.get("lat") || ""), lng = parseFloat(url.searchParams.get("lng") || "");
       if (!isFinite(lat) || !isFinite(lng)) return Response.json({ ok: false });
-      const wxKey = `https://cache/wx/${lat.toFixed(3)},${lng.toFixed(3)}`;
-      if (await provOver(env, request)) return (await cachedOnly(wxKey)) || Response.json({ ok: false, throttled: true }, { headers: { "cache-control": "no-store" } }); // GAP-4f
-      return cachedJson(wxKey, 600, async () => {
-        provCount(env, ctx, request);
-        try {
-          const u = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&temperature_unit=fahrenheit&wind_speed_unit=mph`;
-          const r = await fetch(u, { cf: { cacheTtl: 600 } } as any);
-          if (!r.ok) return Response.json({ ok: false });
-          const d: any = await r.json(); const c = d.current || {};
-          if (c.temperature_2m == null) return Response.json({ ok: false });
-          return Response.json({ ok: true, tempF: Math.round(c.temperature_2m), windMph: Math.round(c.wind_speed_10m || 0), windDir: Math.round(c.wind_direction_10m || 0), gustMph: Math.round(c.wind_gusts_10m || 0) });
-        } catch { return Response.json({ ok: false }); }
-      });
+      const c = (caches as any).default, k = (x: string) => new Request(`https://cache/${x}`), over = await provOver(env, request); // GAP-4f
+      const w = await courseWeather({ fetch: (u, o) => { provCount(env, ctx, request); return fetch(u, o); }, now: () => Date.now(), model: String((env as any).WEATHER_MODEL || "on") !== "off",
+        get: async (x) => { try { const r = await c.match(k(x)); return r ? await r.json() : null; } catch { return null; } }, put: async (x, v, ttl) => { try { await c.put(k(x), Response.json(v, { headers: { "cache-control": `max-age=${ttl}` } })); } catch { /* not cached */ } } }, lat, lng, over);
+      return Response.json(!w.ok && over ? { ok: false, throttled: true } : w, { headers: { "cache-control": "no-store" } });
     }
 
     // ---- Hole maps from OpenStreetMap (vector diagrams + distances) ----

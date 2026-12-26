@@ -13,6 +13,8 @@ import HoleMap from "../HoleMap";
 import GsLoading from "../GsLoading"; // LOAD9
 import ShotTracker from "../ShotTracker";
 import { useHoleExperience, clubRecEligible } from "../../lib/useHoleExperience";
+import { useCourseWeather } from "../../lib/useCourseWeather";
+import { ADVICE_OFF_NOTE } from "../../lib/adviceRule";
 import { geometryIntegrity } from "../../lib/holeNav";
 import { associateTee, holeForTee } from "../../lib/teeAssoc";
 import { dispDist, dispUnit } from "../../lib/prefs";
@@ -40,7 +42,6 @@ export interface HoleExperienceProps {
   teeName?: string | null;                // the scorecard's tee set, when known (yardage semantics)
   allTees?: { name: string; yards: number | null }[] | null; // WS-G: every card tee's yardage for THIS hole, when known
   others?: { lat: number; lng: number; name: string; color: string }[];  // diagram: partners sharing position
-  weather?: any;
   // PERF8 — kept mounted but off screen (the Round's Scorecard sub-view is showing). The map, its camera and the
   // selected golfer survive the Hole <-> Scorecard switch instead of being torn down and rebuilt; while parked the
   // root drops the .hx class so the full-height playing-view layout (:has(.hx .glmap)) doesn't apply.
@@ -60,7 +61,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const gps = g.gps;
   // ONE authoritative source of the viewer's bag + club-tip preference; ONE eligibility rule for every format.
   const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
-  const recOn = clubRecEligible({ clubRecOn, bagSize: myBag.length, restricted: a.adviceRestricted });
+  const recOn = clubRecEligible({ clubRecOn, restricted: a.adviceRestricted });
+  const sky = useCourseWeather(geo.lat, geo.lng, recOn && !p.parked);
   const shots = useHoleShots(p.shotsKey, myBag);
   useFocusReturn(!!shots.open, gearBtn);
   const toggleGps = p.gpsToggle || g.toggle;
@@ -159,9 +161,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
       <button className={gps ? "on" : ""} onClick={toggleGps}><MapPin size={16} />{gps ? "Stop GPS tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}</button>
       {a.menuExtras}
       <button onClick={() => setInfoOpen(true)}><Info size={16} />About these yardages</button>
-      {!a.adviceRestricted && (myBag.length === 0
-        ? <a href="#/profile"><Target size={16} />Set up My Bag for club tips</a>
-        : <button className={clubRecOn ? "on" : ""} onClick={toggleClubRec}><Target size={16} />{clubRecOn ? "Hide club tips" : "Show club tips"}</button>)}
+      {a.adviceRestricted ? <p className="gm-note" data-testid="advice-off">{ADVICE_OFF_NOTE}</p>
+        : <button className={clubRecOn ? "on" : ""} aria-pressed={clubRecOn} onClick={toggleClubRec}><Target size={16} />{clubRecOn ? "Turn off Smart Caddie" : "Turn on Smart Caddie"}</button>}
       {gps && <button className={shots.open ? "on" : ""} onClick={() => shots.setOpen((o) => !o)}><Target size={16} />{shots.open ? "Hide shot tracking" : "Track my shots"}{holeShots.length > 0 ? ` · ${holeShots.length}` : ""}</button>}
     </>
   );
@@ -182,14 +183,14 @@ export default function HoleExperience(p: HoleExperienceProps) {
               totalsHead={a.totalsHead}
               pops={a.pops}
               selectableScoreTarget={a.selectableScoreTarget}
-              bag={myBag} clubRecOn={recOn}
+              caddie={recOn ? { bag: myBag, wx: sky.wx, myWind: sky.manual, onOff: toggleClubRec } : null}
               distLabel={g.modeLabel} distReliable={g.reliable} distApprox={conflict || teeA?.status === "probable"} teeCaption={teeCaption}
               trackFor={a.trackFor}
               menu={toolsMenu}
               onAdjust={a.canScore ? a.onAdjust : undefined}
               onScorePar={a.canScore ? a.onScorePar : undefined}
               scorePending={a.scorePending} /></Suspense>
-          : <HoleMap hole={hm as any} me={gps} others={p.others} weather={p.weather} shots={holeShots} />}
+          : <HoleMap hole={hm as any} me={gps} others={p.others} weather={recOn && sky.wx && sky.wx.windMph != null && sky.wx.windDir != null && sky.wx.tempF != null ? { tempF: sky.wx.tempF, windMph: sky.wx.windMph, windDir: sky.wx.windDir, gustMph: sky.wx.gustMph ?? 0 } : undefined} shots={holeShots} />}
       {infoOpen && !capture && satView && yardInfo}
       {/* B-4 — GPS hole suggestion. Advisory only; tap to jump or dismiss (never re-offered this round). */}
       {nav.suggestion != null && !capture && (
@@ -219,11 +220,6 @@ export default function HoleExperience(p: HoleExperienceProps) {
           <MapPin size={15} />{gps ? "Stop tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}
         </button>
         {gps && <div className={`gps-acc ${g.accState}`}>{g.modeLabel}{gps.acc != null && g.mode !== "last-known" ? ` · ±${Math.round(gps.acc)}m` : ""}</div>}
-        {!a.adviceRestricted && (
-          myBag.length === 0
-            ? <a className="hm-baglink" href="#/profile">Set up My Bag for club tips</a>
-            : <button className="clubrec-toggle" onClick={toggleClubRec}>{clubRecOn ? "Hide club tips" : "Show club tips"}</button>
-        )}
         {a.diagramExtras}
         {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
         {(p.others?.length || 0) > 0 && <div className="hm-note">{p.others!.length} other{p.others!.length > 1 ? "s" : ""} sharing position live</div>}

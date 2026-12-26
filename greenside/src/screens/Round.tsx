@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
+import { adviceRestricted } from "../lib/adviceRule";
 import { askConfirm } from "../components/ui/ask9"; // GAP-4c
 import { HeldRoundScores } from "../components/HeldScores"; // changes a closed round could not take
 import { SEAT_UNCONFIRMED } from "../lib/heldScores";
@@ -538,17 +539,6 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geoView.gps, reliable: geoView.reliable, startIdx: tourStartIdx });
   const hnavRef = useRef(hnav); hnavRef.current = hnav; // WS-T5 — keyboard shortcuts follow the same play order
 
-  // Current weather at the course, refreshed every 10 min, for the rangefinder "plays like".
-  const [weather, setWeather] = useState<any>(null);
-  useEffect(() => {
-    const lat = (state as any)?.lat, lng = (state as any)?.lng;
-    if (lat == null || lng == null) return;
-    let alive = true;
-    const load = async () => { try { const r = await fetch(`/api/weather?lat=${lat}&lng=${lng}`); const d = await r.json(); if (alive && d && d.ok) setWeather(d); } catch { /* */ } };
-    load();
-    const id = setInterval(load, 600000);
-    return () => { alive = false; clearInterval(id); };
-  }, [(state as any)?.lat, (state as any)?.lng]);
 
   const boards = useMemo(() => (state && !(state as any).tournament ? roundBoards(state) : []), [state]); // GAMES9 — catalog game boards
   const enabledFormats = useMemo(
@@ -1729,7 +1719,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                 onScorePar: () => { if (scrTs == null) sendTeamScore(scrG, hole.num, hole.par); },
                 pops: { [`team:${scrG}`]: 0 },
                 readOnlyNote: `Group ${effGrp} — view only. You can score your own group.`,
-                adviceRestricted: !!(state as any)?.noClubAssist,
+                adviceRestricted: adviceRestricted(state),
                 menuExtras: <>
                   {me && <button onClick={() => { setContestVal(""); setContestOpen(true); }}><Trophy size={16} />{hole.par === 3 ? "Closest to the pin" : "Long drive"}</button>}
                   {geo.gps && me ? <button className={share ? "on" : ""} onClick={toggleShare}><Users size={16} />{share ? "Stop sharing my spot" : "Share my spot"}</button> : null}
@@ -1748,7 +1738,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                 pops: me && trackStats ? { [me]: myPops } : {},
                 track: me ? { on: trackStats, strokes: myPops, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), fairway: fairwayOf(myStats), onFairway: (v) => sendStat(me, hole.num, "fir", firWire(v)), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined,
                 readOnlyNote: `Group ${effGrp} — view only. You can score your own group.`,
-                adviceRestricted: !!(state as any)?.noClubAssist,
+                adviceRestricted: adviceRestricted(state),
                 menuExtras: <>
                   {me && <button className={trackStats ? "on" : ""} onClick={toggleStats}><Target size={16} />{trackStats ? "Hide putts & fairway" : "Track putts & fairway"}</button>}
                   {state.outing && me && <button onClick={() => { setContestVal(""); setContestOpen(true); }}><Trophy size={16} />{hole.par === 3 ? "Closest to the pin" : "Long drive"}</button>}
@@ -1773,7 +1763,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                 <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geoView}
                   shotsKey={`gs:shots:${code}:${shotIdentity}`} satView={satView} gpsToggle={toggleGps}
                   locating={geoLoading} courseName={courseName} teeName={(state as any).teeName || null}
-                  others={groupOthers} weather={weather} parked={scView !== "hole" || tab !== "score" /* PERF8, LOAD9 */} />
+                  others={groupOthers} parked={scView !== "hole" || tab !== "score" /* PERF8, LOAD9 */} />
               </>);
             })()}
             </div>

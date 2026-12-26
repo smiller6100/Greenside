@@ -239,7 +239,7 @@ const secLog = async () => (await J(await get("/api/admin/security-log", null, {
 }
 { // provider proxy: cache misses only, per address; over the limit nothing new is asked and nothing is cached as a miss
   await mf.dispose(); let asked = 0;
-  outbound = (req) => { const u = new URL(req.url); if (u.hostname === "api.golfcourseapi.com") { asked++; return Response.json({ courses: [{ id: 900 + asked, club_name: "Zed Provider Club " + asked, course_name: "", location: { city: "X", state: "WI" } }] }); } if (u.hostname === "api.open-meteo.com") { asked++; return Response.json({ current: { temperature_2m: 61, wind_speed_10m: 5, wind_direction_10m: 90, wind_gusts_10m: 8 } }); } return new Response("no network in test", { status: 599 }); };
+  outbound = (req) => { const u = new URL(req.url); if (u.hostname === "api.golfcourseapi.com") { asked++; return Response.json({ courses: [{ id: 900 + asked, club_name: "Zed Provider Club " + asked, course_name: "", location: { city: "X", state: "WI" } }] }); } if (u.hostname === "api.open-meteo.com") { asked++; return Response.json({ current: { time: Math.floor(Date.now() / 1000), temperature_2m: 61, wind_speed_10m: 5, wind_direction_10m: 90, wind_gusts_10m: 8 } }); } return new Response("no network in test", { status: 599 }); };
   mf = mk({ PLATFORM_OWNERS: OWN.id, GOLF_API_KEY: "test-key", PROV_LIMIT: "5" }); await mf.ready;
   const s = (q, ip) => mf.dispatchFetch(`${base}/api/courses/search?q=${q}`, { headers: IP(ip) }).then(J);
   const first = []; for (let i = 0; i < 5; i++) first.push(await s("zedmiss" + i, 80));

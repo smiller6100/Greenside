@@ -3,10 +3,11 @@
 // concurrent-device merge (removals not resurrected), the recommendation at normal/extreme distances, and
 // plays-like adjustments that are never fabricated.
 import { mergeBags, validateClubDraft, parseDistanceToYards } from "../bag_bundle.mjs";
-import { recommendClub, playsLikeYds, shotDisplacementYds } from "../clubrec_bundle.mjs";
+import { advise, caddieClubs, playsLike, ydsOf } from "../caddie_bundle.mjs"; // P13 I: the Smart Caddie replaced the nearest-number helper; same promises, plus p13_caddie_test
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const alive = (c) => !c.removedAt || (c.updatedAt || 0) > c.removedAt;
 
+const rec = (b, yds, lie = "fairway") => advise({ yds, clubs: caddieClubs(b), lie });
 // A representative bag.
 const bag = [
   { id: "dr", type: "driver", name: "Driver", carry: 250, order: 1, updatedAt: 100 },
@@ -18,21 +19,22 @@ const bag = [
   { id: "pt", type: "putter", name: "Putter", order: 7, updatedAt: 100 },
 ];
 
-// 1) Recommend — a 150-yd shot picks the 7 iron, with an alternative.
-{ const r = recommendClub(bag, 150); ok(r.kind === "club" && r.club.id === "7i", "rec: 150 yds -> 7 iron"); ok(!!r.alt, "rec: an alternative club is offered"); }
-// 2) In-between distance picks the nearest carry (165 -> 5 iron is 180, 7 iron 150; |180-165|=15 < |150-165|=15 tie -> longer 5i).
-{ const r = recommendClub(bag, 165); ok(r.club.id === "5i", "rec: 165 yds ties to the LONGER club (5 iron)"); }
-// 3) Beyond the longest club.
-{ const r = recommendClub(bag, 300); ok(r.kind === "beyond" && r.club.id === "dr", "rec: 300 yds -> beyond longest (driver)"); }
+// 1) A 150-yd shot picks the 7 iron.
+{ const r = rec(bag, 150); ok(r.state === "ok" && r.pick.club.id === "7i", "rec: 150 yds -> 7 iron"); }
+// 2) Between clubs the caddie compares where each shot FINISHES (the old helper compared carries only): the 150 club
+//    rolls to about 155 and the 180 club to about 189, so 165 is the shorter club and 175 the longer.
+ok(rec(bag, 165).pick.club.id === "7i" && rec(bag, 175).pick.club.id === "5i", "rec: between two clubs -> the one that finishes nearer");
+// 3) Beyond the longest club: it says it does not reach. The driver is for the tee only.
+{ const r = rec(bag, 300, "tee"), f = rec(bag, 300); ok(r.pick.kind === "advance" && r.pick.club.id === "dr", "rec: 300 yds from the tee -> longest (driver), as an advance"); ok(f.pick.kind === "advance" && f.pick.club.id === "3w", "rec: 300 yds from the fairway -> 3 wood, never a driver off the ground"); }
 // 4) Shorter than the shortest full swing -> partial.
-{ const r = recommendClub(bag, 60); ok(r.kind === "partial" && r.club.id === "sw", "rec: 60 yds -> partial shot (sand wedge)"); }
+{ const r = rec(bag, 60); ok(r.pick.kind === "partial" && r.pick.club.id === "sw", "rec: 60 yds -> partial shot (sand wedge)"); }
 // 5) Putter is NEVER recommended from distance alone.
-{ for (const d of [5, 10, 20, 60, 150, 300]) { const r = recommendClub(bag, d); ok(!r.club || r.club.type !== "putter", `rec: putter not recommended at ${d} yds`); } }
+{ for (const d of [5, 10, 20, 60, 150, 300]) { const r = rec(bag, d); ok(!r.pick || r.pick.club.type !== "putter", `rec: putter not recommended at ${d} yds`); } }
 // 6) Empty / no-carry bag -> guidance, not a crash.
-ok(recommendClub([], 150).kind === "none", "rec: empty bag -> none with guidance");
-ok(recommendClub([{ id: "x", type: "iron", name: "7i", carry: null, order: 1, updatedAt: 1 }], 150).kind === "none", "rec: clubs without carry -> none");
+ok(rec([], 150).state === "no-clubs" && !rec([], 150).pick, "rec: empty bag -> no club");
+ok(rec([{ id: "x", type: "iron", name: "7i", carry: null, order: 1, updatedAt: 1 }], 150).state === "no-clubs", "rec: clubs without any carry -> no club, nothing invented");
 // 7) Partial bag still works (only a few clubs).
-{ const r = recommendClub([{ id: "7i", type: "iron", name: "7 iron", carry: 150, order: 1, updatedAt: 1 }], 150); ok(r.kind === "club" && r.club.id === "7i", "rec: a one-club bag still recommends"); }
+{ const r = rec([{ id: "7i", type: "iron", name: "7 iron", carry: 150, order: 1, updatedAt: 1 }], 150); ok(r.pick && r.pick.club.id === "7i", "rec: a one-club bag still recommends"); }
 
 // 8) Concurrent merge — a newer carry edit on one device wins over a stale copy.
 {
@@ -56,13 +58,13 @@ ok(recommendClub([{ id: "x", type: "iron", name: "7i", carry: null, order: 1, up
 }
 
 // 11) Plays-like — never fabricated: no inputs leaves raw unchanged.
-{ const p = playsLikeYds(150, {}); ok(p.yds === 150 && p.applied.length === 0, "playslike: no inputs -> raw unchanged"); }
+{ const p = playsLike(150, {}); ok(p.yds === 150 && p.parts.length === 0, "playslike: no inputs -> raw unchanged"); }
 // 12) Cold plays longer, hot plays shorter.
-{ ok(playsLikeYds(150, { tempF: 40 }).yds > 150, "playslike: 40F plays longer than 150"); ok(playsLikeYds(150, { tempF: 95 }).yds < 150, "playslike: 95F plays shorter"); }
+{ ok(playsLike(150, { tempF: 40 }).yds > 150, "playslike: 40F plays longer than 150"); ok(playsLike(150, { tempF: 95 }).yds < 150, "playslike: 95F plays shorter"); }
 // 13) Headwind plays longer; tailwind shorter (shot bearing north=0; wind from north=headwind).
-{ ok(playsLikeYds(150, { windMph: 20, windDeg: 0, shotBearing: 0 }).yds > 150, "playslike: headwind plays longer"); ok(playsLikeYds(150, { windMph: 20, windDeg: 180, shotBearing: 0 }).yds < 150, "playslike: tailwind plays shorter"); }
+{ ok(playsLike(150, { wind: { mph: 20, from: 0 }, bearing: 0 }).yds > 150, "playslike: headwind plays longer"); ok(playsLike(150, { wind: { mph: 20, from: 180 }, bearing: 0 }).yds < 150, "playslike: tailwind plays shorter"); }
 // 14) Shot displacement (measured, not carry).
-{ const d = shotDisplacementYds([43.178, -88.145], [43.180, -88.145]); ok(d > 230 && d < 260, `displacement: ~0.002 deg lat ~= 243 yds (got ${d})`); }
+{ const d = ydsOf([43.178, -88.145], [43.180, -88.145]); ok(d > 230 && d < 260, `displacement: ~0.002 deg lat ~= 243 yds (got ${d})`); }
 
 // 15) My Bag drag/edit — ORDER has its own merge clock (orderAt); a reorder never touches the content clock.
 {

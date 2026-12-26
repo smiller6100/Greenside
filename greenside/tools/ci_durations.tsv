@@ -323,3 +323,5 @@ suite	worker/p13_corrected_test.mjs	5	15
 gate	ux/p13_scorecard_app_test.mjs	30	31
 gate	ux/lgcid_claimmap_app_test.mjs	20	11
 gate	ux/p3b_course_geometry_test.mjs	30	39
+gate	ux/p13_caddie_app_test.mjs	30	33
+suite	worker/p13_caddie_test.mjs	6	49

@@ -1565,7 +1565,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     scorePending: saving,
     pops,
     trackFor: (id) => (teamBall ? undefined : trackAt(id, h)),
-    adviceRestricted: false,              // casual match play: no distance-assistance restriction
+    adviceRestricted: (state as any)?.noClubAssist === true, // casual match play: allowed unless the event says no
     readOnlyNote: finalized ? "This Cup is finalized — scores are locked." : "Watching live. Only this match's players and the commissioner can score.",
     shotsNote: "Your shots are personal to you — they don't change the match score.",
     noMapScoring: (

@@ -193,6 +193,7 @@ export class UserProfile implements DurableObject {
           model: c.model ? String(c.model).slice(0, 40) : undefined,
           carry: c.carry == null ? null : (Number(c.carry) || null),
           total: c.total == null ? null : (Number(c.total) || null),
+          carryEst: c.carryEst === true || undefined,  // P13: a starter estimate, not a distance the golfer entered
           order: Number(c.order) || 0,
           orderAt: Number(c.orderAt) || undefined,   // the order's own merge clock (bag.ts mergeBags)
           updatedAt: Number(c.updatedAt) || 0,
