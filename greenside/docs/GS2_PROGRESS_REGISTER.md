@@ -7,7 +7,7 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 
 **Friends (`ba29e27`, CI green).** Every request needs an explicit Accept or Decline.
 
-**Stage 1 A/B/C/D/E: mapping, scorecards, administrator screens (built and tested; full regression after the streams merge).**
+**Stage 1 A/B/C/D/E: mapping, scorecards, administrator screens (done).**
 
 | Fault | Root cause | Why tests missed it | Now | Test |
 |---|---|---|---|---|
@@ -25,9 +25,20 @@ this is released, so which live courses are affected is **not known yet**.
 **Merrill Hills hole 17:** the catalog says par 4; the club's own 2026 card and OpenStreetMap say par 5. The 2026 card also
 has a different stroke index and several different yardages. Nothing was changed in production: this is an owner correction.
 
-**In separate branches:** simulator golf (finished, `p13/sim`), staff pages and dashboard (`p13/nav`), friends, invitations
-and planned rounds (`p13/social`). **Not started:** Smart Caddie, Stage 4 acceptance. **Known, unrelated:** `ux/desk8_app_test.mjs`
-(not a registered gate) fails one step on earlier builds too.
+**Stages 2 and 3, merged into development (2026-12-26).** The full review package, with the crosswalk, results, risks and owner
+decisions, is `docs/review/p13/ACCEPTANCE.md`; the phone steps are `docs/review/p13/IPHONE_CHECKLIST.md`.
+
+| Stream | State |
+|---|---|
+| G personal golf and Course Management | the address decides (`?cm=<club>`); `ux/p13_nav_app_test.mjs` |
+| L club dashboard | live figures, six equal cards, no "Get Started"; `ux/p13_cmdash_app_test.mjs` |
+| J friends and privacy, H invitations, K Invite to Play | `ux/wsg_friends_app_test.mjs`, `ux/p13_play_app_test.mjs`, `worker/p13_{invite,play}_test.mjs` |
+| M simulator golf | sealed in the `sim` field, never in an outdoor figure; `ux/sim_app_test.mjs` |
+| I Smart Caddie and course weather | `src/lib/caddie.ts`, `worker/weather.ts`, `src/lib/adviceRule.ts`; `ux/p13_caddie_app_test.mjs` |
+| Upgrade from live, rollback, forward again | `worker/p13_upgrade_test.mjs` builds the exact live version |
+
+**Deferred, on purpose:** slope in the caddie (no reliable elevation source connected), "My tournaments" across devices, a date for
+Ryder Cups, about 35 unregistered older browser tests.
 
 ## Baseline (reconciled 2026-12-16 against GitHub Actions + git; see `docs/GS2_DEPLOY_ROLLBACK.md`)
 | | SHA | Notes |
