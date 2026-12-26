@@ -121,7 +121,8 @@ const adm = async (p, b) => (await mf.dispatchFetch(`${base}${p}`, { method: b ?
 const yds = (a, b) => { const R = 6371000, t = Math.PI / 180, dLa = (b[0] - a[0]) * t, dLn = (b[1] - a[1]) * t; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * t) * Math.cos(b[0] * t) * Math.sin(dLn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)) * 1.0936133; };
 const wx = (lng) => ((lng + 180) / 360) * 256, wy = (lat) => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256; };
 const tasks = async (id, status = "active") => { const l = await adm(`/api/admin/courses/mapcenter?status=${status}&id=${id}`); return (l.courses || []).flatMap((c) => c.layouts.flatMap((x) => x.holes.flatMap((h) => h.tasks))); };
-const answer = async (pg, text) => { const d = pg.locator('[data-testid="m9-ask-text"]').last(); await d.locator("textarea").waitFor({ timeout: 6000 }); await d.locator("textarea").fill(text); await d.locator('button[type="submit"]').click(); };
+const yes = async (pg, re) => { const d = pg.locator('[data-testid="m9-ask-confirm"]').last(); await d.waitFor({ timeout: 10000 }); const t = (await d.innerText()).replace(/\s+/g, " "); if (re && !re.test(t)) { FAIL++; console.log("  FAIL: the question reads: " + t); } await d.locator("button.primary, button.dangerbtn").click(); await d.waitFor({ state: "detached", timeout: 6000 }).catch(() => {}); return t; }; // P13: one plain question, nothing to write
+const typing = (pg) => pg.locator('[data-testid="m9-ask-text"]').count(); // P13: no course-administration action asks for text
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name + ".png") }); };
 const overflowX = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 
@@ -200,6 +201,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await row.scrollIntoViewIfNeeded(); await shot(ap, `mapcenter_dashboard_${tag}`);
   ok(!(await overflowX(ap)), `${tag}: the Mapping Center does not scroll sideways`);
   // assign + start from the UI
+  await row.locator('[data-testid="mc-more"] > summary').click(); // P13: history and assignment are one tap away
   await row.getByRole("button", { name: "Assign to me" }).click();
   await ap.locator(`.mc-task[data-task="${t1.id}"] [data-testid="mc-task-meta"]`, { hasText: "assigned to you" }).waitFor({ timeout: 8000 });
   await row.getByRole("button", { name: "Start work" }).click();
@@ -250,8 +252,8 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     ok(new RegExp(`Hole ${K}: tee moved`).test(tx) && /Nothing is published yet/.test(tx) && st === "plausible" && await ap.locator(".mw-pv-hole.held").count() === 0 && await ap.locator('[data-testid="mw-pv-holes"] .mw-pv-hole').count() === 18, `${tag}: the preview shows the change and that golfers would get a distance on all 18 holes (${st})`); }
   await ap.locator('[data-testid="mw-review"]').scrollIntoViewIfNeeded(); await shot(ap, `mapcenter_preview_${tag}`);
   await ap.getByRole("button", { name: "Close preview" }).click();
-  await ap.getByRole("button", { name: /^Publish$/ }).click(); await answer(ap, `hole ${K} tee point moved back to the tee`); await ap.waitForTimeout(200); await answer(ap, "checked against the club yardage book"); // P12F: imagery is blocked in this browser, so the publish asks what the position was checked against
-  await ap.locator(".mw-msg", { hasText: /Published version 2/ }).waitFor({ timeout: 10000 });
+  await ap.getByRole("button", { name: /^Publish$/ }).click(); await yes(ap, /no satellite picture or map/); // P12F: imagery is blocked in this browser, so the publish asks once
+  await ap.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 });
 
   // ---- 6. the task resolved by itself
   const done = (await tasks(C.id, "resolved")).find((t) => t.id === t1.id);
@@ -263,7 +265,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   ok(await cnt("outstanding") === all0.counts.outstanding - 1 && await cnt("completed") === all0.counts.completed + 1 && await cnt("courses") === all0.counts.affectedCourses - 1 && all1.counts.outstanding === all0.counts.outstanding - 1 && !(await ap.locator(`.mc-course[data-course="${C.id}"]`).count()), `${tag}: the counts moved: ${await cnt("outstanding")} outstanding, ${await cnt("completed")} completed; the course left the outstanding list`);
   await ap.locator(".cda-filters button", { hasText: "Completed" }).click();
   const drow = ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-task="${t1.id}"][data-status="resolved"]`); await drow.waitFor({ timeout: 8000 });
-  await drow.locator(".mc-more").click(); await ap.locator('[data-testid="mc-history"] li').first().waitFor({ timeout: 8000 });
+  await drow.locator(".mc-more").click(); await drow.locator('[data-testid="mc-more"] > summary').click(); await ap.locator('[data-testid="mc-history"] li').first().waitFor({ timeout: 8000 });
   { const h = (await ap.locator('[data-testid="mc-history"]').textContent()).replace(/\s+/g, " ");
     ok(/Resolved automatically/.test(h) && /Work started/.test(h) && /Assigned/.test(h) && /Detected/.test(h), `${tag}: the completed task keeps its whole history (${h.slice(0, 140)})`); }
   await drow.scrollIntoViewIfNeeded(); await shot(ap, `mapcenter_resolved_${tag}`);
@@ -370,14 +372,19 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
 // ---- (review 3) a task raised on a LIVE OpenStreetMap build that was never banked (the most common automatic task: the
 // build fails the scorecard, so nothing is stored). The click-through must still open that hole with the geometry
 // golfers are served, the official card and the measurement beside it; and looking must not create a draft.
-{ const NAME = "Live Build Golf Club", L = 3, tag = "live build";
-  const lt = tees.map((t) => ({ name: t.name, holes: t.holes.map((h) => (h.num === L ? { ...h, par: 3, yards: 140 } : h)) })); const LB = lt.find((t) => t.name === "Blue").holes;
+// ---- (P13) a build with ONE doubtful hole is saved by itself: golfers keep 17 holes, and an administrator has nothing to publish
+{ const NAME = "One Doubt Golf Club", tag = "one doubtful hole"; const ot = tees.map((t) => ({ name: t.name, holes: t.holes.map((h) => (h.num === 3 ? { ...h, par: 3, yards: 140 } : h)) }));
+  const C = await cat("upsert", { name: NAME, where: "Hartland, WI", holes: ot.find((t) => t.name === "Blue").holes, tees: ot, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT });
+  const served = await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${C.id}`)).json(); const v = await adm(`/api/admin/courses/mapview?id=${C.id}`);
+  ok(served.available && !served.guidance && JSON.stringify(served.holdHoles) === "[3]" && served.validation?.banked === true && v.saved?.map.holes.length === 18 && !v.live, `${tag}: the map is saved and served, with only hole 3 held (${JSON.stringify(served.holdHoles)}, version ${v.saved?.version})`); }
+{ const NAME = "Live Build Golf Club", L = 3, BADH = [3, 7, 11, 15], tag = "live build";
+  const lt = tees.map((t) => ({ name: t.name, holes: t.holes.map((h) => (BADH.includes(h.num) ? (h.num === L ? { ...h, par: 3, yards: 140 } : h.par === 3 ? { ...h, par: 5, yards: 560 } : { ...h, par: 3, yards: 140 }) : h)) })); const LB = lt.find((t) => t.name === "Blue").holes;
   const C = await cat("upsert", { name: NAME, where: "Hartland, WI", holes: LB, tees: lt, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...AT });
   const served = await (await api(`/api/holemap?lat=${AT.lat}&lng=${AT.lng}&holes=18&hv=1&cid=${C.id}`)).json();
   const t1 = await until(async () => (await tasks(C.id)).find((t) => t.code === "hole-fails-card" && t.hole === L) || null);
   const v0 = await adm(`/api/admin/courses/mapview?id=${C.id}`); const mappedYds = Math.round(yds(REAL.holes.find((h) => h.ref === L).tee, REAL.holes.find((h) => h.ref === L).greenC));
-  ok(served.available && served.holes.length === 18 && JSON.stringify(served.holdHoles) === `[${L}]` && served.validation?.banked === false && !!t1 && v0.saved === null && v0.draft === null, `${tag}: (setup) golfers are served the OpenStreetMap build with hole ${L} held; it is not banked, and the task is filed (hold ${JSON.stringify(served.holdHoles)}, saved ${v0.saved})`);
-  ok(v0.liveState === "served" && v0.live && v0.live.holes.length === 18 && JSON.stringify(v0.live.hold) === `[${L}]` && v0.issues.some((x) => x.code === "hole-fails-card" && x.hole === L) && !v0.issues.some((x) => x.code === "map-missing"), `${tag}: the administrator's view of the course carries that same build and its problems, not "no map for this course" (${v0.liveState}, issues ${v0.issues.map((x) => x.code + (x.hole ? "#" + x.hole : "")).join(" ")})`);
+  ok(served.available && served.holes.length === 18 && JSON.stringify(served.holdHoles) === JSON.stringify(BADH) && served.guidance === "withheld" && served.validation?.banked === false && !!t1 && v0.saved === null && v0.draft === null, `${tag}: (setup) golfers are served the OpenStreetMap build with hole ${L} held; it is not banked, and the task is filed (hold ${JSON.stringify(served.holdHoles)}, saved ${v0.saved})`);
+  ok(v0.liveState === "served" && v0.live && v0.live.holes.length === 18 && JSON.stringify(v0.live.hold) === JSON.stringify(BADH) && v0.issues.some((x) => x.code === "hole-fails-card" && x.hole === L) && !v0.issues.some((x) => x.code === "map-missing"), `${tag}: the administrator's view of the course carries that same build and its problems, not "no map for this course" (${v0.liveState}, issues ${v0.issues.map((x) => x.code + (x.hole ? "#" + x.hole : "")).join(" ")})`);
   const actx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true });
   await actx.route(BLOCK, (r) => r.abort()); await blockProduction(actx);
   const ap = await actx.newPage(); ap.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 300)); });
@@ -387,14 +394,14 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const row = ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-code="hole-fails-card"][data-hole="${L}"]`); await row.waitFor({ timeout: 8000 });
   await row.locator(".mc-more").click(); await ap.locator('[data-testid="mc-facts"]').waitFor({ timeout: 8000 });
   { const f = (await ap.locator('[data-testid="mc-facts"]').textContent()).replace(/\s+/g, " ");
-    ok(/Official scorecard/.test(f) && new RegExp(`hole ${L}: par 3`).test(f) && /No published map\. Golfers are served the OpenStreetMap build made at the time/.test(f) && /18 holes, hole 3 held/.test(f) && /It is not saved/.test(f) && !/Nothing published to measure/.test(f) && /\d{3} yds along the mapped line/.test(f) && /tee mapped · green mapped/.test(f) && /OpenStreetMap build golfers are served (partly fits|does not match)/.test(f),
+    ok(/Official scorecard/.test(f) && new RegExp(`hole ${L}: par 3`).test(f) && /No published map\. Golfers are served the OpenStreetMap build made at the time/.test(f) && /18 holes, all distances withheld/.test(f) && /It is not saved/.test(f) && !/Nothing published to measure/.test(f) && /\d{3} yds along the mapped line/.test(f) && /tee mapped · green mapped/.test(f) && /OpenStreetMap build golfers are served (partly fits|does not match)/.test(f),
       `${tag}: the task shows the official row, the OpenStreetMap build golfers are served and its measurement (${f.slice(0, 260)})`); }
   await row.locator(".mc-task-main").click();
   await ap.locator('[data-testid="mw-issue"]').waitFor({ timeout: 12000 }); await ap.locator('[data-testid="mw-live"]').waitFor({ timeout: 12000 });
   await ap.waitForFunction((k) => new RegExp(`Hole ${k} map editor`).test(document.querySelector(".mw-svg")?.getAttribute("aria-label") || ""), L, { timeout: 8000 }).catch(() => {});
   { const it = (await ap.locator('[data-testid="mw-issue"]').textContent()).replace(/\s+/g, " "), lv = (await ap.locator('[data-testid="mw-live"]').textContent()).replace(/\s+/g, " ");
     ok(new RegExp(`Hole ${L}`).test(it) && /Hole does not fit the scorecard/.test(it) && !/not mapped yet/.test(it), `${tag}: the banner names the hole and does not claim it is unmapped (${it.slice(0, 120)})`);
-    ok(await ap.locator('[data-testid="mw-live"]').getAttribute("data-state") === "served" && /Nothing is published for this course\. This is the OpenStreetMap build golfers are served now/.test(lv) && /18 holes, hole 3 held/.test(lv) && /It is not saved/.test(lv), `${tag}: the editor says what is on screen: the build golfers are served, not saved (${lv.slice(0, 160)})`);
+    ok(await ap.locator('[data-testid="mw-live"]').getAttribute("data-state") === "served" && /Nothing is published for this course\. This is the OpenStreetMap build golfers are served now/.test(lv) && /18 holes, all distances withheld/.test(lv) && /It is not saved/.test(lv), `${tag}: the editor says what is on screen: the build golfers are served, not saved (${lv.slice(0, 160)})`);
     ok(new RegExp(`Hole ${L} map editor`).test(await ap.locator(".mw-svg").getAttribute("aria-label")) && await ap.locator(".mw-hbtn.issue.on").textContent() === String(L) && await ap.locator('[data-testid="mw-issue-ring"]').count() === 1 && await ap.locator(".mw-table tbody tr.issue").count() === 1 && await ap.locator(".mw-handle.tee").count() >= 1 && await ap.locator(".mw-handle.pin").count() >= 1, `${tag}: that hole is opened and highlighted on its OpenStreetMap geometry: hole strip, map ring, scorecard row, tee and flag`);
     const hc = (await ap.locator('[data-testid="mw-holecard"]').textContent()).replace(/\s+/g, " "); const mp = Number(/Mapped: (\d+) yds/.exec(hc)?.[1]);
     ok(new RegExp(`Hole ${L}`).test(hc) && /Par 3/.test(hc) && /140 yds/.test(hc) && Math.abs(mp - mappedYds) <= 30 && /Does not fit/.test(hc), `${tag}: the official card and the estimate sit beside it (card 140 yds, mapped ${mp} yds; ${hc.slice(0, 120)})`);
@@ -406,13 +413,13 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await ap.locator('[data-testid="mw-live"]').scrollIntoViewIfNeeded(); await shot(ap, "mapcenter_live_build_390");
   // the administrator's remedy works from here: preview what golfers would get, then publish it as this course's map
   await ap.getByRole("button", { name: "Preview" }).click(); await ap.locator('[data-testid="mw-review"]').waitFor({ timeout: 8000 });
-  ok(await ap.locator('[data-testid="mw-pv-holes"] .mw-pv-hole').count() === 18 && await ap.locator(".mw-pv-hole.held").count() === 1, `${tag}: the preview of the build shows 18 holes with hole ${L} held`);
+  ok(await ap.locator('[data-testid="mw-pv-holes"] .mw-pv-hole').count() === 18 && await ap.locator(".mw-pv-hole.held").count() >= BADH.length, `${tag}: the preview of the build shows 18 holes with the doubtful ones held (${await ap.locator(".mw-pv-hole.held").count()})`);
   await ap.getByRole("button", { name: "Close preview" }).click();
-  await ap.getByRole("button", { name: /^Publish$/ }).click(); await answer(ap, "adopting the OpenStreetMap build while hole 3 is corrected");
-  const ovr = ap.locator('[data-testid="m9-ask-text"]', { hasText: /does not match the scorecard/ }).last();
-  const which = await Promise.race([ovr.locator("textarea").waitFor({ timeout: 10000 }).then(() => "override"), ap.locator(".mw-msg", { hasText: /Published version/ }).first().waitFor({ timeout: 10000 }).then(() => "published")]).catch(() => "neither");
-  if (which === "override") { await ovr.locator("textarea").fill("the club confirms hole 3 plays as mapped this season (test)"); await ovr.locator('button[type="submit"]').click(); }
-  await ap.locator(".mw-msg", { hasText: /Published version \d+/ }).first().waitFor({ timeout: 10000 }).catch(() => {});
+  await ap.getByRole("button", { name: /^Publish$/ }).click(); 
+  const ovr = ap.locator('[data-testid="m9-ask-confirm"]', { hasText: /not match the scorecard/ }).last();
+  const which = await Promise.race([ovr.waitFor({ timeout: 10000 }).then(() => "override"), ap.locator(".mw-msg", { hasText: /^Published\./ }).first().waitFor({ timeout: 10000 }).then(() => "published")]).catch(() => "neither");
+  if (which === "override") await yes(ap);
+  await ap.locator(".mw-msg", { hasText: /^Published\./ }).first().waitFor({ timeout: 10000 }).catch(() => {});
   { const v = await until(async () => { const x = await adm(`/api/admin/courses/mapview?id=${C.id}`); return x.saved ? x : null; });
     ok(which !== "neither" && v && v.saved.map.holes.length === 18 && v.draft === null && !v.live && await ap.locator('[data-testid="mw-live"]').count() === 0, `${tag}: published from the editor, the build is now this course's saved map of 18 holes (${which}; version ${v?.saved?.version})`); }
   await actx.close(); }

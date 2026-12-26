@@ -54,7 +54,7 @@ for (const m of MAPS) { const hs = (m.map.holes || []).filter((h) => h.ref != nu
 const TAGGED = GEOS.filter((g) => g.holes.every((h) => Number.isFinite(h.par) && h.q)); // the par order of the map is known on every hole
 const noBoxes = (hs) => hs.map((h) => { const c = { ...h }; delete c.tees; return c; });
 ok(MAPS.length === 28 && GEOS.length === 61 && TAGGED.length === 53, `setup: ${MAPS.length} fixtures, ${GEOS.length} complete mapped 18s and nines, ${TAGGED.length} of them with a par tag on every hole`);
-if (!BEFORE) ok(ASSOC_ENGINE === 10, `the engine revision is 10 (${ASSOC_ENGINE}): verdicts stored under engine 9 are judged again`);
+if (!BEFORE) ok(ASSOC_ENGINE === 11, `the engine revision is 11 (${ASSOC_ENGINE}): verdicts stored under engine 10 are judged again`);
 
 // ------------------------------------------------------------------------------------------ A. the adversarial corpus
 // For every mapped 18 / nine with a full par order, and every official card of ANOTHER course: that course's real holes

@@ -71,7 +71,6 @@ async function newPage(account, hash = "#/") {
   return { ctx, pg };
 }
 const openMenu = async (pg) => { await pg.getByRole("button", { name: /menu/i }).first().click(); await pg.locator('[data-nav="everyday"]').first().waitFor({ timeout: 8000 }); };
-const askReason = async (pg, text) => { const d = pg.locator("[data-m9-ask]"); await d.locator("textarea").waitFor({ timeout: 8000 }); await d.locator("textarea").fill(text); await d.locator('button[type="submit"]').click(); };
 
 // ---- 1. no entry point for accounts without the role -----------------------------------------------------------
 { const { ctx, pg } = await newPage(GOLFER); await openMenu(pg);
@@ -104,14 +103,14 @@ const own = await newPage(OWNER);
   ok(/You/.test(await panel.innerText()) && (await panel.locator(`[data-admin="${OWNER.id}"] button`).count()) === 0, "the Administrators panel lists the owner (set in configuration, no Remove button)");
   await panel.locator('input[aria-label="Username to add"]').fill("r3data");
   await panel.getByRole("button", { name: "Add" }).click();
-  // the reason is required: an empty reason adds nobody
-  const d = pg.locator("[data-m9-ask]"); await d.locator("textarea").waitFor({ timeout: 8000 });
-  await d.locator('button[type="submit"]').click(); await d.locator("textarea").waitFor({ state: "detached", timeout: 8000 });
-  ok(((await adminGet("/api/admin/administrators")).admins || []).every((a) => a.account !== DATA.id), "adding with no reason adds nobody");
-  await panel.getByRole("button", { name: "Add" }).click(); await askReason(pg, "course data contractor");
+  // giving somebody access is asked once, in words that say what it allows; Cancel adds nobody (P13: nothing to write)
+  const d = pg.locator("[data-m9-ask]"); await d.getByRole("button", { name: "Cancel" }).waitFor({ timeout: 8000 }); const dq = await d.innerText();
+  await d.getByRole("button", { name: "Cancel" }).click(); await d.waitFor({ state: "detached", timeout: 8000 });
+  ok(/r3data/.test(dq) && /change course scorecards and maps/.test(dq) && ((await adminGet("/api/admin/administrators")).admins || []).every((a) => a.account !== DATA.id), "the question names the person and what they can do; Cancel adds nobody");
+  await panel.getByRole("button", { name: "Add" }).click(); await d.locator("button.primary").click();
   await panel.locator(`[data-admin="${DATA.id}"]`).waitFor({ timeout: 10000 });
   const lst = await adminGet("/api/admin/administrators");
-  ok(lst.admins.some((a) => a.account === DATA.id && a.active && a.role === "data-admin") && lst.audit.some((a) => a.op === "admin-grant" && a.by === `acct:${OWNER.id}` && a.reason === "course data contractor"), "the data admin is added on the server, recorded with the owner's account and the reason");
+  ok(lst.admins.some((a) => a.account === DATA.id && a.active && a.role === "data-admin") && lst.audit.some((a) => a.op === "admin-grant" && a.by === `acct:${OWNER.id}` && !!a.reason), "the data admin is added on the server, recorded with the owner's account");
   const wide = await pg.evaluate(() => ({ doc: document.documentElement.scrollWidth, panel: document.querySelector('[data-testid="cda-administrators"]').getBoundingClientRect().right, who: document.querySelector('[data-testid="cda-who"]').getBoundingClientRect().right }));
   ok(wide.doc <= 391 && wide.panel <= 391 && wide.who <= 391, `at phone width nothing in the header or the panel runs off the screen (${wide.doc}, ${Math.round(wide.panel)})`);
   await panel.scrollIntoViewIfNeeded();
@@ -127,10 +126,9 @@ const dat = await newPage(DATA);
   ok((await pg.locator(".admin-pw").count()) === 0 && /r3data/.test(who) && /Data admin/.test(who), `the data admin's workspace opens without a password and names the account (${who})`);
   ok((await pg.locator('[data-testid="cda-administrators"]').count()) === 0, "a data admin is shown no Administrators panel");
   await pg.evaluate((id) => { location.hash = `#/admin/course/${id}`; }, C1.id);
-  const arch = pg.getByRole("button", { name: /Archive/ }).first(); await arch.waitFor({ timeout: 10000 }); await arch.click();
-  await askReason(pg, "closed for the season");
+  const arch = pg.getByRole("button", { name: /Archive/ }).first(); await arch.waitFor({ timeout: 10000 }); await arch.click(); { const q = pg.locator("[data-m9-ask]"); await q.getByRole("button", { name: "Archive" }).click(); }
   const row = await until(async () => ((await adminGet(`/api/admin/courses/activity?id=${C1.id}`)).activity || []).find((x) => x.op === "course-archive"));
-  ok(row && row.by === `acct:${DATA.id}` && row.reason === "closed for the season" && row.byName === "r3data", `the archive is recorded with the data admin's account (${row && row.by}, shown as ${row && row.byName})`);
+  ok(row && row.by === `acct:${DATA.id}` && row.reason === "Archived" && row.byName === "r3data", `the archive is recorded with the data admin's account (${row && row.by}, shown as ${row && row.byName})`);
   await pg.evaluate(() => { location.hash = "#/admin/activity"; });
   await pg.locator('[data-testid="cda-activity"] .cda-activity li').first().waitFor({ timeout: 10000 });
   const txt = await pg.locator('[data-testid="cda-activity"]').innerText();
@@ -142,10 +140,9 @@ const dat = await newPage(DATA);
 { const pg = own.pg; const panel = pg.locator('[data-testid="cda-administrators"]');
   await panel.locator(`[data-admin="${DATA.id}"]`).getByRole("button", { name: "Remove" }).click();
   const c = pg.locator("[data-m9-ask]"); await c.getByRole("button", { name: "Remove" }).waitFor({ timeout: 8000 }); await c.getByRole("button", { name: "Remove" }).click();
-  await askReason(pg, "contract ended");
   await panel.locator(`[data-admin="${DATA.id}"]`).waitFor({ state: "detached", timeout: 10000 });
   const lst = await adminGet("/api/admin/administrators");
-  ok(lst.admins.find((a) => a.account === DATA.id)?.active === false && lst.audit.some((a) => a.op === "admin-revoke" && a.by === `acct:${OWNER.id}` && a.reason === "contract ended"), "the owner removes the data admin (confirmed, reason recorded)");
+  ok(lst.admins.find((a) => a.account === DATA.id)?.active === false && lst.audit.some((a) => a.op === "admin-revoke" && a.by === `acct:${OWNER.id}` && !!a.reason), "the owner removes the data admin (confirmed once, recorded)");
 }
 { const pg = dat.pg;
   await pg.evaluate(() => { location.hash = "#/admin"; });

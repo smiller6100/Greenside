@@ -62,7 +62,9 @@ const serveTiles = async (ctx) => {
   return net;
 };
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name + ".png") }); };
-const answer = async (pg, text) => { const d = pg.locator('[data-testid="m9-ask-text"]').last(); await d.locator("textarea").waitFor({ timeout: 6000 }); await d.locator("textarea").fill(text); await d.locator('button[type="submit"]').click(); await pg.waitForTimeout(150); };
+const yes = async (pg, re) => { const d = pg.locator('[data-testid="m9-ask-confirm"]').last(); await d.waitFor({ timeout: 10000 }); const t = (await d.innerText()).replace(/\s+/g, " "); if (re && !re.test(t)) { FAIL++; console.log("  FAIL: the question reads: " + t); } await d.locator("button.primary, button.dangerbtn").click(); await d.waitFor({ state: "detached", timeout: 6000 }).catch(() => {}); return t; }; // P13: one plain question, nothing to write
+const typing = (pg) => pg.locator('[data-testid="m9-ask-text"]').count(); // P13: no course-administration action asks for text
+const flat13 = (s) => String(s || "").replace(/\s+/g, " ").trim();
 const asking = (pg) => pg.locator('[data-testid="m9-ask-text"]').count();
 const imgState = (pg) => pg.locator(".mw-canvas").getAttribute("data-img");
 const waitImg = (pg, st, ms = 15000) => pg.locator(`.mw-canvas[data-img="${st}"]`).waitFor({ timeout: ms });
@@ -134,11 +136,10 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     const cr = await centres(pg, '[data-testid="mw-cross"] circle'); ok(near(cr[0], { x: b.width / 2, y: b.height / 2 }, 1.5), `${tag}: the cross marks the centre of the map`);
     await shot(pg, `workspace_locate_${tag}`); }
   await pg.locator('[data-testid="mw-loc-save"]').click();
-  await answer(pg, "Found by name; matches the club's address"); await answer(pg, "Clubhouse and holes visible in the imagery here");
   await pg.locator('[data-testid="mw-noloc"]').waitFor({ state: "detached", timeout: 10000 });
   { const v = await adm(`/api/admin/courses/mapview?id=${C.id}`); ok(v.location === true && Math.abs(v.course.lat - S.at[0]) < 2e-5 && Math.abs(v.course.lng - S.at[1]) < 2e-5, `${tag}: the location is saved where the cross was (${v.course.lat}, ${v.course.lng})`);
     const log = (await B.raw(C.id)).corrections || []; const e = log[log.length - 1];
-    ok(log.length === 1 && e.mode === "location" && e.reason === "Found by name; matches the club's address" && e.evidence === "Clubhouse and holes visible in the imagery here" && e.changes[0].from === null, `${tag}: with its reason and evidence in the course's correction log`); }
+    ok(log.length === 1 && e.mode === "location" && e.reason === "Location corrected" && !e.evidence && !!e.by && e.changes[0].from === null, `${tag}: one tap; the correction log has who, when, before and after, and claims no evidence nobody gave (${JSON.stringify(e.evidence)})`); }
 
   // ---- 5. imagery centred on the course
   await waitImg(pg, "ok"); await pg.locator('[data-testid="mw-strip"]').waitFor({ timeout: 8000 }); await tilesIn(pg);
@@ -241,25 +242,25 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   // ---- 10. preview and publish
   await pg.getByRole("button", { name: "Preview" }).click(); await pg.locator('[data-testid="mw-review"]').waitFor({ timeout: 8000 });
   { const tx = (await pg.locator('[data-testid="mw-review"]').textContent()).replace(/\s+/g, " "); const cell = (await pg.locator('[data-testid="mw-pv-holes"] .mw-pv-hole').first().textContent()).replace(/\s+/g, " ");
-    // WCA: a published map that is not verified, and that the scorecard cannot positively confirm (one hole of nine is
-    // mapped), gives golfers no distances. The preview says so before anything is published, and says what to do.
-    ok(/Preview: what golfers would receive/.test(tx) && /Nothing is published yet/.test(tx) && /Golfers are shown NO distances: nothing positively ties this map to the scorecard yet and it is not verified\. Verify it to show distances\./.test(tx) && /^1 ?no distance$/.test(cell), `${tag}: the preview says nothing is published yet, and that golfers get no distances from this map until it is verified (${cell})`); }
+    // P13: the administrator's own Publish is the decision. One hole of nine is mapped: golfers get that hole's
+    // distance, and the preview says so before anything is published.
+    ok(/Preview: what golfers would receive/.test(tx) && /Nothing is published yet/.test(tx) && !/NO distances/.test(tx) && /^1 ?\d{3} yds$/.test(cell), `${tag}: the preview says nothing is published yet, and shows the distance golfers will get on hole 1 (${cell}; ${flat13(await pg.locator('[data-testid="mw-pv-state"]').innerText())})`); }
   await pg.getByRole("button", { name: "Close preview" }).click();
-  await pg.getByRole("button", { name: "Publish", exact: true }).click(); await answer(pg, "Hole 1 traced on the imagery");
-  await pg.locator(".mw-msg", { hasText: /Published version 1/ }).waitFor({ timeout: 10000 });
-  { const m = await pg.locator(".mw-msg").textContent(); ok(await asking(pg) === 0 && !/without imagery/.test(m) && dialogs.length === 0, `${tag}: published with a reason only; no "placed without imagery" statement was asked (${m})`);
+  await pg.getByRole("button", { name: "Publish", exact: true }).click();
+  await pg.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 });
+  { const m = await pg.locator(".mw-msg").textContent(); ok(await asking(pg) === 0 && await pg.locator('[data-testid="m9-ask-confirm"]').count() === 0 && dialogs.length === 0, `${tag}: published with one tap; nothing was asked (${m})`);
     const v = await adm(`/api/admin/courses/mapview?id=${C.id}`); const h = v.saved && v.saved.map.holes.find((x) => x.ref === 1);
     ok(v.saved.version === 1 && v.draft === null && !!h && h.line.length === 3 && yds(h.greenC, S.G) < 4, `${tag}: version 1 is the published map; the draft is gone`);
     ok((await pg.locator('[data-testid="mw-state"]').textContent()).trim() === "Not verified · version 1" && await pg.locator('[data-testid="mw-dirty"]').count() === 0, `${tag}: the workspace shows it`); }
   await pg.getByRole("button", { name: "History" }).last().click(); await pg.locator('[data-testid="mw-revs"]').waitFor({ timeout: 8000 });
-  ok(/Version 1 \(published\)/.test(await pg.locator('[data-testid="mw-revs"]').textContent()) && /Hole 1 traced on the imagery/.test(await pg.locator('[data-testid="mw-revs"]').textContent()), `${tag}: the revision history has it, with the reason`);
+  ok(/Version 1 \(published\)/.test(await pg.locator('[data-testid="mw-revs"]').textContent()) && /hole 1/i.test(await pg.locator('[data-testid="mw-revs"]').textContent()), `${tag}: the revision history has it and says by itself what changed (${(await pg.locator('[data-testid="mw-revs"]').textContent()).slice(0, 160)})`);
   await pg.getByRole("button", { name: "Close history" }).click();
-  // WCA: the administrator verifies the map they traced (reason and evidence, audited); only then do golfers get distances
+  // P13: what the administrator published is what golfers get, at once; Verify is a separate, optional statement
   { const pre = await (await api(`/api/holemap?lat=${S.G[0]}&lng=${S.G[1]}&holes=9&hv=1&cid=${C.id}&course=${encodeURIComponent(NAME)}`)).json();
-    ok(pre.available === true && pre.guidance === "withheld" && pre.guidanceWhy === "unvalidated", `${tag}: published but not verified: golfers are served it with guidance withheld (${pre.guidance}/${pre.guidanceWhy})`);
-    await pg.getByRole("button", { name: "Verify", exact: true }).click(); await answer(pg, "Traced on the imagery and checked against the card"); await answer(pg, "Aerial imagery and the club's yardage book (test)");
-    await pg.locator(".mw-msg", { hasText: /Map verified/ }).waitFor({ timeout: 10000 });
-    ok((await pg.locator('[data-testid="mw-state"]').textContent()).trim().startsWith("Verified") && dialogs.length === 0, `${tag}: the administrator verifies it with a reason and evidence (${(await pg.locator('[data-testid="mw-state"]').textContent()).trim()})`); }
+    ok(pre.available === true && pre.guidance !== "withheld" && pre.trusted !== true && pre.holes.length === 1 && Array.isArray(pre.holes[0].greenC), `${tag}: the published hole reaches golfers with no second step, and is not called verified (${pre.guidance || "shown"}/${pre.geoState})`);
+    await pg.getByRole("button", { name: "Verify", exact: true }).click();
+    await pg.locator(".mw-msg", { hasText: /^Marked as verified/ }).waitFor({ timeout: 10000 });
+    ok((await pg.locator('[data-testid="mw-state"]').textContent()).trim().startsWith("Verified") && dialogs.length === 0, `${tag}: the administrator verifies it with one tap (${(await pg.locator('[data-testid="mw-state"]').textContent()).trim()})`); }
   await ctx.close();
 
   // ---- 11. a golfer plays it
@@ -348,17 +349,17 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await op.locator('[data-testid="mw-draft"][data-state="saved"]').waitFor({ timeout: 8000 });
   { const direct = await adm("/api/admin/courses/mappublish", { id: O.id, layout: null, baseVersion: 0, reason: "attempt without a statement" });
     ok(direct.ok === false && direct.error === "reference-ack-required" && (await adm(`/api/admin/courses/mapview?id=${O.id}`)).saved === null, `${tag}: the server refuses to publish it without a statement of what it was checked against`); }
-  await op.getByRole("button", { name: "Publish", exact: true }).click(); await answer(op, "Second hole from the club's survey");
-  { const q = op.locator('[data-testid="m9-ask-text"]').last(); await q.locator("textarea").waitFor({ timeout: 6000 }); const qt = (await q.textContent()).replace(/\s+/g, " ");
-    ok(/while no satellite imagery or street map was on screen/.test(qt) && /state what they were checked against/.test(qt), `${tag}: publishing asks what the positions were checked against`);
-    await q.locator("textarea").fill("short"); await q.locator('button[type="submit"]').click(); await op.locator(".mw-msg", { hasText: /at least 12 characters/ }).waitFor({ timeout: 6000 });
-    ok((await adm(`/api/admin/courses/mapview?id=${O.id}`)).saved === null, `${tag}: a few characters are not a statement: nothing is published`); }
-  await op.getByRole("button", { name: "Publish", exact: true }).click(); await answer(op, "Second hole from the club's survey"); await answer(op, "Club GPS survey sheet, 2026 edition");
-  await op.locator(".mw-msg", { hasText: /Published version 1, placed without imagery \(recorded\)/ }).waitFor({ timeout: 10000 });
+  await op.getByRole("button", { name: "Publish", exact: true }).click(); 
+  { const q = op.locator('[data-testid="m9-ask-confirm"]').last(); await q.waitFor({ timeout: 8000 }); const qt = (await q.textContent()).replace(/\s+/g, " ");
+    ok(/Some positions were placed with no satellite picture or map on screen/.test(qt) && await q.locator("textarea, input").count() === 0, `${tag}: publishing asks once, in plain words, with nothing to write (${qt.slice(0, 120)})`);
+    await q.getByRole("button", { name: "Cancel" }).click(); await op.locator(".mw-msg", { hasText: /^Not published\. Your draft is kept/ }).waitFor({ timeout: 6000 });
+    ok((await adm(`/api/admin/courses/mapview?id=${O.id}`)).saved === null, `${tag}: Cancel publishes nothing and keeps the draft`); }
+  await op.getByRole("button", { name: "Publish", exact: true }).click(); await yes(op, /no satellite picture or map/);
+  await op.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 });
   { const rv = await adm(`/api/admin/courses/maprevs?id=${O.id}`); const r1 = (rv.revisions || []).find((r) => r.version === 1);
-    ok(!!r1 && r1.override === "placed without imagery; checked against: Club GPS survey sheet, 2026 edition", `${tag}: the statement is recorded on the published revision (${r1 && r1.override})`);
+    ok(!!r1 && /^placed without imagery/.test(r1.override) && !/survey|yardage|imagery and/.test(r1.override), `${tag}: that it was placed without imagery is recorded on the published revision (${r1 && r1.override})`);
     await op.getByRole("button", { name: "History" }).last().click(); await op.locator('[data-testid="mw-revs"]').waitFor({ timeout: 8000 });
-    ok(/placed without imagery; checked against: Club GPS survey sheet, 2026 edition/.test(await op.locator('[data-testid="mw-revs"]').textContent()), `${tag}: and shown in the revision history`); await shot(op, `workspace_published_without_imagery_${tag}`); }
+    ok(/placed without imagery/.test(await op.locator('[data-testid="mw-revs"]').textContent()), `${tag}: and shown in the revision history`); await shot(op, `workspace_published_without_imagery_${tag}`); }
   await octx.close();
 }
 

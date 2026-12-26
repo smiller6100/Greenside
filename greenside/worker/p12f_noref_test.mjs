@@ -82,8 +82,8 @@ const c1 = await up({ name: "Blind Draft Golf Club", where: "Gridtown, WI", hole
   ok(v0.j.ok && v0.j.location === false && v0.j.course.lat === null, "F: the workspace is told the course has no location");
   const d0 = await call("/api/admin/courses/mapdraft", { id: c.id, layout: null, op: "save", baseVersion: 0, holes: [hole(1)] });
   ok(d0.status === 400 && d0.j.error === "no-location", "F: no draft can be stored for it");
-  const bad = await call("/api/admin/courses/location", { id: c.id, lat: 44.9, lng: -90.4, expect: null, reason: "found it" });
-  ok(bad.j.ok === false && bad.j.error === "evidence-required", "F: setting the location needs evidence");
+  const bad = await call("/api/admin/courses/location", { id: c.id, lat: 44.9, lng: -90.4, expect: null, preview: true });
+  ok(bad.j.ok === true && bad.j.preview === true, "F: setting the location asks for no written reason or evidence (P13)");
   const zero = await call("/api/admin/courses/location", { id: c.id, lat: 0, lng: 0, expect: null, reason: "found it", evidence: "clubhouse visible in imagery" });
   ok(zero.j.ok === false && zero.j.error === "invalid-coords", "F: 0,0 is not a location");
   const set = await call("/api/admin/courses/location", { id: c.id, lat: 44.9, lng: -90.4, expect: null, reason: "found it", evidence: "clubhouse visible in imagery", opId: "loc-1" });

@@ -476,6 +476,8 @@ run "WCA: guidance only from a positively validated or verified map; wrong pairi
 # QA4 — par order alone must not establish physical course identity. The verifier's adversarial corpus (another course's real
 # holes re-ordered to the map's par order; scaled tees; the other nine of the same facility), own cards, identity evidence,
 # the Mapping Center task and the club-display drawing rule. Bundles: worker, assoc, displaycourse (built above).
+run "P13 the owner's 17 real course records with real OpenStreetMap data, as a golfer's phone asks" "node" worker/p13_realcatalog_test.mjs
+run "P13 corrected scorecards on rounds already played; maps drawn during the editor fault" "node" worker/p13_corrected_test.mjs
 run "QA4: par order alone never establishes course identity (76,250 re-ordered wrong pairings shown: zero)" "node" worker/qa4_parorder_test.mjs
 run "RV1 units: league label, outing foursomes, map ends, loopback host" "node" worker/rv1_units_test.mjs
 run "RV2 units: Cup team labels, test-round state, diagram credit, season dates" "node" worker/rv2_units_test.mjs

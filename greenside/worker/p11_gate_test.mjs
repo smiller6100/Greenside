@@ -93,10 +93,10 @@ ok(fid && fg.needsReview === true, `catalog flags the card (needsReview ${fg.nee
   const tn = (q.tees || q.course?.tees || [])[0]?.name || "White";
   const p1 = await adm("/api/admin/courses/correct", { id: rid, baseVersion: q.version, reason: "yardage typo", holes: [{ num: 1, yards: [{ tee: tn, yards: 401 }] }] });
   ok(p1.ok && (await api(`/api/courses/${rid}`)).body.needsReview === true, `a partial correction leaves the course flagged for review (${p1.error || ""})`);
-  const v0 = await adm("/api/admin/courses/correct", { id: rid, baseVersion: p1.version, reason: "reviewed", verify: true });
-  ok(v0.error === "evidence-required", "verifying needs authoritative evidence");
-  const v1 = await adm("/api/admin/courses/correct", { id: rid, baseVersion: p1.version, reason: "reviewed against the printed card", evidence: "club printed card photo, Dec 2026", verify: true });
-  ok(v1.ok && v1.verified && (await api(`/api/courses/${rid}`)).body.needsReview === false && v1.entry?.findingsCleared?.length > 0, `a verified correction with evidence resolves the review, and the log records which findings it cleared (${v1.error || ""})`); }
+  // P13: marking a card verified is the administrator's own act; nothing has to be written, and nothing is invented for them
+  const v1 = await adm("/api/admin/courses/correct", { id: rid, baseVersion: p1.version, verify: true });
+  ok(v1.ok && v1.entry?.evidence === null && !/printed|official|checked/i.test(v1.entry?.reason || ""), `verifying needs no written evidence, and the log does not claim any (${JSON.stringify(v1.entry?.reason)})`);
+  ok(v1.ok && v1.verified && (await api(`/api/courses/${rid}`)).body.needsReview === false && v1.entry?.findingsCleared?.length > 0, `a verified correction resolves the review, and the log records which findings it cleared (${v1.error || ""})`); }
 // 10. P11 review 4 — identity is never implied; custom cards are explicit and never touch the catalog.
 { const ns = mf.getDurableObjectNamespace ? await mf.getDurableObjectNamespace("COURSE_CATALOG") : null;
   const C = ns.get(ns.idFromName("global"));

@@ -199,7 +199,7 @@ export default function History() {
   };
   const CARD_WHY: Record<string, string> = { "hole-count": "That card has a different number of holes than you played.", "hole-numbers": "That layout is not the holes you played.", "par-range": "That course's card is missing a par.",
     "si-duplicate": "That course's card has a repeated stroke index.", "si-partial": "That course's card has an incomplete stroke index row.", "yards-range": "That course's card has a yardage that cannot be right.", "course-name": "That course has no name." };
-  const applyCard = async (change: { tee?: string; card?: any; revert?: boolean; player?: string; category?: string | null }, done: string) => {
+  const applyCard = async (change: { tee?: string; card?: any; revert?: boolean; refresh?: boolean; player?: string; category?: string | null }, done: string) => {
     if (!editing || cardBusy) return;
     setCardBusy(true); setCardErr("");
     const r = await correctRoundCard(editing.code, change);
@@ -222,6 +222,8 @@ export default function History() {
     void applyCard({ card: { courseName: pick.name, courseWhere: pick.where || "", courseId: pick.id, course, teeName: tee, rating: pick.rating ?? null, slope: pick.slope ?? null, lat: pick.lat ?? null, lng: pick.lng ?? null,
       tees: tee ? [{ name: tee, holes: course, rating: pick.rating ?? null, slope: pick.slope ?? null }] : null } }, `Course changed to ${pick.name}. Net scores, stats and your handicap estimate are updated.`);
   };
+  const newerLine = (ch: { hole: number; field: "par" | "si" | "yards"; from: number; to: number }[]) => { const par = ch.filter((c) => c.field === "par"), rest = [ch.some((c) => c.field === "si") ? "stroke index" : "", ch.some((c) => c.field === "yards") ? "yardages" : ""].filter(Boolean).join(" and ");
+    return [par.length ? `${par.slice(0, 5).map((c) => `Hole ${c.hole}: par ${c.from || "none"} is now ${c.to}`).join(". ")}${par.length > 5 ? `. And ${par.length - 5} more pars` : ""}.` : "", rest ? `${par.length ? "Some" : "The"} ${rest} changed${par.length ? " too" : ""}.` : ""].filter(Boolean).join(" "); };
   const cardLine = (c: { courseName: string; teeName: string; par: number }) => [c.courseName || "Course", c.teeName ? `${c.teeName} tees` : null, c.par ? `par ${c.par}` : null].filter(Boolean).join(" \u00b7 ");
   const today = isoOf(Date.now());
   const editDateTs = /^\d{4}-\d{2}-\d{2}$/.test(editDate) && editDate <= today ? new Date(editDate + "T12:00:00").getTime() : NaN;
@@ -246,6 +248,12 @@ export default function History() {
           : !cardInfo.ok ? <p className="hint left" data-testid="hist-fix-na">{cardInfo.status === 0 ? "Connect to change the course or tee." : cardInfo.status === 403 ? (getAccount() ? "The course and tee can be changed by the golfer who started this round." : "Sign in as the golfer who started this round to change its course or tee.") : cardInfo.status === 409 ? "This round is part of a competition. Its organizer corrects the card." : "The course and tee of this round cannot be changed here."}</p>
           : <>
             <p className="hist-fix-cur" data-testid="hist-fix-cur">{cardLine(cardInfo.current!)}</p>
+            {cardInfo.newer && (
+              <div className="hist-newer" data-testid="hist-newer">
+                <p><b>This course's scorecard was corrected after you played.</b> {newerLine(cardInfo.newer.changes)}</p>
+                <button className="primary" data-testid="hist-newer-use" disabled={cardBusy} onClick={() => applyCard({ refresh: true }, "This round now uses the corrected scorecard. Your scores are unchanged; net scores, stats and your handicap estimate are updated.")}>Use the corrected scorecard</button>
+              </div>
+            )}
             {(cardInfo.tees || []).length > 1 && (
               <div className="hist-fix-row">
                 <label className="hist-edit-f"><span>Tee played</span>

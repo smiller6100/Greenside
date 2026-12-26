@@ -179,30 +179,29 @@ const openSheet = async (pg) => {
   await openSheet(pg);
   const chk = pg.locator('[data-testid="course-card-check"]').first();
   ok(await chk.isVisible(), "commissioner: Course & tees step shows the course-card check");
-  ok(/Par in doubt on hole 9/.test((await chk.textContent()) || ""), "commissioner: 'Par in doubt on hole 9'");
+  ok(/Par looks wrong on hole 9/.test((await chk.textContent()) || ""), "commissioner: 'Par looks wrong on hole 9'");
   await chk.scrollIntoViewIfNeeded();
   await shot(pg, "commissioner_par_in_doubt_390");
   // Review -> sheet; X is visible and 44x44; Escape and X close without sending anything.
-  const review = chk.locator("button", { hasText: "Review" });
+  const review = chk.locator("button", { hasText: "Fix" });
   await review.click(); await pg.waitForTimeout(500);
   const x = pg.locator('.ccc-sheet button[aria-label="Close"]');
   const bb = await x.boundingBox();
   ok(bb && bb.width >= 44 && bb.height >= 44 && bb.y >= 0, "sheet: visible X close >= 44x44 (" + (bb ? `${bb.width}x${bb.height}` : "none") + ")");
-  ok(/Course catalog now says par 3/.test((await pg.locator(".ccc-sheet").textContent()) || ""), "sheet: catalog's current par 3 offered as evidence");
+  ok(/current scorecard says hole 9 is par 3/.test((await pg.locator(".ccc-sheet").textContent()) || ""), "sheet: catalog's current par 3 offered as evidence");
   await shot(pg, "correction_sheet_390");
   await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
   ok(!(await pg.locator(".ccc-sheet").count()), "Escape closes the sheet");
-  ok(await pg.evaluate(() => document.activeElement?.textContent?.trim() === "Review"), "focus returns to Review");
+  ok(await pg.evaluate(() => document.activeElement?.textContent?.trim() === "Fix"), "focus returns to Fix");
   await review.click(); await pg.waitForTimeout(300);
   await x.click(); await pg.waitForTimeout(300);
   ok(!(await pg.locator(".ccc-sheet").count()), "X closes the sheet");
   ok(!((await cupState(C)).courseCorrections || []).length, "closing (Escape / X) applied nothing");
-  // Apply: par 3, reason required.
+  // Apply: the course's own par in one tap; no reason has to be written (P13).
   await review.click(); await pg.waitForTimeout(300);
-  await pg.locator('.ccc-sheet [role="radio"]', { hasText: "Par 3" }).click();
-  ok(await pg.locator(".ccc-sheet button.primary").isDisabled(), "Apply disabled until a reason is given");
-  await pg.locator(".ccc-sheet input").first().fill("Published scorecard and course catalog show hole 9 par 3 (170 yds White)");
-  await pg.locator(".ccc-sheet input").nth(1).fill("GolfAdvisor scorecard; OSM par=3; catalog c_d33c5b93");
+  ok(await pg.locator(".ccc-sheet button.primary").isDisabled(), "Fix is disabled until a par is chosen");
+  await pg.locator('.ccc-sheet [data-testid="ccc-use"] button').click();
+  ok(await pg.locator('.ccc-sheet [role="radiogroup"][aria-label="Par for hole 9"] [role="radio"]', { hasText: "Par 3" }).getAttribute("aria-checked") === "true" && !(await pg.locator(".ccc-sheet button.primary").isDisabled()), "one tap on the course's scorecard chooses par 3 and is enough to fix it");
   const imp = ((await pg.locator(".ccc-impact").textContent().catch(() => "")) || "").replace(/\s+/g, " ");
   ok(imp.length > 0, "impact preview shown before applying (" + imp.slice(0, 120) + ")");
   await shot(pg, "correction_sheet_ready_390");

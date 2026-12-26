@@ -93,7 +93,8 @@ const adm = async (p) => (await (await mf.dispatchFetch(base + p, { headers: { "
 const P3 = Number(Object.keys(GW_PAR).find((k) => GW_PAR[k] === 3));
 const overflowX = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name + ".png") }); };
-const answer = async (pg, text) => { const d = pg.locator('[data-testid="m9-ask-text"]').last(); await d.locator("textarea").waitFor({ timeout: 6000 }); await d.locator("textarea").fill(text); await d.locator('button[type="submit"]').click(); await pg.waitForTimeout(250); };
+const yes = async (pg, re) => { const d = pg.locator('[data-testid="m9-ask-confirm"]').last(); await d.waitFor({ timeout: 10000 }); const t = (await d.innerText()).replace(/\s+/g, " "); if (re && !re.test(t)) { FAIL++; console.log("  FAIL: the question reads: " + t); } await d.locator("button.primary, button.dangerbtn").click(); await d.waitFor({ state: "detached", timeout: 6000 }).catch(() => {}); return t; }; // P13: one plain question, nothing to write
+const typing = (pg) => pg.locator('[data-testid="m9-ask-text"]').count(); // P13: no course-administration action asks for text
 
 for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, "820"]]) {
   const ctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1 });
@@ -118,7 +119,7 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
   // dashboard = database
   const dash = await adm("/api/admin/courses/dashboard"), list = await adm("/api/admin/courses/list");
   const tile = async (label) => Number(await pg.locator(".cda-tile", { hasText: label }).first().locator("b").textContent());
-  ok(await tile("Courses needing review") === list.courses.filter((c) => c.review.length).length && await tile("Maps that do not match the scorecard") === dash.counts.mapMismatch && dash.counts.mapMismatch >= 0, `${tag}: dashboard numbers are the stored counts (review ${await tile("Courses needing review")}, mismatch ${await tile("Maps that do not match the scorecard")})`);
+  ok(await tile("Courses needing attention") === list.courses.filter((c) => c.review.length).length && await tile("Maps that do not match the scorecard") === dash.counts.mapMismatch && dash.counts.mapMismatch >= 0, `${tag}: dashboard numbers are the stored counts (review ${await tile("Courses needing attention")}, mismatch ${await tile("Maps that do not match the scorecard")})`);
   ok(!(await overflowX(pg)), `${tag}: dashboard has no sideways scroll`);
   await shot(pg, `admin_dashboard_${tag}`);
   // tile -> filtered database
@@ -158,10 +159,10 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     ok(await rows.count() === 2 && /Does not match/.test(await rows.filter({ hasText: /^Marquette Golf Club\d/ }).textContent().catch(() => "") || await rows.nth(0).textContent() + await rows.nth(1).textContent()), "both OpenStreetMap courses at the facility are listed with their fit");
     await shot(pg, "admin_map_osm_courses_390");
     await rows.filter({ hasText: "Greywalls" }).getByRole("button", { name: "Use this course" }).click();
-    await answer(pg, "Greywalls is the southern course");
-    await pg.locator(".mw-msg", { hasText: /Published/ }).waitFor({ timeout: 10000 });
+    await pg.locator(".mw-msg", { hasText: /^Saved\. Golfers see it now/ }).waitFor({ timeout: 10000 });
+    ok(await typing(pg) === 0, "choosing the right course is one tap: nothing to write");
     const v1 = await adm(`/api/admin/courses/mapview?id=${GW.id}`);
-    ok(v1.assoc.status !== "mismatch" && v1.saved.map.holes.find((h) => h.ref === 7).tee[0] < 46.5312 && v1.saved.provenance === "admin", "the right course's holes are saved, with the reason, as an admin correction");
+    ok(v1.assoc.status !== "mismatch" && v1.saved.map.holes.find((h) => h.ref === 7).tee[0] < 46.5312 && v1.saved.provenance === "admin", "the right course's holes are saved as an admin correction");
     ok(/Matches the scorecard|Check against/.test(await pg.locator('[data-testid="mw-assoc"]').textContent()), "the workspace now shows the map matching the scorecard");
     // swap by number
     const sel13 = pg.locator('[data-testid="mw-table"] tbody tr').nth(12).locator("select");
@@ -194,25 +195,25 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await pg.getByRole("button", { name: "Preview" }).click();
     await pg.locator('[data-testid="mw-review"]').waitFor({ timeout: 8000 });
     ok(/Hole 7/.test(await pg.locator('[data-testid="mw-review"]').textContent()) && /hazards/.test(await pg.locator('[data-testid="mw-review"]').textContent()), "Review lists what will change before anything is saved");
-    await pg.getByRole("button", { name: /^Publish$/ }).click(); await answer(pg, "traced hole 7 from imagery"); await answer(pg, "checked against the club yardage book"); // P12F: imagery is blocked in this browser, so the publish asks what the positions were checked against
-    await pg.locator(".mw-msg", { hasText: /Published/ }).waitFor({ timeout: 10000 });
+    await pg.getByRole("button", { name: /^Publish$/ }).click(); await yes(pg, /placed with no satellite picture or map on screen/); // P12F: imagery is blocked in this browser, so the publish asks once
+    await pg.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 });
     const v2 = await adm(`/api/admin/courses/mapview?id=${GW.id}`); const h7 = v2.saved.map.holes.find((h) => h.ref === 7);
     ok(v2.saved.version === v1.saved.version + 1 && h7.adminEdited && h7.hazards.some((z) => z.kind === "bunker") && JSON.stringify(h7.greenC) !== JSON.stringify(v1.saved.map.holes.find((h) => h.ref === 7).greenC), "the hole edit is saved as one new version");
     // verify
-    await pg.getByRole("button", { name: /^Verify$/ }).click(); await answer(pg, "checked against the club yardage book"); await answer(pg, "club yardage book 2026, all 18 holes");
-    await pg.locator(".mw-msg", { hasText: /verified/i }).waitFor({ timeout: 10000 });
-    ok(/Verified/.test(await pg.locator('[data-testid="mw-state"]').textContent()) && (await adm(`/api/admin/courses/mapview?id=${GW.id}`)).saved.verified, "the map is verified with a reason and evidence");
+    await pg.getByRole("button", { name: /^Verify$/ }).click();
+    await pg.locator(".mw-msg", { hasText: /^Marked as verified\./ }).waitFor({ timeout: 10000 });
+    ok(/Verified/.test(await pg.locator('[data-testid="mw-state"]').textContent()) && (await adm(`/api/admin/courses/mapview?id=${GW.id}`)).saved.verified, "Verify is one tap: the map is verified");
     // history
     await pg.getByRole("tab", { name: "History" }).click();
     await pg.locator(".cda-activity li").first().waitFor({ timeout: 5000 });
     const hist = await pg.locator(".cda-activity").textContent();
-    ok(/Map verified/.test(hist) && /Map replaced from OpenStreetMap/.test(hist) && /Greywalls is the southern course/.test(hist) && /yardage book/.test(hist), "History shows who changed what and why");
+    ok(/Map verified/.test(hist) && /Map replaced from OpenStreetMap/.test(hist) && /OpenStreetMap course chosen/.test(hist) && /admin-key/.test(hist), "History says by itself who changed what");
     await shot(pg, "admin_course_history_390");
     // archive / restore
-    await pg.getByRole("button", { name: /Archive/ }).click(); await answer(pg, "testing archive");
+    await pg.getByRole("button", { name: /Archive/ }).click(); await yes(pg);
     await pg.getByText("Course archived.").waitFor({ timeout: 5000 });
     ok(((await (await api("/api/courses/search?q=greywalls")).json()).courses || []).filter((c) => c.saved).length === 0, "an archived course leaves golfer search");
-    await pg.getByRole("button", { name: /Restore/ }).click(); await answer(pg, "back in play");
+    await pg.getByRole("button", { name: /Restore/ }).click(); if (await pg.locator('[data-testid="m9-ask-confirm"]').count()) await yes(pg);
     await pg.getByText("Course restored.").waitFor({ timeout: 5000 });
     ok(((await (await api("/api/courses/search?q=greywalls")).json()).courses || []).filter((c) => c.saved).length === 1, "restoring returns it to search");
   } else {
@@ -234,8 +235,8 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await shot(pg, `admin_map_course_${tag}`);
     // review + activity + imports sections render
     await pg.locator(".cda-nav button", { hasText: "Review" }).click(); await pg.locator('[data-testid="cda-review"]').waitFor({ timeout: 5000 });
-    await pg.getByRole("button", { name: "Run geometry check" }).click();
-    await pg.getByText(/Nothing was changed/).waitFor({ timeout: 10000 });
+    await pg.getByRole("button", { name: "Check all maps" }).click();
+    await pg.getByText(/Checked \d+ saved maps?\./).waitFor({ timeout: 10000 });
     ok(true, `${tag}: the geometry check runs from Review`);
     await shot(pg, `admin_review_${tag}`);
     await pg.locator(".cda-nav button", { hasText: "Activity" }).click(); await pg.locator(".cda-activity li").first().waitFor({ timeout: 5000 });

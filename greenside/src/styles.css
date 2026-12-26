@@ -6660,7 +6660,7 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .cfr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 14px; }
 .cfr-row input[type="checkbox"] { width: 22px; height: 22px; }
 .cfr-cmp em { font-style: normal; color: var(--mut); font-weight: 600; margin-right: 4px; }
-.cfr-row .ghostbtn { width: auto; min-height: 36px; padding: 0 12px; margin-left: auto; border-radius: 10px; }
+.cfr-row .ghostbtn { width: auto; min-height: 44px; padding: 0 12px; margin-left: auto; border-radius: 10px; }
 .cfr-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px 10px; align-items: end; }
 .cfr-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 650; color: var(--mut); }
 .cfr-form input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; }
@@ -7468,3 +7468,43 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
   .cda-nav { gap: 1px; padding-left: calc(4px + var(--sa-l)); padding-right: calc(4px + var(--sa-r)); }
 }
 @media (min-width: 381px) and (max-width: 430px) { .cda-nav button { font-size: 10px; } .cda-who { font-size: 11.5px; } }
+
+/* P13 — the scorecard editor on a course's Scorecard tab: a scorecard you can type in, one tee at a time. */
+.cda .cqa { margin-top: 0; padding-top: 0; border-top: 0; }
+.sce { display: grid; gap: 12px; }
+.sce-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sce-say { font-size: 14px; color: var(--mut); }
+.sce-todo { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.sce-todo li { display: flex; gap: 8px; align-items: flex-start; }
+.sce-todo svg { flex: none; margin-top: 2px; color: var(--error); }
+.sce-tees { display: flex; flex-wrap: wrap; gap: 8px; }
+.sce-tees button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; }
+.sce-tees button.on { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); font-weight: 700; }
+.sce-tbl { width: 100%; max-width: 520px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.sce-tbl caption { text-align: left; font-weight: 700; padding: 4px 0; }
+.sce-tbl thead th { text-align: center; font-size: 12px; font-weight: 650; color: var(--mut); padding: 4px 2px; }
+.sce-tbl tbody th { text-align: center; font-size: 15px; font-weight: 700; }
+.sce-tbl td { padding: 3px; }
+.sce-tbl tbody tr { border-top: 1px solid var(--line); }
+.sce-tbl select, .sce-tbl input { width: 100%; min-height: 44px; text-align: center; text-align-last: center; font: inherit; font-size: 16px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 4px; }
+.sce-tbl .ch { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); font-weight: 700; }
+.sce-tbl tr.bad select { border-color: var(--error); box-shadow: inset 0 0 0 1px var(--error); }
+.sce-dot { display: inline-block; width: 6px; height: 6px; margin-left: 4px; border-radius: 50%; background: var(--pine); vertical-align: middle; }
+.sce-solo { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
+.sce-solo input { width: 20px; height: 20px; }
+.sce-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.sce-acts button { min-height: 44px; }
+.sce-note { display: flex; gap: 8px; margin: 0; font-size: 14px; color: var(--ink); }
+.sce-note svg { flex: none; margin-top: 2px; }
+.sce-note.bad { color: color-mix(in srgb, var(--error) 72%, var(--ink)); }
+.sce-note.ok { color: color-mix(in srgb, var(--success) 72%, var(--ink)); }
+.mc-extra-d > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; font-weight: 650; color: var(--mut); }
+.mc-extra-d > summary::before { content: ""; width: 7px; height: 7px; margin: 0 10px 0 3px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.mc-extra-d[open] > summary::before { transform: rotate(45deg); }
+.ccc-use { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.ccc-use p { margin: 0; font-size: 14px; }
+.ccc-more { min-height: 44px; width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
+
+.hist-newer { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--pine) 6%, var(--card)); }
+.hist-newer p { margin: 0; font-size: 14px; }
+.hist-newer .primary { min-height: 44px; }

@@ -20,7 +20,7 @@
 //
 // Dependencies are injected (catalog fetch, live geometry source) so the fail-closed behaviour is testable with a
 // catalog that fails in every way a real one can.
-import { assocReport, assocSummary, identityFor, guidanceWithheld, withheldWhy, adminTied, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, structuralHolds, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
+import { assocReport, assocSummary, identityFor, guidanceWithheld, withheldWhy, adminTied, adminAccepted, adminPublished, wholeCourseMap, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, structuralHolds, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
 import { idMapKey, validCourseId, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { mapScope, legacyMapKey, scopedMapKey } from "../src/lib/teeAssoc";
 
@@ -123,12 +123,15 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
   const name = ident ? (ident.name ?? null) : q.course;
   const want = ident ? (ident.holes || 0) : q.wantHoles;
   const mk = keysForRequest(ident, q.lat, q.lng, q.course, q.wantHoles);
-  const bankable = !!(ident && ident.auth && ident.at && !ident.sandbox);
-  const out: MapLoad = { map: null, verified: false, prov: "osm", card: null, cardRev: null, integ: null, source: "none", banked: false, adopted: false, catalogOk: true, scope: mk.scope, key: mk.key, cardState: null, tasks: null, idKey: ident && ident.auth && !ident.layout && typeof ident.idKey === "string" ? ident.idKey : null };
+  // P13 — the catalog's own scorecard judges the map whoever entered it: what ties the two is the ground (measured
+  // distances, or name + place), not the card's provenance. A record with no recorded source used to count as "no
+  // scorecard", so a whole correct map was withheld and never saved (Western Lakes). The catalog still decides in /savemap.
+  const bankable = !!(ident && ident.at && !ident.sandbox);
+  const out: MapLoad = { map: null, verified: false, prov: "osm", card: null, cardRev: null, integ: null, source: "none", banked: false, adopted: false, catalogOk: true, scope: mk.scope, key: mk.key, cardState: null, tasks: null, idKey: ident && !ident.layout && typeof ident.idKey === "string" ? ident.idKey : null };
 
   let sm: any = await catJson(deps.cat, `getmap?${mk.q}`);
   if (!sm || typeof sm.found !== "boolean") { sm = null; out.catalogOk = false; }
-  const readCard = (s: any) => { const c = ident && s ? s.card : null; out.card = validCardRows(c) && s.cardState === "authoritative" ? c : null; out.cardRev = ident && s && typeof s.cardRev === "string" ? s.cardRev : null;
+  const readCard = (s: any) => { const c = ident && s ? s.card : null; out.card = validCardRows(c) && (s.cardState === "authoritative" || s.cardState === "not-authoritative") ? c : null; out.cardRev = ident && s && typeof s.cardRev === "string" ? s.cardRev : null;
     out.cardState = ident && s && ["authoritative", "not-authoritative", "absent", "layout"].includes(s.cardState) ? s.cardState : null; out.tasks = ident && s && Number.isInteger(s.mc) ? s.mc : null; };
   readCard(sm);
 
@@ -138,18 +141,18 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
     if (ident && sm.unadopted) {
       // An earlier map stored under a name / coordinate key: judged like a fresh build. Only an explicit, validated
       // adoption (the catalog re-checks and audits it) makes it this course's shared map.
-      if (bankable && out.card && sm.integrity && sm.integrity.validated === true) {
+      if (bankable && sm.integrity && sm.integrity.validated === true) {
         const ad = await catJson(deps.cat, "adoptmap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: mk.key, legacy: mk.legacy, nameKey: mk.nameKey !== mk.legacy ? mk.nameKey : null, wantHoles: want, by: "system" }) });
         const again = ad && ad.ok === true ? await catJson(deps.cat, `getmap?${mk.q}`) : null;
         if (again && again.found === true && !again.unadopted && again.map && again.map.available) { out.adopted = true; readCard(again); take(again, "saved"); }
       }
       if (!out.map) {
-        const auto = (sm.name || "osm") === "osm";
+        const auto = (sm.name || "osm") === "osm" && sm.provenance !== "admin";
         if (out.card && auto && !(sm.integrity && sm.integrity.validated === true)) { fallback = sm; fbInteg = sm.integrity || null; } // re-derive with the card in hand
         else take(sm, "earlier"); // served for this response as unverified geometry; never copied
       }
     } else if (ident) {
-      const auto = (sm.name || "osm") === "osm" && sm.verified !== true;
+      const auto = (sm.name || "osm") === "osm" && sm.verified !== true && sm.provenance !== "admin"; // (P13: an administrator's edit is never an automatic map)
       // A saved automatic map is reused only while it is positively validated against the CURRENT scorecard revision.
       if (out.card && auto && !(sm.integrity && sm.integrity.validated === true)) { fallback = sm; fbInteg = sm.integrity || null; }
       else {
@@ -169,7 +172,8 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
       out.map = lm; out.source = "live"; out.verified = false; out.prov = "osm"; out.integ = null;
       // Unnumbered OSM holes may be numbered for everyone only from the catalog's card.
       if (out.card && deps.number && lm.holes.some((h: any) => !Number.isFinite(h?.ref))) { try { deps.number(lm, out.card.map((c) => ({ num: c.num, par: c.par, yards: c.yardsMax ?? c.yards ?? c.yardsMin }))); } catch { /* */ } }
-      if (bankable && out.card && out.catalogOk && !lm.ambiguous && assocReport(lm.holes, out.card, { numberedFromCard: !!(lm.numbering && lm.numbering.by === "card"), identity: identityFor(lm, out.idKey) }).status === "ok") { // (a map numbered from this card is never "ok" by it: not banked)
+      // (a map numbered from this card is never validated by it: not banked)
+      if (bankable && out.catalogOk && !lm.ambiguous && (out.card ? assocReport(lm.holes, out.card, { numberedFromCard: !!(lm.numbering && lm.numbering.by === "card"), identity: identityFor(lm, out.idKey) }).validated === true : wholeCourseMap(lm, identityFor(lm, out.idKey)))) {
         const sv = await catJson(deps.cat, "savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map: lm, cardRev: out.cardRev, by: "system" }) });
         out.banked = !!(sv && sv.ok === true);
       }
@@ -204,19 +208,25 @@ export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean,
   try { const se = structuralEvidence(map); map.struct = structSummary(se); if (!verified) sHold = structuralHolds(se).map((x) => x.num); } catch { delete map.struct; }
   const authCard = !!opt.authCard && !!card;
   const amb = !verified && map.ambiguous ? map.ambiguous : null;
-  if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : "unchecked"; if (!verified) { map.guidance = "withheld"; map.guidanceWhy = amb ? "ambiguous" : "unvalidated"; } else map.guidanceEngine = ASSOC_ENGINE; if (sHold.length) map.holdHoles = sHold; return; }
+  const ident = !verified && identityFor(map, opt.idKey); // which ground this is, on evidence that is not the scorecard
+  const whole = !verified && !amb && wholeCourseMap(map, ident);
+  if (!card || (verified && !authCard)) { map.geoState = verified ? "verified" : amb ? "conflicting" : whole ? "plausible" : "unchecked"; if (!verified && !whole) { map.guidance = "withheld"; map.guidanceWhy = amb ? "ambiguous" : "unvalidated"; } else map.guidanceEngine = ASSOC_ENGINE; if (sHold.length) map.holdHoles = sHold; return; }
   // QA4 — identity evidence counts only for the catalog's own authoritative card and the catalog identity the map was built for
-  const rep = assocReport(map.holes, card, { numberedFromCard: !verified && !!(map.numbering && map.numbering.by === "card"), identity: authCard && !verified && identityFor(map, opt.idKey) }); map.assoc = assocSummary(rep);
+  const rep = assocReport(map.holes, card, { numberedFromCard: !verified && !!(map.numbering && map.numbering.by === "card"), identity: ident }); map.assoc = assocSummary(rep);
   if (!authCard) (map.assoc as any).private = true;
   // (an administrator's own nine-to-loop assignment ties the course to these holes: shown unless the card contradicts it)
-  const tied = authCard && adminTied(map) && (rep.status === "ok" || rep.status === "review");
+  // P13 — and a map an administrator edited and published is what golfers get: when it disagrees with the scorecard the
+  // administrator was told and published it anyway (adminAccepted, for that scorecard revision). A golfer's own card
+  // never withholds it.
+  const accepted = !verified && (adminAccepted(map, opt.cardRev) || (!authCard && adminPublished(map)));
+  const tied = (authCard && adminTied(map) && rep.status !== "mismatch") || (!authCard && adminTied(map)) || accepted;
   if (guidanceWithheld(rep, verified) && !tied) { map.guidance = "withheld"; map.guidanceWhy = withheldWhy(rep); }
   // GAP1(c) — loops that routing could not separate, where the card was asked and did NOT settle the choice on a decisive
   // margin (map.numbering.by "withheld"): the first-of-each-number set may fit the card and still not be this course's
   // holes (another choice fits nearly as well), so its guidance is withheld even when the fit itself is "ok".
   if (amb && (rep.status !== "ok" || (map.numbering && map.numbering.by === "withheld"))) { map.guidance = "withheld"; map.guidanceWhy = "ambiguous"; }
   const bad = [...new Set([...holesToHold(rep), ...(amb ? amb.dup : []), ...sHold])].map(Number).sort((x, y) => x - y);
-  if (verified) {
+  if (verified || adminPublished(map)) {
     const res = (Array.isArray(opt.integ?.resolved) ? opt.integ.resolved.map(Number) : []).filter((h: number) => bad.includes(h));
     const hold = bad.filter((h) => !res.includes(h));
     if (bad.length) map.conflict = bad;

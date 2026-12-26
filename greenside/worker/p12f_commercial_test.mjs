@@ -28,6 +28,9 @@ const mk = (extra = {}) => new Miniflare({ outboundService: () => new Response("
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", ...extra }, durableObjectsPersist: PERSIST,
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 let mf = mk(); await mf.ready;
+{ // E: a server nobody has used yet: no lookups, so no rate (not an invented 0%)
+  const p = (await (await mf.dispatchFetch(B + "/api/admin/health", { headers: { "x-admin-key": "K" } })).json()).providerRequests;
+  ok(p.today.total === 0 && p.today.unavailableRate === null && p.d30.unavailableRate === null, `E: with no provider lookups the unavailable rate is null, not an invented 0% (${JSON.stringify(p.today)})`); }
 const restart = async (extra) => { await mf.dispose(); mf = mk(extra); await mf.ready; };
 let ipn = 0; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
 const call = async (p, { body, method, key, session, acct } = {}) => {
@@ -274,7 +277,8 @@ await restart({});
   ok(h && h.ok && h.readOnly === true && typeof h.build === "string" && h.build.length > 0, "E: it answers with the build identifier");
   ok(Number.isInteger(h.counts.courses) && Number.isInteger(h.counts.holeMaps) && h.counts.platformAdministrators === 0 && h.counts.entitlementOverrides === 0 && h.counts.auditRows >= 6, `E: counts are reported (courses ${h.counts.courses}, admins ${h.counts.platformAdministrators}, overrides ${h.counts.entitlementOverrides}, audit rows ${h.counts.auditRows})`);
   ok(["mappingTasksOpen", "pinSuggestionsOpen", "cardConflictsOpen", "mapDrafts", "liveRoundsRegistered"].every((k) => Number.isInteger(h.queues[k])), `E: every queue size is a number (${JSON.stringify(h.queues)})`);
-  ok(h.providerRequests.today.total === 0 && h.providerRequests.today.unavailableRate === null, "E: with no provider lookups the unavailable rate is null, not an invented 0%");
+  // (P13: a round started at a course whose card has no recorded source looks its map up too; the network is off here, so it failed)
+  { const t = h.providerRequests.today; ok(t.total === t.ok + t.none + t.unavailable && t.unavailableRate === (t.ok + t.none + t.unavailable ? t.unavailable / (t.ok + t.none + t.unavailable) : null), `E: the unavailable rate is worked out from the lookups that were made (${JSON.stringify(t)})`); }
   ok(h.requests.enabled === false && h.config.opsMetrics === false, "E: request / error counting is OFF by default");
   ok(h.config.adminAccounts === false && h.config.adminKeyMode === "primary" && h.config.storeJournal === false && h.config.courseManagement === "ga" && h.config.rateLimiter === true, "E: the switches in force are reported (accounts off, key primary, journal off)");
   ok(h.storage.catalogDatabaseBytes === null || h.storage.catalogDatabaseBytes > 0, "E: catalog storage size is a real figure or null");

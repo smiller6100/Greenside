@@ -1,11 +1,10 @@
-// PAR9 — the commissioner's view of a Cup course snapshot's par integrity, and the audited correction for a snapshot
-// that was locked in with bad course data (the owner's "Hole 9, par 5, 170 yds"). Golfers never see this or get
-// interrupted mid-round: it lives in Cup setup next to the session's course line.
-//   * Shows nothing when the card is consistent; "corrected · hole 9" once a correction is on record.
-//   * "Par in doubt on hole 9" + Review (commissioner) opens a sheet: per hole, the card yardage, the catalog card's
-//     current par (when the catalog is not itself in doubt), a par choice, the impact on this Cup (scores on the hole,
-//     scores that equal the wrong par, results that would change), a required reason and optional evidence.
-//   * The snapshot is never edited: "Apply correction" sends the append-only "courseCorrect" (worker/courseCorrect.ts).
+// PAR9 — the commissioner's view of a Cup's own copy of the scorecard. A Cup keeps the card it was set up with, so a
+// wrong par there ("Hole 9, par 5, 170 yds") stays wrong in the Cup even after the course itself was corrected.
+//   * "Par looks wrong on hole 9" + Fix (commissioner). P13: when the course's own card has the right pars, one tap uses
+//     them; any hole can also be set by hand. Nothing has to be written, except on a Cup that is already final.
+//   * With nothing in doubt the commissioner still has "Check scorecard" (a hole whose par is wrong but plausible).
+//   * It says what changes before it is applied. The stored copy is never edited: the correction is added to it with who
+//     and when (worker/courseCorrect.ts), and golfers' scores are never touched.
 // Sheet rules (MODAL9): built on the shared <Sheet> — visible 44x44 X close labelled "Close", Escape / Back close,
 // focus returns to the opener, closing never applies anything; a started correction asks before it is discarded.
 import { useEffect, useRef, useState } from "react";
@@ -23,15 +22,17 @@ export default function CourseCardCheck({ state, snapshotId, send, isAdmin }: { 
   const eff = applyCorrections(snap, state.courseCorrections, snapshotId!);
   const gate = competitionParGate(eff.holes);
   const corrected: number[] = (eff as any).corrected?.holes || [];
-  if (gate.parOk && !corrected.length) return null;
+  const own = isAdmin && !!snap.catalogCourseId;
+  if (gate.parOk && !corrected.length && !own) return null;
   return (
     <div className="ccc" data-testid="course-card-check">
       {!gate.parOk ? (
-        <span className="ccc-warn"><AlertTriangle size={13} aria-hidden /> Par in doubt on hole{gate.suspectHoles.length > 1 ? "s" : ""} {gate.suspectHoles.join(", ")}</span>
-      ) : (
+        <span className="ccc-warn"><AlertTriangle size={13} aria-hidden /> Par looks wrong on hole{gate.suspectHoles.length > 1 ? "s" : ""} {gate.suspectHoles.join(", ")}</span>
+      ) : corrected.length ? (
+
         <span className="ccc-ok"><Check size={13} aria-hidden /> Card corrected · hole{corrected.length > 1 ? "s" : ""} {corrected.join(", ")}</span>
-      )}
-      {isAdmin && !gate.parOk && <button ref={opener} className="linkbtn" onClick={() => setOpen(true)}>Review</button>}
+      ) : null}
+      {isAdmin && (!gate.parOk || own) && <button ref={opener} className="linkbtn" onClick={() => setOpen(true)}>{gate.parOk ? "Check scorecard" : "Fix"}</button>}
       {open && <CorrectionSheet state={state} snapshotId={snapshotId!} eff={eff} holes={gate.suspectHoles} send={send} onClose={() => { setOpen(false); setTimeout(() => opener.current?.focus(), 0); }} />}
     </div>
   );
@@ -40,10 +41,11 @@ export default function CourseCardCheck({ state, snapshotId, send, isAdmin }: { 
 function CorrectionSheet({ state, snapshotId, eff, holes, send, onClose }: { state: any; snapshotId: string; eff: any; holes: number[]; send: (o: any) => void; onClose: () => void }) {
   const [pick, setPick] = useState<Record<number, number>>({});
   const [reason, setReason] = useState("");
-  const [evidence, setEvidence] = useState("");
-  const [catalogPar, setCatalogPar] = useState<Record<number, number>>({});
+  const [more, setMore] = useState<number[]>([]); // holes the commissioner added by hand
+  const [catalogPar, setCatalogPar] = useState<Record<number, number> | null>(null);
+  const parOf = (n: number) => eff.holes.find((x: any) => x.num === n)?.par ?? null;
   const catId = state.courses?.[snapshotId]?.catalogCourseId || null;
-  // The catalog card's CURRENT par for these holes — offered as evidence only when the catalog isn't in doubt itself.
+  // The course's current card, hole by hole; a par that is itself in doubt there is not offered.
   useEffect(() => {
     if (!catId) return;
     let alive = true;
@@ -51,37 +53,47 @@ function CorrectionSheet({ state, snapshotId, eff, holes, send, onClose }: { sta
       if (!alive || !d) return;
       const t = assessCard({ holes: d.holes || [], tees: d.tees || [] });
       const out: Record<number, number> = {};
-      for (const n of holes) { const h = t.holes.find((x) => x.num === n); if (h && h.status !== "suspect" && h.par != null) out[n] = h.par; }
+      for (const { num: n } of eff.holes) { const h = t.holes.find((x) => x.num === n); if (h && h.status !== "suspect" && h.par != null) out[n] = h.par; }
       setCatalogPar(out);
     }).catch(() => { /* offline: the commissioner decides from the published card */ });
     return () => { alive = false; };
   }, [catId, holes.join(",")]);
-  const changes: CorrHole[] = holes.filter((n) => pick[n] != null).map((n) => ({ num: n, field: "par", from: eff.holes.find((h: any) => h.num === n)?.par ?? null, to: pick[n] }));
+  const differ: number[] = catalogPar ? eff.holes.map((h: any) => h.num).filter((n: number) => catalogPar[n] != null && catalogPar[n] !== parOf(n)) : [];
+  const shown: number[] = [...new Set<number>([...holes, ...differ, ...more])].sort((a, b) => a - b);
+  const useCourse = () => setPick((x) => { const o = { ...x }; for (const n of differ) o[n] = catalogPar![n]; return o; });
+  const changes: CorrHole[] = shown.filter((n) => pick[n] != null && pick[n] !== parOf(n)).map((n) => ({ num: n, field: "par", from: eff.holes.find((h: any) => h.num === n)?.par ?? null, to: pick[n] }));
   const impact = changes.length ? correctionImpact(state, snapshotId, changes, (st, mt) => matchResultFor(st, mt)) : null;
-  const can = changes.length > 0 && reason.trim().length >= 3;
+  const final = !!state.finalizedAt; // a final Cup is an official record: changing it still says why
+  const can = changes.length > 0 && (!final || reason.trim().length >= 3);
   const apply = () => {
     if (!can) return;
-    send({ type: "courseCorrect", snapshotId, holes: changes.map((c) => ({ num: c.num, field: "par", to: c.to })), reason: reason.trim(), evidence: evidence.trim() || undefined });
+    send({ type: "courseCorrect", snapshotId, holes: changes.map((c) => ({ num: c.num, field: "par", to: c.to })), reason: reason.trim() || undefined });
     onClose();
   };
-  const dirty = changes.length > 0 || reason.trim().length > 0 || evidence.trim().length > 0;
+  const dirty = changes.length > 0 || reason.trim().length > 0;
   return (
-    <Sheet title="Correct the course card" onClose={() => { onClose(); }} dirty={dirty} dirtyMessage="Discard this correction? Nothing has been applied."
+    <Sheet title="Fix the scorecard" onClose={() => { onClose(); }} dirty={dirty} dirtyMessage="Discard this correction? Nothing has been applied."
       className="sheet ccc-sheet" headClassName="ag-head" closeClassName="ag-x ccc-x" bodyClassName="ag-scroll ccc-body"
       foot={<>
         <div className="ccc-acts">
           <button className="ghostbtn" onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={!can} onClick={apply}>Apply correction</button>
+          <button className="primary" disabled={!can} onClick={apply}>{changes.length > 1 ? `Fix ${changes.length} holes` : "Fix scorecard"}</button>
         </div>
-        {!can && <p className="ccc-need">{changes.length ? "Add a reason to apply." : "Choose the correct par."}</p>}
+        {!can && <p className="ccc-need">{changes.length ? "This Cup is final. Say why the card is being changed." : "Choose the correct par."}</p>}
       </>}>
-          <p className="ccc-lead">{eff.name}{eff.teeName ? ` · ${eff.teeName} tees` : ""}. Scores already entered stay as they are; the original card is kept in the audit trail.</p>
-          {holes.map((n) => {
+          <p className="ccc-lead">{eff.name}{eff.teeName ? ` · ${eff.teeName} tees` : ""}. Scores already entered stay as they are.</p>
+          {differ.length > 0 && (
+            <div className="ccc-use" data-testid="ccc-use">
+              <p>The course's current scorecard says {differ.map((n) => `hole ${n} is par ${catalogPar![n]}`).join(", ")}.</p>
+              <button className="ghostbtn" onClick={useCourse} disabled={differ.every((n) => pick[n] === catalogPar![n])}>{differ.every((n) => pick[n] === catalogPar![n]) ? "Selected below" : "Use the course's scorecard"}</button>
+            </div>)}
+          {!shown.length && <p className="ccc-lead" role="status">{!catId ? "No par on this card looks wrong." : catalogPar ? "This matches the course's scorecard." : "Checking the course's scorecard…"}</p>}
+          {shown.map((n) => {
             const h = eff.holes.find((x: any) => x.num === n) || {};
             return (
               <div className="ccc-hole" key={n}>
-                <div className="ccc-hh"><b>Hole {n}</b><span>{h.yards ? `${h.yards} yds` : "no yardage"} · card says par {h.par}</span></div>
-                {catalogPar[n] != null && catalogPar[n] !== h.par && <div className="ccc-cat">Course catalog now says par {catalogPar[n]}</div>}
+                <div className="ccc-hh"><b>Hole {n}</b><span>{h.yards ? `${h.yards} yds` : "no yardage"} · now par {h.par}</span></div>
+
                 <div className="ccc-seg" role="radiogroup" aria-label={`Par for hole ${n}`}>
                   {[3, 4, 5].map((p) => (
                     <button key={p} role="radio" aria-checked={pick[n] === p} className={pick[n] === p ? "on" : ""} onClick={() => setPick((x) => ({ ...x, [n]: p }))}>Par {p}</button>
@@ -90,6 +102,11 @@ function CorrectionSheet({ state, snapshotId, eff, holes, send, onClose }: { sta
               </div>
             );
           })}
+          {eff.holes.length > shown.length && (
+            <select className="ccc-more" aria-label="Change another hole" value="" onChange={(e) => { const n = Number(e.target.value); if (n) setMore((x) => [...x, n]); }}>
+              <option value="">Change another hole…</option>
+              {eff.holes.filter((h: any) => !shown.includes(h.num)).map((h: any) => <option key={h.num} value={h.num}>Hole {h.num}, par {h.par}</option>)}
+            </select>)}
           {impact && (
             <div className="ccc-impact" role="status">
               <b>Effect on this Cup</b>
@@ -97,8 +114,7 @@ function CorrectionSheet({ state, snapshotId, eff, holes, send, onClose }: { sta
               <span>{impact.resultChanges.length ? `${impact.resultChanges.length} match result${impact.resultChanges.length === 1 ? "" : "s"} change` : "No match result changes (match play doesn't use par)"}</span>
             </div>
           )}
-          <label className="ccc-f">Reason (required)<input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 200))} placeholder="e.g. Published scorecard shows par 3" /></label>
-          <label className="ccc-f">Evidence (optional)<input value={evidence} onChange={(e) => setEvidence(e.target.value.slice(0, 300))} placeholder="Where you checked it" /></label>
+          <label className="ccc-f">{final ? "Reason" : "Note (optional)"}<input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 200))} /></label>
     </Sheet>
   );
 }

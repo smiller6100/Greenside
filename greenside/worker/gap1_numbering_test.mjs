@@ -25,7 +25,7 @@ const { inferNumbering, pickLoopByCard, measureHole, assocReport, cardFromRecord
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(); const J = (p) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
 console.log("GAP1 numbering inference (decisive margin) + wrong nine-vs-nine pairs");
-ok(NUM_MARGIN === 0.3 && NUM_FIT_MAX === 0.08 && NUM_MAX_GAPS === 3 && TEE_UNFOLLOWED === 0.3 && ASSOC_ENGINE === 10, "the constants under test: margin 0.30, fit 8% per hole, at most 3 unmapped holes, unfollowed at 30%; engine revision 10");
+ok(NUM_MARGIN === 0.3 && NUM_FIT_MAX === 0.08 && NUM_MAX_GAPS === 3 && TEE_UNFOLLOWED === 0.3 && ASSOC_ENGINE === 11, "the constants under test: margin 0.30, fit 8% per hole, at most 3 unmapped holes, unfollowed at 30%; engine revision 11");
 
 const CARDED = [{ slug: "legend_merrill_hills", lat: 42.9834, lng: -88.2921 }, { slug: "legend_brandybrook", lat: 43.0066, lng: -88.3513 }, { slug: "legend_bristlecone", lat: 43.1141, lng: -88.3225 }, { slug: "legend_bergamont", lat: 42.9181, lng: -89.4094 }];
 let CUR = null; const DO = (c) => ({ className: c, useSQLite: true });

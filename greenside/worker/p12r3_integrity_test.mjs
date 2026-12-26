@@ -141,23 +141,21 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
     "getmap malformed": (p) => (p.startsWith("getmap") ? json(["found"]) : json({ ok: true })),
     "getmap found:'no'": (p) => (p.startsWith("getmap") ? json({ found: "no", card: BRI.rows, cardState: "authoritative" }) : json({ ok: true })),
     "card absent": (p) => (p.startsWith("getmap") ? json({ found: false, card: null, cardState: "absent" }) : json({ ok: true })),
-    "card not authoritative": (p) => (p.startsWith("getmap") ? json({ found: false, card: BRI.rows, cardState: "not-authoritative" }) : json({ ok: true })),
     "card malformed": (p) => (p.startsWith("getmap") ? json({ found: false, card: [{ par: 4 }, "x", null], cardState: "authoritative" }) : json({ ok: true })) };
   const res = [];
   for (const [label, h] of Object.entries(cases)) { const c = mk(h), seen = []; const L = await SM.loadCourseMap({ cat: c.cat, live: live(seen) }, { lat: 1, lng: 2, wantHoles: 9, course: "Client Name", ident });
     const posted = c.calls.filter((x) => x.method === "POST").map((x) => x.path);
     const m = L.map; SM.stampAssoc(m, L.card, L.verified, { authCard: !!L.card, integ: L.integ });
     res.push({ label, good: m && m.available && L.source === "live" && L.banked === false && L.card === null && posted.length === 0 && m.geoState === "unchecked" && !m.validation && seen[0].lat === BRI.lat && seen[0].want === 18 && seen[0].name === "Legend at Bristlecone", posted }); }
-  ok(res.every((x) => x.good), `C: with the catalog failing or giving no usable authoritative card, the golfer still gets a live map marked unchecked, built from the identity's own values, and NOTHING is written to the catalog (${res.filter((x) => !x.good).map((x) => x.label + " posted " + x.posted.join("+")).join("; ") || "all 7 cases"})`);
+  ok(res.every((x) => x.good), `C: with the catalog failing or giving no usable card, the golfer still gets a live map marked unchecked, built from the identity's own values, and NOTHING is written to the catalog (${res.filter((x) => !x.good).map((x) => x.label + " posted " + x.posted.join("+")).join("; ") || "all 6 cases"})`);
   { // the save itself failing or refusing: served, reported as not banked
     const c = mk((p) => (p.startsWith("getmap") ? json({ found: false, card: BRI.rows, cardState: "authoritative", cardRev: "c18-x" }) : p === "savemap" ? json({ ok: false, skipped: "not-validated" }) : json({ ok: true })));
     const L = await SM.loadCourseMap({ cat: c.cat, live: live([]) }, { lat: 1, lng: 2, wantHoles: 18, course: null, ident });
     ok(L.map.available && L.banked === false && c.calls.some((x) => x.path === "savemap"), "C: when the catalog refuses the save, the response is served and is not reported as banked");
     const c2 = mk((p) => (p.startsWith("getmap") ? json({ found: false, card: BRI.rows, cardState: "authoritative" }) : json({ ok: true })));
-    const L2 = await SM.loadCourseMap({ cat: c2.cat, live: live([]) }, { lat: 1, lng: 2, wantHoles: 18, course: null, ident: { ...ident, auth: false } });
     const L3 = await SM.loadCourseMap({ cat: c2.cat, live: live([]) }, { lat: 1, lng: 2, wantHoles: 18, course: null, ident: { ...ident, at: null } });
     const L4 = await SM.loadCourseMap({ cat: c2.cat, live: live([]) }, { lat: 1, lng: 2, wantHoles: 18, course: null, ident: { ...ident, sandbox: true } });
-    ok(!c2.calls.some((x) => x.method === "POST") && !L2.banked && !L3.banked && !L4.banked, "C: a non-authoritative record, a record with no catalog coordinate and the test course never reach the save at all");
+    ok(!c2.calls.some((x) => x.method === "POST") && !L3.banked && !L4.banked, "C: a record with no catalog coordinate and the test course never reach the save at all");
   }
 }
 
@@ -183,22 +181,24 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   const alt = (hs) => hs.map((h) => (h.num === 3 ? { ...h, par: 3, yards: 140 } : h));
   const R = await prov("Review Card Club", "Hartland, WI", BRI, alt(BRI.holes), BRI.tees.map((t) => ({ ...t, holes: alt(t.holes) })));
   const rr = (await hm(R)).j;
-  ok(rr.available && rr.assoc?.status === "review" && JSON.stringify(rr.holdHoles) === "[3]" && rr.validation?.banked === false && !(await saved(`cid:${R.id}`)).found, `E: "review" (one failing hole) is served with that hole held and is NOT banked (${rr.assoc?.status}, hold ${JSON.stringify(rr.holdHoles)})`);
-  // (3) a golfer-created record
+  ok(rr.available && rr.assoc?.status === "review" && JSON.stringify(rr.holdHoles) === "[3]" && (await saved(`cid:${R.id}`)).found && (await saved(`cid:${R.id}`)).verified !== true, `E: one failing hole on an otherwise proven map: that hole is held, the map is saved for everyone and is not called verified (P13) (${rr.assoc?.status}, hold ${JSON.stringify(rr.holdHoles)})`);
+  // (3) a course record made from a golfer's own card (P13): its card is not official, but the yardages on it are
+  // measured against the ground like any other: the right course is shown and saved, never called verified or official
   await call("/api/round", { body: { name: "t", courseName: "Typed By Golfer", lat: BRI.lat, lng: BRI.lng, course: BRI.holes, players: [{ id: "p1", name: "A", hcp: 10 }] } });
   const g = (await hm({ lat: BRI.lat, lng: BRI.lng, name: "Typed By Golfer" }, { cid: null })).j;
-  ok(g.available && g.geoState === "unchecked" && (!g.cid || !(await saved(`cid:${g.cid}`)).found), `E: a golfer-created record validates nothing and banks nothing (${g.geoState})`);
+  ok(g.available && !g.guidance && g.trusted !== true && (await cat(`getraw?id=${g.cid}`)).authoritative === false, `E: a golfer-created record whose card fits the ground gets its map; nothing about it becomes official (${g.geoState})`);
   // (4) a client card on an unknown course never makes it "plausible"
   const pc = (await call("/api/holemap", { body: { lat: BRI.lat, lng: BRI.lng, holes: 18, course: "Never Heard Of It", card: BRI.holes.map((h) => ({ num: h.num, par: h.par, yards: h.yards })) } })).j;
   ok(pc.available && pc.geoState === "unchecked" && pc.assoc?.private === true && !pc.validation && !pc.holdHoles, `E: a card the client sent judges only that response: state stays unchecked, never plausible (${pc.geoState}, ${pc.assoc?.status})`);
   const wrong = (await call("/api/holemap", { body: { lat: BRI.lat, lng: BRI.lng, holes: 18, course: "Never Heard Of It", card: BRI.holes.map((h) => ({ num: h.num, par: 3, yards: 120 })) } })).j;
   ok(wrong.available && wrong.guidance === "withheld" && wrong.geoState === "conflicting", "E: ... but it still protects that client: a clear mismatch with their card withholds distances");
   // (5) alternate paths. The catalog itself refuses an unvalidated automatic save, whoever calls it.
-  const d1 = await cat("savemap", { coordkey: `cid:${N.id}`, name: "osm", map: rr }), d2 = await cat("savemap", { coordkey: `cid:${R.id}`, name: "osm", map: rr }), d3 = await cat("savemap", { coordkey: `cid:${R.id}`, name: "osm", map: rr, admin: true }), d4 = await cat("savemap", { coordkey: `cid:${R.id}`, name: "osm", map: { ...rr, holes: [] } });
-  ok(d1.ok === false && d1.skipped === "not-validated" && d1.cardState === "layout" && d2.ok === false && d2.status === "review" && d3.ok === false && d4.ok === false && !(await saved(`cid:${R.id}`)).found && !(await saved(`cid:${N.id}`)).found, `E: the catalog's own gate refuses a save with no validating card, a "review" save, an "admin" save with no named actor and an empty map (${d1.skipped}/${d1.cardState}, ${d2.status})`);
-  const f = await call("/api/holemap", { body: { lat: BRI.lat, lng: BRI.lng, holes: 18, course: "Review Card Club", courseId: R.id, force: true, admin: true, by: "attacker", verified: true, provenance: "admin", card: BRI.holes } });
-  const sh = await call("/api/savehole", { body: { lat: BRI.lat, lng: BRI.lng, holeNum: 3, par: 4, courseId: R.id, mapCourse: "Review Card Club", holes: 18, force: true, admin: true, by: "attacker", green: { lat: BRI.lat + 0.001, lng: BRI.lng, src: "tap" } } });
-  ok(f.j.available && sh.j.pending === true && !(await saved(`cid:${R.id}`)).found, "E: request fields named force / admin / verified are not forwarded: still nothing banked, and a golfer pin is still only a suggestion");
+  const bad = (hs) => hs.map((h) => ({ ...h, par: 3, yards: 120 })); const W = await prov("Wrong Card Club", "Hartland, WI", BRI, bad(BRI.holes), BRI.tees.map((t) => ({ ...t, holes: bad(t.holes) })));
+  const d1 = await cat("savemap", { coordkey: `cid:${N.id}`, name: "osm", map: rr }), d2 = await cat("savemap", { coordkey: `cid:${W.id}`, name: "osm", map: rr }), d3 = await cat("savemap", { coordkey: `cid:${W.id}`, name: "osm", map: rr, admin: true }), d4 = await cat("savemap", { coordkey: `cid:${W.id}`, name: "osm", map: { ...rr, holes: [] } });
+  ok(d1.ok === false && d1.skipped === "not-validated" && d1.cardState === "layout" && d2.ok === false && d2.status === "mismatch" && d3.ok === false && d4.ok === false && !(await saved(`cid:${W.id}`)).found && !(await saved(`cid:${N.id}`)).found, `E: the catalog's own gate refuses a save with no validating card, a save its card contradicts, an "admin" save with no named actor and an empty map (${d1.skipped}/${d1.cardState}, ${d2.status})`);
+  const f = await call("/api/holemap", { body: { lat: BRI.lat, lng: BRI.lng, holes: 18, course: "Wrong Card Club", courseId: W.id, force: true, admin: true, by: "attacker", verified: true, provenance: "admin", card: BRI.holes } });
+  const sh = await call("/api/savehole", { body: { lat: BRI.lat, lng: BRI.lng, holeNum: 3, par: 4, courseId: W.id, mapCourse: "Wrong Card Club", holes: 18, force: true, admin: true, by: "attacker", green: { lat: BRI.lat + 0.001, lng: BRI.lng, src: "tap" } } });
+  ok(f.j.available && sh.j.pending === true && !(await saved(`cid:${W.id}`)).found, "E: request fields named force / admin / verified are not forwarded: still nothing banked, and a golfer pin is still only a suggestion");
   const cm = await call("/api/coursemap", { body: { lat: BRI.lat, lng: BRI.lng, course: "Review Card Club", courseId: R.id, holes: [] } });
   ok(cm.status === 401, "E: the Course Mapper save needs the platform key");
 }
@@ -211,21 +211,27 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   ok((await audit(C.id)).some((a) => a.op === "bank-validated"), "F: the bank is in the audit trail");
   const calls0 = osmCalls; const again = (await hm(C)).j;
   ok(again.validation?.stamp === "current" && osmCalls === calls0, "F: a current validation is honoured: the saved map is served with no provider call");
-  // (a) a scorecard change that still fits (stroke indexes): the revision moves, the stamp is stale, the map is
-  //     validated again before it is served as validated, and the stamp is renewed.
+  // (a) a scorecard change that still fits (stroke indexes): the revision moves, and (P13) the saved map is
+  //     judged against the new card in the same step, so the stamp is never left behind.
   const si = (hs) => hs.map((h) => ({ ...h, si: 19 - h.si }));
   const c1 = await call("/api/admin/courses/correct", { admin: true, body: { id: C.id, baseVersion: raw1.version, reason: "stroke index corrected", evidence: "club scorecard 2026 (test)", replace: { holes: si(BRI.holes), tees: BRI.tees.map((t) => ({ ...t, holes: si(t.holes) })), defaultTee: "Blue" } } });
   const raw2 = await cat(`getraw?id=${C.id}`); const s2 = await saved(`cid:${C.id}`);
-  ok(c1.j.ok && raw2.cardRev !== raw1.cardRev && s2.integrity.stamp === "stale" && s2.integrity.validatedAgainst.cardRev === raw1.cardRev && s2.integrity.cardRev === raw2.cardRev && s2.integrity.validated === true, `F: after a scorecard change the stored validation is stale (made for ${s2.integrity?.validatedAgainst?.cardRev}, card is now ${raw2.cardRev}); it is judged again, not honoured`);
+  ok(c1.j.ok && raw2.cardRev !== raw1.cardRev && s2.integrity.stamp === "current" && s2.integrity.validatedAgainst.cardRev === raw2.cardRev && s2.integrity.cardRev === raw2.cardRev && s2.integrity.validated === true && s2.version === s1.version, `F: a scorecard change judges the saved map again at once: validated for ${s2.integrity?.validatedAgainst?.cardRev}, card is ${raw2.cardRev}`);
   const r2 = (await hm(C)).j; const s2b = await until(async () => { const x = await saved(`cid:${C.id}`); return x.integrity?.stamp === "current" ? x : null; });
-  ok(r2.validation?.cardRev === raw2.cardRev && r2.validation.stamp === "stale" && r2.geoState === "plausible" && s2b && s2b.integrity.validatedAgainst.cardRev === raw2.cardRev && s2b.version === s2.version, "F: the response is validated against the NEW revision and the stamp is renewed without touching the geometry (same map version)");
+  ok(r2.validation?.cardRev === raw2.cardRev && r2.validation.stamp === "current" && r2.geoState === "plausible" && s2b && s2b.integrity.validatedAgainst.cardRev === raw2.cardRev && s2b.version === s2.version, "F: the response is validated against the NEW revision, without touching the geometry (same map version)");
   // (b) a scorecard change the geometry cannot be (another course's official card): the saved map is no longer
   //     served as validated, whatever its old stamp said.
   const c2 = await call("/api/admin/courses/correct", { admin: true, body: { id: C.id, baseVersion: raw2.version, reason: "wrong card applied (test)", evidence: "Bergamont_2025.pdf (test)", replace: { holes: BER.holes, tees: BER.tees, defaultTee: "Blue" } } });
   const s3 = await saved(`cid:${C.id}`); const r3 = (await hm(C)).j;
-  ok(c2.j.ok && s3.integrity.stamp === "stale" && s3.integrity.validated === false && s3.integrity.status === "mismatch" && r3.available && r3.guidance === "withheld" && r3.geoState === "conflicting" && r3.validation?.status === "mismatch",
+  ok(c2.j.ok && s3.integrity.cardRev === s3.integrity.validatedAgainst?.cardRev && s3.integrity.validated === false && s3.integrity.status === "mismatch" && r3.available && r3.guidance === "withheld" && r3.geoState === "conflicting" && r3.validation?.status === "mismatch",
     `F: a stale map validated against the older revision is NOT served as validated once the scorecard contradicts it (${s3.integrity?.status}, guidance ${r3.guidance})`);
   { const old = (await hm(C, { hv: 0 })).j; ok(old.available && old.guidance === "withheld" && old.holes.length === r3.holes.length && old.holes.every((h) => h.held === true && h.greenC == null && h.line.length === 0) && r3.holes.some((h) => Array.isArray(h.greenC)), "D: (review) when the whole map's guidance is withheld, an older client is sent no hole geometry at all"); }
+  // (b2) a scorecard that changes by any other way (a provider refresh) leaves an old stamp behind: it is stale, and the
+  //      map is judged again before it is served as validated
+  { const P = await prov("Legend at Bristlecone Refresh", "Delafield, WI", { ...BRI, lat: BRI.lat + 0.0003 }, BRI.holes, BRI.tees); await hm(P); const p0 = await saved(`cid:${P.id}`); const raw = await cat(`getraw?id=${P.id}`);
+    const up = await cat("upsert", { id: P.id, name: "Legend at Bristlecone Refresh", where: "Delafield, WI", holes: si(BRI.holes), tees: BRI.tees.map((t) => ({ ...t, holes: si(t.holes) })), defaultTee: "Blue", source: "provider", coordSrc: "provider", lat: raw.lat, lng: raw.lng });
+    const now = await cat(`getraw?id=${P.id}`), p1 = await saved(`cid:${P.id}`);
+    ok(p0.integrity?.stamp === "current" && up.id === P.id && now.cardRev !== raw.cardRev && p1.integrity.stamp === "stale" && p1.integrity.validatedAgainst.cardRev === raw.cardRev && p1.integrity.cardRev === now.cardRev, `F: a scorecard refreshed by the provider leaves the stored validation stale, and says so (${p1.integrity?.stamp}, made for ${p1.integrity?.validatedAgainst?.cardRev}, card is now ${now.cardRev})`); }
   // (c) the geometry signature binds too: an administrator's edit moves it and the stamp follows the new geometry
   const raw3 = await cat(`getraw?id=${C.id}`);
   await call("/api/admin/courses/correct", { admin: true, body: { id: C.id, baseVersion: raw3.version, reason: "official card restored", evidence: "Bristlecone_2026.pdf (test)", replace: { holes: BRI.holes, tees: BRI.tees, defaultTee: "Blue" } } });
@@ -283,7 +289,7 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   const L3 = { ...(await cat("upsert", { name: "Golfer Made Club", where: "Hartland, WI", lat: at3.lat, lng: at3.lng, holes: BRI.holes, source: "round" })), name: "Golfer Made Club", ...at3 };
   await cat("savemap", { coordkey: `${k3}|golfermadeclub`, name: "Golfer Made Club", map: { available: true, holes: briGeo.holes, counts: briGeo.counts }, verified: true });
   const r3 = (await hm(L3)).j;
-  ok(r3.available && r3.geoState === "unchecked" && r3.trusted !== true && !(await saved(`cid:${L3.id}`)).found && (await cat("adoptmap", { key: `cid:${L3.id}`, legacy: k3, nameKey: `${k3}|golfermadeclub` })).ok === false, `H: with no authoritative card the earlier map is served unchecked and cannot be adopted by validation (${r3.geoState})`);
+  ok(r3.available && !r3.guidance && r3.trusted !== true && (await saved(`cid:${L3.id}`)).verified !== true, `H: an earlier map whose holes fit the card on record is used for a course with no official card too, and never as verified (P13; ${r3.geoState})`);
 }
 
 // ---------------------------------------------------------------- I. verified map, one contradicted hole
@@ -315,10 +321,10 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   ok(JSON.stringify(mv.integrity?.conflict) === `[${K}]` && JSON.stringify(mv.integrity.hold) === `[${K}]` && mv.issues.some((i) => i.code === "verified-conflict" && i.hole === K && i.severity === "block") && mv.cardRev === raw1.cardRev, `I: the admin view lists the conflict with the revision pair to review (${mv.integrity?.cardRev}, ${mv.integrity?.geoSig})`);
   // resolution: admin only, reasoned, evidenced, bound to what was reviewed
   const body = { id: C.id, holes: [K], reason: "hole 3 plays from the forward par-3 tee this season; map checked", evidence: "superintendent email 2026-12-20 (test)", cardRev: mv.integrity.cardRev, geoSig: mv.integrity.geoSig };
-  const e401 = await call("/api/admin/courses/mapresolve", { body }), eReason = await call("/api/admin/courses/mapresolve", { admin: true, body: { ...body, reason: "" } }), eEv = await call("/api/admin/courses/mapresolve", { admin: true, body: { ...body, evidence: "ok" } }),
+  const e401 = await call("/api/admin/courses/mapresolve", { body }), eNone = await call("/api/admin/courses/mapresolve", { admin: true, body: { ...body, holes: [] } }),
     eStale = await call("/api/admin/courses/mapresolve", { admin: true, body: { ...body, cardRev: s0.integrity.cardRev } }), eNoRev = await call("/api/admin/courses/mapresolve", { admin: true, body: { ...body, cardRev: undefined, geoSig: undefined } }), eHole = await call("/api/admin/courses/mapresolve", { admin: true, body: { ...body, holes: [K, 9] } });
-  ok(e401.status === 401 && eReason.j.error === "reason-required" && eEv.j.error === "evidence-required" && eStale.status === 409 && eStale.j.error === "stale-review" && eNoRev.j.error === "stale-review" && eHole.j.error === "not-in-conflict" && JSON.stringify((await hm(C)).j.holdHoles) === `[${K}]`,
-    `I: a resolution needs the platform key, a reason, evidence, the CURRENT revision pair and a hole that is in conflict; refusals change nothing (${e401.status}, ${eReason.j.error}, ${eEv.j.error}, ${eStale.j.error}, ${eHole.j.error})`);
+  ok(e401.status === 401 && eNone.j.ok !== true && eStale.status === 409 && eStale.j.error === "stale-review" && eNoRev.j.error === "stale-review" && eHole.j.error === "not-in-conflict" && JSON.stringify((await hm(C)).j.holdHoles) === `[${K}]`,
+    `I: a resolution needs the platform key, the CURRENT revision pair and a hole that is in conflict; refusals change nothing (${e401.status}, ${eNone.j.error}, ${eStale.j.error}, ${eHole.j.error})`);
   const okr = await call("/api/admin/courses/mapresolve", { admin: true, body }); const v2 = (await hm(C)).j; const s2 = await saved(`cid:${C.id}`); const a2 = await audit(C.id);
   ok(okr.j.ok && !v2.holdHoles && JSON.stringify(v2.conflict) === `[${K}]` && JSON.stringify(v2.resolvedHoles) === `[${K}]` && v2.trusted === true, `I: the administrator's resolution restores guidance on that hole; the conflict stays visible as resolved (hold ${JSON.stringify(v2.holdHoles)}, resolved ${JSON.stringify(v2.resolvedHoles)})`);
   ok(a2.some((a) => a.op === "conflict-resolve" && /forward par-3 tee/.test(a.reason) && /superintendent/.test(a.evidence) && /^admin-key:/.test(a.by)) && a2.some((a) => a.op === "conflict-resolve.refused") && JSON.stringify(s2.map) === JSON.stringify(s0.map) && s2.version === s0.version && (await cat(`getraw?id=${C.id}`)).cardRev === raw1.cardRev,
@@ -364,7 +370,7 @@ const sigOf = (m) => geoSigOf(m?.holes || []);
   const bad5 = holes.map((h) => (h.ref === 5 ? { ...h, line: line(4, 120), greenC: line(4, 120)[1] } : h));
   const cv = codes({ map: map(bad5), card, cardState: "authoritative", verified: true }), cr = codes({ map: map(bad5), card, cardState: "authoritative", verified: true, resolved: [5] });
   ok(cv.includes("verified-conflict#5:block") && !cv.includes("course-mismatch:block") && cr.includes("verified-conflict-resolved#5:info") && !cr.some((c) => c.startsWith("verified-conflict#")), `J: a contradicted hole of a verified map blocks that hole until resolved (${cv.join(" ")})`);
-  ok(codes({ map: map(holes, { ambiguous: { dup: [1, 2], suffixed: 0 } }), card, cardState: "authoritative" }).includes("ambiguous-build:block") && codes({ map: map(holes), cardState: "not-authoritative", banked: false }).join() === "card-not-authoritative:review,unbanked:info,map-unvalidated:review" /* WCA: no authoritative card validates it */ && codes({ map: map(holes), cardState: "layout" }).join() === "layout-unvalidated:info,map-unvalidated:review" && !codes({ map: map(holes), card, cardState: "authoritative" }).some((c) => c.startsWith("map-unvalidated")) && !codes({ map: map(holes), cardState: "absent" }).some((c) => c.startsWith("map-unvalidated")) && codes({ map: map(holes), card: card.map((c) => ({ ...c, par: null })), cardState: "authoritative" }).includes("card-incomplete:review") && codes({ map: map(holes), card, cardState: "authoritative", stamp: "stale" }).includes("validation-stale:info"),
+  ok(codes({ map: map(holes, { ambiguous: { dup: [1, 2], suffixed: 0 } }), card, cardState: "authoritative" }).includes("ambiguous-build:block") && codes({ map: map(holes), cardState: "not-authoritative", banked: false }).join() === "card-not-authoritative:info,unbanked:info,map-unvalidated:review" /* WCA: no card validates it */ && codes({ map: map(holes), cardState: "layout" }).join() === "layout-unvalidated:info,map-unvalidated:review" && !codes({ map: map(holes), card, cardState: "authoritative" }).some((c) => c.startsWith("map-unvalidated")) && !codes({ map: map(holes), cardState: "absent" }).some((c) => c.startsWith("map-unvalidated")) && codes({ map: map(holes), card: card.map((c) => ({ ...c, par: null })), cardState: "authoritative" }).includes("card-incomplete:review") && codes({ map: map(holes), card, cardState: "authoritative", stamp: "stale" }).includes("validation-stale:info"),
     "J: ambiguous builds, non-authoritative / absent / incomplete scorecards, nines selections, stale validations and unbanked maps each have their own code");
   ok(geoSigOf(holes) === geoSigOf([...holes].reverse()) && geoSigOf(holes) !== geoSigOf(holes.map((h) => (h.ref === 2 ? { ...h, ref: 3 } : h))) && geoSigOf(holes) !== geoSigOf(holes.map((h) => (h.ref === 2 ? { ...h, greenC: [h.greenC[0] + 0.00002, h.greenC[1]] } : h))), "J: the geometry signature ignores storage order and changes with a number or a 2 m move");
 }

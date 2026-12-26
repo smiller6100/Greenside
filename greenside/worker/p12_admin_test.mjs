@@ -88,7 +88,7 @@ ok(/^[wr]\d+/.test(gwC.osmId) && /^[wr]\d+/.test(htC.osmId) && gwC.osmId !== htC
 ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view0.saved.version, useOsm: gwC.i, reason: "by position" } })).j.error === "osm-choice-required", "a bare position is no longer accepted as a choice");
 ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view0.saved.version, useOsm: { osmId: gwC.osmId, sig: "18-deadbeef" }, reason: "stale preview" } })).status === 409, "a preview whose geometry no longer matches OpenStreetMap is refused (osm-changed)");
 ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view0.saved.version, useOsm: { osmId: "w1", sig: gwC.sig }, reason: "gone" } })).status === 409, "a course that is no longer in OpenStreetMap is refused, never replaced by a neighbour");
-ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view0.saved.version, useOsm: { osmId: gwC.osmId, sig: gwC.sig }, reason: "" } })).j.error === "reason-required", "no reason, no change");
+ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view0.saved.version, useOsm: { osmId: gwC.osmId, sig: gwC.sig }, reason: "", preview: true } })).j.ok, "no written reason is asked for (P13)");
 const prev = (await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view0.saved.version, useOsm: { osmId: gwC.osmId, sig: gwC.sig }, reason: "Greywalls is the southern course", preview: true } })).j;
 ok(prev.ok && prev.preview && prev.holes.length === 18 && prev.holes.find((h) => h.ref === 7).lineYds > 400, `preview shows the result without saving (hole 7 would be ${prev.holes?.find((h) => h.ref === 7)?.lineYds} yds)`);
 ok((await call(`/api/admin/courses/mapview?id=${GW.id}`)).j.saved.version === view0.saved.version, "a preview saves nothing");
@@ -130,12 +130,12 @@ ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: v
 ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view.saved.version, reason: "bad shape", edits: [{ ref: 7, line: [[200, 0], [0, 0]] }] } })).j.error === "bad-shape", "coordinates off the planet are refused");
 
 // ---- 7. verify, then the verified map is protected
-ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view.saved.version, verify: true, reason: "checked against the yardage book" } })).j.error === "evidence-required", "verifying needs evidence");
+ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view.saved.version, verify: true, preview: true } })).j.ok, "verifying asks for no written reason or evidence (P13)");
 const ver = (await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view.saved.version, verify: true, reason: "checked against the yardage book", evidence: "club yardage book 2026, holes 1-18" } })).j;
 ok(ver.ok && ver.verified, "the map is verified with a reason and evidence");
 view = (await call(`/api/admin/courses/mapview?id=${GW.id}`)).j;
-ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view.saved.version, renumber: { 1: 2, 2: 1 }, reason: "no evidence" } })).j.error === "evidence-required", "a verified map cannot be renumbered without evidence");
-ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view.saved.version, useOsm: { osmId: htC.osmId, sig: htC.sig }, reason: "no evidence" } })).j.error === "evidence-required", "a verified map cannot be replaced from OpenStreetMap without evidence");
+ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view.saved.version, renumber: { 1: 2, 2: 1 }, reason: "", preview: true } })).j.ok && (await call(`/api/admin/courses/mapview?id=${GW.id}`)).j.saved.version === view.saved.version, "a verified map can be renumbered without written evidence (P13); a preview still changes nothing");
+ok((await call("/api/admin/courses/mapedit", { body: { id: GW.id, baseVersion: view.saved.version, useOsm: { osmId: htC.osmId, sig: "18-deadbeef" } } })).status === 409, "a verified map is never replaced from an OpenStreetMap preview that is out of date");
 { const m = await (await mf.dispatchFetch(`${B}/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&holes=18&course=${encodeURIComponent("Marquette Gc — Greywalls")}&cid=${GW.id}`)).json();
   ok(m.trusted === true && m.holes.find((h) => h.ref === 7).line.length === 3, "golfers get the verified map, flagged as verified"); }
 ok((await call("/api/admin/courses/list")).j.courses.find((c) => c.id === GW.id).map.status === "verified", "the database shows it verified");
@@ -150,8 +150,7 @@ ok(made.ok && made.version === 1, "a new map is started by hand");
   ok((await call("/api/admin/courses/list")).j.courses.find((c) => c.id === HAND.id).map.status === "partial", "one of nine holes mapped reads as partial"); }
 
 // ---- 9. archive (recoverable) and restore
-ok((await call("/api/admin/courses/archive", { body: { id: NOLOC.id } })).j.error === "reason-required", "archiving needs a reason");
-ok((await call("/api/admin/courses/archive", { body: { id: NOLOC.id, reason: "test record" } })).j.archived === true, "a course is archived");
+ok((await call("/api/admin/courses/archive", { body: { id: NOLOC.id } })).j.archived === true, "a course is archived with one action: no written reason is asked for (P13)");
 const srch = async (q) => ((await (await mf.dispatchFetch(`${B}/api/courses/search?q=${q}`)).json()).courses || []).filter((c) => c.saved);
 ok((await srch("nowhere")).length === 0, "an archived course is gone from golfer search");
 { const l = (await call("/api/admin/courses/list")).j; ok(l.courses.find((c) => c.id === NOLOC.id)?.archived === true && (await call("/api/admin/courses/dashboard")).j.counts.archived === 1, "it stays in the admin database, counted as archived");

@@ -7,14 +7,17 @@ import { matchResultFor } from "../src/lib/cupState";
 
 export function cupCourseCorrect(state: any, data: any, by: string): { ok: true; correction: CourseCorrection } | { ok: false; error: string } {
   const sid = String(data?.snapshotId || "");
-  const reason = String(data?.reason || "").trim().slice(0, 200);
-  if (reason.length < 3) return { ok: false, error: "reason-required" };
+  // P13 — routine correction: who, when and the values are recorded; a note is optional. On a Cup that is already final
+  // it changes the official record, so it still says why.
+  const given = String(data?.reason || "").trim().slice(0, 200);
+  if (state?.finalizedAt && given.length < 3) return { ok: false, error: "reason-required" };
   const snap = state.courses?.[sid];
   if (!snap) return { ok: false, error: "no-snapshot" };
   // Validate against the CURRENT effective card (earlier corrections included), so "from" is what golfers saw.
   const cur = applyCorrections(snap, state.courseCorrections, sid);
   const v = validateCorrection(cur, Array.isArray(data?.holes) ? data.holes : []);
   if (!v.ok) return v;
+  const reason = given || `Card corrected: ${v.holes.map((h) => `hole ${h.num} ${h.field} ${h.from ?? "none"} to ${h.to}`).join(", ")}`.slice(0, 200);
   const impact = correctionImpact(state, sid, v.holes, (st, mt) => matchResultFor(st, mt));
   const correction: CourseCorrection = {
     id: "cc_" + Math.random().toString(36).slice(2, 9), at: Date.now(), by: String(by || "commissioner").slice(0, 60), reason,

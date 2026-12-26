@@ -167,8 +167,8 @@ const OT = so.j.token;
 // ---- C. grant / revoke -----------------------------------------------------------------------------------------
 {
   ok((await call("/api/admin/session", { method: "POST", acct: DATA })).status === 403, "C: before the grant, the future data-admin has no access");
-  const noReason = await call("/api/admin/administrators", { body: { action: "grant", username: "r3data", role: "data-admin", reason: "" }, session: OT });
-  ok(noReason.status === 400 && noReason.j.error === "reason-required", `C: a grant needs a reason (${noReason.status})`);
+  const noOwner = await call("/api/admin/administrators", { body: { action: "grant", username: "r3data", role: "data-admin", reason: "" }, acct: DATA });
+  ok(noOwner.status === 401 || noOwner.status === 403, `C: nobody but an owner can grant (${noOwner.status})`);
   const badRole = await call("/api/admin/administrators", { body: { action: "grant", username: "r3data", role: "superuser", reason: "testing roles" }, session: OT });
   ok(badRole.status === 400 && badRole.j.error === "bad-role", `C: only the defined roles can be granted (${badRole.status})`);
   const noUser = await call("/api/admin/administrators", { body: { action: "grant", username: "nobody_here", role: "data-admin", reason: "testing" }, session: OT });
@@ -193,8 +193,8 @@ const OT = so.j.token;
   ok(lst.j.audit.some((a) => a.op === "admin-grant" && a.account === DATA.id && a.by === `acct:${OWN.id}` && a.reason === "course data contractor"), "C: the grant is in the audit list with actor and reason");
   // revoke: the EXISTING session dies on the next request
   ok((await call("/api/admin/courses/list", { session: DT })).status === 200, "C: the data-admin's session works immediately before the revoke (control)");
-  const rvNo = await call("/api/admin/administrators", { body: { action: "revoke", accountId: DATA.id, reason: "" }, session: OT });
-  ok(rvNo.status === 400, `C: a revoke needs a reason (${rvNo.status})`);
+  const rvNo = await call("/api/admin/administrators", { body: { action: "revoke", accountId: DATA.id, reason: "" }, session: DT });
+  ok(rvNo.status === 401 || rvNo.status === 403, `C: a data administrator cannot revoke anyone (${rvNo.status})`);
   const rv = await call("/api/admin/administrators", { body: { action: "revoke", accountId: DATA.id, reason: "contract ended" }, session: OT });
   ok(rv.status === 200 && rv.j.revoked === true, `C: the owner revokes the role (${rv.status})`);
   const after = await call("/api/admin/courses/list", { session: DT }), afterW = await call("/api/admin/courses/archive", { body: { id: C1.id, reason: "after revoke" }, session: DT });

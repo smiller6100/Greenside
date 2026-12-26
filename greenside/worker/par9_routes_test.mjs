@@ -91,10 +91,10 @@ ok(Object.keys((await cupState(c3.code)).courses).length === 1, "create with the
 const P = await sock(cup.code, null);
 P.send({ type: "courseCorrect", snapshotId: snapId, holes: [{ num: 9, field: "par", to: 3 }], reason: "I think it's a 3" }); await sleep(200);
 ok(P.inbox.some((m) => m.type === "denied" && m.action === "courseCorrect"), "a non-commissioner cannot correct the course card");
-A.send({ type: "courseCorrect", snapshotId: snapId, holes: [{ num: 9, field: "par", to: 3 }], reason: "" }); await sleep(200);
-ok(A.inbox.some((m) => m.type === "courseCorrected" && m.ok === false && m.error === "reason-required"), "a correction needs a reason");
 // Finalize first: the audited correction is still allowed on a final Cup.
 A.send({ type: "cupFinalize", reason: "rain" }); await sleep(200);
+A.send({ type: "courseCorrect", snapshotId: snapId, holes: [{ num: 9, field: "par", to: 3 }], reason: "" }); await sleep(200);
+ok(A.inbox.some((m) => m.type === "courseCorrected" && m.ok === false && m.error === "reason-required") && !((await cupState(cup.code)).courseCorrections || []).length, "a correction to a FINAL Cup still needs a stated reason (an official result)");
 A.send({ type: "courseCorrect", snapshotId: snapId, holes: [{ num: 9, field: "par", to: 3 }], reason: "Published scorecard: hole 9 is a par 3", evidence: "GolfAdvisor/GolfLink cards, OSM par=3, legacy seed" }); await sleep(300);
 st = await cupState(cup.code);
 // [P9-INTEG] GET /api/cup is a visitor read and, since CUP9, allowlisted (CUP_PUBLIC): it carries the correction (so every
@@ -123,7 +123,11 @@ const u2 = await upsert({ ...card, holes: merrill.holes.map((h) => (h.num === 9 
 let g = await api(`/api/courses/${cid}`);
 ok(u2.kept && /more holes in doubt/.test(u2.reason || "") && g.body.holes[8].par === 3, `a provider refresh with hole 9 par 5 is refused (${u2.reason}); card keeps par 3`);
 let raw = await api(`/api/admin/courses/qa?id=${cid}&tee=White`, null, ADM);
-ok(raw.body.candidates.length === 1 && raw.body.trust && raw.body.trust.status === "review", `refused card kept as a reviewable candidate (conflict -> review: ${raw.body.trust?.status})`);
+// P13: a par 5 of 170 yards cannot be right, so that copy is kept and listed, and it does not put a possible par in doubt
+ok(raw.body.candidates.length === 1 && raw.body.trust && raw.body.trust.status === "consistent" && (raw.body.trust.notes || []).some((n) => /disagrees on par for hole 9\./.test(n)), `a refused impossible card is kept and listed; the possible par is not doubted (${raw.body.trust?.status} ${JSON.stringify(raw.body.trust?.notes)})`);
+{ // a copy whose par IS possible for the length (hole 17, 463 yards: par 5 on another copy) still asks for a person
+  const T = (hs) => hs.map((h) => (h.num === 17 ? { ...h, par: 5 } : h)), W = { ...card, name: `${merrill.name} Review` }, w1 = await upsert({ ...W, source: "provider" }); await upsert({ ...W, courseId: w1.id, holes: T(merrill.holes), tees: merrill.tees.map((t) => ({ ...t, holes: T(t.holes) })), source: "scan" });
+  const q = await api(`/api/admin/courses/qa?id=${w1.id}&tee=White`, null, ADM); ok(q.body.candidates.length === 1 && q.body.trust?.status === "review", `a possible disagreement still goes to review (${q.body.candidates?.length} kept, ${q.body.trust?.status})`); }
 const u3 = await upsert({ ...card, source: "osm" });
 ok(u3.kept && /geometry/.test(u3.reason || ""), "an 'osm' (geometry) source never writes the card");
 // Crowd geometry for hole 9 tagged par 5, and holemap numbering with a card: card unchanged.
@@ -141,9 +145,9 @@ ok((await api("/api/admin/courses/audit")).status === 401, "whole-catalog audit 
 const au = await api("/api/admin/courses/audit", null, ADM);
 const wrow = (au.body.courses || []).find((c) => c.id === wid);
 ok(au.body.ok && au.body.counts.courses >= 2 && wrow && wrow.status === "review" && wrow.issues.some((i) => i.code === "par-swap"), `audit lists every course; Wanaki in the review queue (${wrow?.status}, ${wrow?.parErrors} holes)`);
-// Admin correction: reason required; then par fixed, verified, logged.
-let cr = await api("/api/admin/courses/correct", { id: wid, holes: [{ num: 2, yards: [{ tee: "Blue", yards: 396 }] }] }, ADM);
-ok(cr.body.ok === false && cr.body.error === "reason-required", "admin correction needs a reason");
+// Admin correction: no written reason is asked for (P13); preview writes nothing; then par fixed, verified, logged.
+let cr = await api("/api/admin/courses/correct", { id: wid, baseVersion: 1, holes: [{ num: 2, yards: [{ tee: "Blue", yards: 401 }] }], preview: true }, ADM);
+ok(cr.body.ok === true && cr.body.preview === true, `an admin correction asks for no written reason (${cr.body.error || "ok"})`);
 ok((await api("/api/admin/courses/correct", { id: wid, reason: "x x x", holes: [] })).status === 401, "admin correction is admin-only");
 const fix = wan.tees.filter((t) => t.name !== "Red").map((t) => { const y = (n) => t.holes.find((h) => h.num === n).yards; return { tee: t.name, sw: [[2, y(3)], [3, y(2)], [5, y(6)], [6, y(5)]] }; });
 const holesFix = [2, 3, 5, 6].map((n) => ({ num: n, yards: fix.map((f) => ({ tee: f.tee, yards: f.sw.find((x) => x[0] === n)[1] })) }));

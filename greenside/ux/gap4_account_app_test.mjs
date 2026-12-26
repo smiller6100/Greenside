@@ -119,7 +119,7 @@ try {
     await row.getByRole("button", { name: "Acknowledge" }).click(); await O.pg.locator(T("m9-ask-text")).waitFor();
     await O.pg.locator(T("m9-ask-text")).locator("input, textarea").first().fill("Will write to the golfer"); await O.pg.locator(T("m9-ask-text")).getByRole("button", { name: "Record" }).click();
     await O.pg.locator(T("sys-deletions") + ' .sys-req[data-status="acknowledged"]').waitFor();
-    ok(/Recorded\. No access or data was changed\./.test(await O.pg.locator(T("sys-msg")).innerText()), "g: the decision is recorded with its reason"); }
+    ok(/Recorded\. No access or data was changed\./.test(await O.pg.locator(T("sys-msg")).innerText()), "g: the decision is recorded with its note"); }
   { const me = await app.api("/api/account/me", ANN), fr = await app.api("/api/friends", ANN), login = await app.api("/api/account/login", null, { username: "g4ann", password: "secret123" });
     ok(me.status === 200 && me.username === "g4ann" && fr.friends.length === 1 && login.ok === true && login.accountId === ANN.id, "g: after the owner's decision the account is intact: it signs in with its password and still has its friend"); }
   await fresh(A.pg, "#/profile"); await A.pg.getByRole("button", { name: /Privacy & data/ }).click(); await A.pg.locator(T("acct-delete-status")).waitFor();
@@ -130,7 +130,7 @@ try {
     ok((await row.count()) === 1 && /Zqx Pines Golf Club, Dellwood/.test(t) && /Head professional · proshop@zqxpines\.example/.test(t) && /listed as head professional on the staff page/.test(t), `i: the owner sees the claim with the course, role, contact and the evidence text (${t.slice(0, 90)})`);
     await row.scrollIntoViewIfNeeded(); await shot(O.pg, "gap4i_owner_claim_review_390.png");
     await row.getByRole("button", { name: "Approve" }).click(); await O.pg.locator(T("m9-ask-text")).waitFor();
-    ok(await O.pg.locator(T("m9-ask-text")).getByRole("button", { name: "Record" }).isDisabled(), "i: a decision needs a reason");
+    ok(!(await O.pg.locator(T("m9-ask-text")).getByRole("button", { name: "Record" }).isDisabled()), "i: a note is optional (P13)");
     await O.pg.locator(T("m9-ask-text")).locator("input, textarea").first().fill("Confirmed by phone with the pro shop"); await O.pg.locator(T("m9-ask-text")).getByRole("button", { name: "Record" }).click();
     await O.pg.locator(T("sys-claims") + ' .sys-req[data-status="approved"]').waitFor();
     const log = await O.pg.locator(T("sys-security") + " li").evaluateAll((els) => els.map((e) => e.getAttribute("data-op")));

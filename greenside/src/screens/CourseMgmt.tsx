@@ -548,9 +548,8 @@ export default function CourseMgmt() {
   const doTransferApply = async () => { if (!orgId) return; const r = await transferApply(orgId); setMsg(r.ok ? "Ownership transferred." : (r.error || "They haven't accepted yet.")); openOrg(orgId); };
   // P12 §4 — the sandbox club's own synthetic course: what it is, and an owner-only audited reset.
   const doResetCourse = async () => {
-    const reason = await askText("Why are you resetting the test course? Its scorecard and hole map return to the original test layout. Rounds and events are not touched.", { title: "Reset the test course", required: true, confirmLabel: "Reset test course", danger: true });
-    if (!reason || !reason.trim()) return;
-    const r = await resetTestCourse(reason.trim()); setMsg(r.ok ? "Test course reset to its original layout." : (r.error === "reason-required" ? "A reason is needed." : r.error || "Only a platform owner can reset the test course."));
+    if (!(await askConfirm("The test course's scorecard and hole map return to the original layout. Rounds and events are not touched.", { title: "Reset the test course?", confirmLabel: "Reset test course", danger: true }))) return;
+    const r = await resetTestCourse("Reset to the original layout"); setMsg(r.ok ? "Test course reset to its original layout." : (r.error || "Only a platform owner can reset the test course."));
   };
   // P13 (workstream D) — reset test activity: confirmed first, audited on the server (who, when, what was removed).
   const doReset = async () => {

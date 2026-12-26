@@ -193,7 +193,8 @@ const { ctx, pg } = await newPage(A);
 }
 // ---------------------------------------------------------------- 3. review at 390 and 1280
 const login = async (pg) => { await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); };
-const answer = async (pg, text) => { const d = pg.locator('[data-testid="m9-ask-text"]').last(); await d.locator("textarea").waitFor({ timeout: 6000 }); await d.locator("textarea").fill(text); await d.locator('button[type="submit"]').click(); };
+const yes = async (pg, re) => { const d = pg.locator('[data-testid="m9-ask-confirm"]').last(); await d.waitFor({ timeout: 10000 }); const t = (await d.innerText()).replace(/\s+/g, " "); if (re && !re.test(t)) { FAIL++; console.log("  FAIL: the question reads: " + t); } await d.locator("button.primary, button.dangerbtn").click(); await d.waitFor({ state: "detached", timeout: 6000 }).catch(() => {}); return t; }; // P13: one plain question, nothing to write
+const typing = (pg) => pg.locator('[data-testid="m9-ask-text"]').count(); // P13: no course-administration action asks for text
 const sugg = async () => (await adm(`/api/admin/courses/suggestions?cid=${C.id}`)).suggestions;
 const annSg = (await sugg()).find((x) => x.by === `acct:${A.id}`), bobSg = (await sugg()).find((x) => x.by === `acct:${B.id}`);
 // a third pin, for a hole that IS mapped, which an administrator's own edit then makes out of date
@@ -222,15 +223,12 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   if (SHOT) await p2.screenshot({ path: join(SHOTS, `pins_workspace_link_${tag}.png`) });
   await p2.evaluate(() => { location.hash = "#/admin/review"; }); await p2.locator(`[data-testid="pinrev-${annSg.id}"]`).waitFor({ timeout: 8000 });
   if (W === 390) {
-    // dismiss Bob's pin: a reason is required (an empty one does nothing)
+    // dismiss Bob's pin: one tap (P13), recorded with who and when
     const cb = p2.locator(`[data-testid="pinrev-${bobSg.id}"]`); await cb.scrollIntoViewIfNeeded();
     await cb.getByRole("button", { name: "Dismiss" }).click();
-    const d = p2.locator('[data-testid="m9-ask-text"]').last(); await d.locator("textarea").waitFor({ timeout: 6000 });
-    ok((await d.locator('button[type="submit"]').isDisabled()) && (await sugg()).some((x) => x.id === bobSg.id), "390: a pin cannot be dismissed without a reason (the button stays disabled)");
-    await answer(p2, "duplicate of the other hole 5 pin, further from the green on imagery");
     await p2.locator('[data-testid="pinrev-note"]', { hasText: /dismissed/ }).waitFor({ timeout: 8000 });
     const act = (await cat(`adminactivity?key=${encodeURIComponent(KEY)}`)).activity.find((a) => a.op === "suggestion-dismiss");
-    ok(!(await sugg()).some((x) => x.id === bobSg.id) && act && /duplicate of the other hole 5 pin/.test(act.reason) && (await shared()).version === s0.version, "390: Bob's pin is dismissed with the reason in the course history; the shared map is unchanged");
+    ok(!(await sugg()).some((x) => x.id === bobSg.id) && act && act.reason === "Golfer pin dismissed" && !!act.by && (await shared()).version === s0.version, "390: Bob's pin is dismissed with one tap and is in the course history with who did it; the shared map is unchanged");
   } else {
     // an administrator's own edit to hole 9 makes the guest's hole-9 pin out of date
     const e9 = await adm("/api/savehole", { ...AT, holeNum: 9, par: BLUE[8].par, courseId: C.id, mapCourse: NAME, holes: 18, green: { lat: h9.greenC[0] + 0.00004, lng: h9.greenC[1], src: "tap" }, reason: "test: hole 9 green corrected" });
@@ -244,9 +242,9 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     ok(/out of date/i.test(await conf.innerText()), "1280: accepting an out-of-date pin first asks the administrator to compare it with the hole as mapped now");
     await conf.getByRole("button", { name: "Cancel" }).click(); await conf.waitFor({ state: "hidden", timeout: 4000 }).catch(() => {});
     ok((await shared()).version === vS && (await sugg()).some((x) => x.hole === 9), "1280: backing out leaves the pin waiting and the map alone");
-    // accept Ann's pin with a reason
+    // accept Ann's pin: one tap
     const ca = p2.locator(`[data-testid="pinrev-${annSg.id}"]`); await ca.scrollIntoViewIfNeeded();
-    await ca.getByRole("button", { name: "Accept" }).click(); await answer(p2, "green centre matches the 2026 aerial image");
+    await ca.getByRole("button", { name: "Accept" }).click();
     await p2.locator('[data-testid="pinrev-note"]', { hasText: /accepted/ }).waitFor({ timeout: 8000 });
     const s2 = await shared(); const h5 = s2.map.holes.find((h) => h.ref === MISSING);
     ok(s2.version === vS + 1 && s2.map.holes.length === 18 && h5 && h5.greenC.join() === JSON.parse(annPins)[String(MISSING)].hole.greenC.join(), `1280: accepting Ann's pin adds hole ${MISSING} to the shared map (version ${vS} -> ${s2.version})`);
@@ -262,7 +260,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   if (SHOT) await w.pg.screenshot({ path: join(SHOTS, "pins_overlay_account_a_1280.png") });
   await w.ctx.close(); }
 
-// ---------------------------------------------------------------- (review) a pin for a VERIFIED map needs the administrator's evidence
+// ---------------------------------------------------------------- (review) a pin for a VERIFIED map: only the administrator's own Accept changes it
 { const VN = "Pin Verified Golf Club", VAT = { lat: AT.lat, lng: AT.lng + 0.0001 };
   const V = await cat("upsert", { name: VN, where: "Hartland, WI", holes: BLUE, tees, defaultTee: "Blue", source: "provider", coordSrc: "provider", ...VAT });
   const VKEY = `cid:${V.id}`; const vShared = () => cat(`getmap?key=${encodeURIComponent(VKEY)}`);
@@ -274,21 +272,11 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const { ctx: c3, pg: p3 } = await newPage(null, 390, 844);
   await p3.goto(`${base}/#/admin/review`, { waitUntil: "load" }); await login(p3);
   const cv = p3.locator(`[data-testid="pinrev-${sg.id}"]`); await cv.waitFor({ timeout: 10000 }); await cv.scrollIntoViewIfNeeded();
-  const accept = async () => { await cv.getByRole("button", { name: "Accept" }).click();
-    await answer(p3, "green was rebuilt further back"); };
-  await accept();
-  const ev = p3.locator('[data-testid="m9-ask-text"]', { hasText: /Evidence for a verified map/ }).last(); await ev.locator("textarea").waitFor({ timeout: 6000 });
-  ok(/This course's map is verified\. What evidence supports changing it/.test(await ev.innerText()) && (await ev.locator('button[type="submit"]').isDisabled()) && (await vShared()).version === v0.version, "390: after the reason, accepting a pin for a verified map asks for evidence, and nothing is sent without it");
-  if (SHOT) await p3.screenshot({ path: join(SHOTS, "pins_review_verified_evidence_390.png") });
-  await ev.locator("textarea").fill("ok"); await ev.locator('button[type="submit"]').click();
-  await p3.locator('[data-testid="pinrev-note"]', { hasText: /needs evidence of at least 8 characters/ }).waitFor({ timeout: 8000 });
-  ok((await vShared()).version === v0.version && (await vs()).some((x) => x.id === sg.id), "390: evidence too short to mean anything is not accepted: the map is unchanged and the pin still waits");
-  await accept();
-  const ev2 = p3.locator('[data-testid="m9-ask-text"]', { hasText: /Evidence for a verified map/ }).last(); await ev2.locator("textarea").waitFor({ timeout: 6000 });
-  await ev2.locator("textarea").fill("club's 2026 renovation plan, sheet 4"); await ev2.locator('button[type="submit"]').click();
+  if (SHOT) await p3.screenshot({ path: join(SHOTS, "pins_review_verified_390.png") });
+  await cv.getByRole("button", { name: "Accept" }).click();
   await p3.locator('[data-testid="pinrev-note"]', { hasText: /accepted/ }).waitFor({ timeout: 8000 });
   const v1 = await vShared(); const rev = ((await adm(`/api/admin/courses/maprevs?id=${V.id}`)).revisions || []).find((r) => r.op === "suggestion-accept");
-  ok(v1.version === v0.version + 1 && v1.verified === true && Math.abs(v1.map.holes.find((h) => h.ref === 7).greenC[0] - pin[0]) < 1e-6 && rev && /renovation plan, sheet 4/.test(rev.evidence) && rev.reason === "green was rebuilt further back" && !(await vs()).length, `390: with evidence the pin is applied to the verified map as a revision that records it (${rev && rev.evidence})`);
+  ok(v1.version === v0.version + 1 && v1.verified === true && Math.abs(v1.map.holes.find((h) => h.ref === 7).greenC[0] - pin[0]) < 1e-6 && rev && /^golfer pin #\d+, hole 7$/.test(rev.evidence) && rev.reason === "Golfer pin accepted" && !!rev.by && !(await vs()).length, `390: the administrator's own Accept applies the pin to the verified map as a revision with who did it (${rev && rev.by}; ${rev && rev.evidence})`);
   await c3.close(); }
 
 await browser.close(); server.close(); await mf.dispose();

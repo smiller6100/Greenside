@@ -87,6 +87,7 @@ export type TrustOpts = {
   verified?: boolean;
   candidates?: { holes?: CardHole[]; tees?: CardTee[] | null; provenance?: { source?: string } }[] | null; // other cards for this course
   mapHoles?: { ref?: number | null; par?: number | null }[] | null;  // OSM par tags: EVIDENCE only, never authoritative
+  corrections?: { at?: number; changes?: { hole?: number; nine?: string | null; field?: string; to?: unknown }[] }[] | null; // the administrator's change log of this card
   singleTee?: boolean;           // the card carries only one tee row in `holes.yards` (snapshot)
 };
 
@@ -202,20 +203,29 @@ export function assessCard(card: TrustInput, opts: TrustOpts = {}): CardTrust {
     chk("Out", card.printed.out, out); chk("In", card.printed.in, inn); chk("Total", card.printed.total, out != null && inn != null ? out + inn : null);
   }
 
+  // P13 — what an administrator set by hand, or a hole on a card a person verified, is settled: another copy of the
+  //    card or a map tag that says otherwise is still listed, but it no longer puts that par in doubt. (The usual other
+  //    copy is an old round or Ryder Cup played on the WRONG card, which kept accusing the corrected one.) And a copy
+  //    whose own par cannot be right for the hole's length is no evidence against a par that can.
+  const settled = new Set<string>(); { const last = new Map<string, unknown>(); for (const e of [...(opts.corrections || [])].sort((a, b) => Number(a?.at || 0) - Number(b?.at || 0))) for (const x of e?.changes || []) if (x?.field === "par" && x.hole != null) last.set(hk({ num: x.hole, nine: x.nine }), x.to);
+    for (const h of holes) if (Number.isInteger(h.par) && (verified || Number(last.get(hk(h))) === Number(h.par))) settled.add(hk(h)); }
+  const possible = (h: CardHole, par: number): boolean => { const r = ref.get(hk(h)); return !r || !fullTee || parDistance(par, r.yards).severity !== "error" || parDistance(h.par, r.yards).severity === "error"; };
+
   // 7. Conflicting scorecards: another card for the same course (candidate, provider, scan) disagrees on par.
   for (const c of opts.candidates || []) {
     const cp = new Map((c.holes || []).map((h) => [hk(h), Number.isInteger(h.par) ? Number(h.par) : null]));
     const d = holes.filter((h) => cp.get(hk(h)) != null && Number.isInteger(h.par) && cp.get(hk(h)) !== Number(h.par));
-    if (d.length) add("warn", "source-conflict", `A ${c.provenance?.source || "submitted"} card disagrees on par for hole${d.length > 1 ? "s" : ""} ${d.slice(0, 6).map((h) => h.num).join(", ")}.`);
-    d.forEach((h) => mark(hk(h), `another card says par ${cp.get(hk(h))}`));
+    const open = d.filter((h) => !settled.has(hk(h)) && possible(h, cp.get(hk(h)) as number));
+    if (d.length) add(open.length ? "warn" : "info", "source-conflict", `A ${c.provenance?.source || "submitted"} card disagrees on par for hole${d.length > 1 ? "s" : ""} ${d.slice(0, 6).map((h) => h.num).join(", ")}.`);
+    open.forEach((h) => mark(hk(h), `another card says par ${cp.get(hk(h))}`));
   }
 
   // 8. Map par tags (OSM `par=`) are evidence, never authority: a disagreement queues the hole for admin review.
   if (opts.mapHoles && !holes.some((h) => h.nine)) {
     const mp = new Map(opts.mapHoles.filter((h) => Number.isInteger(h?.ref) && Number.isInteger(h?.par)).map((h) => [Number(h.ref), Number(h.par)]));
     const d = holes.filter((h) => mp.has(Number(h.num)) && Number.isInteger(h.par) && mp.get(Number(h.num)) !== Number(h.par));
-    if (d.length) add("warn", "map-par-conflict", `The course map tags hole${d.length > 1 ? "s" : ""} ${d.map((h) => `${h.num} as par ${mp.get(Number(h.num))}`).slice(0, 4).join(", ")}; the card says otherwise. The card stays authoritative until an admin checks the published scorecard.`);
-    d.forEach((h) => mark(hk(h), `map tags par ${mp.get(Number(h.num))}`));
+    if (d.length) add(d.every((h) => settled.has(hk(h))) ? "info" : "warn", "map-par-conflict", `The course map tags hole${d.length > 1 ? "s" : ""} ${d.map((h) => `${h.num} as par ${mp.get(Number(h.num))}`).slice(0, 4).join(", ")}; the card says otherwise. The card stays authoritative until an admin checks the published scorecard.`);
+    d.filter((h) => !settled.has(hk(h))).forEach((h) => mark(hk(h), `map tags par ${mp.get(Number(h.num))}`));
   }
 
   // Per-hole verdicts.

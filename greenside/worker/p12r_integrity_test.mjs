@@ -64,10 +64,11 @@ const players = [{ id: "p1", name: "A", hcp: 10 }];
   const k = `${CLUB.lat.toFixed(4)},${CLUB.lng.toFixed(4)}`;
   const s1 = await saved(`${k}|mybackforty`), s2 = await saved(k);
   ok(r.j.code && live.j.available === true && !s1.found && !s2.found, `B: a typed course is served a live map but nothing is banked (name key ${s1.found}, coordinate key ${s2.found})`);
-  // The round above made a catalog RECORD for "My Back Forty" from the golfer's own card (provenance "round"). That
-  // record is not an authority: its card validates nothing and no map is kept under its id.
+  // The round above made a catalog RECORD for "My Back Forty" from the golfer's own card (provenance "round"). P13: the
+  // record is not official, but its card is measured against the ground like any other; what it proves is kept for that
+  // record only, never as verified, and never under the name or the coordinate.
   const rec = (live.j.cid ? await cat(`getraw?id=${live.j.cid}`) : null);
-  ok(live.j.geoState === "unchecked" && !live.j.assoc && (!live.j.cid || (rec.authoritative === false && !(await saved(`cid:${live.j.cid}`)).found)), `B: a golfer-created catalog record is not an authority: unchecked, no association verdict, nothing banked under its id (${live.j.geoState}, provenance ${rec?.provenance})`);
+  ok(live.j.trusted !== true && live.j.geoState !== "verified" && (!live.j.cid || (rec.authoritative === false && (await saved(`cid:${live.j.cid}`)).verified !== true)), `B: a golfer-created catalog record stays unofficial and its map unverified (${live.j.geoState}, provenance ${rec?.provenance})`);
 }
 // ---- C. POST with a client card ----
 { const p = await call("/api/holemap", { body: { lat: CLUB.lat, lng: CLUB.lng, holes: 18, course: "My Back Forty", card: GW_CARD.map((h) => ({ num: h.num, par: h.par, yards: h.yards || 400 })) } });
@@ -89,10 +90,10 @@ const players = [{ id: "p1", name: "A", hcp: 10 }];
   ok(r.j.ok && r.j.pending === true && r.j.hole?.ref === 3 && after.version === v0 && JSON.stringify(after.map.holes.find((h) => h.ref === 3).greenC) === JSON.stringify(h3.greenC), "D: a golfer's pin is acknowledged (and returned for their own device) but the shared map is unchanged");
   const list = await call("/api/admin/courses/suggestions", { admin: true }); const sg = (list.j.suggestions || []).find((x) => x.cid === GW.id && x.hole === 3);
   ok((await call("/api/admin/courses/suggestions")).status === 401 && sg && sg.course === "Marquette Gc — Greywalls" && sg.by === "guest", `D: it waits in the administrator's queue (${(list.j.suggestions || []).length} open)`);
-  ok((await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "accept" } })).j.error === "reason-required", "D: accepting needs a reason");
-  const dz = await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "dismiss", reason: "pin is 300 m from the mapped green" } });
+  ok((await call("/api/admin/courses/suggestion", { body: { id: sg.id, action: "accept" } })).status === 401, "D: only an administrator decides");
+  const dz = await call("/api/admin/courses/suggestion", { admin: true, body: { id: sg.id, action: "dismiss" } });
   const after2 = await saved(`cid:${GW.id}`);
-  ok(dz.j.ok && dz.j.status === "dismissed" && after2.version === v0 && !((await call("/api/admin/courses/suggestions", { admin: true })).j.suggestions || []).some((x) => x.id === sg.id), "D: dismissing leaves the map alone and clears the queue");
+  ok(dz.j.ok && dz.j.status === "dismissed" && after2.version === v0 && !((await call("/api/admin/courses/suggestions", { admin: true })).j.suggestions || []).some((x) => x.id === sg.id), "D: dismissing (no written reason asked for, P13) leaves the map alone and clears the queue");
   const good = { ...pin, holeNum: 4, green: { lat: h3.greenC[0] + 0.00002, lng: h3.greenC[1], src: "tap" }, tee: undefined };
   await call("/api/savehole", { body: good });
   const sg2 = ((await call("/api/admin/courses/suggestions", { admin: true })).j.suggestions || []).find((x) => x.hole === 4);

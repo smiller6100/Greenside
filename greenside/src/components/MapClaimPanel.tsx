@@ -8,7 +8,7 @@ import { History, MapPinned, ShieldCheck } from "lucide-react";
 //   1. pick the layout (whole course, or a nine combination at a 27/36-hole facility)
 //   2. pick one earlier map; each shows where it was stored (coordinate or name key, distance), source, who/when,
 //      hole count, verified, which course it is stamped for or already assigned to, and why the automatic copy refused it
-//   3. type the identity sentence "This map is <Course> (<layout>)" and your name
+//   3. tap "Use this map" (the server records who)
 // A layout that already has its own map (verified or not) is never overwritten: it is shown, and assignment is refused.
 // Every attempt, applied or refused, is kept in the history below.
 const when = (t: number | null) => (t ? new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "date unknown");
@@ -17,7 +17,6 @@ export default function MapClaimPanel({ id, adminKey, onAssigned }: { id: string
   const [layout, setLayout] = useState<string>("");
   const [d, setD] = useState<any>(null);
   const [pick, setPick] = useState("");
-  const [typed, setTyped] = useState(""); const [by, setBy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = async (lay = layout) => {
@@ -30,9 +29,9 @@ export default function MapClaimPanel({ id, adminKey, onAssigned }: { id: string
   const assign = async () => {
     setBusy(true); setMsg(null);
     try {
-      const r = await fetch("/api/admin/courses/claimmap", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id, layout: layout || null, sourceKey: pick, confirm: typed.trim(), by: by.trim() }) });
+      const r = await fetch("/api/admin/courses/claimmap", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id, layout: layout || null, sourceKey: pick, confirm: d.confirmText }) });
       const j: any = await r.json();
-      if (j.ok) { setMsg({ ok: true, text: `Assigned: ${d.confirmText.replace(/^This map is /, "")} now uses the earlier map${j.verified ? " (verified)" : ""}. The earlier entry is unchanged.` }); setTyped(""); setPick(""); onAssigned(); }
+      if (j.ok) { setMsg({ ok: true, text: `Assigned: ${d.confirmText.replace(/^This map is /, "")} now uses the earlier map${j.verified ? " (verified)" : ""}. The earlier entry is unchanged.` }); setPick(""); onAssigned(); }
       else setMsg({ ok: false, text: j.message || (j.error === "assigned" ? `That map is already assigned to ${j.to}.` : j.error === "stamped-other-course" ? "That map was made for another course; it can't be assigned here." : j.error === "no-source" ? "That earlier map no longer exists." : "Couldn't assign that map.") });
     } catch { setMsg({ ok: false, text: "Couldn't assign that map." }); }
     setBusy(false); load();
@@ -40,12 +39,12 @@ export default function MapClaimPanel({ id, adminKey, onAssigned }: { id: string
   if (!open) return <button className="ghostbtn sm mcp-open" onClick={() => setOpen(true)}><MapPinned size={13} /> Earlier maps for this course</button>;
   if (!d) return <div className="mcp" data-testid="map-claim"><span className="spin xs" /> Loading earlier maps…</div>;
   const cands: any[] = d.candidates || [];
-  const ready = !!pick && typed.trim() === d.confirmText && by.trim().length >= 2 && !d.existing;
+  const ready = !!pick && !d.existing;
   return (
     <div className="mcp" data-testid="map-claim">
       <div className="cqa-h">Assign an earlier map</div>
       <label className="mcp-f"><span>Layout</span>
-        <select aria-label="Layout" value={layout} onChange={(e) => { setLayout(e.target.value); setPick(""); setTyped(""); setMsg(null); }}>
+        <select aria-label="Layout" value={layout} onChange={(e) => { setLayout(e.target.value); setPick(""); setMsg(null); }}>
           {d.layouts.map((l: any) => <option key={l.layout || ""} value={l.layout || ""}>{d.course.name} · {l.label}</option>)}
         </select>
       </label>
@@ -74,10 +73,8 @@ export default function MapClaimPanel({ id, adminKey, onAssigned }: { id: string
       </div>
       {cands.length > 0 && !d.existing && (
         <div className="mcp-confirm">
-          <span>To confirm, type: <b data-testid="map-claim-expected">{d.confirmText}</b></span>
-          <input aria-label="Confirm course and layout" value={typed} placeholder={d.confirmText} onChange={(e) => setTyped(e.target.value)} />
-          <input aria-label="Your name" value={by} placeholder="Your name (kept in the history)" maxLength={60} onChange={(e) => setBy(e.target.value)} />
-          <button className="ghostbtn sm" disabled={!ready || busy} onClick={assign}>Assign this map</button>
+          <span data-testid="map-claim-expected">{d.confirmText}</span>
+          <button className="ghostbtn sm" disabled={!ready || busy} onClick={assign}>Use this map</button>
           <span className="cqa-info">Copies the map to this layout only. The earlier entry is not changed or deleted.</span>
         </div>
       )}

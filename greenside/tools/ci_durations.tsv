@@ -235,6 +235,7 @@ suite	worker/xg_pickqueue_test.mjs	0	49
 suite	worker/pick_ops_test.mjs	1	54
 suite	worker/privx_matrix_test.mjs	5	97
 suite	worker/wca_validation_test.mjs	7	38
+suite	worker/p13_realcatalog_test.mjs	4	34
 suite	worker/qa4_parorder_test.mjs	17	47
 suite	worker/release_guard_test.mjs	4	133
 suite	worker/typecheck_baseline_test.mjs	17	15
@@ -315,3 +316,7 @@ gate	ux/held_scores_app_test.mjs	42	58
 gate	ux/perf8_pwa_test.mjs	45	36
 gate	ux/test_site_app_test.mjs	62	46
 gate	ux/test_site_own_app_test.mjs	45	47
+suite	worker/p13_corrected_test.mjs	5	15
+gate	ux/p13_scorecard_app_test.mjs	30	31
+gate	ux/lgcid_claimmap_app_test.mjs	20	11
+gate	ux/p3b_course_geometry_test.mjs	30	39

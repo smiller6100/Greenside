@@ -4,7 +4,7 @@
 // who and why, and golfers playing those nines are then served those loops. An assignment never passes the scorecard
 // check by itself: the selection is still judged against the card before it is shared. Self-contained.
 import { useCallback, useEffect, useState } from "react";
-import { askText } from "../ui/ask9";
+import { askConfirm } from "../ui/ask9";
 
 type Loop = { key: string; label: string; holes: number; missing?: number[] };
 type Link = { nine: string; loop: string; label: string; by: string; at: number; reason: string; current: boolean | null };
@@ -16,13 +16,12 @@ export default function LoopAssign({ adminKey, courseId, onChanged }: { adminKey
   const loops: Loop[] = Array.isArray(d?.loops) ? d.loops.filter((l: Loop) => l.key) : []; const links: Link[] = Array.isArray(d?.links) ? d.links : [];
   if (!d?.ok || (loops.length < 2 && !links.length)) return null;
   const post = async (body: any) => { try { return await (await fetch("/api/admin/courses/looplink", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id: courseId, ...body }) })).json() as any; } catch { return { ok: false, error: "network" }; } };
-  const say = (r: any, done: string) => setMsg(r.ok ? done : r.message || (r.error === "loop-in-use" ? "That loop is already assigned to another nine of this course." : r.error === "unknown-loop" ? "That loop is no longer mapped here. Reload and choose again." : r.error === "reason-required" ? "A reason is needed. Nothing was changed." : r.error === "network" ? "That did not go through. Check the connection." : "The assignment could not be saved."));
+  const say = (r: any, done: string) => setMsg(r.ok ? done : r.message || (r.error === "loop-in-use" ? "That loop is already assigned to another nine of this course." : r.error === "unknown-loop" ? "That loop is no longer mapped here. Reload and choose again." : r.error === "network" ? "That did not go through. Check the connection." : "The assignment could not be saved."));
   const act = async (nine: string, label: string, loop: string | null) => {
     const lp = loops.find((l) => l.key === loop);
-    const reason = await askText(loop ? `${label} will be served as "${lp?.label || loop}". How do you know this is the right loop? It is kept in the course's map history.` : `Remove the loop assigned to ${label}? Say why. It is kept in the course's map history.`, { title: loop ? "Assign loop" : "Remove assignment", placeholder: "e.g. checked against the club's course guide", required: true, confirmLabel: loop ? "Assign" : "Remove" });
-    if (reason == null) return;
+    if (!loop && !(await askConfirm(`Remove the loop assigned to ${label}?`, { title: "Remove assignment", confirmLabel: "Remove" }))) return;
     setBusy(nine || "*"); setMsg("");
-    const r = await post(loop ? { nine, loop, reason: reason.trim() } : { nine, remove: true, reason: reason.trim() });
+    const r = await post(loop ? { nine, loop } : { nine, remove: true });
     setBusy(""); say(r, loop ? `${label} is now "${lp?.label || loop}".` : `${label} is no longer assigned to a loop.`);
     if (r.ok) { await load(); onChanged(); }
   };

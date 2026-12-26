@@ -144,7 +144,10 @@ ok(r.correction.impact.parTapSuspects.some((s) => s.slot === "a" && s.value === 
 ok(r.correction.impact.resultChanges.length === 0 && JSON.stringify(M.matchResultFor(state, state.matches[0]).holeResults) === JSON.stringify(before.holeResults), "par-only correction never changes a match-play result");
 ok(state.audit.some((a) => a.slot === "course:par" && a.hole === 9 && a.from === 5 && a.to === 3), "mirrored into the Cup audit trail");
 ok(!M.cupCourseCorrect(state, { snapshotId: snap.id, holes: [{ num: 9, field: "par", to: 3 }], reason: "again" }, "x").ok, "no-op correction refused");
-ok(M.cupCourseCorrect(state, { snapshotId: snap.id, holes: [{ num: 9, field: "par", to: 4 }], reason: "" }, "x").error === "reason-required", "reason required");
+{ const st2 = JSON.parse(JSON.stringify(state)); const nr = M.cupCourseCorrect(st2, { snapshotId: snap.id, holes: [{ num: 9, field: "par", to: 4 }] }, "x");
+  ok(nr.ok && /hole 9 par 3 to 4/.test(nr.correction.reason) && nr.correction.evidence === null, `P13: a routine correction needs no written reason; the log states the change itself (${nr.correction?.reason})`);
+  const fin = JSON.parse(JSON.stringify(state)); fin.finalizedAt = 1;
+  ok(M.cupCourseCorrect(fin, { snapshotId: snap.id, holes: [{ num: 9, field: "par", to: 4 }], reason: "" }, "x").error === "reason-required" && M.cupCourseCorrect(fin, { snapshotId: snap.id, holes: [{ num: 9, field: "par", to: 4 }], reason: "club confirmed" }, "x").ok, "a Cup that is final still says why its card changes"); }
 ok(M.cupCourseCorrect(state, { snapshotId: snap.id, holes: [{ num: 9, field: "par", to: 9 }], reason: "bad value" }, "x").error === "bad-value", "par out of range refused");
 ok(M.cupCourseCorrect(state, { snapshotId: snap.id, holes: [{ num: 1, field: "si", to: 2 }], reason: "dup si" }, "x").error === "si-duplicate", "SI correction that duplicates an index refused");
 // SI correction can change a net result: impact lists it.
@@ -154,6 +157,21 @@ const sc = (x) => x; void sc;
 st2.matches[0].scores = { a: white.holes.map((h) => h.par), b: white.holes.map((h, i) => (h.si === 1 ? h.par + 1 : h.par)) };
 r = M.cupCourseCorrect(st2, { snapshotId: snap.id, holes: [{ num: 1, field: "si", to: si9 }, { num: 9, field: "si", to: si1 }], reason: "SI rows swapped" }, "x");
 ok(r.ok && Array.isArray(r.correction.impact.resultChanges), `SI correction computes result impact (${r.ok ? r.correction.impact.resultChanges.length : r.error} changed)`);
+
+// ---- P13: a corrected par stays corrected. The old copy that caused the trouble (a round or Ryder Cup played on the
+// wrong card, filed as a "contributed" card) and a map tag must not put the administrator's par back in doubt.
+{ const doubt = (t) => t.holes.filter((h) => h.status === "suspect").map((h) => h.num);
+  const oldCopy = { holes: merrill.holes.map((h) => ({ ...h, par: { 8: 3, 9: 5, 16: 5, 17: 5 }[h.num] ?? h.par })), provenance: { source: "round", at: 5 } };
+  const t0 = M.assessCard(merrill, { candidates: [oldCopy] });
+  ok(JSON.stringify(doubt(t0)) === "[17]" && t0.issues.some((i) => i.code === "source-conflict"), `P13: a copy that says par 5 at 192 yds is no evidence against par 3; hole 17 (par 4 or 5 are both possible) is still queued (${doubt(t0)})`);
+  const fixed = { ...merrill, holes: merrill.holes.map((h) => (h.num === 17 ? { ...h, par: 5 } : h)), tees: merrill.tees.map((x) => ({ ...x, holes: x.holes.map((h) => (h.num === 17 ? { ...h, par: 5 } : h)) })) };
+  const log = [{ at: 9, changes: [{ hole: 17, field: "par", from: 4, to: 5 }] }], cand4 = { holes: merrill.holes, provenance: { source: "round", at: 12 } }, map4 = { ref: 17, par: 4 };
+  const t1 = M.assessCard(fixed, { candidates: [cand4], mapHoles: [map4] }), t2 = M.assessCard(fixed, { candidates: [cand4], mapHoles: [map4], corrections: log });
+  ok(JSON.stringify(doubt(t1)) === "[17]" && !doubt(t2).length && t2.issues.some((i) => i.code === "source-conflict" && i.severity === "info") && t2.issues.some((i) => i.code === "map-par-conflict" && i.severity === "info"), `P13: once the administrator has set hole 17 to par 5, the other copy and the map tag are listed but no longer doubt it (${doubt(t1)} -> ${doubt(t2)})`);
+  ok(JSON.stringify(doubt(M.assessCard(fixed, { candidates: [cand4], corrections: [{ at: 9, changes: [{ hole: 17, field: "par", from: 5, to: 4 }] }] }))) === "[17]", "P13: a correction only settles the value it set: a later different value is judged again");
+  ok(!doubt(M.assessCard(fixed, { candidates: [cand4], mapHoles: [map4], verified: true })).length, "P13: a card a person verified is not put in doubt by another copy");
+  const wrong = { ...merrill, holes: merrill.holes.map((h) => (h.num === 9 ? { ...h, par: 5 } : h)), tees: merrill.tees.map((x) => ({ ...x, holes: x.holes.map((h) => (h.num === 9 ? { ...h, par: 5 } : h)) })) };
+  ok(doubt(M.assessCard(wrong, { corrections: [{ at: 9, changes: [{ hole: 9, field: "par", from: 3, to: 5 }] }] })).includes(9), "P13: a correction that cannot be right for the hole's length is still pointed out"); }
 
 console.log(`${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

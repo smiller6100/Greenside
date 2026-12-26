@@ -3,6 +3,32 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
+## Package 13 checkpoint (2026-12-26, development only; production unchanged at `b9729a6`)
+
+**Friends (`ba29e27`, CI green).** Every request needs an explicit Accept or Decline.
+
+**Stage 1 A/B/C/D/E: mapping, scorecards, administrator screens (built and tested; full regression after the streams merge).**
+
+| Fault | Root cause | Why tests missed it | Now | Test |
+|---|---|---|---|---|
+| Correct course maps were hidden (1 of 17 real courses shown) | records with no recorded source counted as "no scorecard", so maps were withheld and never saved | tests stored every card as official | 12 of 17 shown; the other 5 are withheld for a real reason. A map with up to three doubtful holes is saved, with only those holes held | `worker/p13_realcatalog_test.mjs` (the real records) |
+| Administrator map edits did not stick | an edit was treated as an automatic map and replaced | tests used the verified path | edit and publish persist and reach golfers | `p12f_workspace_journey`, `p12r3_mapadmin` gates |
+| Merrill Hills pars 8, 9, 16 | an old Ryder Cup snapshot; the old editor opened only doubted holes | tests used an already-correct card | every hole can be edited in one table with one Save | `ux/p13_scorecard_app_test.mjs` |
+| A corrected par was called wrong again | the old wrong copy kept counting as evidence | no test looked again after a correction | an administrator's par is settled; the other copy is listed as a note | `worker/par9_{scorecard,routes}_test.mjs` |
+| An old round kept the wrong card with no way to fix it | saving the same tee again was refused | not covered | Edit round shows what was corrected, one tap applies it; strokes are untouched, the original card is kept, competition rounds are protected | `worker/p13_corrected_test.mjs` |
+| Written reasons and repeated confirmations | each safeguard was added on its own | tests required them | course tools are one tap with an automatic who/when/before/after. Reasons stay for final results, penalties, deletions with cards and entitlement overrides | updated administrator gates |
+
+**Maps drawn during the editor fault (2026-12-24 00:13 to 2026-12-25 23:59 UTC).** Holes changed then are listed in the
+Mapping Center for a person to compare with the picture. No map is changed automatically. The list cannot be read until
+this is released, so which live courses are affected is **not known yet**.
+
+**Merrill Hills hole 17:** the catalog says par 4; the club's own 2026 card and OpenStreetMap say par 5. The 2026 card also
+has a different stroke index and several different yardages. Nothing was changed in production: this is an owner correction.
+
+**In separate branches:** simulator golf (finished, `p13/sim`), staff pages and dashboard (`p13/nav`), friends, invitations
+and planned rounds (`p13/social`). **Not started:** Smart Caddie, Stage 4 acceptance. **Known, unrelated:** `ux/desk8_app_test.mjs`
+(not a registered gate) fails one step on earlier builds too.
+
 ## Baseline (reconciled 2026-12-16 against GitHub Actions + git; see `docs/GS2_DEPLOY_ROLLBACK.md`)
 | | SHA | Notes |
 |---|---|---|
