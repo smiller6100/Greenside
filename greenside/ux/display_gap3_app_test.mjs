@@ -140,7 +140,12 @@ async function ctxFor(w, h, { account = null, appearance = null, plant = {} } = 
 // the display's own "shown again" catch-up; resolves once the live overlay it asked for has arrived and been drawn
 const refresh = async (pg) => { const got = pg.waitForResponse((r) => /\/display$/.test(new URL(r.url()).pathname), { timeout: 10000 }).catch(() => null); await pg.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await got; await pg.waitForTimeout(200); };
 // What is actually drawn: geometry of the rendered SVG, read from the live DOM.
-const drawn = (pg) => pg.evaluate(() => {
+// The map area can change by a few per cent when the live groups arrive, and the drawing follows one frame later (seen
+// frame by frame at 3840x2160: 1784 px drawn in a 1657 px area, then 1657). Read once the two agree; a drawing that never
+// follows is still read, and fails the checks below.
+const settled = (pg) => pg.waitForFunction(() => { const b = document.querySelector(".dsp-map")?.getBoundingClientRect(), s = document.querySelector(".dsp-map svg")?.getBoundingClientRect(); return !b || !s || (Math.abs(b.width - s.width) < 2 && Math.abs(b.height - s.height) < 2); }, null, { timeout: 4000 }).catch(() => {});
+const drawn = async (pg) => { await settled(pg); return read(pg); };
+const read = (pg) => pg.evaluate(() => {
   const root = document.querySelector(".pz-tv.dsp"); if (!root) return null;
   const R = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, r: b.right, b: b.bottom, cx: b.x + b.width / 2, cy: b.y + b.height / 2 }; };
   const box = document.querySelector(".dsp-mapbox"), svg = document.querySelector(".dsp-map svg");

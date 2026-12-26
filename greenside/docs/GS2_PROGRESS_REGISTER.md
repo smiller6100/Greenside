@@ -44,6 +44,8 @@ A release needs the owner's explicit yes. The rollback is `b9729a6` with `tools/
 photo reading marked experimental, privacy-safe rollback, browser-test registry. Details and proof: `docs/review/p13/ACCEPTANCE.md` sections 14 and 17. "Push to live" was given
 and then withdrawn ("Do not deploy"); the run was cancelled before its deploy step, so production did not change. The live branch's tip `bd99ba2` holds the undeployed `15644a1`:
 **do not press "Run workflow" on it.**
+All 35 unregistered browser tests and 19 more scripts are registered (90 gates became 145), with a guard. They found three faults that are on the live site and fixed only here: Ryder Cup changes
+lost while a course is checked, handicaps not saved before a pass is issued, score controls overlapping (section 18). Results: section 8.
 
 **Deferred, on purpose:** slope in the caddie (no reliable elevation source connected), "My tournaments" across devices, a date for
 Ryder Cups, about 35 unregistered older browser tests.

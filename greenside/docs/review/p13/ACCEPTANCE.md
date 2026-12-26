@@ -1,14 +1,14 @@
 # GS2 Package 13: consolidated review package (for ChatGPT and the owner)
 
 Development only. **Production is unchanged at `b9729a6`.** Nothing here was deployed. Every screen result is Chromium at
-phone or desktop size; none is a physical iPhone or WebKit (WebKit is not available in this environment).
+phone or desktop size; none is a physical iPhone. One script also ran in Linux WebKit (section 17).
 
 ## 1. Revisions
 | | |
 |---|---|
 | Candidate | branch `claude/cool-gates-flb7v7`; the exact revision is in the progress register |
 | Production | `b9729a67344b7780b4a414a8039c4c68d24ce306` |
-| Rollback target if released | `b9729a6` |
+| Rollback if released | `b9729a6` with `tools/rollback/b9729a6-privacy.patch`, never bare (section 14) |
 
 ## 2 and 3. Owner-reported defects: cause, and why QA missed them
 | Defect | Root cause | Why it was missed | Regression test |
@@ -66,22 +66,20 @@ No new object class, migration, package or paid service.
   weather service has not been called from here: its answers were simulated in tests from its published format.
 
 ## 8. Results
-Run on 26 December 2026. The application is the one in `d1023c3`; later commits on the branch change only one test and these documents.
+Run on 26 December 2026 on the application in `cb75ac1`. The commit after it changes one test and the documents.
 
-| Gate | Result | Revision |
-|---|---|---|
-| Every browser gate (90) | 33,557 passed, 0 failed | `d1023c3` |
-| Full server regression, all processors busy | 13,699 passed, 1 failed across 248 runs. The failure was the test's own (section 9, `display_gap3`); corrected and rerun, 96 passed | `7571781` |
-| Accessibility audit, now with Package 13 screens | 193 passed, 0 failed | `cddaef8` |
-| Premium visual audit, now with Package 13 screens | 10,596 passed, 0 failed | `cddaef8` |
-| Upgrade from live, rollback, forward again | 24 passed, 0 failed | in the regression |
-| Friends and privacy by direct address | 109 passed, 0 failed | in the regression |
-| Deploy privacy guard | passes | `7571781` |
-| Types | no new errors (baseline 106 client, 19 server, unchanged) | `d1023c3` |
+| Gate | Result |
+|---|---|
+| Full server regression | 13,841 passed, 0 failed (252 suites) |
+| Every browser gate (145; there were 90 before section 18) | 37,683 passed, 1 failed on `cb75ac1`. The failure was the test's own (`display_gap3_app`, section 9); corrected and rerun, 243 passed, 0 failed |
+| Accessibility audit | 193 passed, 0 failed |
+| Premium visual audit | 10,596 passed, 0 failed |
+| Linux WebKit, run by hand | 113 passed, 0 failed |
+| Upgrade, prepared rollback, forward again (privacy) | 23 passed, 0 failed, in the regression |
+| Deploy privacy guard | passes |
+| Types | no new errors (baseline 106 client, 19 server, unchanged) |
 
-The server code is the same from `7571781` on; after it only screens, styles and tests changed. GitHub's own checks run the whole set again on
-the pushed revision; their result is in the hand-off message, not claimed here. On `cddaef8` they passed except one check: `coursecomp` measured
-a tournament row before its date and status had arrived. That was reproduced with a slowed answer (3 failures), then fixed by waiting for the row (0).
+GitHub's own checks run the whole set again on the pushed revision; their result is in the hand-off message, not claimed here.
 
 **Screens looked at by eye:** the caddie (light, dark, sideways, small phone), friends, privacy, planned rounds, invitations, club dashboard (phone and
 desktop), personal and club tournament pages, outing join. Pictures of the caddie are in this folder.
@@ -103,6 +101,7 @@ desktop), personal and club tournament pages, outing join. Pictures of the caddi
 | `ux/hole_parity_test.mjs` | a round started as a league round shows distances only |
 | `ux/p12r3_conflict_app_test.mjs` | one doubtful hole is held and the course is saved, instead of the whole course not being saved |
 | `worker/display_gap3_test.mjs` | its "no code in the answer" check searched map coordinates too, so an all-digit code could match by chance. It now reads every name, value and key, and proves it finds a code |
+| `ux/display_gap3_app_test.mjs` | same checks, read once the TV map's drawing matches its area. Recorded frame by frame at 3840x2160: for one frame after the live groups arrive the drawing is 1784 px high in a 1657 px area, then it follows. Failed once in six runs; it could not be made to fail on demand |
 | `worker/p12f_commercial_test.mjs` | a new round now looks up its map, so the null rate is measured on a fresh server |
 | Tournament, dashboard and sandbox gates | staff pages use the club address; new overview wording |
 
