@@ -5604,6 +5604,7 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .m9-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .m9-titles h3 { margin: 0; line-height: 1.2; overflow-wrap: anywhere; }
 .m9-sub { font-size: 12.5px; color: var(--mut); font-weight: 600; }
+@media (min-height: 501px) { .m9-head.gs-sheet-head:has(.m9-sub) { padding-top: 12px; padding-bottom: 10px; } } /* two lines need air above them */
 .m9-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .m9-x, .m9-head > .m9-x { opacity: 1; font-size: inherit; flex: none; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin-left: auto;
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; -webkit-tap-highlight-color: transparent; }
