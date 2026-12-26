@@ -7,6 +7,7 @@
 //   D. Scorecard import: ambiguous name (two Fox Hollow courses) and a 27-hole facility card both require the
 //      golfer to choose; nothing is attached or saved before that.
 // Screenshots -> docs/review/p3b/ (390x844 and 1280). Needs: npx vite build + worker_bundle.mjs.
+import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProductionAll } from "./p12_netguard.mjs";
 import { freePort } from "./free_port.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
@@ -18,7 +19,7 @@ import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketSe
 import { CATALOG, CARDS, simulatedRead } from "./fixtures/scorecards/corpus.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.P3B_PORT), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "p3b"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "p3b");
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   outboundService: () => new Response("blocked in tests", { status: 503 }),
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });

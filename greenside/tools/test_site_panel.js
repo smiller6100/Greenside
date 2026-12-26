@@ -8,7 +8,7 @@
   // no addresses, account ids, long keys or link secrets
   var clean = function (s) { return String(s == null ? "" : s).replace(/\S+@\S+/g, "[email]").replace(/https?:\/\/[^\s)]+/g, function (u) { return u.replace(/^https?:\/\/[^/]+/, "").replace(/[?#].*$/, ""); }).replace(/[A-Za-z0-9_\-.]{12,}/g, function (w) { return /^[A-Za-z]+$/.test(w) || /\.(js|css|png|svg)$/.test(w) ? w : "[id]"; }).slice(0, 180); };
   var note = function (what) { var l = get(LOG, []); l.push(new Date().toISOString().slice(11, 19) + " " + clean(what)); put(LOG, l.slice(-15)); };
-  addEventListener("error", function (e) { if (e.message) note("error: " + e.message + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : "")); });
+  addEventListener("error", function (e) { if (e.message) note("error: " + e.message + (e.filename ? " (" + (e.filename.split(/[?#]/)[0].split("/").pop() || "page") + ":" + e.lineno + ")" : "")); });
   addEventListener("unhandledrejection", function (e) { note("unhandled: " + (e.reason && e.reason.message || e.reason)); });
   addEventListener("offline", function () { note("signal lost"); }); addEventListener("online", function () { note("signal back"); });
   try { new PerformanceObserver(function (l) { l.getEntries().forEach(function (r) { if (r.responseStatus >= 400 && /\/api\//.test(r.name)) note("answer " + r.responseStatus + " " + r.name.replace(/\/[A-Za-z0-9_-]{4,}(?=\/|$)/g, function (m) { return /^\/[a-z-]+$/.test(m) ? m : "/[id]"; })); }); }).observe({ type: "resource", buffered: true }); } catch (e) { /* not on this iPhone version */ }

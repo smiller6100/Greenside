@@ -2,6 +2,7 @@
 // (miniflare, no network). Candidate earlier maps with provenance (where stored, source, who/when, holes, verified, why
 // the automatic copy refused); explicit identity confirmation (typed sentence + name); verified-map protection; history.
 // Screenshots -> docs/review/lgcid/ (390x844 signature + daylight, 1280 signature). Port: LGCID_CM_PORT (default 18953).
+import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProductionAll } from "./p12_netguard.mjs";
 import { freePort } from "./free_port.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
@@ -13,7 +14,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.LGCID_CM_PORT), DO = (c) => ({ className: c, useSQLite: true });
-const EVID = join(ROOT, "docs", "review", "lgcid"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
+const EVID = evidenceDir(ROOT, "lgcid"); const SHOT = process.env.SHOTS !== "0";
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   outboundService: async () => new Response("blocked in tests", { status: 503 }),
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },

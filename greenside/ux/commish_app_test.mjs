@@ -15,6 +15,7 @@
 //  10 presentation: 390 / 320 / 1280, Signature / Daylight / Battery, no horizontal overflow, 44px targets, text
 //     contrast >= 4.5:1, render time of the touched screens
 // Screenshots -> docs/review/commish/. Needs: npx vite build + worker_bundle.mjs. Port: COMMISH_PORT (default 8991).
+import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProductionAll } from "./p12_netguard.mjs";
 import { freePort } from "./free_port.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
@@ -25,7 +26,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(process.env.COMMISH_PORT), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "commish"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = evidenceDir(ROOT, "commish");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 5000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(20); } return true; };
 const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
