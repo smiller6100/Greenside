@@ -272,7 +272,7 @@ gate	ux/p12f_workspace_journey_app_test.mjs	40	147
 gate	ux/display_course_app_test.mjs	51	135
 gate	ux/display_gap3_app_test.mjs	48	243
 gate	ux/coursecomp_app_test.mjs	38	197
-gate	ux/sim_app_test.mjs	18	121
+gate	ux/sim_app_test.mjs	19	123
 gate	ux/stats_fairway_test.mjs	14	57
 gate	ux/stats9_app_test.mjs	67	64
 gate	ux/p4_leagues_test.mjs	38	188

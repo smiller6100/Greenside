@@ -73,7 +73,7 @@ const t1 = Date.parse("2026-12-14T17:00:00Z"); const a = mk("Harbor Links (Virtu
 {
   const outdoorRound = { code: "OUTDR1", me: "p1", savedAt: t1, endedAt: t1, name: "Real Course", courseName: "Zqx Real Links", course: NUMS.map((n) => ({ num: n, par: 4, si: n })), players: [{ id: "p1", name: "Ana" }], scores: { p1: by(NUMS.map(() => 5)) }, stats: {}, teamMode: "individual" };
   await put("/api/account/round", ANA, outdoorRound); await post("/api/friends/request", BEN, { username: "ana_sim" }); const acc = await post("/api/friends/respond", ANA, { id: BEN.id, accept: true }); T("setup: Ben and Ana are friends", acc.ok === true, acc);
-  const view = () => get(`/api/friends/view/${ANA.id}`, BEN); const names = /Harbor Links|Studio 9/;
+  const view = () => get(`/api/friends/view/${ANA.id}?v=2`, BEN); const names = /Harbor Links|Studio 9/;
   let v = await view(); T("a friend sees no simulator round until rounds are shared", v.ok === true && !names.test(v.text), v);
   await put("/api/friends/privacy", ANA, { rounds: false, stats: true }); v = await view(); T("the friend's statistics are outdoor golf only", v.stats?.full18?.n === 1 && v.stats.full18.best === 90 && !names.test(v.text), v);
   await put("/api/friends/privacy", ANA, { rounds: true, stats: true }); v = await view(); T("a listed simulator round is always marked as one, and the settings are not shown", (v.rounds || []).filter((r) => names.test(r.courseName)).every((r) => r.sim === true) && !/Studio 9/.test(v.text) && !v.text.includes(a.code), v);

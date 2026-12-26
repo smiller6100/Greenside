@@ -117,6 +117,13 @@ ok(/hole by hole/.test(await A.t("sim-dup").innerText()) && await A.t("sim-dup")
   ok(off.length === 0, "entering simulator rounds asked for no course, address, map or outside service", off.slice(0, 5)); ok(await A.evaluate(() => window.__geo || 0) === 0, "and no location"); }
 ok(JSON.stringify((await api("/api/courses/search?q=Cedar")).courses || (await api("/api/courses/search?q=Cedar")).results || []) === searchBefore && !JSON.stringify(await api("/api/courses/search?q=Moon")).includes("Moon Base"), "the virtual names are not in the course list");
 
+// ---- 7b. a course already in GS2: its card fills in par, the scores typed first stay (the course list is answered here)
+{ const C = await device(ANA, 390, 844); const holes = NUMS.map((n) => ({ num: n, par: PAR[n - 1], si: n, yards: 350 })); const course = { id: "simreal1", name: "Alder Creek", where: "Ashford", lat: null, lng: null, holes, tees: [{ name: "Blue", holes: holes.map((h) => ({ num: h.num, yards: 350 })) }], defaultTee: "Blue" };
+  await C.route(/\/api\/courses\/search/, (r) => r.fulfill({ json: { courses: [{ id: course.id, name: course.name, where: course.where }] } })); await C.route(/\/api\/courses\/simreal1/, (r) => r.fulfill({ json: course }));
+  await open(C); await C.t("sim-manual").click(); await box(C, 1).fill("5"); C.context()._req.length = 0; await C.t("sim-find").click(); await C.locator(".cp-sheet .ag-search input").fill("Alder"); await C.locator(".cp-sheet .ag-row", { hasText: "Alder Creek" }).first().click(); await C.locator(".cp-foot .ag-done").click(); await until(async () => await C.t("sim-course").inputValue() === "Alder Creek");
+  ok(await C.t("sim-course").inputValue() === "Alder Creek" && await box(C, 1).inputValue() === "5" && await C.t("sim-par").innerText() === "Edit par", "Find picks a course already in GS2: its par is filled in and the typed score stays");
+  ok(!C.context()._req.some((u) => /identify|contribute/.test(u)) && await C.evaluate(() => window.__geo || 0) === 0, "nothing is sent to the course list, and no location is asked for"); await C.context().close(); }
+
 // ---- 8. History: filters, edit, delete, undo
 await A.getByRole("button", { name: "Back to history" }).click(); await A.locator(".hist-list").waitFor(); const chip = (n) => A.locator(".hist-chip", { hasText: n }); const cards = () => A.locator(".hist-card").count();
 ok(await cards() === 8 && await A.locator(".hist-badge.t-simulator").count() === 4, "History lists all eight, four marked Simulator"); await shot(A, "history_390"); await layout(A, "history, 390");
