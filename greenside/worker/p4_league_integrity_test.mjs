@@ -38,7 +38,7 @@ const dateIn = (tz) => { const p = {}; for (const x of new Intl.DateTimeFormat("
 // A round whose players are created over the socket, so each gets its own per-player key (sk) — exactly what a
 // golfer's device holds. Returns { code, adminToken, sk: { pid: key } }.
 async function makeRound(players, rows, cfg = {}) {
-  const r = await post("/api/round", { name: "League night", courseName: "Wanaki GC", players: [], course: cfg.course || course18, formats: { net: true }, handicapMode: "perHole", ...cfg });
+  const r = await post("/api/round", { name: "League night", noClubAssist: true, courseName: "Wanaki GC", players: [], course: cfg.course || course18, formats: { net: true }, handicapMode: "perHole", ...cfg });
   const ws = (await mf.dispatchFetch(`${base}/api/round/${r.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept();
   const sk = {}; ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.type === "session") sk[d.pid] = d.sk; } catch {} });
   await sleep(30);

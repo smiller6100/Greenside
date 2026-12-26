@@ -31,6 +31,7 @@ export function EventPlayLine({ ev, season }: { ev: LeagueEvent; season: Season 
   if (p?.advance) { const a = advanceFrom(ev, p, season.start); if (a && a < w.windowStart) parts.push(`ahead from ${fmtS(a)}`); }
   if (p?.makeup) { const m = makeupDeadline(ev, p, season.end); if (m && m > w.windowEnd) parts.push(`makeup until ${fmtS(m)}`); }
   if ((p?.advance || p?.makeup) && p.approval) parts.push("off-date rounds need approval");
+  parts.push(p?.clubAssist ? "club suggestions allowed" : "distances only, no club suggestions");
   return <p className="lgs-playline"><CalendarClock size={15} /> {parts.join(" · ")}</p>;
 }
 export function TimingTag({ timing, playedOn }: { timing?: Timing; playedOn?: string }) {

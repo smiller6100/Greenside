@@ -99,7 +99,7 @@ console.log("E. water to carry (hole 2)");
   ok(/Lay up/.test(s) && /Short of the water at 20[3-7]/.test(s) && !["Driver", "3 wood"].includes(p), `E: from the tee it stops short of water in driving range (${s})`); await shot(pg, "caddie_water_390"); await ctx.close(); }
 
 console.log("F. competition rounds");
-for (const [n, patch] of [["tournament", { tournament: { code: "TT1", name: "Club Open" } }], ["league", { lgStart: { code: "LG1" } }]]) { const w0 = seen.wx; const { ctx, pg } = await view({ patch }); await gps(pg); await pg.waitForTimeout(500);
+for (const [n, patch] of [["tournament", { tournament: { code: "TT1", name: "Club Open" } }], ["league", { lgStart: { code: "LG1" }, noClubAssist: undefined }], ["started as competitive", null]]) { const w0 = seen.wx; const { ctx, pg } = await view({ patch, code: patch ? R : await mk({ noClubAssist: true }) }); await gps(pg); await pg.waitForTimeout(500);
   ok(Math.abs(Number(await text(pg.locator(".glmap-panel .dist-row.hi b"))) - 155) <= 2 && await pg.locator(".glmap-panel .gp-dist .dist-row").count() === 3, `F: ${n}: front, center and back stay`); ok(await pg.locator(`${T("caddie-block")}, .gpcl-name, .gpcl-plays`).count() === 0 && seen.wx === w0, `F: ${n}: no club, no plays-like, no weather asked for`);
   await menu(pg); ok(/Club suggestions are off in this competition/.test(await text(pg.locator(T("advice-off")))) && await pg.getByRole("button", { name: /Smart Caddie/ }).count() === 0, `F: ${n}: the menu says why, and it cannot be switched on`); if (n === "tournament") await shot(pg, "caddie_competition_390"); await ctx.close(); }
 

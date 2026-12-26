@@ -76,7 +76,7 @@ const amy = await joinL("Amy Day", AH(amyA)), ben = await legacyGuest(L.code, "B
 ok([amy, ben, cy, dee, eve].every((m) => m.memberId && m.memberToken), "setup: five members (two signed in, three legacy guests)");
 // last week: Ben and Cy played (the commissioner files it with a date override; the card was played that week)
 {
-  const r = await api("/api/round", { name: "Week 4", courseName: "Wanaki Golf Course", customCard: { reason: "test scorecard" }, teeName: "White", players: [{ id: "b", name: "Ben Ross", hcp: 12 }, { id: "c", name: "Cy Young", hcp: 12 }], course: WANAKI.holeNums.map((num, i) => ({ num, par: PARS[i], si: WANAKI.si[i], yards: WANAKI.yards[i] })), formats: { net: true } });
+  const r = await api("/api/round", { name: "Week 4", noClubAssist: true, courseName: "Wanaki Golf Course", customCard: { reason: "test scorecard" }, teeName: "White", players: [{ id: "b", name: "Ben Ross", hcp: 12 }, { id: "c", name: "Cy Young", hcp: 12 }], course: WANAKI.holeNums.map((num, i) => ({ num, par: PARS[i], si: WANAKI.si[i], yards: WANAKI.yards[i] })), formats: { net: true } });
   const h = await sock(r.code); for (let i = 1; i <= 18; i++) { h.send({ type: "score", playerId: "b", hole: i, strokes: PARS[i - 1] + 1 }); h.send({ type: "score", playerId: "c", hole: i, strokes: PARS[i - 1] + 2 }); }
   await until(() => api(`/api/round/${r.code}`), (s) => cnt(s.state || s) >= 36); h.ws.close();
   let e4 = (await api(`/api/league/${L.code}/state`, null, A)).events.find((e) => e.id === W4.id);

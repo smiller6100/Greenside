@@ -48,7 +48,7 @@ const sock = async (code) => { const ws = (await mf.dispatchFetch(`${base}/api/r
 const course = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 380 }));
 const cnt = (s) => Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0);
 async function round(players, upto) {
-  const r = await api("/api/round", { name: "League night", courseName: "Wanaki GC", players, course, formats: { net: true } });
+  const r = await api("/api/round", { name: "League night", noClubAssist: true, courseName: "Wanaki GC", players, course, formats: { net: true } });
   const h = await sock(r.code);
   let n = 0; for (const p of players) for (let i = 1; i <= (upto[p.id] ?? 18); i++) { n++; h.send({ type: "score", playerId: p.id, hole: i, strokes: 4 + (p.id.charCodeAt(0) % 2) }); }
   await until(() => api(`/api/round/${r.code}`), (s) => cnt(s.state || s) >= n);

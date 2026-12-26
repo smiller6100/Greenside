@@ -1,0 +1,135 @@
+diff --git a/run_all_tests.sh b/run_all_tests.sh
+index 70b6bcc..35f68d4 100755
+--- a/run_all_tests.sh
++++ b/run_all_tests.sh
+@@ -457,6 +457,7 @@ run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
+ run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
+ run "WSG friends with consent (security)" "node" worker/wsg_friends_test.mjs
+ run "Privacy closure: who can read another account (route matrix)" "node" worker/privx_matrix_test.mjs
++run "Rollback patch: the newer find-me choice is kept" "node" worker/rollback_find_test.mjs
+ run "Privacy closure: live-build data, patched rollback, roll-forward" "node" worker/privx_recovery_test.mjs
+ run "WSG event branding validation (sponsors)" "node" worker/wsg_sponsors_test.mjs
+ run "WSG registration links stay in their event" "node" worker/wsg_links_test.mjs
+diff --git a/worker/League.ts b/worker/League.ts
+index bd8fd51..ce81195 100644
+--- a/worker/League.ts
++++ b/worker/League.ts
+@@ -400,7 +400,7 @@ export class League implements DurableObject {
+       const rc = revCheck(ev, b.ifRev, strict); if (rc) return J({ ok: false, ...rc }, 409);
+       const p = ev.pending?.[member.id]; if (!p) return J({ ok: false, error: "nothing_pending", message: "There's no card waiting for you this week." }, 404);
+       if (p.isSub) return J({ ok: false, error: "admin_only", message: "A substitute's card is confirmed by the league admin." }, 403);
+-      if (accept && p.reason === "offdate") return J({ ok: false, error: "admin_only", message: "This card was played off the scheduled date. The commissioner approves it." }, 403); // LGSCHED9
++      if (accept && ((p.reason as string) === "assisted" || p.reason === "offdate")) return J({ ok: false, error: "admin_only", message: "This card was played off the scheduled date. The commissioner approves it." }, 403); // LGSCHED9
+       let method: "player-key" | "round-host" | "account" = "player-key";
+       if (accept) {
+         // C: "It's mine" counts only with a Worker-verified round credential for THIS card's round player (the
+diff --git a/worker/friendRoutes.ts b/worker/friendRoutes.ts
+index 46b25ef..f93a17a 100644
+--- a/worker/friendRoutes.ts
++++ b/worker/friendRoutes.ts
+@@ -30,6 +30,12 @@ const own = (a: Acct, p: string, method = "GET", body?: any) => a.stub.fetch("ht
+ const peer = (env: Env, id: string, p: string, body: any) => profile(env, id).fetch("https://do" + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+ const json = async (r: Response) => { try { return await r.json<any>(); } catch { return null; } };
+ 
++/** ROLLBACK PATCH: may `viewerId` find this account by username? No answer counts as no. */
++export async function findable(env: Env, id: string, viewerId: string): Promise<boolean> {
++  const r = await json(await profile(env, id).fetch("https://do/fr-peer/findable?viewer=" + encodeURIComponent(viewerId)));
++  return !!r && r.ok === true;
++}
++
+ /** End a friendship (or pending request) from `a`'s side first, so `a`'s data closes before anything else happens. */
+ export async function endFriendship(env: Env, a: Acct, otherId: string): Promise<boolean> {
+   const r = await own(a, "/fr/drop", "POST", { id: otherId });
+@@ -90,6 +96,7 @@ export async function handleFriends(env: Env, request: Request, path: string, d:
+       const rec = await json(await d.credStub(env, u).fetch("https://do/record"));
+       if (!rec || !rec.exists || !rec.accountId) return J({ ok: false, error: "not-found" }, 404);
+       target = String(rec.accountId); username = u;
++      if (target !== a.id && !(await findable(env, target, a.id))) return J({ ok: false, error: "not-found" }, 404);
+     } else if (friendIdOk(b?.code)) {
+       target = b.code;
+     } else return J({ ok: false, error: "not-found" }, 404);
+diff --git a/worker/friends.ts b/worker/friends.ts
+index 9ed19f8..a453614 100644
+--- a/worker/friends.ts
++++ b/worker/friends.ts
+@@ -95,6 +95,13 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
+     if (!exists || !friendIdOk(viewer) || !(await s.get("fr2:" + viewer))) return J({ ok: false, error: "not-friends" }, 403);
+     return J(await viewPayload(s, privacyOf(await s.get("privacy"))));
+   }
++  // ROLLBACK PATCH (Package 13 -> this build): a golfer who switched "Find me by username" off in the newer version keeps
++  // that choice here, although this build has no switch for it. It is only read, never written.
++  if (path.endsWith("/fr-peer/findable") && request.method === "GET") {
++    const viewer = url.searchParams.get("viewer") || "";
++    const known = friendIdOk(viewer) && ((await s.get("fr2:" + viewer)) || (await s.get("frq:out:" + viewer)));
++    return J({ ok: exists && (!!known || (await s.get<any>("privacy2"))?.find !== false) });
++  }
+   if (request.method !== "POST") return J({ ok: false }, 405);
+   const b = await request.json<any>().catch(() => ({}));
+   const from = b && b.from;
+diff --git a/worker/index.ts b/worker/index.ts
+index aa4d974..f98fa31 100644
+--- a/worker/index.ts
++++ b/worker/index.ts
+@@ -10,7 +10,7 @@ import { validLatLng } from "./geoValid"; // P10-F
+ import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCards"; // P11-A/B
+ import { applyTeeCards } from "./teeCards"; // tee categories
+ import { courseGate, sandboxGate, namesSandbox } from "./compGate"; // P11-4 (review 3): one fail-closed gate
+-import { handleFriends, endFriendship } from "./friendRoutes"; // Workstream G
++import { handleFriends, endFriendship, findable } from "./friendRoutes"; // Workstream G
+ import { friendIdOk } from "./friends";
+ import { GolfRound } from "./GolfRound";
+ import { CourseCatalog } from "./CourseCatalog";
+@@ -3056,6 +3056,7 @@ const app = {
+       if (rl.limited) return rlReject(rl);
+       const rec: any = await (await credStub(env, uname).fetch("https://do/record")).json().catch(() => null);
+       if (!rec || !rec.exists || !rec.accountId) return Response.json({ ok: true, found: false });
++      if (rec.accountId !== a.id && !(await findable(env, String(rec.accountId), a.id))) return Response.json({ ok: true, found: false }); // ROLLBACK PATCH
+       // Minimal identity lookup — just the display name, not the full card/history.
+       const idn: any = await (await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(rec.accountId)).fetch("https://do/ident")).json().catch(() => null);
+       const name = idn && idn.name ? String(idn.name).slice(0, 40) : uname;
+diff --git a/worker/privx_matrix_test.mjs b/worker/privx_matrix_test.mjs
+index 8e0302c..f3e066f 100644
+--- a/worker/privx_matrix_test.mjs
++++ b/worker/privx_matrix_test.mjs
+@@ -136,7 +136,8 @@ for (const [who, A] of AUD) { let bad = [];
+   const paths = [...new Set([...src.matchAll(/(?:endsWith|includes)\("(\/[^"]+)"\)|path === "(\/[^"]+)"/g)].map((m) => m[1] || m[2]))];
+   ok(paths.length >= 30 && paths.includes("/me") && paths.includes("/fr-peer/view") && paths.includes("/fr/list"), `the account object's routes were read from its source (${paths.length})`);
+   // Secretless by design: Worker-internal only (objects are not publicly addressable). Anything else must be 401.
+-  const OPEN = new Set(["/create", "/ident", "/currentsecret", "/lifecycle", "/acctlog", "/__age-tomb", "/fr-peer/", "/fr-peer/view", "/fr-peer/incoming", "/fr-peer/accepted", "/fr-peer/drop"]);
++  const OPEN = new Set(["/create", "/ident", "/currentsecret", "/lifecycle", "/acctlog", "/__age-tomb", "/fr-peer/", "/fr-peer/view", "/fr-peer/incoming", "/fr-peer/accepted", "/fr-peer/drop",
++    "/fr-peer/findable"]); // ROLLBACK PATCH: "may I be found?", yes or no only
+   const ns = await mf.getDurableObjectNamespace("USER_PROFILE"), stub = ns.get(ns.idFromName(ANA.id));
+   const probe = "zz_probe_0000"; const unexpected = [], leaky = [];
+   for (const p of paths) for (const m of ["GET", "POST", "PUT", "DELETE"]) {
+@@ -162,6 +163,7 @@ for (const [who, A] of AUD) { let bad = [];
+ { const files = readdirSync("worker").filter((f) => f.endsWith(".ts") && !f.startsWith("_"));
+   const count = (needle) => { const out = {}; for (const f of files) { const n = readFileSync("worker/" + f, "utf8").split(needle).length - 1; if (n) out[f] = n; } return JSON.stringify(out); };
+   const expect = (needle, want) => ok(count(needle) === JSON.stringify(want), `source: "${needle}" is called only where reviewed (${count(needle)})`);
++  expect("do/fr-peer/findable", { "friendRoutes.ts": 1 });
+   expect("do/fr-peer/view", { "friendRoutes.ts": 1 });                    // after /fr/has on the viewer's own account
+   expect("do/currentsecret", { "index.ts": 2, "tournamentRoutes.ts": 1 }); // login reconcile, recovery redeem, tournament history write
+   expect("do/lifecycle", { "gap4Routes.ts": 1 });                          // platform owner's deletion preview
+diff --git a/worker/rollback_find_test.mjs b/worker/rollback_find_test.mjs
+new file mode 100644
+index 0000000..9e3f0f8
+--- /dev/null
++++ b/worker/rollback_find_test.mjs
+@@ -0,0 +1,18 @@
++// ROLLBACK PATCH — this build has no "Find me by username" switch, but a golfer who turned it off in the newer version
++// (stored under `privacy2`) is still not found here, by the picker or by a friend request; and nobody else changes.
++import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
++let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL: " + m); } };
++const DO = (c) => ({ className: c, useSQLite: true }); const app = process.cwd() + "/worker_bundle.mjs";
++const wrap = `import * as W from "./worker_bundle.mjs"; export * from "./worker_bundle.mjs"; export default W.default; export class UserProfile extends W.UserProfile { async fetch(r) { const u = new URL(r.url); if (u.pathname === "/__p2") { await this.ctx.storage.put("privacy2", await r.json()); return Response.json({ ok: true }); } return super.fetch(r); } }`;
++const { readFileSync } = await import("node:fs");
++const mf = new Miniflare({ modules: [{ type: "ESModule", path: "entry.mjs", contents: wrap }, { type: "ESModule", path: "worker_bundle.mjs", contents: readFileSync(app, "utf8") }], compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga" }, outboundService: () => new Response("", { status: 599 }),
++  durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
++let n = 0; const rq = async (m, p, a, b) => { const r = await mf.dispatchFetch("http://localhost" + p, { method: m, headers: { ...(a ? { "x-account-id": a.id, "x-account-secret": a.secret } : {}), "content-type": "application/json", "cf-connecting-ip": `198.51.100.${++n}` }, body: b ? JSON.stringify(b) : undefined }); const t = await r.text(); try { return { s: r.status, _t: t, ...JSON.parse(t) }; } catch { return { s: r.status, _t: t }; } };
++const up = async (u) => { const d = await rq("POST", "/api/account/signup", null, { username: u, password: "secret-pw-1", name: u }); return { id: d.accountId, secret: d.secret }; };
++const HID = await up("hidden_one"), OPEN = await up("open_one"), ME = await up("looker_one"); const ns = await mf.getDurableObjectNamespace("USER_PROFILE");
++ok((await rq("GET", "/api/account/find?u=hidden_one", ME)).found === true, "with no choice stored a golfer is found, as this build always did");
++await ns.get(ns.idFromName(HID.id)).fetch("https://do/__p2", { method: "POST", body: JSON.stringify({ find: false }) });
++const none = await rq("GET", "/api/account/find?u=nobody_here", ME), hid = await rq("GET", "/api/account/find?u=hidden_one", ME); ok(hid.found === false && hid._t === none._t, "switched off in the newer version: the picker answers as for a name nobody has");
++const r0 = await rq("POST", "/api/friends/request", ME, { username: "nobody_here" }), r1 = await rq("POST", "/api/friends/request", ME, { username: "hidden_one" }); ok(r1.s === 404 && r1._t === r0._t, "and so does a friend request");
++ok((await rq("GET", "/api/account/find?u=open_one", ME)).found === true && (await rq("POST", "/api/friends/request", ME, { username: "open_one" })).ok === true, "everyone else is found as before"); ok((await rq("GET", "/api/account/find?u=hidden_one", HID)).found === true, "the golfer still finds themselves");
++console.log(`Rollback find-me patch: ${PASS} passed, ${FAIL} failed`); await mf.dispose(); process.exit(FAIL ? 1 : 0);

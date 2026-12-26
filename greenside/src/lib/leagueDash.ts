@@ -42,7 +42,7 @@ export function leagueToday(tz: string | null | undefined, now: number): string 
 }
 
 // The policy the league files with when a season has none (leagueCore.classifyPlayLocal): no makeup, no advance.
-const NO_OFFDATE: PlayPolicy = { makeup: false, advance: false, approval: true, maxAdvanceDays: 0, makeupDays: 0, withholdAdvance: true };
+const NO_OFFDATE: PlayPolicy = { makeup: false, advance: false, approval: true, maxAdvanceDays: 0, makeupDays: 0, withholdAdvance: true, clubAssist: false };
 export interface PlayCtx { season?: Pick<Season, "start" | "end" | "play"> | null; exception?: PlayException | null }
 
 /** Can a round started now count for this event? Mirrors leagueCore.checkEligibility's date rule exactly: in the
@@ -186,7 +186,7 @@ export function cardStatus(ev: LeagueEvent, meId: string | null, start: MyStart 
   const r = meId ? ev.results?.[meId] : null;
   const p = meId ? ev.pending?.[meId] : null;
   if (r) return { state: "submitted", label: "Submitted", detail: r.complete ? `Gross ${r.gross} · Net ${r.net}` : `Thru ${r.thru} · Gross ${r.gross}`, result: r };
-  if (p) return { state: "pending", label: "Awaiting confirmation", detail: p.reason === "unverified" || p.reason === "name_differs" ? "The commissioner confirms this card" : p.proposedBy === meId ? "Waiting for the commissioner" : "A playing partner filed it. Confirm it's yours", pending: p };
+  if (p) return { state: "pending", label: "Awaiting confirmation", detail: p.reason === "assisted" ? "Club suggestions were available in that round. The commissioner decides if it counts" : p.reason === "offdate" && p.proposedBy !== meId ? "Played off the scheduled date. The commissioner approves it" : p.reason === "unverified" || p.reason === "name_differs" ? "The commissioner confirms this card" : p.proposedBy === meId ? "Waiting for the commissioner" : "A playing partner filed it. Confirm it's yours", pending: p };
   if (!start) return { state: "none", label: "", detail: "" };
   if (start.outcome === "rejected") return { state: "rejected", label: "Not accepted", detail: "The commissioner didn't accept this card. Check the scores, then submit again" };
   if (start.outcome === "removed") return { state: "removed", label: "Removed", detail: "The commissioner removed this card from the week" };

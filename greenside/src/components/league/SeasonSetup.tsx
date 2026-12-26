@@ -1,6 +1,6 @@
 // LGSCHED9 — season setup as progressive sections with strong defaults (replaces the long admin form):
 //   Season (name + dates) · Schedule (frequency, how golfers play, default course, live preview with skips)
-//   Scoring (format + points editor) · Makeup & playing ahead · Flights, handicaps & substitutes
+//   Scoring (format + points editor) · Playing rules (makeup, playing ahead, club suggestions) · Flights, handicaps & substitutes
 // One section is open at a time; each closed section shows a one-line summary of what it is set to. The schedule
 // preview is computed with the SAME pure module the server applies (src/lib/leagueSchedule.ts), and for a season
 // that already has events it shows what regeneration will do (played / locked / past / edited events are kept).
@@ -138,13 +138,13 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
   };
 
   const fmtLabel = SCORING_FORMATS.find((x) => x.id === f.format)?.label || f.format;
-  const playSum = !f.play.makeup && !f.play.advance ? "Only on the scheduled dates" : [f.play.advance && `ahead up to ${f.play.maxAdvanceDays || "any"} days`, f.play.makeup && `makeup within ${f.play.makeupDays || "the season"}${f.play.makeupDays ? " days" : ""}`].filter(Boolean).join(" · ") + (f.play.approval ? " · approval" : "");
+  const playSum = !f.play.makeup && !f.play.advance ? "Only on the scheduled dates" : [f.play.advance && `ahead up to ${f.play.maxAdvanceDays || "any"} days`, f.play.makeup && `makeup within ${f.play.makeupDays || "the season"}${f.play.makeupDays ? " days" : ""}`].filter(Boolean).join(" · ") + (f.play.approval ? " · approval" : "") + (f.play.clubAssist ? " · club suggestions allowed" : "");
   const flightSum = [f.flightMode === "none" ? "No flights" : f.flightMode === "bands" ? `Flights by handicap (${f.bands.map((b) => b.name).join("/")})` : `Manual flights (${f.bands.map((b) => b.name).join("/")})`, f.hcpBasis === "season" ? "season-start index" : "index on the day", f.subsCount ? "subs count" : "subs don't count"].join(" · ");
   const sections: { id: Sec; n: number; title: string; sum: string }[] = [
     { id: "season", n: 1, title: "Season", sum: datesOk ? `${f.name || "Unnamed"} · ${seasonSpan(f.start, f.end)}` : "Choose the dates" },
     { id: "schedule", n: 2, title: "Schedule", sum: !f.useSchedule ? `${mine.length} event${mine.length === 1 ? "" : "s"} added one by one` : "error" in cfg ? cfg.error : `${describeSchedule(cfg)} · ${live.length} event${live.length === 1 ? "" : "s"}` },
     { id: "scoring", n: 3, title: "Scoring", sum: f.format === "match" ? `Match play · ${fmtP(Number(f.mpHole))} per hole + ${fmtP(Number(f.mpMatch))} per match` : `${fmtLabel} · ${f.pts.points.slice(0, 4).map(fmtP).join("-")}${f.pts.points.length > 4 ? "…" : ""}${f.pts.dropWorst ? ` · drop ${f.pts.dropWorst}` : ""}` },
-    { id: "play", n: 4, title: "Makeup & playing ahead", sum: playSum },
+    { id: "play", n: 4, title: "Playing rules", sum: playSum },
     { id: "flights", n: 5, title: "Flights, handicaps & subs", sum: flightSum },
   ];
   const freqs: [Frequency, string][] = [["weekly", "Weekly"], ["biweekly", "Every 2 weeks"], ["monthly", "Monthly"], ["custom", "Custom"]];
@@ -266,6 +266,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
         <Toggle id="lgs-mk" label="Makeup rounds" desc="A golfer who missed an event plays it later." on={f.play.makeup} onChange={(v) => setP({ makeup: v })} />
         {f.play.makeup && <Stepper label="Makeup deadline" value={f.play.makeupDays} min={0} max={60} fmt={(n) => (n ? `${n} day${n === 1 ? "" : "s"} after` : "Season end")} onChange={(n) => setP({ makeupDays: n })} />}
         {(f.play.advance || f.play.makeup) && <Toggle id="lgs-ap" label="Commissioner approves each one" on={f.play.approval} onChange={(v) => setP({ approval: v })} />}
+        <Toggle id="lgs-ca" label="Allow club suggestions" desc="Off: league rounds show distances only, and a card from a round that had club suggestions waits for your decision." on={!!f.play.clubAssist} onChange={(v) => setP({ clubAssist: v })} />
         <p className="lgs-hint">An off-date round counts only for the event the golfer names, with that event's course, tees, game and points. One round counts once; the first card filed for an event stands. You can also allow one golfer other dates from the event.</p>
       </>
     );

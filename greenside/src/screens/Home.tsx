@@ -50,6 +50,7 @@ const QrScannerLazy = lazy(() => import("../components/qr/QrScanner")); // Works
 const QrScanner = (p: { onClose: () => void }) => <Suspense fallback={null}><QrScannerLazy {...p} /></Suspense>;
 import { Dialog } from "../components/ui/Dialog"; // MODAL9
 import { fileToJpeg } from "../lib/imageFile";
+import { PHOTO_TRIAL } from "../lib/scorecardImport";
 
 // [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
 
@@ -100,6 +101,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
 
   // --- Device profile ("remember me") + GPS course awareness (Quick round + Start suggestions) ---
   const pendingPayload = useRef<any>(null); // a built Quick payload waiting on the "replace old round?" prompt
+  const [competitive, setCompetitive] = useState(false); // P13 — the golfer's word, before the round starts
   const inviteOnStartRef = useRef(false);   // B3 — set when the host starts via "Start & invite" (opens the invite sheet on the round)
   const [recent, setRecent] = useState<{ name: string; hcp: any }[]>([]);
   type QState = "idle" | "locating" | "found" | "none" | "denied" | "error";
@@ -451,7 +453,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     const payload = {
       name: autoName, formats: g9 ? g9.formats : formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : (g9 ? g9.games : games),
       ...(g9 && !outing ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}), // GAMES9
-      outing, roundType, groupCount, handicapMode: hcpMode,
+      outing, roundType, groupCount, handicapMode: hcpMode, noClubAssist: competitive,
       course: rcCard ? playedCourse.map((h, i) => ({ ...h, par: rcCard.holes[i].par, si: rcCard.holes[i].si })) : playedCourse, lat: loc.lat, lng: loc.lng,
       courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "", ...(rcCard ? { teeCategory: rc } : {}),
       // R-SHARED-3 — the stable catalog id of the course picked through the shared CoursePicker (null for a
@@ -655,6 +657,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                     ) : (
                       <div className="scanchoose">
                         <div className="scanchoose-h">How many holes on the card?</div>
+                        <p className="imp-note" data-testid="photo-trial">{PHOTO_TRIAL}</p>
                         <button className="scanopt" onClick={() => chooseScan("9")}><b>9-hole course</b><small>holes 1–9 only</small></button>
                         <button className="scanopt" onClick={() => chooseScan("18")}><b>18-hole course</b><small>standard front & back nine</small></button>
                         <button className="scanopt" onClick={() => chooseScan("27")}><b>27-hole course</b><small>three nines on one card</small></button>
@@ -878,6 +881,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
               </div>
             </div>
 
+            <label className="fr-toggle cmp-toggle"><span>Competitive round<small>No club suggestions for anyone in it; distances still work. It stays that way once you start.</small></span><input type="checkbox" role="switch" className="gs-switch" data-testid="competitive" checked={competitive} onChange={(e) => setCompetitive(e.target.checked)} /></label>
             {err && <p className="err">{err}</p>}
             <button className="primary" disabled={busy} onClick={onCreatePress}>{busy ? "Creating…" : "Create round"}</button>
             <p className="hint">You'll get a short code to share with the group.</p>

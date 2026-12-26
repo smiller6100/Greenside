@@ -337,3 +337,6 @@ gate	ux/clean8_app_test.mjs	60	378
 gate	ux/modal9_app_test.mjs	46	102
 gate	ux/commish_app_test.mjs	36	95
 suite	worker/p13_upgrade_test.mjs	12	24
+suite	worker/p13_rollback_test.mjs	7	23
+suite	worker/p13_compete_test.mjs	4	19
+gate	ux/p13_compete_app_test.mjs	14	17

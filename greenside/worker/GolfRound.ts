@@ -6,6 +6,7 @@ import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { shotgunSlots } from "../src/lib/shotgun.ts"; // P11
 import { outingGroupLimit } from "../src/lib/outingGroups.ts";
+import { adviceAtStart } from "../src/lib/adviceRule.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catalog format + side games
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
@@ -232,6 +233,7 @@ export class GolfRound implements DurableObject {
         // GAMES9 — the catalog selection is cleaned (unknown / unplayable ids and unknown settings dropped); an
         // outing or tournament never carries one (their formats live in teamMode / the tournament config).
         delete rest.gameId; delete rest.gameConfig; delete rest.sideGames;
+        { const na = adviceAtStart(rest); if (na === undefined) delete rest.noClubAssist; else rest.noClubAssist = na; } // P13 — fixed here for the life of the round
         const g9c = rest.outing || rest.tournament ? null : cleanRoundGames(cfg);
         const g9 = g9c && (g9c.gameId || g9c.sideGames.length) ? g9c : {};
         await this.ctx.storage.put("state", { ...rest, ...g9, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, stats: {}, statBy: {}, wolf: {}, createdAt: Date.now() });

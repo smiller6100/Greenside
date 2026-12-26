@@ -47,8 +47,9 @@ export interface PlayPolicy {
   maxAdvanceDays: number;          // how far ahead a round may be played (0 = any time in the season)
   makeupDays: number;              // makeup deadline: days after the window closes (0 = until season end)
   withholdAdvance: boolean;        // hide advance-play results from golfers until the event opens
+  clubAssist: boolean;             // club suggestions and plays-like numbers allowed in this league's rounds (off unless the commissioner allows them)
 }
-export const DEFAULT_POLICY: PlayPolicy = { makeup: false, advance: false, approval: true, maxAdvanceDays: 7, makeupDays: 14, withholdAdvance: true };
+export const DEFAULT_POLICY: PlayPolicy = { makeup: false, advance: false, approval: true, maxAdvanceDays: 7, makeupDays: 14, withholdAdvance: true, clubAssist: false };
 export const DEFAULT_SCHEDULE: ScheduleConfig = { frequency: "weekly", playMode: "window", weekday: 2, partial: "include", holes: 18 };
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const WD_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -111,7 +112,7 @@ export function cleanPolicy(raw: any): PlayPolicy {
   return {
     makeup: raw?.makeup === true, advance: raw?.advance === true, approval: raw?.approval !== false,
     maxAdvanceDays: n(raw?.maxAdvanceDays, DEFAULT_POLICY.maxAdvanceDays, 366), makeupDays: n(raw?.makeupDays, DEFAULT_POLICY.makeupDays, 366),
-    withholdAdvance: raw?.withholdAdvance !== false,
+    withholdAdvance: raw?.withholdAdvance !== false, clubAssist: raw?.clubAssist === true,
   };
 }
 

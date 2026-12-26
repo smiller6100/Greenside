@@ -97,15 +97,16 @@ export interface EventResult {
   elig?: ("date" | "tee")[];            // eligibility checks the admin knowingly overrode for this card (audited)
   sync?: "confirmed" | "unverified" | "override"; // LGCID: sync status when filed (unverified = filed although a phone hadn't checked in)
   playedOn?: string;                    // LGSCHED9: the local date the round was actually played (never rewritten)
-  timing?: Timing;                      // LGSCHED9: ontime | flex | advance | makeup
+  assisted?: boolean; timing?: Timing;                      // LGSCHED9: ontime | flex | advance | makeup
 }
 // A card waiting for confirmation (never counted): a teammate's card filed by another golfer, a substitute card,
 // or a card whose association needs the admin. Confirmed by that member (own card) or the admin.
 // Reasons: teammate (filed by a playing partner), substitute, name_differs (self card whose round name differs, no
 // usable round credential), unverified (self card with the member's name but NO round credential — a name alone
 // never makes a card official), suggested (admin-filed name suggestion).
+// P13: assisted = club suggestions were available in the round and this league does not allow them: the commissioner decides.
 // LGSCHED9: offdate = an advance / makeup / flexible-day card waiting for the commissioner's approval.
-export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested" | "unverified" | "offdate"; proposedBy: string; proposedAt: number }
+export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested" | "unverified" | "offdate" | "assisted"; proposedBy: string; proposedAt: number }
 export interface AuditEntry { at: number; by: string; op: string; memberId?: string; roundCode?: string; reason?: string; detail?: string; rev: number }
 // Scoring rules frozen onto a finalized week so later season edits never silently change it.
 export interface FrozenRules { format: ScoringFormat; points: number[]; participation: number; subsCount: boolean; flightMode: FlightMode; bands: FlightBand[]; matchPoints?: MatchPointsRule; matchFormat?: LeagueMatchFormat; matchAllowance?: number;
@@ -667,7 +668,7 @@ export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: strin
 }
 // LGSCHED9: an event without a window and with no makeup/advance policy keeps the exact single-date rule (and message).
 function classifyPlayLocal(played: string, ev: LeagueEvent, play: PlayContext) {
-  const pol = play.policy || { makeup: false, advance: false, approval: true, maxAdvanceDays: 0, makeupDays: 0, withholdAdvance: true };
+  const pol = play.policy || { makeup: false, advance: false, approval: true, maxAdvanceDays: 0, makeupDays: 0, withholdAdvance: true, clubAssist: false };
   const season = play.season || { start: "0000-01-01", end: "9999-12-31" };
   const r = classifyPlay(played, ev, pol, season, play.exception || null);
   if (!r.ok && (!ev.playMode || ev.playMode === "day") && !pol.makeup && !pol.advance && r.error !== "cancelled") return { ...r, message: "This round wasn't played on the event date." };

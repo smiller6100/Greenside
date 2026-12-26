@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { ChevronLeft, Camera, PenLine, AlertTriangle, Check, MapPin, ChevronRight, ScanSearch } from "lucide-react";
-import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, reviewFromRound, attachCourseToRound, editImportedRound, courseFromSignature, type ReviewModel } from "../lib/scorecardImport";
+import { PHOTO_TRIAL, normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, reviewFromRound, attachCourseToRound, editImportedRound, courseFromSignature, type ReviewModel } from "../lib/scorecardImport";
 import type { Scored, CardSignature } from "../lib/courseIdentify";
 import { getAccount, pushRound, golfName } from "../lib/account";
 import CoursePicker, { type CoursePick, type CourseHit } from "../components/CoursePicker";
@@ -288,7 +288,7 @@ export default function ImportRound() {
               <PenLine size={20} /><div><b>Enter it by hand</b><span>Type the scores from a past round</span></div>
             </button>
             {err && <div className="imp-err"><AlertTriangle size={15} /> {err}</div>}
-            <p className="imp-note">Scanned scores are read by the app and shown for you to check before anything is saved. Unclear digits are highlighted — nothing is guessed.</p>
+            <p className="imp-note" data-testid="photo-trial">{PHOTO_TRIAL} Nothing is saved until you do.</p>
           </div>
         )}
 

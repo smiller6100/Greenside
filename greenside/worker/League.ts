@@ -14,6 +14,7 @@ import { normOwner, ownerOf, publicOwner, organizerAuthorized } from "./facility
 import { useGrant, verifyStaff, issueGrant, dropGrants, staffAudit, staffMsg, staffStatus, type StaffActor } from "./facsec8"; // FACSEC8
 import { leagueStartDO, leagueStartView } from "./leagueStart"; // LGDASH9 — Start My Round (league week <-> round)
 import { leagueSchedOp, carrySeasonFields, freezePlayedRules, lockRules, applyEventSched, withholdView, creditedElsewhere, leagueToday } from "./leagueSched"; // LGSCHED9
+import { playedWithAdvice } from "../src/lib/adviceRule.ts";
 import { eventsOnDate } from "../src/lib/leagueSchedule.ts"; // LGSCHED9
 import { cardReadiness, overrideFor, overridesAllowed, notReadyMessage, roundReadiness, type ReadinessOverride, type GolferNotReady } from "../src/lib/leagueReadiness.ts";
 
@@ -401,6 +402,7 @@ export class League implements DurableObject {
       const p = ev.pending?.[member.id]; if (!p) return J({ ok: false, error: "nothing_pending", message: "There's no card waiting for you this week." }, 404);
       if (p.isSub) return J({ ok: false, error: "admin_only", message: "A substitute's card is confirmed by the league admin." }, 403);
       if (accept && p.reason === "offdate") return J({ ok: false, error: "admin_only", message: "This card was played off the scheduled date. The commissioner approves it." }, 403); // LGSCHED9
+      if (accept && p.reason === "assisted") return J({ ok: false, error: "admin_only", message: "Club suggestions were available in this round. The commissioner decides if it counts." }, 403);
       let method: "player-key" | "round-host" | "account" = "player-key";
       if (accept) {
         // C: "It's mine" counts only with a Worker-verified round credential for THIS card's round player (the
@@ -777,7 +779,8 @@ export class League implements DurableObject {
       const rulesLocked = lockRules(ev, season, actor); // LGSCHED9: the event's rules lock with its first card (advance play included)
       const doubled: string[] = []; // LGSCHED9: round players already counting for another event
       ev.pending = ev.pending || {};
-      const recorded: string[] = [], updated: string[] = [], unchanged: string[] = [], pending: string[] = [], kept: string[] = [], incomplete: string[] = [], offdate: string[] = [];
+      const recorded: string[] = [], updated: string[] = [], unchanged: string[] = [], pending: string[] = [], kept: string[] = [], incomplete: string[] = [], offdate: string[] = [], assistedCards: string[] = [];
+      const aided = playedWithAdvice(st) && season.play?.clubAssist !== true;
       const replace = admin ? (b.replace === true ? true : Array.isArray(b.replace) ? new Set(b.replace.map(String)) : null) : null;
       const now = Date.now(); const auditLater: Omit<AuditEntry, "rev">[] = [];
       for (const a of as.assocs) {
@@ -793,6 +796,9 @@ export class League implements DurableObject {
         // LGSCHED9: an advance / makeup / flexible-day card waits for the commissioner when the league requires approval
         // (the commissioner filing it IS the approval). A correction of an already-official card stays a correction.
         if (el.needsApproval && !admin && !isCorrection(ev.results[a.memberId], roundCode, a)) { a.official = false; a.reason = "offdate"; delete (r as any).assoc; }
+        // P13 — a round with club suggestions available never becomes this league's card by itself, not even when the
+        // commissioner files it (it may be their own): it waits, marked, for the commissioner's explicit yes.
+        if (aided) { r.assisted = true; if (!isCorrection(ev.results[a.memberId], roundCode, a)) { a.official = false; a.reason = "assisted"; delete (r as any).assoc; } }
         const prev = ev.results[a.memberId];
         // An official card already holds this player from THIS round: any later submission of the round is a score
         // correction to that card (association unchanged).
@@ -818,7 +824,7 @@ export class League implements DurableObject {
           const pp: PendingResult = { ...r, reason: a.reason || "suggested", proposedBy: actor, proposedAt: now };
           { const ov = overriddenReady.find((g) => g.playerId === a.playerId); pp.sync = ov ? (ov.reason === "device_unknown" ? "unverified" : "override") : "confirmed"; } // LGCID
           const old = ev.pending[a.memberId];
-          if (pp.reason === "offdate") offdate.push(a.playedBy); // WSF: waits for the commissioner (not for the golfer)
+          if (pp.reason === "assisted") assistedCards.push(a.playedBy); if (pp.reason === "offdate") offdate.push(a.playedBy); // WSF: waits for the commissioner (not for the golfer)
           if (old && old.roundCode === roundCode && JSON.stringify(old.scores) === JSON.stringify(pp.scores)) { pending.push(a.playedBy); continue; }
           ev.pending[a.memberId] = pp; pending.push(a.playedBy);
           auditLater.push({ at: now, by: actor, op: "result.propose", memberId: a.memberId, roundCode, detail: `${pp.reason} · ${summary(pp)}` });
@@ -840,7 +846,7 @@ export class League implements DurableObject {
       const canOv = offerOv();
       const unverified = overriddenReady.filter((g) => g.reason === "device_unknown" && as.assocs.some((a) => a.playerId === g.playerId)).map((g) => g.name);
       if (doubled.length && !auditLater.length && !kept.length && !pending.length && !unchanged.length) return fail(409, { error: "double_credit", message: `This round already counts for another event: ${doubled.join(", ")}. A round counts for one event only.`, doubled });
-      const body = { ok: true, eventId: ev.id, eventDate: ev.date, eventName: ev.name || null, windowStart: ev.windowStart || ev.date, windowEnd: ev.windowEnd || ev.date, offdate, rev: ev.rev || 0, matched, doubled, timing: el.timing || null, playedOn: el.playedOn || null, names: [...recorded, ...updated, ...unchanged], recorded, updated, unchanged, pending, kept, conflicts, incomplete, unmatched: as.unmatched,
+      const body = { ok: true, eventId: ev.id, eventDate: ev.date, eventName: ev.name || null, windowStart: ev.windowStart || ev.date, windowEnd: ev.windowEnd || ev.date, offdate, assisted: assistedCards, rev: ev.rev || 0, matched, doubled, timing: el.timing || null, playedOn: el.playedOn || null, names: [...recorded, ...updated, ...unchanged], recorded, updated, unchanged, pending, kept, conflicts, incomplete, unmatched: as.unmatched,
         notReady: notReadyOut, readiness, unverified, ...(canOv ? { canOverride: canOv } : {}) };
       await this.idemPut(idem, 200, body);
       return J(body);

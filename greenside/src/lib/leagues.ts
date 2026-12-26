@@ -237,11 +237,13 @@ export function submitMessage(d: any): string {
   parts.push(own ? `Submitted — ${own} card${own === 1 ? "" : "s"} recorded for ${when}.` : `Submitted for ${when}.`);
   // WSF — an off-date card (makeup / playing ahead / another day) waits for the COMMISSIONER, not for its golfer.
   const off: string[] = Array.isArray(d.offdate) ? d.offdate : [];
-  const others: string[] = (d.pending || []).filter((n: string) => !off.includes(n));
+  const aid: string[] = Array.isArray(d.assisted) ? d.assisted : [];
+  const others: string[] = (d.pending || []).filter((n: string) => !off.includes(n) && !aid.includes(n));
   if (off.length) {
     const kind = d.timing === "makeup" ? "Makeup round" : d.timing === "advance" ? "Played ahead" : "Played on another day";
     parts.push(`${kind}: the commissioner approves ${off.length === 1 ? `${off[0]}'s card` : `the cards of ${off.join(", ")}`} before ${plural(off.length, "it counts", "they count")}.`);
   }
+  if (aid.length) parts.push(`Club suggestions were available in this round and the league doesn't allow them: the commissioner decides if ${aid.length === 1 ? `${aid[0]}'s card counts` : `the cards of ${aid.join(", ")} count`}.`);
   if (others.length) parts.push(`${others.join(", ")} ${plural(others.length, "needs", "need")} to confirm ${plural(others.length, "their card", "their cards")} in Leagues (or the admin confirms).`);
   if (d.incomplete?.length) parts.push(`${d.incomplete.length} card${d.incomplete.length === 1 ? " is" : "s are"} not finished yet.`);
   if (d.kept?.length) parts.push(`${d.kept.join(", ")} already ${plural(d.kept.length, "has", "have")} a card from another round this week.`);

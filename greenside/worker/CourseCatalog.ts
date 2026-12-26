@@ -978,6 +978,9 @@ export class CourseCatalog implements DurableObject {
     } catch { return null; }
   }
   // Routes after which the course is checked again: every admin correction of a map or a scorecard, and the bulk check.
+  // The note belongs to one version of the card. After a rollback the older build changes cards without touching the note;
+  // a note about another version is not shown as if somebody had compared this one.
+  static checkedOf(r: any): any { try { const v = JSON.parse(r.vinfo || "null"); return v && v.v === (Number(r.version) || 1) ? v : null; } catch { return null; } }
   static OPEN_MAX = 3; // corrected holes a verified card may carry unconfirmed
   static MC_AFTER = /\/(mappublish|maprestore|mapedit|mapresolve|suggestion|correctcard|claimmap|setverified|geoqa|archive|merge|unmerge|delete|admincoords|setcoords|looplink|savemap|savehole|setteeassoc)$/;
   // P12R3 (review 3) — /savemap also banks automatic builds on a golfer's read (that read files its own report), and all
@@ -1915,7 +1918,7 @@ export class CourseCatalog implements DurableObject {
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
       return Response.json({ found: true, id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null,
         provenance: r.provenance || null, authoritative: CourseCatalog.authoritative(r), cardRev: CourseCatalog.cardRev(pj(r.holes, []), pj(r.tees, null), declaredUnit({ unit: r.card_unit })), unit: declaredUnit({ unit: r.card_unit }) || ((Array.isArray(pj(r.tees, null)) ? pj(r.tees, null) : []).map((t: any) => declaredUnit(t)).find(Boolean) || null), unitRecorded: !!declaredUnit({ unit: r.card_unit }), verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays,
-        audit: pj(r.audit, null), scanIssues: pj(r.scan_issues, []), checked: Number(r.verified) ? pj(r.vinfo, null) : null, corrections: pj(r.corrlog, []), aliases: pj(r.aliases, []), coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), mergedInto: r.merged_into && !String(r.merged_into).startsWith("~") ? r.merged_into : null }); // PAR9 + P11
+        audit: pj(r.audit, null), scanIssues: pj(r.scan_issues, []), checked: Number(r.verified) ? CourseCatalog.checkedOf(r) : null, corrections: pj(r.corrlog, []), aliases: pj(r.aliases, []), coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), mergedInto: r.merged_into && !String(r.merged_into).startsWith("~") ? r.merged_into : null }); // PAR9 + P11
     }
 
     // P3 — candidate retrieval for scorecard course identification: distinctive name/town tokens (LIKE),
@@ -2109,7 +2112,7 @@ export class CourseCatalog implements DurableObject {
       if (b.verify && verifyIssues.length) return Response.json({ ok: false, error: "not-verifiable", issues: verifyIssues.slice(0, 40) });
       const stated = evidence.length >= 8, was = !!Number(r.verified), partial = mode === "partial", unitCh = changes.some((c) => c.field === "unit");
       if (b.verify && !stated && b.checked !== "card" && !(b.checked === "changes" && was && partial)) return Response.json({ ok: false, error: "check-required", message: "Say what was compared with the course's scorecard." }, { status: 400 });
-      const cellHole = (c: any) => `${c.nine || ""}#${c.hole}`, vi: any = was ? pj(r.vinfo, null) : null;
+      const cellHole = (c: any) => `${c.nine || ""}#${c.hole}`, vi: any = was ? CourseCatalog.checkedOf(r) : null;
       const touched = [...new Set([...(Array.isArray(vi?.open) ? vi.open : []), ...changes.filter((c) => c.hole != null).map(cellHole)])] as string[];
       const confirmed = !!b.verify || (was && stated && mode !== "revert");
       const keeps = was && partial && !unitCh && touched.length <= CourseCatalog.OPEN_MAX; // (a stated source confirms this save)
@@ -2129,7 +2132,7 @@ export class CourseCatalog implements DurableObject {
       // Keep the full previous card on the last 12 entries (recovery); older entries keep their change list only.
       log = log.slice(-50).map((e, i, a) => (i < a.length - 12 ? { ...e, previous: undefined } : e));
       sql.exec("UPDATE courses SET holes=?, tees=?, default_tee=?, version=?, provenance='admin', verified=?, corrlog=?, scan_issues=?, card_unit=?, vinfo=? WHERE id=?",
-        JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, defaultTee, version + 1, verified, JSON.stringify(log), findingsAfter.length ? JSON.stringify(findingsAfter) : null, unit, vinfo ? JSON.stringify(vinfo) : null, id);
+        JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, defaultTee, version + 1, verified, JSON.stringify(log), findingsAfter.length ? JSON.stringify(findingsAfter) : null, unit, vinfo ? JSON.stringify({ ...vinfo, v: version + 1 }) : null, id);
       if (changes.some((c) => c.field === "unit")) { try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "card-unit", `cid:${id}`, "admin", by, JSON.stringify({ reason, evidence: `scorecard distances: ${previous.unit === "m" ? "metres" : previous.unit === "yd" ? "yards" : "not recorded"} -> ${unit === "m" ? "metres" : unit === "yd" ? "yards" : "not recorded"}` })); } catch { /* the correction log already holds it */ }
       }
       // P13 — every saved map of this course is judged against the card as it now reads, and the open tasks are looked at

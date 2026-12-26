@@ -7,6 +7,8 @@
 
 import { sanitizePrinted, type CardSignature } from "./courseIdentify";
 
+// Reading a photo is a trial feature: it has been checked with made-up pictures and a stand-in for the reader only.
+export const PHOTO_TRIAL = "Reading a photo is experimental and can get numbers wrong. Check every number against the card, or enter it by hand.";
 export type ScanPlayer = { name: string; scores: (number | null)[] }; // scores[i] = hole i+1, null = unreadable
 export type ScanResult = { course?: string | null; holes?: number; players: ScanPlayer[] };
 
