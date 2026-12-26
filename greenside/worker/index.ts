@@ -1,5 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
-import { courseWeather } from "./weather"; // P13 I
+import { courseWeather, type WxDeps } from "./weather"; // P13 I
 import { resolveTeeCard } from "../src/lib/teeCat"; // P13 corrected card of a played round
 import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
 import { sandboxEligibleId, sbxScopedNs } from "./sandboxAccess"; // P12R3
@@ -1564,6 +1564,13 @@ function enforceHolds(map: any, capable: boolean, drawOnly = false): any {
   return { ...map, holes: map.holes.map((h: any) => (hold.has(Number(h?.ref)) ? stub(h) : h)), serverHeld: [...hold].sort((a, b) => a - b) };
 }
 
+// P13 — what the weather code may use. Open-Meteo's free service is non-commercial, so it is off unless WEATHER_MODEL=on.
+const wxDeps = (env: Env, ctx: ExecutionContext, request: Request): WxDeps => {
+  const c = (caches as any).default, k = (x: string) => new Request(`https://cache/${x}`); let counted = false; // one question about the weather is one use of the budget
+  return { fetch: (u, o) => { if (!counted) { counted = true; provCount(env, ctx, request); } return fetch(u, o); }, now: () => Date.now(), model: String((env as any).WEATHER_MODEL || "off") === "on",
+    get: async (x) => { try { const r = await c.match(k(x)); return r ? await r.json() : null; } catch { return null; } },
+    put: async (x, v, ttl) => { try { await c.put(k(x), Response.json(v, { headers: { "cache-control": `max-age=${ttl}` } })); } catch { /* not cached */ } } };
+};
 const app = {
   async fetch(request: Request, env0: Env, ctx: ExecutionContext): Promise<Response> {
     // P12R3 (review, SB5) — a test-course round answers the Worker's own internal reads with 403 sandbox-auth. One
@@ -2297,7 +2304,7 @@ const app = {
         // P12R3 — a card recorded in metres is compared with the mapped yards in yards (the alert text states yards)
         const qUnit = declaredUnit(tRow) || declaredUnit(rec);
         const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(qUnit === "m" ? (tRow.holes || []).map((h: any) => (Number(h?.yards) > 0 ? { ...h, yards: Math.round(Number(h.yards) * 1.0936133) } : h)) : tRow.holes || [], map.holes) : [];
-        return Response.json({ ok: true, version: rec.version, cardFull: { holes: rec.holes || [], tees: rec.tees || [], defaultTee: rec.defaultTee || null }, scanIssues: Array.isArray(rec.scanIssues) ? rec.scanIssues.length : 0, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info"), notes: trust.issues.filter((i) => i.severity === "info" && (i.code === "source-conflict" || i.code === "map-par-conflict")).map((i) => i.msg) }, yardageAlerts: ydAlerts, cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+        return Response.json({ ok: true, version: rec.version, checked: rec.checked || null, cardFull: { holes: rec.holes || [], tees: rec.tees || [], defaultTee: rec.defaultTee || null }, scanIssues: Array.isArray(rec.scanIssues) ? rec.scanIssues.length : 0, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info"), notes: trust.issues.filter((i) => i.severity === "info" && (i.code === "source-conflict" || i.code === "map-par-conflict")).map((i) => i.msg) }, yardageAlerts: ydAlerts, cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
           candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
           card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
       }
@@ -2630,9 +2637,9 @@ const app = {
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       if (path === "/api/admin/courses/verify" && request.method === "POST") {
-        const body = await request.text();
-        const r = await catalog(env).fetch("https://do/setverified", { method: "POST", headers: { "content-type": "application/json" }, body });
-        return new Response(await r.text(), { headers: { "content-type": "application/json" } });
+        const b = await request.json<any>().catch(() => ({}));
+        const r = await catalog(env).fetch("https://do/setverified", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: admBy("admin") }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       if (path === "/api/admin/courses/delete" && request.method === "POST") {
         // P12R §8 — the legacy HARD delete is retired: it is irreversible, unaudited and has no screen. Archive (which is
@@ -3081,10 +3088,10 @@ const app = {
       const ask = (p: string, body?: any) => app.fetch(new Request(url.origin + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": request.headers.get("cf-connecting-ip") || "" }, body: body ? JSON.stringify(body) : undefined }), env, ctx);
       const deps = { accountAuth, rateLimited, rlReject, clientIp, ask };
       const outlook = async (lat: number, lng: number, date: string, time: string | null) => {
-        const key = `https://cache/outlook/${lat.toFixed(2)},${lng.toFixed(2)}/${date}/${time ? time.slice(0, 2) : "day"}`;
-        if (!outlookRange(date, Date.now())) return Response.json({ ok: false });
+        const wd = wxDeps(env, ctx, request), key = `https://cache/outlook3/${wd.model ? "m" : "n"}/${lat.toFixed(2)},${lng.toFixed(2)}/${date}/${time ? time.slice(0, 2) : "day"}`;
+        if (!outlookRange(date, Date.now(), wd.model)) return Response.json({ ok: false });
         if (await provOver(env, request)) return (await cachedOnly(key)) || Response.json({ ok: false }, { headers: { "cache-control": "no-store" } });
-        return cachedJson(key, 10800, async () => { provCount(env, ctx, request); try { if (String((env as any).WEATHER_MODEL || "on") === "off") return Response.json({ ok: false }, { status: 502 }); const o = await readOutlook(lat, lng, date, time); return Response.json(o, o.ok ? undefined : { status: 502 }); } catch { return Response.json({ ok: false }, { status: 502 }); } });
+        return cachedJson(key, 10800, async () => { try { const o = await readOutlook(wd, lat, lng, date, time); return Response.json(o, o.ok ? undefined : { status: 502 }); } catch { return Response.json({ ok: false }, { status: 502 }); } });
       };
       const pr = (await handleInvites(env, request, path, deps)) || (await handlePlays(env, request, path, url, { ...deps, outlook }));
       if (pr) return pr;
@@ -4845,9 +4852,8 @@ const app = {
     if (path === "/api/weather" && request.method === "GET") {
       const lat = parseFloat(url.searchParams.get("lat") || ""), lng = parseFloat(url.searchParams.get("lng") || "");
       if (!isFinite(lat) || !isFinite(lng)) return Response.json({ ok: false });
-      const c = (caches as any).default, k = (x: string) => new Request(`https://cache/${x}`), over = await provOver(env, request); // GAP-4f
-      const w = await courseWeather({ fetch: (u, o) => { provCount(env, ctx, request); return fetch(u, o); }, now: () => Date.now(), model: String((env as any).WEATHER_MODEL || "on") !== "off",
-        get: async (x) => { try { const r = await c.match(k(x)); return r ? await r.json() : null; } catch { return null; } }, put: async (x, v, ttl) => { try { await c.put(k(x), Response.json(v, { headers: { "cache-control": `max-age=${ttl}` } })); } catch { /* not cached */ } } }, lat, lng, over);
+      const over = await provOver(env, request); // GAP-4f
+      const w = await courseWeather(wxDeps(env, ctx, request), lat, lng, over);
       return Response.json(!w.ok && over ? { ok: false, throttled: true } : w, { headers: { "cache-control": "no-store" } });
     }
 

@@ -30,10 +30,11 @@ export function useCaddie(c: CaddieProps | null | undefined, s: CaddieShot): Cad
   useEffect(() => { if (mine && !kept) setMine(null); }, [mine, kept]);
   if (!c || s.yds == null || !s.from || !s.target) return null;
   const lie = kept ? kept.lie : guess.lie, lieSure = kept ? true : guess.sure;
-  const wind: Wind | null = c.myWind || (c.wx && c.wx.windMph != null && c.wx.windDir != null ? { mph: c.wx.windMph, from: c.wx.windDir, gust: c.wx.gustMph } : c.wx && c.wx.windMph != null && c.wx.windMph < 3 ? { mph: 0, from: 0 } : null);
+  const rep = c.wx && !c.wx.stale ? c.wx : null; // an old report is shown, never used
+  const wind: Wind | null = c.myWind || (rep && rep.windMph != null && rep.windDir != null ? { mph: rep.windMph, from: rep.windDir, gust: rep.gustMph } : rep && rep.windMph != null && rep.windMph < 3 ? { mph: 0, from: 0 } : null);
   const reach = clubs.length ? clubs[0].total : 0, aim = s.toGreen && reach && s.yds > reach + 20 ? aimAlong(s.hole.line, s.from, s.target, reach) : s.target;
   const bearing = bearingOf(s.from, aim), known = (s.hole.hazards || []).length > 0 || (s.hole.fairways || []).length > 0;
-  const a = advise({ yds: s.yds, clubs, lie, lieSure, accYds: s.me?.acc != null ? s.me.acc * 1.0936 : null, front: s.toGreen ? s.front : null, back: s.toGreen ? s.back : null, toGreen: s.toGreen, hazards: hazardsOnLine(s.from, aim, s.hole), hazardsKnown: known, wind, bearing, tempF: c.wx?.tempF ?? null });
+  const a = advise({ yds: s.yds, clubs, lie, lieSure, accYds: s.me?.acc != null ? s.me.acc * 1.0936 : null, front: s.toGreen ? s.front : null, back: s.toGreen ? s.back : null, toGreen: s.toGreen, hazards: hazardsOnLine(s.from, aim, s.hole), hazardsKnown: known, wind, bearing, tempF: rep?.tempF ?? null });
   if (!s.fresh) a.notes.unshift("Your GPS position is not current, so this may be off.");
   return { ...a, lie, lieSure, lieWhy: kept ? "set by you" : guess.why, lieSet: !!kept, setLie: (l) => setMine(l ? { lie: l, num: s.num, at: s.me ? s.me.ll : null } : null), wind, bearing };
 }
@@ -87,15 +88,16 @@ export function CaddieSheet({ v, c, onClose, targetLabel }: { v: CaddieView; c: 
         {(["tee", "fairway", "rough", "bunker"] as Lie[]).map((l) => <button key={l} aria-pressed={v.lie === l} className={v.lie === l ? "on" : ""} onClick={() => v.setLie(v.lieSet && v.lie === l ? null : l)}>{LIE_LABEL[l]}</button>)}
       </fieldset>}
       <section className="cad-wind">
-        <div className="cad-windrow"><WindIcon size={18} aria-hidden /><span><b data-testid="caddie-wind">{v.wind ? windWords(v.wind, v.bearing) : c.wx?.windMph != null ? `${c.wx.windMph} mph, direction varies` : "No wind report"}{!c.myWind && v.wind?.gust ? `, gusts ${Math.round(v.wind.gust)}` : ""}</b><small data-testid="caddie-wx-src">{c.myWind ? "Set by you, kept for an hour" : c.wx ? wxSource(c.wx) : "Set it yourself if there is a breeze"}</small></span><button className="ghostbtn" aria-expanded={windOpen} onClick={() => setWindOpen((o) => !o)}>{windOpen ? "Done" : "Change"}</button></div>
+        <div className="cad-windrow"><WindIcon size={18} aria-hidden /><span><b data-testid="caddie-wind">{v.wind ? windWords(v.wind, v.bearing) : c.wx?.stale && c.wx.windMph != null ? `Not used: ${c.wx.windDir != null ? windWords({ mph: c.wx.windMph, from: c.wx.windDir }, v.bearing) : `${c.wx.windMph} mph`}` : c.wx?.windMph != null ? `${c.wx.windMph} mph, direction varies` : "No wind report"}{!c.myWind && v.wind?.gust ? `, gusts ${Math.round(v.wind.gust)}` : ""}</b><small data-testid="caddie-wx-src">{c.myWind ? "Set by you, kept for an hour" : c.wx ? wxSource(c.wx) + (c.wx.stale ? ". Too old for club advice" : "") : "Set it yourself if there is a breeze"}</small></span><button className="ghostbtn" aria-expanded={windOpen} onClick={() => setWindOpen((o) => !o)}>{windOpen ? "Done" : "Change"}</button></div>
+        {!c.myWind && c.wx?.stale && c.wx.windMph != null && c.wx.windDir != null && <button className="ghostbtn" data-testid="caddie-use-old" onClick={() => setMyWind({ mph: c.wx!.windMph!, from: c.wx!.windDir! })}>Still feels right, use it</button>}
         {windOpen && <div className="cad-windset" data-testid="caddie-windset">
           <div className="cad-step"><button aria-label="Less wind" onClick={() => set(Math.max(0, Math.round(v.wind?.mph || 0) - 2), near[1])}><Minus size={18} /></button><output aria-live="polite">{Math.round(v.wind?.mph || 0)} mph</output><button aria-label="More wind" onClick={() => set(Math.min(40, Math.round(v.wind?.mph || 0) + 2), near[1])}><Plus size={18} /></button></div>
           <div className="cad-dirs" role="group" aria-label="Wind direction">{DIRS.map(([l, d]) => <button key={l} aria-pressed={!!v.wind && near[1] === d} className={v.wind && near[1] === d ? "on" : ""} onClick={() => set(Math.round(v.wind?.mph || 0) || 8, d)}>{l}</button>)}</div>
-          {c.myWind && c.wx && <button className="ghostbtn" onClick={() => setMyWind(null)}>Use the report</button>}
+          {c.myWind && c.wx && <button className="ghostbtn" onClick={() => setMyWind(null)}>{c.wx.stale ? "Clear my wind" : "Use the report"}</button>}
         </div>}
       </section>
       {v.notes.length > 0 && <ul className="cad-notes" data-testid="caddie-notes">{v.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-      <p className="hint left">Estimates from your own distances. Wind where you stand can differ from the report.</p>
+      <p className="hint left">Estimates from your own distances, not yet checked against measured shots. Wind where you stand can differ from the report.</p>
       <div className="cad-foot"><a className="ghostbtn" href="#/bag">My Bag</a>{c.onOff && <button className="ghostbtn" data-testid="caddie-off" onClick={() => { onClose(); c.onOff!(); }}>Turn off Smart Caddie</button>}</div>
     </Sheet>
   );

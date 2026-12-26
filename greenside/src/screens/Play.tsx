@@ -96,7 +96,7 @@ function OnePlan({ id }: { id: string }) {
   const [busy, setBusy] = useState(""), [name, setName] = useState(""), [pid, setPid] = useState<string | undefined>();
   const [sheet, setSheet] = useState<"" | "invite" | "edit" | "suggest" | "people">("");
   const [f, setF] = useState<PlayFields>({ course: null, date: "", time: "", holes: 18 });
-  const [wx, setWx] = useState<{ lowF: number; highF: number; rainPct: number | null; windMph: number } | null>(null);
+  const [wx, setWx] = useState<{ lowF: number; highF: number; rainPct: number | null; windMph: number; by?: string } | null>(null);
   const src = useGolferSources(sheet === "people");
   const load = useCallback(async () => { const r = await playGet(id); if (r.ok) { setP(r.plan); setGone(""); } else setGone(r.error); }, [id]);
   useEffect(() => { void load(); }, [load]);
@@ -105,7 +105,7 @@ function OnePlan({ id }: { id: string }) {
   useEffect(() => { try { if (p?.organizer && sessionStorage.getItem("gs:playShare") === id) { sessionStorage.removeItem("gs:playShare"); setSheet("invite"); } } catch { /* */ } }, [p?.organizer, id]);
   const spot = p ? [p.date, p.time, p.course?.lat].join() : "";
   useEffect(() => { setWx(null); if (!p?.date || p.course?.lat == null || p.cancelled || isPast(p)) return; let on = true; void playOutlook(id).then((r) => { if (on && r.ok) setWx(r); }); return () => { on = false; }; }, [id, spot, p?.cancelled]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!p) return <Frame title="Planned round" back={goBack}><div className="panel">{!gone ? <p className="hint">Loading…</p> : <><p className="hint" role="alert" data-testid="pl-gone">{playErr(gone)}</p>{gone === "gone" ? <HomeLink /> : <button className="ghostbtn" onClick={load}>Try again</button>}</>}</div></Frame>;
+  if (!p) return <Frame title="Planned round" back={goBack}><div className="panel">{!gone ? <p className="hint">Loading…</p> : <><p className="hint" role="alert" data-testid="pl-gone">{playErr(gone)}</p>{gone === "gone" || gone === "cancelled" ? <HomeLink /> : <button className="ghostbtn" onClick={load}>Try again</button>}</>}</div></Frame>;
 
   const me = p.people.find((x) => x.pid === p.me), past = isPast(p), org = p.organizer, open = !p.cancelled && !past;
   const run = async (key: string, q: Promise<any>) => { setBusy(key); setErr(""); const r = await q; setBusy(""); if (r.ok) setP(r.plan); else { setErr(playErr(r.error)); if (r.error === "cancelled") void load(); } return r.ok as boolean; };
@@ -132,13 +132,13 @@ function OnePlan({ id }: { id: string }) {
         <div><CalendarPlus size={18} aria-hidden="true" /><dt className="sr-only">When</dt><dd data-testid="pl-when">{whenText(p)}</dd></div>
         <div><MapPin size={18} aria-hidden="true" /><dt className="sr-only">Where</dt><dd data-testid="pl-where">{p.course ? <>{p.course.name}{p.course.where && <small>{p.course.where}</small>}</> : "Course to be decided"}</dd></div>
         <div><Flag size={18} aria-hidden="true" /><dt className="sr-only">Holes</dt><dd>{p.holes} holes</dd></div>
-        {wx && <div data-testid="pl-wx"><CloudSun size={18} aria-hidden="true" /><dt className="sr-only">Forecast</dt><dd>{wx.lowF === wx.highF ? wx.lowF : `${wx.lowF} to ${wx.highF}`}°F, {wx.rainPct != null ? `${wx.rainPct}% chance of rain, ` : ""}wind to {wx.windMph} mph<small>Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a></small></dd></div>}
+        {wx && <div data-testid="pl-wx"><CloudSun size={18} aria-hidden="true" /><dt className="sr-only">Forecast</dt><dd>{wx.lowF === wx.highF ? wx.lowF : `${wx.lowF} to ${wx.highF}`}°F, {wx.rainPct != null ? `${wx.rainPct}% chance of rain, ` : ""}wind to {wx.windMph} mph<small>Forecast by {wx.by === "nws" ? <a href="https://www.weather.gov/" target="_blank" rel="noreferrer">the National Weather Service</a> : <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>}</small></dd></div>}
       </dl>
       {p.note && <p className="pl-note">{p.note}</p>}
       <p className={"pl-state" + (p.booked && open ? " on" : "")} data-testid="pl-state">{p.cancelled ? "This round was cancelled." : p.booked ? `Tee time booked by ${org ? "you" : p.by}.` : `${p.final ? "Final plan. " : ""}Proposed time, no tee time booked.`}</p>
 
       {p.started ? (
-        <div className="pl-start"><b>The round has started.</b>{p.code ? <button className="primary" data-testid="pl-open" onClick={() => { try { localStorage.removeItem(`gs:ended:${p.code}`); } catch { /* */ } location.hash = `#/r/${p.code}`; }}><PlayIcon size={17} aria-hidden="true" /> Open the round</button> : <span>Say you're in to join it.</span>}</div>
+        <div className="pl-start"><b>The round has started.</b>{p.code ? <button className="primary" data-testid="pl-open" onClick={() => { try { localStorage.removeItem(`gs:ended:${p.code}`); } catch { /* */ } location.hash = `#/r/${p.code}`; }}><PlayIcon size={17} aria-hidden="true" /> Open the round</button> : <span data-testid="pl-nocode">{p.late ? `You answered after it began. Ask ${p.by} to share the round with you.` : me?.reply === "in" ? "The plan changed since you answered. Say you're in again to join it." : "Say you're in to join it."}</span>}</div>
       ) : org && open ? <button className="primary" onClick={begin} data-testid="pl-begin"><PlayIcon size={17} aria-hidden="true" /> Start this round</button> : null}
 
       {!org && open && (

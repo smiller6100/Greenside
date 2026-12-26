@@ -6,12 +6,14 @@
 // Build + run from greenside/: npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs &&
 //   npx esbuild src/lib/playPlan.ts --bundle --format=esm --outfile=playplan_bundle.mjs && node worker/p13_play_test.mjs
 import { kit, holes } from "./p13_kit.mjs";
+import { nwsFake, isNws } from "./fixtures/nws_fake.mjs";
 import { inviteText, whenText, titleOf, icsFor, googleCalendarUrl, validDate, validTime } from "../playplan_bundle.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 console.log("P13-K: planned rounds");
 let wx = 0;
-const K = await kit({ outbound: (req) => { const u = new URL(req.url); if (u.hostname !== "api.open-meteo.com") return new Response("no network in test", { status: 599 }); wx++;
-  return Response.json({ hourly: { temperature_2m: Array.from({ length: 24 }, (_, i) => 50 + i), precipitation_probability: Array.from({ length: 24 }, (_, i) => i), wind_speed_10m: Array.from({ length: 24 }, () => 8.4) } }); } });
+const asked = [];
+const K = await kit({ outbound: (req) => { const h = new URL(req.url).hostname; asked.push(h); if (!isNws(req.url)) return new Response("no network in test", { status: 599 }); if (/hourly$/.test(req.url)) wx++;
+  return nwsFake(req.url, { temp: (h2) => 50 + h2, rain: (h2) => h2, wind: () => "5 to 8 mph" }); } });
 const { get, post } = K; const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const ANA = await K.signup("ana_golf", "Ana Ruiz"), BEN = await K.signup("ben_golf", "Ben Ross"), EVE = await K.signup("eve_golf", "Eve Stone");
 await K.befriend(BEN, ANA);
@@ -62,6 +64,7 @@ ok((await post("/api/round", BEN, cfg)).s === 403 && (await post("/api/round", n
   const later = await post("/api/round", ANA, { ...cfg, players: [] }); ok(later.code === rs[0].code && later.existed === true, "D: starting again later opens the same round");
   const st = await get("/api/round/" + rs[0].code); ok(st.players?.length === 2 && !/pl:|lgTag|playId/.test(st._text), "D: with its golfers, and no trace of the reservation in its public state");
   ok((await see(ID, ANA)).plan.code === rs[0].code && (await see(ID, BEN)).plan.code === rs[0].code, "D: golfers who are in get the way into the round");
+  await rep(ID, BEN, { reply: "maybe" }); ok(!("code" in (await see(ID, BEN)).plan), "D: a maybe does not open scoring"); await rep(ID, BEN, { reply: "in" });
   const s = (await see(ID, null)).plan; ok(s.started === true && !("code" in s), "D: someone who only holds the link does not get the scoring code");
   await rep(ID, BEN, { reply: "out" }); ok(!("code" in (await see(ID, BEN)).plan), "D: nor does someone who can't make it"); await rep(ID, BEN, { reply: "in" });
   const corr = await post(`/api/round/${rs[0].code}/card-correction`, ANA, { probe: true }); ok(corr.reason !== "competition" && corr.error !== "competition", `D: it is an ordinary everyday round for the course-correction tool (${corr._text.slice(0, 90)})`); }
@@ -73,13 +76,35 @@ ok((await post("/api/round", BEN, cfg)).s === 403 && (await post("/api/round", n
   ok(/No tee time has been booked/.test(t.replace(/\r\n /g, "")) && t.includes("STATUS:TENTATIVE") && t.split("\r\n").every((l) => new TextEncoder().encode(l).length <= 75), "E: it says no tee time is booked, and every line is within the format's length");
   const u = await post("/api/play", ANA, { holes: 9 }); ok((await get(`/api/play/${u.plan.id}?format=ics`)).s === 409, "E: no date, no calendar file"); }
 
+// ---- P. privacy, cancelling, forwarded links, removed golfers, a shared phone ----
+{ const G = (c2) => ({ "x-play-guest": c2.repeat(24) }), mk = async (b) => (await post("/api/play", ANA, { holes: 18, course: PINE, date: day(4), time: "09:00", ...b })).plan, names = (r) => r.plan.people.map((x) => x.name).join();
+  const p = await mk({ people: [{ friend: BEN.id }, { name: "Ben Adams" }, { name: "Cal Stone" }] });
+  const g = await see(p.id, null); ok(names(g) === "Ana,Ben R.,Ben A.,Cal" && g.plan.by === "Ana" && !/Ruiz|Ross|Adams|Stone/.test(g._text), `P: a link shows first names, with an initial only where two are the same (${names(g)})`);
+  const o = await see(p.id, ANA); ok(names(o) === "Ana Ruiz,Ben Ross,Ben Adams,Cal Stone", "P: the organizer sees the names as they wrote them"); const own = await see(p.id, BEN); ok(names(own) === "Ana,Ben Ross,Ben A.,Cal", `P: a golfer reads their own name whole and the others short (${names(own)})`);
+  const cal = p.people.find((x) => x.name === "Cal Stone").pid, r1 = await rep(p.id, null, { reply: "in", pid: cal }, G("c")); ok(r1.ok && r1.plan.people.length === 4 && r1.plan.me === cal, "P: a guest picks their name and answers, with no account");
+  // two people on one phone
+  const s1 = await rep(p.id, EVE, { reply: "in" }, G("d")); ok(s1.ok && s1.plan.people.length === 5, "P: Eve answers, signed in"); const s2 = await see(p.id, BEN, G("d")); ok(s2.plan.people.find((x) => x.pid === s2.plan.me)?.name === "Ben Ross", "P: Ben signs in on the same phone and is Ben"); const s3 = await see(p.id, null, G("d")); ok(s3.plan.me === null, "P: signed out on that phone, nobody is taken for Eve");
+  const g3 = await rep(p.id, null, { reply: "maybe", name: "Fay" }, G("e")), g4 = await rep(p.id, EVE, { reply: "in" }, G("e")); ok(g4.plan.people.length === 6 && g4.plan.people.find((x) => x.pid === g3.plan.me)?.name === "Fay" && g4.plan.me !== g3.plan.me, "P: signing in does not turn a guest's answer on that phone into the account's");
+  // taken off the plan
+  const off = await post(`/api/play/${p.id}/people`, ANA, { remove: s1.plan.me }); ok(off.ok && off.plan.people.length === 5, "P: the organizer takes Eve off"); ok((await see(p.id, EVE)).s === 404 && (await rep(p.id, EVE, { reply: "in" })).error === "gone" && !(await get("/api/play", EVE)).plans.some((x) => x.id === p.id), "P: the same link does not let her back in, and it leaves her list");
+  await post(`/api/play/${p.id}/people`, ANA, { remove: cal }); ok((await see(p.id, null, G("c"))).s === 404 && (await rep(p.id, null, { reply: "in", name: "Cal" }, G("c"))).error === "gone", "P: nor a guest, from the phone that answered");
+  // the plan changes, then begins
+  const rd = await post("/api/round", ANA, { ...cfg, playId: p.id }); await rep(p.id, BEN, { reply: "in" }); ok((await see(p.id, BEN)).plan.code === rd.code, "P: Ben is in and gets the round"); await edit(p.id, ANA, { time: "10:00" }); const old = (await see(p.id, BEN)).plan; ok(!("code" in old) && old.people.find((x) => x.pid === old.me).old === true, "P: after a change his earlier yes no longer opens scoring"); await rep(p.id, BEN, { reply: "in" }); ok((await see(p.id, BEN)).plan.code === rd.code, "P: saying it again does");
+  const fw = await rep(p.id, null, { reply: "in", name: "Gus" }, G("f")); ok(fw.ok && fw.plan.late === true && !("code" in fw.plan) && !fw._text.includes(rd.code), "P: a forwarded link opened after the start can answer, and gets no scoring code"); const cl = await rep(p.id, null, { reply: "in", pid: p.people.find((x) => x.name === "Ben Adams").pid }, G("h")); ok(cl.ok && !("code" in cl.plan), "P: nor by picking a listed name then");
+  // cancelled
+  const v = await post("/api/invite", ANA, { to: `#/play/${p.id}`, key: "K".repeat(20) }), tok = v.token || v.invite?.token || v.code; ok(!!tok, `P: (setup) an invitation to it (${v._text.slice(0, 80)})`);
+  await post(`/api/play/${p.id}/cancel`, ANA, {}); const n = await see(p.id, null), n2 = await see(p.id, EVE, G("z")); ok(n.s === 410 && n.error === "cancelled" && !/Pine|Ana|Ben|plan/.test(n._text) && !n2.ok, `P: cancelled: someone new with the link learns only that (${n._text})`);
+  ok((await get(`/api/play/${p.id}?format=ics`)).s === 410 && (await get(`/api/play/${p.id}/outlook`)).s === 410, "P: nor does the calendar file or the forecast tell more"); const b2 = await see(p.id, BEN); ok(b2.ok && b2.plan.cancelled && !("code" in b2.plan), "P: Ben still sees what was cancelled, without the code"); ok((await rep(p.id, null, { reply: "in", name: "Hal" }, G("k"))).error === "cancelled", "P: and nobody can answer it");
+  const iv = await get(`/api/invite/${tok}`); ok(!iv.ok && !/Pine|Ana/.test(iv._text), `P: its invitation no longer opens either (${iv._text.slice(0, 80)})`);
+  const q = await mk({ people: [{ friend: BEN.id }] }); await post(`/api/play/${q.id}/people`, ANA, { remove: q.people.find((x) => x.name === "Ben Ross").pid }); ok((await see(q.id, BEN)).s === 404, "P: (removed)"); await post(`/api/play/${q.id}/people`, ANA, { add: [{ friend: BEN.id }] }); ok((await see(q.id, BEN)).ok, "P: invited again by the organizer, he is back"); }
+
 // ---- F ----
 { const o = await get(`/api/play/${ID}/outlook`); ok(o.ok && o.lowF === 58 && o.highF === 62 && o.rainPct === 12 && o.windMph === 8, `F: the forecast covers the hours of the round (${o._text})`);
   await get(`/api/play/${ID}/outlook`); ok(wx === 1, `F: asked again it comes from the cache (${wx} request)`);
-  const far = await post("/api/play", ANA, { holes: 18, course: PINE, date: day(40), time: "08:30" }); ok((await get(`/api/play/${far.plan.id}/outlook`)).ok === false && wx === 1, "F: a day beyond the forecast is not asked for and nothing is invented"); }
+  const far = await post("/api/play", ANA, { holes: 18, course: PINE, date: day(40), time: "08:30" }); ok((await get(`/api/play/${far.plan.id}/outlook`)).ok === false && wx === 1, "F: a day beyond the forecast is not asked for and nothing is invented"); ok(o.by === "nws" && !asked.includes("api.open-meteo.com"), "F: it is the National Weather Service's; the service that is free only for non-commercial use is never asked"); }
 
 // ---- G ----
-{ const l = await get("/api/play", BEN); ok(l.ok && l.plans.length === 1 && l.plans[0].id === ID, "G: Ben's answered plan is in his list");
+{ const l = await get("/api/play", BEN); const open = l.plans.filter((x) => !x.cancelled); ok(l.ok && open.length === 1 && open[0].id === ID, "G: Ben's answered plan is in his list");
   ok((await get("/api/play", null)).s === 401, "G: the list needs an account");
   const n = await post("/api/play", ANA, { again: ID, holes: 18, course: PINE }); ok(n.plan.id !== ID && who(n.plan, "Ben Ross").reply === null && who(n.plan, "Cal") && !n._text.includes(EVE.id) && n.friends.length === 1, `G: the same group again: a new plan, everyone to answer afresh, no stranger's id handed out (${n.plan.people.map((x) => x.name)})`);
   const theirs = await post("/api/play", BEN, { again: ID, holes: 18 }); ok(theirs.plan.people.length === 1, "G: someone else's group cannot be copied");

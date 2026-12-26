@@ -24,8 +24,8 @@ const DAY = 86400000, PEOPLE_MAX = 24, INDEX_MAX = 60;
 export const PLAY_ID = /^[A-Z0-9]{10}$/;
 type S = DurableObjectStorage;
 type Sug = { course?: PlayCourse | null; date?: string | null; time?: string | null; at: number };
-type Person = { pid: string; name: string; acct?: string; gk?: string; reply: Reply | null; rev: number; at: number; sug?: Sug };
-type Plan = PlayCore & { id: string; by: { acct: string; name: string }; people: Person[]; rev: number; final: boolean; at: number; upd: number; start?: { code: string; host: string; tag: string; done: boolean; at: number } };
+type Person = { pid: string; name: string; acct?: string; gk?: string; reply: Reply | null; rev: number; at: number; sug?: Sug; late?: boolean };
+type Plan = PlayCore & { id: string; by: { acct: string; name: string }; people: Person[]; out?: { acct?: string; gk?: string }[]; rev: number; final: boolean; at: number; upd: number; start?: { code: string; host: string; tag: string; done: boolean; at: number } };
 const J = (b: any, status = 200) => Response.json(b, { status, headers: { "cache-control": "no-store" } });
 const text = (v: unknown, n: number) => String(v ?? "").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 const isReply = (v: unknown): v is Reply => v === "in" || v === "maybe" || v === "out";
@@ -40,15 +40,24 @@ const linkUntil = (p: Plan) => (p.date ? Date.parse(p.date + "T00:00:00Z") + 2.5
 const keepUntil = (p: Plan) => linkUntil(p) + 60 * DAY;
 
 type Who = { acct?: string; gk?: string };
-const meIn = (p: Plan, w: Who) => p.people.find((x) => (w.acct && x.acct === w.acct) || (w.gk && x.gk === w.gk));
-/** What one viewer sees: names and replies, never an account id or a key. The round's code only once they have said
- *  in or maybe, because that code lets its holder score. */
+/** An account is itself. A phone's own key stands only for a guest who has no account, so on a shared phone nobody is
+ *  taken for the golfer who was signed in before them. */
+const meIn = (p: Plan, w: Who) => (w.acct && p.people.find((x) => x.acct === w.acct)) || (w.gk && p.people.find((x) => !x.acct && x.gk === w.gk)) || undefined;
+const isOut = (p: Plan, w: Who) => (p.out || []).some((x) => (w.acct && x.acct === w.acct) || (!w.acct && w.gk && x.gk === w.gk));
+/** A link can be forwarded, so everyone but the organizer reads first names (with an initial when two are the same). */
+export function shortNames(names: string[]): string[] {
+  const part = names.map((n) => n.split(" ").filter(Boolean)), low = part.map((x) => (x[0] || "").toLowerCase());
+  return part.map((x, i) => (x.length > 1 && low.filter((y) => y === low[i]).length > 1 ? `${x[0]} ${[...x[x.length - 1]][0]}.` : x[0] || ""));
+}
+/** What one viewer sees: names and replies, never an account id or a key. The round's code lets its holder score, so it
+ *  is shown only to people who said "in" to the plan as it now stands, and who were part of it before the round began: a
+ *  forwarded link opened later shows no code (the organizer shares the round itself with a late arrival). */
 function view(p: Plan, w: Who) {
   const org = !!w.acct && w.acct === p.by.acct, me = meIn(p, w);
-  const on = p.start?.done === true, sees = org || me?.reply === "in" || me?.reply === "maybe";
-  return { id: p.id, title: titleOf(p), named: !!p.title, course: p.course, date: p.date, time: p.time, holes: p.holes, note: p.note || "", booked: !!p.booked, final: p.final, cancelled: !!p.cancelled, rev: p.rev, by: p.by.name, exp: linkUntil(p),
-    organizer: org, me: me?.pid || null, started: on, ...(on && sees ? { code: p.start!.code } : {}),
-    people: p.people.map((x) => ({ pid: x.pid, name: x.name, reply: x.reply, ...(x.reply && x.rev < p.rev ? { old: true } : {}), ...(x.sug ? { sug: x.sug } : {}), ...(x.acct || x.gk ? {} : { open: true }), ...(x.acct === p.by.acct ? { org: true } : {}) })) };
+  const on = p.start?.done === true, sees = org || (me?.reply === "in" && me.rev === p.rev && !me.late && !p.cancelled), short = org ? null : shortNames(p.people.map((x) => x.name));
+  return { id: p.id, title: titleOf(p), named: !!p.title, course: p.course, date: p.date, time: p.time, holes: p.holes, note: p.note || "", booked: !!p.booked, final: p.final, cancelled: !!p.cancelled, rev: p.rev, by: org ? p.by.name : p.by.name.split(" ")[0], exp: linkUntil(p),
+    organizer: org, me: me?.pid || null, started: on, ...(on && sees ? { code: p.start!.code } : {}), ...(on && me?.late ? { late: true } : {}),
+    people: p.people.map((x, i) => ({ pid: x.pid, name: short && x !== me ? short[i] : x.name, reply: x.reply, ...(x.reply && x.rev < p.rev ? { old: true } : {}), ...(x.sug ? { sug: x.sug } : {}), ...(x.acct || x.gk ? {} : { open: true }), ...(x.acct === p.by.acct ? { org: true } : {}) })) };
 }
 
 // ---- the plan's object (Worker-internal) --------------------------------------------------------------------
@@ -66,13 +75,15 @@ export async function planObject(s: S, request: Request, path: string, url: URL)
   const save = async () => { p!.upd = Date.now(); await s.put("plan", p); return J({ ok: true, plan: view(p!, w) }); };
   if (path === "/pln/view") {
     // Past its date the link closes for everyone but the people who were part of it.
-    if (linkUntil(p) < now && !org && !meIn(p, w)) return J({ ok: false, error: "gone" }, 404);
+    if ((linkUntil(p) < now && !org && !meIn(p, w)) || isOut(p, w)) return J({ ok: false, error: "gone" }, 404);
+    // Cancelled: the people who were part of it still see what was cancelled. To anyone else it says that, and no more.
+    if (p.cancelled && !org && !meIn(p, w)) return J({ ok: false, error: "cancelled" }, 410);
     return J({ ok: true, plan: view(p, w) });
   }
   if (path === "/pln/people-of") return org ? J({ ok: true, people: p.people.filter((x) => x.acct !== p!.by.acct).map((x) => ({ name: x.name, acct: x.acct })), title: p.title || "", holes: p.holes, course: p.course }) : J({ ok: false }, 403);
   if (path === "/pln/reply") {
     if (p.cancelled) return J({ ok: false, error: "cancelled" }, 409);
-    if (linkUntil(p) < now) return J({ ok: false, error: "gone" }, 404);
+    if (linkUntil(p) < now || isOut(p, w)) return J({ ok: false, error: "gone" }, 404);
     if (!isReply(b.reply)) return J({ ok: false, error: "bad" }, 400);
     let me = meIn(p, w);
     if (!me) {
@@ -84,8 +95,9 @@ export async function planObject(s: S, request: Request, path: string, url: URL)
         if (p.people.length >= PEOPLE_MAX) return J({ ok: false, error: "full" }, 409);
         me = { pid: "p" + randChars(8), name, reply: null, rev: 0, at: now }; p.people.push(me);
       }
+      if (p.start?.done) me.late = true;
     }
-    if (w.acct && !me.acct) me.acct = w.acct;                     // replied as a guest first, signed in since
+    if (w.acct && !me.acct) { me.acct = w.acct; delete me.gk; }   // replied as a guest first, signed in since
     if (!me.acct && w.gk) me.gk = w.gk;
     me.reply = b.reply; me.rev = p.rev; me.at = now;
     if (b.sug === null || org) delete me.sug;
@@ -120,7 +132,10 @@ export async function planObject(s: S, request: Request, path: string, url: URL)
       if (x.acct ? p.people.some((y) => y.acct === x.acct) : p.people.some((y) => y.name.toLowerCase() === x.name.toLowerCase())) continue;
       p.people.push({ pid: "p" + randChars(8), name: x.name, ...(x.acct ? { acct: x.acct } : {}), reply: null, rev: 0, at: now });
     }
-    if (b.remove) p.people = p.people.filter((x) => x.pid !== b.remove || x.acct === p!.by.acct);
+    const added = new Set((Array.isArray(b.add) ? b.add : []).map((x: any) => x.acct).filter(Boolean)); if (added.size && p.out) p.out = p.out.filter((x) => !x.acct || !added.has(x.acct));
+    // Someone taken off does not come back through the same link; the organizer can invite them again.
+    const off = b.remove ? p.people.find((x) => x.pid === b.remove && x.acct !== p!.by.acct) : undefined;
+    if (off) { p.people = p.people.filter((x) => x !== off); if (off.acct || off.gk) p.out = [...(p.out || []), off.acct ? { acct: off.acct } : { gk: off.gk }].slice(-60); }
     return save();
   }
   if (path === "/pln/cancel") { p.cancelled = true; p.rev++; return save(); }
@@ -184,7 +199,9 @@ export async function handlePlays(env: Env, request: Request, path: string, url:
       const idx = await own(a, "/pli/list"), ids: string[] = idx?.ids || [];
       const got = await Promise.all(ids.map(async (id) => { try { const r = await call(env, id, "view", who); return r.status === 404 ? null : ((await r.json<any>()).plan ?? undefined); } catch { return undefined; } }));
       const dead = ids.filter((_, i) => got[i] === null); if (dead.length) await own(a, "/pli/drop", { ids: dead }).catch(() => null);
-      const inv = (await receivedInvites(env, a)).filter((x) => !(x.kind === "play" && ids.includes(String(x.to).slice(7)))).map(({ to: _t, ...x }) => x);
+      const seen = (await receivedInvites(env, a)).filter((x) => !(x.kind === "play" && ids.includes(String(x.to).slice(7))));
+      const open = await Promise.all(seen.map(async (x) => { if (x.kind !== "play" || !PLAY_ID.test(String(x.to).slice(7))) return true; try { return (await call(env, String(x.to).slice(7), "view", who)).ok; } catch { return true; } })); // cancelled, or taken off it
+      const inv = seen.filter((_, i) => open[i]).map(({ to: _t, ...x }) => x);
       return J({ ok: true, plans: got.filter(Boolean), invites: inv });
     }
     if (request.method !== "POST") return J({ ok: false }, 405);
@@ -207,7 +224,7 @@ export async function handlePlays(env: Env, request: Request, path: string, url:
   const id = m[1], op = m[2] || "";
   if (request.method === "GET" && (!op || op === "outlook")) {
     const r = await call(env, id, "view", who); const v = await json(r);
-    if (!v?.ok) return J({ ok: false, error: "gone" }, 404);
+    if (!v?.ok) return v?.error === "cancelled" ? J({ ok: false, error: "cancelled" }, 410) : J({ ok: false, error: "gone" }, 404);
     const p = v.plan;
     if (op === "outlook") return p.date && p.course?.lat != null ? d.outlook(p.course.lat, p.course.lng, p.date, p.time) : J({ ok: false });
     if (url.searchParams.get("format") === "ics") {

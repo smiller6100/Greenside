@@ -8,7 +8,7 @@
 //   - Golfers' scores are never touched. A round already played keeps the card it was played on.
 import { useEffect, useMemo, useState } from "react";
 import { Check, AlertTriangle, Plus, ShieldCheck } from "lucide-react";
-import { askText } from "../ui/ask9";
+import { askText, askConfirm } from "../ui/ask9";
 import { cardLevel, siState, CARD_LEVEL_LABEL, type CardLevel } from "../../lib/cardLevel";
 
 type H = { num: number; nine?: string | null; par?: number | null; si?: number | null; yards?: number | null };
@@ -66,15 +66,22 @@ export default function ScorecardEditor({ d, id, adminKey, onDone }: { d: any; i
     : r?.error === "not-verifiable" || r?.error === "replacement-invalid" ? `Not saved yet. ${plain(r.issues)}`
     : "Couldn't save. Check the connection and try again.");
   const plain = (issues: any[]) => { const s = new Set((issues || []).map((i: any) => { const c0 = String(i.code || ""), at = i.hole ? ` on hole ${i.hole}` : i.tee ? ` (${i.tee})` : ""; return c0.startsWith("si") ? "Every hole needs its own stroke index." : c0.startsWith("par") ? `Check the par${at}.` : /yard|total/.test(c0) ? `A yardage is missing or does not add up${at}.` : /rating|slope/.test(c0) ? `Check the rating and slope${at}.` : `Something is missing${at}.`; })); return [...s].slice(0, 3).join(" "); };
+  // Holes corrected since someone last compared the card with the real one. The rest of a verified card stays confirmed.
+  const holeName = (key: string) => { const [nine, n] = key.split("#"); return nine ? `${nine} ${n}` : n; };
+  const open: string[] = d.course?.verified && Array.isArray(d.checked?.open) ? d.checked.open : [];
+  const listed = (l: string[]) => `hole${l.length === 1 ? "" : "s"} ${l.map(holeName).join(", ")}`;
   const save = async (verify: boolean) => {
+    // Verified means a person compared it. One question, no typing: what they checked is what gets confirmed.
+    const mine = [...new Set([...open, ...edits.map((e) => `${e.nine || ""}#${e.num}`)])], few = !!d.course?.verified && !grew && mine.length > 0;
+    if (verify && !(await askConfirm(few ? `Did you check ${listed(mine)} against the course's own scorecard?` : "Did you compare every hole and tee with the course's own scorecard?", { title: "Mark verified", confirmLabel: "Yes, it matches", cancelLabel: "Not yet" }))) return;
     setBusy(true); setMsg(null);
-    const body: any = { id, baseVersion: d.version, verify, opId: `sc-${id}-${d.version}-${Date.now()}` };
+    const body: any = { id, baseVersion: d.version, verify, ...(verify ? { checked: few ? "changes" : "card" } : {}), opId: `sc-${id}-${d.version}-${Date.now()}` };
     if (grew) body.replace = { holes: c.holes, tees: c.tees, defaultTee: c.defaultTee || c.tees[0]?.name || null }; else body.holes = edits;
     const r: any = await fetch("/api/admin/courses/correct", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json()).catch(() => null);
     setBusy(false);
     if (!r?.ok) { setMsg({ ok: false, text: fail(r) }); if (r?.error === "version-conflict") onDone(); return; }
     const kept = [...new Set<string>((r.kept || []).map((x: any) => `${x.tee} keeps ${x.field === "par" ? "par" : "stroke index"} ${x.value} on hole ${x.hole}`))];
-    setMsg({ ok: true, text: `${verify ? "Saved and verified." : "Saved."} New rounds use this scorecard. Rounds already played keep theirs until the golfer updates them in History.${r.map ? ` ${r.map}` : ""}${kept.length ? ` ${kept.slice(0, 3).join("; ")}.` : ""}` }); onDone();
+    setMsg({ ok: true, text: `${verify ? "Saved and verified." : r.verified && r.unconfirmed?.length ? `Saved. ${r.unconfirmed.length === 1 ? "That hole is" : "Those holes are"} marked as corrected, not yet confirmed.` : r.wasVerified && !r.verified ? "Saved. So much changed that the scorecard is no longer marked verified. Compare it with the course's own scorecard, then mark it." : "Saved."} New rounds use this scorecard. Rounds already played keep theirs until the golfer updates them in History.${r.map ? ` ${r.map}` : ""}${kept.length ? ` ${kept.slice(0, 3).join("; ")}.` : ""}` }); onDone();
   };
   const addTee = async () => {
     const name = ((await askText("Name of the tee, as printed on the scorecard.", { title: "Add a tee", placeholder: "White", required: true, confirmLabel: "Add" })) || "").trim().slice(0, 24); if (!name) return;
@@ -88,7 +95,7 @@ export default function ScorecardEditor({ d, id, adminKey, onDone }: { d: any; i
   return (
     <section className="sce" data-testid="scorecard-editor">
       <div className="sce-top"><span className={`cda-chip ${TONE[lvl.level]}`} data-testid="card-level" data-level={lvl.level}>{CARD_LEVEL_LABEL[lvl.level]}</span>
-        {lvl.level === "verified" ? <span className="sce-say">Confirmed by a person.</span> : lvl.level === "complete" ? <span className="sce-say">Nothing looks wrong. Compare it with the printed card, then mark it verified.</span> : null}</div>
+        {lvl.level === "verified" ? <span className="sce-say" data-testid="card-say">{open.length ? `Confirmed, except ${listed(open)}, corrected since.` : d.checked ? "Compared with the course's scorecard by an administrator." : "Marked verified earlier."}</span> : lvl.level === "complete" ? <span className="sce-say">Nothing looks wrong. Compare it with the printed card, then mark it verified.</span> : null}</div>
       {lvl.missing.length > 0 && <ul className="sce-todo" data-testid="card-todo">{lvl.missing.slice(0, 6).map((m) => <li key={m}>{lvl.level === "attention" ? <AlertTriangle size={15} aria-hidden /> : null}<span>{m}</span></li>)}</ul>}
       {!c.holes.length ? (
         <div className="sce-acts"><button className="primary" onClick={() => blank(18)}>Enter 18 holes</button><button className="ghostbtn" onClick={() => blank(9)}>Enter 9 holes</button></div>
@@ -115,7 +122,7 @@ export default function ScorecardEditor({ d, id, adminKey, onDone }: { d: any; i
         <div className="sce-acts">
           {changed && <button className="primary" disabled={busy || emptied.length > 0 || (grew && missingYards)} onClick={() => void save(false)} data-testid="card-save">{busy ? "Saving…" : grew ? "Save scorecard" : `Save ${holesChanged} hole${holesChanged === 1 ? "" : "s"}`}</button>}
           {touched && <button className="ghostbtn" disabled={busy} onClick={() => { setC(src); setMsg(null); }}>Undo changes</button>}
-          {(!d.course?.verified || changed) && <button className="ghostbtn" disabled={busy || emptied.length > 0 || (grew && missingYards)} onClick={() => void save(true)} data-testid="card-verify"><ShieldCheck size={15} aria-hidden /> {changed ? "Save and mark verified" : "Mark verified"}</button>}
+          {(!d.course?.verified || changed || open.length > 0) && <button className="ghostbtn" disabled={busy || emptied.length > 0 || (grew && missingYards)} onClick={() => void save(true)} data-testid="card-verify"><ShieldCheck size={15} aria-hidden /> {changed ? "Save and mark verified" : open.length ? `Confirm ${listed(open)}` : "Mark verified"}</button>}
         </div>
       </>)}
       {msg && <p className={`sce-note ${msg.ok ? "ok" : "bad"}`} role={msg.ok ? "status" : "alert"} data-testid="card-msg">{msg.ok ? <Check size={15} aria-hidden /> : null} <span>{msg.text}</span></p>}
