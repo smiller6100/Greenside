@@ -10,12 +10,15 @@ import { tmpdir } from "node:os";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js";
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { blockProduction } from "./p12_netguard.mjs";
+import { withAi } from "./ai_stub.mjs";
 export const { chromium } = pw;
 
-export async function startApp(port, { bindings = {}, dist = null, fixedIp = null, outbound = null } = {}) {
+export async function startApp(port, { bindings = {}, dist = null, fixedIp = null, outbound = null, ai = null } = {}) {
   const ROOT = process.cwd(), DIST = dist || join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
   const PERSIST = mkdtempSync(join(tmpdir(), "gap4app-"));
-  const mk = (extra) => new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
+  const aiSeen = [];
+  const boot = (o) => { if (!ai) return new Miniflare(o); const w = withAi(o, ai); aiSeen.push(w.seen); return new Miniflare(w.options); };
+  const mk = (extra) => boot({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
     bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", ...bindings, ...extra }, outboundService: outbound || (() => new Response("no network in test", { status: 599 })),
     durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
   let mf = mk({}); await mf.ready;
@@ -78,7 +81,7 @@ export async function startApp(port, { bindings = {}, dist = null, fixedIp = nul
     return ctx;
   };
   const stop = async () => { await new Promise((r) => server.close(r)); wss.close(); await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch {} };
-  return { base, api, signup, makeOwner, newCtx, stop };
+  return { base, api, signup, makeOwner, newCtx, stop, aiCalls: () => aiSeen.flat() };
 }
 export const shotDir = () => { const d = evidenceDir(process.cwd(), "p12", "final"); mkdirSync(d, { recursive: true }); return d; };
 export const until = async (f, ms = 8000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 60)); } };

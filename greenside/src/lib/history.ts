@@ -6,6 +6,7 @@
 // See docs/GSS_HISTORY_ARCHITECTURE.md for the full contract.
 
 import { unresolvedCells, validHoleStat, type UnresolvedCell } from "./statValidity";
+import { isSimulator } from "./simRecord"; // simulator rounds: listed, never counted with outdoor golf
 
 export type Source = "casual" | "outing" | "league" | "cup" | "import" | "tournament";
 export type Env = "prod" | "test";
@@ -34,7 +35,9 @@ export function sourceOf(r: RoundRecord): Source {
  *  round whose card is filed to the league: its authority, statistics and handicap rules stay those of a casual round
  *  (sourceOf, set by the server), but the golfer played a league round and History and Stats list it as one. The
  *  marker is the public league-start note the round itself carries (`league.code`). */
-export function playedAsOf(r: RoundRecord): Source {
+export type PlayedAs = Source | "simulator";
+export function playedAsOf(r: RoundRecord): PlayedAs {
+  if (isSimulator(r)) return "simulator";
   const s = sourceOf(r);
   return s === "casual" && (r as any).league && typeof (r as any).league.code === "string" && (r as any).league.code ? "league" : s;
 }
@@ -136,7 +139,7 @@ export function isCompleteRound(r: RoundRecord): boolean {
 // WS-CUPSTATS — handicap eligibility is decided SEPARATELY from stats eligibility. Ryder Cup match play never
 // posts a differential (conceded holes/putts, no "most likely score" capture): a record marked
 // `handicapExcluded`, and every source "cup" record (fail closed), counts toward Stats but never the handicap.
-export function isHandicapExcluded(r: RoundRecord): boolean { return r.handicapExcluded === true || sourceOf(r) === "cup"; }
+export function isHandicapExcluded(r: RoundRecord): boolean { return r.handicapExcluded === true || sourceOf(r) === "cup" || isSimulator(r); }
 export function eligibleForHandicap(r: RoundRecord): boolean {
   return !isHandicapExcluded(r) && !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && hasUsablePar(r);
 }
@@ -244,14 +247,14 @@ export function isProvisional(r: RoundRecord): boolean { return (r as any).provi
 // individually eligible, finalized, and NOT provisional. Participation-only (scramble) and provisional
 // managed records are excluded here but remain in the full history for display.
 export function eligibleForIndividualStats(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
-  return dedupeRecords(rounds).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r) && hasUsablePar(r));
+  return dedupeRecords(rounds).filter((r) => !isSimulator(r) && !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r) && hasUsablePar(r));
 }
 // B5 §2D — GROSS-score eligibility is BROADER than par-dependent eligibility: a completed gross-only import
 // (par unknown) still has a valid total, so it counts toward gross personal bests — but NOT to-par, birdie/
 // eagle or handicap metrics (those need par and use eligibleForIndividualStats / eligibleForHandicap). This
 // set is the same as individual-stats eligibility WITHOUT the usable-par requirement.
 export function eligibleForGrossStats(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
-  return dedupeRecords(rounds).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r));
+  return dedupeRecords(rounds).filter((r) => !isSimulator(r) && !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r));
 }
 // The STRICTER set used to derive the (unofficial) handicap differential — complete rounds only.
 export function eligibleForHandicapInput(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
@@ -272,9 +275,10 @@ export function isCasual(r: RoundRecord): boolean { return sourceOf(r) === "casu
 // Candidates a signed-in golfer may CHOOSE to associate: untagged (true guest) CASUAL rounds only. Rounds
 // tagged to another account are never offered (no shared-device contamination). MANAGED rounds are NOT
 // here — managed participation associates through the Phase A account↔slot proof, not device possession
-// (possessing a cached scorecard is not managed ownership proof).
+// (possessing a cached scorecard is not managed ownership proof). A simulator round logged before signing in is the
+// golfer's own entry like a casual round, so it is offered too.
 export function unassociatedGuestCasual(rounds: RoundRecord[]): RoundRecord[] {
-  return (rounds || []).filter((r) => r && r.code && !r.acct && isCasual(r));
+  return (rounds || []).filter((r) => r && r.code && !r.acct && (isCasual(r) || isSimulator(r)));
 }
 
 // On sign-in / account switch: keep this account's own rounds + untagged guest rounds; DROP any round

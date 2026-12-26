@@ -57,6 +57,7 @@ import { handleStoreAdmin, journalEnabled } from "./storeRelease.ts"; // STORE2
 import { adminCfg, adminRouteRole, keyFingerprint, ADMIN_TOKEN_PREFIX, type AdminRole } from "./adminAuth"; // P12R3
 import { entitlementCheck, notEntitled, type Feature } from "./entitlements"; // P12 final (H)
 import { opsOn, opsCount, opsFlush } from "./opsHealth"; // P12 final (H)
+import { scanSimCard } from "./simScan.ts"; import { intakeSim } from "./simIntake.ts"; // simulator golf
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
@@ -2104,6 +2105,7 @@ const app = {
         if (buf.byteLength > SCAN_MAX_BYTES) return Response.json({ error: "too-large" }, { status: 413 });
         if (buf.byteLength < 100) return Response.json({ error: "unreadable" }, { status: 422 });
         const bytes = new Uint8Array(buf);
+        if (url.searchParams.get("kind") === "sim") return await scanSimCard(env.AI, bytes); // simulator card: same limits, its own reader
         const image = [...bytes];
         let bin = ""; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
         const dataUrl = `data:image/jpeg;base64,${btoa(bin)}`;
@@ -2978,7 +2980,8 @@ const app = {
       // WS-SV — a client-authored record (historical entry / scorecard import) has no live round that validated its
       // edits, so the account store validates it: putts above strokes are refused with the holes to fix (cells that
       // are identical in the already-stored copy are grandfathered and stay flagged, never rewritten).
-      const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json", ...(clientAuthored ? { "x-sv-validate": "1" } : {}) }, body: JSON.stringify(snap) });
+      const sm = intakeSim(snap, clientAuthored); if (sm && "res" in sm) return sm.res; // simulator round: checked and stored sealed (worker/simIntake.ts)
+      const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json", ...(clientAuthored ? { "x-sv-validate": "1" } : {}) }, body: JSON.stringify(sm ? sm.snap : snap) });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
     if (path === "/api/account/round" && request.method === "DELETE") {
