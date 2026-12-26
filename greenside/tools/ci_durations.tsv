@@ -235,7 +235,7 @@ suite	worker/rv2_league_guard_test.mjs	9	13
 suite	scripts/check_merge_markers.sh	0	1
 suite	worker/xg_pickqueue_test.mjs	0	49
 suite	worker/pick_ops_test.mjs	1	54
-suite	worker/privx_matrix_test.mjs	5	97
+suite	worker/privx_matrix_test.mjs	5	109
 suite	worker/wca_validation_test.mjs	7	38
 suite	worker/qa4_parorder_test.mjs	17	47
 suite	worker/release_guard_test.mjs	4	133
@@ -293,11 +293,11 @@ gate	ux/p11_reconcile_app_test.mjs	9	16
 gate	ux/p11_mapper_app_test.mjs	8	20
 gate	ux/wsg_brand_app_test.mjs	23	126
 gate	ux/wsg_friends_app_test.mjs	11	62
-gate	ux/p13_play_app_test.mjs	25	51
+gate	ux/p13_play_app_test.mjs	15	55
 gate	ux/privx_signup_app_test.mjs	65	12
 gate	ux/gap1_holeview_app_test.mjs	18	71
 gate	ux/gap1_mapdiag_app_test.mjs	49	78
-gate	ux/gap4_sandbox_app_test.mjs	13	42
+gate	ux/gap4_sandbox_app_test.mjs	13	43
 gate	ux/gap4_account_app_test.mjs	13	54
 gate	ux/prem_golfer_app_test.mjs	182	4522
 gate	ux/prem_compete_app_test.mjs	118	6609

@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, Flag, Calendar, QrCode, MapPin, Copy, Check, Users, Building2, Image as ImageIcon } from "lucide-react";
+import { ChevronLeft, Flag, Calendar, QrCode, MapPin, Copy, Check, Users, Building2, Image as ImageIcon, Send } from "lucide-react";
 import { EventBrandSheet } from "../components/EventBrand";
 import { QRCodeSVG } from "qrcode.react";
 import QrShare from "../components/qr/QrShare"; // Workstream G
+import InviteSheet from "../components/invite/InvitePanel"; // P13-H
 import { computeStandings, computeTeams, fmtToPar } from "../lib/golf";
 import { getOutingDetail, setOutingSchedule } from "../lib/org";
 import { getAccount, authHeaders } from "../lib/account";
@@ -203,7 +204,7 @@ function OutingDetailBody(p: any) {
     pull(); const t = setInterval(pull, 20000);
     return () => { dead = true; clearInterval(t); };
   }, [p.orgId, p.code]);
-  const [brandOpen, setBrandOpen] = useState(false);
+  const [brandOpen, setBrandOpen] = useState(false), [inviting, setInviting] = useState(false);
   const rc = regCounts || {};
   const notArrived = regCounts ? Math.max(0, (rc.registered || 0) - (rc.checkedIn || 0)) : null;
   const goTo = (id: string) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
@@ -214,7 +215,9 @@ function OutingDetailBody(p: any) {
           {/* A club outing's title banner and leaderboard sponsor: the same sheet a tournament uses. A club outing had no
               way to set them (the sponsor tools in the scorecard need the organiser key of a golfer-made outing). */}
           {p.d.canManageEvents && <button className="cm-btn ghost sm" data-testid="od-brand" onClick={() => setBrandOpen(true)}><ImageIcon size={14} /> Sponsor and banner</button>}
+          {o.status !== "cancelled" && <button className="cm-btn ghost sm" data-testid="od-invite" onClick={() => setInviting(true)}><Send size={14} /> Invite</button>}
           <button className="cm-btn ghost sm" onClick={() => copy(p.joinLink, "join")}>{copied === "join" ? <Check size={14} /> : <Copy size={14} />} Join link</button></span></div>
+      {inviting && <InviteSheet to={`#/join/${o.code}`} title={o.name || "Golf outing"} text={`You're invited to ${o.name || "our golf outing"}. Pick your group here:`} onClose={() => setInviting(false)} />}{/* P13-H */}
       {brandOpen && <EventBrandSheet orgId={p.orgId} code={o.code} onClose={() => setBrandOpen(false)} />}
 
       <div className="od-nav">

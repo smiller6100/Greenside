@@ -7509,7 +7509,7 @@ button.fr-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .iv-hint { margin: 14px 0 0; font-size: 14px; line-height: 1.45; color: var(--mut); text-align: center; }
 .iv-hint b { color: var(--ink); white-space: nowrap; }
 
-.pl-home { margin: 0; padding: 6px 18px 0; }
+.pl-home { margin: 0; padding: 6px 18px 8px; }
 .pl-homeh { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .pl-homeh h2, .pl-h { margin: 0; font-family: var(--font-body, inherit); font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mut); }
 .pl-homeh a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-size: 14px; font-weight: 700; color: var(--ink); }

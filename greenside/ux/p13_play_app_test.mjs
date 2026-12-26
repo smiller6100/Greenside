@@ -143,6 +143,14 @@ ok((await people(A.pg, "none")).sort().join() === "Ben Ross,Cal" && !A.pg.url().
 await go(B.pg, "#/"); await B.pg.locator("[data-invite]").waitFor(); ok(true, "8: and Ben is told again");
 await go(A.pg, "#/friends"); await A.pg.locator('[data-testid="fr-friends"] button').first().click(); await A.pg.locator(T("fr-invite")).click(); await A.pg.locator(".selp", { hasText: "Ben Ross" }).waitFor(); ok(true, "8: Invite to play from a friend starts a plan with that friend on it");
 { const S = await phone(ANA, 320, 700, "apex"); await go(S.pg, "#/play"); await S.pg.locator(".pl-row").first().waitFor(); await layout(S.pg, "8 list 320 dark", "main.pl"); await shot(S.pg, "list_320_dark"); await S.pg.locator(".pl-row").first().click(); await plan(S.pg).waitFor(); await layout(S.pg, "8 plan 320 dark", T("pl-plan")); }
+
+// ---- 9. a tournament's organizer invites a friend; the friend opens it from Everyday golf ----
+{ const tn = await api("/api/tournaments/private", ANA, { cfg: { name: "Buddies Open", startsAt: Date.now() + 864e5, course: { customCard: { reason: "test scorecard" }, name: "Pine Hollow", holes: card }, checkin: "off" } }); await api(`/api/tournament/${tn.code}/organize`, ANA, { action: "publish" });
+  await go(A.pg, `#/t/${tn.code}/manage`); await A.pg.locator(T("tn-invite")).click(); const ts = A.pg.locator(T("invite-any")); await ts.locator(T("iv-friends")).click(); await ts.locator(".iv-f", { hasText: "Ben Ross" }).click(); await layout(A.pg, "9 tournament invite 390", T("invite-any")); await shot(A.pg, "tournament_invite_390");
+  await ts.locator(T("iv-send")).click(); await until(async () => /They'll see it when they open GS2/.test(await ts.innerText())); ok(/Sent\. They'll see it when they open GS2/.test(await ts.innerText()), "9: one friend is picked and told inside GS2, nowhere else");
+  const tl = decodeURIComponent(await ts.locator(".ci-mail").getAttribute("href")); ok(/Buddies Open/.test(tl) && /#\/i\/[A-Z0-9]{12}$/.test(tl) && !/manage/.test(tl), "9: the email names the tournament and carries only the invitation");
+  await go(B.pg, "#/play"); await B.pg.reload({ waitUntil: "load" }); await B.pg.locator("[data-invite]", { hasText: "Buddies Open" }).locator("a").click(); await B.pg.locator(T("invite-open")).click(); await B.pg.waitForURL(new RegExp(`#/t/${tn.code}$`)); await until(async () => /Buddies Open/.test(await B.pg.locator("body").innerText()));
+  ok(/Buddies Open/.test(await B.pg.locator("body").innerText()) && !(await B.pg.locator(T("tn-invite")).count()), "9: Ben lands on the tournament as a golfer, with none of the organizer's controls"); }
 ok(all.every((c) => c._dialogs.length === 0), `no browser dialog anywhere (${all.flatMap((c) => c._dialogs)})`);
 await browser.close(); await app.stop();
 console.log(`\nP13 invitations and planned rounds: ${PASS} passed, ${FAIL} failed`); process.exit(FAIL ? 1 : 0);
