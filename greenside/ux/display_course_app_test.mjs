@@ -402,7 +402,7 @@ ok(tc.ok && !!tkey, "the test club and its display link");
 // =========================================================== 11. STAFF: choose the course, Live Course with nobody out, TV mode chooser
 const org4 = (await post("/api/org/create", OWNER, { name: "Fresh Club" })).orgId;
 for (const [w, h, tag] of [[1280, 800, "1280"], [390, 844, "390"]]) {
-  const S = await ctxFor(w, h, { account: OWNER, plant: { "gs:org": org4 } }); const pg = S.pg;
+  const S = await ctxFor(w, h, { account: OWNER }); const pg = S.pg;
   const o = w === 1280 ? org4 : org; // desktop: a club with nothing set yet; phone: the club whose groups have all finished
   await pg.goto(`${base}/#/org`, { waitUntil: "load" });
   await pg.waitForSelector(".cm-side, .cm-botnav", { timeout: 15000 });

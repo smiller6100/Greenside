@@ -290,7 +290,7 @@ ok((await post(`/api/org/${org}/display-course`, OWNER, { courseId: SECOND.id, a
 
 // =========================================================== 5. STAFF Live Course WITH rounds present
 {
-  const S = await ctxFor(1440, 900, { account: OWNER, plant: { "gs:org": org } }); const pg = S.pg;
+  const S = await ctxFor(1440, 900, { account: OWNER }); const pg = S.pg;
   await pg.goto(`${base}/#/org`, { waitUntil: "load" }); await pg.waitForSelector(".cm-side, .cm-botnav", { timeout: 20000 });
   const sel = pg.locator('select[aria-label="Club"]'); await sel.waitFor({ timeout: 10000 }); await sel.selectOption(org); await pg.waitForTimeout(600);
   await pg.locator(".cm-side button, .cm-side a", { hasText: "Live Course" }).first().click();

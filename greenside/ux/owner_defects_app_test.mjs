@@ -338,12 +338,15 @@ if (ONLY.includes(2)) {
     await shot(pg, "2_tv_nocourse", "tv"); await D.ctx.close(); }
   // staff: Course Management > Clubhouse
   for (const [vp, [w, h]] of Object.entries(VIEW)) {
-    const D = await device(w, h, { account: OWNER, plant: { "gs:org": org } }); const pg = D.pg;
+    const D = await device(w, h, { account: OWNER }); const pg = D.pg;
     await pg.goto(`${base}/#/org`, { waitUntil: "load" }); await pg.waitForSelector(".cm-side, .cm-botnav", { timeout: 20000 });
     await step(2, `staff ${vp}: Clubhouse opens from Course Management`, async () => {
-      const hamb = pg.locator(".cm-hamb"); const pickClub = async () => { const sel = pg.locator('select[aria-label="Club"]:visible').first(); if (await sel.count()) { await sel.selectOption(org); await sleep(600); } };
-      await pickClub(); // desktop (and the production build on a phone): the club switcher is in the top bar
-      if (await hamb.isVisible().catch(() => false)) { await hamb.click(); await sleep(300); await pickClub(); if (!(await pg.locator(".cm-nav button:visible, .cm-nav a:visible", { hasText: "Clubhouse" }).count())) { await hamb.click(); await sleep(300); } }
+      // The owner has two clubs, so the picker always comes; it comes when the club list has been read. Waited for (it used to be
+      // skipped when it was not there yet, and the check then judged the other club), in the top bar or in a phone's menu.
+      const hamb = pg.locator(".cm-hamb"), sel = pg.locator('select[aria-label="Club"]:visible').first();
+      if (await hamb.isVisible().catch(() => false)) { await hamb.click(); await sleep(300); }
+      await sel.waitFor({ timeout: 10000 }); await sel.selectOption(org); await sleep(600);
+      if (await hamb.isVisible().catch(() => false) && !(await pg.locator(".cm-nav button:visible, .cm-nav a:visible", { hasText: "Clubhouse" }).count())) { await hamb.click(); await sleep(300); }
       await pg.locator(".cm-nav button:visible, .cm-nav a:visible, .cm-side button:visible", { hasText: "Clubhouse" }).first().click();
       await pg.waitForSelector(".pz-tv-empty, .dsp-map, .pz-tv-table", { timeout: 15000 }); return true; });
     await pg.waitForSelector(".dsp-map g.dsp-hn", { timeout: 8000 }).catch(() => {}); await sleep(400);

@@ -66,7 +66,7 @@ No new object class, migration, package or paid service.
   weather service has not been called from here: its answers were simulated in tests from its published format.
 
 ## 8. Results
-Run on 26 December 2026 on the application in `cb75ac1`. The commit after it changes one test and the documents.
+Run on 26 December 2026 on the application in `cb75ac1`. The commits after it change four tests and the documents, nothing in the application.
 
 | Gate | Result |
 |---|---|
@@ -102,6 +102,7 @@ desktop), personal and club tournament pages, outing join. Pictures of the caddi
 | `ux/p12r3_conflict_app_test.mjs` | one doubtful hole is held and the course is saved, instead of the whole course not being saved |
 | `worker/display_gap3_test.mjs` | its "no code in the answer" check searched map coordinates too, so an all-digit code could match by chance. It now reads every name, value and key, and proves it finds a code |
 | `ux/display_gap3_app_test.mjs` | same checks, read once the TV map's drawing matches its area. Recorded frame by frame at 3840x2160: for one frame after the live groups arrive the drawing is 1784 px high in a 1657 px area, then it follows. Failed once in six runs; it could not be made to fail on demand |
+| `ux/owner_defects_app_test.mjs` | same checks; waits for the club picker. It skipped the picker when the club list had not arrived and then judged the owner's other club. Failed on GitHub at `1df124c`; with a list slowed by 3 seconds the old test fails the same way and the new one passes |
 | `worker/p12f_commercial_test.mjs` | a new round now looks up its map, so the null rate is measured on a fresh server |
 | Tournament, dashboard and sandbox gates | staff pages use the club address; new overview wording |
 
