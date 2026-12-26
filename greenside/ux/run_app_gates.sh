@@ -90,6 +90,9 @@ ux/pickq_identity_app_test.mjs
 ux/held_scores_app_test.mjs
 ux/perf8_pwa_test.mjs
 ux/acc_course_app_test.mjs
+ux/p13_nav_app_test.mjs
+ux/p13_cmdash_app_test.mjs
+ux/ctx9_app_test.mjs
 "
 LOGS="${GATE_LOG_DIR:-/tmp/gs2_app_gates}"; mkdir -p "$LOGS"; JOBS="${JOBS:-1}"
 LIST=$(echo "$GATES" | grep -v '^$')

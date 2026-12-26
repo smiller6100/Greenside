@@ -226,9 +226,9 @@ try {
     const chips = await D.pg.locator(".t5-orgtour-row .cc-chip").allInnerTexts();
     ok(chips.includes("Live") && chips.some((c) => /Registration open|Scheduled/.test(c)), `Tournaments: rows use the shared public status words (${chips.join(" / ")})`);
     await shot(D.pg, "cm_tournaments_1280_signature");
-    await D.pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); await D.pg.waitForSelector(".cc-row");
+    await D.pg.locator(".cm-side .cm-nav button", { hasText: "Leagues" }).click(); await D.pg.waitForSelector(".cc-row");
     ok(await D.pg.locator(".ev-row", { hasText: "Tuesday League" }).count() === 1, "Leagues: the shared event row");
-    await D.pg.locator(".cc-switch button", { hasText: "Ryder Cup" }).click(); await D.pg.waitForSelector(".ev-row");
+    await D.pg.locator(".cm-side .cm-nav button", { hasText: "Ryder Cup" }).click(); await D.pg.waitForSelector(".ev-row");
     ok(await D.pg.locator(".ev-row", { hasText: "Lakeside Member Cup" }).count() === 1, "Ryder Cup: the shared event row");
     await shot(D.pg, "cm_cups_1280_signature");
     await D.pg.locator(".cm-side .cm-nav button", { hasText: "Settings" }).click(); await sleep(400);
@@ -347,7 +347,7 @@ try {
   }
   for (const [w, h] of [[390, 844], [1280, 900]]) {
     const Z = await ctxFor(OWN, { w, h, init: INIT, zoom: 1.3 });
-    for (const [lab, url, sel] of [["CM overview", "#/org/overview", ".cm-hero"], ["CM compete", "#/org/tournaments", ".cc-switch"], ["History", "#/history", ".hist-card"], ["Stats", "#/stats", ".dash-head"]]) {
+    for (const [lab, url, sel] of [["CM overview", "#/org/overview", ".cm-hero"], ["CM compete", "#/org/tournaments", ".t5-orgtour"], ["History", "#/history", ".hist-card"], ["Stats", "#/stats", ".dash-head"]]) {
       await Z.pg.goto(`${base}/${url}`); await Z.pg.waitForSelector(sel, { timeout: 12000 }); await sleep(400);
       ok(await hOverflow(Z.pg) <= 1, `1.3x text ${w} ${lab}: no horizontal overflow`);
       if (lab === "CM compete" && w === 390) { const c = await Z.pg.evaluate(() => [...document.querySelectorAll(".cc-switch button")].filter((b) => b.scrollWidth > b.clientWidth + 1).length); ok(c === 0, `1.3x text 390: the Compete switch still fits (${c} clipped)`); }

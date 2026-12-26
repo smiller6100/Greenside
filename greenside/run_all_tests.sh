@@ -225,6 +225,7 @@ bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
 bundle worker/_games9_entry.ts        games9_bundle.mjs   # GAMES9
 bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
+bundle worker/_p13nav_entry.ts       p13nav_bundle.mjs # P13 addresses + Course Management figures
 bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement + hole association
 bundle worker/_rv1_entry.ts           rv1_bundle.mjs --alias:react=./worker/_mock_react.mjs   # RV1
@@ -440,6 +441,7 @@ run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 run "PREMIUM ops staff roster names" "node" worker/prem_ops_staffnames_test.mjs
 run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
+run "P13 personal and Course Management addresses, dashboard figures, golfer view of a club event" "node" worker/p13_cmdash_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
 run "MODAL9 popup dismissal contract (static)" "node" worker/modal9_static_test.mjs
 run "LOAD9 loading: 4404 socket, durable push skip, loader contract" "node" worker/load9_unit_test.mjs

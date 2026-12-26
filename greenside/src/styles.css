@@ -5454,6 +5454,8 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
   .cc-switch button svg { display: none; }
 }
 @container (max-width: 340px) { .cc-switch button em { display: none; } .cc-switch button { font-size: 12px; padding: 8px 2px; } }
+/* Large text on a small phone: four formats become two rows of two instead of cut names. */
+@container (max-width: 285px) { .cc-switch { flex-wrap: wrap; } .cc-switch button { flex: 1 1 40%; } }
 /* One event row for every Course Management list */
 .ev-row { text-decoration: none; color: inherit; }
 .ev-tail { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; color: var(--mut); }

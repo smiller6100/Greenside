@@ -197,6 +197,7 @@ suite	worker/round8_resume_test.mjs	0	31
 suite	worker/facsec8_test.mjs	7	76
 suite	worker/prem_ops_staffnames_test.mjs	1	10
 suite	worker/ctx9_test.mjs	5	74
+suite	worker/p13_cmdash_test.mjs	1	39
 suite	worker/perf8_unit_test.mjs	0	62
 suite	worker/modal9_static_test.mjs	1	770
 suite	worker/load9_unit_test.mjs	8	57
@@ -315,3 +316,6 @@ gate	ux/held_scores_app_test.mjs	42	58
 gate	ux/perf8_pwa_test.mjs	45	36
 gate	ux/test_site_app_test.mjs	62	46
 gate	ux/test_site_own_app_test.mjs	45	47
+gate	ux/p13_nav_app_test.mjs	21	96
+gate	ux/p13_cmdash_app_test.mjs	16	64
+gate	ux/ctx9_app_test.mjs	30	55
