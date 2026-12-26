@@ -543,21 +543,20 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // Likewise the totals card may not run under the B/C/F panel (--gm-panel-r caps its width) and, in landscape, the
   // dock keeps clear of the card's real width (--gm-tot-w) instead of an assumed 170px.
   const hasTot = !!(players && players.length > 0 && !capture);
-  const panelFullH = useRef(0);
   useEffect(() => {
     const root = rootRef.current;
     if (!root || typeof ResizeObserver === "undefined") return;
     const q = (s: string) => root.querySelector(s) as HTMLElement | null;
     const set = () => {
       const top = q(".glmap-top"), panel = q(".glmap-panel"), tot = q(".glmap-tot"), dock = q(".glmap-dock") || q(".glmap-attrib");
-      // A short map (small phone, larger text, landscape) drops the panel's secondary rows (club tip, origin caption)
-      // rather than letting the panel run into the dock. The full height is remembered while it's shown, so hiding
-      // the rows can't flip the decision back (no flicker).
+      // A short map (small phone, larger text, landscape) makes the panel shorter rather than letting it run into what is
+      // below it: first the captions step aside and the caddie keeps its plays-like and club ("tight"); only when that
+      // still does not fit does the caddie go too ("tightest"). Each size is measured before anything is painted.
       if (panel && dock) {
-        const tight = root.classList.contains("gm-tight");
-        if (!tight) panelFullH.current = panel.offsetHeight;
-        const need = panel.offsetTop + panelFullH.current + 8 > dock.offsetTop;
-        if (need !== tight) root.classList.toggle("gm-tight", need);
+        const below = [dock, q(".gsl-imgchip")].filter((e): e is HTMLElement => !!e && e.offsetHeight > 0 && e.getBoundingClientRect().left < panel.getBoundingClientRect().right).map((e) => e.getBoundingClientRect().top - root.getBoundingClientRect().top);
+        const limit = Math.min(root.clientHeight - 28, ...below), fits = () => panel.offsetTop + panel.offsetHeight + 8 <= limit;
+        root.classList.remove("gm-tight", "gm-tightest");
+        if (!fits()) { root.classList.add("gm-tight"); if (!fits()) root.classList.add("gm-tightest"); }
       }
       if (top) root.style.setProperty("--gm-top-b", `${Math.round(top.offsetTop + top.offsetHeight + 8)}px`);
       if (panel && panel.offsetWidth) root.style.setProperty("--gm-panel-r", `${Math.round(panel.offsetLeft + panel.offsetWidth)}px`);
@@ -568,7 +567,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     const ro = new ResizeObserver(set);
     [root, q(".glmap-top"), q(".glmap-panel"), q(".glmap-tot"), q(".glmap-dock")].forEach((e) => { if (e) ro.observe(e); });
     return () => ro.disconnect();
-  }, [!!nav, hasTot, capture]);
+  }, [!!nav, hasTot, capture, imagery]);
 
   // CAPTURE setup ("Map this hole"). The capture mount remounts per hole (its React key includes the hole),
   // so this runs once per mount once the map is ready: show the hole geometry, frame it, and drop the two

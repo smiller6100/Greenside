@@ -51,7 +51,13 @@ console.log("A. everyday golf, 155 out, 12 mph into the golfer");
   ok(/Wind: 12 mph into you/.test(s) && /Plays like 17\d/.test(s) && /Reading from Waukesha County Airport, 6 miles away, 2[23] min ago/.test(s), `A: the reasons, and the wind's own source, distance and age (${s.slice(0, 260)})`);
   ok(/Wind where you stand can differ/.test(s) && !/(accurate|exact|guarantee)/i.test(s), "A: the report is not presented as the wind on the hole");
   ok(!(await small(pg)).length && !(await wide(pg)), `G: every control is at least 44 px and fits the phone (${(await small(pg)).join(", ")})`); await shot(pg, "caddie_sheet_390");
-  console.log("B. the lie");
+  console.log("A2. the phone turned sideways, and a short map with larger text");
+for (const [w, h, z] of [[844, 390, 1], [667, 375, 1], [320, 568, 1], [390, 844, 1.3]]) { const { ctx, pg } = await view(); await gps(pg); await pg.setViewportSize({ width: w, height: h }); if (z !== 1) await pg.evaluate((k) => { document.documentElement.style.zoom = String(k); }, z); await pg.waitForTimeout(700);
+  const g = await pg.evaluate(() => { const b = (s) => { const e = document.querySelector(s); if (!e || !e.offsetHeight) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, h: r.height, w: r.width }; }; const hit = (p, q) => p && q && p.l < q.r - 1 && q.l < p.r - 1 && p.t < q.b - 1 && q.t < p.b - 1; const p = b(".glmap-panel");
+    return { cad: b("[data-testid=caddie-block]"), over: [".glmap-dock", ".gsl-imgchip", ".glmap-top"].filter((s) => hit(p, b(s))) }; });
+  ok(!g.over.length, `A2: ${w}x${h} x${z}: the distances cover nothing else (${g.over})`); ok(h === 568 || g.cad && g.cad.h >= 43.5 && /Plays 17/.test(await text(pg.locator(T("caddie-block")))) && /5 iron/.test(await text(pg.locator(T("caddie-block")))), `A2: ${w}x${h}: plays-like and the club are still there and tappable (${JSON.stringify(g.cad)})`);
+  await shot(pg, `caddie_${w}x${h}`); if (g.cad) { await openIt(pg); ok(!(await wide(pg)), `A2: ${w}x${h} x${z}: the reasons open and fit`); } else console.log(`  note: ${w}x${h} x${z}: no room for the caddie`); await ctx.close(); }
+console.log("B. the lie");
   ok(await pg.locator(".cad-lie button.on").innerText() === "Fairway" && await club(pg) === "5 iron", "B: the fairway is read from the map");
   await pg.locator(".cad-lie button", { hasText: "Rough" }).click(); const rough = await club(pg); ok(rough === "4 hybrid", `B: one tap says rough and the club changes (${rough})`);
   await pg.locator(".cad-lie button", { hasText: "Rough" }).click(); ok(await club(pg) === "5 iron", "B: tapping it again goes back to the map");

@@ -20,6 +20,15 @@ phone or desktop size; none is a physical iPhone or WebKit (WebKit is not availa
 | Personal Tournaments opened Course Management | the page drew club controls from the account's role; the earlier fix covered leagues and cups only | the gate that covered it asserted the wrong behaviour, and was never registered to run | `ux/p13_nav_app_test.mjs` (10 failures on the old code) |
 | Privacy switches looked off when on | a style conflict | tests read the value, not the colour | `ux/wsg_friends_app_test.mjs` |
 
+**Found by this package's own final checks, and fixed**
+| Defect | Why it was missed | Now covered by |
+|---|---|---|
+| A screen reader read the caddie block, map markers and event rows wrongly | neither audit opened a Package 13 screen, or a mapped hole | both audits now open planned rounds, invitations, simulator entry and the caddie (14 states and 8 screens added) |
+| An invited golfer was asked to join an outing without its name or course | the path had not been walked to the end | `ux/p13_play_app_test.mjs` section 10 |
+| "Request sent" appeared before the list showed it | only visible on a busy machine | `ux/wsg_friends_app_test.mjs`, under load |
+| On a phone turned sideways the caddie disappeared (a short map hid it) | the caddie was checked upright only | `ux/p13_caddie_app_test.mjs` section A2, the personal-screens gate sideways |
+| Sign-up fields were 43 px, one caddie button 37 px at 320 px wide | same | the same two gates |
+
 **QA changes from this (Workstream F).** Tests now include the real course records, not only tidy ones. Seven gates that existed
 but never ran are registered. Every registered gate is kept away from the live site by a checked guard. The deploy safeguard now
 checks the friendship rule in each route, not once per file.
@@ -62,11 +71,14 @@ RESULTS
 ## 9. Test expectations changed, and why
 | Test | Change |
 |---|---|
+| `ux/premium_checks.mjs` (iPhone notch rule) | the map picture itself may run edge to edge, as it is meant to. Every control on it is still checked |
 | `ux/ctx9_app_test.mjs` section 9 | inverted: it required the Course Management link the owner reported |
 | Friends suites | asking back is no longer acceptance; six switches |
 | `worker/p11_corpus_test.mjs` | replacing a card no longer demands written evidence. Correcting single values on a verified card keeps it verified; swapping the whole card without evidence still drops it. **Please review this rule** |
 | Administrator gates | typed reasons removed where the action is routine; every action is still logged |
 | `worker/b5_bag_test.mjs`, `worker/format_parity_test.mjs`, `ux/hole_parity_test.mjs` | the caddie replaced "nearest number": it compares where a shot finishes, keeps the driver on the tee, and is off in tournaments |
+| `ux/p12r3_conflict_app_test.mjs` | one doubtful hole is held and the course is saved, instead of the whole course not being saved |
+| `worker/display_gap3_test.mjs` | its "no code in the answer" check searched map coordinates too, so an all-digit code could match by chance. It now reads every name, value and key, and proves it finds a code |
 | `worker/p12f_commercial_test.mjs` | a new round now looks up its map, so the null rate is measured on a fresh server |
 | Tournament, dashboard and sandbox gates | staff pages use the club address; new overview wording |
 
@@ -89,6 +101,8 @@ RESULTS
 - An ordinary round filed to a league afterwards was played with the caddie available. Only rounds started from the league are restricted.
 - If released and rolled back: private things stay private and rounds are safe. The older version does not show the "estimate" mark on clubs, planned rounds
   or invitations, and ignores "don't let people find me".
+- On the very smallest screens (320 px wide, first iPhone SE size) the caddie gives way to the distances when a satellite notice takes the space; at
+  130% zoom the score bar is crowded there, as it is on the live version.
 - Score and stat entry work offline; Edit round, players, contests and chat still do not queue offline.
 
 ## 13. iPhone checklist
