@@ -269,8 +269,13 @@ async function auditOne(st, [cn, w, h, ap, safe]) {
     if (st.act) { await settle(pg, st.preReady || null); try { await st.act(pg); } catch (e) { found.flow.push("step: " + String(e.message || e).split("\n")[0].slice(0, 140)); } }
     if (!(await settle(pg, st.ready || null))) found.flow.push(`never settled${st.ready ? " on " + st.ready : ""}`);
     // entrance animations (frame reveal, sheet slide-up, celebration) have finished: the audit reads the resting screen
-    await pg.waitForFunction(() => document.getAnimations().every((x) => x.playState !== "running" || !(x.effect && Number.isFinite(x.effect.getComputedTiming().endTime))), null, { timeout: 4000 }).catch(() => {});
-    await sleep(350);
+    // P15: and the loader has handed over. A screen whose code arrives late replaces the loader after the page first looked
+    // settled, and its hand-off fade was then measured half way (reproduced by delaying it). Quiet = both, for 350 ms.
+    await pg.waitForFunction(() => {
+      const busy = document.documentElement.classList.contains("gsl-reveal") || !!document.querySelector("#root .gsl:not(.gsl-problem):not(.gsl-mapcover), #root .perf8-fb")
+        || document.getAnimations().some((x) => x.playState === "running" && x.effect && Number.isFinite(x.effect.getComputedTiming().endTime));
+      const now = performance.now(); if (busy || window.__pcQuiet == null) window.__pcQuiet = now; return !busy && now - window.__pcQuiet >= 350;
+    }, null, { timeout: 6000, polling: 50 }).catch(() => {});
     const a = await pg.evaluate(inPageAudit, { safe });
     if (SHOTDIR) await pg.screenshot({ path: join(SHOTDIR, `${st.id}__${cn}.png`) }).catch(() => {});
     if (a.overflow) found["h-overflow"].push(`${a.overflow.scrollWidth} > ${a.overflow.width} ${a.overflow.culprits.join("; ")}`);

@@ -26,6 +26,8 @@ Reviewed candidate `16ea5ee`. Production stays `0e5f7df` (Package 14), which is 
 
 **Found by the regression and repaired:** when a golfer withdrew while a board was being built, the round was gone but its anonymous tracking number was still in that one answer. Marks, sightings, numbers and links of a round that has left now leave with it.
 
+**One browser check was measuring too early:** `prem_compete` once read a screen during its 0.2 second fade-in, when the screen's code arrived late. Reproduced by delaying it; the check now waits for the loader to hand over. The contrast limit is unchanged and the screen at rest passes.
+
 **Limits.** Reopening a final week or Cup withdraws its final status, so it can then be deleted; a reopening is recorded. A long but possible par 4 on a course with no map par is not questioned. The estimate treats a par 3 over 280 yards from a full-length tee as in doubt (the owner's existing limit); the few real ones are left out of it. Position is checked for US addresses only. Physical iPhone: not tested.
 
 ## Package 15: Site-Wide Refinement and Live Course Operations (development only; NOT deployed; for ChatGPT's review and the owner's authorization)
