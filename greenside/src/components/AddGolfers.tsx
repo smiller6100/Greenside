@@ -190,10 +190,13 @@ export default function AddGolfers({ open, onClose, onConfirm, friends, recent, 
   const canGuest = !!typed && !typed.startsWith("@") && !existingKeys.has(typedKey) && !cards.some((c) => c.key === typedKey);
   const addGuest = () => { if (!canGuest || !canAddMore) return; toggle({ key: typedKey, name: typed, kind: "guest" }); clearTo(); };
 
-  // Enter prefers a registered-golfer result over creating a guest, so a search is never lost to a guess.
+  // Enter never guesses between people. An exact username is that golfer; one word that could be a username is looked up
+  // first; when golfers were found by name the keyboard gets out of the way so one can be tapped; else it is a guest.
   const onEnter = () => {
-    if (hits[0]) { if (!on.has(hits[0].key)) toggle(hits[0]); clearTo(); return; }
-    if (canLookup && !found) { if (!searching) void runLookup(); return; }
+    const exact = hits.find((h) => h.user === uq);
+    if (exact) { if (!on.has(exact.key)) toggle(exact); clearTo(); return; }
+    if (hits.length) { inputRef.current?.blur(); return; }
+    if (canLookup && !found && /^[a-z0-9_]{3,20}$/.test(uq)) { if (!searching) void runLookup(); return; }
     addGuest();
   };
 

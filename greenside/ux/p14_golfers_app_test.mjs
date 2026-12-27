@@ -115,6 +115,8 @@ let CODE = "", TOKEN = "";
   ok((await row(pg, "Gil Guest").count()) === 1 && (await row(pg, "Gil Guest").getAttribute("aria-pressed")) === "true" && (await row(pg, "Gil Guest").locator("em").innerText()) === "Guest", "a guest typed in is one selected card in the list");
   await type(pg, "@rae_golf"); await row(pg, "Rae Quinn").waitFor(); await row(pg, "Rae Quinn").tap(); await type(pg, "");
   ok((await row(pg, "Rae Quinn").count()) === 1 && (await pg.locator(".ag-row.on").count()) === 4, "a golfer found by username joins the same list once");
+  await type(pg, "Walter Two-Names"); await pg.keyboard.press("Enter");
+  ok((await row(pg, "Walter Two-Names").getAttribute("aria-pressed")) === "true", "a name and Enter adds a guest at once, without waiting for a search"); await row(pg, "Walter Two-Names").tap();
   await type(pg, "gil guest"); ok((await pg.locator(".ag-guest").count()) === 0, "the same guest cannot be added twice"); await type(pg, "");
   ok((await pg.locator(".ag-row").evaluateAll((e) => e.every((x) => x.getBoundingClientRect().height >= 44))) && !(await wide(pg)), "cards are 44px targets and nothing is wider than the phone");
   await shots(pg, "1_add_golfers");
