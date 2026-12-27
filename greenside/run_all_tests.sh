@@ -209,6 +209,7 @@ bundle worker/tournament.ts         tourengine_bundle.mjs
 bundle worker/_t5_entry.ts          t5formats_bundle.mjs   # WS-T5
 bundle worker/_pstats_entry.ts      pstats_bundle.mjs
 bundle worker/_sim_entry.ts         sim_bundle.mjs   # simulator golf
+bundle worker/_past_entry.ts        past_bundle.mjs   # Add a past round: one card
 bundle worker/_cupstats_entry.ts    cupstats_bundle.mjs   # WS-CUPSTATS
 bundle src/lib/tourFormats.ts       tourformats_bundle.mjs
 bundle src/lib/roundDelta.ts        rounddelta_bundle.mjs   # WS-DELTA
@@ -352,6 +353,7 @@ run "WS-SV stats exclude impossible values" "node" worker/ws_sv_stats_test.mjs
 run "WS-SV score/stat integrity (server paths)" "node" worker/ws_sv_integrity_test.mjs
 run "SV2 putts/strokes corrections (every format)" "node" worker/ws_sv2_corrections_test.mjs
 run "Simulator golf: record, card reader, statistics" "node" worker/sim_unit_test.mjs
+run "Add a past round: one card, outdoor or simulator" "node" worker/past_card_test.mjs
 run "Simulator golf: scan route, storage, privacy" "node" worker/sim_routes_test.mjs
 run "WS-CUPSTATS cup history export" "node" worker/ws_cupstats_test.mjs
 run "CUPSTATS2 cup history integrity" "node" worker/ws_cupstats2_test.mjs

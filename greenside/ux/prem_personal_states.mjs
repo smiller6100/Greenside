@@ -172,6 +172,6 @@ export function personalRoutes(add) {
   // ---- add a past round ----
   add("pp_import", "Add a past round", "rich", "#/import", { ...o });
   add("pp_import_manual", "Add a past round", "rich", "#/import", { ...o, ready: ".imp-review", act: click(".imp-opt:has-text('Enter it by hand')") });
-  add("pp_import_manual_9", "Add a past round", "rich", "#/import", { ...o, ready: ".imp-review", act: async (p) => { await p.locator(".imp-holes button", { hasText: "9" }).click(); await p.locator(".imp-opt", { hasText: "Enter it by hand" }).click(); } });
+  add("pp_import_manual_9", "Add a past round", "rich", "#/import", { ...o, ready: ".imp-review", act: async (p) => { await p.locator(".imp-holes button", { hasText: "Front 9" }).click(); await p.locator(".imp-opt", { hasText: "Enter it by hand" }).click(); } });
   add("pp_import_out", "Add a past round", "out", "#/import", { ...o });
 }

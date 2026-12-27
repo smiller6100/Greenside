@@ -10,11 +10,13 @@ export const SimIcon = ({ size = 14 }: { size?: number }) => <MonitorPlay size={
 const fmtPar = (n: number) => (n > 0 ? `+${Math.round(n)}` : n < 0 ? `${Math.round(n)}` : "E");
 const fmtDay = (t: number) => (t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
 
-/** The one switch that makes a round a simulator round: starting one (Home) and adding a past one (Add a past round). */
+/** The one switch that makes a round a simulator round, on Add a past round. */
 export function SimSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   return <label className="fr-toggle sim-switch"><SimIcon size={18} /><span>Simulator round<small>Kept out of handicaps</small></span><input type="checkbox" role="switch" className="gs-switch" data-testid="sim-switch" checked={on} onChange={(e) => onChange(e.target.checked)} /></label>;
 }
 
+/** A round saved as a total, outdoor or simulator. */
+export const TotalCard = ({ gross, par, holes }: { gross: number; par?: number; holes: number }) => <div className="sim-total" data-testid="sim-total-card"><b>{gross}</b>{par != null && <em>{fmtPar(gross - par)}</em>}<span>{holes} holes, total only</span></div>;
 /** A saved simulator round, opened from History. `snap` is the opened record (lib/simRecord openSim). */
 export function SimDetail({ snap }: { snap: any }) {
   const s = snap.sim, set = simSettings(s);
@@ -22,7 +24,7 @@ export function SimDetail({ snap }: { snap: any }) {
     <div className="sim-detail" data-testid="sim-detail">
       <p className="sim-tags"><span className="hist-badge t-simulator"><SimIcon /> Simulator</span>{set.map((x) => <span key={x} className="sim-tag">{x}</span>)}</p>
       {isSimTotalOnly(snap)
-        ? <div className="sim-total" data-testid="sim-total-card"><b>{s.gross}</b>{s.par != null && <em>{fmtPar(s.gross - s.par)}</em>}<span>{s.holes} holes, total only</span></div>
+        ? <TotalCard {...s} />
         : <RoundSnapshot snap={snap} board={false} partialNote={<p className="scard-note">Blank holes were not recorded.</p>} />}
     </div>
   );

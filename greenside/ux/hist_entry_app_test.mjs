@@ -193,9 +193,9 @@ const active = (pg) => pg.evaluate(() => { const a = document.activeElement; ret
   ok(await pg.locator(".imp-dup").count() === 1, "duplicate (same course + date + scores) is detected");
   ok(await pg.locator(".imp-save").isDisabled(), "saving waits for an explicit duplicate decision");
   if (SHOTS) await pg.screenshot({ path: join(SHOTS, "entry_mobile_signature_duplicate.png"), fullPage: true });
-  await pg.getByRole("button", { name: "Update that import" }).click();
+  await pg.getByRole("button", { name: "Update it" }).click();
   await pg.locator(".imp-save").click(); await pg.waitForTimeout(1300);
-  ok((await rounds(pg)).filter((x) => x.source === "import").length === 1, "'Update that import' replaces rather than duplicating");
+  ok((await rounds(pg)).filter((x) => x.source === "import").length === 1, "'Update it' replaces rather than duplicating");
   await ctx.close();
 }
 

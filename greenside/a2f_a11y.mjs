@@ -19,6 +19,7 @@ const { WebSocketServer } = reqOr("ws", "/opt/npm-tools/node_modules/ws/index.js
 const axePath = (() => { try { return require.resolve("axe-core/axe.min.js"); } catch { return "/tmp/qrtools/node_modules/axe-core/axe.min.js"; } })();
 const axeSource = require("fs").readFileSync(axePath, "utf8");
 import { CADDIE_ROUND, openCaddie } from "./ux/prem_personal_states.mjs";
+import { openSimP14 } from "./worker/fixtures/sim_open_p14.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http"; import { readFileSync, existsSync } from "node:fs"; import { extname, join } from "node:path";
 
@@ -198,6 +199,7 @@ KEY.push(
   await post("/api/friends/request", ALEX, { username: "a11ysam" });
   const plan = (await post("/api/play", SAM, { holes: 18, date: day(5), time: "08:30", people: [{ name: "Cal" }] })).plan;
   const inv = await post("/api/invite", ALEX, { to: `#/r/${RCODE}`, key: "A".repeat(20) });
+  const simOpen = openSimP14({ code: "sim_a11y01", name: "Alder Creek", player: "Alex", at: Date.now(), acct: ALEX.id, scores: { 1: 5, 2: 4 } });
   const cad = await post("/api/round", SAM, CADDIE_ROUND("Sam Miller"));
   const cadInit = { [`gs:me:${cad.code}`]: "p1", [`gs:claimed:${cad.code}`]: "1", [`gs:creator:${cad.code}`]: "1", [`gs:admin:${cad.code}`]: cad.adminToken };
   const t = (id) => `[data-testid="${id}"]`, tap = (id) => async (page) => { await page.locator(t(id)).first().click({ timeout: 4000 }); await page.waitForTimeout(700); };
@@ -207,8 +209,8 @@ KEY.push(
     ["planned round (invite sheet)", `#/play/${plan?.id}`, { wait: 1500, before: tap("pl-invite"), expect: { sel: t("iv-code") } }],
     ["invitation landing", `#/i/${inv.token}`, { wait: 1500, expect: { sel: t("invite-landing") } }],
     ["simulator round (entry)", "#/import/sim", { wait: 1200, before: tap("sim-manual"), expect: { sel: t("sim-review") } }],
-    ["simulator round (Start form, switch on)", "#/", { wait: 1200, before: async (page) => { await page.locator(".sim-switch").click(); await page.waitForTimeout(500); }, expect: { sel: t("sim-start") } }],
-    ["simulator round (being played)", "#/", { wait: 1200, before: async (page) => { await page.locator(".sim-switch").click(); await tap("sim-start")(page); await page.waitForTimeout(900); }, expect: { sel: t("sim-live") } }],
+    ["add a past round (total only)", "#/import", { wait: 1200, before: async (page) => { await tap("sim-manual")(page); await tap("sim-mode-total")(page); }, expect: { sel: t("sim-gross") } }],
+    ["simulator round (being played)", `#/import/sim/${simOpen.code}`, { init: { "gs:rounds": JSON.stringify([simOpen]) }, wait: 1200, expect: { sel: t("sim-live") } }],
     ["friends (request waiting)", "#/friends", { wait: 1400, expect: { sel: t("fr-incoming") } }],
     ["Smart Caddie (hole view)", `#/r/${cad.code}`, { init: cadInit, wait: 900, before: openCaddie(false), expect: { sel: t("caddie-club") } }],
     ["Smart Caddie (reasons)", `#/r/${cad.code}`, { init: cadInit, wait: 900, before: openCaddie(true), expect: { sel: t("caddie-sheet") } }],

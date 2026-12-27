@@ -14,7 +14,8 @@ import { isCupRecord } from "../lib/cupRecords";
 import { useMediaQuery } from "../lib/useScrollLock"; // [DESK8] #24 list + detail side by side on desktop
 import { DESK_QUERY } from "../lib/deskNav";
 import { isSimulator, isSimTotalOnly, openSim } from "../lib/simRecord"; // Package 13 M: simulator rounds
-import { SimDetail, SimIcon } from "../components/SimBits";
+import { SimDetail, SimIcon, TotalCard } from "../components/SimBits";
+import { isRoundTotal, withTypedPar } from "../lib/pastCard";
 
 // Package A — one coherent personal golf history across GSS. Works on direct navigation (syncs on mount
 // when signed in); filters by type; team-only (scramble) rounds appear as participation, never with
@@ -66,7 +67,7 @@ function rowResult(r: RoundRecord): RowResult {
   // Never fabricate an individual score from a team ball.
   if (!isIndividualEligible(r)) return { status: { label: "Team round", tone: "team" } };
 
-  if (isSimTotalOnly(r)) { const { gross, par } = (r as any).sim; const d = par == null ? null : gross - par; return { gross: String(gross), toPar: d == null ? undefined : d > 0 ? `+${d}` : d < 0 ? String(d) : "E", status: { label: "Total only", tone: "done" } }; }
+  if (isSimTotalOnly(r) || isRoundTotal(r)) { const { gross, par } = (r as any).sim || (r as any).totalOnly; const d = par == null ? null : gross - par; return { gross: String(gross), toPar: d == null ? undefined : d > 0 ? `+${d}` : d < 0 ? String(d) : "E", status: { label: "Total only", tone: "done" } }; }
   const sc = (r.scores || {})[String(r.me)] || {};
   const holes: any[] = Array.isArray(r.course) ? holesFor<any>(r as any, String(r.me)) : []; // tee categories: the golfer's own par row
   // Validate every value: ignore blanks AND invalid entries (never silently coerce an invalid score to 0).
@@ -110,7 +111,7 @@ function rowTitle(r: RoundRecord): string {
 // on every sync — that made a November round read as its December sync date). No stored data is rewritten.
 function rowDate(r: RoundRecord): string { return fmtPlayedDate(r, "short"); }
 // Holes in this round's course layout (9 / 18), for the card metadata.
-function holeCount(r: RoundRecord): number { return isSimulator(r) ? (r as any).sim.holes : Array.isArray(r.course) ? r.course.length : 0; }
+function holeCount(r: RoundRecord): number { return isSimulator(r) ? (r as any).sim.holes : isRoundTotal(r) ? (r as any).totalOnly.holes : Array.isArray(r.course) ? r.course.length : 0; }
 
 const typeIcon = (s: string) => (s === "simulator" ? <SimIcon /> : s === "cup" || s === "tournament" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
 const typeLabel = (s: string) => (s === "simulator" ? "Simulator" : s === "outdoor" ? "Outdoor" : s === "tournament" ? "Tournament" : s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : s === "import" ? "Imported" : "Casual");
@@ -353,13 +354,13 @@ export default function History() {
           {/* PREMIUM (PA-14) — titled like its History row (a synced round's internal name, e.g. "Finished Round",
               no longer replaces the course); the course is not repeated when it already is the title. */}
           <p className="hint left">{[rowTitle(detail) !== detail.courseName ? (detail.courseName || null) : null, (detail as any).teeName ? `${(detail as any).teeName} tees` : null, fmtPlayedDate(detail, "long") || null, finished ? null : "in progress", (detail as any).cardFix ? "course or tee corrected" : null].filter(Boolean).join(" · ")}</p>
-          {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : isSimulator(detail) ? <SimDetail snap={detail} /> : <RoundSnapshot snap={detail} />}
+          {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : isSimulator(detail) ? <SimDetail snap={detail} /> : isRoundTotal(detail) ? <div className="sim-detail" data-testid="total-detail"><TotalCard {...(detail as any).totalOnly} /><p className="hint left">Not counted in your handicap or statistics.</p></div> : <RoundSnapshot snap={withTypedPar(detail)} />}
           {kindOf(detail) === "competition" && !isCupRecord(detail) && <p className="hint left">Scores in a competition are corrected by its organizer.</p>}
           <div className="hist-detail-acts">
             {/* P3 — later catalog association for a round imported without a course (scores keep their hole numbers). */}
-            {(detail as any).imported && !isSimulator(detail) && !(detail as any).courseId && <button className="primary" onClick={() => { location.hash = "#/import/attach/" + detail.code; }}><MapPin size={15} /> Attach the course</button>}
+            {(detail as any).imported && !isSimulator(detail) && !isRoundTotal(detail) && !(detail as any).courseId && <button className="primary" onClick={() => { location.hash = "#/import/attach/" + detail.code; }}><MapPin size={15} /> Attach the course</button>}
             {isCupRecord(detail) ? <button className="ghostbtn" onClick={() => { location.hash = "#/cup/" + (detail as any).cup.code; }}><Trophy size={15} /> Open the Cup</button>
-              : isSimulator(detail) && finished ? null
+              : (isSimulator(detail) || isRoundTotal(detail)) && finished ? null
               : finished
               ? <button className="ghostbtn" onClick={() => openLive(detail)}><Share2 size={15} /> Open live view</button>
               : <button className="primary" onClick={() => resume(detail)}><Play size={15} /> Resume scoring</button>}
