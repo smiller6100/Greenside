@@ -7538,3 +7538,7 @@ button.fr-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .pl .disclose + .primary, .pl .pl-more + .primary { margin-top: 18px; }
 .pl-homebtn { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; }
 .cmp-toggle { margin: 14px 0 16px; border-top: 1px solid var(--line); }
+
+/* P15-E — "Delete outing" on a club outing (the other three use their screen's own danger link) */
+.cm-btn.p15-del-out { color: var(--over-text); margin-top: 4px; min-height: 44px; }
+.p15-del:disabled { opacity: .6; }

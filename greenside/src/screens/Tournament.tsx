@@ -13,6 +13,7 @@ import { useHandicap } from "../lib/handicap";
 import { isPreStart, isOfficial, isLive, fmtRelPar, fmtHcp, parseIndex, HCP_SOURCE_LABEL, ROUND_STATUS_LABEL, type TourConfig } from "../lib/tournament";
 import { fmtToPar } from "../lib/golf";
 import { CompetitionHeader } from "../components/competition";
+import { forgetDeleted } from "../lib/compDelete"; // P15-E
 import { getTournament, registerTournament, playTournament, tourSelf, createTournament, tourAdmin, rememberTournament, knownTournaments, errText, fmtWhen, staffOnlyView, forgetTournament, personalView, type TourView, type KnownTour } from "../lib/tournamentApi";
 import { StatusChip, TnSheet, Seg } from "../components/tournament/TourPrimitives";
 import TourLeaderboard, { useMyRow } from "../components/tournament/TourLeaderboard";
@@ -68,7 +69,7 @@ function Hub() {
     (async () => {
       // refresh status of remembered tournaments
       const list = knownTournaments().slice(0, 12);
-      const upd = await Promise.all(list.map(async (k) => { const v = await getTournament(k.code); if (v.ok && staffOnlyView(v as TourView)) { forgetTournament(k.code); return null; } /* CTX9: staff-only club view leaves My tournaments */ return v.ok ? { ...k, name: (v as TourView).cfg.name, startsAt: (v as TourView).cfg.startsAt, status: (v as TourView).status } : k; }));
+      const upd = await Promise.all(list.map(async (k) => { const v = await getTournament(k.code); if (!v.ok && (v as any).error === "deleted") { forgetTournament(k.code); return null; } /* P15-E */ if (v.ok && staffOnlyView(v as TourView)) { forgetTournament(k.code); return null; } /* CTX9: staff-only club view leaves My tournaments */ return v.ok ? { ...k, name: (v as TourView).cfg.name, startsAt: (v as TourView).cfg.startsAt, status: (v as TourView).status } : k; }));
       if (live) setMine(upd.filter(Boolean) as KnownTour[]);
     })();
     return () => { live = false; };
@@ -151,7 +152,7 @@ function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the cl
     const my = ++seq.current;
     const d = await getTournament(code, { fresh: !!fresh }); // SPECT: repeat reads are conditional (304)
     if (my !== seq.current) return;
-    if (!d.ok) { setErr(errText((d as any).error)); return; }
+    if (!d.ok) { if ((d as any).error === "deleted") { setV(null); forgetDeleted({ kind: "tournament", code }); } setErr(errText((d as any).error)); return; } // P15-E
     const tv = ctx(d as TourView);
     // A round code (e.g. CODER2 from the Round screen) resolves server-side to its parent: show the parent's URL.
     if (tv.code && tv.code !== code) { location.replace(eventHash("tournament", tv.code, cm)); return; }
@@ -174,7 +175,7 @@ function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the cl
   });
   const defaultTab: Tab = v && (isLive(v.status) || isOfficial(v.status)) ? "board" : v && v.canManage && isPreStart(v.status) ? "manage" : "groups";
   const cur = tab || defaultTab;
-  const myPid = v?.me?.pid || null;
+  const myPid = cm ? null : v?.me?.pid || null;
 
   if (!v) return (<><Head title="Tournament" back={goTourBack} /><div className="panel">{err ? <p className="tn-empty center"><AlertTriangle size={22} /><br />{err}</p> : <GsLoading label="Opening tournament" home onRetry={() => load()} />}</div></>); /* LOAD9 */
   const course = v.frozen?.course || v.cfg.course;
@@ -217,9 +218,9 @@ function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the cl
         {v.multi && !isOfficial(v.status) && v.status !== "cancelled" && !isPreStart(v.status) && curR && curR.status === "complete" && <div className="tn-banner warn" role="status"><Flag size={18} /><span><b>Round {curR.n} complete</b>{v.cur < v.rounds.length ? ` — round ${v.cur + 1}${v.rounds[v.cur]?.startsAt ? ` starts ${fmtWhen(v.rounds[v.cur].startsAt)}` : " is next"}.` : "."}{v.cutRule && v.cutRule.after === curR.n ? " The cut has been made." : ""}</span></div>}
         {v.shortRule?.length > 0 && !isOfficial(v.status) && <div className="tn-banner warn" role="status"><AlertTriangle size={18} /><span>{v.shortRule.join(" ")}</span></div>}
 
-        <div className={"tn-cols" + (v.me || !(v.status === "cancelled" || isOfficial(v.status) || (staffView && !v.regOpen)) ? "" : " solo")}>
+        <div className={"tn-cols" + (cm ? " solo" : v.me || !(v.status === "cancelled" || isOfficial(v.status) || (staffView && !v.regOpen)) ? "" : " solo")}>
           <aside className="tn-aside">
-            <MyEntry v={v} reload={load} />
+            {!cm && <MyEntry v={v} reload={load} />}{/* P15-E: Course Management runs the event; an entry is made and played from the golfer page */}
           </aside>
           <main className="tn-main">
             <div className="tn-tabs" role="tablist" aria-label="Tournament sections">
@@ -231,7 +232,7 @@ function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the cl
             {cur === "board" && !v.match && v.team && !isPreStart(v.status) && <TeamOrSolo v={v} myPid={myPid} />}
             {cur === "board" && !v.match && !(v.team && !isPreStart(v.status)) && (isPreStart(v.status) && !v.boards.some((b) => b.rows.some((r) => r.thru)) ? <p className="tn-empty">The leaderboard goes live when play starts{v.cfg.startsAt ? ` (${fmtWhen(v.cfg.startsAt)})` : ""}.</p> : <BoardSwitch v={v}><TourLeaderboard v={v} myPid={myPid} /></BoardSwitch>)}
             {cur === "groups" && <>{v.multi && <Rounds v={v} />}<Groups v={v} myPid={myPid} /></>}
-            {cur === "manage" && staffView && <Suspense fallback={<p className="tn-empty">Loading…</p>}><TourManage v={v} reload={load} /></Suspense>}
+            {cur === "manage" && staffView && <Suspense fallback={<p className="tn-empty">Loading…</p>}><TourManage v={v} reload={load} onDeleted={goTourBack} /></Suspense>}
           </main>
         </div>
       </div>
@@ -297,7 +298,6 @@ function MyEntry({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
   const [msg, setMsg] = useState("");
   const [confirmWd, setConfirmWd] = useState(false);
   const [asGuest, setAsGuest] = useState(false);
-  const [staffOpen, setStaffOpen] = useState(false);
   const [more, setMore] = useState(false); // TOUR7b: live entry card: details one tap away
   const me = v.me;
   const { row, board } = useMyRow(v, me?.pid || null);
@@ -324,8 +324,6 @@ function MyEntry({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
     if (!v.regOpen && isLive(v.status)) return null; // SPECT — a visitor during play gets the board, not a closed-registration card
     if (!v.regOpen) return <section className="tn-card tn-me"><h3>Registration</h3><p className="tn-muted">{v.status === "draft" ? "Not open yet." : isLive(v.status) ? "Play is under way — ask the committee if you should be on the tee sheet." : "Registration is closed."}</p></section>;
     const guestOk = !acct && v.cfg.guests;
-    // Staff manage the event; most don't play in it. Keep their own entry one quiet tap away.
-    if (v.role && !staffOpen) return <section className="tn-card tn-me tn-me-staff"><span>Playing in this one too?</span><button className="tn-btn ghost sm" onClick={() => setStaffOpen(true)}>Enter yourself</button></section>;
     return (
       <section className="tn-card tn-me">
         <h3>Enter this tournament</h3>

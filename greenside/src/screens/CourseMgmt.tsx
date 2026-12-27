@@ -285,7 +285,7 @@ export default function CourseMgmt() {
 
   const goGolf = () => { location.hash = ""; };
   const openOutingDetail = (code: string) => { location.hash = `#/org/outing/${orgRef.current}/${code}`; };
-  const backToOutings = () => { location.hash = "#/org/outings"; setDetail(null); setSection("outings"); };
+  const backToOutings = () => { location.hash = "#/org/outings"; setDetail(null); setSection("outings"); const o = orgRef.current; if (o) void getOrg(o).then((v) => { if (v && orgRef.current === o) setView(v); }).catch(() => {}); }; // P15-E: a deleted outing is gone from the list at once
   // Event-specific Live Course: pre-select this outing's event + physical course, then show Live Course.
   const openOutingLive = (code: string, courseKey?: string | null) => {
     let ck = courseKey || null;

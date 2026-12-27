@@ -191,23 +191,25 @@ const sock = async (code) => { const r = await mf.dispatchFetch(`${base}/api/cup
   const T0 = Date.now() + 7200000, TC = { name: "Lakeside GC", holeNums: HOLES.map((h) => h.num), pars: HOLES.map((h) => h.par), si: HOLES.map((h) => h.si), yards: HOLES.map((h) => h.yards), teeName: "White" };
   const T = await post(`/api/org/${LAKE}/tournament`, MGR, { cfg: { name: "Club Championship", startsAt: T0, course: TC, format: "gross", rounds: 2, laterRounds: [{ startsAt: T0 + 86400000, course: TC }], checkin: "off", groupSize: 2 } });
   const adm = (b) => post(`/api/org/${LAKE}/tournament/${T.code}/admin`, MGR, b);
-  await adm({ action: "publish" }); const a1 = await post(`/api/tournament/${T.code}/register`, ANN, { name: "Ann Archer", hcpIndex: 8 }, G9), b1 = await post(`/api/tournament/${T.code}/register`, BEN, { name: "Ben Baker", hcpIndex: 9 }, G9);
+  await adm({ action: "publish" });
+  const sr = await post(`/api/tournament/${T.code}/register`, MGR, { name: "Mia" }, M9); ok(sr.s === 403 && sr.error === "staff-context", "H: Tournament: Course Management cannot enter whoever runs it " + JSON.stringify(sr));
+  const a1 = await post(`/api/tournament/${T.code}/register`, ANN, { name: "Ann Archer", hcpIndex: 8 }, G9), b1 = await post(`/api/tournament/${T.code}/register`, BEN, { name: "Ben Baker", hcpIndex: 9 }, G9);
   ok(T.code && a1.ok && b1.ok, "F: setup: a two-round club championship with two golfers " + JSON.stringify(T).slice(0, 160));
   await adm({ action: "drawGroups" }); const stt = await adm({ action: "start" }); ok(stt.ok, "F: setup: round 1 is under way " + JSON.stringify(stt).slice(0, 120));
   ok(((await get(`/api/golf?day=${day(0)}`, ANN)).events || []).some((e) => e.hash === `#/t/${T.code}`), "F: it is on Ann's schedule");
   ok((await ownDel("tournament", T.code, MGR)).error === "club-event" && (await clubDel(LAKE, "tournament", T.code, PRO)).s === 403, "F: only staff who manage events, as the club");
   const pv = await clubDel(LAKE, "tournament", T.code, MGR, false); ok(pv.ok && pv.counts.golfers === 2 && pv.counts.rounds === 2, "F: the question counts golfers and rounds");
   { const d = await clubDel(LAKE, "tournament", T.code, MGR); ok(d.ok, "F: a tournament under way is deleted (no cancel first, no reason) " + JSON.stringify(d)); }
-  ok((await get(`/api/tournament/${T.code}`)).s === 404 && (await get(`/api/round/${T.code}`)).deleted, "F: its page and code are gone");
+  ok((await get(`/api/tournament/${T.code}`)).error === "deleted" && (await get(`/api/round/${T.code}`)).deleted, "F: its page and code are gone");
   const r2 = await get(`/api/round/${T.code}R2`); ok(r2.s === 410 || r2.s === 404, "F: so is its second round");
-  ok((await post(`/api/tournament/${T.code}/register`, CAM, { name: "Cam", hcpIndex: 5 })).s === 404 && !(await adm({ action: "completeRound" })).ok, "F: late entries and organizer actions are refused");
+  ok((await post(`/api/tournament/${T.code}/register`, CAM, { name: "Cam", hcpIndex: 5 })).error === "deleted" && !(await adm({ action: "completeRound" })).ok, "F: late entries and organizer actions are refused");
   ok(!((await get(`/api/golf?day=${day(0)}`, ANN)).events || []).some((e) => e.hash === `#/t/${T.code}`), "F: it leaves Ann's schedule");
   const late = await put("/api/account/round", ANN, { code: T.code, date: Date.now(), courseName: "Lakeside GC", course: HOLES, players: [{ id: a1.pid, name: "Ann", hcp: 8 }], scores: { [a1.pid]: { 1: 4, 2: 4 } }, formats: { gross: true } });
   ok(late.ok !== false && late.s === 200 && (await get("/api/account/me", ANN)).rounds.some((r) => r.code === T.code), "F: the round Ann had played but not sent yet is still filed in Ann's own history " + JSON.stringify(late).slice(0, 120));
   ok((await put("/api/account/round", CAM, { code: T.code, date: Date.now(), players: [{ id: "x", name: "Cam" }], scores: { x: { 1: 3 } }, formats: { gross: true } })).ok === false, "F: a golfer who was not in it cannot file one");
   const P = await post("/api/tournaments/private", ANN, { cfg: { name: "Buddies Open", startsAt: T0, course: TC, format: "gross", rounds: 1, checkin: "off" } });
   ok((await ownDel("tournament", P.code, BEN)).error === "forbidden" && (await clubDel(LAKE, "tournament", P.code, OWN)).error === "private-event", "F: a golfer's own tournament: nobody else, no club");
-  ok((await ownDel("tournament", P.code, ANN)).ok && (await get(`/api/tournament/${P.code}`)).s === 404, "F: its organizer deletes it");
+  ok((await ownDel("tournament", P.code, ANN)).ok && (await get(`/api/tournament/${P.code}`)).error === "deleted", "F: its organizer deletes it");
 }
 
 // ---------------------------------------------------------------- G. half-finished work

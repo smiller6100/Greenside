@@ -131,6 +131,7 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
   // T2 — a LATER round's code (e.g. the Round screen's "Tournament leaderboard" link from round 2) resolves to
   // its parent tournament: one identity, one page.
   if (st && st.tourParent && /^[A-Z0-9]{3,12}$/.test(String(st.tourParent))) { code = String(st.tourParent); st = await (await grStub(code).fetch("https://do/")).json().catch(() => null); }
+  if (st?.deleted) return J({ ok: false, error: "deleted", deleted: true, message: "This tournament was deleted." }, 410); // P15-E
   if (!st || !st.tournament || st.retired) return J({ ok: false, error: "not-found" }, 404);
   const viewer = await deps.accountAuth(env, request);
   // Staff of the owning org may see their own event in any env; everyone else only where public access is open.
@@ -163,6 +164,8 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
     const b = await request.json<any>().catch(() => ({}));
     const body: any = { accountId: viewer?.id || "", ...guest };
     if (op === "register") {
+      // P15-E — running a club's tournament never enters whoever runs it: an entry is made from the golfer's own page.
+      if (request.headers.get("x-gs-ctx") === "mgmt" && st.orgId) return J({ ok: false, error: "staff-context", message: "Course Management runs this tournament but doesn't play in it. Enter from your own Tournaments page." }, 403);
       if ((env as any).CONTAINMENT === "1") return J({ ok: false, error: "registration-contained" }, 503);
       Object.assign(body, { name: String(b.name || "").slice(0, 60), hcpIndex: b.hcpIndex ?? null, hcpSource: b.hcpSource === "gs2" ? "gs2" : "self", opId: String(b.opId || "").slice(0, 80) });
       if (!viewer) body.guestToken = String(b.guestToken || "").slice(0, 128);

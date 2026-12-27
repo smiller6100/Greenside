@@ -467,7 +467,8 @@ function isolateCupsForAccount(cs: any[], id: string): any[] { return (cs || [])
 
 export function addAccountCup(code: string, name: string) {
   const ctx = opCtx(); if (!ctx || !code) return;                               // B-01 fixed-context write
-  fetch("/api/account/cup", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, name }) }).catch(() => {});
+  fetch("/api/account/cup", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, name }) })
+    .then((r) => { if (r.status === 410) saveLocalCups(loadLocalCups().filter((c: any) => String(c.code).toUpperCase() !== code.toUpperCase())); }).catch(() => {}); // P15-E: the Cup was deleted
 }
 export function removeAccountCup(code: string) {
   const ctx = opCtx(); if (!ctx || !code) return;

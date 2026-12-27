@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
 import { adviceRestricted } from "../lib/adviceRule";
 import { askConfirm } from "../components/ui/ask9"; // GAP-4c
+import DeleteComp from "../components/ui/DeleteComp"; // P15-E
 import { HeldRoundScores } from "../components/HeldScores"; // changes a closed round could not take
 import { SEAT_UNCONFIRMED } from "../lib/heldScores";
 import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
@@ -2076,6 +2077,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                     })}
                   </div>
                 )}
+                {!(state as any).orgId && !(state as any).tournament && adminToken && <DeleteComp comp={{ kind: "outing", code, token: adminToken }} name={state.name || "Outing"} onDeleted={() => { location.hash = ""; }} />}
               </div>
             )}
           </Sheet>

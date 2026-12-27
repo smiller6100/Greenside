@@ -2,7 +2,7 @@
 // handicaps), pairings + tee times, sharing, and the audit history. Every action goes to the server, which
 // re-checks the staff role live; this screen only shows what the role allows.
 import { plural } from "../../lib/spectStatus";
-import { askConfirm } from "../ui/ask9";
+import { askConfirm } from "../ui/ask9"; import DeleteComp from "../ui/DeleteComp"; // P15-E
 import { useState } from "react";
 import { cmOrgOf, eventHash } from "../../lib/navRoutes"; // P13-NAV
 import { Play, Pause, CheckCircle2, CircleSlash, Shuffle, UserPlus, Copy, Check, History, Pencil, ShieldAlert, ClipboardCheck, Send, Lock, Flag, Scissors, RefreshCw, Trophy, Timer, Repeat, ArrowUpToLine, UserRoundCog, X } from "lucide-react";
@@ -41,7 +41,7 @@ const ACTION_LABEL: Record<string, string> = {
 const HOW_LABEL: Record<string, string> = { concession: "conceded", "extra-holes": "extra holes", committee: "committee ruling" };
 const ord = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
 
-export default function TourManage({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
+export default function TourManage({ v, reload, onDeleted }: { v: TourView; reload: () => Promise<void>; onDeleted: () => void }) {
   const orgId = v.orgId || "";
   const [busy, setBusy] = useState<Busy>(null);
   const [msg, setMsg] = useState("");
@@ -252,6 +252,8 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
           <button className="tn-link danger" onClick={() => setSheet({ kind: "cancel" })}><CircleSlash size={15} /> Cancel this tournament</button>
         </div>
       )}
+
+      {can && <DeleteComp className="tn-link danger" name={v.cfg.name} comp={{ kind: "tournament", code: v.code, orgId: v.orgId || undefined }} onDeleted={onDeleted} />}
 
       {sheet?.kind === "suspend" && <ReasonSheet title="Suspend play" intro="Scoring pauses for every group until you resume. Golfers see the reason." confirm="Suspend play" onClose={() => setSheet(null)} onSubmit={(reason) => act({ action: "suspend", reason })} />}
       {sheet?.kind === "cancel" && <ReasonSheet title="Cancel tournament" danger intro="Registrations and any scores are kept, but no results will be published." confirm="Cancel tournament" onClose={() => setSheet(null)} onSubmit={(reason) => act({ action: "cancel", reason })} />}

@@ -19,11 +19,11 @@ export function CmStrip({ children }: { children?: ReactNode }) {
 /** Asks the server for this account's staff access (it re-checks the role), then hands over; otherwise says why not. */
 export function CmReopen({ orgId, kind, code, onReady }: { orgId: string; kind: "league" | "cup"; code: string; onReady: () => void }) {
   const [err, setErr] = useState("");
-  const [n, setN] = useState(0);
+  const [n, setN] = useState(0), [gone, setGone] = useState(false); // P15-E: gone = deleted, there is no golfer page either
   const ready = useRef(onReady); ready.current = onReady;
   useEffect(() => {
     let live = true; setErr("");
-    getClubConsole(orgId, kind, code).then((r) => { if (!live) return; if (r.ok) ready.current(); else setErr(consoleErr(r.error)); });
+    getClubConsole(orgId, kind, code).then((r) => { if (!live) return; if (r.ok) ready.current(); else { setGone(r.error === "deleted"); setErr(consoleErr(r.error)); } });
     return () => { live = false; };
   }, [orgId, kind, code, n]);
   const section = kind === "league" ? "leagues" : "cups";
@@ -35,7 +35,7 @@ export function CmReopen({ orgId, kind, code, onReady }: { orgId: string; kind: 
           <div className="lgx-card" role="alert" data-testid="cm-reopen-refused">
             <p className="lgx-empty">{err}</p>
             <button className="lgx-btn primary-ish lgx-full" onClick={() => { location.hash = "#/org/" + section; }}>Open Course Management</button>
-            <button className="lgx-btn lgx-full" style={{ marginTop: 8 }} onClick={() => { location.replace(eventHash(kind, code)); }}>Open the golfer page</button>
+            {!gone && <button className="lgx-btn lgx-full" style={{ marginTop: 8 }} onClick={() => { location.replace(eventHash(kind, code)); }}>Open the golfer page</button>}
           </div>
         )}
       </div>

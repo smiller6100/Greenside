@@ -40,11 +40,11 @@ function kindOf(r: RoundRecord): RoundKind {
 }
 const canEdit = (r: RoundRecord) => kindOf(r) !== "competition";
 function deleteCopy(r: RoundRecord): { title: string; msg: string; confirm: string; label: string } {
-  const k = kindOf(r); const keep = "You can restore it from Recently deleted for 30 days.";
-  if (k === "unfinished") return { label: "Discard round", title: "Discard this round?", confirm: "Discard round", msg: `It leaves your history and Home on all your devices, and never counts in your stats.${Array.isArray(r.players) && r.players.length > 1 ? " Other players keep the round." : ""} ${keep}` };
-  if (k === "shared") return { label: "Remove from my history", title: "Remove this round from your history?", confirm: "Remove round", msg: `It leaves your history, stats and handicap estimate on all your devices. The other players keep their own record of it. ${keep}` };
-  if (k === "competition") return { label: "Remove from my history", title: "Remove this from your history?", confirm: "Remove", msg: `It leaves your personal history only. The competition's official results are not changed.${isCupRecord(r) ? "" : " " + keep}` };
-  return { label: "Delete round", title: "Delete this round?", confirm: "Delete round", msg: `It leaves your history${isSimulator(r) ? " and simulator statistics" : ", stats and handicap estimate"} on all your devices. ${keep}` };
+  const k = kindOf(r), d = rowDate(r), name = rowTitle(r) + (d ? ` (${d})` : ""); const keep = "You can restore it from Recently deleted for 30 days.";
+  if (k === "unfinished") return { label: "Discard round", title: "Discard this round?", confirm: "Discard round", msg: `${name} leaves your history and Home on all your devices, and never counts in your stats.${Array.isArray(r.players) && r.players.length > 1 ? " Other players keep the round." : ""} ${keep}` };
+  if (k === "shared") return { label: "Remove from my history", title: "Remove this round from your history?", confirm: "Remove round", msg: `${name} leaves your history, stats and handicap estimate on all your devices. The other players keep their own record of it. ${keep}` };
+  if (k === "competition") return { label: "Remove from my history", title: "Remove this from your history?", confirm: "Remove", msg: `${name} leaves your personal history only. The competition's official results are not changed.${isCupRecord(r) ? "" : " " + keep}` };
+  return { label: "Delete round", title: "Delete this round?", confirm: "Delete round", msg: `${name} leaves your history${isSimulator(r) ? " and simulator statistics" : ", stats and handicap estimate"} on all your devices. ${keep}` };
 }
 const isoOf = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 

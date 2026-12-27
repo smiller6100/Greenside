@@ -15,7 +15,7 @@ const pts = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 export interface OverviewProps {
   l: MyLeague; data: any; season: Season; comp: any; events: LeagueEvent[]; wide?: boolean;
-  onOpenWeek: (id: string) => void; onTab: (t: "standings" | "schedule" | "roster") => void; onReload: () => void; onJoin: () => void;
+  onOpenWeek: (id: string) => void; onTab: (t: "standings" | "schedule" | "roster") => void; onReload: () => void; onJoin?: () => void;
   admin?: { addEvent: () => void; editEvent: (ev: LeagueEvent) => void; season: () => void; invite: () => void; file: (ev: LeagueEvent) => void } | null;
 }
 

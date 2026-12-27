@@ -15,6 +15,7 @@ const json = { "content-type": "application/json", "x-gs-ctx": "9" }; // CTX9: t
 // P13-NAV — the club's list is kept for a few seconds; creating an event, or coming back from running one, makes it stale.
 let compsVer = 0;
 export const clubCompsVersion = () => compsVer;
+export const staleClubComps = () => { compsVer++; }; // P15-E: one was deleted
 export async function listClubCompetitions(orgId: string): Promise<{ ok: boolean; canManage?: boolean; competitions?: ClubComp[]; error?: string }> {
   try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/competitions`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return r.ok ? d : { ok: false, error: d.error || "unavailable" }; }
   catch { return { ok: false, error: "offline" }; }
@@ -58,12 +59,13 @@ export async function getClubConsole(orgId: string, kind: "league" | "cup", code
 /** The same, then open the event's screen run from Course Management. */
 export async function openClubConsole(orgId: string, kind: "league" | "cup", code: string): Promise<{ ok: boolean; error?: string }> {
   const r = await getClubConsole(orgId, kind, code);
-  if (r.ok) location.hash = eventHash(kind, code, orgId);
+  if (r.ok) location.hash = eventHash(kind, code, orgId); else if (r.error === "deleted") compsVer++;
   return r;
 }
 
 export const CONSOLE_ERR: Record<string, string> = {
   "private-event": "This is a golfer's private event. Only its organizer runs it.",
+  deleted: "This event was deleted.",
   "other-facility": "This event belongs to another club.",
   "not-a-member": "Your access to this club has changed. Reopen Course management.",
   forbidden: "Your role can view club events but not run them. Ask an administrator.",
