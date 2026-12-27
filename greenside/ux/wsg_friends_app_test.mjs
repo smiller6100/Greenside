@@ -7,7 +7,7 @@
 //      rounds off: on Ben's next open the rounds are gone.
 //   3. Ana removes Ben (in-app confirmation, no browser dialog): Ben's open view is refused on its next read and his
 //      list is empty. A stranger with Ana's account id sees nothing.
-//   4. Block: Ana blocks Ben from a new request; he is listed under Blocked and can be unblocked.
+//   4. Block: Ana blocks Ben from a new request; he is told nothing and no longer finds her; he is listed under Blocked and can be unblocked.
 // Layout: every control is a 44px target, nothing overflows the screen, light and dark.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/wsg_friends_app_test.mjs
 import { startApp, chromium, shotDir, until } from "./wsg_harness.mjs";
@@ -168,10 +168,15 @@ await A.pg.locator('[data-testid="fr-incoming"] .fc button', { hasText: "Block" 
 await A.pg.locator('[data-testid="fr-incoming"]').waitFor({ state: "detached" }); await gear(A.pg); await until(async () => (await A.pg.locator('[data-testid="fr-blocked"] .fr-row').count()) === 1);
 ok(/Ben Ross/.test(await A.pg.locator('[data-testid="fr-blocked"] .fr-row').innerText()) && (await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0, "4: Ben is under Blocked and his request is gone");
 await layout(A.pg, "4 Ana 390 (blocked)");
-// Blocked, and not told: on his phone the request still looks sent, and sending it again never reaches her.
-await search(B2.pg, ""); await search(B2.pg, "ana_golf"); await B2.pg.locator('[data-testid="fr-golfers"] .fr-tag', { hasText: "Requested" }).waitFor(); const r2 = await api("/api/friends/request", BEN, { username: "ana_golf" }); await search(B2.pg, "");
+// Blocked, and not told: his phone gives the very answer it gives for a username nobody has, and a request sent past the screen never reaches her.
+const none = async (q) => { await search(B2.pg, ""); await B2.pg.locator('[data-testid="fr-none"]').waitFor({ state: "detached" }); await search(B2.pg, q); await until(async () => /No golfer found/.test(await B2.pg.locator('[data-testid="fr-none"]').innerText({ timeout: 500 }).catch(() => "")));
+  return { rows: await B2.pg.locator('[data-testid="fr-golfers"]').count(), text: await B2.pg.locator('[data-testid="fr-none"]').innerText({ timeout: 2000 }).catch(() => "still finds somebody") }; };
+{ const her = await none("ana_golf"), nobody = await none("nobody_here"); ok(her.rows === 0 && /No golfer found/.test(her.text) && JSON.stringify(her) === JSON.stringify(nobody), `4: a blocked golfer who looks for Ana sees what he sees for a username nobody has (${JSON.stringify(her)})`); }
+const r2 = await api("/api/friends/request", BEN, { username: "ana_golf" }), r3 = await api("/api/friends/request", BEN, { username: "nobody_here" }); await search(B2.pg, "");
 await reload(A.pg);
-ok((await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0 && r2.state === "sent", "4: to a blocked golfer his request still looks sent; it never reaches Ana"); await gear(A.pg);
+ok(r2.ok === false && JSON.stringify(r2) === JSON.stringify(r3), `4: and a request to her is answered like a request to nobody (${JSON.stringify(r2)})`);
+ok((await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0, "4: nothing he sends reaches Ana"); await gear(A.pg);
+ok(!/block/i.test(await B2.pg.locator('[data-testid="friends"]').innerText()), "4: nothing on his Friends screen says he is blocked");
 await layout(B2.pg, "4 Ben 390 dark");
 const dark = await B2.pg.evaluate(() => { const L = (c) => { const m = c.match(/[\d.]+/g).map(Number); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]); };
   const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; const m = c.match(/[\d.]+/g); if (m && (m[3] === undefined || Number(m[3]) > 0.5)) return c; } return "rgb(255,255,255)"; };
