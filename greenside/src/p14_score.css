@@ -29,10 +29,10 @@
 .glmap { container: glmap / inline-size; }
 .glmap-dock { --m: clamp(0px, calc((100cqw - 374px) / 2), 4px); position: absolute; z-index: 4; box-sizing: border-box;
   left: max(calc(var(--m) + var(--sa-l)), calc(50% - 205px)); right: max(calc(var(--m) + var(--sa-r)), calc(50% - 205px)); bottom: calc(26px + var(--hx-sb, 0px));
-  padding: 4px 4px 0; border-radius: 16px; background: rgba(12,20,34,.9); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); box-shadow: 0 6px 22px rgba(0,0,0,.4); display: flex; flex-direction: column; }
+  padding: 3px 4px 0; border-radius: 16px; background: rgba(12,20,34,.9); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); box-shadow: 0 6px 22px rgba(0,0,0,.4); display: flex; flex-direction: column; }
 .gdk-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-evenly; }
 .gdk-grp { display: flex; flex-direction: column; align-items: center; min-width: 0; }
-.gdk-lbl { font-size: 10px; line-height: 11px; font-weight: 700; letter-spacing: .03em; color: rgba(255,255,255,.8); white-space: nowrap; }
+.gdk-lbl { font-size: 10px; line-height: 1.2; font-weight: 700; letter-spacing: .03em; color: rgba(255,255,255,.8); white-space: nowrap; }
 .gdk-lbl.gdk-who { display: flex; align-items: center; justify-content: center; gap: 5px; max-width: 130px; color: #fff; font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
 .gdk-who .gmt-sw { width: 8px; height: 8px; }
 .gdk-score, .gdk-fir, .gdk-putts { position: relative; display: flex; align-items: center; height: 44px; }
@@ -42,12 +42,12 @@
 .gdk-row button::before { content: ""; position: absolute; inset: 4px 3px; border-radius: 10px; }
 .gdk-row button:active::before { background: rgba(255,255,255,.2); }
 /* the number: dashed and light while it is only the suggested par, a solid white tile once it is recorded */
-.gdk-num { position: relative; box-sizing: border-box; min-width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; gap: 2px; color: #10203a; font-variant-numeric: tabular-nums; }
-.gdk-num::before { content: ""; position: absolute; inset: 5px 1px; border-radius: 9px; background: #fff; }
+.gdk-num { position: relative; box-sizing: border-box; min-width: 42px; height: 34px; margin: 0 1px; border-radius: 9px; background: #fff; display: flex; align-items: center; justify-content: center; gap: 2px; color: #10203a; font-variant-numeric: tabular-nums; }
 .gdk-num > * { position: relative; }
 .gdk-num > b { font-size: 20px; font-weight: 800; letter-spacing: -.02em; } .gdk-num > small { font-size: 10px; font-weight: 800; letter-spacing: -.02em; }
 .gdk-num > small.under { color: #0b6b42; } .gdk-num > small.over { color: #b3261e; } .gdk-num > small.even { color: #4a5870; }
-.glmap-dock button.gdk-num::before { inset: 5px 1px; background: none; border: 1.5px dashed rgba(255,255,255,.6); }
+.glmap-dock button.gdk-num { min-width: 44px; margin: 0; }
+.glmap-dock button.gdk-num::before { inset: 5px 1px; border-radius: 9px; border: 1.5px dashed rgba(255,255,255,.6); }
 .gdk-num > b.ghost { font-weight: 500; color: rgba(255,255,255,.86); }
 .gdk-pn { position: relative; min-width: 14px; text-align: center; font-size: 17px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
 .glmap-dock .gdk-fir button.hit { color: #132c51; } .gdk-fir button.hit::before { background: #94b5e6; }
