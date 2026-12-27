@@ -9,6 +9,11 @@ Deploy run 52122220806: every gate and the deploy passed on the first attempt; `
 `/api/account/find` answer 401 without a sign-in. Rollback target: `6aa6d73`. No Worker or deploy setting changed; billing and inactive administrative features stay off. No course data changed.
 Open: the owner's iPhone checklist (`docs/review/p14/IPHONE_CHECKLIST.md`), Merrill Hills 17 par 5, the Ironwood card. The text below was written before the release.
 
+**Known fault found after the release, not fixed (no development authorised).** GitHub run 52124361903, on a documents-only commit, failed one check of 10,800: `pp_bell` at 320 px, layout shift 0.11
+(limit 0.10). Cause, reproduced on every try at 320 px: when the account has a second round in progress that this phone has not seen, Home draws first, then "Also in progress" (`HomeResume.tsx`) arrives with the account's rounds
+and pushes Start down (104 px at 320, 91 px at 390, about 0.2 to 0.35 s after opening). The audit sees it only when another screen has already started a round on the shared test account, so it passes or fails by order. No score or round is affected.
+Repair for the next round: Home waits briefly for the account's rounds, as Today's Golf already does, with a test of its own. The limit stays 0.10.
+
 Start: production `6aa6d73`, development `013a98d`. Rollback of a Package 14 release = production `6aa6d73`, proven on Package 14
 data in both directions (`worker/p14_rollback_test.mjs`, 26/0, with a simulator round in progress). No deployment without the owner's explicit yes. Principle: fewer steps, fewer words, less scrolling, more golf.
 
