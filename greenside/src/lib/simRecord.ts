@@ -26,7 +26,7 @@ export type SimInfo = {
   putting?: "auto" | "played";
   gimmies?: boolean;
   mulligans?: boolean;
-  open?: true;                          // still being played (started from Home): resumed, never counted, no score needed yet
+  open?: true;                          // still being played (Package 14 started these from Home): resumed, never counted, no score needed yet
   at?: Record<string, number>;          // when each hole was last entered or cleared: a round carried on by two phones keeps both
 };
 

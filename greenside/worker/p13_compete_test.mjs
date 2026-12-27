@@ -6,6 +6,7 @@
 //   C. playing ahead and makeup rounds still work, with the same rule
 //   D. the commissioner's setting: allowed, the week's round has suggestions and ordinary rounds count
 //   E. a round from before this was recorded is treated as before
+//   F. a round made without a word about it is on record as one with suggestions
 // Build + run from greenside/: npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node worker/p13_compete_test.mjs
 import { build } from "esbuild";
 import { kit } from "./p13_kit.mjs";
@@ -53,5 +54,8 @@ const file = (g, r, ev, extra = {}) => post(`/api/league/${L}/submit`, g, { roun
   ok((await st(s.roundCode)).noClubAssist === true, "D: (that round, read again)"); const a2 = await file(ana, p2, PAST); ok(a2.ok && a2.matched === 1 && !(await ev(PAST)).results[ana.mid].assisted, `D: then an ordinary round counts like any other (${a2.error || ""})`); const s2 = await post(`/api/league/${L}/start`, ben, { eventId: (await evt(day(1))).id }, ben.h), r2 = s2.roundCode ? await st(s2.roundCode) : null; ok(r2 && r2.noClubAssist === false && !R.adviceRestricted(r2), `D: and the week's own round has suggestions (${s2.error || ""})`); }
 // ---- E ----
 ok(!R.playedWithAdvice({ lgStart: null }) && !R.adviceRestricted({}) && R.adviceRestricted({ lgStart: { code: "L" } }), "E: a round from before this was recorded is not called assisted, and keeps the rule it had");
+// ---- F ---- Package 15: the Competitive round switch is gone from the start form, so a round is made without the field, as
+// Quick always did. What is recorded is the server's to say (B above files such a round: it is held, whoever files it).
+{ for (const [w, x] of [["nothing", {}], ["null", { noClubAssist: null }], ["text", { noClubAssist: "true" }], ["0", { noClubAssist: 0 }]]) { const r = await mk(x, "Ben Ross", 4), s = await st(r.code); r.w.close(); ok(s.noClubAssist === false && R.playedWithAdvice(s), `F: ${w} said about it: on record as a round with suggestions (${s.noClubAssist})`); } }
 for (const r of [PLAIN, COMP]) r.w.close();
 console.log(`\nP13 competitive rounds: ${PASS} passed, ${FAIL} failed`); await K.stop(); process.exit(FAIL ? 1 : 0);

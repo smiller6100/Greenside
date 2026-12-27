@@ -46,9 +46,6 @@ import { takeStart } from "../lib/plays";
 import { fetchCourse } from "../components/CoursePicker";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
 import { QrCode, Briefcase, Users } from "lucide-react";
-import { SimSwitch } from "../components/SimBits"; // Package 14 H
-import { emptyDraft, withCourse } from "../lib/simDraft";
-import { simHash, startSim } from "../lib/simLive";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import { lazy, Suspense } from "react";
 const QrScannerLazy = lazy(() => import("../components/qr/QrScanner")); // Workstream G — loaded only when opened
@@ -103,10 +100,11 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   useEffect(() => { loadMyRounds(); }, []);
   // ROUND8 (#27) — every round in progress (this device's AND the account's synced history), not only gs:lastRound.
   const resumeItems = useMemo(() => resumableRounds(readResumeInputs(getLeagues().length > 0)), [myRounds]);
+  const simWaiting = resumeItems.some((x) => x.sim);
+  useEffect(() => { if (simWaiting) import("./SimRound").catch(() => { /* fetched again when it opens */ }); }, [simWaiting]); // here before the signal goes
 
   // --- Device profile ("remember me") + GPS course awareness (Quick round + Start suggestions) ---
   const pendingPayload = useRef<any>(null); // a built Quick payload waiting on the "replace old round?" prompt
-  const [competitive, setCompetitive] = useState(false); // P13 — the golfer's word, before the round starts
   const inviteOnStartRef = useRef(false);   // B3 — set when the host starts via "Start & invite" (opens the invite sheet on the round)
   const [recent, setRecent] = useState<SourcePartner[]>([]);
   type QState = "idle" | "locating" | "found" | "none" | "denied" | "error";
@@ -268,7 +266,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const [plan, setPlan] = useState<{ id: string; title: string; named: boolean } | null>(null);
   useEffect(() => {
     const begin = () => { const s = takeStart(); if (!s) return;
-    setMode("create"); setSim(false); requestAnimationFrame(() => document.querySelector(".gs2home .seg-btn")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    setMode("create"); requestAnimationFrame(() => document.querySelector(".gs2home .seg-btn")?.scrollIntoView({ block: "start", behavior: "smooth" }));
     setPlan({ id: s.id, title: s.title, named: !!s.named }); setPlayers(s.players.slice(0, 7).map((name) => ({ name, hcp: "", group: "A" })));
     const c = s.course; if (!c) return;
     const hit = { id: c.id || "", name: c.name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null };
@@ -401,27 +399,6 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const catDef = catOpts.length ? (defaultCategory(selTee) || "") : "";
   const catOf = (v: string | null | undefined) => (catOpts.length ? (v != null && catOpts.some((o) => o.value === v) ? v : catDef) : "");
 
-  // Package 14 H — "Simulator round": the same setup (course, holes, tee, scorecard), scored on its own card. Nothing is
-  // created on the server and the round last opened here is left as it is: it starts as a sealed simulator record
-  // (lib/simLive.ts). Playing partners, games, handicaps, plans and club suggestions belong to an outdoor round.
-  const [sim, setSim] = useState(false);
-  const simNamed = useRef(false);            // a course known by name only: never carried into an outdoor round
-  const setSimOn = (v: boolean) => { setErr(""); setSim(v); if (v) import("./SimRound").catch(() => { /* fetched again when it opens */ }); /* here before the signal goes */ if (!v && simNamed.current && loaded && !courseId && !scanned) clearCourse(); simNamed.current = false; };
-  const useSimName = (name: string) => { const blank = DEFAULT_COURSE.map((h) => ({ ...h, par: 0, yards: 0, si: 0 })); clearCourse(); setTees([{ name: "Tees", total: 0, holes: blank }]); setTeeName("Tees"); setCourse(blank); setCourseName(name); setLoaded(true); simNamed.current = true; };
-  function startSimulator() {
-    setErr("");
-    const cut = loaded && course.length === 18 && !(ninesRaw && ninesRaw.length) && playNine !== "18" ? playNine : null;
-    const cat = catOf(selfCat), row = cat ? resolveTeeCard(tees, teeName, cat, course) : null;
-    const card = (row ? course.map((h, i) => ({ ...h, par: row.holes[i].par, si: row.holes[i].si })) : course).slice(cut === "back" ? 9 : 0, cut === "front" ? 9 : undefined);
-    if (card.length !== 9 && card.length !== 18) { setErr("Choose 9 or 18 holes."); return; }
-    const known = (v: unknown) => (Number(v) > 0 ? Number(v) : null);
-    const draft = !loaded ? emptyDraft() : withCourse(emptyDraft(), { id: scanned ? null : courseId, name: courseName.trim(), holeNums: card.map((h) => h.num), pars: card.map((h) => known(h.par)), si: siEstimated ? null : card.map((h) => known(h.si)), yards: card.map((h) => known(h.yards)),
-      teeName: courseId ? teeName : undefined, layout: cut ? `${cut}9` : ninesRaw && ninesRaw.length ? "nines" : String(card.length) });
-    const rec = startSim(draft, selfDisplay);
-    if (!rec) { setErr("This device is out of space, so the round was not started."); return; }
-    location.hash = simHash(rec.code);
-  }
-
   function onCreatePress() {
     setErr("");
     // The signed-in golfer (or the guest's own entry) is always in the roster, so a solo round is valid with
@@ -481,7 +458,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     const payload = {
       name: plan?.named ? plan.title : autoName, /* P14-E: a plan's own name stays with the round */ formats: g9 ? g9.formats : formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : (g9 ? g9.games : games),
       ...(g9 && !outing ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}), // GAMES9
-      outing, roundType, groupCount, handicapMode: hcpMode, noClubAssist: competitive,
+      outing, roundType, groupCount, handicapMode: hcpMode,
       course: rcCard ? playedCourse.map((h, i) => ({ ...h, par: rcCard.holes[i].par, si: rcCard.holes[i].si })) : playedCourse, lat: loc.lat, lng: loc.lng,
       courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "", ...(rcCard ? { teeCategory: rc } : {}),
       // R-SHARED-3 — the stable catalog id of the course picked through the shared CoursePicker (null for a
@@ -664,7 +641,6 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
         {mode === "create" ? (
           <div className="panel">
             {plan && <p className="pl-from" data-testid="plan-start"><span>Starting <b>{plan.title}</b>{msg === "no-card" && !loaded ? `. We couldn't load the scorecard for ${courseName || "the course"}. Search for it below, or start without it.` : ""}</span><button type="button" className="rm" aria-label="Not this planned round" onClick={() => setPlan(null)}><X size={15} /></button></p>}
-            <SimSwitch on={sim} onChange={setSimOn} />
             <div className="field">
               <span>Course</span>
               {!loaded ? (
@@ -672,17 +648,15 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                   <CoursePicker
                     variant="inline"
                     onLoaded={applyCatalogCourse}
-                    onLoadError={(hit) => (sim ? useSimName(hit.name) : keepCourseIdentity(hit))}
-                    onName={sim ? useSimName : undefined}
+                    onLoadError={keepCourseIdentity}
                     getPosition={getPos}
                     signedIn={signedIn}
-                    msgAction={!sim && !scanning && !scanChoose ? (
+                    msgAction={!scanning && !scanChoose ? (
                       <button className="cpi-scannow" onClick={() => setScanChoose(true)}>
                         <Camera size={14} /> Scan the course scorecard
                       </button>
                     ) : null}
                   >
-                    {!sim && <>
                     <input ref={fileIn} type="file" accept="image/*" onChange={onScan} style={{ display: "none" }} />
                     {!scanChoose ? (
                       <button className="scanbtn" disabled={scanning} onClick={() => setScanChoose(true)}>
@@ -700,7 +674,6 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                     )}
                     {/* ROUND8 — reads a COURSE (not a past round: that is History > Add a past round). No "demo Par 72" for signed-in golfers. */}
                     <p className="hint left">{signedIn ? "Course not listed? Scan its scorecard and we'll add it for everyone." : "Course not listed? Scan its scorecard and we'll add it for everyone, or leave it blank for a standard par 72."}</p>
-                    </>}
                   </CoursePicker>
                 </>
               ) : (
@@ -727,7 +700,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                     </div>
                     <button className="rm" onClick={clearCourse} aria-label="clear course"><X size={15} /></button>
                   </div>
-                  {loc.lat == null && !sim && (
+                  {loc.lat == null && (
                     <div className="cc-where">
                       <label className="cc-where-l">Course location <span>— so the hole map loads automatically</span></label>
                       <input className="cc-where-in" value={courseWhere} onChange={(e) => setCourseWhere(e.target.value)} placeholder="City, State (e.g. Pewaukee, WI)" />
@@ -746,9 +719,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                       </div>
                     </div>
                   )}
-                  {!(sim && !parTotal) && <button className="addp" onClick={() => setEditing(!editing)}>
+                  <button className="addp" onClick={() => setEditing(!editing)}>
                     <ChevronDown size={15} style={{ transform: editing ? "rotate(180deg)" : "none", transition: ".2s" }} /> {editing ? "Hide scorecard" : "Select Tee / Edit Scorecard"}
-                  </button>}
+                  </button>
                   {editing && (
                     <div className="cardgrid">
                       {(() => {
@@ -835,7 +808,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
               )}
             </div>
 
-            {!sim && outing && catOpts.length > 0 && (
+            {outing && catOpts.length > 0 && (
               <div className="field" data-testid="round-cat-row">
                 <span>Scorecard for</span>
                 <div className="cp-seg" role="group" aria-label="Scorecard category">
@@ -844,11 +817,6 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                 <p className="hint left">The {teeName} tees print more than one row. The whole outing is scored on the one you choose.</p>
               </div>
             )}
-            {sim && catOpts.length > 0 && (
-              <label className="selp selp-cat" data-testid="sim-cat-row"><span className="selp-nm">Your scorecard</span>
-                <select className="catsel" aria-label="Your scorecard category" value={catOf(selfCat)} onChange={(e) => setSelfCat(e.target.value)}>{catOpts.map((o) => <option key={o.value || "base"} value={o.value}>{o.label}</option>)}</select></label>
-            )}
-            {!sim && <>
             {!outing && (
             <div className="field">
               <span>Playing partners</span>
@@ -921,13 +889,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
               </div>
             </div>
 
-            <label className="fr-toggle cmp-toggle"><span>Competitive round<small>No club suggestions for anyone in it; distances still work. It stays that way once you start.</small></span><input type="checkbox" role="switch" className="gs-switch" data-testid="competitive" checked={competitive} onChange={(e) => setCompetitive(e.target.checked)} /></label>
-            </>}
             {err && <p className="err">{err}</p>}
-            {sim ? <button className="primary" data-testid="sim-start" onClick={startSimulator}>Start round</button> : <>
             <button className="primary" disabled={busy} onClick={onCreatePress}>{busy ? "Creating…" : "Create round"}</button>
             <p className="hint">You'll get a short code to share with the group.</p>
-            </>}
           </div>
         ) : mode === "quick" ? (
           <div className="panel">
