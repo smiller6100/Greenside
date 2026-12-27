@@ -150,6 +150,9 @@ try {
     await pg.goto(`${base}/#/t/${PA}?cm=${ORG}`, { waitUntil: "domcontentloaded" });
     await tab(pg, "Manage"); await pg.waitForSelector(".t5-pair");
     const before = Object.fromEntries((await view(PA)).field.map((f) => [f.pid, f.group]));
+    // P14-J: the board's groups start collapsed; open them all to see both golfers
+    ok(await pg.locator('.t5-pg .eg-tog[aria-expanded="true"]').count() === 0, "pairing groups start collapsed");
+    for (const g of await pg.locator(".t5-pg .eg-tog").all()) await g.click();
     await pg.locator(".t5-golfer", { hasText: "Ava Reed" }).click();
     ok(await pg.locator(".t5-golfer.sel", { hasText: "Ava Reed" }).count() === 1, "tap selects a golfer");
     await pg.locator(".t5-golfer", { hasText: "Eve Lund" }).click();

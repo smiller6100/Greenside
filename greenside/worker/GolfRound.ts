@@ -2165,12 +2165,15 @@ export class GolfRound implements DurableObject {
       this.broadcast({ type: "state", state });
     } else if (data.type === "setHcp") {
       // A handicap set or corrected during the round: the organizer for anyone, a golfer for themselves. null = not set.
-      const id = String(data.id || ""), i = state.players.findIndex((p: any) => p.id === id), h = data.hcp == null ? null : Number(data.hcp);
-      if (i < 0 || (h != null && !(h >= 0 && h <= 54))) return;
+      const id = String(data.id || ""), h = data.hcp == null ? null : Number(data.hcp);
+      if (h != null && !(h >= 0 && h <= 54)) return;
       if (!coordOK) { const who = await this.identLive(ws); if (who.pid !== id || (state.outing && (!who.verified || state.regManaged || state.orgId))) return; }
-      state.players[i] = { ...state.players[i], hcp: h == null ? 0 : Math.round(h * 10) / 10, hcpSet: h != null };
-      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
-      this.broadcast({ type: "state", state });
+      await this.withWriteLock(async () => { // read again under the lock: a score saved meanwhile must not be written over
+        const st = await this.ctx.storage.get<any>("state"), i = (st?.players || []).findIndex((p: any) => p.id === id);
+        if (i < 0 || this.retiredNow) return;
+        st.players[i] = { ...st.players[i], hcp: h == null ? 0 : Math.round(h * 10) / 10, hcpSet: h != null };
+        await this.ctx.storage.put("state", st); this.broadcast({ type: "state", state: st });
+      });
     } else if (data.type === "deleteGroup") {
       if (!coordOK) return;
       const g = String(data.group || "");

@@ -111,7 +111,7 @@ const start = async (pg) => { await pg.locator(T("pl-begin")).click(); await pg.
 await A.pg.reload({ waitUntil: "load" }); await A.pg.locator(T("pl-begin")).waitFor();
 await A.pg.locator(T("pl-begin")).click(); await A.pg.locator(T("plan-start")).waitFor(); await A.pg.locator(".coursecard .cc-nameinput").waitFor(); await shot(A.pg, "start_filled_390"); await A.pg.goBack(); await A.pg.locator(T("pl-begin")).waitFor();
 const s1 = await start(A.pg);
-ok(s1.course === "Pine Hollow Golf Course" && s1.who === "Cal", `5: the course and the golfers who are in are already there (${JSON.stringify(s1)})`);
+ok(s1.course === "Pine Hollow Golf Course" && s1.who === "Cal\nNo handicap", `5: the course and the golfers who are in are already there, and a handicap nobody gave is said (${JSON.stringify(s1)})`);
 const s2 = await start(A2.pg); ok(s2.code === s1.code, `5: starting it again on another device opens the same round (${s1.code} / ${s2.code})`);
 { const st = await api("/api/round/" + s1.code); ok(st.players?.map((p) => p.name).join() === "Ana Ruiz,Cal" && st.course?.length === 18, "5: one round, with both golfers and the full card"); }
 await go(B.pg, `#/play/${planId}`); await B.pg.locator(T("pl-nocode")).waitFor(); ok(/Say you're in to join it/.test(await B.pg.locator(T("pl-nocode")).innerText()) && await B.pg.locator(T("pl-open")).count() === 0 && !(await B.pg.content()).includes(s1.code), "5: Ben, who said maybe, is told to say he is in, and is not given the round");

@@ -4336,7 +4336,7 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
 /* setup: players & teams actions, balance, final lock, pairing helpers, denials */
 .wsb-teamacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
 .wsb-teamacts .cup-invite { flex: 1 1 180px; margin: 0; }
-.wsb-seatsbtn { flex: 1 1 150px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.wsb-seatsbtn, .cup-hcps { flex: 1 1 150px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .wsb-seatsbtn svg { color: var(--pine); }
 .wsb-balance { margin-left: auto; min-height: 32px; }
 .wsb-final { display: flex; gap: 9px; align-items: flex-start; padding: 11px 12px; margin: 0 0 10px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--select) 55%, transparent); background: var(--cx-card); color: var(--ink); font-size: 13px; font-weight: 600; }

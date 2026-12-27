@@ -980,7 +980,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
         <div className="wsb-teamacts">
           {(state.roster || []).length < CUP_ROSTER_MAX && <button className="addgolfers cup-invite" onClick={onInvite}><UserPlus size={16} strokeWidth={2.2} /> Invite golfers</button>}
           {rosterCount > 0 && <button className="wsb-seatsbtn" onClick={onSeats}><Smartphone size={15} aria-hidden="true" /> Seats &amp; devices</button>}
-          {rosterCount > 0 && <button className="wsb-seatsbtn cup-hcps" data-testid="cup-hcps" onClick={() => setHcpOpen(true)}>Handicaps{noHcps > 0 && <em className="hcp-none">{noHcps} not set</em>}</button>}
+          {rosterCount > 0 && <button className="cup-hcps" data-testid="cup-hcps" onClick={() => setHcpOpen(true)}>Handicaps{noHcps > 0 && <em className="hcp-none">{noHcps} not set</em>}</button>}
         </div>
         {state.teamMode === "draft" && !!state.draft?.turn && <p className="hint" style={{ margin: "6px 2px 0" }}>The draft is on the clock — golfers you add go into the draft pool.</p>}
         <TeamColumns state={state} send={send} />
