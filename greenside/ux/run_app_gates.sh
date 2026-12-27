@@ -36,6 +36,7 @@ ux/final2_teecat_app_test.mjs
 ux/p12_sandbox_app_test.mjs
 ux/p13_sandbox_app_test.mjs
 ux/p15_live_app_test.mjs
+ux/p15_refresh_app_test.mjs
 ux/p12r3_conflict_app_test.mjs
 ux/p12r3_adminauth_app_test.mjs
 ux/p12r3_workspace_app_test.mjs
