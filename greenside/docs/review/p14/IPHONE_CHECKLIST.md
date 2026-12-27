@@ -1,18 +1,19 @@
 # iPhone checklist for Package 14
 
-**Only after this version is released.** 11 steps, about 20 minutes, on your iPhone from the GS2 icon.
-If a step fails, take a screenshot and send it to Claude with the step number.
+About 15 minutes, on your iPhone, from the GS2 icon. If a step fails, send Claude a screenshot and the step number.
 
-First: open GS2 with signal, wait 10 seconds, close it, open it again, so the new version loads.
+**First:** open GS2 with signal, wait 10 seconds, close it, and open it again. That loads the new version.
 
-1. **Friends.** Menu, Friends. Plan a Round and the search box are at the top. A card asks "Let golfers find you by name?" Choose Yes or No.
-2. **Find a golfer.** Type part of a friend's name or username. A golfer who has not turned on name search appears only by their exact username or code.
-3. **A friend's card.** Tap a friend: View Profile shows what they share, and their recent rounds open as scorecards. Invite to Play starts a plan with them in it.
-4. **Plan a round.** The name starts as "Golf". Change it, send the text to someone, then rename it: their answer is still there.
-5. **Schedule.** Friends, Schedule. The plan is there, with any league, outing, tournament or Ryder Cup you are in. Switch to the calendar. Add one to your phone's calendar.
-6. **The bell.** Next to your picture. Answer an invitation or a friend request from it. Open GS2 on a second device: the number agrees.
-7. **Today's golf.** Plan a round for today. Home shows it with Start. Tomorrow it is gone.
-8. **Scoring on the hole map, outdoors.** The bar is one line and more of the map shows. Score a hole with your thumb. A green mark shows a hole where you get a stroke.
-9. **Simulator round.** Turn on "Simulator round" on Start, play two holes, close GS2, open it, Resume. Your handicap has not changed.
-10. **Add golfers and groups.** Tap golfers to select them; no handicap is asked for. Open an outing: the groups start closed, and a group you open stays open while scores come in.
-11. **Ryder Cup without a handicap.** In a test Cup, add a guest with no handicap and score one hole. The match says "Handicap needed" and the score is kept. Tap Set handicap: enter one, or choose Play at 0. The match then shows its result.
+| # | Do this | It passes if |
+|---|---|---|
+| 1 | Menu, Friends. Answer the name search question. Type part of a friend's name, then their username | A golfer who turned on name search appears by name; a golfer who did not appears by exact username |
+| 2 | Tap a friend, then View Profile, then a round | Their round opens as a scorecard |
+| 3 | Plan a Round. Text the invitation to someone. After they answer, rename the round | Their answer is still there |
+| 4 | Friends, Schedule | The round is in the list and on the calendar |
+| 5 | Tap the bell beside your picture | An invitation or friend request can be answered there |
+| 6 | Plan a round for today, then open Home | Home shows it with Start |
+| 7 | Outdoors: score two holes on the hole map | The scoring bar is one line, and it is easy to use with one hand |
+| 8 | Start, turn on Simulator round, play two holes, close GS2, open it, Resume | Both scores are there and your handicap has not changed |
+| 9 | In a new round, add golfers | One tap selects a golfer; no handicap is asked for |
+| 10 | Open an outing with groups | Groups start closed; one you open stays open while scores come in |
+| 11 | In a test Ryder Cup match that uses handicaps, add a guest without one. Score a hole. Tap Set handicap, then Play at 0 | It says "Handicap needed" first and keeps the score; then it shows the result |

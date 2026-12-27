@@ -16,11 +16,23 @@ data in both directions (`worker/p14_rollback_test.mjs`, 26/0, with a simulator 
 | D | One notification bell with a count; requests, acceptances, invitations, changes, cancellations, day-of reminders; direct answers; correct across devices and accounts; no paid service, no polling | done. `worker/golfFeed.ts`, `GolfBell.tsx`; refreshed on open, return and change only |
 | E | Planned-round title: default "Golf", no weekday added, editable, carried through; renaming keeps every answer | done |
 | F | Original compact scoring bar everywhere; no explaining paragraph; green handicap-stroke mark; more map | done. `HoleMapGL.tsx`, `src/p14_score.css`. One line from 374 px wide (110 to 59 px high), two lines on a 320 px phone |
-| G | Scorecard marks identical everywhere; holes 15 / 16 yardage | marks done (one rule, `scoreMark` in `golf.ts`). Yardage cause found: Ironwood, The Meath 6 / 7. The stored source record has the two yardage columns swapped on every tee (`docs/review/par9/CATALOG_AUDIT.md`). No row shift or drawing fault in GS2. Not changed: needs the club's card |
+| G | Scorecard marks identical everywhere; holes 15 / 16 yardage | marks done (one rule, `scoreMark` in `golf.ts`). Cause: Ironwood's stored source record. The club's card (owner's photo, 2026-12-27) shows the yardages are right and the PAR row is wrong; see "Ironwood" below. Not changed |
 | H | Simulator Round switch inside normal create / log; separate entry removed; never in outdoor figures | done. `src/lib/simLive.ts`, `SimRound.tsx`. Own scores only; a simulator round started from a plan is not linked to that plan |
 | I | Add Golfers only selects golfers: tap the card, green check, no second list, no handicap entry, unknown handicap stays unknown | done. `AddGolfers.tsx`, `ContactStep.tsx`, `src/lib/hcp.ts`; search as you type uses item A. In a Ryder Cup an unknown handicap waits for the commissioner (closeout, below) |
 | J | Event groups collapsed by default; live updates neither open them nor move the page | done. `src/components/ui/EventGroup.tsx` |
 | Owner | Merrill Hills hole 17 is a par 5 (owner, 2026-12-26). A production record: the owner corrects it on the scorecard screen, or authorises it | owner answer recorded |
+
+**Ironwood, compared with the club's card (owner's photo, 2026-12-27; card undated; BlueGolf watermark; read only, nothing changed).** All 12 yardage rows on the card add up to
+the printed totals. Compared with the stored copy from the earlier audit (`worker/fixtures/par9/catalog/c_d9ffb1d8.json`; the live record was not read again):
+
+| Nine | Par | Yards | Hole handicap |
+|---|---|---|---|
+| The Meath | holes 5, 6, 7, 8 are stored 5, 3, 5, 4; the card says 4, 5, 3, 5 (all tees) | same | same |
+| The Callow | same | Blue 4: 218, card 214. Blue 5: 364, card 368 | Black, Blue, White 1, 3, 7, 8: 4, 1, 2, 7; card 7, 2, 1, 4. Red 1, 3, 4, 5, 7, 8, 9: 4, 1, 8, 5, 2, 7, 3; card 5, 2, 7, 4, 1, 3, 8 |
+| The Birr | same | Blue 1: 383, card 389 | Black, Blue, White 5, 9: 6, 4; card 4, 6. Red 1, 4, 8, 9: 5, 9, 8, 4; card 4, 8, 9, 5 |
+
+This corrects the earlier finding, here and in `docs/review/par9/CATALOG_AUDIT.md`, that the yardage columns were swapped. The stored map position is also in Ohio; the card's address is Sussex, WI.
+Open for the owner: confirm the card is current, then correct it on the scorecard screen or authorise it.
 
 **Closeout after ChatGPT's independent review of `05cc30b` (GitHub run 52059647107, all green). Development only.**
 
