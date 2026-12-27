@@ -19,6 +19,7 @@
 // explained in words under the card (no unexplained glyphs, no hover-only tooltips). ±Par is shown only over the
 // holes actually played and only when every one of those holes has a reliable par.
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { scoreMark } from "../lib/golf";
 
 export interface ScorecardPlayer {
   key?: string;
@@ -66,15 +67,6 @@ export const validPar = (v: unknown): v is number => typeof v === "number" && Nu
 const validYards = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1000;
 const validSi = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 36;
 
-const scoreClass = (score: number | null, par: number | null): string => {
-  if (score == null || par == null) return "";
-  const d = score - par;
-  if (d <= -2) return "sc-eagle";
-  if (d === -1) return "sc-bird";
-  if (d === 0) return "sc-par";
-  if (d === 1) return "sc-bog";
-  return "sc-dbl";
-};
 export const fmtToParShort = (d: number | null) => (d == null ? "–" : d === 0 ? "E" : d > 0 ? `+${d}` : `${d}`);
 
 // Label each nine by its ACTUAL hole numbers: a back-nine-only round (10–18) is "In", never "Out".
@@ -183,21 +175,21 @@ export default function Scorecard(props: ScorecardProps) {
 
   const cellFor = (p: ScorecardPlayer, pi: number, hi: number) => {
     const m = model[pi]; const s = m.scores[hi]; const par = m.pars[hi];
-    const cls = scoreClass(s, par);
+    const mark = scoreMark(s, par);
     const pops = Math.max(0, Math.min(3, p.pops?.[hi] || 0));
     const st = p.cellStatus?.(hi);
     const unc = p.uncertain?.[hi];
     const emph = p.emphasis?.[hi];
     const editableCell = canEditP(p);
     const dots = pops > 0 ? <span className="scard-pops" aria-hidden="true">{Array.from({ length: pops }, (_, k) => <i key={k} />)}</span> : null;
-    const tdCls = `scard-cell ${cls} ${unc ? "unc" : ""} ${st === "pending" ? "pend" : st === "attn" ? "attn" : st === "fix" ? "sv-fix" : ""} ${emph ? "emph" : ""}`;
+    const tdCls = `scard-cell ${unc ? "unc" : ""} ${st === "pending" ? "pend" : st === "attn" ? "attn" : st === "fix" ? "sv-fix" : ""} ${emph ? "emph" : ""}`;
     const label = `Hole ${holeNums[hi]}${players.length > 1 || p.isMe === false ? `, ${p.name}` : ""}${s != null ? `, ${s}` : ", no score"}${pops ? `, ${pops} handicap stroke${pops > 1 ? "s" : ""}` : ""}${unc ? ", check this score" : ""}${st === "fix" ? ", putts exceed strokes — fix" : ""}`;
     if (inputMode && editableCell) {
       const raw = p.scores[hi];
       return (
         <td key={hi} className={tdCls}>
           {dots}
-          <input ref={(el) => { inputs.current[flat(pi, hi)] = el; }} type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off"
+          <input className={mark || undefined} ref={(el) => { inputs.current[flat(pi, hi)] = el; }} type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off"
             enterKeyHint={nextInput(pi, hi) ? "next" : "done"} maxLength={2}
             value={validScore(raw) ? String(raw) : ""} onChange={(e) => commit(pi, hi, e.target.value)}
             onFocus={(e) => e.currentTarget.select()}
@@ -209,7 +201,7 @@ export default function Scorecard(props: ScorecardProps) {
         </td>
       );
     }
-    const inner = <span className="scard-v">{s ?? ""}</span>;
+    const inner = <span className={`scard-v ${mark}`}>{s ?? ""}</span>;
     if (onCellActivate && editableCell) {
       return (
         <td key={hi} className={`${tdCls} tap`}>
@@ -347,10 +339,10 @@ export default function Scorecard(props: ScorecardProps) {
         {(anyIndicator || anyPops) && (
           <div className="scard-legend" aria-label="Scorecard key">
             {anyIndicator && (<>
-              <span className="scl"><i className="scm ring2" />Eagle or better</span>
-              <span className="scl"><i className="scm ring1" />Birdie</span>
-              <span className="scl"><i className="scm box1" />Bogey</span>
-              <span className="scl"><i className="scm box2" />Double bogey+</span>
+              <span className="scl"><i className="sc-mark sc-eagle" />Eagle+</span>
+              <span className="scl"><i className="sc-mark sc-bird" />Birdie</span>
+              <span className="scl"><i className="sc-mark sc-bog" />Bogey</span>
+              <span className="scl"><i className="sc-mark sc-dbl" />Double+</span>
             </>)}
             {anyPops && <span className="scl"><i className="scm popdot" />Handicap stroke</span>}
           </div>

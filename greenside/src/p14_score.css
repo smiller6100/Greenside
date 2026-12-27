@@ -1,0 +1,68 @@
+/* Package 14 (F, G): the score bar on the hole map, and the marks of a score against par. */
+
+/* ---- G. One set of marks: every scorecard cell, score field and the key draw THIS rule (class from golf.ts scoreMark).
+   Circles are under par, squares over; "double" is one border of two lines, inside the mark's own box, so a neighbouring
+   cell can never paint over the outer line and no row grows. Par and an unknown par carry no mark. ---- */
+.sc-mark { --mk: 28px; }
+.scard-v.sc-mark, .scard-legend .sc-mark { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; flex: none; width: var(--mk); min-width: 0; height: var(--mk); line-height: 1; }
+.sc-mark.sc-eagle, .sc-mark.sc-bird { border: 1.67px solid var(--under); border-radius: 50%; }
+.sc-mark.sc-bog, .sc-mark.sc-dbl { border: 1.67px solid var(--over); border-radius: 5px; }
+.sc-mark.sc-eagle, .sc-mark.sc-dbl { border-style: double; border-width: 5px; }
+.scard-v.sc-mark { font-weight: 800; }
+.scard-v.sc-mark.sc-par { font-weight: 700; }
+.scard-v.sc-mark.sc-2d { font-size: 12px; letter-spacing: -.05em; }
+/* score fields: the field itself is the mark (44px, so the finger target is the drawing) */
+.scard[data-editable="1"] .scard-cell input.sc-eagle, .scard[data-editable="1"] .scard-cell input.sc-bird { border: 1.67px solid var(--under); border-radius: 50%; }
+.scard[data-editable="1"] .scard-cell input.sc-bog, .scard[data-editable="1"] .scard-cell input.sc-dbl { border: 1.67px solid var(--over); border-radius: 8px; }
+.scard[data-editable="1"] .scard-cell input.sc-eagle, .scard[data-editable="1"] .scard-cell input.sc-dbl { border-style: double; border-width: 5px; }
+.scard-legend .sc-mark { --mk: 18px; }
+@media (max-width: 389px) { .scard-v.sc-mark { --mk: 26px; } }
+@media (max-width: 359px) { .scard-v.sc-mark { --mk: 24px; } }
+/* the number's own colour on the round's scoring cards follows the same result */
+.sp-num.sc-eagle .sp-rel, .sp-num.sc-bird .sp-rel { color: var(--under); } .sp-num.sc-bog .sp-rel, .sp-num.sc-dbl .sp-rel { color: var(--over); }
+
+/* ---- F. The score bar. Strokes, fairway and putts on one line wherever 8 controls of 44px fit (every phone from 370px),
+   as it was before it grew to a panel. Each group is one capsule 36px high; its controls' finger area is the full 44px. ---- */
+:root { --stroke: #7ce3a6; --stroke-ink: #06281a; }   /* a handicap stroke, on the map's dark panels in every theme */
+.glmap { container: glmap / inline-size; }
+.glmap-dock { --m: clamp(0px, calc((100cqw - 370px) / 2), 4px); position: absolute; z-index: 4; box-sizing: border-box;
+  left: max(calc(var(--m) + var(--sa-l)), calc(50% - 205px)); right: max(calc(var(--m) + var(--sa-r)), calc(50% - 205px)); bottom: calc(24px + var(--hx-sb, 0px));
+  padding: 4px 1px 0; border-radius: 16px; background: rgba(12,20,34,.9); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); box-shadow: 0 6px 22px rgba(0,0,0,.4); display: flex; flex-direction: column; }
+.gdk-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-evenly; }
+.gdk-grp { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.gdk-lbl { font-size: 10px; line-height: 11px; font-weight: 700; letter-spacing: .03em; color: rgba(255,255,255,.8); white-space: nowrap; }
+.gdk-lbl.gdk-who { display: flex; align-items: center; justify-content: center; gap: 5px; max-width: 130px; color: #fff; font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
+.gdk-who .gmt-sw { width: 8px; height: 8px; }
+.gdk-score, .gdk-fir, .gdk-putts { position: relative; display: flex; align-items: center; height: 44px; }
+.gdk-score::before, .gdk-fir::before, .gdk-putts::before { content: ""; position: absolute; inset: 4px 2px; border-radius: 12px; background: rgba(255,255,255,.12); pointer-events: none; }
+.glmap-dock .gdk-row button { position: relative; box-sizing: border-box; width: 44px; height: 44px; flex: none; padding: 0; border: 0; background: none; color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; font: inherit; }
+.gdk-row button > svg, .gdk-row button > b { position: relative; }
+.gdk-row button::before { content: ""; position: absolute; inset: 4px 3px; border-radius: 10px; }
+.gdk-row button:active::before { background: rgba(255,255,255,.2); }
+/* the number: dashed and light while it is only the suggested par, a solid white tile once it is recorded */
+.gdk-num { position: relative; box-sizing: border-box; min-width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; gap: 2px; color: #10203a; font-variant-numeric: tabular-nums; }
+.gdk-num::before { content: ""; position: absolute; inset: 5px 1px; border-radius: 9px; background: #fff; }
+.gdk-num > * { position: relative; }
+.gdk-num > b { font-size: 20px; font-weight: 800; letter-spacing: -.02em; } .gdk-num > small { font-size: 10px; font-weight: 800; letter-spacing: -.02em; }
+.gdk-num > small.under { color: #0b6b42; } .gdk-num > small.over { color: #b3261e; } .gdk-num > small.even { color: #4a5870; }
+.glmap-dock button.gdk-num::before { inset: 5px 1px; background: none; border: 1.5px dashed rgba(255,255,255,.6); }
+.gdk-num > b.ghost { font-weight: 500; color: rgba(255,255,255,.86); }
+.gdk-pn { position: relative; min-width: 16px; text-align: center; font-size: 17px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.glmap-dock .gdk-fir button.hit { color: #132c51; } .gdk-fir button.hit::before { background: #94b5e6; }
+.gdk-fir button.miss::before { background: #d8452f; }
+.gdk-fir button.miss-any::before { box-shadow: inset 0 0 0 2px #e5563f; }
+.gdk-putts button.sv2-capped > svg { opacity: .45; }
+/* a refusal or a question sits above the controls, so they never move under the thumb */
+.gdk-cap { order: -1; padding: 3px 10px 5px; text-align: center; font-size: 12px; line-height: 1.3; font-weight: 700; color: #ffe08a; }
+/* narrower than one line: score and putts, then the fairway with its name beside it */
+@container glmap (max-width: 369.9px) {
+  .glmap-dock { --m: 4px; }
+  .gdk-row { justify-content: space-between; }
+  .gdk-row:has(.gdk-fir) .gdk-ptgrp { order: 1; } .gdk-row:has(.gdk-fir) .gdk-fwgrp { order: 2; flex: 1 0 100%; }
+  .gdk-row:has(.gdk-fir) .gdk-fwgrp { flex-direction: row; justify-content: flex-end; gap: 8px; }
+}
+/* a phone on its side: between the distances and the players' card */
+@media (orientation: landscape) and (max-height: 500px) {
+  .glmap-tot.pick > .gmt-row > span { max-width: 48px; }
+  .glmap-dock { left: max(calc(132px + var(--sa-l)), calc(50% - 205px)); right: max(calc(var(--gm-tot-w, 170px) + 16px + var(--sa-r)), calc(50% - 205px)); }
+}

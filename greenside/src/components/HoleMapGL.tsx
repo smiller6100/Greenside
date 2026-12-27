@@ -101,6 +101,8 @@ function PlainHole({ fc }: { fc: any }) {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string; putts?: number | null };
 
+const strokesText = (who: string, n: number) => `${who} ${n > 0 ? (who === "You" ? "get" : "gets") : (who === "You" ? "give" : "gives")} ${n < 0 ? "back " : ""}${Math.abs(n)} stroke${Math.abs(n) > 1 ? "s" : ""} here`;
+
 export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending, totalsHead }: {
   totalsHead?: { label: string; value: string; detail?: string; tone?: string };
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
@@ -809,7 +811,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             <div className="gm-hn"><span>Hole </span><b>{nav.num}</b></div>
             <div className="gm-hmeta">
               <span className="gm-hm1"><em>Par</em> {nav.par}{nav.yards ? <> · {dispDist(nav.yards)} {U}</> : null}</span>
-              <span className="gm-hm2"><em>SI</em> {nav.si}{myPops > 0 && <i className="gm-hpop" aria-label={`you get ${myPops} stroke${myPops > 1 ? "s" : ""}`}>{"•".repeat(Math.min(3, myPops))} +{myPops}</i>}</span>
+              <span className="gm-hm2"><em>SI</em> {nav.si}{myPops !== 0 && <i className="gm-hpop" role="img" aria-label={strokesText("You", myPops)}>{myPops > 0 ? <>{"•".repeat(Math.min(3, myPops))} +{myPops}</> : <>−{-myPops}</>}</i>}</span>
             </div>
           </div>
           <button className="gm-navbtn" disabled={!nav.canNext} onClick={nav.onNext} aria-label="next hole"><ChevronRight size={24} strokeWidth={2.6} /></button>
@@ -849,7 +851,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             : players.map((p) => {
               const nm = p.isMe ? "You" : p.name.split(" ")[0];
               const pp = selectable && pops ? pops[p.id] || 0 : 0;
-              const inner = <>{p.color && <i className="gmt-sw" style={{ background: p.color }} aria-hidden="true" />}<span><span className="gmt-nm">{nm}</span>{pp > 0 && <i className="gmt-pop" aria-hidden="true">{"•".repeat(Math.min(pp, 3))}</i>}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></>;
+              const inner = <>{p.color && <i className="gmt-sw" style={{ background: p.color }} aria-hidden="true" />}<span><span className="gmt-nm">{nm}</span>{pp !== 0 && <i className="gmt-pop" aria-hidden="true">{pp > 0 ? "•".repeat(Math.min(pp, 3)) : `−${-pp}`}</i>}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></>;
               if (selectable && canScoreAny) {
                 const sel = activeP?.id === p.id;
                 const locked = !!scorePending && !sel;
@@ -864,7 +866,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             })}
         </div>
       )}
-      {/* Full-width bottom scoring dock — one-handed; tap the number to enter par / open the pad. */}
+      {/* The score bar: strokes, fairway and putts on one line (two where the screen is too narrow). The controls explain
+          themselves: a dashed par is a suggestion, a solid number is recorded, green is a handicap stroke. */}
       {activeP && canScoreAny && (
         <div className="glmap-dock" style={capture ? { display: "none" } : undefined}>
           <div className="gdk-row">
@@ -874,6 +877,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
               {selectable && (players?.length || 0) > 1
                 ? <span className="gdk-lbl gdk-who">{activeP.color && <i className="gmt-sw" style={{ background: activeP.color }} aria-hidden="true" />}{activeP.isMe ? "You" : activeP.name.split(" ")[0]}</span>
                 : <span className="gdk-lbl">Score</span>}
+              {activePops !== 0 && <span className="sr-only">{strokesText(selectable && !activeP.isMe ? activeP.name.split(" ")[0] : "You", activePops)}</span>}
               <div className="gdk-score">
                 <button onClick={() => { if (activeP.val != null && !strokesOk(activeP.val - 1)) return; onAdjust?.(activeP.id, -1); }} aria-label="score down"><Minus size={18} strokeWidth={2.6} /></button>
                 {/* OWNER-4 — the number never opens the editor. Empty: one tap RECORDS the shown par suggestion. Scored:
@@ -885,7 +889,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
               </div>
             </div>
             {dockTrack?.on && par != null && par >= 4 && (
-              <div className="gdk-grp"><span className="gdk-lbl">Fairway</span>
+              <div className="gdk-grp gdk-fwgrp"><span className="gdk-lbl">Fairway</span>
                 <div className="gdk-fir">
                   <button className={fwNow === "left" ? "miss" : ""} onClick={() => setFwDock("left")} aria-label="fairway missed left" aria-pressed={fwNow === "left"}><ArrowLeft size={16} strokeWidth={2.8} /></button>
                   <button className={fwNow === "hit" ? "hit" : fwNow === "miss" ? "miss-any" : ""} onClick={() => setFwDock("hit")} aria-label="fairway hit" aria-pressed={fwNow === "hit"}><Check size={16} strokeWidth={3} /></button>
@@ -894,7 +898,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
               </div>
             )}
             {dockTrack?.on && (
-              <div className="gdk-grp"><span className="gdk-lbl">Putts</span>
+              <div className="gdk-grp gdk-ptgrp"><span className="gdk-lbl">Putts</span>
                 <div className="gdk-putts">
                   <button onClick={() => { if (dockTrack.putts == null) return; if (dockTrack.puttsLocked) { setDockNote(dockTrack.puttsLocked); return; } setDockNote(null); const n = (dockTrack.putts as number) - 1; dockTrack.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={16} strokeWidth={2.6} /></button>
                   <span className="gdk-pn">{dockTrack.putts ?? "–"}</span>
@@ -905,14 +909,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           </div>
           {(() => {
             const who = selectable && !activeP.isMe ? activeP.name.split(" ")[0] : null;
-            const strokes = activePops > 0 ? `${who ? `${who} gets` : "You get"} ${activePops} stroke${activePops > 1 ? "s" : ""} here`
-              : activePops < 0 ? `${who ? `${who} gives` : "Gives"} back ${-activePops} stroke${activePops < -1 ? "s" : ""} here` : "";
-            const act = activeP.val == null ? (par != null ? "Tap the number to record par" : "") : (strokes ? "" : "Use − / + to change");
             const askP = switchAsk ? players?.find((p) => p.id === switchAsk) : null;
-            const txt = askP ? `Saving ${who ? `${who}'s` : "your"} score · tap ${askP.isMe ? "You" : askP.name.split(" ")[0]} again to switch`
-              : [strokes, act].filter(Boolean).join(" · ");
             if (dockNote && !askP) return <div className="gdk-cap sv2-dock-note" role="alert">{dockNote}</div>;   // SV2 — inline refusal
-            return txt ? <div className={`gdk-cap${askP ? " ask" : ""}`} aria-live="polite">{txt}</div> : null;
+            return askP ? <div className="gdk-cap ask" role="status">{`Saving ${who ? `${who}'s` : "your"} score · tap ${askP.isMe ? "You" : askP.name.split(" ")[0]} again to switch`}</div> : null;
           })()}
         </div>
       )}
