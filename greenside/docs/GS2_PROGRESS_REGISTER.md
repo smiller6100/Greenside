@@ -3,7 +3,11 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Package 14: owner acceptance and usability (started 2026-12-27; development only)
+## Package 14: DEPLOYED 2026-12-27 14:40 UTC as `0e5f7df` (tree = dev `2f1f235`), owner: "I authorize production deployment of this exact candidate."
+
+Deploy run 52122220806: every gate and the deploy passed on the first attempt; `verify_live.sh` 13/0; the live tree is the tree of `2f1f235`; `/api/golf`, `/api/friends`, `/api/friends/find` and
+`/api/account/find` answer 401 without a sign-in. Rollback target: `6aa6d73`. No Worker or deploy setting changed; billing and inactive administrative features stay off. No course data changed.
+Open: the owner's iPhone checklist (`docs/review/p14/IPHONE_CHECKLIST.md`), Merrill Hills 17 par 5, the Ironwood card. The text below was written before the release.
 
 Start: production `6aa6d73`, development `013a98d`. Rollback of a Package 14 release = production `6aa6d73`, proven on Package 14
 data in both directions (`worker/p14_rollback_test.mjs`, 26/0, with a simulator round in progress). No deployment without the owner's explicit yes. Principle: fewer steps, fewer words, less scrolling, more golf.
