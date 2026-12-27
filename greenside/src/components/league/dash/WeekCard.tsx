@@ -155,7 +155,7 @@ function PartnersSheet({ ev, data, startedIds, value, onClose, onDone }: { ev: L
   const addGuest = () => { const n = guest.trim().replace(/\s+/g, " "); if (!n || count >= 8) return; setV((x) => ({ ...x, guests: [...x.guests, { name: n }] })); setGuest(""); };
   return (
     <Sheet title="Playing partners" onClose={() => { onClose(); }} className="sheet lgx-sheet" headClassName="lgx-sheet-head" closeClassName="ag-x lg9-x">{/* a quick picker: closing keeps the previous group (LGDASH9 design), nothing is started */}
-        <p className="lgx-help left">Everyone scores in one round. Partners open the league on their phone and tap Start My Round to join it with their own card.</p>
+        <p className="lgx-help left">Partners tap Start My Round on their own phone to join.</p>
         <div className="lg9-pick" role="group" aria-label="League members">
           {roster.map((m: any) => {
             const w = why(m); const on = v.partners.includes(m.id);
@@ -189,7 +189,7 @@ function PlayedSheet({ ev, onClose }: { ev: LeagueEvent; onClose: () => void }) 
     <Sheet title="Submit a round you played" onClose={() => { onClose(); }} className="sheet lgx-sheet" headClassName="lgx-sheet-head" closeClassName="ag-x lg9-x">
         {list.length ? list.map((r) => (
           <button key={r.code} className="lg9-pickrow" onClick={() => openRound(r.code, { submit: true })}><span className="lg9-tick" aria-hidden="true"><Send size={14} /></span><span>{r.courseName || r.name || r.code}</span><em>{r.code}</em></button>
-        )) : <p className="lgx-help left">No rounds from {dayLong(ev.date)} on this phone. Open the round you played (History, or its code), then tap Submit to league on its Leaderboard.</p>}
+        )) : <p className="lgx-help left">No rounds from {dayLong(ev.date)} on this phone. Open your round in History, then tap Submit to league.</p>}
         <div className="cp-foot"><button className="ag-cancel lgx-full" onClick={onClose}>Close</button></div>
     </Sheet>
   );

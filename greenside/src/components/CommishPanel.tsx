@@ -106,7 +106,7 @@ function CommishPanelInner({ eventName, kind, list, meIs, canManage, signedIn, l
         ) : (
           <div className="cmx-addbox">
             <div className="cmx-addhead"><b>Add a commissioner</b><button className="cmx-x" onClick={() => { setAdding(false); setLink(null); }} aria-label="Close"><X size={18} /></button></div>
-            <p className="cmx-note">Commissioners can change every setting and add other commissioners. It doesn't let them change a golfer's own stats.</p>
+            <p className="cmx-note">Commissioners can change every setting and add other commissioners.</p>
             {candidates.length > 0 && (
               <>
                 <div className="cmx-lbl">From this {noun}</div>

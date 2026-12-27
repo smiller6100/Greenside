@@ -98,7 +98,7 @@ function CommishAcceptView({ code, invite, onDone, onCancel }: { code: string; i
       <header className="dash-head"><button className="backbtn" onClick={onCancel} aria-label="Back"><ChevronLeft size={20} /></button><h2>Leagues</h2><span /></header>
       <div className="panel"><div className="lgx-card cmx-accept" data-testid="commish-accept">
         <h3 className="lgx-h"><ShieldCheck size={18} /> Help run this league</h3>
-        <p className="lgx-help">{signedIn ? "You've been invited to be a commissioner. Commissioners set up seasons and weeks, manage the roster and file results." : "You've been invited to be a commissioner. Sign in to your GS2 account to accept."}</p>
+        <p className="lgx-help">{signedIn ? "You've been invited to be a commissioner." : "You've been invited to be a commissioner. Sign in to your GS2 account to accept."}</p>
         {msg && <div className="cmx-err" role="alert">{msg}</div>}
         {signedIn ? <button className="lgx-btn primary-ish lgx-full" disabled={busy} onClick={accept}>{busy ? "Accepting…" : "Accept"}</button> : <button className="lgx-btn primary-ish lgx-full" onClick={() => signInThenReturn()}>Sign in</button>}
         <button className="lgx-link" onClick={onCancel}>Not now</button>
@@ -203,7 +203,6 @@ export default function Leagues() {
             <input id="lgx-new" className="lgx-in" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Thursday Night Men's" maxLength={60} />
             <button className="lgx-go" disabled={busy || !newName.trim()} onClick={doCreate} aria-label="Create league"><Plus size={18} /></button>
           </div>
-          <p className="lgx-help">You become the league admin: set up the season, schedule weekly events and manage the roster.</p>
         </section>
         <section className="lgx-sec">
           <label className="lgx-lbl" htmlFor="lgx-join">Join with a code</label>
@@ -211,7 +210,7 @@ export default function Leagues() {
             <input id="lgx-join" className="lgx-in code" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="League code" maxLength={5} autoCapitalize="characters" />
             <button className="lgx-go" disabled={busy || joinCode.length < 4} onClick={doJoin} aria-label="Join league"><LogIn size={18} /></button>
           </div>
-          <p className="lgx-help">You join as <b>{myName()}</b>{myIndex != null ? <> with your GS2 index <b>{fmtIndex(myIndex)}</b></> : null}. Have an invite link from the league admin? Open it to take your roster spot.</p>
+          <p className="lgx-help">You join as <b>{myName()}</b>{myIndex != null ? <> with your GS2 index <b>{fmtIndex(myIndex)}</b></> : null}. Have an invite link? Open it instead.</p>
         </section>
         </>)}
         {msg && <p className="err" role="alert">{msg}</p>}
@@ -241,7 +240,7 @@ function ClaimView({ code, claim, hcp, onDone, onCancel }: { code: string; claim
               <h3 className="lgx-claim-h">{info.league}</h3>
               <p className="lgx-help">You're invited to take the roster spot for <b>{info.name}</b>. This link works once, on this device.</p>
               <button className="lgx-btn primary-ish" disabled={busy} onClick={take}><Check size={15} /> Join as {info.name}</button>
-              {getAccount() && <p className="lgx-help">Your GS2 account will be linked to this spot, so your other devices can open it too.</p>}
+              {getAccount() && <p className="lgx-help">Your GS2 account will be linked to this spot.</p>}
             </>
           )}
           {msg && <p className="err" role="alert">{msg}</p>}
@@ -384,7 +383,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
 
   const noSeason = (
     <div className="lgx-card">
-      <p className="lgx-empty">{admin ? "Set up the season: dates, scoring format, flights and points." : "The league admin hasn't set up a season yet."}</p>
+      <p className="lgx-empty">{admin ? "No season yet." : "The league admin hasn't set up a season yet."}</p>
       {admin && <button className="lgx-btn primary-ish" onClick={() => setSheet({ kind: "season" })}><Plus size={15} /> Set up season</button>}
       {delLeague}
     </div>
@@ -469,7 +468,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
 
       {sheet?.kind === "share" && (
         <Sheet title="Invite golfers" onClose={() => setSheet(null)}>
-          <p className="lgx-help">New golfers join with this code or the link below. To give a golfer a spot already on the roster, open them in the Roster and create an invite link.</p>
+          <p className="lgx-help">For new golfers. A golfer already on the roster gets their own invite from the Roster.</p>
           <div className="lgx-code" aria-label={`League code ${l.code}`}>{l.code}</div>
           <button className="ag-cancel lgx-full" onClick={copyCode}>{copied ? "Copied" : "Copy code"}</button>
           <InvitePanel to={`#/leagues/${l.code}`} code={false} title={`Join ${l.name}`} text={`You're invited to join ${l.name} on GS2.`} />{/* P13-H */}
@@ -496,7 +495,7 @@ function StandingsPanel({ season, comp, events, meId }: { season: Season; comp: 
   return (
     <section className="lgx-col" aria-labelledby="lgx-st-h">
       <h3 className="lgx-h" id="lgx-st-h"><Trophy size={16} /> Season standings</h3>
-      {st.scoredEvents.length === 0 && <p className="lgx-empty sm">No weeks scored yet — standings appear after the first results.</p>}
+      {st.scoredEvents.length === 0 && <p className="lgx-empty sm">No weeks scored yet.</p>}
       {st.flights.map((f: any) => (
         <div className="lgx-board" key={f.flight || "all"} data-flight={f.flight}>
           {f.flight && <div className="lgx-flight">{flightName(f.flight)}</div>}
@@ -681,7 +680,7 @@ function EventPanel({ head, ev, season, comp, admin, meId, nameOf, onEdit, onSub
             );
           })}
           {admin && !final && pending.length > 1 && <button className="lgx-link" onClick={() => onPending("*", true)}><Check size={14} /> Confirm all</button>}
-          <p className="lgx-note">Cards filed by someone else count only once that golfer confirms them here (or the league admin does). Substitute cards are confirmed by the admin.</p>
+          <p className="lgx-note">These count once confirmed.</p>
         </div>
       )}
       {isMatch && (
@@ -777,7 +776,7 @@ function FileRoundSheet({ l, events, initial, onClose, onFiled }: { l: MyLeague;
   };
   return (
     <Sheet title="File a round" onClose={onClose}>
-      <p className="lgx-help">Enter the round code from the round's share screen. Cards are checked against this week (course, holes, date); cards GS2 can't verify come back for you to confirm.</p>
+      <p className="lgx-help">Use the code on the round's share screen.</p>
       <div className="lgx-form">
         <label className="lgx-f"><span>Round code</span><input className="lgx-in" value={code} maxLength={12} autoCapitalize="characters" autoComplete="off" placeholder="e.g. K7Q2M" onChange={(e) => { setCode(e.target.value.toUpperCase()); setCanOverride(null); setUsed([]); }} /></label>
         <label className="lgx-f"><span>League week</span>
@@ -801,7 +800,7 @@ function SubsSheet({ ev, members, onClose, act, nameOf }: { ev: LeagueEvent; mem
   const add = async () => { setErr(""); const e = await act("sub.set", { eventId: ev.id, memberId: mid, name, hcp: hcp === "" ? null : Number(hcp), ifRev: ev.rev ?? 0 }); if (e) setErr(e); else { setName(""); setHcp(""); } };
   return (
     <Sheet title="Substitutes" onClose={onClose}>
-      <p className="lgx-help">A substitute plays for one member this week. Their card is filed under that member; whether it earns points follows the season setting.</p>
+      <p className="lgx-help">Plays for one member this week.</p>
       {ev.subs.length > 0 && (
         <div className="lgx-sublist">
           {ev.subs.map((s) => (
@@ -842,7 +841,7 @@ function MemberSheet({ m, code, season, curFlight, onClose, act, actFull }: { m:
       <div className="lgx-form">
         <label className="lgx-f"><span>Name</span><input className="lgx-in" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
         <label className="lgx-f"><span>League handicap index</span><input className="lgx-in" inputMode="decimal" value={hcp} onChange={(e) => setHcp(e.target.value)} placeholder="e.g. 12.4" /></label>
-        {m.hcpSource === "gs2" && <p className="lgx-help left">Current index came from the golfer's GS2 handicap when they joined. Saving a new value makes it a league index.</p>}
+        {m.hcpSource === "gs2" && <p className="lgx-help left">From their GS2 handicap. Saving a new value makes it a league index.</p>}
         {pick && (
           <label className="lgx-f"><span>Flight</span>
             <select className="lgx-in" value={flight} onChange={(e) => setFlight(e.target.value)}>{season!.bands.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}</select>
@@ -863,7 +862,7 @@ function MemberSheet({ m, code, season, curFlight, onClose, act, actFull }: { m:
             </div>
           ) : (
             <>
-              <p className="lgx-help left">{m.linked ? `${m.name} is linked${m.account ? " to a GS2 account" : " on a device"}. A new invite moves the spot to another phone.` : `${m.name} hasn't linked a phone yet. Send an invite link or let them scan the QR code. They sign in to GS2 to take it.`}</p>
+              <p className="lgx-help left">{m.linked ? `${m.name} is linked${m.account ? " to a GS2 account" : " on a device"}. A new invite moves the spot to another phone.` : `${m.name} hasn't linked a phone yet. `}</p>
               <button className="lgx-btn" onClick={async () => { const r = await actFull("member.invite", { memberId: m.id }); if (r?.ok && r.claim) setInvite(r.claim); else setErr(r?.error || "Couldn't create the invite."); }}><Link2 size={15} /> {m.linked ? "New invite link" : "Create invite link"}</button>
             </>
           )}

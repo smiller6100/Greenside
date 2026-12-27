@@ -248,7 +248,6 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
     if (id === "scoring") return (
       <>
         <Opts id="lgs-fmt" label="Season default game" value={f.format as any} onChange={(v) => set({ format: v })} options={SCORING_FORMATS.map((x) => ({ id: x.id, title: x.label, desc: x.help, def: x.id === "net" }))} />
-        <p className="lgs-hint">Any event can use a different game or count as a special event. Set that on the event.</p>
         {f.format === "match" ? (
           <div className="lgs-grid2">
             <label className="lgx-f"><span className="lgs-lab">Points per hole won</span><input className="lgx-in sm" type="number" min={0} max={10} step="0.5" value={f.mpHole} onChange={(e) => set({ mpHole: e.target.value })} /></label>
@@ -268,7 +267,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
         {f.play.makeup && <Stepper label="Makeup deadline" value={f.play.makeupDays} min={0} max={60} fmt={(n) => (n ? `${n} day${n === 1 ? "" : "s"} after` : "Season end")} onChange={(n) => setP({ makeupDays: n })} />}
         {(f.play.advance || f.play.makeup) && <Toggle id="lgs-ap" label="Commissioner approves each one" on={f.play.approval} onChange={(v) => setP({ approval: v })} />}
         <Toggle id="lgs-ca" label="Allow club suggestions" desc="Off: league rounds show distances only, and a card from a round that had club suggestions waits for your decision." on={!!f.play.clubAssist} onChange={(v) => setP({ clubAssist: v })} />
-        <p className="lgs-hint">An off-date round counts only for the event the golfer names, with that event's course, tees, game and points. One round counts once; the first card filed for an event stands. You can also allow one golfer other dates from the event.</p>
+        <p className="lgs-hint">A round counts once, for the event the golfer names.</p>
       </>
     );
     return (

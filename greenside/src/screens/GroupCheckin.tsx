@@ -154,7 +154,7 @@ export default function GroupCheckin() {
           Open group scorecard <ChevronRight size={18} />
         </button>
         {notice && <p className="gci-notice">{notice}</p>}
-        <p className="gci-hint">Check-in records that you've arrived. Your scorecard opens from your personal scoring invitation.</p>
+        <p className="gci-hint">Your scorecard opens from your scoring invitation.</p>
       </div>
     </div>
   );

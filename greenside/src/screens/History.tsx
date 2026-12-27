@@ -252,7 +252,7 @@ export default function History() {
       {!Number.isFinite(editDateTs) && <p className="hint left" role="alert">Choose a date that is not in the future.</p>}
       <button className="primary" disabled={!Number.isFinite(editDateTs) || editDate === isoOf(playedAtOf(editing) || 0)} onClick={saveDate}>Save date</button>
       <button className="pf-link hist-edit-go" onClick={() => editScores(editing)}><Pencil size={18} /><span>Edit scores, putts and fairways</span><ChevronRight size={16} /></button>
-      <p className="hint left">Scores are corrected on the round's own scorecard{Array.isArray(editing.players) && editing.players.length > 1 ? ", so every player sees the correction" : ""}. Your stats and handicap estimate update as soon as you change one.</p>
+      <p className="hint left">Scores are corrected on the round's own scorecard{Array.isArray(editing.players) && editing.players.length > 1 ? ", so every player sees the correction" : ""}.</p>
       <section className="hist-fix" aria-labelledby="hist-fix-h" data-testid="hist-fix" aria-busy={cardBusy || !cardInfo || undefined}>
         <h3 id="hist-fix-h">Course and tee</h3>
         {!cardInfo ? <p className="hint left" role="status">Checking this round…</p>
@@ -279,7 +279,6 @@ export default function History() {
             {(cardInfo.players || []).length > 0 && ((cardInfo.tees || []).length > 1 || Object.keys(cardInfo.teeCats || {}).length > 0) && (
               <div className="hist-fix-players" data-testid="hist-fix-players">
                 <h4>Each golfer's tee</h4>
-                <p className="hint left">A golfer who played another tee, or another row of the same tee's card, is scored on it. The others are not changed.</p>
                 {(cardInfo.players || []).map((pl) => {
                   const sel = pSel[pl.id] || { tee: pl.tee, cat: pl.category || "" };
                   const opts = (cardInfo.teeCats || {})[sel.tee] || [];
@@ -313,7 +312,7 @@ export default function History() {
             {cardInfo.corrected && cardInfo.asPlayed && (
               <button className="ghostbtn" data-testid="hist-fix-revert" disabled={cardBusy} onClick={() => applyCard({ revert: true }, "The round is back on the course and tee it was first recorded with.")}><RotateCcw size={15} /> Restore the first recorded course and tee</button>
             )}
-            <p className="hint left">Your scores stay exactly as entered. Strokes received, net scores and stats are worked out again from the corrected card{Array.isArray(editing.players) && editing.players.length > 1 ? ", for every player in the round" : ""}.</p>
+            <p className="hint left">Scores stay as entered. Net scores and stats are worked out again{Array.isArray(editing.players) && editing.players.length > 1 ? ", for every player in the round" : ""}.</p>
           </>}
         {cardErr && <p className="hint left hist-fix-err" role="alert">{cardErr}</p>}
       </section>
@@ -395,7 +394,7 @@ export default function History() {
       <div className={wide ? "hist-split" : undefined}>{/* [DESK8] desktop: list | review */}
       <div className="panel">
         <button className="hist-import" onClick={() => { location.hash = "#/import"; }}>
-          <Plus size={16} /> Add a past round — scan your finished card or enter it
+          <Plus size={16} /> Add a past round
         </button>
         {/* PREMIUM — a lone "All" chip (no rounds), or "All 30 / Casual 30" (nothing but everyday rounds), filtered
             nothing: the row appears once there is a second kind of round to pick out. */}
@@ -411,7 +410,7 @@ export default function History() {
         {syncing && all.length === 0 ? (
           <p className="hint left">Loading your rounds…</p>
         ) : rounds.length === 0 ? (
-          <div className="hist-empty"><Flag size={26} /><p>{all.length === 0 ? "No rounds yet — play a round and it shows up here." : "No rounds of this type yet."}</p></div>
+          <div className="hist-empty"><Flag size={26} /><p>{all.length === 0 ? "No rounds yet." : "No rounds of this type yet."}</p></div>
         ) : (
           <div className="hist-list" style={cupHold ? { visibility: "hidden" } : undefined} aria-busy={cupHold || undefined}>
             {pageRounds.map((r) => {
@@ -462,11 +461,10 @@ export default function History() {
                   <span className="hist-trash-nm"><b>{rowTitle(x.rec)}</b><em>{[fmtPlayedDate(x.rec, "short"), `${days} day${days === 1 ? "" : "s"} left`].filter(Boolean).join(" · ")}</em></span>
                   <button className="ghostbtn sm" onClick={() => restore(x.code, rowTitle(x.rec))}><RotateCcw size={14} /> Restore</button>
                 </div>); })}
-              <p className="hint left">Deleted rounds are kept for 30 days, then removed for good.</p>
+              <p className="hint left">Kept for 30 days.</p>
             </>}
           </section>
         )}
-        {all.length > 0 && <p className="hint left" style={{ marginTop: 14 }}>Team and scramble rounds show as participation. Removing a competition round takes it out of your history only; it never changes the competition's official record.</p>}
       </div>
       {wide && (
         <section className="hist-aside" aria-label="Round review">

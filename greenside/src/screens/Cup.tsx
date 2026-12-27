@@ -208,7 +208,7 @@ function CupHome() {
         </div>
 
         {cups === null ? <p className="hint" style={{ textAlign: "center", marginTop: 18 }}><span className="spin sm" /> Loading your cups…</p> : cups.length === 0 ? (
-          <p className="hint" style={{ textAlign: "center", marginTop: 18 }}>No cups yet. Create one for your next guys' trip, or join with a code.</p>
+          <p className="hint" style={{ textAlign: "center", marginTop: 18 }}>No cups yet.</p>
         ) : (
           <div className="cuphome-list">
             <div className="cup-sub" style={{ marginTop: 18 }}><Trophy size={14} /> My cups</div>
@@ -293,7 +293,6 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
     <div className="gs"><div className="frame home">
       <header className="dash-head"><button className="backbtn" onClick={() => { onBack ? onBack() : (location.hash = ""); }} aria-label="Back"><ChevronLeft size={20} /></button><h2>{club ? "New club Ryder Cup" : "New Cup"}</h2><span /></header>
       <div className="panel wsb-create">
-        <p className="cup-intro"><Trophy size={15} /> {club ? "A Ryder Cup your club runs: your staff manage teams, sessions, pairings and results from Course management. Same live match status and Cup score golfers know." : "Team match play for your golf weekend — Four-Ball, Foursomes and Singles sessions, live match status and a running Cup score."}</p>
 
         <div className="field"><span>Event name</span><input className="dash-pw" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Fall Classic 2026" /></div>
 
@@ -351,7 +350,6 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
 
         {err && <div className="cup-saveerr" role="alert">{err}</div>}
         <button className="primary" disabled={busy} onClick={create}>{busy ? "Creating…" : "Create the Cup"}</button>
-        <p className="hint">Next: invite golfers, set teams and pairings. Everything here can be changed later in setup.</p>
       </div>
     </div></div>
   );
@@ -885,7 +883,7 @@ function CaptainSetup({ state, send, captainTeam, meId }: any) {
       {state.teamMode === "draft" ? (
         <DraftPanel state={state} send={send} isAdmin={false} captainTeam={captainTeam} meId={meId} />
       ) : (
-        <p className="hint" style={{ textAlign: "center" }}>The commissioner is assigning teams directly. Your squad appears below as it fills in.</p>
+        <p className="hint" style={{ textAlign: "center" }}>The commissioner is setting the teams.</p>
       )}
       <TeamColumns state={state} />
     </div>
@@ -957,7 +955,6 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
               <button className={(state.statEntryMode || "personal") === "personal" ? "on" : ""} onClick={() => send({ type: "meta", statEntryMode: "personal" })}>Each logs their own</button>
               <button className={state.statEntryMode === "group" ? "on" : ""} onClick={() => send({ type: "meta", statEntryMode: "group" })}>Anyone in the match</button>
             </div>
-            <p className="hint" style={{ margin: "6px 2px 0" }}>Optional per-hole putts &amp; fairways for Singles and Four-Ball — doesn't affect match results.</p>
           </>
         )}
       </>
@@ -971,7 +968,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
     if (key === "course") return (
       <>
         <CoursePicker state={state} send={send} />
-        <p className="hint" style={{ margin: "6px 2px 0" }}>Each session uses this unless you set a different course on the session (for a resort weekend across more than one course). A session locks to its course once scores are entered.</p>
+        <p className="hint" style={{ margin: "6px 2px 0" }}>Used by every session unless you set another course on it.</p>
       </>
     );
     if (key === "teams") return (
@@ -990,7 +987,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
           {rosterCount > 0 && <button className="wsb-seatsbtn" onClick={onSeats}><Smartphone size={15} aria-hidden="true" /> Seats &amp; devices</button>}
           {rosterCount > 0 && <button className="cup-hcps" data-testid="cup-hcps" onClick={() => setHcpOpen(true)}>Handicaps{noHcps > 0 && <em className="hcp-none">{noHcps} not set</em>}</button>}
         </div>
-        {state.teamMode === "draft" && !!state.draft?.turn && <p className="hint" style={{ margin: "6px 2px 0" }}>The draft is on the clock — golfers you add go into the draft pool.</p>}
+        {state.teamMode === "draft" && !!state.draft?.turn && <p className="hint" style={{ margin: "6px 2px 0" }}>Golfers you add go into the draft pool.</p>}
         <TeamColumns state={state} send={send} />
         {unassigned.length > 0 && (
           <div className="cup-unassigned">
@@ -1016,7 +1013,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
             ))}
           </div>
         )}
-        {rosterCount === 0 && <p className="hint" style={{ marginTop: 8 }}>Only golfers you invite can join. Add them from your friends, or send your invite link by text, email or QR code — names appear here as they join.</p>}
+        {rosterCount === 0 && <p className="hint" style={{ marginTop: 8 }}>No golfers yet. Only golfers you invite can join.</p>}
       </>
     );
     return (
@@ -1258,7 +1255,7 @@ function CaptainPicker({ state, send }: any) {
           </select>
         </div>
       ))}
-      {state.roster.length === 0 && <p className="hint">Nobody's joined yet. Invite golfers below — names show up here as they join, then pick your captains.</p>}
+      {state.roster.length === 0 && <p className="hint">No golfers yet.</p>}
     </div>
   );
 }
@@ -1705,7 +1702,6 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
               );
             })}
             {state.matches.length === 0 && <p className="hint" style={{ margin: "6px 2px" }}>No matches yet.</p>}
-            <p className="hint" style={{ margin: "10px 2px 0" }}>Tap any match to see its live scorecard. You can only enter scores for your own match.</p>
           </div>
         )
       ) : (

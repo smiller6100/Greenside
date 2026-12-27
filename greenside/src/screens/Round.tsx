@@ -1547,7 +1547,6 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                 {showInvite && (
                   <div className="rd-invite-panel">
                     <QRCodeSVG value={`${location.origin}${location.pathname}#/gci/${gciLoc.orgId}/${gciLoc.pub}/${effGrp || "1"}`} size={150} level="M" title="Scan to join this group" />
-                    <div className="rd-invite-cap">Others scan to check in and open this same scorecard.</div>
                   </div>
                 )}
               </div>
@@ -1998,7 +1997,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
               </>
             ) : (
               <>
-                <p>Partners scan this (or use the code) to join and score on the same card — no sign-in needed.</p>
+                <p>Partners scan this to score on the same card.</p>
                 <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
                   <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={150} level="M" title="Scan to join this round" />
                 </div>
@@ -2017,7 +2016,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         {leaving && (
           <Sheet title={roundTitle} onClose={() => setLeaving(false)} testId="leave-sheet">{/* MODAL9 — X / Escape / Back = Stay */}
             {/* ROUND8 (PREMIUM §2.6) — the leave choices come first, so they are never scrolled below the share / outing tools. */}
-            <p>Leave keeps the round so you can resume it from Home. End it when you’re done for the day.</p>
+            <p>Leave keeps the round open on Home.</p>
             <button className="primary" onClick={leaveKeep}>Leave — keep it</button>
             <button className="dangerbtn" onClick={endRoundAndExit}>End round</button>
             <button className="ghostbtn" onClick={() => setLeaving(false)}>Stay</button>
@@ -2027,7 +2026,6 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
             {!state.outing && (
               <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
                 <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={148} level="M" title="Scan to join this round" />
-                <span className="rd-qr-cap">Playing partners scan this to join and score on the same card — no sign-in needed.</span>
               </div>
             )}
             {state.outing && isAdmin && (
