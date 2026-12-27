@@ -302,7 +302,8 @@ await api(`${R}/scoring/autofill-groups`, DANA, { size: 4, confirm: true, code: 
   await B.nth(1).locator(".t5-movehere").tap();
   ok(!!(await until(async () => { const g = (await api(`/api/tournament/${T}`, DANA)).groups; return g.find((x) => x.group === "2").players.some((p) => p.name === who); })), "tournament pairings: a golfer moves to a group without opening it");
   await pg.getByRole("tab", { name: "Tee times" }).click(); const V = pg.locator(".tn-groups .eg"); await V.first().waitFor();
-  ok((await V.locator(".eg-body").count()) === 0 && /You/.test(await pg.locator(".tn-grp.mine .eg-tog").textContent()), "tournament groups: collapsed, the golfer's own group is marked");
+  ok((await V.locator(".eg-body").count()) === 0 && (await pg.locator(".tn-grp.mine").count()) === 0, "tournament groups in Course Management: collapsed, no group is the staff member's own (P15)");
+  await pg.goto(`${base}/#/t/${T}`); await pg.getByRole("tab", { name: "Tee times" }).click(); await pg.locator(".tn-grp.mine .eg-tog").waitFor(); ok((await V.locator(".eg-body").count()) === 0 && /You/.test(await pg.locator(".tn-grp.mine .eg-tog").textContent()), "tournament groups from the golfer's own Tournaments: collapsed, their own group is marked");
   await V.first().locator(".eg-tog").tap(); ok((await V.first().locator(".eg-body li").count()) >= 1, "tournament groups: a tap shows the golfers");
   await shots(pg, "10_tournament_groups");
   await ctx.close();
