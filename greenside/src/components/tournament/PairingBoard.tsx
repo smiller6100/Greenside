@@ -5,10 +5,11 @@
 // the event history. In team events the board shows the teams each group forms (first seats = team A).
 import { plural } from "../../lib/spectStatus";
 import { useState } from "react";
-import { Lock, Unlock, ArrowRightLeft, MoveRight, Plus, Clock, GripVertical, X } from "lucide-react";
+import { Lock, Unlock, ArrowRightLeft, MoveRight, Plus, GripVertical, X } from "lucide-react";
 import type { TourView } from "../../lib/tournamentApi";
 import { fmtWhen } from "../../lib/tournamentApi";
 import { isOfficial } from "../../lib/tournament";
+import { EventGroup, useOpenGroups } from "../ui/EventGroup"; // P14-J: collapsed until opened; a golfer can be moved to a closed group
 
 type Act = (b: Record<string, unknown>, k?: string) => Promise<string | null>;
 
@@ -16,6 +17,7 @@ export default function PairingBoard({ v, act, busy, startText }: { v: TourView;
   const [sel, setSel] = useState<string | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const groups = useOpenGroups();
   const locks = new Set(v.locks || []);
   const editable = !isOfficial(v.status) && v.status !== "cancelled";
   const groupOf = (pid: string) => v.groups.find((g) => g.players.some((p) => p.pid === pid))?.group || null;
@@ -44,21 +46,19 @@ export default function PairingBoard({ v, act, busy, startText }: { v: TourView;
       <div className="tn-card-head"><h3>Pairings <small>{plural(v.groups.length, "group")}</small></h3>
         {sel && <button className="tn-btn ghost sm" onClick={() => setSel(null)}><X size={14} /> Cancel</button>}</div>
       <p className="tn-muted small t5-pair-help" role="status" aria-live="polite">
-        {sel ? <><b>{nameOf(sel)}</b> selected — tap a golfer in another group to swap, or <b>Move here</b> on a group.</> : editable ? "Tap a golfer to move or swap them (or drag on a computer). Lock a group to keep it as it is when you redraw." : "Pairings are final."}
+        {sel ? <><b>{nameOf(sel)}</b> selected — tap a golfer in another group to swap, or <b>Move here</b> on a group.</> : editable ? "Open a group and tap a golfer to move or swap them. Lock a group to keep it when you redraw." : "Pairings are final."}
       </p>
       <div className="t5-pair-grid">
         {v.groups.map((g) => {
           const locked = locks.has(g.group);
           const canMoveHere = !!sel && selG !== g.group && !locked && !(selG && locks.has(selG));
           return (
-            <div key={g.group} className={"t5-pg" + (locked ? " locked" : "") + (over === "g" + g.group ? " over" : "")}
-              onDragOver={(e) => { if (drag && !locked) { e.preventDefault(); setOver("g" + g.group); } }} onDragLeave={() => setOver(null)} onDrop={(e) => { e.preventDefault(); dropOn({ group: g.group }); }}>
-              <header>
-                <b>Group {g.group}</b>
-                <span className="t5-pg-meta"><Clock size={12} /> {g.teeTime ? fmtWhen(g.teeTime, { date: false }) : "—"}{g.start ? ` · ${startText(g.start)}` : ""}</span>
-                {editable && <button className={"t5-lock" + (locked ? " on" : "")} aria-pressed={locked} aria-label={`${locked ? "Unlock" : "Lock"} group ${g.group}`} disabled={!!busy} onClick={() => act({ action: "lockGroup", group: g.group, on: !locked }, "lock:" + g.group)}>
-                  {locked ? <Lock size={14} /> : <Unlock size={14} />}<span>{locked ? "Locked" : "Lock"}</span></button>}
-              </header>
+            <EventGroup key={g.group} id={g.group} className={"t5-pg" + (locked ? " locked" : "") + (over === "g" + g.group ? " over" : "")} name={`Group ${g.group}`}
+              note={g.teeTime ? fmtWhen(g.teeTime, { date: false }) : undefined} start={g.start ? startText(g.start) : null} count={g.players.length} open={groups.isOpen(g.group)} onToggle={() => groups.toggle(g.group)}
+              box={{ onDragOver: (e) => { if (drag && !locked) { e.preventDefault(); setOver("g" + g.group); } }, onDragLeave: () => setOver(null), onDrop: (e) => { e.preventDefault(); dropOn({ group: g.group }); } }}
+              aside={canMoveHere ? <button className="tn-btn ghost sm t5-movehere" disabled={!!busy} onClick={() => doMove(sel!, g.group)}><MoveRight size={14} /> Move here</button>
+                : editable && <button className={"t5-lock" + (locked ? " on" : "")} aria-pressed={locked} aria-label={`${locked ? "Unlock" : "Lock"} group ${g.group}`} disabled={!!busy} onClick={() => act({ action: "lockGroup", group: g.group, on: !locked }, "lock:" + g.group)}>
+                  {locked ? <Lock size={14} /> : <Unlock size={14} />}<span>{locked ? "Locked" : "Lock"}</span></button>}>
               <ul>
                 {g.players.map((p, i) => {
                   const tm = teamOf(g, p.pid); const prevTm = i > 0 ? teamOf(g, g.players[i - 1].pid) : null;
@@ -77,8 +77,7 @@ export default function PairingBoard({ v, act, busy, startText }: { v: TourView;
                   );
                 })}
               </ul>
-              {canMoveHere && <button className="tn-btn ghost sm t5-movehere" disabled={!!busy} onClick={() => doMove(sel!, g.group)}><MoveRight size={14} /> Move here</button>}
-            </div>
+            </EventGroup>
           );
         })}
         {editable && (sel || drag) && !(selG && locks.has(selG)) && (

@@ -8,6 +8,7 @@ import { computeMatch, clinch, entityStrokes, type MatchResult, type Side } from
 import { matchCalc, cupCourseHcp, CUP_CALC } from "./cupWhs"; // CUP9
 import { matchStatus, fromSide, formatInfo, type MatchStatus } from "./matchStatus";
 import { applyCorrections } from "./courseRecon"; // PAR9
+import { hcpUnset } from "./hcp";
 
 // Demo course (par 72, SI 1–18) so a Cup can be created and tested instantly.
 export const DEMO_COURSE = {
@@ -229,9 +230,10 @@ export function setupSteps(state: any): SetupStep[] {
   const sums = sessionSummaries(state);
   const startedAny = sums.some((s) => s.phase === "live" || s.phase === "complete");
   const st = cupStanding(state);
+  const noHcps = roster.filter(hcpUnset).length;
   return [
     { key: "course", label: "Course & tees", done: courseDone, status: courseDone ? `${defCourse.name} · ${defCourse.holes.length} holes` : "Pick the real course" },
-    { key: "teams", label: "Players & teams", done: teamsDone, status: roster.length === 0 ? "Invite golfers" : teamsDone ? `${roster.length} ${roster.length === 1 ? "player" : "players"} · all on teams` : `${roster.length} in · ${unassigned} to assign` },
+    { key: "teams", label: "Players & teams", done: teamsDone, status: roster.length === 0 ? "Invite golfers" : teamsDone ? `${roster.length} ${roster.length === 1 ? "player" : "players"} · ${noHcps ? `${noHcps} without a handicap` : "all on teams"}` : `${roster.length} in · ${unassigned} to assign` },
     { key: "schedule", label: "Schedule & pairings", done: scheduleDone, status: sessions.length === 0 ? "Add sessions" : scheduleDone ? `${sessions.length} session${sessions.length === 1 ? "" : "s"} · ${(state.matches || []).length} ${(state.matches || []).length === 1 ? "match" : "matches"}` : `${sessions.length} session${sessions.length === 1 ? "" : "s"} · add pairings` },
     { key: "live", label: "Start & monitor", done: startedAny, status: st.liveMatches ? `${st.liveMatches} match${st.liveMatches === 1 ? "" : "es"} live` : startedAny ? "Underway" : "Start the first session" },
     { key: "finalize", label: "Finalize the Cup", done: !!state.finalizedAt, status: state.finalizedAt ? "Final — results locked" : st.complete ? "All matches final — ready" : "After the last match" },

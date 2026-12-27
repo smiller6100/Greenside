@@ -37,6 +37,8 @@ import { CupOpRows, CupUpgradeNotice, cupOpChoice, cupOpWhat, cupOpVal } from ".
 import { rebindCupSeat, markCupBinding, useAccountKey } from "../lib/cupSeatBinding"; // CUP3
 import type { OutboxEntry } from "../lib/outbox";
 import { fairwayOf, firWire, fairwayLabel, type FairwayVal } from "../lib/fairway";
+import RoundHandicaps from "../components/RoundHandicaps";
+import { hcpText, hcpUnset, readHcp } from "../lib/hcp";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
 // Workstream B — Cup hub + shared board model (pure helpers consolidated in lib/cupState).
 import { MatchComplete } from "../components/cup/CupFinal"; // WS-CUPSTATS
@@ -265,7 +267,7 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
         // The commissioner's own account seat, bound through the authenticated route (their admin token
         // stands in for the invite). If this fails (offline) the hub's join card still offers it.
         try {
-          const jr = await compFetch(`/api/cup/${d.code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action: "join", name: acct.name || acct.username || "Commissioner", hcp: seed ? Math.max(0, Math.round(seed.index * 10) / 10) : 0, token: d.adminToken }) });
+          const jr = await compFetch(`/api/cup/${d.code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action: "join", name: acct.name || acct.username || "Commissioner", hcp: seed && Number.isFinite(seed.index) ? Math.max(0, Math.round(seed.index * 10) / 10) : 0, token: d.adminToken }) });
           const jd: any = await jr.json().catch(() => ({}));
           if (jr.ok && jd.token) { localStorage.setItem("gs:cup:" + d.code + ":ptoken", jd.token); localStorage.setItem("gs:cup:" + d.code + ":me", jd.id); markCupBinding(d.code, "seat"); }   // CUP3 tag
         } catch { /* */ }
@@ -596,12 +598,12 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
     if (!id) { id = newGuestId(); meId.current = id; }
     try { localStorage.setItem("gs:cup:" + code + ":me", id); markCupBinding(code, "seat"); } catch { /* */ }   // CUP3 tag
     if (id.startsWith("acct_") && acct && id === "acct_" + acct.id) {
-      void bindAccount("join", { name: n, hcp: parseFloat(joinHcp) || 0, invite: invite || undefined }).then((res) => {
+      void bindAccount("join", { name: n, hcp: readHcp(joinHcp), invite: invite || undefined }).then((res) => {
         if (!res.ok && (res.status === 403 || res.status === 409)) { setInviteState("invalid"); setInviteErr(res.error || "Joining this Cup is by invitation only."); }
       });
     } else {
       let nonce = ""; try { nonce = localStorage.getItem("gs:cup:" + code + ":nonce") || ""; if (!nonce) { nonce = newNonce(); localStorage.setItem("gs:cup:" + code + ":nonce", nonce); } } catch { nonce = newNonce(); }
-      send({ type: "join", id, name: n, hcp: parseFloat(joinHcp) || 0, invite: invite || undefined, nonce });
+      send({ type: "join", id, name: n, hcp: readHcp(joinHcp), invite: invite || undefined, nonce });
     }
     setJoinHcp("");
   };
@@ -893,6 +895,8 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
   const canManualAssign = !draftMode || !state.draft.turn;
   const final = !!state.finalizedAt;
   const rosterCount = state.roster.length;
+  const noHcps = state.roster.filter(hcpUnset).length;
+  const [hcpOpen, setHcpOpen] = useState(false);
 
   // WS-B: one model for the checklist (lib/cupState setupSteps — the same one the hub's next-action card uses);
   // only "Event settings" (always valid: it has defaults) is added here.
@@ -908,11 +912,13 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
   // Balance by handicap: place each waiting golfer (best first) on the side with fewer players, else on the
   // side whose total handicap is higher (the weaker side gets the better player).
   const balance = () => {
+    const known = state.roster.filter((p: any) => !hcpUnset(p)), avg = known.length ? known.reduce((n: number, p: any) => n + (Number(p.hcp) || 0), 0) / known.length : 0;
+    const hOf = (p: any) => (hcpUnset(p) ? avg : Number(p.hcp) || 0); // a golfer with no handicap counts as the field's average, not as scratch
     const tally = { A: { n: 0, h: 0 }, B: { n: 0, h: 0 } } as Record<"A" | "B", { n: number; h: number }>;
-    for (const p of state.roster) if (p.team === "A" || p.team === "B") { tally[p.team as "A" | "B"].n++; tally[p.team as "A" | "B"].h += Number(p.hcp) || 0; }
-    for (const p of [...unassigned].sort((a: any, b: any) => (a.hcp ?? 0) - (b.hcp ?? 0))) {
+    for (const p of state.roster) if (p.team === "A" || p.team === "B") { tally[p.team as "A" | "B"].n++; tally[p.team as "A" | "B"].h += hOf(p); }
+    for (const p of [...unassigned].sort((a: any, b: any) => hOf(a) - hOf(b))) {
       const side: "A" | "B" = tally.A.n !== tally.B.n ? (tally.A.n < tally.B.n ? "A" : "B") : tally.A.h >= tally.B.h ? "A" : "B";
-      tally[side].n++; tally[side].h += Number(p.hcp) || 0;
+      tally[side].n++; tally[side].h += hOf(p);
       send({ type: "rosterUpdate", id: p.id, team: side });
     }
   };
@@ -949,7 +955,10 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
       </>
     );
     if (key === "commish") return <CupCommish code={code} state={state} />; // [COMMISH]
-    if (key === "live") return <StartMonitor state={state} send={send} onOpenMatch={onOpenMatch} />;
+    if (key === "live") return (<>
+      {noHcps > 0 && state.method !== "gross" && <p className="hint hcp-warn">{noHcps} {noHcps === 1 ? "golfer has" : "golfers have"} no handicap and would play at 0. <button className="linkbtn" onClick={() => setHcpOpen(true)}>Set {noHcps === 1 ? "it" : "them"}</button></p>}
+      <StartMonitor state={state} send={send} onOpenMatch={onOpenMatch} />
+    </>);
     if (key === "finalize") return <FinalizeCup state={state} send={send} lastAck={lastAck} ops={ops} />;   // CUP3 ops: corrections go through the durable queue
     if (key === "course") return (
       <>
@@ -971,6 +980,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
         <div className="wsb-teamacts">
           {(state.roster || []).length < CUP_ROSTER_MAX && <button className="addgolfers cup-invite" onClick={onInvite}><UserPlus size={16} strokeWidth={2.2} /> Invite golfers</button>}
           {rosterCount > 0 && <button className="wsb-seatsbtn" onClick={onSeats}><Smartphone size={15} aria-hidden="true" /> Seats &amp; devices</button>}
+          {rosterCount > 0 && <button className="wsb-seatsbtn" data-testid="cup-hcps" onClick={() => setHcpOpen(true)}>Handicaps{noHcps > 0 && <em className="hcp-none">{noHcps} not set</em>}</button>}
         </div>
         {state.teamMode === "draft" && !!state.draft?.turn && <p className="hint" style={{ margin: "6px 2px 0" }}>The draft is on the clock — golfers you add go into the draft pool.</p>}
         <TeamColumns state={state} send={send} />
@@ -988,7 +998,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
             {canManualAssign && unassigned.length > 1 && <button className="linkbtn wsb-balance" onClick={balance}>Balance by handicap</button>}
             {unassigned.map((p: any) => (
               <div key={p.id} className="cu-p">
-                <span>{p.name} <em>{p.hcp}</em></span>
+                <span>{p.name} <em>{hcpText(p)}</em></span>
                 <div className="cu-btns">
                   {canManualAssign && <button style={{ background: state.teams.A.color }} aria-label={`Assign ${p.name} to ${state.teams.A.name}`} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "A" })}>{teamPairLabels(state.teams.A.name, state.teams.B.name).A}</button>}
                   {canManualAssign && <button style={{ background: state.teams.B.color }} aria-label={`Assign ${p.name} to ${state.teams.B.name}`} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "B" })}>{teamPairLabels(state.teams.A.name, state.teams.B.name).B}</button>}
@@ -1011,6 +1021,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
 
   return (
     <div className="panel cup-panel">
+      {hcpOpen && <RoundHandicaps players={state.roster} plus={10} onClose={() => setHcpOpen(false)} onSave={(c) => c.every(([id, hcp]) => send({ type: "rosterUpdate", id, hcp }))} />}
       <SetupProgress state={state} />
       {final && <div className="wsb-final" role="note"><Lock size={15} aria-hidden="true" /><span>The Cup is final. Settings, roster, seats and pairings are locked. You can still correct a result (with a reason, shown in the audit trail) or reopen the Cup.</span></div>}
       {items.map((it) => (
@@ -1075,7 +1086,7 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
   const room = Math.max(0, Math.min(24, CUP_ROSTER_MAX - (state.roster || []).length));
   const onConfirm = (picks: PickedGolfer[], side?: string) => {
     const team = side === "A" || side === "B" ? side : null;
-    const ok = send({ type: "rosterAdd", players: picks.map((p) => ({ name: p.name, acctId: p.acctId, hcp: p.hcp ? Number(p.hcp) : 0, team })) });
+    const ok = send({ type: "rosterAdd", players: picks.map((p) => ({ name: p.name, acctId: p.acctId, hcp: p.hcp ? Number(p.hcp) : null, team })) });
     return ok ? true : "Not saved — you're offline. Reconnect and try again.";
   };
 
@@ -1119,7 +1130,7 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
       )}
       <AddGolfers open={open && pickerOpen} onClose={() => { setPickerOpen(false); onClose(); }} onConfirm={onConfirm}
         friends={src.friends} recent={src.recent} signedIn={src.signedIn} existingKeys={existingKeys} maxAdd={room}
-        fields={{ hcp: true }} sides={sides} defaultSide="none" fullNote="That's the most you can add to this Cup at once." />
+        sides={sides} defaultSide="none" fullNote="That's the most you can add to this Cup at once." />
     </>
   );
 }
@@ -1138,7 +1149,7 @@ function TeamColumns({ state, send }: any) {
                 const isCap = state.captains?.[side] === p.id;
                 return (
                   <div key={p.id} className="crt-p">
-                    <span>{isCap && <Crown size={12} className="crt-crown" />}{p.name}<em>{p.hcp}</em></span>
+                    <span>{isCap && <Crown size={12} className="crt-crown" />}{p.name}<em>{hcpText(p)}</em></span>
                     {send && !isCap && <button onClick={() => send({ type: "rosterUpdate", id: p.id, team: null })} aria-label="unassign"><X size={13} /></button>}
                   </div>
                 );
@@ -1279,7 +1290,7 @@ function DraftPanel({ state, send, isAdmin, captainTeam, meId }: any) {
           <div className="cd-chips">
             {pool.map((p: any) => (
               <button key={p.id} className={`cd-chip ${myTurn ? "pick" : ""}`} disabled={!myTurn} onClick={() => myTurn && send({ type: "draftPick", playerId: p.id })}>
-                {p.name}<em>{p.hcp}</em>
+                {p.name}<em>{hcpText(p)}</em>
               </button>
             ))}
           </div>
@@ -1321,7 +1332,7 @@ function SessionEditor({ s, state, send }: any) {
   const [a1, setA1] = useState(""); const [a2, setA2] = useState(""); const [b1, setB1] = useState(""); const [b2, setB2] = useState("");
   // WS-B: a golfer plays one match per session (the server enforces it) — only unpaired golfers are offered.
   const booked = new Set<string>(ms.flatMap((m: any) => [...m.sideA, ...m.sideB]));
-  const byHcp = (a: any, b: any) => (a.hcp ?? 0) - (b.hcp ?? 0);
+  const byHcp = (a: any, b: any) => +hcpUnset(a) - +hcpUnset(b) || (a.hcp ?? 0) - (b.hcp ?? 0);
   const teamA = state.roster.filter((p: any) => p.team === "A" && !booked.has(p.id)).sort(byHcp);
   const teamB = state.roster.filter((p: any) => p.team === "B" && !booked.has(p.id)).sort(byHcp);
   const byId = Object.fromEntries(state.roster.map((p: any) => [p.id, p]));
@@ -1340,7 +1351,7 @@ function SessionEditor({ s, state, send }: any) {
   const sel = (val: string, set: (v: string) => void, team: any[], other: string, label: string) => (
     <select className="cup-sel" value={val} onChange={(e) => set(e.target.value)} aria-label={label}>
       <option value="">—</option>
-      {team.filter((p: any) => p.id !== other).map((p: any) => <option key={p.id} value={p.id}>{p.name} ({p.hcp})</option>)}
+      {team.filter((p: any) => p.id !== other).map((p: any) => <option key={p.id} value={p.id}>{p.name} ({hcpText(p, "no handicap")})</option>)}
     </select>
   );
   const hasScore = (m: any) => Object.values(m.scores || {}).some((a: any) => Array.isArray(a) && a.some((v) => v != null));

@@ -207,7 +207,7 @@ export class UserProfile implements DurableObject {
       }
       if (b.formats && typeof b.formats === "object") next.formats = b.formats;
       if (typeof b.hcpMode === "string") next.hcpMode = b.hcpMode.slice(0, 16);
-      if (Array.isArray(b.recentPlayers)) next.recentPlayers = b.recentPlayers.slice(0, 16).map((p: any) => ({ name: String(p.name || "").slice(0, 40), hcp: p.hcp })).filter((p: any) => p.name);
+      if (Array.isArray(b.recentPlayers)) next.recentPlayers = b.recentPlayers.slice(0, 16).map((p: any) => ({ name: String(p.name || "").slice(0, 40), hcp: p.hcp, ...(p.acctId ? { acctId: String(p.acctId).slice(0, 64) } : {}) })).filter((p: any) => p.name);
       next.updatedAt = Date.now();
       await this.ctx.storage.put("prefs", next);
       return Response.json({ ok: true, prefs: next });

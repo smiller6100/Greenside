@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { askConfirm } from "../components/ui/ask9"; // WSF: no native confirm()
-import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, ChevronDown, ChevronRight, X, Search, Ban, RefreshCw, MapPin, Phone, Mail, SlidersHorizontal, Target, QrCode } from "lucide-react";
+import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, X, Search, Ban, RefreshCw, MapPin, Phone, Mail, SlidersHorizontal, Target, QrCode } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
+import { EventGroup, useOpenGroups } from "../components/ui/EventGroup"; // P14-J
+import RoundHandicaps from "../components/RoundHandicaps";
 
 // Stage A.3 — CONSOLIDATED golfer management. One authoritative roster for an outing: registered golfers,
 // auto-formed playing groups (membership), an unassigned pool, check-in, handicaps and scoring-pass status.
@@ -40,7 +42,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const [groupSize, setGroupSize] = useState(4);
   const [view, setView] = useState<"groups" | "list">("groups");
   const [search, setSearch] = useState("");
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const groups = useOpenGroups(!!search.trim());
+  const [hcpOpen, setHcpOpen] = useState(false);
   const [tab, setTab] = useState<Record<string, Tab>>({});
   const [placeInput, setPlaceInput] = useState<Record<string, string>>({});
   const [hcpInput, setHcpInput] = useState<Record<string, string>>({});
@@ -60,7 +63,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const clearPrivileged = useCallback(() => {
     setMembers([]); setPool([]); setGroupNames({}); setGroupStarts({}); setPub(null); setQrGroup(null); setTeamMode(null); setCheckin({}); setContact({}); setCounts({ registered: 0, checkedIn: 0 });
     setCanManage(false); setCanBoard(false); setCanContact(false); setCards(null); setHcpInput({}); setPlaceInput({}); setStartInput({});
-    setNameEdit({}); setEditingName(null); setConfirmFill(false);
+    setNameEdit({}); setEditingName(null); setConfirmFill(false); setHcpOpen(false);
   }, []);
   const ctxKey = () => `${getAccount()?.id || ""}|${orgId}|${code}`;
 
@@ -75,7 +78,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       if (sr.status === 401 || sr.status === 403 || rr.status === 401 || rr.status === 403) { clearPrivileged(); setLoadState("denied"); return; }
       const sd: any = await sr.json().catch(() => ({})); const rd: any = await rr.json().catch(() => ({}));
       if (seq !== seqRef.current || !mountedRef.current || key !== ctxKey()) return;
-      if (!sd.ok) { setLoadState("error"); return; }
+      if (!sd.ok) { setLoadState((s) => (s === "ok" ? s : "error")); return; } // a missed refresh keeps what is on screen
       setMembers(sd.members || []);
       setPool(sd.pool || []);
       setGroupNames(sd.groupNames || {});
@@ -95,7 +98,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       setCanBoard(!!rd.canBoard); setCanContact(!!rd.canContact);
       if (rd.counts) setCounts({ registered: rd.counts.registered || 0, checkedIn: rd.counts.checkedIn || 0 });
       setLoadState("ok");
-    } catch { if (mountedRef.current) setLoadState("error"); }
+    } catch { if (mountedRef.current) setLoadState((s) => (s === "ok" ? s : "error")); }
   }, [orgId, code, clearPrivileged]);
 
   useEffect(() => { load(); }, [load]);
@@ -229,7 +232,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       <div className="sa-counts">
         <span className="rm-count"><b>{members.length}</b> in {groupKeys.filter((g) => g !== "—").length} group{groupKeys.filter((g) => g !== "—").length === 1 ? "" : "s"}</span>
         <span className="rm-count"><b>{pool.length}</b> unassigned</span>
-        {needHcp > 0 && <span className="rm-count warn"><b>{needHcp}</b> need handicap</span>}
+        {needHcp > 0 && (canManage ? <button className="rm-count warn" data-testid="sa-hcps" onClick={() => setHcpOpen(true)}><b>{needHcp}</b> need handicap</button> : <span className="rm-count warn"><b>{needHcp}</b> need handicap</span>)}
       </div>
 
       {canManage && (
@@ -312,27 +315,15 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
         {groupKeys.map((grp) => {
           const gm = inGroup(grp).filter((m) => match(m.name) || !search.trim());
           if (search.trim() && gm.length === 0) return null;
-          const open = !collapsed[grp];
           const start = groupStarts[grp];
           const t = tabOf(grp);
           const checkedInGroup = inGroup(grp).filter((m) => m.golferId && checkin[m.golferId] === "checkedin").length;
           return (
-            <div className={"sa-group" + (open ? " open" : "")} key={grp}>
-              <div className="sa-grouphd">
-                {editingName === grp ? (
+            <EventGroup key={grp} id={grp} className="sa-group" open={groups.isOpen(grp)} onToggle={() => groups.toggle(grp)}
+              name={groupLabel(grp)} note={grp !== "—" && groupNames[grp] ? `Group ${grp}` : undefined} start={start} count={inGroup(grp).length} checkedIn={checkedInGroup}
+              head={editingName === grp ? (
                   <span className="sa-gname-edit"><input className="sa-gname-in" autoFocus maxLength={40} placeholder={`Group ${grp}`} value={nameEdit[grp] ?? ""} onChange={(e) => setNameEdit((s) => ({ ...s, [grp]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") saveGroupName(grp); if (e.key === "Escape") setEditingName(null); }} /><button className="rm-ic" disabled={busy} title="Save name" onClick={() => saveGroupName(grp)}><Check size={15} /></button><button className="rm-ic" title="Cancel" onClick={() => setEditingName(null)}><X size={15} /></button></span>
-                ) : (
-                  <button className="sa-grouphd-main" aria-expanded={open} onClick={() => setCollapsed((s) => ({ ...s, [grp]: open }))}>
-                    {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                    <Flag size={14} className="sa-gflag" />
-                    <span className="sa-gtitle">{groupLabel(grp)}{grp !== "—" && groupNames[grp] && <em className="sa-gname-num">Group {grp}</em>}</span>
-                    {start && <span className="sa-start-chip" title={`Starts on hole ${start}`}><MapPin size={12} /> {start}</span>}
-                    <span className="sa-gcount">{inGroup(grp).length}</span>
-                  </button>
-                )}
-              </div>
-
-              {open && (<>
+                ) : undefined}>
                 <div className="sa-tabs" role="tablist" aria-label={`${groupLabel(grp)} views`}>
                   <button role="tab" aria-selected={t === "checkin"} className={"sa-tab " + (t === "checkin" ? "on" : "")} onClick={() => setTab((s) => ({ ...s, [grp]: "checkin" }))}><UserCheck size={13} /> Check-in <span className="sa-tabn">{checkedInGroup}/{inGroup(grp).length}</span></button>
                   {canContact && <button role="tab" aria-selected={t === "contact"} className={"sa-tab " + (t === "contact" ? "on" : "")} onClick={() => setTab((s) => ({ ...s, [grp]: "contact" }))}><Mail size={13} /> Contact</button>}
@@ -379,8 +370,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
                     )}
                   </>)}
                 </div>
-              </>)}
-            </div>
+            </EventGroup>
           );
         })}
       </>)}
@@ -405,6 +395,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
         </div>
       )}
 
+      {hcpOpen && <RoundHandicaps players={members.filter((m) => m.golferId).map((m) => ({ id: m.golferId!, name: m.name, hcp: m.hcp ?? 0, hcpSet: m.hcpSet }))} onClose={() => setHcpOpen(false)}
+        onSave={(c) => { const updates = c.map(([golferId, hcp]) => ({ golferId, hcp })); void op("set-hcp", { updates }).then((d) => { if (d?.ok) { flash(`${d.set} handicap${d.set === 1 ? "" : "s"} saved.`); load(); } }); return true; }} />}
       {cards && <ClaimCards data={cards} groupNames={groupNames} orgId={orgId} code={code} onClose={() => setCards(null)} />}
     </div>
   );
