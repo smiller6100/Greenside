@@ -437,13 +437,13 @@ console.log("10. account league list, deletion request, course claims and the ad
   const mine = await get("/api/account/leagues", A1), theirs = await get("/api/account/leagues", B1), anon = await get("/api/account/leagues", null);
   ok(PL.ok && p1.ok === true && mine.s === 200 && mine.leagues.length === 1 && mine.leagues[0].code === PL.code && Object.keys(mine.leagues[0]).sort().join() === "code,name,ts" && mine.leagues[0].name === "Ann's League" && theirs.s === 200 && theirs.leagues.length === 0 && anon.s === 401,
     `10: an account's league list holds the code, the name and when it was added, nothing else; it is read by that account alone, and needs a sign-in (${mine.s} ${JSON.stringify(mine.leagues)} ${theirs.leagues && theirs.leagues.length} ${anon.s})`);
-  // The list is the account's own note of codes: an entry opens nothing. A non-tester who writes a test-club league's
-  // code on their own list is still refused by that league, and learns nothing of it from the list.
+  // P15: a club's league is listed only for a golfer who is in it. A non-tester who sends a test-club league's code is
+  // refused, the list stays empty, and the answer tells them nothing about the league.
   const LG2 = await post(`/api/org/${SBO}/league`, STAFF, { name: "Zqx Second League", tz: "America/Chicago" });
   const pS = await put("/api/account/league", B1, { code: LG2.code, name: "my guess" }); const afterS = await get("/api/account/leagues", B1);
   const viaList = await get(`/api/league/${LG2.code}/info`, B1), attach = await post(`/api/league/${LG2.code}/join`, B1, { attachOnly: true });
-  ok(LG2.ok && pS.s === 200 && afterS.leagues.length === 1 && afterS.leagues[0].name === "my guess" && !/Zqx/.test(afterS._text) && viaList.s === 403 && viaList.error === "sandbox-auth" && attach.s === 403 && attach.error === "sandbox-auth" && !/Zqx/.test(viaList._text + attach._text),
-    `10: a code on a non-tester's own list opens nothing: the test-club league still refuses the read and the re-attach, and its name is never told (${pS.s} ${viaList.s} ${attach.s})`);
+  ok(LG2.ok && pS.s === 409 && afterS.s === 200 && afterS.leagues.length === 0 && !/Zqx/.test(pS._text + afterS._text) && viaList.s === 403 && viaList.error === "sandbox-auth" && attach.s === 403 && attach.error === "sandbox-auth" && !/Zqx/.test(viaList._text + attach._text),
+    `10: a non-tester cannot put a test-club league on their own list (P15: a club's league goes on a golfer's list once they are in it); the league refuses the read and the re-attach, and its name is never told (${pS.s} ${viaList.s} ${attach.s})`);
   const d0 = await get("/api/account/deletion-request", A1), dAnon = await get("/api/account/deletion-request", null);
   const dReq = await post("/api/account/deletion-request", A1, { action: "request", confirm: true });
   const dA = await get("/api/account/deletion-request", A1), dB = await get("/api/account/deletion-request", B1);
