@@ -1,4 +1,5 @@
 import { getAccount, authHeaders } from "./account";
+import { learnArchived } from "./archive";
 import { compFetch, isSbxRefusal, sbxCompKnown } from "./sandboxPass"; // GAP-4a
 import { currentAcct, isGrant, keepStaffGrant } from "./compContext"; // CTX9
 
@@ -45,7 +46,12 @@ export function forgetLeague(code: string) {
 // never give access the league itself would not. Fire-and-forget writes: a failed one is repaired by the next sync.
 function acctLeague(method: "PUT" | "DELETE", code: string, name: string) {
   if (!getAccount()) return;
-  fetch("/api/account/league", { method, headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code, name }) }).catch(() => {});
+  fetch("/api/account/league", { method, headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code, name }) })
+    .then((r) => { if (method === "PUT" && r.status === 410) dropLeagueHere(code); }).catch(() => {}); // P15-E: the league was deleted
+}
+/** P15-E — a deleted league leaves this device's list, whoever held it. */
+export function dropLeagueHere(code: string): void {
+  try { localStorage.setItem("gs:leagues", JSON.stringify(rawLeagues().filter((l) => String(l.code).toUpperCase() !== code.toUpperCase()))); } catch { /* */ }
 }
 let leagueSyncing: Promise<boolean> | null = null;
 /** Reconcile this device's league list with the account's. Resolves true when the device's list changed. */
@@ -56,6 +62,7 @@ export function syncAccountLeagues(): Promise<boolean> {
     let cloud: { code: string; name: string }[] = [];
     try { const r = await fetch("/api/account/leagues", { headers: authHeaders(), cache: "no-store" }); if (!r.ok) return false; cloud = ((await r.json()) as any).leagues || []; } catch { return false; }
     if (getAccount()?.id !== a.id) return false; // the account changed while we asked
+    learnArchived("league", cloud);
     const mine = getLeagues();
     for (const l of mine) if (l.acct === a.id && !sbxCompKnown(l.code) && !cloud.some((c) => c.code === l.code)) acctLeague("PUT", l.code, l.name); // leagues joined before this build
     let changed = false;
@@ -89,7 +96,7 @@ export type JoinResult = { ok: true; memberId: string; memberToken: string; name
 // existing roster position is taken only with the admin-issued invite (`claim`).
 export async function joinLeague(code: string, name: string, hcp?: number | null, claim?: string): Promise<JoinResult> {
   try {
-    const r = await compFetch(`/api/league/${code}/join`, { method: "POST", headers: { "content-type": "application/json", ...(getAccount() ? authHeaders() : {}) }, body: JSON.stringify({ name, hcp: hcp ?? null, ...(claim ? { claim } : {}) }) });
+    const r = await compFetch(`/api/league/${code}/join`, { method: "POST", headers: { "content-type": "application/json", ...(getAccount() ? authHeaders() : {}), "x-gs-ctx": "golfer" /* P15-E: joining is always the golfer's own act */ }, body: JSON.stringify({ name, hcp: hcp ?? null, ...(claim ? { claim } : {}) }) });
     const d: any = await r.json().catch(() => ({}));
     return d.ok ? d : { ok: false, error: d.error || "failed" };
   } catch { return { ok: false, error: "offline" }; }
@@ -97,7 +104,7 @@ export async function joinLeague(code: string, name: string, hcp?: number | null
 
 export async function joinLeagueByCode(code: string, name: string, hcp?: number | null): Promise<MyLeague | { error: string } | null> {
   const info = await leagueInfo(code);
-  if (!info || !info.ok) return null;
+  if (!info || !info.ok) return info?.error === "deleted" ? { error: "deleted" } : null;
   const j = await joinLeague(code, name, hcp);
   if (!j.ok) return { error: j.error };
   const l: MyLeague = { code, name: info.name, memberId: j.memberId, memberToken: j.memberToken };
@@ -189,7 +196,7 @@ export async function leagueTestOnly(code: string): Promise<boolean> {
   try { const r = await compFetch(`/api/league/${code}/info`); return isSbxRefusal(r.status, await r.json().catch(() => null)); } catch { return false; }
 }
 export async function leagueInfo(code: string): Promise<any> {
-  try { const r = await compFetch(`/api/league/${code}/info`); return r.ok ? await r.json() : null; } catch { return null; }
+  try { const r = await compFetch(`/api/league/${code}/info`); return r.ok || r.status === 410 /* P15-E: deleted, and it says so */ ? await r.json() : null; } catch { return null; }
 }
 export async function leagueStandings(code: string): Promise<any> {
   try { const r = await compFetch(`/api/league/${code}/standings`, { headers: lhead(getLeagues().find((x) => x.code === code)) }); return r.ok ? await r.json() : null; } catch { return null; }
@@ -199,7 +206,13 @@ export async function leagueState(l: MyLeague): Promise<any> {
   try { const r = await compFetch(`/api/league/${l.code}/state`, { headers: lhead(l) }); return (await r.json().catch(() => ({ ok: false }))) as any; } catch { return null; }
 }
 export async function leagueAdmin(l: MyLeague, op: string, body: Record<string, any>): Promise<any> {
-  try { const r = await compFetch(`/api/league/${l.code}/admin`, { method: "POST", headers: lhead(l), body: JSON.stringify({ op, ...body }) }); return await r.json().catch(() => ({ ok: false, error: "Something went wrong" })); }
+  try {
+    const r = await compFetch(`/api/league/${l.code}/admin`, { method: "POST", headers: lhead(l), body: JSON.stringify({ op, ...body }) });
+    const d: any = await r.json().catch(() => ({ ok: false, error: "Something went wrong" }));
+    // P15-E — nobody types a reason to delete a week or a season; an older server that still wants one gets a standard line.
+    if (d?.code === "reason_required" && !body.reason && (op === "season.delete" || op === "event.delete")) return leagueAdmin(l, op, { ...body, reason: "Deleted by the organizer" });
+    return d;
+  }
   catch { return { ok: false, error: "You're offline — try again." }; }
 }
 

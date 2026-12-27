@@ -2,8 +2,8 @@
 // not allow it to suggest a club or a line, or to adjust a distance for slope. So in a tournament round and a league
 // round the caddie, plays-like numbers and club suggestions are off, and the plain distances stay. Everyday golf,
 // friendly outings and the Ryder Cup are casual. `noClubAssist` is decided once, when the round is created, and never
-// changes: true for a round its golfer started as competitive and for a league round (unless the league's own setting
-// allows club suggestions), false for the rest. Rounds from before this was recorded have no value.
+// changes: true for a league round (unless the league's own setting allows club suggestions), false for the rest. Until
+// Package 15 a golfer could also start an everyday round as competitive: those rounds keep their true. Rounds from before this was recorded have no value.
 export function adviceRestricted(state: any): boolean {
   if (!state) return false; if (state.tournament) return true; if (typeof state.noClubAssist === "boolean") return state.noClubAssist;
   return !!state.lgStart?.code;

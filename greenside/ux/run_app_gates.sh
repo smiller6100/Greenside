@@ -35,6 +35,8 @@ ux/p12e_integrity_app_test.mjs
 ux/final2_teecat_app_test.mjs
 ux/p12_sandbox_app_test.mjs
 ux/p13_sandbox_app_test.mjs
+ux/p15_live_app_test.mjs
+ux/p15_refresh_app_test.mjs
 ux/p12r3_conflict_app_test.mjs
 ux/p12r3_adminauth_app_test.mjs
 ux/p12r3_workspace_app_test.mjs
@@ -78,6 +80,7 @@ ux/sim_live_app_test.mjs
 ux/p13_play_app_test.mjs
 ux/p14_friends_app_test.mjs
 ux/p14_golfers_app_test.mjs
+ux/p15_golf_app_test.mjs
 ux/privx_signup_app_test.mjs
 ux/gap1_holeview_app_test.mjs
 ux/gap1_mapdiag_app_test.mjs
@@ -109,6 +112,8 @@ ux/clean8_app_test.mjs
 ux/modal9_app_test.mjs
 ux/commish_app_test.mjs
 ux/p13_cmdash_app_test.mjs
+ux/p15_delete_app_test.mjs
+ux/p15_archive_app_test.mjs
 ux/ctx9_app_test.mjs
 ux/b1_completion_test.mjs
 ux/b1_journey_test.mjs

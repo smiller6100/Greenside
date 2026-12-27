@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { spread } from "../../lib/spread";
 import type { DisplayHole, LL } from "../../lib/courseDisplay";
 
 // DISPLAY-B — the whole course as a drawing (no map tiles, no provider request): fairways, greens, tees, bunkers,
@@ -9,7 +10,7 @@ import type { DisplayHole, LL } from "../../lib/courseDisplay";
 export type MapMarker = { no: number; hole: number; status: string; pace?: string };
 // GAP3 — STAFF ONLY (Course Management, Live Course): a group or golfer at a position the signed-in staff member is
 // already authorised to see. Never passed by a public display: those get `markers` (a tracking number on a hole).
-export type MapDot = { key: string; label: string; lat: number; lng: number; color: string; fresh?: boolean; estimated?: boolean; hole?: number };
+export type MapDot = { key: string; label: string; lat: number; lng: number; color: string; fresh?: boolean; estimated?: boolean; hole?: number; title?: string; alert?: boolean };
 type P = { x: number; y: number };
 
 const shapeOf = (status: string): "circle" | "diamond" | "alert" | "ring" =>
@@ -35,7 +36,7 @@ function along(line: P[], f: number): P {
   return line[line.length - 1];
 }
 
-export default function CourseBoardMap({ holes, markers, label, dots, selected }: { holes: DisplayHole[]; markers: MapMarker[]; label: string; dots?: MapDot[]; selected?: string | null }) {
+export default function CourseBoardMap({ holes, markers, label, dots, selected, onPick }: { holes: DisplayHole[]; markers: MapMarker[]; label: string; dots?: MapDot[]; selected?: string | null; onPick?: (key: string) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   useEffect(() => {
@@ -71,13 +72,21 @@ export default function CourseBoardMap({ holes, markers, label, dots, selected }
     return { T, u, rot: f.rot, w, h };
   }, [box, holes]);
 
+  const placed = useMemo(() => {
+    if (!view) return []; const r = view.u * 0.8;
+    const out = (dots || []).filter((d) => Number.isFinite(d.lat) && Number.isFinite(d.lng)).map((d) => { const at = view.T([d.lat, d.lng]); return { d, at, p: { ...at } }; })
+      // a position off this course's drawing (another course, a bad fix) is not pinned to its edge: it is left out
+      .filter(({ at }) => at.x >= -r && at.y >= -r && at.x <= view.w + r && at.y <= view.h + r);
+    return onPick ? spread(out, view.w, view.h) : out;
+  }, [view, dots, !!onPick]);
+
   const path = (poly: LL[], T: (p: LL) => P) => poly.map((p, i) => { const q = T(p); return `${i ? "L" : "M"}${q.x.toFixed(1)} ${q.y.toFixed(1)}`; }).join(" ") + " Z";
   const byHole = new Map<number, MapMarker[]>(); for (const k of markers) { const l = byHole.get(k.hole) || []; l.push(k); byHole.set(k.hole, l); }
 
   return (
     <div className="dsp-map" ref={wrap} data-testid="dsp-map" data-holes={holes.length} data-rot={view?.rot ? "1" : "0"}>
       {view && (
-        <svg width={view.w} height={view.h} viewBox={`0 0 ${view.w} ${view.h}`} role="img" aria-label={label}>
+        <svg width={view.w} height={view.h} viewBox={`0 0 ${view.w} ${view.h}`} role={onPick ? "group" : "img"} aria-label={label}>
           <g className="dsp-water">{holes.flatMap((h) => h.water.map((p, i) => <path key={`w${h.n}-${i}`} d={path(p, view.T)} />))}</g>
           <g className="dsp-fw">{holes.flatMap((h) => h.fairways.map((p, i) => <path key={`f${h.n}-${i}`} d={path(p, view.T)} />))}</g>
           {holes.map((h) => { const l = h.line.map(view.T); return l.length >= 2 ? <polyline key={`l${h.n}`} className="dsp-line" points={l.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")} strokeWidth={Math.max(1.5, view.u * 0.1)} strokeDasharray={`${(view.u * 0.34).toFixed(1)} ${(view.u * 0.3).toFixed(1)}`} /> : null; })}
@@ -114,13 +123,14 @@ export default function CourseBoardMap({ holes, markers, label, dots, selected }
               </g>;
             });
           })}
-          {(dots || []).map((d) => {
-            if (!Number.isFinite(d.lat) || !Number.isFinite(d.lng)) return null;
-            const p = view.T([d.lat, d.lng]); const r = view.u * 0.8;
-            // a position off this course's drawing (another course, a bad fix) is not pinned to its edge: it is left out
-            if (p.x < -r || p.y < -r || p.x > view.w + r || p.y > view.h + r) return null;
+          {placed.map(({ d, at, p }) => Math.hypot(at.x - p.x, at.y - p.y) > view.u * 0.8 && <g key={`a${d.key}`} aria-hidden="true"><line className="dsp-dot-lead" x1={p.x} y1={p.y} x2={at.x} y2={at.y} /><circle className="dsp-dot-at" cx={at.x} cy={at.y} r={3} /></g>)}
+          {placed.map(({ d, p }) => {
+            const r = view.u * 0.8;
             const state = d.estimated ? "est" : d.fresh === false ? "stale" : "live";
-            return <g key={`d${d.key}`} className={`dsp-dot dsp-dot-${state}${selected === d.key ? " sel" : ""}`} data-dot={d.key} data-state={state} data-hole={d.hole ?? ""} transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`}>
+            return <g key={`d${d.key}`} className={`dsp-dot dsp-dot-${state}${selected === d.key ? " sel" : ""}`} data-dot={d.key} data-state={state} data-hole={d.hole ?? ""} data-alert={d.alert ? "1" : undefined} transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`}
+              {...(onPick ? { role: "button", tabIndex: 0, "aria-label": d.title || d.label, "aria-pressed": selected === d.key, onClick: () => onPick(d.key), onKeyDown: (e: any) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(d.key); } } } : {})}>
+              {d.title && <title>{d.title}</title>}{onPick && <circle r={Math.max(r, 22)} className="dsp-dot-hit" />}
+              {d.alert && <circle r={r * 1.34} className="dsp-dot-alert" style={{ stroke: d.color }} />}
               {selected === d.key && <circle r={r * 1.5} className="dsp-dot-ring" />}
               <circle r={r} fill={d.color} />
               <text y={view.u * 0.22} fontSize={view.u * 0.62} textAnchor="middle">{d.label}</text>

@@ -72,7 +72,7 @@ try {
   await G1.pg.getByRole("button", { name: "Enter", exact: true }).click();
   await G1.pg.waitForSelector(".tn-me-head");
   const meA = (await G1.pg.locator(".tn-me").innerText()).replace(/\s+/g, " ");
-  ok(/You're in/.test(meA) && /TEE TIME To be published/i.test(meA) && /Your scorecard opens here when the committee starts the tournament/.test(meA), `after Enter: You're in, tee time to be published ("${meA.slice(0, 90)}")`);
+  ok(/You're in/.test(meA) && /TEE TIME To be published/i.test(meA) && !/scorecard opens here/i.test(meA), `after Enter: You're in, tee time to be published ("${meA.slice(0, 90)}")`);
   // the desk: one golfer added through the organizer's sheet
   await pg.reload({ waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-manage");
   await pg.getByRole("button", { name: "Add golfer" }).click();

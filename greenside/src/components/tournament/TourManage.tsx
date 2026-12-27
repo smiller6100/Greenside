@@ -2,7 +2,7 @@
 // handicaps), pairings + tee times, sharing, and the audit history. Every action goes to the server, which
 // re-checks the staff role live; this screen only shows what the role allows.
 import { plural } from "../../lib/spectStatus";
-import { askConfirm } from "../ui/ask9";
+import { askConfirm } from "../ui/ask9"; import DeleteComp from "../ui/DeleteComp"; // P15-E
 import { useState } from "react";
 import { cmOrgOf, eventHash } from "../../lib/navRoutes"; // P13-NAV
 import { Play, Pause, CheckCircle2, CircleSlash, Shuffle, UserPlus, Copy, Check, History, Pencil, ShieldAlert, ClipboardCheck, Send, Lock, Flag, Scissors, RefreshCw, Trophy, Timer, Repeat, ArrowUpToLine, UserRoundCog, X } from "lucide-react";
@@ -41,7 +41,7 @@ const ACTION_LABEL: Record<string, string> = {
 const HOW_LABEL: Record<string, string> = { concession: "conceded", "extra-holes": "extra holes", committee: "committee ruling" };
 const ord = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
 
-export default function TourManage({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
+export default function TourManage({ v, reload, onDeleted }: { v: TourView; reload: () => Promise<void>; onDeleted: () => void }) {
   const orgId = v.orgId || "";
   const [busy, setBusy] = useState<Busy>(null);
   const [msg, setMsg] = useState("");
@@ -236,7 +236,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
       </section>}
 
       <section className="tn-card">
-        <button className="tn-more" aria-expanded={showAudit} onClick={() => setShowAudit(!showAudit)}><History size={16} /> Event history <small>{plural((v.audit || []).length, "entry", "entries")} · every official action is recorded</small></button>
+        <button className="tn-more" aria-expanded={showAudit} onClick={() => setShowAudit(!showAudit)}><History size={16} /> Event history <small>{plural((v.audit || []).length, "entry", "entries")}</small></button>
         {showAudit && (
           <ol className="tn-audit">
             {(v.audit || []).map((a) => (
@@ -252,6 +252,8 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
           <button className="tn-link danger" onClick={() => setSheet({ kind: "cancel" })}><CircleSlash size={15} /> Cancel this tournament</button>
         </div>
       )}
+
+      {can && <DeleteComp final={!!official} className="tn-link danger" name={v.cfg.name} comp={{ kind: "tournament", code: v.code, orgId: v.orgId || undefined }} onDeleted={onDeleted} />}
 
       {sheet?.kind === "suspend" && <ReasonSheet title="Suspend play" intro="Scoring pauses for every group until you resume. Golfers see the reason." confirm="Suspend play" onClose={() => setSheet(null)} onSubmit={(reason) => act({ action: "suspend", reason })} />}
       {sheet?.kind === "cancel" && <ReasonSheet title="Cancel tournament" danger intro="Registrations and any scores are kept, but no results will be published." confirm="Cancel tournament" onClose={() => setSheet(null)} onSubmit={(reason) => act({ action: "cancel", reason })} />}
@@ -337,7 +339,7 @@ function AddGolferSheet({ onClose, onAdd, rules }: { onClose: () => void; onAdd:
   };
   return (
     <TnSheet title="Add a golfer" onClose={onClose}>
-      <p className="tn-sheet-intro">For golfers registering at the desk. They play on their group's card; to score on their own phone they register with the code instead.{rules ? ` Entry rules: ${rules}.` : ""}</p>
+      <p className="tn-sheet-intro">They play on their group's card.{rules ? ` Entry rules: ${rules}.` : ""}</p>
       <label className="tn-field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} /></label>
       <label className="tn-field"><span>Handicap index</span><input inputMode="decimal" value={idx} onChange={(e) => { setIdx(e.target.value); setOutside(false); }} placeholder={rules ? "Required" : "Optional"} /></label>
       {outside && <>
@@ -376,7 +378,7 @@ function DuplicateSheet({ v, onClose }: { v: TourView; onClose: () => void }) {
     onClose(); location.hash = eventHash("tournament", r.code, cmOrgOf(location.hash));
   };
   return <TnSheet title="Run it again" onClose={onClose}>
-    <p className="tn-sheet-intro">A new draft with the same course, rules, rounds{v.cfg.flights.length ? ", flights" : ""}{v.series ? " and series" : ""}. Every round keeps its spacing from round 1. Entries, groups and results don't carry over.</p>
+    <p className="tn-sheet-intro">A new draft with the same course, rules, rounds{v.cfg.flights.length ? ", flights" : ""}{v.series ? " and series" : ""}. Entries, groups and results don't carry over.</p>
     <label className="tn-field"><span>Name</span><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
     <label className="tn-field"><span>Date and first tee time</span><input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
     {err && <p className="tn-err" role="alert">{err}</p>}

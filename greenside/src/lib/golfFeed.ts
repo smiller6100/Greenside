@@ -1,6 +1,7 @@
 // Package 14 (C, D) — the app's one copy of what is ahead of this golfer and what is new (worker/golfFeed.ts). The bell,
 // Today's Golf and Schedule all read this, so they can never disagree. It is asked for when the app opens, when the golfer
 // comes back to it and after they act; nothing runs in the background. It belongs to one account and is dropped with it.
+import { useRefresh } from "./refresh"; // [P15-REFRESH]
 import { useEffect, useSyncExternalStore } from "react";
 import { authHeaders, getAccount } from "./account";
 import { announceRequests } from "./friendsApi";
@@ -49,7 +50,10 @@ export function refreshGolf(force = false): Promise<void> {
   going = (async () => { do { again = false; await read(); } while (again); })().finally(() => { going = null; });
   return going;
 }
+/** Pull to refresh: joins a read already on its way; false when it could not be read (what is shown stays). */
+export const rereadGolf = (): Promise<boolean> => (going || refreshGolf(true)).then(() => !st.failed);
 export function useGolfFeed(): State {
+  useRefresh(rereadGolf);
   const s = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => st);
   useEffect(() => { void refreshGolf(); }, []);
   return s.feed && s.feed.who !== me() ? { feed: null, failed: false } : s;

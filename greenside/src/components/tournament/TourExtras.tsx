@@ -67,7 +67,7 @@ export function SeriesBoard({ v }: { v: TourView }) {
     <section className="tn-board tn-series" aria-label="Order of merit">
       {flights.length > 0 && <div className="tn-board-pick"><Seg small label="Standings" value={fl ? fl.name : ""} onChange={(x) => setFlight(x || null)} options={[{ id: "", label: "Overall" }, ...flights.map((f) => ({ id: f.name, label: f.name }))]} /></div>}
       <p className="tn-skins-rule"><Medal size={15} /> <span><b>{d.series}</b> — {d.events.length} official event{d.events.length === 1 ? "" : "s"}{d.upcoming?.length ? `, ${d.upcoming.length} still to finish` : ""}. Points by finishing position (100, 80, 65 …; ties share). GS2 account golfers, and guests entering from the same phone, add up across events.{fl ? ` Showing the ${fl.name} flight: points by finishing position within the flight.` : ""}</span></p>
-      {!rows.length ? <p className="tn-empty">Standings appear once an event in the series is official.</p> : (
+      {!rows.length ? <p className="tn-empty">No official results yet.</p> : (
         <div className="tn-lb tn-ser" role="table" aria-label={`${d.series} standings`}>
           <div className="tn-lb-row tn-lb-th" role="row"><span role="columnheader">Pos</span><span role="columnheader">Golfer</span><span role="columnheader">Events</span><span role="columnheader">Wins</span><span role="columnheader">Points</span></div>
           {rows.slice(0, 100).map((r) => (
@@ -139,7 +139,7 @@ export function PastEventStart({ orgId }: { orgId: string }) {
     <button type="button" className="tn-tpl-chip past" onClick={() => setOpen(true)}><b><Repeat size={13} /> A past event</b><small>Copy one of your club's tournaments</small></button>
     {open && <TnSheet title="Start from a past event" onClose={() => setOpen(false)}>
       {!events ? <p className="tn-empty">Loading your club's events…</p> : !events.length ? <p className="tn-empty"><Trophy size={18} /> No earlier tournaments yet.</p> : <>
-        <p className="tn-sheet-intro">The new draft gets the same course, rules, rounds, flights and series. Entries and results don't carry over.</p>
+        <p className="tn-sheet-intro">Copies the course and rules. Entries and results don't carry over.</p>
         <label className="tn-field"><span>Event</span><select value={pick} onChange={(e) => choose(e.target.value)}><option value="">Choose…</option>{events.map((e) => <option key={e.code} value={e.code}>{e.name}{e.startsAt ? ` · ${fmtWhen(e.startsAt, { time: false })}` : ""}</option>)}</select></label>
         {pick && <><label className="tn-field"><span>Name</span><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
           <label className="tn-field"><span>Date and first tee time</span><input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label></>}

@@ -209,6 +209,7 @@ bundle worker/tournament.ts         tourengine_bundle.mjs
 bundle worker/_t5_entry.ts          t5formats_bundle.mjs   # WS-T5
 bundle worker/_pstats_entry.ts      pstats_bundle.mjs
 bundle worker/_sim_entry.ts         sim_bundle.mjs   # simulator golf
+bundle worker/_past_entry.ts        past_bundle.mjs   # Add a past round: one card
 bundle worker/_cupstats_entry.ts    cupstats_bundle.mjs   # WS-CUPSTATS
 bundle src/lib/tourFormats.ts       tourformats_bundle.mjs
 bundle src/lib/roundDelta.ts        rounddelta_bundle.mjs   # WS-DELTA
@@ -236,6 +237,7 @@ bundle worker/_rv2_entry.ts           rv2_bundle.mjs   # RV2
 bundle worker/sharedMap.ts            sharedmap_bundle.mjs  # P12R3 shared-map identity / load / bank path (fail-closed tests)
 bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Center store (module-level test on node:sqlite)
 bundle worker/sandboxSim.ts sandboxsim_bundle.mjs   # P13 (workstream D)
+bundle worker/_p15live_entry.ts p15live_bundle.mjs   # P15 (workstream F)
 bundle worker/displayCourse.ts displaycourse_bundle.mjs   # GAP3
 bundle worker/cardCorrect.ts          cardcorrect_bundle.mjs  # P12E round course / tee correction (pure validators)
 bundle worker/entitlements.ts         entitle_bundle.mjs  # P12 final (H) entitlement decision (pure)
@@ -352,6 +354,7 @@ run "WS-SV stats exclude impossible values" "node" worker/ws_sv_stats_test.mjs
 run "WS-SV score/stat integrity (server paths)" "node" worker/ws_sv_integrity_test.mjs
 run "SV2 putts/strokes corrections (every format)" "node" worker/ws_sv2_corrections_test.mjs
 run "Simulator golf: record, card reader, statistics" "node" worker/sim_unit_test.mjs
+run "Add a past round: one card, outdoor or simulator" "node" worker/past_card_test.mjs
 run "Simulator golf: scan route, storage, privacy" "node" worker/sim_routes_test.mjs
 run "WS-CUPSTATS cup history export" "node" worker/ws_cupstats_test.mjs
 run "CUPSTATS2 cup history integrity" "node" worker/ws_cupstats2_test.mjs
@@ -426,6 +429,7 @@ run "P12R3 upgrade paths (Package 11 banked map that fails the card; round-2 pin
 run "P12R3 administrator geometry (far-from-course rule, audited override)" "node" worker/p12r3_admingeo_test.mjs
 run "P12F publish without imagery (audited acknowledgement) + course location from the workspace" "node" worker/p12f_noref_test.mjs
 run "P13 sandbox experience (simulation, audited reset, every test-club event isolated)" "node" worker/p13_sandbox_test.mjs
+run "P15 Live Course (who is out now, every format, one state, simulation, consent)" "node" worker/p15_live_test.mjs
 run "P13 canonical course identity across entry points; no admin access by selecting a course" "node" worker/p13_identity_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
@@ -446,6 +450,11 @@ run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 run "PREMIUM ops staff roster names" "node" worker/prem_ops_staffnames_test.mjs
 run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
+run "P15-E delete a competition + staff authority is not participation" "node" worker/p15_delete_test.mjs
+run "P15 review: repeated, final and interrupted deletions" "node" worker/p15_review_test.mjs
+run "P15 release: team results, reopened results, simultaneous deletions" "node" worker/p15_release_test.mjs
+run "P15 review: sharing with a club needs both sides" "node" worker/p15_consent_test.mjs
+run "P15 review: course questions for a person, trustworthy handicap inputs" "node" worker/p15_data_test.mjs
 run "P13 personal and Course Management addresses, dashboard figures, golfer view of a club event" "node" worker/p13_cmdash_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
 run "MODAL9 popup dismissal contract (static)" "node" worker/modal9_static_test.mjs
@@ -492,7 +501,9 @@ run "P13 Smart Caddie calculations and shared course weather" "node" worker/p13_
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "P13 privacy across upgrade, the prepared rollback and forward recovery" "node" worker/p13_rollback_test.mjs
 run "P14 Ryder Cup golfers without a handicap" "node" worker/p14_cuphcp_test.mjs
+run "P15 the standing in the hole selector: every game, segment, side and tone" "node" worker/hole_standing_test.mjs
 run "P14 upgrade, rollback to the live release and forward recovery" "node" worker/p14_rollback_test.mjs
+run "P15 upgrade, rollback to the live release and forward recovery" "node" worker/p15_rollback_test.mjs
 run "P13 competitive rounds, league weeks and club suggestions" "node" worker/p13_compete_test.mjs
 run "P13 Ryder Cup changes made while a course is being checked" "node" worker/p13_cuprace_test.mjs
 run "QA4: par order alone never establishes course identity (76,250 re-ordered wrong pairings shown: zero)" "node" worker/qa4_parorder_test.mjs

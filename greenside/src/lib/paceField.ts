@@ -2,6 +2,7 @@
 // rows. PURE (no React / fetch / clock). Used by the Worker's public TV route (so the public payload is built
 // server-side and never needs names, codes or coordinates on the client) and by the staff views, so every
 // surface computes the same verdict from the same inputs.
+import { livePace } from "./liveNow";
 import { computePace, roundPaceInputs, normSource, TV_KEEP_MS, type PaceSettings, type GpsEvidence, type GroupProg, type PaceSource, type Sighting } from "./pace";
 
 // `src` labels where the round comes from; `facility` (set by resolveFacilities) is the physical-course key
@@ -44,14 +45,22 @@ export function fieldGroupRows(rnd: FieldRound): FieldRow[] {
 // WS-F — `seen` (optional) holds staff sightings keyed `code:group`; a fresh one positions a group that has no
 // usable app hole (provenance "observed").
 export function computeField(roundsIn: FieldRound[], settings: PaceSettings, now: number, seen?: Record<string, Sighting | null | undefined> | null) {
+  const { rows, ins } = fieldInputs(roundsIn, settings, now, seen);
+  return { rows, ...computePace(ins, now, settings) };
+}
+function fieldInputs(roundsIn: FieldRound[], settings: PaceSettings, now: number, seen?: Record<string, Sighting | null | undefined> | null) {
   const rounds = resolveFacilities(roundsIn);
-  const rows: FieldRow[] = [];
+  const rows: FieldRow[] = [], roundOf = new Map<string, FieldRound>();
   const ins = rounds.flatMap((rnd) => {
-    const r = fieldGroupRows(rnd); rows.push(...r);
+    const r = fieldGroupRows(rnd); rows.push(...r); for (const x of r) roundOf.set(x.key, rnd);
     return roundPaceInputs(rnd, r.map((x) => ({ key: x.key, groupId: x.groupId, label: x.label, thru: x.thru, done: x.done, gps: x.gps, seen: seen?.[x.key] ? { hole: Number(seen[x.key]!.hole), at: Number(seen[x.key]!.at) } : null })), settings, now);
   });
-  const pace = computePace(ins, now, settings);
-  return { rows, ...pace };
+  return { rows, ins, roundOf };
+}
+/** [P15-LIVE] The field as it is NOW: the groups that are out (lib/liveNow.ts). Every live surface uses this one. */
+export function computeLiveField(roundsIn: FieldRound[], settings: PaceSettings, now: number, seen?: Record<string, Sighting | null | undefined> | null) {
+  const { rows, ins, roundOf } = fieldInputs(roundsIn, settings, now, seen);
+  return { rows, ...livePace(ins, (k) => roundOf.get(k), now, settings, seen) };
 }
 
 // ---------------------------------------------------------------- F2: stable facility identity ----
@@ -123,6 +132,21 @@ export function cupFieldRounds(cup: any, progress: Record<string, GroupProg> | n
   return out;
 }
 
+// ---------------------------------------------------------------- P15-LIVE: club league adapter ----
+// A round started from a week of a league the club runs, as one FieldRound under the LEAGUE's code (which the club's own
+// index holds): the round's code never reaches the board. `tag` (a one-way short name of the round) keeps the group keys
+// apart; `first` is the number of the round's first group in the week. Pace-only, like the club's Ryder Cup.
+export function leagueFieldRound(o: { league: string; name: string; tag: string; first: number; state: any; progress?: Record<string, GroupProg> | null }): { round: FieldRound; groups: number } {
+  const gid = (g: string) => (g === "\u2014" ? o.tag : `${o.tag}-${g}`.slice(0, 12));
+  const of = (p: any) => (p?.group != null && p.group !== "" ? String(p.group) : "\u2014");
+  const players = (o.state?.players || []).map((p: any) => ({ ...p, group: gid(of(p)) }));
+  const ids = [...new Set<string>(players.map((p: any) => p.group))];
+  const progress: Record<string, GroupProg> = {}; for (const [g, v] of Object.entries(o.progress || {})) progress[gid(g)] = v as GroupProg;
+  const groupNames = Object.fromEntries(ids.map((g, i) => [g, `Group ${o.first + i}`]));
+  return { groups: ids.length, round: { code: o.league, name: o.name, startsAt: null, createdAt: o.state?.createdAt ?? null, src: "league", paceOnly: true, positions: {}, progress,
+    state: { ...o.state, players, teamScores: {}, groupStarts: undefined, groupNames, clubLabels: true } } };
+}
+
 // ---------------------------------------------------------------- F2: pace-only view of a shared round ----
 // What the staff board may hold for a round shared by its host / commissioner: layout, coordinates of the
 // COURSE, groups, and which holes each anonymous member has scored (as 0) — enough for thru / pace, nothing
@@ -135,7 +159,7 @@ export function paceOnlyState(st: any): any {
   for (const [pid, row] of Object.entries<any>(st?.scores || {})) { const id = ids[pid]; if (!id || !row) continue; for (const n of Object.keys(row)) if (row[n] != null) (scores[id] ||= {})[n] = 0; }
   const teamScores: Record<string, Record<string, number>> = {};
   for (const [g, row] of Object.entries<any>(st?.teamScores || {})) for (const n of Object.keys(row || {})) if (row[n] != null) (teamScores[g] ||= {})[n] = 0;
-  const groupNames = st?.cupTeamBall ? st.groupNames : undefined; // Cup "Match N" labels; golfer-chosen names are dropped
+  const groupNames = st?.cupTeamBall || st?.clubLabels ? st.groupNames : undefined; // Cup "Match N" and club-league "Group N" labels; golfer-chosen names are dropped
   return { course, players, scores, teamScores, groupNames, courseName: st?.courseName || "", lat: st?.lat, lng: st?.lng, groupStarts: st?.groupStarts || undefined, paceOnly: true };
 }
 

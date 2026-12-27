@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
 import { ChevronLeft, RotateCcw, Shield, Search, Copy, Check, Send } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -7,6 +8,7 @@ import { computeStandings, fmtToPar } from "../lib/golf";
 import { getAccount, authHeaders } from "../lib/account";
 import { EventGroup, useOpenGroups } from "../components/ui/EventGroup"; // P14-J
 import { hcpText, hcpUnset } from "../lib/hcp";
+import DeleteComp from "../components/ui/DeleteComp"; import { outingFinal } from "../lib/outingFinal"; import { askDelete, type CompRef } from "../lib/compDelete"; // P15-E
 
 type Hole = { num: number; par: number; yards: number; si: number };
 type Tee = { name: string; total: number; holes: Hole[] };
@@ -31,6 +33,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
   const [updated, setUpdated] = useState(0);
   const openGroups = useOpenGroups();
   const codeRef = useRef("");
+  const [mine, setMine] = useState<CompRef | null>(null); // P15-E
 
   // New outing builder
   const [cQuery, setCQuery] = useState("");
@@ -54,11 +57,20 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
     setLoading(true); setErr("");
     try {
       const r = await fetch(`/api/round/${cc}`);
-      if (!r.ok) { setErr("No outing found for that code."); setState(null); }
-      else { setState(await r.json()); setUpdated(Date.now()); }
+      const d: any = await r.json().catch(() => null);
+      if (!r.ok || !d || d.deleted || d.retired) { setErr(d?.deleted ? "This outing was deleted." : "No outing found for that code."); setState(null); }
+      else {
+        setState(d); setUpdated(Date.now()); setMine(null);
+        // P15-E — a golfer's own outing: only whoever made it is offered "Delete" (the server says who that is).
+        if (d.outing && !d.orgId && !d.tournament) { const c: CompRef = { kind: "outing", code: cc, token: localStorage.getItem("gs:admin:" + cc) || undefined }; askDelete(c, "ask").then((x) => { if (x.preview && codeRef.current === cc) setMine(c); }); }
+      }
     } catch { setErr("Couldn't load that outing."); }
     setLoading(false);
   };
+  useRefresh(async () => { // a missed read keeps the outing on screen
+    const cc = codeRef.current, r = await fetch(`/api/round/${cc}`); if (!r.ok) return false;
+    const d = await r.json(); if (codeRef.current === cc) { setState(d); setUpdated(Date.now()); } return true;
+  }, !!state);
   const start = () => { codeRef.current = code.trim().toUpperCase(); load(codeRef.current); };
 
   useEffect(() => {
@@ -121,12 +133,13 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
     };
     try {
       const url = orgId ? `/api/org/${orgId}/outing` : "/api/round";
-      const headers = orgId ? { ...authHeaders(), "content-type": "application/json" } : { "content-type": "application/json" };
+      const headers = { ...authHeaders(), "content-type": "application/json" }; // P15-E: a one-off outing belongs to whoever made it
       const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(payload) });
       const d: any = await r.json();
       // [DESK8] one outing management dashboard: inside Course Management the new outing opens straight in its CM Outings
       // detail (registration, groups + check-in QRs, leaderboard, Live Course) instead of this older cockpit.
       if (d.code && embedded && orgId) { setCreating(false); location.hash = `#/org/outing/${orgId}/${d.code}`; return; }
+      if (d.code && !orgId && d.adminToken) try { localStorage.setItem("gs:admin:" + d.code, d.adminToken); } catch { /* */ }
       if (d.code) { codeRef.current = d.code; await load(d.code); setMode("watch"); }
       else setCMsg(d.error === "forbidden" ? "Your role can't create events for this organization." : d.message || "Couldn't create the outing.");
     } catch { setCMsg("Couldn't create the outing."); }
@@ -144,7 +157,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
         <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button><h2>Outing dashboard</h2><span /></header>
         <div className="panel">
           <div className="dash-lock"><Shield size={22} /></div>
-          <p className="hint" style={{ textAlign: "center" }}>Sign in with your GS2 account to run an outing. Organizing for a course? Create or join its organization under Course management.</p>
+          <p className="hint" style={{ textAlign: "center" }}>Sign in to run an outing.</p>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button>
         </div>
       </div></div>
@@ -212,7 +225,6 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                     <option value="">Private outing (no club)</option>
                     {myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}
                   </select>
-                  <p className="hint" style={{ margin: "6px 0 0" }}>{orgId ? "This outing is owned by the organization and appears on its board." : "A one-off outing you run yourself — no organization needed."}</p>
                 </div>}
 
                 <div className="field"><span>Course</span>
@@ -248,7 +260,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                     <button type="button" aria-label="Fewer foursomes" onClick={() => setCGroups((n) => Math.max(2, n - 1))}>−</button>
                     <b>{cGroups}</b>
                     <button type="button" aria-label="More foursomes" onClick={() => setCGroups((n) => Math.min(16, n + 1))}>+</button>
-                    <span className="stepnote">players pick theirs at sign-up · up to {cGroups * 4}</span>
+                    <span className="stepnote">up to {cGroups * 4} golfers</span>
                   </div>
                 </div>
 
@@ -286,7 +298,6 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                   {inviting && <InviteSheet to={`#/r/${codeRef.current}`} code={false} title={state.name || "Outing"} text={`You're invited to ${state.name || "our golf outing"}. Pick your foursome here:`} onClose={() => setInviting(false)} />}{/* P13-H */}
                 </div>
               </div>
-              <p className="hint" style={{ margin: "10px 0 0" }}>Share this one link or QR. Players scan it, pick their foursome, add their name — and they're on the live scorecard.</p>
               <button className="linkbtn" style={{ marginTop: 9 }} onClick={() => setShowPairings((s) => !s)}>{showPairings ? "Hide" : "Pre-assigning pairings? Per-foursome codes"}</button>
               {showPairings && (
                 <div className="joingrid" style={{ marginTop: 11 }}>
@@ -307,7 +318,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
 
             <div className="field"><span>Roster</span>
               {registered === 0 ? (
-                <p className="hint" style={{ margin: 0 }}>No one's registered yet. Share the sign-up link above to fill the field.</p>
+                <p className="hint" style={{ margin: 0 }}>No one has registered yet.</p>
               ) : (
                 <div className="dash-groups">
                   {groupKeys.map((g) => {
@@ -340,7 +351,8 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                 </div>
               </div>
             )}
-            {!standings.length && <p className="hint">No players have joined yet. Share the foursome QRs above to fill the field.</p>}
+            {!standings.length && <p className="hint">No players yet.</p>}
+            {mine && <DeleteComp comp={mine} final={outingFinal(state, false)} name={state.name || "Outing"} onDeleted={() => { setMine(null); setState(null); codeRef.current = ""; setMode("new"); }} />}
           </>
         )}
       </div>

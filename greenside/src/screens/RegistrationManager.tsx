@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { QRCodeSVG } from "qrcode.react";
 import QrShare from "../components/qr/QrShare"; // Workstream G
 import InviteSheet from "../components/invite/InvitePanel"; // P13-H
@@ -72,19 +73,20 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
         fetch(regBase(orgId, code), { headers: authHeaders() }),
       ]);
       if (stale(my)) return;
-      if (rr.status === 401 || rr.status === 403) { clearPrivileged(); setLoadState("denied"); return; }
+      if (rr.status === 401 || rr.status === 403) { clearPrivileged(); setLoadState("denied"); return false; }
       const d = await rr.json().catch(() => null);
       const cd = await cr.json().catch(() => null);
       if (stale(my)) return;
-      if (!d || d.ok !== true) { setLoadState((s) => (s === "ok" ? s : "error")); return; } // a missed refresh keeps what is on screen
+      if (!d || d.ok !== true) { setLoadState((s) => (s === "ok" ? s : "error")); return false; } // a missed refresh keeps what is on screen
       setRoster(d.registrations || []); setTotal(d.total || 0); setCounts(d.counts || {});
       setCanManage(!!d.canManage); setCanContact(!!d.canContact); setCanBoard(!!d.canBoard);
       if (cd && cd.ok) setCfg(cd.config);
       setLoadState("ok");
-    } catch { if (!stale(my)) setLoadState((s) => (s === "ok" ? s : "error")); }
+    } catch { if (!stale(my)) setLoadState((s) => (s === "ok" ? s : "error")); return false; }
   }, [orgId, code, search, statusF, pageN, clearPrivileged]);
 
   useEffect(() => { load(); }, [load]);
+  useRefresh(load);
   // F4 — revalidate authorization periodically while the panel stays open.
   useEffect(() => { const t = setInterval(() => { if (mountedRef.current) load(); }, 20000); return () => clearInterval(t); }, [load]);
   useEffect(() => { if (searchTimer.current) clearTimeout(searchTimer.current); searchTimer.current = setTimeout(() => { setPageN(0); }, 300); return () => clearTimeout(searchTimer.current); }, [search]);
@@ -377,7 +379,7 @@ function ImportModal({ data, busy, onClose, onCommit, onTemplate }: { data: any;
   const n = included.size;
   return (
     <Sheet title="Import preview" backdropClassName="rm-modal-bg" className="rm-modal rm-modal-wide" onClose={() => onClose()}>{/* MODAL9 — closing imports nothing */}
-      <p className="rm-muted">{data.groups} entr{data.groups === 1 ? "y" : "ies"} · {data.duplicates} duplicate-name warning{data.duplicates === 1 ? "" : "s"} · {data.preview.length - data.valid} invalid row{data.preview.length - data.valid === 1 ? "" : "s"}. Duplicate names are warnings — tick to include them anyway.</p>
+      <p className="rm-muted">{data.groups} entr{data.groups === 1 ? "y" : "ies"} · {data.duplicates} duplicate-name warning{data.duplicates === 1 ? "" : "s"} · {data.preview.length - data.valid} invalid row{data.preview.length - data.valid === 1 ? "" : "s"}. Tick a duplicate to include it.</p>
       <div className="rm-preview">
         {data.preview.map((p: any) => (
           <label className={"rm-prow" + (!p.ok ? " bad" : p.duplicate ? " dup" : "")} key={p.row}>

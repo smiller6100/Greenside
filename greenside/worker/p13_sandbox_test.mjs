@@ -17,7 +17,7 @@ import mfpkg from "miniflare";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { simRound, simGroups, simStrokes, simHoleMin, normSim, simRunning, SIM_CODE, SIM_MAX_MS } from "../sandboxsim_bundle.mjs";
+import { simRounds, simGroups, simStrokes, simHoleMin, normSim, simRunning, SIM_CODE, SIM_MAX_MS, sandboxCard } from "../sandboxsim_bundle.mjs";
 const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -38,25 +38,30 @@ const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/ap
 const until = async (f, ms = 8000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 40)); } };
 
 // ---------------------------------------------------------------- A. the simulation is deterministic
+// P15: the simulation covers every format a club has out at once, starts with the course already busy, makes groups wait
+// behind a slow one, and stamps times back from NOW (at 10x / 60x the old stamps made every group look far ahead, so no
+// slow group ever showed). The checks below are the same ones as before with the new exact values.
 { const MIN = 60000, T0 = 1_800_000_000_000;
-  const cfg = { on: true, startedAt: T0, by: "x", groups: 4, speed: 1 };
-  const a = simRound(cfg, T0 + 30 * MIN), b = simRound(cfg, T0 + 30 * MIN);
-  ok(JSON.stringify(a) === JSON.stringify(b) && a.code === SIM_CODE && a.code === "GS2SIM", "A: the same settings and time always give the same simulated field");
-  // group 1: hole 1 (par 4) takes 14 min, hole 2 (par 5) 17 min -> at 30 min it has finished 1 hole and is 16/17 of the way down hole 2
-  const g = simGroups(cfg, T0 + 30 * MIN);
-  ok(g.length === 4 && g[0].thru === 1 && g[0].hole === 2 && Math.abs(g[0].frac - 16 / 17) < 1e-9 && g[1].thru === 1 && g[1].hole === 2 && Math.abs(g[1].frac - 6 / 17) < 1e-9, `A: at 30 minutes group 1 is thru 1 and 16/17 down hole 2; group 2 (10 minutes behind) 6/17 down it (${g[0].thru}/${g[0].hole}/${g[0].frac.toFixed(3)}, ${g[1].thru}/${g[1].hole}/${g[1].frac.toFixed(3)})`);
-  // group 3 is the slow group (x1.3): hole 1 takes 18.2 min from its 20-minute tee time -> still on hole 1 at 30 min; group 4 tees off at 30
-  ok(simHoleMin(3, 4) === 18.2 && simHoleMin(1, 3) === 11 && g[2].thru === 0 && g[2].hole === 1 && Math.abs(g[2].frac - 10 / 18.2) < 1e-9 && g[3].teedOff === true && g[3].thru === 0 && g[3].frac === 0, "A: group 3 is the slow group (18.2 minutes on a par 4) and group 4 is on the first tee at 30 minutes");
-  ok(a.state.players.length === 16 && a.state.players.every((p) => /^Sim /.test(p.name) && p.simulated === true) && Object.values(a.state.groupNames).every((n) => /^Simulated group \d+$/.test(n)) && a.name === "Simulated course activity" && a.simulated === true && a.state.simulated === true && a.state.env === "test" && a.state.orgId === "gss-test-club" && a.state.courseName === "GS2 Test Golf Club",
-    "A: every golfer is named \"Sim ...\", every group \"Simulated group N\", the event \"Simulated course activity\", on the test course, in the test environment");
-  ok(a.state.scores.sim1a[1] === simStrokes(1, 0, 1, 4) && Object.keys(a.state.scores.sim1a).length === 1 && Object.keys(a.state.scores.sim3a).length === 0 && [3, 4, 5, 6].includes(a.state.scores.sim1a[1]), `A: scores exist only for completed holes and are the deterministic strokes for that golfer and hole (${a.state.scores.sim1a[1]})`);
-  ok(a.positions.sim1a.hole === 2 && a.positions.sim1a.simulated === true && Math.abs(a.positions.sim1a.lat - 43.2204) < 0.02 && Math.abs(a.positions.sim1a.lng + 89.7012) < 0.02 && a.progress["1"].h["1"].c === T0 + 14 * MIN && a.progress["1"].h["2"].gf === T0 + 14 * MIN,
-    "A: each group's position is on the test course, on its current hole, and its hole times are the simulated ones");
+  const cfg = { on: true, startedAt: T0, by: "x", groups: 4, speed: 1 }; const NOW = T0 + 30 * MIN; // simulated minute 120 (the course has been open 90)
+  const a = simRounds(cfg, NOW), b = simRounds(cfg, NOW); const O = a.find((r) => r.code === SIM_CODE), E = a.find((r) => r.src === "everyday"), LW = a.find((r) => r.src === "league");
+  ok(JSON.stringify(a) === JSON.stringify(b) && SIM_CODE === "GS2SIM" && a.map((r) => r.code).join() === "GS2SIME1,GS2SIM,GS2SIML", `A: the same settings and time always give the same simulated field (${a.map((r) => r.code)})`);
+  // group 1: pars 4 5 4 3 4 4 5 4 ... = 14 17 14 11 14 14 17 min -> 101 min for seven holes, so at 120 it is on hole 8 or 9 by the card
+  const g = simGroups(cfg, NOW); const card = sandboxCard().holes; const by = (min, n) => { let t = 0, k = 0; while (k < 18 && t + simHoleMin(n, card[k].par) <= min) t += simHoleMin(n, card[k++].par); return { thru: k, frac: (min - t) / simHoleMin(n, card[k].par) }; };
+  const g1 = by(120, 1), g2 = by(110, 2), g3 = by(100, 3);
+  ok(g.length === 4 && g[0].thru === g1.thru && g[0].hole === g1.thru + 1 && Math.abs(g[0].frac - g1.frac) < 1e-9 && g[1].thru === g2.thru && Math.abs(g[1].frac - g2.frac) < 1e-9, `A: groups 1 and 2 (10 minutes behind) are exactly where their pace puts them after 120 and 110 minutes (${g[0].thru}/${g[0].frac.toFixed(3)}, ${g[1].thru}/${g[1].frac.toFixed(3)})`);
+  ok(Math.abs(simHoleMin(3, 4) - 18.2) < 1e-9 && simHoleMin(1, 3) === 11 && g[2].thru === g3.thru && Math.abs(g[2].frac - g3.frac) < 1e-9, "A: group 3 is the slow group (18.2 minutes on a par 4)");
+  ok(g[3].thru < by(90, 4).thru && g[3].thru <= g[2].thru && g[3].holeStartMs.every((t, i) => t >= g[2].holeStartMs[i] + (g[2].holeEndMs[i] - g[2].holeStartMs[i]) * 0.55 - 1), "A: group 4 waits behind it: it never starts a hole before group 3 is clear, and is behind its own pace");
+  ok(a.every((r) => r.simulated === true && r.state.simulated === true && /^Simulated (outing|everyday group|league week)$/.test(r.name) && r.state.env === "test" && r.state.orgId === "gss-test-club" && r.state.courseName === "GS2 Test Golf Club" && r.state.players.every((p) => /^Sim /.test(p.name) && p.simulated === true)) && a.reduce((n, r) => n + r.state.players.length, 0) === 16 && Object.values(O.state.groupNames).join() === "Group 1,Group 2",
+    "A: every golfer is named \"Sim ...\", every event \"Simulated ...\", on the test course, in the test environment");
+  ok(E.state.scores.sim1a[1] === simStrokes(1, 0, 1, 4) && Object.keys(E.state.scores.sim1a).length === g1.thru && Object.keys(O.state.scores.sim3a).length === g3.thru && [3, 4, 5, 6].includes(E.state.scores.sim1a[1]), `A: scores exist only for completed holes and are the deterministic strokes for that golfer and hole (${E.state.scores.sim1a[1]})`);
+  const p2 = O.positions.sim2a, h2 = g[1].hole; ok(p2.hole === h2 && p2.simulated === true && Math.abs(p2.lat - 43.2204) < 0.02 && Math.abs(p2.lng + 89.7012) < 0.02 && O.progress["2"].h["1"].c === T0 + 30 * MIN - 110 * MIN + 14 * MIN && O.progress["2"].h["2"].gf === O.progress["2"].h["1"].c && !Object.keys(E.positions).length && !Object.keys(LW.positions).length,
+    "A: an event group's position is on the test course, on its current hole, and its hole times are the simulated ones; everyday and league groups carry no position, as with real golfers");
   const fast = { ...cfg, speed: 60 }; const gf = simGroups(fast, T0 + 30 * 1000); // 30 real seconds at 60x = 30 simulated minutes
   ok(JSON.stringify(gf.map((x) => [x.thru, x.hole])) === JSON.stringify(g.map((x) => [x.thru, x.hole])), "A: at 60x, 30 seconds show what 30 minutes show at 1x");
+  { const f = simRounds(fast, T0 + 30 * 1000).find((r) => r.code === SIM_CODE); ok(T0 + 30 * 1000 - f.progress["2"].h["1"].c === 96 * MIN && NOW - O.progress["2"].h["1"].c === 96 * MIN, "A: a hole finished 96 simulated minutes ago is stamped 96 minutes ago at every speed"); }
   const end = simGroups(cfg, T0 + 7 * 3600_000);
-  ok(end.every((x) => x.done && x.thru === 18) && simRound(cfg, T0 + SIM_MAX_MS + 1) === null && simRunning(cfg, T0 + SIM_MAX_MS) === true && simRunning(cfg, T0 + SIM_MAX_MS + 1) === false, "A: every group finishes 18 holes, and the simulation ends itself after eight hours");
-  ok(simRound({ ...cfg, on: false }, T0 + 30 * MIN) === null && simRound(null, T0) === null && normSim({ startedAt: T0, on: true, groups: 99, speed: 7 }).groups === 12 && normSim({ startedAt: T0, on: true, groups: 99, speed: 7 }).speed === 1 && normSim({ on: true }) === null, "A: switched off, or with no record, there is nothing; out-of-range stored settings are clamped"); }
+  ok(end.every((x) => x.done && x.thru === 18) && simRunning(cfg, NOW) === true && simRunning(cfg, T0 + 7 * 3600_000) === false && simRounds(cfg, T0 + 7 * 3600_000).length === 0 && simRunning(cfg, T0 + SIM_MAX_MS + 1) === false, "A: every group finishes 18 holes, and the simulation is over when the last one has (never later than eight hours)");
+  ok(simRounds({ ...cfg, on: false }, NOW).length === 0 && simRounds(null, T0).length === 0 && normSim({ startedAt: T0, on: true, groups: 99, speed: 7 }).groups === 12 && normSim({ startedAt: T0, on: true, groups: 99, speed: 7 }).speed === 1 && normSim({ on: true }) === null, "A: switched off, or with no record, there is nothing; out-of-range stored settings are clamped"); }
 
 // ---------------------------------------------------------------- setup
 const OWN = await acct("Owner"), GOLF = await acct("Golfer"), FRIEND = await acct("Friend");
@@ -90,16 +95,17 @@ const t0 = Date.now();
 const started = await sim(SBO, SHOP, { action: "start", groups: 5, speed: 60 });
 ok(started.s === 200 && started.ok === true && started.sim.on === true && started.sim.running === true && started.sim.groups === 5 && started.sim.speed === 60 && started.sim.by === SHOP.id && started.sim.startedAt >= t0, "C: pro-shop staff of the test club start 5 simulated groups at 60x");
 { const b = await board(SBO, STAFF); const r = (b.rounds || []).find((x) => x.code === "GS2SIM");
-  ok(!!r && r.name === "Simulated course activity" && r.simulated === true && r.state.simulated === true && r.state.players.length >= 4 && r.state.players.every((p) => /^Sim /.test(p.name)) && r.state.courseName === NAME, `C: the test club's board carries the simulated field, labelled as simulated (${r && r.state.players.length} golfers)`);
+  ok(!!r && r.name === "Simulated outing" && r.simulated === true && r.state.simulated === true && ["everyday", "league", "outing"].every((x) => b.rounds.some((y) => y.src === x && y.simulated === true && /^Simulated /.test(y.name))) && r.state.players.length >= 4 && r.state.players.every((p) => /^Sim /.test(p.name)) && r.state.courseName === NAME, `C: the test club's board carries the simulated field, labelled as simulated (${r && r.state.players.length} golfers)`);
   ok(!!r && Object.keys(r).every((k) => !k.startsWith("_")) && Object.values(r.positions).every((p) => p.simulated === true && Math.abs(p.lat - 43.2204) < 0.02), "C: its positions are on the test course and marked simulated; no server-only field leaves");
-  const exp = simRound(started.sim, Date.now());
-  ok(!!r && r.state.players.length <= exp.state.players.length && r.state.players.length % 4 === 0, "C: the board shows whole foursomes, never more than the clock allows");
+  ok(b.rounds.filter((x) => x.simulated).reduce((n, x) => n + x.state.players.length, 0) === 20 && b.intel.counts.groups === 5 && b.intel.counts.golfers === 20 && b.intel.live.keys.length === 5, `C: the board shows the five foursomes that were started, and the counts agree (${b.intel.counts.groups}/${b.intel.counts.golfers})`);
+  { const mk1 = await J(await post(`/api/org/${SBO}/ranger`, SHOP, { code: "GS2SIM", group: "3", action: "contacted" })), bad = await J(await post(`/api/org/${SBO}/ranger`, SHOP, { code: "GS2SIME9", group: "\u2014", action: "contacted" })); const b2 = await board(SBO, STAFF);
+    ok(mk1.ok && JSON.stringify(b2.ranger || {}).includes("GS2SIM:3"), `C: staff can mark a simulated group as contacted, to test alerts (${mk1.s} ${mk1.error || ""})`); void bad; }
   const v = await board(SBO, VIEWER); ok(v.s === 200 && v._text.includes("GS2SIM"), "C: a view-only member of the test club sees it too");
   ok(b.intel && typeof b.intel === "object", "C: the board's operational summary is computed with it"); }
 // the clubhouse display (public key route): anonymous groups only
 const key = await J(await post(`/api/org/${SBO}/tv-key`, STAFF, {}));
 { const tv = await J(await get(`/api/org/${SBO}/tv`, null, { "x-tv-key": key.key })); const n = Array.isArray(tv.rows) ? tv.rows.length : -1;
-  ok(key.ok && typeof key.key === "string" && tv.s === 200 && n >= 1 && n <= 5, `C: the test club's clubhouse display shows the simulated groups (${n})`);
+  ok(key.ok && typeof key.key === "string" && tv.s === 200 && n === 5, `C: the test club's clubhouse display shows the same five simulated groups (${n})`);
   ok(!/Sim [A-Z]/.test(tv._text) && !tv._text.includes("GS2SIM") && !/"lat"|"lng"/.test(tv._text), "C: the display payload stays anonymous (no names, codes or coordinates)");
   ok(tv.simulated === true && tv.notes[0] === "Simulated groups are shown for testing. They are not real golfers.", "C: the display itself says the groups are simulated");
   const wrong = await J(await get(`/api/org/${SBO}/tv`, null, { "x-tv-key": "nope" })); ok(wrong.s === 403, "C: a wrong display key shows nothing"); }
@@ -120,6 +126,7 @@ const key = await J(await post(`/api/org/${SBO}/tv-key`, STAFF, {}));
   ok(st.ok === true && st.sim.on === false && st.sim.running === false && st.sim.stoppedBy === STAFF.id, "C: staff stop it");
   const b = await board(SBO, STAFF), tv = await J(await get(`/api/org/${SBO}/tv`, null, { "x-tv-key": key.key }));
   ok(!b._text.includes("GS2SIM") && Array.isArray(tv.rows) && tv.rows.length === 0 && !("simulated" in tv) && !tv.notes.some((n) => /Simulated/.test(n)), `C: once stopped it is gone from the board and the display (${tv.rows && tv.rows.length})`);
+  ok(!JSON.stringify(b.ranger || {}).includes("GS2SIM") && b.intel.counts.groups === 0 && !b.intel.live.keys.length, "C: its contact marks and its counts went with it");
   const again = await sim(SBO, STAFF, { action: "stop" }); ok(again.ok === true && again.already === true, "C: stopping twice is harmless");
   const v = await orgView(SBO, STAFF); const au = v.testAudit || [];
   ok(au.length === 2 && au[0].action === "sim-stop" && au[0].by === STAFF.id && au[1].action === "sim-start" && au[1].by === SHOP.id && au[1].detail.groups === 5 && au[1].detail.speed === 60 && au[0].at >= au[1].at && au[1].at >= t0, `C: the audit trail records who started and who stopped it, and when (${au.map((x) => x.action).join(",")})`);
@@ -181,7 +188,9 @@ const upQ = await J(await put("/api/account/round", STAFF, { code: Q.code, me: "
   ok(cs.s === 200 && cs.name === "Ordinary Park Golf Club" && JSON.stringify(cs.tees) === JSON.stringify((await J(await get(`/api/courses/${oc.id}`, STAFF))).tees) && !list._text.includes("Zqx"), "D: the real course's catalog record is unchanged by the test event");
   const tb = await board(SBO, STAFF); ok(tb._text.includes(EV.code) && (tb.rounds || []).some((r) => r.code === EV.code && r.state.players.some((p) => p.name === "Zqxtester")), "D: (control) the test club's own board does show its tester-only event");
   const tv = await J(await get(`/api/org/${SBO}/tv`, null, { "x-tv-key": key.key }));
-  ok(tv.s === 200 && Array.isArray(tv.rows) && tv.rows.length === 1 && tv.rows[0].thru === 18 && !tv._text.includes("Zqx") && !tv._text.includes(EV.code), `D: the test club's clubhouse display, opened with its display key alone, shows that group anonymously (${tv.rows && tv.rows.length} row, thru ${tv.rows && tv.rows[0] && tv.rows[0].thru})`);
+  // P15: finished groups leave the live views (before: a finished group stayed on the display). The same display showing a
+  // PLAYING group of a tester-only event anonymously is checked in worker/p12f_integration_test.mjs.
+  ok(tv.s === 200 && Array.isArray(tv.rows) && tv.rows.length === 0 && !tv._text.includes("Zqx") && !tv._text.includes(EV.code), `D: the test club's clubhouse display, names nobody, and a group that has finished its 18 holes is no longer on it (${tv.rows && tv.rows.length} rows)`);
   const otv = await J(await get(`/api/org/${ORD}/tv`, null, { "x-tv-key": key.key })); ok(otv.s === 403, "D: the test club's display key opens no other club's display"); }
 
 // ---------------------------------------------------------------- E. four kinds of test competition, and the audited reset

@@ -3,7 +3,116 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Package 14: owner acceptance and usability (started 2026-12-27; development only)
+## Package 15: final targeted release corrections (development only; NOT deployed)
+
+Reviewed candidate `f88082e`. Production stays `0e5f7df` (Package 14), which is also the rollback. "Before" is the same test on `f88082e`.
+
+| # | Finding, root cause | Correction | Proof, before / after |
+|---|---|---|---|
+| 1 | A finished scramble, best ball or best 2 outing could be deleted for good: only golfers' own full cards counted as a result | One rule for server and app (`src/lib/outingFinal.ts`): own ball, best ball, best 2 and scramble; a team's card is a card. Once there was a result, clearing scores or removing golfers does not make it deletable. The club's outing screen said "Delete" for every finished outing; it says "Archive" | `worker/p15_release_test.mjs` A; whole test 42 failed / 0 failed, 197 checks |
+| 2 | Reopening a final league week or Cup removed its protection; the league, season, week or Cup could then be deleted | "Was final once" is kept for good, also for weeks reopened before this release. The result as it stood is stored before anyone corrects it. League, season, week, Cup: archive only. A tournament's official result is never withdrawn; an outing has no reopen. A week made final by mistake with no card in it still deletes | same test, B; `worker/integrity3_league_test.mjs` |
+| 3 | Two first requests at the same moment could each start a deletion and forget the other's unfinished rounds; the server could stop between the record and its alarm; a lost Archive answer said "Nothing was changed" | Decision, rights and existing record are read again inside the serialized step; record and alarm are written as one; an unfinished record is never replaced, and each round is ticked off by itself. A lost Archive answer is asked again; if still unknown, the app says so. Archive pressed twice never restores | same test, C and D (stopped at every step, restarted, finished with nobody asking); `ux/p15_archive_app_test.mjs` |
+| 4 | The estimate took 10 to 36 hole cards, cards with no par, and the round's card for a golfer whose own tee card was missing | Exactly nine or eighteen holes, on the golfer's own tee and category, every par known and none in doubt. The rest stays in History and statistics with one line that says why. Nothing calls a card verified because it looks right | `worker/p15_data_test.mjs` 15 failed / 0 failed on the first 48 of its 52 checks |
+| 5 | Merrill Hills 17 and Ironwood | Still questions in Course Data Admin after repeated audits, closed only by a correction. Corrections prepared, not applied: `docs/review/p15/PROD_CORRECTIONS.md` | `worker/p12f_mapaudit_test.mjs` L |
+
+Found on the way and repaired: after a golfer corrected their tee, the phone's History record kept the old tee's name on the golfer (`src/lib/account.ts`); with rule 4 that round would have been left out.
+
+**Test expectations changed:** none was relaxed. `integrity3_league` deleted a season whose week had been final and reopened; it now proves that is refused, and deletes a season that was never final. `package_a_history` gives its rounds a scorecard and adds that one without a card is not used.
+
+**Results (2026-12-27, one full run on the final application code).** Regression under CPU load 15,178 / 0, 265 suites. Browser gates 153 of 154 in one run, 38,898 checks with the last repaired and run again; accessibility 205 / 0; premium 10,800 / 0; WebKitGTK 113 / 0 (Linux WebKit, not an iPhone); type check no new errors.
+The one that failed was a check that read the invitation card, which also names the tournament, before the tournament had opened (`ux/p13_play_app_test.mjs`). Reproduced; it now waits for the tournament itself and proves more than before. GitHub runs all of it again on the exact commit.
+
+**Limits.** The stored earlier result of a reopened week or Cup has no screen. Nothing automatic can show that Ironwood's Meath 5 and 8 are wrong. Physical iPhone: not tested.
+
+## Package 15: independent review corrections (development only; NOT deployed)
+
+Reviewed candidate `16ea5ee`. Production stays `0e5f7df` (Package 14), which is also the rollback. "Before" is the same test on `16ea5ee`.
+
+| # | Finding, root cause | Correction | Before / after |
+|---|---|---|---|
+| 1 | A repeated delete of something already deleted was answered before anyone's rights were checked, so any account learned its name and counts | Every request on a deleted competition is authorized again: staff by their role now, a golfer by the account or host key that owned it. Everyone else gets the plain refusal. Rights are checked before a tournament's rounds are touched. A preview never changes anything | `worker/p15_review_test.mjs` (four kinds, club and golfer): 185 failed / 0 failed, 277 checks |
+| 2 | A competition with final results could be deleted for good; if handing a result to a golfer's history failed, that result was lost | Final results are archived, never deleted: a league with a final week, a finalized Cup, an official tournament, an outing that was ended or has a finished card. Archive moves it to a closed "Archived" section and changes nothing in it; Restore is one tap. Unused or cancelled ones are deleted | same test, `ux/p15_archive_app_test.mjs` |
+| 3 | A deletion cut short after its first write stayed half done: Delete again answered "already deleted" and did nothing (tournament rounds and golfers' names stayed), and the app could say "Nothing was deleted" when it was | The deletion record carries what is left to do. Delete again finishes it, and so does the server by itself within about 15 seconds, also after a restart. A lost answer is asked again; if it still cannot be known the app says it could not confirm and that trying again is safe | same tests, with the server stopped at each step |
+| 4 | Turning "Accept shared rounds" off refused new rounds only; rounds already shared stayed on the staff board, TV, displays and reports | It ends every share at once, in all four, after one question. Turning it on again brings nothing back; each golfer shares again. A club that had already switched it off is cleaned on its next read. The consent check is the last thing each view does, so a golfer who stops while a board is being built is not in it | `worker/p15_consent_test.mjs` 17 failed / 0 failed, 34 checks |
+| 5 | A par the map contradicts was used against the map but never shown to anyone; a course could hold the position of a namesake in another state unnoticed | Both become Course Data Admin questions for any course (Mapping Center: "Check the scorecard's par", "Saved position is in another state"). Nothing is changed automatically; they close when the record is corrected. Existing courses are asked at their next map check or audit | `worker/p15_data_test.mjs`, `worker/p12f_mapaudit_test.mjs` section K |
+| 6 | The estimate stretched a round stopped at 10 to 17 holes to eighteen, and used a card whose par its own yardage rules out | The estimate takes a full nine or eighteen, every par known and none in doubt. The round stays in History and statistics, and History says in one line why it is not in the estimate. Wording says GS2 estimate, not an official index | `worker/p15_data_test.mjs` 9 failed / 0 failed, 27 checks |
+
+**Rollback:** `worker/p15_rollback_test.mjs` also proves that the live release does not reopen deleted competitions, reads archived ones as ordinary ones with every score, and that ended shares stay ended.
+
+**Course evidence (nothing in production was changed).**
+- Merrill Hills 17: stored par 4. The club's 2026 card (`worker/fixtures/corpus/legend_merrillhills_2026.json`: par 5 men and ladies, 537 from Black, stroke index 2, total 72), OpenStreetMap (par 5, read 2026-12-27) and the owner agree on par 5. Several stored yardages and stroke indexes also differ from that card. Ready for the owner to correct from the card.
+- Ironwood, The Meath: stored par 4 3 4 4 5 3 5 4 4. The owner's photo of the card: 4 3 4 4 4 5 3 5 4 (holes 5 to 8 differ). GS2 already questions 6 and 7, where yardage rules the par out. The stored position is in Ohio; the club is in Sussex, Wisconsin. The Callow and Birr yardages differ between sources and stay unresolved.
+
+**Test expectations changed:** none was relaxed. Test cards that were impossible as golf now look like real ones: `xscreen_consistency` and `wsg_friends` (eighteen par 4s, which is how a provider's missing par arrives; the friends check now compares each hole with its own par) and `past_card`, `hist_entry_app`, `sim_live_app` (par 3s of 303 to 385 yards). `privx_matrix` lists the new internal archive message and proves no public address reaches it. `phase0_integration`'s stand-in for the server platform gained the one real method the Cup now uses.
+
+**Found by the regression and repaired:** when a golfer withdrew while a board was being built, the round was gone but its anonymous tracking number was still in that one answer. Marks, sightings, numbers and links of a round that has left now leave with it.
+
+**One browser check was measuring too early:** `prem_compete` once read a screen during its 0.2 second fade-in, when the screen's code arrived late. Reproduced by delaying it; the check now waits for the loader to hand over. The contrast limit is unchanged and the screen at rest passes.
+
+**Results (2026-12-27).** Full regression under CPU load on the final code: 14,944 passed, 0 failed, 264 suites. Browser gates: 153 of 154 in one run, the last (above) repaired and run again, 38,893 checks. Accessibility 205 / 0; premium 10,800 / 0; WebKitGTK 113 / 0 (Linux WebKit, not an iPhone); type check no new errors. GitHub runs all of it again on the exact commit.
+
+**Limits.** A long but possible par 4 on a course with no map par is not questioned. The estimate treats a par 3 over 280 yards from a full-length tee as in doubt (the owner's existing limit); the few real ones are left out of it. Position is checked for US addresses only. Physical iPhone: not tested.
+
+## Package 15: Site-Wide Refinement and Live Course Operations (development only; NOT deployed; for ChatGPT's review and the owner's authorization)
+
+Start: production `0e5f7df` (= dev `2f1f235`), development `03a0f4f`. Rollback of a Package 15 release = production `0e5f7df`, proven both ways on one storage (`worker/p15_rollback_test.mjs`).
+Design rules that last: "Design standards" in `greenside/CLAUDE.md`. Checklist: `docs/review/p15/IPHONE_CHECKLIST.md`.
+
+| Item | Request | State, root cause | Proof |
+|---|---|---|---|
+| A1 | Side-game standing: one line in the hole selector, no banner | done. The banner was its own block above the map. One line for every game, match, Cup and tournament; tap it for all standings and presses. No scoring rule changed | `worker/hole_standing_test.mjs`, `ux/p15_golf_app_test.mjs`, `ux/hole_parity_test.mjs` |
+| B2 | Friends privacy only behind the gear | done. "Let golfers find you by name?" card removed; every saved choice unchanged, off stays off | `ux/p14_friends_app_test.mjs` |
+| B3 | No saved partners in Friends; one person once; pending, then accepted | done. Saved partners are names, not accounts, so the same person could show twice, once as a "partner" and once as a request. They stay in Add golfers | `ux/p15_golf_app_test.mjs` |
+| B4 | Tap a card to open the profile; Invite to Play first | done. View profile button removed | `ux/p14_friends_app_test.mjs` |
+| C5, C6 | No simulator or competitive switch at Start | done. Package 14 had put both on Home. Simulator golf starts from Add a past round | `ux/sim_live_app_test.mjs`, `ux/p13_compete_app_test.mjs` |
+| C7 | One screen, one scorecard and one simulator switch for past rounds | done. There were two screens with two scorecards | `ux/hist_entry_app_test.mjs`, `worker/past_card_test.mjs` |
+| D8 | Page descriptions removed across the app | done. Kept: errors, empty states, warnings before something final, consent, privacy facts | walk of every audited screen |
+| D9 | Pull to refresh everywhere, no Refresh buttons | done. One reader per screen (`src/lib/refresh.ts`), one gesture (`src/lib/pullGesture.ts`), one request at a time. Never on Hole View, a round being scored, a map, a field or a dialog. A keyboard and screen-reader button does the same | `ux/p15_refresh_app_test.mjs`, `ux/p15_live_app_test.mjs` |
+| E10 | No typed reason for routine deletion | done. Who, what and when are recorded by the server. Reasons stay for corrections to official results, reopening, overrides and member account changes | `worker/p15_delete_test.mjs`, `ux/p15_delete_app_test.mjs` |
+| E11 | Running events apart from playing in them | done. "I'm playing too" removed; the server refuses a join made with staff access | `worker/ctx9_test.mjs`, `ux/ctx9_app_test.mjs` |
+| E12 | A league stays after its season is deleted | done. Cause: only the season could be deleted; no screen or route deleted a league, outing, tournament or Cup. Now each can be, once, and nothing brings it back. The owner's real league was not touched | `worker/p15_delete_test.mjs`, `worker/p15_rollback_test.mjs` |
+| D13 | Same headers, cards, buttons and selectors | done. `src/p15_ui.css`: one 50 px title bar, one selector, one navy button; club screens tidied | premium audits |
+| F14 | Live Course: who is on the course now | done. Cause: the board returned every event the club owned. Rule: `src/lib/liveNow.ts` (finished, future and inactive events never show). Owned Cups and leagues added | `worker/p15_live_test.mjs`, `ux/p15_live_app_test.mjs` |
+| F15 | Simulation of a full course | done, test club only. Mixed events, real speed or faster, pace that means something; Stop removes every simulated group, mark and time | `worker/p13_sandbox_test.mjs`, `ux/p13_sandbox_app_test.mjs` |
+| F16 | The map comes first | done. It fills the screen on a phone; full screen, tablet, desktop, landscape. "No saved hole map" at a mapped course was an old test outing choosing the map | `ux/p15_live_app_test.mjs` |
+| Home | Rounds arriving late pushed Start down (the known fault below) | done. Home holds that space for up to 0.35 s; anything later is offered in one line instead of moving the page | `ux/p15_golf_app_test.mjs` |
+
+Found and repaired on the way: a round with a hole whose par is unknown counted that par as 0 in the handicap estimate, and Home and the join sheet skipped the outdoor-only rule (`worker/b3_handicap_test.mjs`).
+
+**Privacy on Live Course, for review.** Choosing a course for a private round gives the club nothing: no names, scores, positions, not even that a group is out. An everyday, golfer-run league or Cup round appears only after its golfer shares pace AND the club accepts shared rounds;
+then the club sees a group number, size and pace from score times. Groups without GPS are drawn at the hole they last scored, marked Estimated, to staff only; public displays draw GPS only. Proposed, not built: (a) offering the club by itself in the round's menu (a look-alike club could collect rounds; the share link has a QR code in club Settings instead);
+(b) each golfer choosing to let a club see their name, score or position, one switch per round, off by default.
+
+**Open, for the owner.** Merrill Hills hole 17 is a par 5 (stored as 4). Ironwood: The Meath par row, holes 5 to 8; Callow Blue 4 and 5 and Birr Blue 1 yardages; some hole handicaps; the map position (see "Ironwood" below, which replaces the earlier "yardages swapped" finding). No course data was changed. Confirm the cards are current, then correct them on the scorecard screen or authorise it.
+**Limits.** An installed older app can still show "I'm playing too" until it updates. An outing a golfer made from the club dashboard before this package has no recorded organizer, so only club staff can delete it. The record of deletions is kept by the server and has no screen yet. Physical iPhone: not tested.
+
+**Results on the finished code (2026-12-27).** Full regression under CPU load: 14,575 passed, 0 failed, 261 suites. Browser gates: 153 of 153 green; the first full run had 14 failing, each repaired and run again, so the one complete pass on a single
+commit is GitHub's. Premium audit 10,800 / 0; club and event screens 5,186 / 0; accessibility 205 / 0, no violations; WebKitGTK 113 / 0 (Linux WebKit, not an iPhone); production, Package 15, production, Package 15 on one storage 21 / 0. No new audit exception. Pictures: `docs/review/p15/`.
+The full browser run found three real faults: the late-golf line covered "Create round" while a planned round was being started; a single view was drawn as a 22 px button; and the line "Everyone from last time is invited" had been cut by mistake.
+
+**Test expectations changed, and why.** Nothing was relaxed to pass.
+
+| Tests | Change | Reason |
+|---|---|---|
+| `intelnav_unit`, `intelnav_routes`, `p13_sandbox`, `p13_cmdash_app`, `p5_pace` | everyday groups are not an event; yesterday's round is not live; the new simulator | F14, F15 |
+| `sim_live_app`, `sim_app`, `p13_compete_app`, `hist_entry_app`, `p12_history_app`, `prem_personal_states`, `a2f_a11y` | no switches at Start; one past-round screen; late golf offered in one line | C5 to C7, Home |
+| `ctx9`, `ctx9_app`, `desk8_app`, `integrity3_league`, `p12f_integration` | staff access cannot join an event (now refused with 409) | E11 |
+| `pickq_identity`, `tournament_t6`, `hole_parity`, `test_site_app`, `test_site_own_app` | the standing is in the hole selector; `hole_parity` subtracts that line's measured height, same tolerance | A1 |
+| `p14_friends_app`, `p14_golfers_app` | card opens the profile; no saved partners or name card in Friends | B2 to B4 |
+| `round8_round_home`, `p12f_mapaudit_app`, `wsf_shotgun_app`, `gap4_account_app`, `rv2_club_app`, `whs8_shots`, `coursecomp_app` | shorter wording; the facts that matter are still checked | D8 |
+| `webkit_smoke` | Home is shorter and scrolls 89 px, so "scrolled past the heading" is measured by the heading's own height, not a fixed 100 px | D8 |
+| `privx_matrix`, `p12f_tenant_matrix` | the new deletion routes added to the access checks | E12 |
+
+## Package 14: DEPLOYED 2026-12-27 14:40 UTC as `0e5f7df` (tree = dev `2f1f235`), owner: "I authorize production deployment of this exact candidate."
+
+Deploy run 52122220806: every gate and the deploy passed on the first attempt; `verify_live.sh` 13/0; the live tree is the tree of `2f1f235`; `/api/golf`, `/api/friends`, `/api/friends/find` and
+`/api/account/find` answer 401 without a sign-in. Rollback target: `6aa6d73`. No Worker or deploy setting changed; billing and inactive administrative features stay off. No course data changed.
+Open: the owner's iPhone checklist (`docs/review/p14/IPHONE_CHECKLIST.md`), Merrill Hills 17 par 5, the Ironwood card. The text below was written before the release.
+
+**Known fault found after the release, not fixed (no development authorised).** GitHub run 52124361903, on a documents-only commit, failed one check of 10,800: `pp_bell` at 320 px, layout shift 0.11
+(limit 0.10). Cause, reproduced on every try at 320 px: when the account has a second round in progress that this phone has not seen, Home draws first, then "Also in progress" (`HomeResume.tsx`) arrives with the account's rounds
+and pushes Start down (104 px at 320, 91 px at 390, about 0.2 to 0.35 s after opening). The audit sees it only when another screen has already started a round on the shared test account, so it passes or fails by order. No score or round is affected.
+Repair for the next round: Home waits briefly for the account's rounds, as Today's Golf already does, with a test of its own. The limit stays 0.10.
 
 Start: production `6aa6d73`, development `013a98d`. Rollback of a Package 14 release = production `6aa6d73`, proven on Package 14
 data in both directions (`worker/p14_rollback_test.mjs`, 26/0, with a simulator round in progress). No deployment without the owner's explicit yes. Principle: fewer steps, fewer words, less scrolling, more golf.
@@ -16,11 +125,23 @@ data in both directions (`worker/p14_rollback_test.mjs`, 26/0, with a simulator 
 | D | One notification bell with a count; requests, acceptances, invitations, changes, cancellations, day-of reminders; direct answers; correct across devices and accounts; no paid service, no polling | done. `worker/golfFeed.ts`, `GolfBell.tsx`; refreshed on open, return and change only |
 | E | Planned-round title: default "Golf", no weekday added, editable, carried through; renaming keeps every answer | done |
 | F | Original compact scoring bar everywhere; no explaining paragraph; green handicap-stroke mark; more map | done. `HoleMapGL.tsx`, `src/p14_score.css`. One line from 374 px wide (110 to 59 px high), two lines on a 320 px phone |
-| G | Scorecard marks identical everywhere; holes 15 / 16 yardage | marks done (one rule, `scoreMark` in `golf.ts`). Yardage cause found: Ironwood, The Meath 6 / 7. The stored source record has the two yardage columns swapped on every tee (`docs/review/par9/CATALOG_AUDIT.md`). No row shift or drawing fault in GS2. Not changed: needs the club's card |
+| G | Scorecard marks identical everywhere; holes 15 / 16 yardage | marks done (one rule, `scoreMark` in `golf.ts`). Cause: Ironwood's stored source record. The club's card (owner's photo, 2026-12-27) shows the yardages are right and the PAR row is wrong; see "Ironwood" below. Not changed |
 | H | Simulator Round switch inside normal create / log; separate entry removed; never in outdoor figures | done. `src/lib/simLive.ts`, `SimRound.tsx`. Own scores only; a simulator round started from a plan is not linked to that plan |
 | I | Add Golfers only selects golfers: tap the card, green check, no second list, no handicap entry, unknown handicap stays unknown | done. `AddGolfers.tsx`, `ContactStep.tsx`, `src/lib/hcp.ts`; search as you type uses item A. In a Ryder Cup an unknown handicap waits for the commissioner (closeout, below) |
 | J | Event groups collapsed by default; live updates neither open them nor move the page | done. `src/components/ui/EventGroup.tsx` |
 | Owner | Merrill Hills hole 17 is a par 5 (owner, 2026-12-26). A production record: the owner corrects it on the scorecard screen, or authorises it | owner answer recorded |
+
+**Ironwood, compared with the club's card (owner's photo, 2026-12-27; card undated; BlueGolf watermark; read only, nothing changed).** All 12 yardage rows on the card add up to
+the printed totals. Compared with the stored copy from the earlier audit (`worker/fixtures/par9/catalog/c_d9ffb1d8.json`; the live record was not read again):
+
+| Nine | Par | Yards | Hole handicap |
+|---|---|---|---|
+| The Meath | holes 5, 6, 7, 8 are stored 5, 3, 5, 4; the card says 4, 5, 3, 5 (all tees) | same | same |
+| The Callow | same | Blue 4: 218, card 214. Blue 5: 364, card 368 | Black, Blue, White 1, 3, 7, 8: 4, 1, 2, 7; card 7, 2, 1, 4. Red 1, 3, 4, 5, 7, 8, 9: 4, 1, 8, 5, 2, 7, 3; card 5, 2, 7, 4, 1, 3, 8 |
+| The Birr | same | Blue 1: 383, card 389 | Black, Blue, White 5, 9: 6, 4; card 4, 6. Red 1, 4, 8, 9: 5, 9, 8, 4; card 4, 8, 9, 5 |
+
+This corrects the earlier finding, here and in `docs/review/par9/CATALOG_AUDIT.md`, that the yardage columns were swapped. The stored map position is also in Ohio; the card's address is Sussex, WI.
+Open for the owner: confirm the card is current, then correct it on the scorecard screen or authorise it.
 
 **Closeout after ChatGPT's independent review of `05cc30b` (GitHub run 52059647107, all green). Development only.**
 

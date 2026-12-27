@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { ChevronLeft, Flag, Calendar, QrCode, MapPin, Copy, Check, Users, Building2, Image as ImageIcon, Send } from "lucide-react";
 import { EventBrandSheet } from "../components/EventBrand";
 import { QRCodeSVG } from "qrcode.react";
@@ -8,6 +9,7 @@ import { computeStandings, computeTeams, fmtToPar } from "../lib/golf";
 import { getOutingDetail, setOutingSchedule } from "../lib/org";
 import { getAccount, authHeaders } from "../lib/account";
 import { toDatetimeLocalInTz, datetimeLocalToUtc, formatInTz, validTz, wallClockExists, deviceTz } from "../lib/tz";
+import DeleteComp from "../components/ui/DeleteComp"; import { outingFinal } from "../lib/outingFinal"; // P15-E
 import RegistrationManager from "./RegistrationManager";
 import ScoringAssignment from "./ScoringAssignment";
 
@@ -20,7 +22,7 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
   orgId: string; code: string; onBack: () => void; onOpenLive: (code: string, courseKey?: string | null) => void;
 }) {
   const [d, setD] = useState<any>(null);
-  const [status, setStatus] = useState<"loading" | "ok" | "denied" | "notfound" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "ok" | "denied" | "notfound" | "deleted" | "error">("loading");
   const [editing, setEditing] = useState(false);
   const [schedLocal, setSchedLocal] = useState("");
   const [schedTz, setSchedTz] = useState("");
@@ -41,15 +43,17 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
     // Invalidate on navigation, unmount, a newer request, or an account change.
     if (!mountedRef.current || my !== seqRef.current || (getAccount()?.id || "") !== acctRef.current) return;
     if (res.status === 401 || res.status === 403) { setD(null); setStatus("denied"); setEditing(false); return; } // revoked: drop sensitive data + close editor
+    if (res.status === 410) { setD(null); setStatus("deleted"); setEditing(false); return; } // P15-E
     if (res.status === 404) { setD(null); setStatus("notfound"); setEditing(false); return; }
     if (!res.ok) { // transient refresh failure — keep data but EXPIRE GPS to unavailable
       if (d) setD((prev: any) => (prev ? { ...prev, gps: { available: false } } : prev)); else setStatus("error");
-      return;
+      return false;
     }
     if (editingRef.current) return; // authorization revalidated above; don't clobber the open editor
     setD(res); setStatus("ok");
   };
 
+  useRefresh(load);
   // Mount/param change: bind to this exact orgId+code+account. Invalidate in-flight requests on change.
   useEffect(() => {
     mountedRef.current = true; seqRef.current++; acctRef.current = getAccount()?.id || "";
@@ -73,6 +77,7 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
   const back = <button className="cm-btn ghost sm" onClick={onBack}><ChevronLeft size={15} /> Outings</button>;
   if (status === "loading") return <div className="cm-panel">{back}<p className="cm-help" style={{ marginTop: 10 }}>Loading outing…</p></div>;
   if (status === "denied") return <div className="cm-panel">{back}<div className="cm-empty"><div className="eic"><Flag size={22} /></div><p>You don't have access to this outing.</p><p className="s">It may belong to another club, or your access changed.</p></div></div>;
+  if (status === "deleted") return <div className="cm-panel">{back}<div className="cm-empty"><div className="eic"><Flag size={22} /></div><p>This outing was deleted.</p></div></div>;
   if (status === "notfound") return <div className="cm-panel">{back}<div className="cm-empty"><div className="eic"><Flag size={22} /></div><p>Outing not found.</p><p className="s">It may have been removed, or the link is for a different club.</p></div></div>;
   if (status === "error" || !o) return <div className="cm-panel">{back}<p className="cm-help" style={{ marginTop: 10 }}>Couldn't load this outing. <button className="cm-btn ghost sm" onClick={load}>Retry</button></p></div>;
 
@@ -174,7 +179,7 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
     handleSaveResult(r);
   };
 
-  return <OutingDetailBody {...{ orgId, code, o, d, back, joinLink, fmtNames, schedText, editing, setEditing, schedLocal, setSchedLocal, schedTz, setSchedTz, saving, saveErr, onOpenLive, rosterSize, scoringGroups, gpsUnavail, gpsGolfers, scoringLabel, gpsLabel, groupKeys, byGroup, groupEntered, groupStarted, groupComplete, holeCount, enabledFormats, fmt, setFmtSel, standings, dispOf, rankLabel, saveSchedule: doSave }} />;
+  return <OutingDetailBody {...{ orgId, code, o, d, back, onBack, joinLink, fmtNames, schedText, editing, setEditing, schedLocal, setSchedLocal, schedTz, setSchedTz, saving, saveErr, onOpenLive, rosterSize, scoringGroups, gpsUnavail, gpsGolfers, scoringLabel, gpsLabel, groupKeys, byGroup, groupEntered, groupStarted, groupComplete, holeCount, enabledFormats, fmt, setFmtSel, standings, dispOf, rankLabel, saveSchedule: doSave }} />;
 }
 
 // Presentational body (keeps the data component above focused on lifecycle/compute).
@@ -211,7 +216,7 @@ function OutingDetailBody(p: any) {
   return (
     <>
       <div className="od-head">{p.back}{o.env === "test" && <span className="cm-chip">Sandbox · test</span>}
-        <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+        <span className="od-acts">
           {/* A club outing's title banner and leaderboard sponsor: the same sheet a tournament uses. A club outing had no
               way to set them (the sponsor tools in the scorecard need the organiser key of a golfer-made outing). */}
           {p.d.canManageEvents && <button className="cm-btn ghost sm" data-testid="od-brand" onClick={() => setBrandOpen(true)}><ImageIcon size={14} /> Sponsor and banner</button>}
@@ -246,7 +251,6 @@ function OutingDetailBody(p: any) {
               <input className="cm-input" type="datetime-local" value={p.schedLocal} onChange={(e) => p.setSchedLocal(e.target.value)} />
               <label style={{ marginTop: 8 }}>Event time zone (IANA)</label>
               <input className="cm-input" value={p.schedTz} onChange={(e) => p.setSchedTz(e.target.value)} placeholder="e.g. America/Chicago" />
-              <p className="cm-help" style={{ marginTop: 6 }}>The time is saved in this event's zone, so it stays correct for everyone regardless of device.</p>
               {p.saveErr && <div className="cm-msg" style={{ color: "var(--over)" }}>{p.saveErr}</div>}
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                 <button className="cm-btn primary sm" disabled={p.saving} onClick={() => p.saveSchedule(false)}>{p.saving ? "Saving…" : "Save schedule"}</button>
@@ -275,7 +279,7 @@ function OutingDetailBody(p: any) {
       <div className="od-grid">
         <div className="cm-panel"><div className="od-lbhead"><div className="sh">Leaderboard</div>
           {p.enabledFormats.length > 1 && <select className="cm-input" aria-label="Leaderboard format" style={{ width: "auto", padding: "5px 8px", fontSize: 12 }} value={p.fmt} onChange={(e) => p.setFmtSel(e.target.value)}>{p.enabledFormats.map((f: string) => <option key={f} value={f}>{f[0].toUpperCase() + f.slice(1)}</option>)}</select>}</div>
-          {p.standings.length === 0 ? <p className="cm-help">No scores yet — the leaderboard fills in as groups score.</p> : (
+          {p.standings.length === 0 ? <p className="cm-help">No scores yet.</p> : (
             <table className="od-lb"><tbody>
               {p.standings.map((s: any, i: number) => (
                 <tr key={s.id}><td className="pos">{p.rankLabel[i]}</td><td className="nm">{s.name}</td><td className="sc">{p.dispOf(s)}</td><td className="th">thru {s.thru}</td></tr>
@@ -290,9 +294,9 @@ function OutingDetailBody(p: any) {
       </div>
 
       <div className="cm-panel" id="od-groups"><div className="sh"><Flag size={15} /> Groups</div>
-        <p className="cm-help" style={{ marginTop: 0 }}>This is where you build the groups golfers walk and score in: pick the format, auto-fill groups, set starting holes, name or rename a group, and move people. Golfers who sign up together are kept in one group. Each group gets a check-in QR — golfers scan it to check in and open their group's shared scorecard.</p>
         <ScoringAssignment orgId={p.orgId} code={p.code} />
       </div>
+      {p.d.canManageEvents && <DeleteComp final={outingFinal({ ...o, course: o.holes }, false)} className="cm-btn ghost sm p15-del-out danger" name={o.name || "Outing"} comp={{ kind: "outing", code: o.code, orgId: p.orgId }} onDeleted={p.onBack} />}
     </>
   );
 }

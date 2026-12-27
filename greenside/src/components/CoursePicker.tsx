@@ -47,6 +47,7 @@ export type CoursePick = {
   teeTotal?: number | null;           // chosen tee's yardage total for this layout (null if any hole unknown)
   catalogTees?: any[] | null;         // the catalog's raw tee sets (tee recognition from scanned yardage rows)
   qa?: { ok: boolean; errors: string[]; warnings: number; geometry: string | null } | null;
+  sides?: Record<"18" | "front9" | "back9", CoursePick>;   // an 18-hole course, past rounds only: the same course and tee for each part of it
 };
 export type CourseHit = { id: string; name: string; where: string; lat: number | null; lng: number | null; saved?: boolean; distance?: number };
 // One nine of a multi-nine (27-hole) course, in the raw per-nine shape Home's round setup and catalog save use.
@@ -159,6 +160,7 @@ type SheetProps = {
   // tee/layout preselected. The golfer still confirms.
   preselect?: { hit: CourseHit; tee?: string | null; layout?: "18" | "front9" | "back9" | "9" | null } | null;
   title?: string;
+  part?: "18" | "front9" | "back9";       // the holes already chosen for this round: preselected on an 18-hole course
 };
 type InlineProps = {
   variant: "inline";
@@ -168,7 +170,6 @@ type InlineProps = {
   signedIn?: boolean;                                      // offers the guest→account course migration
   msgAction?: ReactNode;                                   // follow-up action under a search/load message
   children?: ReactNode;                                    // scanned / custom course entry
-  onName?: (name: string) => void;                         // a simulator round: any name will do (virtual courses), nothing is near, nothing is added
 };
 
 export default function CoursePicker(props: SheetProps | InlineProps) {
@@ -237,8 +238,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
         if (inline && !d) throw new Error("bad json");
         const list: CourseHit[] = d.courses || [];
         if (inline) {
-          if (inl?.onName) { if (!list.length) setErr("No course by that name."); }
-          else if (d.unconfigured && !list.length) setErr("Not finding it? Scan the scorecard instead.");
+          if (d.unconfigured && !list.length) setErr("Not finding it? Scan the scorecard instead.");
           else if (!list.length) setErr("No match yet — scan the scorecard to add it.");
           setResults(list);
         } else { setErr(""); setResults(list.slice(0, 12)); }
@@ -246,7 +246,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       } catch {
         if (seq !== searchSeq.current) return;
         setSearchState("error");
-        setErr(inl?.onName ? "Search is unavailable." : inline ? "Search unavailable. Scan the scorecard or use the demo course." : "Couldn't reach course search — check your connection.");
+        setErr(inline ? "Search unavailable. Scan the scorecard or use the demo course." : "Couldn't reach course search — check your connection.");
       }
     }, 300);
     return () => clearTimeout(t);
@@ -286,8 +286,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       if (!res.ok) {
         const status = res.status;
         if (inline) {
-          if (inl?.onName) setErr("No scorecard on file.");
-          else if (status === 429) setErr(`"${hit.name}" couldn't load — the course database is at its daily limit. Scan the scorecard and it'll save permanently for everyone.`);
+          if (status === 429) setErr(`"${hit.name}" couldn't load — the course database is at its daily limit. Scan the scorecard and it'll save permanently for everyone.`);
           else if (status === 404) setErr(`No scorecard on file for "${hit.name}" yet. Scan it once and it saves for everyone.`);
           else setErr("Couldn't load that course. Try again in a moment, or scan it.");
           inl?.onLoadError?.(hit, status);
@@ -330,7 +329,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       setNinePick(pick);
       setTee(defaultTee); setCatPick(null);
       { const dt = tees.find((t) => t.name === defaultTee); const n = (dt?.holes || holes).length;
-        setLayout(n === 9 ? "9" : pre?.layout === "front9" || pre?.layout === "back9" ? pre.layout : "18"); }
+        setLayout(n === 9 ? "9" : pre?.layout === "front9" || pre?.layout === "back9" ? pre.layout : sheet?.part || "18"); }
       // Competition: load the hole map (same GET the hole view uses — saved map first) for the card-vs-map check.
       setGeo(null); setGeoState("idle");
       if (!inline && (props as SheetProps).purpose === "competition" && lat != null && lng != null && !nines) {
@@ -426,6 +425,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     }
     const ordered = [...baseHoles()].sort((a, b) => a.num - b.num);
     const is18 = ordered.length === 18;
+    const make = (layout: "18" | "front9" | "back9" | "9"): CoursePick => {
     const slice = !is18 ? ordered : layout === "front9" ? ordered.slice(0, 9) : layout === "back9" ? ordered.slice(9, 18) : ordered;
     const holeNums = slice.map((h) => h.num);                 // ORIGINAL numbers (back nine → 10..18)
     const pars = slice.map((h) => h.par);
@@ -443,22 +443,25 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     const ratingValid = layoutFinal === "18" || ordered.length === 9;
     // A chosen category brings ITS par, stroke index, rating and slope (the server checks them against the catalog).
     const tc = cat ? resolveTeeCard(detail.raw?.tees || [], tee, cat, slice.map((h) => ({ num: h.num, nine: h.nine || null }))) : null;
-    if (tc) { sheet.onPick({
+    if (tc) return {
       id: detail.id, version: detail.version, name: detail.name, where: detail.where,
       holeNums, pars: tc.holes.map((h) => h.par || null), parsComplete: tc.holes.every((h) => h.par > 0), si: tc.holes.some((h) => h.si > 0) ? tc.holes.map((h) => h.si || null) : null, yards: anyYd ? yards : null,
       teeName: tc.tee, teeCategory: tc.category, rating: tc.rating, slope: tc.slope,
       layout: layoutFinal, holes: slice.length,
       lat: detail.lat, lng: detail.lng, teeTotal: yards.every((y) => typeof y === "number") ? yards.reduce((a: number, y) => a + (y || 0), 0) : null,
       catalogTees: detail.raw?.tees || null, qa: qaSummary(),
-    }); sheet.onClose(); return; }
-    sheet.onPick({
+    };
+    return {
       id: detail.id, version: detail.version, name: detail.name, where: detail.where,
       holeNums, pars: anyPar ? pars : null, parsComplete, si: anySi ? si : null, yards: anyYd ? yards : null,
       teeName: teeInfo?.name, rating: ratingValid ? (teeInfo?.rating ?? null) : null, slope: ratingValid ? (teeInfo?.slope ?? null) : null,
       layout: layoutFinal, holes: slice.length,
       lat: detail.lat, lng: detail.lng, teeTotal: yards.every((y) => typeof y === "number") ? yards.reduce((a: number, y) => a + (y || 0), 0) : null,
       catalogTees: detail.raw?.tees || null, qa: qaSummary(),
-    });
+    };
+    };
+    const chosen = make(layout);
+    sheet.onPick(is18 && sheet.part ? { ...chosen, sides: { "18": make("18"), front9: make("front9"), back9: make("back9") } } : chosen);
     sheet.onClose();
   }
 
@@ -483,7 +486,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       <div className="cpi">
         <div className="searchbox">
           <Search size={16} className="si" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => { setSearchOpen(true); if (nearState === "idle" && !inl.onName) findNearby(); }} placeholder="Search for a course…" aria-label="Search for a course" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => { setSearchOpen(true); if (nearState === "idle") findNearby(); }} placeholder="Search for a course…" aria-label="Search for a course" />
         </div>
         {(searchState === "loading" || loadingDetail) && <div className="srow muted" role="status">Searching…</div>}
         {results.map((c) => (
@@ -499,7 +502,6 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
             {inl.msgAction}
           </div>
         )}
-        {inl.onName && q.trim().length >= 2 && !loadingDetail && <button className="srow" data-testid="cpi-name" onClick={() => { inl.onName!(q.trim().slice(0, 120)); setQ(""); }}><Check size={14} /><span className="sr-name">Use “{q.trim()}”</span></button>}
         {searchOpen && !q.trim() && !results.length && (
           <div className="nearby">
             {cand.length > 0 && (
@@ -527,7 +529,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
               </>
             )}
             {nearState === "locating" && <div className="srow muted"><span className="spin sm" /> Finding courses near you…</div>}
-            {!inl.onName && nearState === "ok" && nearby.length > 0 && (
+            {nearState === "ok" && nearby.length > 0 && (
               <>
                 <div className="nearby-h">Near you</div>
                 {nearby.map((c) => (
@@ -540,7 +542,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                 ))}
               </>
             )}
-            {!inl.onName && nearState === "ok" && nearby.length === 0 && (
+            {nearState === "ok" && nearby.length === 0 && (
               <div className="srow muted">No saved courses near you yet — search by name above, or scan a card to add one.</div>
             )}
             {nearState === "off" && inl.getPosition && <button className="srow muted nearby-on" onClick={findNearby}><MapPin size={14} /> Turn on location to see courses near you</button>}

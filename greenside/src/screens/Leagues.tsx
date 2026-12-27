@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { Sheet as M9Sheet } from "../components/ui/Sheet"; // MODAL9
 import GsLoading from "../components/GsLoading"; // LOAD9
@@ -19,7 +20,7 @@ import { cmOrgOf, eventHash } from "../lib/navRoutes"; import { CmStrip, CmReope
 import { mgmtGrant, staffRec, leaveMgmt, syncMgmt, dropStaffGrant } from "../lib/compContext"; // CTX9
 import { migrateStaffLeagues, migrateLegacyClubLeagues } from "../lib/leagues"; // CTX9
 import { useAccountKey } from "../lib/cupSeatBinding"; // CTX9: re-resolve on an account switch (this or another tab)
-import { SCORING_FORMATS, hcpBasisOf, flightBasisOf, eventRulesOf, type Season, type LeagueEvent, type EventResult, type PendingResult } from "../lib/leagueCore";
+import { SCORING_FORMATS, hcpBasisOf, flightBasisOf, eventRulesOf, everFinal, type Season, type LeagueEvent, type EventResult, type PendingResult } from "../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, defaultAllowance, type Pairing } from "../lib/leagueMatch";
 import Scorecard from "../components/Scorecard";
 import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
@@ -32,7 +33,7 @@ import { cachedSeats, openRound } from "../lib/leagueStart"; // LGDASH9
 import SeasonSetup from "../components/league/SeasonSetup"; // LGSCHED9
 import EventEditor from "../components/league/EventEditor"; // LGSCHED9
 import { EventPlayLine, TimingTag, eventWhen, eventBadges } from "../components/league/EventMeta"; // LGSCHED9
-import { askConfirm, askText, askNotice } from "../components/ui/ask9";
+import { askConfirm, askText, askNotice } from "../components/ui/ask9"; import DeleteComp from "../components/ui/DeleteComp"; import { forgetDeleted } from "../lib/compDelete"; import { isArchived } from "../lib/archive"; import ArchivedFold from "../components/ui/ArchivedFold"; // P15-E
 
 // P4 leagues — one screen for the whole league journey: list/create/join, then a league home with season
 // standings, the weekly schedule (event leaderboards per flight + each member's read-only card), and the roster.
@@ -58,6 +59,9 @@ const joinError = (e: string, name: string) => e === "claim_required" ? `${name}
   : e === "name_taken" ? `Someone named ${name} already joined this league. Ask the league admin for an invite link.`
   : e === "claim_invalid" ? "That invite link has expired or was already used. Ask the league admin for a new one."
   : e === "removed" ? "You were removed from this league. Ask the league admin to restore you."
+  : e === "deleted" ? "This league was deleted."
+  : e === "archived" ? "This league has finished and takes no new golfers."
+  : e === "staff-context" ? "Course Management runs this league but doesn't play in it. Join from your own Leagues page."
   : e === "account_in_use" ? "Your account is already linked to another spot in this league." : "Couldn't join. Try again.";
 function seasonSummary(s: Season): string {
   const parts = [fmtLabel(s.format), fmtRange(s.start, s.end)];
@@ -95,7 +99,7 @@ function CommishAcceptView({ code, invite, onDone, onCancel }: { code: string; i
       <header className="dash-head"><button className="backbtn" onClick={onCancel} aria-label="Back"><ChevronLeft size={20} /></button><h2>Leagues</h2><span /></header>
       <div className="panel"><div className="lgx-card cmx-accept" data-testid="commish-accept">
         <h3 className="lgx-h"><ShieldCheck size={18} /> Help run this league</h3>
-        <p className="lgx-help">{signedIn ? "You've been invited to be a commissioner. Commissioners set up seasons and weeks, manage the roster and file results." : "You've been invited to be a commissioner. Sign in to your GS2 account to accept."}</p>
+        <p className="lgx-help">{signedIn ? "You've been invited to be a commissioner." : "You've been invited to be a commissioner. Sign in to your GS2 account to accept."}</p>
         {msg && <div className="cmx-err" role="alert">{msg}</div>}
         {signedIn ? <button className="lgx-btn primary-ish lgx-full" disabled={busy} onClick={accept}>{busy ? "Accepting…" : "Accept"}</button> : <button className="lgx-btn primary-ish lgx-full" onClick={() => signInThenReturn()}>Sign in</button>}
         <button className="lgx-link" onClick={onCancel}>Not now</button>
@@ -183,11 +187,14 @@ export default function Leagues() {
           <section className="lgx-sec">
             <div className="lgx-lbl">My leagues</div>
             <div className="lg-list">
-              {leagues.map((l) => (
+              {leagues.filter((l) => !isArchived("league", l.code)).map((l) => (
                 <button className="lg-item" key={l.code} onClick={() => open(l)}>
                   <Trophy size={16} /><span className="lg-item-nm">{l.name}<em>{l.code}{l.adminSecret ? " · Admin" : ""}</em></span><ChevronRight size={16} />
                 </button>
               ))}
+              <ArchivedFold n={leagues.filter((l) => isArchived("league", l.code)).length}>{leagues.filter((l) => isArchived("league", l.code)).map((l) => (
+                <button className="lg-item" key={l.code} onClick={() => open(l)}><Trophy size={16} /><span className="lg-item-nm">{l.name}<em>{l.code}</em></span><ChevronRight size={16} /></button>
+              ))}</ArchivedFold>
             </div>
           </section>
         )}
@@ -200,7 +207,6 @@ export default function Leagues() {
             <input id="lgx-new" className="lgx-in" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Thursday Night Men's" maxLength={60} />
             <button className="lgx-go" disabled={busy || !newName.trim()} onClick={doCreate} aria-label="Create league"><Plus size={18} /></button>
           </div>
-          <p className="lgx-help">You become the league admin: set up the season, schedule weekly events and manage the roster.</p>
         </section>
         <section className="lgx-sec">
           <label className="lgx-lbl" htmlFor="lgx-join">Join with a code</label>
@@ -208,7 +214,7 @@ export default function Leagues() {
             <input id="lgx-join" className="lgx-in code" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="League code" maxLength={5} autoCapitalize="characters" />
             <button className="lgx-go" disabled={busy || joinCode.length < 4} onClick={doJoin} aria-label="Join league"><LogIn size={18} /></button>
           </div>
-          <p className="lgx-help">You join as <b>{myName()}</b>{myIndex != null ? <> with your GS2 index <b>{fmtIndex(myIndex)}</b></> : null}. Have an invite link from the league admin? Open it to take your roster spot.</p>
+          <p className="lgx-help">You join as <b>{myName()}</b>{myIndex != null ? <> with {hcp ? "your GS2 handicap estimate" : "the index you entered"}, <b>{fmtIndex(myIndex)}</b></> : null}. Have an invite link? Open it instead.</p>
         </section>
         </>)}
         {msg && <p className="err" role="alert">{msg}</p>}
@@ -238,7 +244,7 @@ function ClaimView({ code, claim, hcp, onDone, onCancel }: { code: string; claim
               <h3 className="lgx-claim-h">{info.league}</h3>
               <p className="lgx-help">You're invited to take the roster spot for <b>{info.name}</b>. This link works once, on this device.</p>
               <button className="lgx-btn primary-ish" disabled={busy} onClick={take}><Check size={15} /> Join as {info.name}</button>
-              {getAccount() && <p className="lgx-help">Your GS2 account will be linked to this spot, so your other devices can open it too.</p>}
+              {getAccount() && <p className="lgx-help">Your GS2 account will be linked to this spot.</p>}
             </>
           )}
           {msg && <p className="err" role="alert">{msg}</p>}
@@ -268,14 +274,16 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     if (!d.ok && FACSEC8_ERRS.has(d.error)) { setLoadErr("staff:" + d.error); setStaffMsg(d.message || ""); return; } // FACSEC8
     if (!d.ok && d.error === "sandbox-auth") { setLoadErr("testonly"); return; } // GAP-4a
     if (!d.ok && d.error === "account_mismatch") { setLoadErr("account"); return; } // P10-D
+    if (!d.ok && d.error === "deleted") { setData(null); setLoadErr("deleted"); forgetDeleted({ kind: "league", code: l.code }); return; } // P15-E
     if (!d.ok) { setLoadErr("denied"); return; }
     setLoadErr(""); setData(d);
     // A: associate this device's signed-in account with the spot it holds (once; server-verified).
-    if (d.me && !d.meAccount && getAccount()) linkAccount(cred).catch(() => {});
+    if (d.me && !d.meAccount && !l._mgmt && getAccount()) linkAccount(cred).catch(() => {});
     // E: leagues created before time zones existed get the admin device's zone (dates are checked in it).
     if (d.role === "admin" && !d.league?.tz) { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz) leagueAdmin(cred, "league.settings", { tz }).then((r) => { if (r?.ok) setData(r); }); } catch { /* */ } }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [l.code]);
+  useRefresh(async () => { const d = await leagueState(me); if (d === null) return false; if (d.ok) { setLoadErr(""); setData(d); } else await load(); return !!d.ok; });
   useEffect(() => {
     if (!data) return;
     const ss: Season[] = data.seasons || [];
@@ -300,17 +308,6 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     if (!j.ok) { setLoadErr("denied"); void askNotice(j.error === "name_taken" || j.error === "claim_required" ? `${myName()} is already on this league's roster. Ask the league admin for your invite link.` : joinError(j.error, myName())); return; }
     const next = { ...me, memberId: j.memberId, memberToken: j.memberToken };
     rememberLeague(next); setMe(next); load(next); // CTX9: remember() keeps participation only (a grant is never written to the personal list)
-  };
-  // CTX9 — staff running a club league from Course Management take a roster spot explicitly (server join, linked to their
-  // account). The league then also appears in their personal list, as a golfer, without admin power there.
-  const [joining, setJoining] = useState(false);
-  const playToo = async () => {
-    setJoining(true);
-    const j = await joinLeague(l.code, myName());
-    setJoining(false);
-    if (!j.ok) { void askNotice(joinError(j.error, myName())); return; }
-    const next = { ...me, memberId: j.memberId, memberToken: j.memberToken };
-    rememberLeague({ code: l.code, name: data?.league?.name || l.name, memberId: j.memberId, memberToken: j.memberToken }); setMe(next); load(next);
   };
   const copyCode = () => { navigator.clipboard?.writeText(l.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); };
 
@@ -345,6 +342,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               <button className="lgx-link" onClick={onLeave}>{l._mgmt ? "Close" : "Remove this league from my list"}</button>
             </div>
           )}
+          {loadErr === "deleted" && <div className="lgx-card" role="status"><p className="lgx-empty">This league was deleted.</p><button className="lgx-btn" onClick={onBack}>{l._mgmt ? "Back to Course Management" : "Back to leagues"}</button></div>}
           {loadErr === "account" && <AccountRequired title="This spot belongs to another GS2 account" body={`Your spot in ${l.name} is linked to a different GS2 account than the one on this device. Sign in to that account to open it.`} testId="league-account-mismatch" action="Switch account" />}
           {loadErr === "denied" && (
             <div className="lgx-card">
@@ -358,13 +356,17 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     );
   }
 
+  // P15-E — Course Management runs the league; it never plays in it. A manager's own roster spot, if they have one, is
+  // used from My leagues only.
+  const mine = l._mgmt ? { ...data, me: null, myStarts: {}, managing: true } : data;
+  const delLeague = admin ? <DeleteComp final={data.events.some(everFinal)} name={data.league.name} onDeleted={onBack} comp={l._mgmt ? { kind: "league", code: l.code, orgId: cmOrgOf(location.hash) || staffRec("league", l.code)?.orgId } : { kind: "league", code: l.code, token: me.adminSecret }} /> : null;
   const seasons: Season[] = data.seasons || [];
   const allMembers: any[] = data.members || [];
   const members: any[] = allMembers.filter((m) => !m.removedAt);
   const formers: any[] = allMembers.filter((m) => m.removedAt && !m.former);
   const nameOf = (id: string) => allMembers.find((m) => m.id === id)?.name || "Former member";
   // C: cards filed for ME by a playing partner, waiting for my confirmation.
-  const myPending = data.me ? events.filter((e) => e.pending?.[data.me] && !e.pending[data.me].isSub && !["offdate", "assisted", "unverified", "name_differs"].includes(e.pending[data.me].reason)) : []; // only cards the golfer can confirm; the rest wait for the commissioner
+  const myPending = mine.me ? events.filter((e) => e.pending?.[mine.me] && !e.pending[mine.me].isSub && !["offdate", "assisted", "unverified", "name_differs"].includes(e.pending[mine.me].reason)) : []; // only cards the golfer can confirm; the rest wait for the commissioner
 
   const seasonBar = seasons.length > 0 && season ? (
     <div className="lgx-season">
@@ -385,8 +387,9 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
 
   const noSeason = (
     <div className="lgx-card">
-      <p className="lgx-empty">{admin ? "Set up the season: dates, scoring format, flights and points." : "The league admin hasn't set up a season yet."}</p>
+      <p className="lgx-empty">{admin ? "No season yet." : "The league admin hasn't set up a season yet."}</p>
       {admin && <button className="lgx-btn primary-ish" onClick={() => setSheet({ kind: "season" })}><Plus size={15} /> Set up season</button>}
+      {delLeague}
     </div>
   );
 
@@ -402,7 +405,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       <button className="lgx-btn sm" onClick={() => setEventId(myPending[0].id)}>Review</button>
     </div>
   ) : null;
-  const standingsCol = season && comp ? <StandingsPanel season={season} comp={comp} events={events} meId={data.me} /> : null;
+  const standingsCol = season && comp ? <StandingsPanel season={season} comp={comp} events={events} meId={mine.me} /> : null;
   const scheduleCol = season ? <SchedulePanel season={season} events={events} comp={comp} admin={admin} onOpen={(id) => setEventId(id)} onAdd={() => setSheet({ kind: "event" })} /> : null;
   // [COMMISH] who runs the league (everyone sees it; commissioners manage it) + roster badges.
   const cmList: any[] = data.commissioners || [];
@@ -418,23 +421,23 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     </div>
   );
   // [CLEAN8] "Remove from my leagues" moved here, into the league's membership settings, from under every tab.
-  const leaveNote = admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : data.commishMode === "club" ? "You can reopen it from Course management." : "This device holds the league's admin key — removing it here loses admin access on this device.") : "Your results stay in the league. You can rejoin with the league code.";
-  const membershipCol = <LeagueMembership name={data.league.name} note={leaveNote} warn={admin && data.commishMode !== "accounts" && data.commishMode !== "club"} onLeave={onLeave} />;
+  const leaveNote = admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : "This device holds the league's admin key — removing it here loses admin access on this device.") : "Your results stay in the league. You can rejoin with the league code.";
+  const membershipCol = l._mgmt ? null : <LeagueMembership name={data.league.name} note={leaveNote} warn={admin && data.commishMode !== "accounts" && data.commishMode !== "club"} onLeave={onLeave} />;
   // LGDASH9 — the landing view: this week + the one next action, my season, nearby standings, results, what's next.
-  const overviewCol = season && comp ? <LeagueOverview l={me} data={data} season={season} comp={comp} events={events} wide={wide}
-    onOpenWeek={(id) => setEventId(id)} onTab={(t) => setTab(t === "schedule" && wide ? "standings" : t)} onReload={() => load()} onJoin={relink}
+  const overviewCol = season && comp ? <LeagueOverview l={me} data={mine} season={season} comp={comp} events={events} wide={wide}
+    onOpenWeek={(id) => setEventId(id)} onTab={(t) => setTab(t === "schedule" && wide ? "standings" : t)} onReload={() => load()} onJoin={l._mgmt ? undefined : relink}
     admin={admin ? { addEvent: () => setSheet({ kind: "event" }), editEvent: (e) => setSheet({ kind: "event", ev: e }), season: () => setSheet({ kind: "season", season }), invite: () => setSheet({ kind: "share" }), file: (e) => setSheet({ kind: "file", ev: e }) } : null} /> : null;
-  const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={data.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
-    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) void askNotice(e); }} />{commishCol}{membershipCol}</>;
+  const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={mine.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
+    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) void askNotice(e); }} />{commishCol}{membershipCol}{delLeague}</>;
 
   return (
     <div className="gs"><div className="frame home lgx">{head}
       <div className="panel lgx-panel">
         {ev && season ? (
-          <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={data.me} nameOf={nameOf}
-            head={<WeekCard compact l={me} ev={ev} season={season} data={data} board={(comp?.boards?.[ev.id] || []).flatMap((b: any) => b.rows)} onReload={() => load()} onJoin={relink} onEditWeek={admin ? () => setSheet({ kind: "event", ev }) : undefined} />}
+          <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={mine.me} nameOf={nameOf}
+            head={<WeekCard compact l={me} ev={ev} season={season} data={mine} board={(comp?.boards?.[ev.id] || []).flatMap((b: any) => b.rows)} onReload={() => load()} onJoin={l._mgmt ? undefined : relink} onEditWeek={admin ? () => setSheet({ kind: "event", ev }) : undefined} />}
             onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })} onPairings={() => setSheet({ kind: "pairings", ev })} onFile={() => setSheet({ kind: "file", ev })}
-            onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; let reason = ""; if (cards) { reason = ((await askText(`Its ${cards} card${cards === 1 ? "" : "s"} are deleted too. Give the reason (kept in the league's history).`, { required: true, danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm("This can't be undone.", { danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" }))) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (!e) setEventId(null); else void askNotice(e); }}
+            onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; if (!(await askConfirm(`${cards ? `Its ${cards} card${cards === 1 ? " is" : "s are"} deleted too and the season standings change.` : "It has no cards."} Golfers' own rounds are kept.`, { danger: true, title: `Delete ${ev.name || `the ${fmtDay(ev.date)} event`}?`, confirmLabel: "Delete" }))) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) void askNotice(e); else setEventId(null); }}
             onRemoveResult={async (mid) => { const reason = ((await askText("Give the reason (kept in the week's history).", { required: true, danger: true, title: `Remove ${nameOf(mid)}'s result?`, confirmLabel: "Remove result" })) || "").trim(); if (!reason) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0, reason }); if (e) void askNotice(e); }}
             onRelock={async () => { const msg = "Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored."; let reason = ""; if (Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length) { reason = ((await askText(msg + " Give the reason (kept in the week's history).", { required: true, title: "Re-lock this week?", confirmLabel: "Re-lock" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm(msg, { title: "Re-lock this week?", confirmLabel: "Re-lock" }))) return; const e = await act("event.relock", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (e) void askNotice(e); }}
             onFinalize={async (fin) => {
@@ -449,9 +452,8 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
           <>
             {seasonBar}
             {pendingBanner}
-            {l._mgmt && ( /* CTX9 — say which context this is; staff who also play join as a golfer explicitly */
+            {l._mgmt && ( /* CTX9 — say which context this is */
               <CmStrip>
-                {!data.me && <button className="lgx-link ctx9-play" disabled={joining} onClick={playToo}>{joining ? "Joining…" : "I'm playing too"}</button>}
                 {data.me && <span className="ctx9-note">You also play: it's in My leagues</span>}
               </CmStrip>
             )}
@@ -470,14 +472,14 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
 
       {sheet?.kind === "share" && (
         <Sheet title="Invite golfers" onClose={() => setSheet(null)}>
-          <p className="lgx-help">New golfers join with this code or the link below. To give a golfer a spot already on the roster, open them in the Roster and create an invite link.</p>
+          <p className="lgx-help">For new golfers. A golfer already on the roster gets their own invite from the Roster.</p>
           <div className="lgx-code" aria-label={`League code ${l.code}`}>{l.code}</div>
           <button className="ag-cancel lgx-full" onClick={copyCode}>{copied ? "Copied" : "Copy code"}</button>
           <InvitePanel to={`#/leagues/${l.code}`} code={false} title={`Join ${l.name}`} text={`You're invited to join ${l.name} on GS2.`} />{/* P13-H */}
         </Sheet>
       )}
       {/* LGSCHED9: progressive season setup + schedule; event editor with windows, per-event rules, exceptions */}
-      {sheet?.kind === "season" && <SeasonSetup key={(sheet.season?.id || "new") + (sheet.template?.id || "")} season={sheet.season} template={sheet.template} seasons={seasons} events={data.events || []} today={data.league?.today || localDateOf(Date.now())} hasLocked={!!sheet.season && (data.events || []).some((e: LeagueEvent) => e.seasonId === sheet.season!.id && e.lock)} onClose={() => setSheet(null)} actFull={actFull} onSaved={(id) => { setSheet(null); if (id) setSeasonId(id); }} onDuplicate={(s) => setSheet({ kind: "season", template: s })} />}
+      {sheet?.kind === "season" && <SeasonSetup wholeLeague={delLeague} key={(sheet.season?.id || "new") + (sheet.template?.id || "")} season={sheet.season} template={sheet.template} seasons={seasons} events={data.events || []} today={data.league?.today || localDateOf(Date.now())} hasLocked={!!sheet.season && (data.events || []).some((e: LeagueEvent) => e.seasonId === sheet.season!.id && e.lock)} onClose={() => setSheet(null)} actFull={actFull} onSaved={(id) => { setSheet(null); if (id) setSeasonId(id); }} onDuplicate={(s) => setSheet({ kind: "season", template: s })} />}
       {sheet?.kind === "event" && season && <EventEditor season={season} ev={sheet.ev ? events.find((e) => e.id === sheet.ev!.id) || sheet.ev : undefined} members={members} today={data.league?.today || localDateOf(Date.now())} eventIds={(data.events || []).map((e: LeagueEvent) => e.id)} onClose={() => setSheet(null)} actFull={actFull} />}
       {sheet?.kind === "subs" && season && <SubsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} onClose={() => setSheet(null)} act={act} nameOf={nameOf} />}
       {sheet?.kind === "member" && <MemberSheet m={members.find((x) => x.id === sheet.id)} code={l.code} season={season} curFlight={comp?.flights?.[sheet.id]} onClose={() => setSheet(null)} act={act} actFull={actFull} />}
@@ -497,7 +499,7 @@ function StandingsPanel({ season, comp, events, meId }: { season: Season; comp: 
   return (
     <section className="lgx-col" aria-labelledby="lgx-st-h">
       <h3 className="lgx-h" id="lgx-st-h"><Trophy size={16} /> Season standings</h3>
-      {st.scoredEvents.length === 0 && <p className="lgx-empty sm">No weeks scored yet — standings appear after the first results.</p>}
+      {st.scoredEvents.length === 0 && <p className="lgx-empty sm">No weeks scored yet.</p>}
       {st.flights.map((f: any) => (
         <div className="lgx-board" key={f.flight || "all"} data-flight={f.flight}>
           {f.flight && <div className="lgx-flight">{flightName(f.flight)}</div>}
@@ -650,8 +652,9 @@ function EventPanel({ head, ev, season, comp, admin, meId, nameOf, onEdit, onSub
               <button className="lgx-link" onClick={onRelock}><RefreshCw size={14} /> Re-lock from current roster</button>
             )}
             {started && !ev.finalizedAt && <em className="lgx-fhelp">Re-takes this week's handicaps and flights from the roster and re-scores it.</em>}
-            {!final && <button className="lgx-link danger" onClick={onDelete} aria-label="Delete event"><Trash2 size={14} /> Delete event</button>}
+            {!final && !everFinal(ev) && <button className="lgx-link danger" onClick={onDelete} aria-label="Delete event"><Trash2 size={14} /> Delete event</button>}
             {final && <em className="lgx-fhelp">A final week can't be changed or deleted. Reopen it (with a reason) to make a correction.</em>}
+            {!final && everFinal(ev) && <em className="lgx-fhelp">This week has had final results, so it can be corrected but not deleted.</em>}
             {(ev.audit?.length || 0) > 0 && (
               <details className="lgx-hist">
                 <summary>Week history ({ev.audit!.length})</summary>
@@ -682,7 +685,7 @@ function EventPanel({ head, ev, season, comp, admin, meId, nameOf, onEdit, onSub
             );
           })}
           {admin && !final && pending.length > 1 && <button className="lgx-link" onClick={() => onPending("*", true)}><Check size={14} /> Confirm all</button>}
-          <p className="lgx-note">Cards filed by someone else count only once that golfer confirms them here (or the league admin does). Substitute cards are confirmed by the admin.</p>
+          <p className="lgx-note">These count once confirmed.</p>
         </div>
       )}
       {isMatch && (
@@ -778,7 +781,7 @@ function FileRoundSheet({ l, events, initial, onClose, onFiled }: { l: MyLeague;
   };
   return (
     <Sheet title="File a round" onClose={onClose}>
-      <p className="lgx-help">Enter the round code from the round's share screen. Cards are checked against this week (course, holes, date); cards GS2 can't verify come back for you to confirm.</p>
+      <p className="lgx-help">Use the code on the round's share screen.</p>
       <div className="lgx-form">
         <label className="lgx-f"><span>Round code</span><input className="lgx-in" value={code} maxLength={12} autoCapitalize="characters" autoComplete="off" placeholder="e.g. K7Q2M" onChange={(e) => { setCode(e.target.value.toUpperCase()); setCanOverride(null); setUsed([]); }} /></label>
         <label className="lgx-f"><span>League week</span>
@@ -802,7 +805,7 @@ function SubsSheet({ ev, members, onClose, act, nameOf }: { ev: LeagueEvent; mem
   const add = async () => { setErr(""); const e = await act("sub.set", { eventId: ev.id, memberId: mid, name, hcp: hcp === "" ? null : Number(hcp), ifRev: ev.rev ?? 0 }); if (e) setErr(e); else { setName(""); setHcp(""); } };
   return (
     <Sheet title="Substitutes" onClose={onClose}>
-      <p className="lgx-help">A substitute plays for one member this week. Their card is filed under that member; whether it earns points follows the season setting.</p>
+      <p className="lgx-help">Plays for one member this week.</p>
       {ev.subs.length > 0 && (
         <div className="lgx-sublist">
           {ev.subs.map((s) => (
@@ -843,7 +846,7 @@ function MemberSheet({ m, code, season, curFlight, onClose, act, actFull }: { m:
       <div className="lgx-form">
         <label className="lgx-f"><span>Name</span><input className="lgx-in" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
         <label className="lgx-f"><span>League handicap index</span><input className="lgx-in" inputMode="decimal" value={hcp} onChange={(e) => setHcp(e.target.value)} placeholder="e.g. 12.4" /></label>
-        {m.hcpSource === "gs2" && <p className="lgx-help left">Current index came from the golfer's GS2 handicap when they joined. Saving a new value makes it a league index.</p>}
+        {m.hcpSource === "gs2" && <p className="lgx-help left">From their GS2 handicap. Saving a new value makes it a league index.</p>}
         {pick && (
           <label className="lgx-f"><span>Flight</span>
             <select className="lgx-in" value={flight} onChange={(e) => setFlight(e.target.value)}>{season!.bands.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}</select>
@@ -864,7 +867,7 @@ function MemberSheet({ m, code, season, curFlight, onClose, act, actFull }: { m:
             </div>
           ) : (
             <>
-              <p className="lgx-help left">{m.linked ? `${m.name} is linked${m.account ? " to a GS2 account" : " on a device"}. A new invite moves the spot to another phone.` : `${m.name} hasn't linked a phone yet. Send an invite link or let them scan the QR code. They sign in to GS2 to take it.`}</p>
+              <p className="lgx-help left">{m.linked ? `${m.name} is linked${m.account ? " to a GS2 account" : " on a device"}. A new invite moves the spot to another phone.` : `${m.name} hasn't linked a phone yet. `}</p>
               <button className="lgx-btn" onClick={async () => { const r = await actFull("member.invite", { memberId: m.id }); if (r?.ok && r.claim) setInvite(r.claim); else setErr(r?.error || "Couldn't create the invite."); }}><Link2 size={15} /> {m.linked ? "New invite link" : "Create invite link"}</button>
             </>
           )}

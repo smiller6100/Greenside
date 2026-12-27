@@ -95,7 +95,7 @@ The release stops if one of these fails.
 **16. No signal, part 2: play without it**
 
 - Do: Turn on Airplane Mode, and make sure Wi-Fi is off too. Go back to the round.
-- Do: On hole 3: enter a score, choose a partner under "Wolf this hole", then tap "Press" once, on the Nassau Front 9 line.
+- Do: On hole 3: enter a score, choose a partner under "Wolf this hole", then tap the Nassau line under the hole number and tap "Press from hole 3".
 - Do: On hole 4: enter a score.
 - Should happen: Everything you entered stays on the screen. The top right corner says Saved, with a number and the word offline.
 - It fails if: A score, the partner or the press disappears, or the corner still says LIVE after a minute.

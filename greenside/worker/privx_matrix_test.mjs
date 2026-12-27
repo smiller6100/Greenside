@@ -140,7 +140,7 @@ for (const [who, A] of AUD) { let bad = [];
   ok(paths.length >= 30 && paths.includes("/me") && paths.includes("/fr-peer/view") && paths.includes("/fr/list"), `the account object's routes were read from its source (${paths.length})`);
   // Secretless by design: Worker-internal only (objects are not publicly addressable). Anything else must be 401.
   const OPEN = new Set(["/create", "/ident", "/currentsecret", "/lifecycle", "/acctlog", "/__age-tomb", "/fr-peer/", "/fr-peer/view", "/fr-peer/incoming", "/fr-peer/accepted", "/fr-peer/drop",
-    "/fr-peer/list", "/fr-peer/listed", "/fr-peer/findable", "/fr-peer/found", "/fr-peer/invite"]); // P13: ids of a shared friends list; "may I be named?"; "may I be found?"; an event invitation from a friend (each checked below)
+    "/fr-peer/list", "/fr-peer/listed", "/fr-peer/findable", "/fr-peer/found", "/fr-peer/invite", "/comp-gone", "/comp-archive"]); // P13: ids of a shared friends list; "may I be named?"; "may I be found?"; an event invitation from a friend; "this event was deleted, take it off the list"; "this event was archived, fold it away" (each checked below)
   const ns = await mf.getDurableObjectNamespace("USER_PROFILE"), stub = ns.get(ns.idFromName(ANA.id));
   const probe = "zz_probe_0000"; const unexpected = [], leaky = [];
   for (const p of paths) for (const m of ["GET", "POST", "PUT", "DELETE"]) {
@@ -164,6 +164,18 @@ for (const [who, A] of AUD) { let bad = [];
   for (const [who, A] of [["a stranger", STRANGER], ["an accepted friend", FRIEND], ["a blocked golfer", BLOCKED]]) { const r = await stub.fetch("https://do/fr-peer/found?viewer=" + A.id), t = await r.text(); ok(t === '{"ok":false}', `account object: a search on behalf of ${who} is told nothing about Ana (${t})`); }
   for (const p of ["/dir/put", "/dir/find", "/gf/read", "/gf/add", "/gf/seen", "/fr/listing"]) { const r = await stub.fetch("https://do" + p, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); ok(r.status === 401 || r.status === 404, `account object: ${p} answers nobody without the secret (${r.status})`); }
   { const r = await stub.fetch("https://do/fr-peer/view"); ok(r.status === 403, "account object: a view with no viewer is refused"); }
+  // P15 — "this event was deleted": takes that one code off the account's list, says nothing back, and no public address reaches it
+  { const G = await signup("gon_privx", "Gone Golfer"), other = await put("/api/account/league", G, { code: "KEEPLG", name: "Keep" }), one = await put("/api/account/league", G, { code: "GONELG", name: "Gone" }), codes = async () => ((await get("/api/account/leagues", G)).leagues || []).map((l) => l.code).sort().join();
+    ok(other.s === 200 && one.s === 200 && (await codes()) === "GONELG,KEEPLG", "(setup) an account lists two leagues");
+    const pub = []; for (const p of ["/comp-gone", "/api/account/comp-gone", `/api/account/card/${G.id}/comp-gone`]) for (const who of [null, STRANGER, G]) await post(p, who, { id: G.id, kind: "league", code: "GONELG" }).then((r) => { if (r.s === 200 && /"ok":true/.test(r._text)) pub.push(p); });
+    ok(pub.length === 0 && (await codes()) === "GONELG,KEEPLG", `no public address takes an event off an account's list (${pub.join(", ") || "none"})`);
+    const arc = async () => ((await get("/api/account/leagues", G)).leagues || []).filter((l) => l.archived).map((l) => l.code).join(), pubA = [];
+    for (const p of ["/comp-archive", "/api/account/comp-archive", `/api/account/card/${G.id}/comp-archive`]) for (const who of [null, STRANGER, G]) await post(p, who, { id: G.id, kind: "league", code: "GONELG", on: true }).then((r) => { if (r.s === 200 && /"ok":true/.test(r._text)) pubA.push(p); });
+    ok(pubA.length === 0 && (await arc()) === "", `no public address archives an event in an account's list (${pubA.join(", ") || "none"})`);
+    const ta = await (await ns.get(ns.idFromName(G.id)).fetch("https://do/comp-archive", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "league", code: "GONELG", on: true }) })).text();
+    ok(ta === '{"ok":true}' && (await arc()) === "GONELG" && (await codes()) === "GONELG,KEEPLG", `account object: an archived event is folded away by its code alone, nothing is removed and the answer holds nothing (${ta})`);
+    const t = await (await ns.get(ns.idFromName(G.id)).fetch("https://do/comp-gone", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "league", code: "GONELG" }) })).text();
+    ok(t === '{"ok":true}' && (await codes()) === "KEEPLG", `account object: a deleted event is taken off by its code alone; the rest stays and the answer holds nothing (${t})`); }
   // a forged "accepted" from the Worker side for a request Ana never sent creates nothing
   const fa = await stub.fetch("https://do/fr-peer/accepted", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: STRANGER.id, name: "Eve" }) });
   ok(fa.status === 409 && (await view(STRANGER)).s === 403, "account object: an acceptance for a request Ana never sent is refused"); }

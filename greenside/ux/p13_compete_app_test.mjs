@@ -1,6 +1,6 @@
 // P13 — competitive rounds in the RUNNING app: real worker, built SPA, 390 px.
-//   A. Ana starts a round from the start form: the switch is off by default, a tap turns it on, and the round is made
-//      with club suggestions off for good; without the tap they are on
+//   A. Ana starts a round from the start form: there is no competitive switch, and the server puts on record that club
+//      suggestions were on. A round started as competitive with an earlier version keeps them off
 //   B. her league: an ordinary round's card says it waits for the commissioner, and why; she is offered no way to
 //      approve it herself; the commissioner sees the reason, says yes, and the counted card stays marked
 //   C. the commissioner's setting is one switch on the season sheet, and the week's page says which rule applies
@@ -18,10 +18,11 @@ const phone = async (acc, mode = "coastal") => { const ctx = await app.newCtx(br
 const go = (pg, h) => pg.goto(`${base}/${h}`, { waitUntil: "load" }), flat = (s) => String(s || "").replace(/\s+/g, " ").trim(), shot = async (pg, n) => { if (SHOT) { await pg.waitForTimeout(350); await pg.screenshot({ path: join(shotDir(), `p13_${n}.png`) }); } };
 
 console.log("A. the start form");
-const A = await phone(ANA); const begin = async (on) => { const p = await api("/api/play", ANA, { holes: 18, date: day(0), time: "09:00", course: { id: PINE.id, name: PINE.name, where: PINE.where } }); await go(A.pg, `#/play/${p.plan.id}`); await A.pg.locator(T("pl-begin")).click(); await A.pg.locator(".coursecard .cc-nameinput").waitFor();
-  const sw = A.pg.locator(T("competitive")); ok(await sw.isChecked() === false && /No club suggestions for anyone in it; distances still work/.test(flat(await A.pg.locator(".cmp-toggle").innerText())), "A: the switch is off by default and says what it does"); if (on) { await A.pg.locator(".cmp-toggle").click(); ok(await sw.isChecked(), "A: one tap turns it on"); const b = await A.pg.locator(".cmp-toggle").boundingBox(); ok(b.height >= 44 && await noHScroll(A.pg), "A: a full-size target that fits the phone"); await sw.scrollIntoViewIfNeeded(); await shot(A.pg, "competitive_start_390"); }
-  await A.pg.getByRole("button", { name: "Create round" }).click(); const old = A.pg.getByRole("button", { name: /start new/ }); if (!on) await old.click(); await A.pg.waitForURL(/#\/r\/[A-Z0-9]+$/); const code = A.pg.url().split("/").pop(); return { code, st: await api("/api/round/" + code, ANA) }; };
-const comp = await begin(true), plain = await begin(false); ok(comp.st.noClubAssist === true, `A: the round is made as competitive (${comp.st.noClubAssist})`); ok(plain.st.noClubAssist === false, `A: and an ordinary one is not (${plain.st.noClubAssist})`);
+const A = await phone(ANA); const begin = async () => { const p = await api("/api/play", ANA, { holes: 18, date: day(0), time: "09:00", course: { id: PINE.id, name: PINE.name, where: PINE.where } }); await go(A.pg, `#/play/${p.plan.id}`); await A.pg.locator(T("pl-begin")).click(); await A.pg.locator(".coursecard .cc-nameinput").waitFor();
+  ok(await A.pg.locator(T("competitive")).count() === 0 && !/competitive|club suggestions/i.test(await A.pg.locator(".panel").first().innerText()), "A: the start form says nothing about competitive rounds");
+  await A.pg.getByRole("button", { name: "Create round" }).click(); await A.pg.waitForURL(/#\/r\/[A-Z0-9]+$/); const code = A.pg.url().split("/").pop(); return { code, st: await api("/api/round/" + code, ANA) }; };
+const plain = await begin(); ok(plain.st.noClubAssist === false, `A: the round is on record as one with club suggestions (${plain.st.noClubAssist})`);
+const old = await api("/api/round", ANA, { name: "Sat", courseName: "Pine Hollow", course: card, players: [{ id: "p1", name: "Ana Ruiz", hcp: 8 }], noClubAssist: true }), comp = { code: old.code, st: await api("/api/round/" + old.code, ANA) }; ok(comp.st.noClubAssist === true, `A: one started as competitive with an earlier version stays so (${comp.st.noClubAssist})`);
 
 console.log("B. an ordinary round and a league week");
 const lg = await api("/api/league/create", COM, { name: "Tuesday Night", tz: Intl.DateTimeFormat().resolvedOptions().timeZone, creatorName: "Com Lead" }), H = { "x-league-admin": lg.adminSecret || "", "x-league-client": "2" }, adm = (op, b) => api(`/api/league/${lg.code}/admin`, COM, { op, ...b }, "POST", H);

@@ -191,7 +191,7 @@ try {
       ok(await pg.locator(".chatbtn").count() === 1, `entrant: group chat button (${sfx})`);
       ok(P.errs.length === 0, `entrant round ${sfx}: no errors ${P.errs.join(" | ")}`); await P.ctx.close(); }
     { const X = await acct("Una Code"); const P = await ctxFor(X, w, ap); const pg = P.pg;
-      await timed(`round visitor (${sfx})`, async () => { await pg.goto(`${base}/#/r/${rc}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector("main, #root > *", { timeout: 12000 }); });
+      await timed(`round visitor (${sfx})`, async () => { await pg.goto(`${base}/#/r/${rc}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector("main, #root > *:not(.ptr):not(.ptr-key)", { timeout: 12000 }); });
       await settle(pg, 1200);
       const t = await pg.locator("#root").innerText();
       ok(!t.includes("Ben Cole") && !t.includes("Ava Reed"), `visitor on the round code sees no full names (${sfx})`);

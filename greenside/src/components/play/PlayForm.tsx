@@ -18,7 +18,7 @@ export default function PlayForm({ v, set, suggest }: { v: PlayFields; set: (v: 
           <button type="button" className="rm" aria-label="Clear the course" onClick={() => set({ ...v, course: null })}><X size={15} /></button></div>
       ) : (
         <CoursePicker variant="inline" signedIn={!!getAccount()} getPosition={position} onLoaded={(d, h) => pick(h, d)} onLoadError={(h) => pick(h)} msgAction={null}>
-          <p className="hint left"><MapPin size={14} aria-hidden="true" /> {suggest ? "Leave empty to keep the course." : "Not sure yet? Leave it empty and decide together."}</p>
+          <p className="hint left"><MapPin size={14} aria-hidden="true" /> {suggest ? "Leave empty to keep the course." : "Optional"}</p>
         </CoursePicker>
       )}
     </div>

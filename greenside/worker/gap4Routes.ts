@@ -13,6 +13,7 @@ export type Gap4Deps = {
   limited: (buckets: { key: string; windowMs: number; max: number }[], required: boolean) => Promise<boolean>;
   ip: string;
   later: (p: Promise<any>) => void;
+  listRefusal: (acct: string, code: unknown) => Promise<Response | null>; // P15-E
 };
 const NS = { "cache-control": "no-store" };
 const J = (d: any, status = 200) => Response.json(d, { status, headers: NS });
@@ -32,7 +33,9 @@ export async function handleGap4(path: string, request: Request, d: Gap4Deps): P
   }
   if (path === "/api/account/league" && (m === "PUT" || m === "DELETE")) {
     const a = await d.accountAuth(request); if (!a) return new Response("Unauthorized", { status: 401 });
-    const r = await a.stub.fetch("https://do/league", { method: m, headers: { "x-secret": a.secret, "content-type": "application/json" }, body: await request.text() });
+    const body = await request.text();
+    if (m === "PUT") { let code: unknown = ""; try { code = JSON.parse(body)?.code; } catch { /* the list itself answers */ } const no = await d.listRefusal(a.id, code); if (no) return no; } // P15-E
+    const r = await a.stub.fetch("https://do/league", { method: m, headers: { "x-secret": a.secret, "content-type": "application/json" }, body });
     return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", ...NS } });
   }
   // ---- (g) deletion REQUEST: recorded for the platform owner. Nothing is removed. ----

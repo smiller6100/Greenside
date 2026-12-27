@@ -131,7 +131,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
           {/* WHS8 — individual net stroke play: 95% (WHS Appendix C) is the default for new organized events */}
           {!c.match && !c.team && c.format !== "gross" && <>
             <AllowanceTag whs pct={[c.allowance]} rec={[ORGANIZED_STROKE_DEFAULT]} locked={locked} />
-            <small className="tn-help whs8-why">The WHS allowance for organized net stroke play; everyday rounds stay at 100%.</small>
+            <small className="tn-help whs8-why">WHS allowance for net stroke play.</small>
           </>}
         </div>
       </div>
@@ -144,7 +144,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
           <fieldset className="tn-group" disabled={locked}><legend><CalendarDays size={15} /> Rounds and cut</legend>
             <div className="tn-field"><span>Rounds</span>
               <Seg small label="Rounds" value={String(c.rounds) as any} onChange={(n) => setC((x) => cleanConfig({ rounds: Number(n) }, x))} options={["1", "2", "3", "4"].map((n) => ({ id: n as any, label: n === "1" ? "One round" : `${n} rounds` }))} />
-              <small className="tn-help">{c.rounds > 1 ? `Standings add up every round. Each round can be on its own day, course and tee.${c.team ? " Teams are fixed after round 1 and play together; each round closes with an official team result." : ""}` : "A one-day event."}</small>
+              {c.rounds > 1 && <small className="tn-help">{`Standings add up every round. Each round can be on its own day, course and tee.${c.team ? " Teams are fixed after round 1 and play together; each round closes with an official team result." : ""}`}</small>}
             </div>
             {c.rounds > 1 && (
               <div className="tn-later">
@@ -174,7 +174,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
               <label className="tn-field"><span>Allowance</span><select value={c.allowance} onChange={(e) => set({ allowance: Number(e.target.value) })}>{[100, 95, 90, 85, 80, 75].map((n) => <option key={n} value={n}>{n}%</option>)}</select></label>
               <label className="tn-field"><span>Max handicap</span><input type="number" inputMode="numeric" min={0} max={54} value={c.maxHcp} onChange={(e) => set({ maxHcp: Number(e.target.value) })} /></label>
             </div>
-            <small className="tn-help">Course handicap uses the tee's rating and slope when the course has them; otherwise the index. Handicaps lock when play starts.</small>
+            <small className="tn-help">Handicaps lock when play starts.</small>
             <div className="tn-field"><span>Ties</span>
               <Seg small label="Ties" value={c.tieBreak} onChange={(t) => set({ tieBreak: t })} options={[{ id: "cardoff", label: "Card-off", hint: "last 9 / 6 / 3 / 1" }, { id: "shared", label: "Shared" }]} />
             </div>
@@ -224,7 +224,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
             </div>
             <label className="tn-check"><input type="checkbox" disabled={locked} checked={c.start.waves === 2} onChange={(e) => set({ start: { ...c.start, waves: e.target.checked ? 2 : 1 } })} /> Two waves (morning and afternoon)</label>
             {c.start.waves === 2 && <label className="tn-field"><span>Second wave starts</span><select disabled={locked} value={c.start.waveGap} onChange={(e) => set({ start: { ...c.start, waveGap: Number(e.target.value) } })}>{[180, 240, 270, 300, 330, 360].map((m) => <option key={m} value={m}>{m / 60} hours after the first</option>)}</select></label>}
-            <small className="tn-help">{startSummary(c.start, c.groupSize, c.teeInterval)}. Pairings are drawn on the Manage screen (entry order, handicap, random or by flight).</small>
+            <small className="tn-help">{startSummary(c.start, c.groupSize, c.teeInterval)}</small>
           </fieldset>
           <fieldset className="tn-group"><legend><Coins size={15} /> Side games and series</legend>
             <div className="tn-field"><span>Skins</span>
@@ -235,7 +235,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
               <label className="tn-field"><span>Order of merit</span><input value={c.series || ""} maxLength={60} placeholder="Not part of a series" onChange={(e) => set({ series: e.target.value || null })} /></label>
               <label className="tn-field"><span>Playoffs for</span><select disabled={locked} value={c.prizePlaces} onChange={(e) => set({ prizePlaces: Number(e.target.value) })}>{[1, 2, 3, 5].map((n) => <option key={n} value={n}>{n === 1 ? "First place" : `Top ${n} places`}</option>)}</select></label>
             </div>
-            <small className="tn-help">Events with the same series name add up into season standings (points by finishing position).</small>
+            <small className="tn-help">Events with the same series name share season standings.</small>
           </fieldset>
         </div>
       )}

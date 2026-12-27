@@ -14,12 +14,13 @@
 // The entered SEED (golfer-reported GHIN/index) stays DISTINCT from the evolving estimate and is read/
 // written only through the account helpers getHcpSeed/setHcpSeed (synced, validated) — never raw storage.
 
+import { useRefresh } from "./refresh"; // [P15-REFRESH]
 import { useState, useEffect, useRef, useMemo } from "react";
 import { roundDiffs, estimateHandicap } from "./golf";
 import { eligibleForHandicapInput, type Env } from "./history";
 import { unsettledRoundCodes } from "./outbox";
 import { withCupRecords, refreshCupRecords } from "./cupHistory";
-import { getAccount, syncDown, getHcpSeed, setHcpSeed, removeHcpSeed, type HcpSeed } from "./account";
+import { getAccount, rereadAccount, syncDown, getHcpSeed, setHcpSeed, removeHcpSeed, type HcpSeed } from "./account";
 
 export type HcpEstimate = { index: number; n: number; used: number } | null;
 
@@ -109,6 +110,7 @@ export function useHandicap(env: Env = "prod") {
       done = true; setSyncing(false); setSeedState(getHcpSeed()); setDataRev((v) => v + 1);
     });
   }, [acctId]);
+  useRefresh(async () => { const myGen = gen.current, r = await rereadAccount(); if (r && mounted.current && gen.current === myGen) { setSyncOk(true); setSeedState(getHcpSeed()); setDataRev((v) => v + 1); } return r !== null; }, !!acctId);
   // WS-CUPSTATS — refresh this golfer's Ryder Cup match records (guest seats too); re-derive when they change.
   useEffect(() => {
     const myGen = gen.current;

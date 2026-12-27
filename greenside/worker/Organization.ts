@@ -5,7 +5,7 @@ import {
   type OrgRole, type OrgMembership, type EnvClass,
 } from "./org";
 import { normPaceSettings, assignTracking, type TvRegistry, type TvKeyIn } from "../src/lib/pace";
-import { normSim, simRunning, SIM_MAX_GROUPS, SIM_SPEEDS, type SimCfg } from "./sandboxSim.ts"; // P13 (workstream D)
+import { normSim, simRunning, isSimCode, SIM_MAX_GROUPS, SIM_SPEEDS, type SimCfg } from "./sandboxSim.ts"; // P13 (workstream D)
 import { SANDBOX_ORG_ID } from "./sandboxCourse.ts";
 import { pruneTombs, consentedKeys, withdrawnSince, type WdMap } from "../src/lib/paceConsent"; // WS-CID consent
 import { losesManagement, runIntent, intentStatus, revBackoff, staffRef, type RevIntent } from "./facsec8"; // FACSEC8
@@ -30,7 +30,7 @@ type OrgMeta = {
 };
 // startsAt/tz are OPTIONAL additive scheduling fields (A.1). Absent ⇒ the event is "Not scheduled";
 // createdAt is never substituted for a schedule. tz is an IANA zone name for display.
-type EventRef = { type: "outing" | "league" | "cup" | "tournament"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number };
+type EventRef = { type: "outing" | "league" | "cup" | "tournament"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number; /** P15: finished and put away by staff; still the club's, still in its reports */ archivedAt?: number };
 type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 // P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
 // every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
@@ -81,7 +81,7 @@ function sameHash(a: string, b: string): boolean {
   let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 }
-const PACE_TYPES = new Set(["outing", "tournament"]);
+const PACE_TYPES = new Set(["outing", "tournament", "league", "cup"]); // [P15-LIVE] every format the club runs is on its board
 // WS-CID consent — every step is idempotent (a re-run finds nothing left to delete / de-identify / re-key), so a
 // purge interrupted part-way is completed by simply running it again. `crashAfter` is a TEST_MODE-only seam that
 // throws after that many committed steps (failure injection for the interrupted-purge tests).
@@ -136,8 +136,22 @@ async function withdrawCode(storage: DurableObjectStorage, codeIn: string, o: { 
   if (t2[code]) { t2[code] = { ...t2[code], pending: false }; await storage.put("paceWd", t2); }
   return { removed: gone || (prev ? { type: prev.type || "round", code, at: prev.at } as PaceLink : null), purged, tomb: t2[code] || null };
 }
+// P15 — a shared round needs BOTH sides: the golfer who shares it and the club that accepts. A club that stops accepting
+// withdraws its side for every round at once: each link and its tombstone change in one write (so a board, TV, display or
+// report read already under way drops them too), then the purge runs as for a single withdrawal. Accepting again later
+// brings nothing back; each golfer shares again. Answers what ended, for the rounds' own records.
+async function endSharing(storage: DurableObjectStorage, close = false): Promise<{ type: string; code: string }[]> {
+  const links = (await storage.get<PaceLink[]>("paceLinks")) || [];
+  if (!close && (!links.length || (await storage.get<boolean>("paceOpen")))) return [];
+  const now = Date.now(), tombs = pruneTombs(await storage.get<WdMap>("paceWd"), now); let epoch = (await storage.get<number>("paceWdEpoch")) || 0;
+  for (const l of links) tombs[l.code] = { epoch: ++epoch, at: now, pending: true, type: l.type };
+  await storage.put({ paceOpen: false, ...(links.length ? { paceLinks: [], paceWd: tombs, paceWdEpoch: epoch } : {}) } as any);
+  for (const l of links) await withdrawCode(storage, l.code, { force: true });
+  return links.map((l) => ({ type: l.type, code: l.code }));
+}
 // WS-CID consent — complete any purge left pending by an interruption (called on board / TV reads).
 async function finishPending(storage: DurableObjectStorage): Promise<number> {
+  await endSharing(storage); // P15: links left behind by a club that had already stopped accepting
   const tombs = (await storage.get<WdMap>("paceWd")) || {};
   let n = 0;
   for (const [code, t] of Object.entries(tombs)) if (t && t.pending) { await withdrawCode(storage, code, { force: true }); n++; }
@@ -284,6 +298,14 @@ export class Organization implements DurableObject {
     if (path.endsWith("/__test_fail_meta") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._failMeta = Number(b.n) || 0; return Response.json({ ok: true }); }
     if (path.endsWith("/__test_rev_hold") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._revHold = !!b.on; return Response.json({ ok: true }); }
 
+    // P15-E — Worker-internal: a list read found an entry whose own object says the event was deleted. Nothing else calls it.
+    if (path === "/event-heal" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const n = await this.dropEvent(String(b.type || ""), String(b.code || ""));
+      if (n) await this.eventAudit({ by: "", action: "delete.finish", type: String(b.type || ""), code: String(b.code || ""), name: n });
+      return Response.json({ ok: true, removed: n ? 1 : 0 });
+    }
+
     // Read the dashboard view — any member may view.
     if (path.endsWith("/get")) {
       const role = members[this.actor(request)];
@@ -302,7 +324,7 @@ export class Organization implements DurableObject {
       const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
       const paceWdEpoch = (await this.ctx.storage.get<number>("paceWdEpoch")) || 0; // WS-CID — in-flight re-check baseline
       const displayCourse = (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null; // DISPLAY-B
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, displayCourses: await this.displayCourses(), staffRev: intentStatus(await this.staffRevIntents()), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P13: test club only
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, displayCourses: await this.displayCourses(), staffRev: intentStatus(await this.staffRevIntents()), ...(can(role, "manageEvents") ? { eventAudit: ((await this.ctx.storage.get<any[]>("evAudit")) || []).slice(0, 60) } : {}), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P15-E: who deleted which event; P13: test club only
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -528,8 +550,10 @@ export class Organization implements DurableObject {
       const pace = normPaceSettings(b);
       await this.ctx.storage.put("pace", pace);
       // F2 — whether golfers / Cup commissioners may share rounds with this club (off by default).
-      if (typeof b?.acceptShared === "boolean") await this.ctx.storage.put("paceOpen", b.acceptShared);
-      return Response.json({ ok: true, pace, paceOpen: !!(await this.ctx.storage.get<boolean>("paceOpen")) });
+      let ended: { type: string; code: string }[] = [];
+      if (b?.acceptShared === true && !(await this.ctx.storage.get<boolean>("paceOpen"))) { await endSharing(this.ctx.storage); await this.ctx.storage.put("paceOpen", true); }
+      else if (b?.acceptShared === false) ended = await endSharing(this.ctx.storage, true);
+      return Response.json({ ok: true, pace, paceOpen: !!(await this.ctx.storage.get<boolean>("paceOpen")), ended });
     }
 
     // P5 — ranger action: mark an on-course group as contacted (or clear the mark). WS-F: or record a sighting
@@ -549,7 +573,7 @@ export class Organization implements DurableObject {
       // F2 — any round on this club's pace board: owned outings / tournaments, or rounds shared with the club.
       // [INTEL-NAV] a multi-round tournament's later rounds (`<code>R<n>`) are the club's own event too.
       const tourChildOf = (c: string) => { const m = c.match(/^([A-Z0-9]{3,12})R([2-8])$/); return m && events.some((e) => e.code === m[1] && e.type === "tournament"); };
-      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code) && !tourChildOf(code)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code) && !tourChildOf(code) && !(await this.simCode(code, meta))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       // WS-CID consent — a withdrawn round (tombstoned) can never receive a new contact mark or sighting.
       if (((await this.ctx.storage.get<WdMap>("paceWd")) || {})[code]) return Response.json({ ok: false, error: "withdrawn" }, { status: 410 });
       const now = Date.now();
@@ -716,6 +740,7 @@ export class Organization implements DurableObject {
       if (await this.ctx.storage.get<boolean>("resetting")) return Response.json({ ok: false, error: "reset-in-progress" }, { status: 409 });
       const b = await request.json<any>().catch(() => ({}));
       if (!b || !b.code || !b.type) return this.bad("missing");
+      if (((await this.ctx.storage.get<Record<string, number>>("evDel")) || {})[`${b.type}:${b.code}`]) return Response.json({ ok: false, error: "deleted" }, { status: 409 }); // P15-E: a deleted event never comes back
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
       if (!events.some((e) => e.code === String(b.code))) {
         // Child events inherit the org's env classification — a test org can only own test events.
@@ -723,6 +748,31 @@ export class Organization implements DurableObject {
         await this.ctx.storage.put("events", events.slice(0, 2000));
       }
       return Response.json({ ok: true, env: meta.env });
+    }
+
+    // P15-E — the event itself is deleted (its own object checked the permission and said so): take it off the club's
+    // list, with its registration links and ranger marks, and record who did it. Repeatable.
+    if (path === "/event-delete" && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({})), type = String(b?.type || ""), code = String(b?.code || "").toUpperCase();
+      if (!["league", "cup", "outing", "tournament"].includes(type) || !code) return this.bad("missing");
+      const was = await this.dropEvent(type, code);
+      if (was) await this.eventAudit({ by: this.actor(request), role: String(actorRole), action: "delete", type, code, name: String(b.name || was).slice(0, 80), counts: b.counts && typeof b.counts === "object" ? b.counts : undefined });
+      return Response.json({ ok: true, removed: was ? 1 : 0 });
+    }
+
+    // P15 — a finished competition is put away (or taken out again). It stays the club's: reports and its code still work.
+    if (path === "/event-archive" && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({})), type = String(b?.type || ""), code = String(b?.code || "").toUpperCase(), on = b?.on === true;
+      const evs = (await this.ctx.storage.get<EventRef[]>("events")) || [], ev = evs.find((e) => e.type === type && String(e.code).toUpperCase() === code);
+      if (!ev) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (!!ev.archivedAt !== on) {
+        if (on) ev.archivedAt = Date.now(); else delete ev.archivedAt;
+        await this.ctx.storage.put("events", evs);
+        await this.eventAudit({ by: this.actor(request), role: String(actorRole), action: on ? "archive" : "restore", type, code, name: ev.name });
+      }
+      return Response.json({ ok: true, archived: on });
     }
 
     // Set / edit an event's optional schedule (A.1). Authorized editing: requires manageEvents. Clears
@@ -818,6 +868,7 @@ export class Organization implements DurableObject {
       const rb = await request.clone().json<any>().catch(() => ({}));
       const simWas = normSim(await this.ctx.storage.get("sbxSim"));
       if (simWas && simWas.on) await this.ctx.storage.put("sbxSim", { ...simWas, on: false, stoppedAt: Date.now(), stoppedBy: this.actor(request) });
+      await this.simPurge();
       const removed = { events: hadEvents.map((e) => ({ type: String(e.type), code: String(e.code), name: String(e.name || "").slice(0, 60) })).slice(0, 200), retired: Array.isArray(rb?.retired) ? rb.retired.map((c: any) => String(c).slice(0, 12)).slice(0, 200) : [], dropped: Array.isArray(rb?.dropped) ? rb.dropped.length : 0, testRounds: Math.max(0, Math.round(Number(rb?.testRounds) || 0)), simulationStopped: !!(simWas && simWas.on) };
       const entry = await this.sbxAudit(this.actor(request), "reset", removed);
       return Response.json({ ok: true, audit: entry });
@@ -834,6 +885,7 @@ export class Organization implements DurableObject {
         const groups = Math.round(Number(b.groups)), speed = Number(b.speed);
         if (!Number.isInteger(groups) || groups < 1 || groups > SIM_MAX_GROUPS || !SIM_SPEEDS.includes(speed)) return Response.json({ ok: false, error: "bad-settings", maxGroups: SIM_MAX_GROUPS, speeds: SIM_SPEEDS }, { status: 400 });
         const sim: SimCfg = { on: true, startedAt: now, by: this.actor(request), groups, speed };
+        await this.simPurge(); // marks left by an earlier simulation do not belong to this one
         await this.ctx.storage.put("sbxSim", sim);
         await this.sbxAudit(sim.by, "sim-start", { groups, speed });
         this.dispWake(); // GAP3: the test club's displays show the simulated groups at once
@@ -843,6 +895,7 @@ export class Organization implements DurableObject {
         if (!cur || !cur.on) return Response.json({ ok: true, sim: cur ? { ...cur, running: false } : null, already: true });
         const sim: SimCfg = { ...cur, on: false, stoppedAt: now, stoppedBy: this.actor(request) };
         await this.ctx.storage.put("sbxSim", sim);
+        await this.simPurge(); this.dispWake(); // [P15-LIVE] everything simulated goes at once: board, marks, sightings, numbers, displays
         await this.sbxAudit(this.actor(request), "sim-stop", { groups: cur.groups, speed: cur.speed, ranMs: now - cur.startedAt });
         return Response.json({ ok: true, sim: { ...sim, running: false } });
       }
@@ -850,6 +903,41 @@ export class Organization implements DurableObject {
     }
 
     return new Response("Not found", { status: 404 });
+  }
+
+  // [P15-LIVE] staff may mark a simulated group while the simulation runs (test club only); its marks leave with it.
+  async simCode(code: string, meta: any): Promise<boolean> {
+    return isSimCode(code) && meta.env === "test" && meta.orgId === SANDBOX_ORG_ID && simRunning(normSim(await this.ctx.storage.get("sbxSim")), Date.now());
+  }
+  async simPurge(): Promise<void> {
+    for (const k of ["ranger", "rangerSeen", "tvreg"]) {
+      const m = await this.ctx.storage.get<Record<string, any>>(k); if (!m) continue;
+      const keep = Object.fromEntries(Object.entries(m).filter(([x]) => !isSimCode(x)));
+      if (Object.keys(keep).length !== Object.keys(m).length) await this.ctx.storage.put(k, keep);
+    }
+    const audit = await this.ctx.storage.get<any[]>("rangerAudit");
+    if (audit && audit.some((a) => isSimCode(a?.code))) await this.ctx.storage.put("rangerAudit", audit.filter((a) => !isSimCode(a?.code)));
+  }
+  // ---- P15-E: deleted events ----
+  private async dropEvent(type: string, codeIn: string): Promise<string> {
+    const code = codeIn.toUpperCase(), s = this.ctx.storage;
+    const events = (await s.get<EventRef[]>("events")) || [], hit = (e: EventRef) => e.type === type && String(e.code).toUpperCase() === code;
+    const ev = events.find(hit), gone = (await s.get<Record<string, number>>("evDel")) || {};
+    const w: Record<string, unknown> = {}, id = `${type}:${code}`;
+    if (!gone[id]) { gone[id] = Date.now(); w.evDel = Object.fromEntries(Object.entries(gone).sort((a, b) => b[1] - a[1]).slice(0, 1500)); }
+    if (ev) w.events = events.filter((e) => !hit(e));
+    const links = (await s.get<Record<string, { code: string; nonce: number }>>("reglinks")) || {}, dead = Object.keys(links).filter((k) => links[k].code.toUpperCase() === code);
+    if (dead.length) { for (const k of dead) delete links[k]; w.reglinks = links; }
+    for (const key of ["ranger", "rangerSeen"]) {
+      const m = (await s.get<Record<string, any>>(key)) || {}, ks = Object.keys(m).filter((k) => k.startsWith(code + ":"));
+      if (ks.length) { for (const k of ks) delete m[k]; w[key] = m; }
+    }
+    if (Object.keys(w).length) await s.put(w); // one write: the list, its links and the refusal to list it again
+    return ev ? ev.name || code : "";
+  }
+  private async eventAudit(e: { by: string; role?: string; action: string; type: string; code: string; name: string; counts?: any }): Promise<void> {
+    const l = (await this.ctx.storage.get<any[]>("evAudit")) || []; l.unshift({ at: Date.now(), ...e });
+    await this.ctx.storage.put("evAudit", l.slice(0, 300));
   }
 
   // ---- GAP3: display courses + display push ----

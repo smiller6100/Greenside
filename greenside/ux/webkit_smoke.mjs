@@ -182,8 +182,9 @@ try {
 
   let code = "";
   await part("C", "start a round, map, scores, putts, reload", async () => {
-    await A.go("#/"); await A.has(".gs-topbar"); await sleep(600); const top = await A.js(() => { scrollTo(0, 300); const y = Math.round(document.querySelector(".gs-topbar").getBoundingClientRect().top), sc = scrollY; scrollTo(0, 0); return { y, sc }; });
-    ok(top.sc > 100 && top.y === 0, `C: the heading stays at the top while the page scrolls (${JSON.stringify(top)})`);
+    await A.go("#/"); await A.has(".gs-topbar"); await sleep(600); const top = await A.js(() => { scrollTo(0, 300); const b = document.querySelector(".gs-topbar").getBoundingClientRect(), y = Math.round(b.top), h = Math.round(b.height), sc = Math.round(scrollY); scrollTo(0, 0); return { y, h, sc }; });
+    // P15: Home is shorter now (it scrolls 89 px here), so "far enough" is past the heading's own height, where one that does not stick is out of sight
+    ok(top.h > 40 && top.sc > top.h && top.y === 0, `C: the heading stays at the top while the page scrolls (${JSON.stringify(top)})`);
     await A.type('input[placeholder^="Search for a course"]', "pine hollow", { clear: false }); await A.tap("button", "Pine Hollow Golf Course"); ok(await A.has(".coursecard"), "C: the course is found and chosen");
     await A.tap(".addgolfers"); await A.type("[role=dialog] input", "Cal"); await A.screen("C add golfers"); await A.tap("[role=dialog] button", /guest/i); await A.tap("[role=dialog] .ag-done"); ok(await A.has(".selp", "Cal"), "C: a playing partner is added");
     await A.screen("C start a round"); await A.tap("button.primary", "Create round"); await until(async () => /#\/r\/[A-Z0-9]+$/.test(await A.hash())); code = (await A.hash()).split("/").pop(); ok(/^[A-Z0-9]{4,}$/.test(code), `C: the round opens (${code})`);

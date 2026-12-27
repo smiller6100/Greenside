@@ -17,3 +17,14 @@
 .sim-form > .ghostbtn { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); }
 .imp-opt { font: inherit; }
 .imp-save { min-height: 48px; font: inherit; font-weight: 700; border-radius: 14px; background: var(--primary); color: var(--on-primary); }
+.imp-confirm.sim-warn, .imp-confirm.sim-warn svg { color: var(--ink); }
+.imp-confirm .seg { width: 100%; }
+.ihe-phd .imp-merow { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--on-primary); cursor: pointer; }
+.ihe-phd .imp-merow.on { background: var(--primary); border-color: var(--primary); }
+.ihe-phd .imp-pname { min-width: 0; min-height: 44px; font-size: 16px; color: var(--ink); }
+.ihe-phd.on { border-color: var(--primary); }
+.ihe-players { margin: 0; }
+.ihe-ptot { color: var(--ink); }
+.ihe .sim-acts { margin-top: 10px; }
+.imp-review > .imp-course-hint { margin: 0; font-size: 13px; }
+.sim-detail > .sim-total:first-child { margin-top: 10px; }

@@ -84,6 +84,8 @@ export function afterOverlay(go: () => void): void { setTimeout(() => (backPendi
 
 /** Number of overlays currently open (used by tests and by the PWA update prompt). */
 export function openOverlayCount(): number { return stack.length; }
+/** Something modal is on screen, whether or not it uses this module. */
+export function overlayShown(): boolean { return stack.length > 0 || !!document.querySelector("[aria-modal='true']"); }
 
 // ---- ref-counted background scroll lock (iOS-safe: pin the body, restore the exact offset) ----
 let lockCount = 0;

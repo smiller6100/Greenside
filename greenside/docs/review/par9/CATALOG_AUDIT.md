@@ -32,7 +32,7 @@ validator, `src/lib/scorecardTrust.ts`, run over production catalog records).
 
 | Finding | Courses |
 |---|---|
-| Yardage columns transposed (adjacent holes) | Sweetgrass (6/7, 14/15), Currie Park (17/18), Wanaki (2/3, 5/6), Ironwood (second nine 6/7) |
+| Yardage columns transposed (adjacent holes) | Sweetgrass (6/7, 14/15), Currie Park (17/18), Wanaki (2/3, 5/6). Ironwood was listed here in error: its par row is wrong, not its yardages |
 | Tee row stored out of column order | Sweetgrass (Gold), Wanaki (Red), Naga Waukee (Blue) |
 | Placeholder pars (every hole par 4, the provider fallback) | Pewaukee |
 | Card par conflicts with map par tags | Merrill Hills hole 17 (card par 4, OSM and published card par 5; course total 71 vs 72) |
@@ -207,6 +207,8 @@ No errors or warnings.
 - Holes in doubt: 17 (par 4, 527 yds Black)
 
 ### Ironwood Golf Club (c_d9ffb1d8) — review
+**Corrected 2026-12-27 from the club's card:** the yardages are right; the par row of The Meath is wrong on holes 5 to 8 (`docs/GS2_PROGRESS_REGISTER.md`, Package 14).
+
 2 holes need review: Hole 6 (The Meath): par 3 at 547 yds — plays like a par 5 (Black tee).
 
 - **warn** `yards-par` Black hole 6: 547 yds is implausible for a par 3.

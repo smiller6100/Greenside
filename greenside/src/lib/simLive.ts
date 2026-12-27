@@ -1,4 +1,5 @@
-// Simulator golf — a round being played (screens/SimRound.tsx, started from Home with the Simulator round switch on).
+// Simulator golf — a round being played (screens/SimRound.tsx). Package 14 could start one from Home; since Package 15 a
+// simulator round is added after it was played, and one already in progress is resumed, scored, finished and synced here.
 // From its first moment it is a sealed simulator record in the golfer's own history, marked `open` (lib/simRecord.ts).
 // There is no live round on the server behind it, so no list, handicap, statistic, course figure or pace can see an
 // outdoor round in between. Every tap is written to this phone at once and then to the account, like any other round:
@@ -11,16 +12,7 @@ import { isSimOpen, isSimulator, mergeSim } from "./simRecord";
 const load = (): any[] => { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } };
 const store = (rec: any): boolean => { try { localStorage.setItem("gs:rounds", JSON.stringify([rec, ...load().filter((r) => r.code !== rec.code)])); return true; } catch { return false; } };
 export const findSim = (code: string): any | null => load().find((r) => r.code === code && isSimulator(r)) || null;
-export const simHash = (code: string) => `#/import/sim/${code}`;
 
-/** Start a round. null = this phone could not store it, so nothing was started. */
-export function startSim(d: SimDraft, name: string): any | null {
-  const rec = recordFromDraft(d, { whenTs: Date.now(), name, acct: getAccount()?.id, open: true });
-  if (!rec || !store(rec)) return null;
-  pushRoundIfChanged(rec);
-  try { sessionStorage.setItem(`gs:openScore:${rec.code}`, "1"); } catch { /* opens on the card instead */ }
-  return rec;
-}
 /** Save what is on the screen. `seen` = the copy the screen was working from: holes another phone entered since then are
  *  kept (`mixed`: show the result). "gone" = deleted or no longer this golfer's; it is not brought back. "full" = not saved. */
 export function saveSim(d: SimDraft, seen: any, open: boolean): { rec: any; mixed: boolean } | "gone" | "full" {

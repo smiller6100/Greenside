@@ -194,9 +194,9 @@ const T3 = (await post(`/api/org/${LAKE}/cup/${CP.code}/console`, MGR, {}, CTX9)
 const jo = await post(`/api/cup/${CP.code}/account`, OTHER, { action: "join", name: "Oscar", hcp: 10, token: T3 });
 ok(!jo.token, "G: another account cannot use the manager's grant in place of an invite to take a seat");
 const jm = await post(`/api/cup/${CP.code}/account`, MGR, { action: "join", name: "Mia", hcp: 12, token: T3 });
-ok(!!jm.token, "G: the manager joins as a golfer with their own grant ('I'm playing too')");
+ok(jm.s === 403 && !jm.token && jm.reason === "staff-context", "G: P15-E: the manager's own grant does not make them a golfer either (they join with an invite, from personal golf)");
 const cs = await get(`/api/cup/${CP.code}`, null);
-ok(cs.roster.some((p) => p.id === "acct_" + MGR.id) && !cs.roster.some((p) => p.id === "acct_" + OTHER.id), "G: the roster holds the manager's seat only");
+ok(!cs.roster.some((p) => p.id === "acct_" + MGR.id) && !cs.roster.some((p) => p.id === "acct_" + OTHER.id), "G: the roster holds neither of them");
 
 console.log(`CTX9: ${pass} passed, ${fail} failed`);
 await mf.dispose();

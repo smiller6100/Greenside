@@ -8,7 +8,7 @@
 //      view, "1 tournament" (not "1 tournaments"), ONE event-row component for outings, tournaments, leagues and Cups.
 //   3. Outings: the CM builder's disabled Create reads as disabled and says why; creating an outing opens the CM Outings
 //      detail (one management dashboard; the old cockpit is not shown); old #/outing links still land in the builder.
-//   4. Club Ryder Cup: non-playing staff are NOT asked to "Join this Cup" on the board; setup offers "I'm playing too".
+//   4. Club Ryder Cup: non-playing staff are NOT asked to "Join this Cup" on the board; nor in setup (P15-E: staff never play in what they run).
 //   5. Statuses: the spectator board's pill and footer agree (never "Not started" over "Live, provisional"); the event
 //      page chip says the same as the public board; empty cells use one dash glyph.
 //   6. Contrast >= 4.5:1 for small text (role tags, Live Course helper text, empty states, rail) in all three
@@ -243,9 +243,8 @@ try {
     await shot(D.pg, "cup_board_staff_1280_signature");
     const setupBtn = D.pg.getByRole("button", { name: /^Set ?up|Setup|Manage/ }).first();
     if (await setupBtn.count()) { await setupBtn.click(); await sleep(600); }
-    const pt = D.pg.locator(".d8-playtoo");
-    ok(await pt.count() === 1, "club Cup setup: an explicit \"I'm playing too\" action stays available");
-    if (await pt.count()) { await pt.click(); await sleep(200); ok(await D.pg.locator(".cup-join", { hasText: "I'm playing too" }).count() === 1, "\"I'm playing too\" opens the roster form"); await shot(D.pg, "cup_setup_playtoo_1280_signature"); }
+    // P15-E: the club's staff run the Cup and never join it from Course Management (Package 8 offered "I'm playing too" here)
+    ok(await D.pg.locator(".cup-panel").count() === 1 && await D.pg.locator(".d8-playtoo, .cup-join").count() === 0 && await D.pg.locator("text=/playing too/i").count() === 0, "club Cup setup: staff are never offered a seat");
     ok(D.errs.length === 0, "desktop CM: no page errors " + D.errs.slice(0, 2).join(" | "));
     await D.ctx.close();
   }

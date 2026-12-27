@@ -136,7 +136,7 @@ export default function JoinOuting() {
           </div>
         )}
         {walkupMsg && <p className="gci-notice">{walkupMsg}</p>}
-        <p className="gci-hint">Entering the code identifies you only. Scoring opens from your personal invitation once you're at your group.</p>
+        <p className="gci-hint">Scoring opens from your scoring invitation.</p>
       </div>
     </div>
   );

@@ -48,7 +48,9 @@ export interface ResultRow {
   posLabel: string;         // "1", "T2", "–"
   provisional?: boolean;    // a player without a handicap in a net game
 }
-export interface ResultLine { label: string; status: string; leader: string | null }
+export interface ResultLine { label: string; status: string; leader: string | null; m?: LineMatch }
+/** P15-A — the same match as numbers, for the one-line standing on the hole view. lo..hi are positions on the card. */
+export interface LineMatch { a: string[]; b: string[]; lo: number; hi: number; up: number; thru: number; done: boolean; won?: string; dormie?: boolean }
 export interface GameResult {
   gameId: string;
   ok: boolean;

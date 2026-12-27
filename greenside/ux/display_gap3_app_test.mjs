@@ -297,11 +297,11 @@ ok((await post(`/api/org/${org}/display-course`, OWNER, { courseId: SECOND.id, a
   await pg.waitForSelector('[data-testid="lc-course"] g.dsp-dot', { timeout: 20000 });
   const lc = await pg.evaluate(() => { const w = document.querySelector('[data-testid="lc-course"]'); const b = w.getBoundingClientRect();
     const dots = [...w.querySelectorAll("g.dsp-dot")].map((g) => { const r = g.getBoundingClientRect(); return { state: g.getAttribute("data-state"), label: g.querySelector("text").textContent, in: r.x >= b.x && r.right <= b.right && r.y >= b.y && r.bottom <= b.bottom }; });
-    return { holes: w.querySelectorAll("g.dsp-hn").length, dots, groups: Number(w.getAttribute("data-groups")), sat: !!document.querySelector('[data-testid="lc-satellite"], .maplibregl-canvas'), tag: w.querySelector(".dsp-staffmap-tag").textContent, w: b.width, h: b.height }; });
+    return { holes: w.querySelectorAll("g.dsp-hn").length, dots, groups: Number(w.getAttribute("data-groups")), sat: !!document.querySelector('[data-testid="lc-satellite"], .maplibregl-canvas'), tag: document.querySelector(".lc-legend").textContent, w: b.width, h: b.height }; });
   ok(lc.holes === 18 && !lc.sat, `staff Live Course with rounds present: the permanent course drawing is the base (18 holes), no satellite map (${lc.holes}, satellite ${lc.sat})`);
   ok(lc.dots.length === lc.groups && lc.dots.length >= 2 && lc.dots.every((x) => x.in), `the groups are an overlay on it, inside the map (${JSON.stringify(lc.dots.map((x) => x.state))})`);
   ok(lc.dots.filter((x) => x.state === "live").length === 2, `the two groups sharing location are at their measured positions (${lc.dots.filter((x) => x.state === "live").length} live)`);
-  ok(/Riverside Links/.test(lc.tag) && !/no groups out/.test(lc.tag) && lc.w >= 400 && lc.h >= 280, `the map names the course being played (${lc.tag})`);
+  ok(/Riverside Links/.test(lc.tag) && !/no groups out/i.test(lc.tag) && lc.w >= 400 && lc.h >= 280, `the map names the course being played (${lc.tag})`);
   await shot(pg, "gap3_staff_1440_live_course_with_groups.png");
   // staff: the course list, and the layout dialog's course control
   await pg.locator(".cm-side button, .cm-side a", { hasText: "Clubhouse" }).first().click();

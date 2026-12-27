@@ -2,16 +2,17 @@
 import {
   cleanSeason, cleanHcp, cleanCourse, normName, DATE_RE, resultFromRound, assignFlights,
   eventLeaderboard, eventMatches, seasonStandings, takeLock, lockedMember, rescoreResult, seedFlights, reflightAll, weekBasis, seasonIndexes, flightBasisOf,
-  lifecycleCheck, revCheck, checkEligibility, associate, rulesOf, eventRulesOf, seasonForEvent, validTz, proofEstablishes, storedCardEligible, isCorrection,
+  lifecycleCheck, everFinal, revCheck, checkEligibility, associate, rulesOf, eventRulesOf, seasonForEvent, validTz, proofEstablishes, storedCardEligible, isCorrection,
   type Season, type Member, type LeagueEvent, type EventSub, type EventResult, type PendingResult, type EventOp, type EligOverride, type AuditEntry,
 } from "../src/lib/leagueCore.ts";
 import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.ts";
 import { SANDBOX_ORG_ID } from "./sandboxCourse.ts"; // P13
 import { svCardIssues } from "./svRecord.ts"; // WS-SV
-import { accountsGovern, isCommissioner as isCommishAcct, seedLead } from "./commissioners"; // [COMMISH]
+import { accountsGovern, isCommissioner as isCommishAcct, listOf, seedLead } from "./commissioners"; // [COMMISH]
 import { leagueCommishAction, leagueCommishRecover, leagueCommishView } from "./leagueCommish"; // [COMMISH]
 import { normOwner, ownerOf, publicOwner, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
-import { useGrant, verifyStaff, issueGrant, dropGrants, staffAudit, staffMsg, staffStatus, type StaffActor } from "./facsec8"; // FACSEC8
+import { useGrant, verifyStaff, issueGrant, dropGrants, staffAudit, staffMsg, staffStatus, isGrantToken, type StaffActor } from "./facsec8"; // FACSEC8
+import { TOMB, alarmIn, bury, clubOnly, crashAt, deletionAlarm, finalRes, finishComp, goneRes, keepResult, mayAgain, notFinalRes, notYours, organizerBy, reasonOf, repeatDelete, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
 import { leagueStartDO, leagueStartView } from "./leagueStart"; // LGDASH9 — Start My Round (league week <-> round)
 import { leagueSchedOp, carrySeasonFields, freezePlayedRules, lockRules, applyEventSched, withholdView, creditedElsewhere, leagueToday } from "./leagueSched"; // LGSCHED9
 import { playedWithAdvice } from "../src/lib/adviceRule.ts";
@@ -207,6 +208,39 @@ export class League implements DurableObject {
     };
   }
 
+  // P15-E — delete the whole league: seasons, weeks, roster, invitations and staff access. Golfers' own rounds are not
+  // here and are not touched. `meta` goes with the tombstone's write, so an older release finds no league either.
+  async deleteLeague(request: Request, meta: any): Promise<Response> {
+    const b = await request.json<any>().catch(() => ({})), owner = ownerOf("league", meta), env = meta.env === "test" ? "test" : "prod";
+    let by: Tomb["by"], repeat: Pick<Tomb, "may" | "key"> = {};
+    if (b.staff) { const s = await staffMayDelete(this.env, owner, env, b.staff); if (!s.ok) return s.res; by = s.by; }
+    else {
+      if (owner.kind === "facility") return clubOnly("league");
+      if (!(await this.role(request, meta)).admin) return notYours("league");
+      by = await organizerBy(String(b.acct || ""));
+    }
+    const members = await this.members(), evs = await this.events(), commish = listOf(await this.ctx.storage.get<any>("commish")), official = evs.some(everFinal);
+    if (!b.staff) repeat = await mayAgain(commish.length ? commish.map((c) => c.acct) : [b.acct], commish.length ? "" : b.token);
+    if ("archive" in b) { // out of the lists, nothing lost; only what has final results
+      if (b.archive === true && !official) return notFinalRes("league");
+      const { archivedAt: _a, ...m } = meta; await this.ctx.storage.put("meta", b.archive === true ? { ...m, archivedAt: Date.now() } : m);
+      await this.leagueAudit({ at: Date.now(), by: by.ref, op: b.archive === true ? "league.archive" : "league.restore", detail: String(meta.name || "") });
+      if (["ack", "lost"].includes(crashAt(this.env, b))) throw new Error("test crash");
+      return J({ ok: true, archived: b.archive === true, name: meta.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null });
+    }
+    const counts = { members: members.filter((m) => !m.removedAt).length, seasons: (await this.seasons()).length, weeks: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, cards: evs.reduce((n, e) => n + Object.keys(e.results || {}).length + Object.keys(e.pending || {}).length, 0) };
+    if (b.confirm !== true) return J({ ok: true, preview: true, name: meta.name, counts, official, archived: !!meta.archivedAt });
+    if (official) return finalRes("league", String(meta.name || ""));
+    const tomb: Tomb = { at: Date.now(), kind: "league", code: String(meta.code || b.code || "").toUpperCase(), name: String(meta.name || ""), env, facilityId: owner.kind === "facility" ? owner.facilityId : null, by, counts, ...reasonOf(b), ...repeat, purge: 1, accts: [...new Set([...members.map((m) => m.accountId), ...commish.map((c) => c.acct)].filter(Boolean) as string[])] };
+    const was = await bury(this.ctx.storage, alarmIn(this.env, b), async () => tomb, async (t) => { await t.delete("meta"); if (crashAt(this.env, b) === "before") throw new Error("test crash"); });
+    if ("had" in was) return repeatDelete(this.env, was.had, b, () => finishComp(this.ctx, this.env)); // `serial` already rules it out
+    if (crashAt(this.env, b) === "tomb") throw new Error("test crash");
+    await finishComp(this.ctx, this.env, { crash: crashAt(this.env, b) });
+    return J({ ok: true, deleted: true, name: tomb.name, env, facilityId: tomb.facilityId, counts });
+  }
+  /** Only a deletion that was interrupted sets one. */
+  async alarm(): Promise<void> { await this.serial(() => deletionAlarm(this.ctx, this.env)); }
+
   // G: every state-changing request runs strictly one at a time. DO input gates alone don't serialise two requests
   // whose bodies arrive together (each awaits its body read before touching storage), which let two official
   // mutations read the same week revision and both apply. A single in-object mutex closes that window; reads
@@ -225,13 +259,21 @@ export class League implements DurableObject {
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url); const path = url.pathname;
 
+    // P15-E — a deleted league: its code answers "deleted" for good, whatever arrives late.
+    const tomb = await this.ctx.storage.get<Tomb>(TOMB);
+    if (tomb) {
+      if (url.hostname === "do" && path === "/__delete") return repeatDelete(this.env, tomb, await request.json<any>().catch(() => ({})), () => finishComp(this.ctx, this.env));
+      if (url.hostname === "do" && (path === "/__staff-revoke" || path === "/__sbx-purge")) return J({ ok: true, gone: true, dropped: 0 });
+      return goneRes("league");
+    }
+
     if (path.endsWith("/create") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const meta = await this.ctx.storage.get<any>("meta");
       if (!meta) await this.ctx.storage.put("meta", { name: String(b.name || "League").slice(0, 60), code: b.code, env: b.env === "test" ? "test" : "prod", created: Date.now(), adminSecret: String(b.adminSecret || ""), tz: validTz(b.tz), owner: normOwner(b.owner) }); // COURSE-COMP: owner marker (set by the Worker only)
       // [COMMISH] signed-in creator (verified by the Worker) → lead commissioner account. Club leagues are run by staff.
       if (!meta && b.commish && typeof b.commish.acct === "string" && normOwner(b.owner).kind !== "facility") { const sd = seedLead(b.commish.acct, String(b.commish.name || ""), Date.now(), "create"); if (sd.ok) await this.ctx.storage.put("commish", { commissioners: sd.list, audit: [sd.audit] }); }
-      return J({ ok: true });
+      return J({ ok: true, ...(meta ? { taken: true } : {}) });
     }
 
     const meta = await this.ctx.storage.get<any>("meta");
@@ -252,6 +294,12 @@ export class League implements DurableObject {
       const evs = (await this.events()).filter((e) => !e.finalizedAt && (e.windowEnd || e.date) >= String(b.from) && (e.windowStart || e.date) <= String(b.to)).sort((x, y) => x.date.localeCompare(y.date)).slice(0, 16);
       return J({ ok: true, name: meta.name, events: evs.map((e) => ({ id: e.id, name: e.name || "", date: e.playMode === "day" ? e.date : e.windowStart || e.date, until: e.playMode === "day" ? null : e.windowEnd || null, course: (e.course as any)?.name || null, cancelled: e.status === "cancelled" })) });
     }
+    // P15-E — Worker-internal: does this account belong here (its own list may name this league)?
+    if (url.hostname === "do" && path === "/__who" && request.method === "POST") {
+      const id = String((await request.json<any>().catch(() => ({}))).accountId || "");
+      return J({ ok: true, club: ownerOf("league", meta).kind === "facility", on: !!id && ((await this.members()).some((m) => m.accountId === id && !m.removedAt) || isCommishAcct(await this.ctx.storage.get<any>("commish"), id)) });
+    }
+    if (url.hostname === "do" && path === "/__delete" && request.method === "POST") return this.deleteLeague(request, meta);
     // Public: league name + member count only (no roster names — minimal disclosure).
     if (path.endsWith("/info")) {
       const members = await this.members();
@@ -277,8 +325,17 @@ export class League implements DurableObject {
       const cur = seasons.slice().sort((a, b) => b.start.localeCompare(a.start)).find((s) => s.start <= today && s.end >= today) || seasons.slice().sort((a, b) => b.start.localeCompare(a.start))[0] || null;
       const next = evs.filter((e) => !e.finalizedAt && e.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0] || null;
       const summary = { members: members.length, seasons: seasons.length, season: cur ? { name: cur.name, start: cur.start, end: cur.end, format: cur.format } : null,
-        events: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, next: next ? { date: next.date, name: next.name || null } : null };
+        ...(meta.archivedAt ? { archived: true } : {}), events: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, next: next ? { date: next.date, name: next.name || null } : null };
       return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name, code: meta.code, adminSecret: "", summary }); // FACSEC8: the shared secret never leaves
+    }
+    // [P15-LIVE] Worker-internal: the rounds started from this league's weeks since `since` (codes only, for the club that
+    // owns the league; the Worker checks owner and environment, and each round names this league itself).
+    if (url.hostname === "do" && path.endsWith("/__live") && request.method === "POST") {
+      const since = Number((await request.json<any>().catch(() => ({})))?.since) || 0; const seen = new Map<string, any>();
+      for (const [k, recs] of await this.ctx.storage.list<Record<string, any>>({ prefix: "lgs:" })) {
+        for (const r of Object.values<any>(recs || {})) if (r && r.roundCode && Number(r.at) >= since && !seen.has(r.roundCode)) seen.set(String(r.roundCode), { code: String(r.roundCode), eventId: k.slice(4), at: Number(r.at) });
+      }
+      return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name || "", code: meta.code, rounds: [...seen.values()].sort((a, b) => a.at - b.at || a.code.localeCompare(b.code)).slice(-60) });
     }
     // FACSEC8 — Worker-internal: issue a per-staff grant (the Worker has just verified the live role + index), drop a
     // revoked account's grants (Org DO clean-up delivery; idempotent), read the actor-specific staff audit.
@@ -333,9 +390,14 @@ export class League implements DurableObject {
       const members = await this.members();
       const hcp = cleanHcp(b.hcp);
       const accountId: string | null = b.accountId || null; // set by the Worker only after the account secret verified
+      // P15-E — club staff access runs a league; it never makes its holder one of the golfers. A person who already has a
+      // spot keeps it; a new one is taken from personal golf, by the golfer's own account.
+      const asStaff = ownerOf("league", meta).kind === "facility" && (isGrantToken(request.headers.get("x-league-admin")) || request.headers.get("x-gs-ctx") === "mgmt");
+      const staffNo = () => J({ ok: false, error: "staff-context", message: "Course Management runs this league. To play in it, join from Leagues with your own golfer account." }, 403);
       const active = members.filter((m) => !m.removedAt);
       // 1) Admin-issued claim credential: the ONLY way to take an existing roster position on a new device.
       if (b.claim && b.attachOnly !== true) {
+        if (asStaff) return staffNo();
         const m = claimH ? active.find((x) => x.claimHash && eq(x.claimHash, claimH)) : null;
         if (!m || (m.claimExp || 0) < Date.now()) return J({ ok: false, error: "claim_invalid" }, 403);
         if (accountId && active.some((o) => o !== m && o.accountId === accountId)) return J({ ok: false, error: "account_in_use" }, 409);
@@ -354,6 +416,8 @@ export class League implements DurableObject {
       }
       // WSF — "attach only" (a signed-in account opening its league on another device): it never creates a position.
       if (b.attachOnly === true) return J({ ok: false, error: "not_member" }, 404);
+      if (asStaff) return staffNo();
+      if (meta.archivedAt) return J({ ok: false, error: "archived" }, 409); // P15: finished and put away; its golfers still open it
       // 3) Otherwise joining creates a NEW position. A name already on the roster is never taken over by name.
       const name = String(b.name || "").trim().replace(/\s+/g, " ").slice(0, 40); if (!name) return J({ ok: false, error: "name_required" }, 400);
       const same = active.find((m) => normName(m.name) === normName(name));
@@ -443,8 +507,9 @@ export class League implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const err = (m: string, extra: any = {}) => J({ ok: false, error: m, ...extra }, 400);
       const op = String(b.op || "");
-      // Integrity 3: an admin RECOVERY action (removing, replacing or re-scoring a recorded card, deleting a week or
-      // season that holds cards, detaching a verified account) is never silent — it needs a reason, which is audited.
+      // Integrity 3: an admin RECOVERY action (removing, replacing or re-scoring a recorded card, detaching a verified
+      // account) is never silent — it needs a reason, which is audited. P15-E: deleting a week or a season the
+      // commissioner runs asks for none; who, when and what it held are recorded by themselves.
       const why = String(b.reason || "").trim().slice(0, 200);
       const needWhy = (what: string) => J({ ok: false, error: `Give a reason for ${what} (it is kept in the league's history).`, code: "reason_required" }, 400);
       const cardsOf = (e: LeagueEvent) => [...Object.values(e.results || {}), ...Object.values(e.pending || {})] as EventResult[];
@@ -482,13 +547,13 @@ export class League implements DurableObject {
         await this.ctx.storage.put("seasons", seasons);
       } else if (op === "season.delete") {
         const evs = (await this.events()).filter((e) => e.seasonId === b.seasonId);
-        if (evs.some((e) => e.finalizedAt)) return J({ ok: false, error: "This season has finalized weeks. Reopen them before deleting the season.", code: "finalized" }, 409);
+        if (evs.some(everFinal)) return J({ ok: false, error: "This season has had final results, so it is kept.", code: "finalized" }, 409);
         const cards = evs.flatMap(cardsOf);
-        if (cards.length && why.length < 3) return needWhy("deleting a season that holds results");
-        const seasons = (await this.seasons()).filter((s) => s.id !== b.seasonId);
+        const all = await this.seasons(), was = all.find((s) => s.id === b.seasonId);
+        const seasons = all.filter((s) => s.id !== b.seasonId);
         for (const e of evs) await this.ctx.storage.delete("ev:" + e.id);
         await this.ctx.storage.put("seasons", seasons);
-        if (evs.length) await this.leagueAudit({ at: Date.now(), by: ADM, op: "season.delete", reason: why || undefined, detail: `${evs.length} week(s), ${cards.length} card(s): ${cards.slice(0, 12).map((r) => `${r.playedBy} ${summary(r)}`).join("; ")}` });
+        if (was || evs.length) await this.leagueAudit({ at: Date.now(), by: ADM, op: "season.delete", reason: why || undefined, detail: `${was?.name || "Season"} · ${evs.length} week(s), ${cards.length} card(s): ${cards.slice(0, 12).map((r) => `${r.playedBy} ${summary(r)}`).join("; ")}` });
       } else if (op === "event.save") {
         const e = b.event || {}; const seasons = await this.seasons();
         const season = seasons.find((s) => s.id === e.seasonId); if (!season) return err("Choose a season");
@@ -519,11 +584,11 @@ export class League implements DurableObject {
         await this.ctx.storage.put("ev:" + ev.id, ev);
       } else if (op === "event.delete") {
         const ev = await loadEv("event.delete"); if (ev instanceof Response) return ev;
+        if (everFinal(ev)) return J({ ok: false, error: "This week has had final results, so it is kept.", code: "finalized" }, 409);
         const cards = cardsOf(ev);
-        if (cards.length && why.length < 3) return needWhy("deleting a week that holds results");
         await this.ctx.storage.delete("ev:" + ev.id);
         // The week's own history goes with it, so the deletion (and what it held) is kept in the league's history.
-        if (cards.length) await this.leagueAudit({ at: Date.now(), by: ADM, op: "event.delete", reason: why, detail: `${ev.date}${ev.name ? " " + ev.name : ""} · rev ${ev.rev || 0} · ${cards.map((r) => `${r.playedBy} ${summary(r)}`).join("; ").slice(0, 600)}` });
+        await this.leagueAudit({ at: Date.now(), by: ADM, op: "event.delete", reason: why || undefined, detail: `${ev.date}${ev.name ? " " + ev.name : ""} · rev ${ev.rev || 0} · ${cards.map((r) => `${r.playedBy} ${summary(r)}`).join("; ").slice(0, 600)}` });
       } else if (op === "member.save") {
         const mm = b.member || {}; const name = String(mm.name || "").trim().replace(/\s+/g, " ").slice(0, 40); if (!name) return err("Member name is required");
         const ex = mm.id ? members.find((m) => m.id === mm.id) : null;
@@ -586,12 +651,13 @@ export class League implements DurableObject {
           const n = Object.keys(ev.pending || {}).length;
           if (n) return J({ ok: false, error: `Confirm or reject the ${n} card${n === 1 ? "" : "s"} awaiting confirmation before finalizing.`, code: "pending" }, 409);
           if (!ev.lock) ev.lock = takeLock(pub, season, "admin", Date.now(), events, ev);
-          ev.finalizedAt = Date.now();
+          ev.finalizedAt = Date.now(); if (cardsOf(ev).length) ev.officialAt ||= ev.finalizedAt; // stays when the week is reopened
           ev.final = { at: ev.finalizedAt, by: ADM, rules: eventRulesOf(ev, season) }; // LGSCHED9: the event's own (locked) rules
           this.touch(ev, { by: ADM, op });
         } else {
           const reason = String(b.reason || "").trim().slice(0, 200);
           if (reason.length < 3) return err("Give a reason for reopening this week (it is kept in the week's history).");
+          if (cardsOf(ev).length) { ev.officialAt ||= ev.finalizedAt!; const { audit: _a, ...was } = ev; await keepResult(this.ctx.storage, ev.id, ev.finalizedAt!, was, ADM, reason); }
           ev.finalizedAt = null; ev.final = null;
           this.touch(ev, { by: ADM, op, reason });
         }

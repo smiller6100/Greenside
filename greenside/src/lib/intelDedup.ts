@@ -22,6 +22,7 @@ export type IntelRound = FieldRound & {
   _also?: Record<string, PaceSource[]>;  // group -> other projections of the same group that were folded in
   _maybeKeys?: Record<string, string[]>; // [INTEL8] group -> board keys of the possibly-same groups (pace spacing skips them)
   _maybe?: Record<string, PaceSource[]>; // [INTEL8] group -> projections that MAY be the same group (unproven; both kept)
+  _ev?: string;                          // [P15-LIVE] the event this projection belongs to, when several objects are one event (a league week)
   _real?: string;                        // shared projections: the real code behind the client-facing alias
 };
 
@@ -121,6 +122,7 @@ export function sameCourse(a: IntelRound, b: IntelRound): boolean {
 }
 /** The event a projection belongs to (a Cup's sessions and a tournament's rounds share one). */
 export function eventOf(r: IntelRound): string {
+  if (r._ev) return r._ev;
   const k = objKey(r).toUpperCase();
   if (k.startsWith("CUP:")) return k.split("#")[0];
   const parent = r.state?.tourParent ? String(r.state.tourParent).toUpperCase() : "";
@@ -261,7 +263,8 @@ export function fieldCounts(rounds: IntelRound[], paceGroups: Pick<PaceGroupOut,
     }
   }
   for (const g of active) (bySource[String(g.src || "outing")] ||= { groups: 0, golfers: 0 }).groups++;
-  return { events: new Set(rounds.filter((r) => (r.state?.players || []).some((p: any) => activeKeys.has(`${r.code}:${groupOfPlayer(p)}`))).map((r) => objKey(r).split("#")[0])).size, groups: active.length, golfers: toks.size + anon, bySource };
+  // [P15-LIVE] an everyday group is not an event: only competitions and club events are counted as events
+  return { events: new Set(rounds.filter((r) => r.src !== "everyday" && (r.state?.players || []).some((p: any) => activeKeys.has(`${r.code}:${groupOfPlayer(p)}`))).map((r) => r._ev || objKey(r).split("#")[0])).size, groups: active.length, golfers: toks.size + anon, bySource };
 }
 
 // ---- measured vs reported vs score-entry vs estimate (API vocabulary) ----

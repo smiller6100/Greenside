@@ -54,7 +54,6 @@ export default function ShareCard({ v, reload }: { v: TourView; reload: () => Pr
       {msg && <p className="tn-err" role="alert">{msg}</p>}
       <div className="tn-field"><span>Event branding</span>
         <button className="ghostbtn" data-testid="evb-open" style={{ minHeight: 44, width: "auto", padding: "0 14px" }} onClick={() => setBrandOpen(true)}>Title banner and sponsor</button>
-        <small className="tn-help">Shown above the leaderboard on the clubhouse display, the spectator link and the registration page.</small>
       </div>
     </section>
   );

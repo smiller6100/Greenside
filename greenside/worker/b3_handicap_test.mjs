@@ -35,5 +35,9 @@ const mix = roundDiffs([round(1, 18, 5, 3), round(1, 9, 5, 2), round(10, 18, 5, 
 const est = estimateHandicap(mix);
 ok(est && near(est.index, 18, 2.5), `h: 9- and 18-hole rounds aggregate on one 18-hole basis (index ${est?.index})`);
 
+// P15 — a hole whose par was never recorded makes the differential unknowable: it is not "par 0" (45 over for a nine).
+const noPar = round(1, 9, 5); noPar.course[3].par = null; const noneKnown = { ...round(1, 9, 5), course: Array.from({ length: 9 }, (_, i) => ({ num: i + 1 })) };
+ok(roundDiffs([noPar]).length === 0 && roundDiffs([noneKnown]).length === 0, "h: a round with an unknown par posts no differential, never one against par 0");
+
 console.log(`Package B B-3 nine-hole handicap inputs: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

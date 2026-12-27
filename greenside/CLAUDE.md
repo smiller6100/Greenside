@@ -74,6 +74,40 @@ and ecosystem integration — these are QA/QC, not optional polish. Full directi
   not just source + passing tests. A passing suite doesn't establish completion; tests must assert the
   intended owner experience (e.g. require ZERO signed-in self-card, never require one to exist).
 
+## Design standards — every screen (owner directive, Package 15, 2026-12-27)
+GS2 must feel like a premium native golf app, not a website, an administrative form or an instruction manual.
+A screenshot the owner sends is an example of a problem, not its boundary: fix the pattern everywhere it occurs.
+- **No page descriptions.** A title says what a screen is; do not add a sentence that explains it, a subtitle under a
+  header, or a note about how something works. Text that stays: a concise error, an empty state (what is empty; how to
+  start only if no button says it), a warning before something that cannot be undone, required consent, and a material
+  privacy fact. Keep each to one short line where it can be.
+- **Compact headers.** One title bar (`.dash-head`, `Head`, or the Course Management top bar), at least 44 px targets, no
+  second title below it, no badge that repeats the title. Content starts right under it.
+- **One card, one button set, one segmented control.** Reuse the shared ones; never restyle a control for one screen.
+  One primary action per view. A card that opens something opens when tapped anywhere: no extra "View" button.
+- **Nothing cut off, nothing that scrolls sideways,** at 320, 390, 768 and 1280 px, landscape, Coastal and Apex.
+- **Refresh:** a screen that shows data registers its reader with `useRefresh` (`src/lib/refresh.ts`). A reader only READS:
+  it never clears the screen first, never touches a form, a filter or queued scores, and returns `false` when it failed.
+  No "Refresh" button ("Try again" after an error is fine). Never in Hole View or a round being scored; a map, a field
+  and an open dialog own their own drag (`src/lib/pullGesture.ts`).
+- **Hole View belongs to the map.** Standings go in the one line of the hole selector (`HoleStandingLine`); no banners.
+- **Routine deletion asks once and never for a reason:** `deleteComp` (`src/components/ui/DeleteComp.tsx`) or `askConfirm`, with the item's name, what goes,
+  Delete and Cancel. Who, what and when are recorded automatically. Typed reasons are only for security, money and
+  corrections to official results.
+- **Course Management runs events; it never plays in them.** No "I'm playing too", membership or personal lists there, and
+  the server refuses it. A golfer joins from their own screens.
+- **A toggle belongs where it changes something.** Ordinary golf never asks about simulators or competition at Start.
+- **A club sees only what was shared with it.** Choosing a course for a private round gives the club nothing. Do not add
+  names, scores or positions to a club screen without the existing two-sided consent.
+  Either side ends it: the golfer or host stops sharing, or the club stops accepting, and it leaves every view at once.
+- **Final results are archived, never deleted** (`worker/compDelete.ts`), in every format (`src/lib/outingFinal.ts`), and once final always:
+  reopening, correcting or clearing scores changes nothing about that. Unused or cancelled competitions are deleted. Every
+  request, repeats included, is authorized before it says or does anything; a preview changes nothing; and the app never
+  says "nothing was deleted" when it does not know.
+- **A doubt about course data goes to a person** (a Mapping Center task), on any course. Never guess or auto-correct a value.
+- **The handicap is a GS2 estimate, never called an official index.** It takes exactly nine or eighteen holes on the golfer's own
+  tee card with every par known. Everything else stays in History and Stats. A card that looks right is not a verified card.
+
 ## Development efficiency protocol (permanent — owner/ChatGPT directive 2026-12-19)
 Goal: the most verified, production-quality development per dollar. Savings come only from removing wasted
 work. Never weaken functionality, design, security, reliability, scalability, tests, gates or deploy safeguards,

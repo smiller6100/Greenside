@@ -2,6 +2,7 @@
 // authenticate every call. Rounds sync both ways. Entry stays account-free — nothing here runs unless
 // the golfer chooses to create or link an account.
 
+import { learnArchived } from "./archive";
 import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual, isFinalized } from "./history";
 import { applyRemoteCourses, setCoursePusher } from "./courses";
 import { applyRemoteBag, setBagPusher, notifyBagChange } from "./bag";
@@ -384,6 +385,8 @@ export async function correctRoundCard(code: string, change: { tee?: string; car
       if (d.cardFix) next.cardFix = d.cardFix; else delete next.cardFix;
       if (k.playerCards) next.playerCards = k.playerCards; else delete next.playerCards; // tee categories: each golfer's own card
       if (k.teeCategory) next.teeCategory = k.teeCategory; else delete next.teeCategory;
+      // each golfer's tee / category label follows their card, as it does on the round itself (worker/cardCorrect.ts)
+      if (Array.isArray(next.players)) next.players = next.players.map((p: any) => { const { tee: _t, cat: _c, ...q } = p || {}, pc = next.playerCards?.[q.id]; return pc ? { ...q, ...(pc.tee !== next.teeName ? { tee: pc.tee } : {}), ...(pc.category ? { cat: pc.category } : {}) } : q; });
       // The composed name leads with the course ("Course · date · type"): keep the rest, replace the course.
       if (typeof next.name === "string" && all[i].courseName && next.name.startsWith(all[i].courseName)) next.name = next.courseName + next.name.slice(String(all[i].courseName).length);
       all[i] = next;
@@ -467,7 +470,8 @@ function isolateCupsForAccount(cs: any[], id: string): any[] { return (cs || [])
 
 export function addAccountCup(code: string, name: string) {
   const ctx = opCtx(); if (!ctx || !code) return;                               // B-01 fixed-context write
-  fetch("/api/account/cup", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, name }) }).catch(() => {});
+  fetch("/api/account/cup", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, name }) })
+    .then((r) => { if (r.status === 410) saveLocalCups(loadLocalCups().filter((c: any) => String(c.code).toUpperCase() !== code.toUpperCase())); }).catch(() => {}); // P15-E: the Cup was deleted
 }
 export function removeAccountCup(code: string) {
   const ctx = opCtx(); if (!ctx || !code) return;
@@ -491,6 +495,9 @@ function mergeCups(local: any[], cloud: any[]): any[] {
 // (2) NO AUTO-ASSOCIATION — push up only rounds already associated with THIS account; untagged guest rounds
 // are never auto-uploaded (that is an explicit, confirmed choice via associateGuestRounds);
 // (3) STALE-RESPONSE GUARD — if the account changed while the request was in flight, discard the response.
+/** Pull to refresh: several parts of one screen may want the account again; they share one read. */
+let rereading: ReturnType<typeof syncDown> | null = null;
+export function rereadAccount(): ReturnType<typeof syncDown> { return (rereading ||= syncDown().finally(() => { rereading = null; })); }
 export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?: any } | null> {
   const ctx = opCtx(); if (!ctx) return null;
   const myId = ctx.id;
@@ -580,6 +587,7 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
     const cupStash = (() => { try { return JSON.parse(localStorage.getItem(cupStashKey(myId)) || "[]"); } catch { return []; } })();
     const localCupsIso = isolateCupsForAccount(loadLocalCups(), myId);
     const cloudCups = (d.cups || []).map((c: any) => ({ ...c, acct: myId }));
+    learnArchived("cup", cloudCups);
     saveLocalCups(mergeCups(mergeCups(localCupsIso, cupStash), cloudCups));
     try { localStorage.removeItem(cupStashKey(myId)); } catch { /* */ }
     // B-05/integrity — seed reconciliation. A pending DELETION tombstone is honored FIRST: the deleted seed is

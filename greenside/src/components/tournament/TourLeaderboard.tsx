@@ -84,7 +84,6 @@ function SingleLeaderboard({ v, myPid }: { v: TourView; myPid: string | null }) 
       )}
       {any && official && board.rows.some((r) => r.decidedBy) && <p className="tn-foot">Ties decided by card-off (last 9, 6, 3, then last hole{comp === "net" ? ", with the matching handicap fraction" : ""}).</p>}
       {board?.rows.some((r) => r.start != null && r.start !== (v.firstHole ?? 1) && r.thru > 0 && !r.complete) && <p className="tn-foot">* started on another hole (split tee or shotgun).</p>}
-      {!official && <p className="tn-foot">Positions marked T are tied. Scores still waiting to sync from a device appear once they reach the server.</p>}
     </section>
   );
 }

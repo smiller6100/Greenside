@@ -692,7 +692,6 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
               {r.version !== revs.version && <button className="ghostbtn" disabled={!!busy} onClick={() => void restore(r)}>Restore</button>}
             </div>
           ))}
-          <p className="hint left">Restoring publishes that revision again as a new version. Nothing is deleted.</p>
         </div>
       )}
       <div className="mw-main">

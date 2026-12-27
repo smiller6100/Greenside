@@ -2,8 +2,9 @@
 // navigation). Read-only readiness preflight and health; the security log; and the two owner review lists — account
 // deletion REQUESTS (with the precise preview of what deletion would do; nothing here deletes anything) and course
 // claims (approve / decline is recorded and audited; it grants no access).
+import { useRefresh } from "../../lib/refresh"; // [P15-REFRESH]
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { askText } from "../ui/ask9";
 
 const when = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
@@ -19,7 +20,7 @@ const STATUS: Record<string, [string, string]> = { requested: ["Waiting", "warn"
 export default function SystemPanel({ adminKey }: { adminKey: string }) {
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<{ health: any; ready: any; sec: any; del: any; claims: any } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const get = async (p: string) => { try { const r = await fetch(p, { headers: { "x-admin-key": adminKey }, cache: "no-store" }); const j: any = await r.json().catch(() => null); return r.ok && j && j.ok ? j : { ok: false, status: r.status }; } catch { return { ok: false, status: 0 }; } };
   const load = async () => {
@@ -28,6 +29,7 @@ export default function SystemPanel({ adminKey }: { adminKey: string }) {
     setD({ health, ready, sec, del, claims }); setBusy(false);
   };
   useEffect(() => { if (open && !d) void load(); /* eslint-disable-next-line */ }, [open]);
+  useRefresh(load, open);
   const decide = async (path: string, id: string, decision: string, title: string) => {
     const reason = await askText("A note is optional.", { title, label: "Note", confirmLabel: "Record" } as any);
     if (reason == null) return;
@@ -49,7 +51,7 @@ export default function SystemPanel({ adminKey }: { adminKey: string }) {
       </button>
       {open && (!d ? <p className="hint left"><span className="spin xs" /> Loading</p> : (
         <div className="sys-body">
-          <div className="cda-h"><h3>Readiness</h3><button className="cda-icon" disabled={busy} onClick={() => void load()} aria-label="Refresh system"><RefreshCw size={18} /></button></div>
+          <div className="cda-h"><h3>Readiness</h3></div>
           {d.ready.ok ? (
             <ul className="sys-list" data-testid="sys-readiness">
               {(d.ready.checks as any[]).map((c) => <li key={c.id} data-check={c.id} data-pass={c.pass ? "1" : "0"}><span className={`cda-chip ${c.pass ? "ok" : "warn"}`}>{c.pass ? "Ready" : "Not yet"}</span><span>{c.detail}</span></li>)}
@@ -74,7 +76,7 @@ export default function SystemPanel({ adminKey }: { adminKey: string }) {
           <h3>Account deletion requests</h3>
           {d.del.ok ? ((d.del.requests as any[]).length === 0 ? <p className="hint left" data-testid="sys-del-none">No requests.</p> : (
             <div className="sys-reqs" data-testid="sys-deletions">
-              <p className="hint left">Nothing is deleted from here. Acknowledging or declining is recorded; the account is untouched.</p>
+              <p className="hint left">Nothing is deleted from here.</p>
               {(d.del.requests as any[]).map((q) => (
                 <div className="sys-req" key={q.id} data-req={q.id} data-status={q.status}>
                   <div className="sys-req-h"><b>{q.account ? (q.account.username ? "@" + q.account.username : q.account.name || "Golfer") : "Account " + String(q.by).slice(0, 8)}</b><span className={`cda-chip ${STATUS[q.status]?.[1] || ""}`}>{STATUS[q.status]?.[0] || q.status}</span></div>
@@ -98,7 +100,7 @@ export default function SystemPanel({ adminKey }: { adminKey: string }) {
           <h3>Course claims</h3>
           {d.claims.ok ? ((d.claims.requests as any[]).length === 0 ? <p className="hint left" data-testid="sys-claims-none">No claims.</p> : (
             <div className="sys-reqs" data-testid="sys-claims">
-              <p className="hint left">Approving records your decision only. Give the club access separately, in the usual way.</p>
+              <p className="hint left">Approving gives no access by itself.</p>
               {(d.claims.requests as any[]).map((q) => (
                 <div className="sys-req" key={q.id} data-req={q.id} data-status={q.status}>
                   <div className="sys-req-h"><b>{q.body.courseName}{q.body.where ? `, ${q.body.where}` : ""}</b><span className={`cda-chip ${STATUS[q.status]?.[1] || ""}`}>{STATUS[q.status]?.[0] || q.status}</span></div>

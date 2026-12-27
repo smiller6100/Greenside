@@ -10,8 +10,9 @@
 //   #/admin/imports              OpenStreetMap import (dry run first)
 //   #/admin/activity             the audit trail
 // Nothing here deletes data: a course is archived (hidden from golfer search, restorable), merged or corrected.
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useEffect, useMemo, useState } from "react";
-import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, RefreshCw, Archive, ArchiveRestore, Pencil, MapPinned } from "lucide-react";
+import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, Archive, ArchiveRestore, Pencil, MapPinned } from "lucide-react";
 import { LogoMark } from "../components/Logo";
 import CourseQAPanel from "../components/CourseQAPanel";
 import CourseReviewQueue from "../components/CourseReviewQueue";
@@ -126,6 +127,7 @@ export default function CourseDataAdmin() {
   };
   const exit = () => { adminSessionEnd(adminKeyGet()); adminKeyClear(); adminWhoClear(); setWho(null); setKey(""); location.hash = "#/"; };
   const sec = route.seg[0] || "";
+  useRefresh(reload, !!key && sec !== "course"); // never under a course being edited
   const navOn = sec === "course" ? (route.from ? "mapping" : "courses") : sec;
 
   if (!key && !access) return <div className="cda cda-auth"><div className="cda-authscroll"><div className="cda-authcard"><div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div><h1>Course Data Admin</h1><p className="hint left"><span className="spin xs" /> Checking your access…</p></div></div></div>;
@@ -158,7 +160,7 @@ export default function CourseDataAdmin() {
       </nav>
       <main className={`cda-main ${sec === "course" && (route.seg[2] || "scorecard") === "map" ? "wide" : ""}`}>
         {err && <p className="err" role="alert">{err} <button className="ghostbtn sm" onClick={() => void reload()}>Try again</button></p>}
-        {sec === "" && <Dashboard dash={dash} adminKey={key} onRefresh={reload} />}
+        {sec === "" && <Dashboard dash={dash} adminKey={key} onReset={reload} />}
         {sec === "" && access && access.accounts && (!who || who.role === "owner") && <Administrators adminKey={key} me={who ? who.account : ""} />}
         {sec === "" && dash && <SystemPanel adminKey={key} />}{/* GAP-4h: read-only readiness + health, owner review lists */}
         {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
@@ -178,15 +180,15 @@ function Tile({ n, label, to, tone }: { n: number | string; label: string; to?: 
   return to != null ? <button className={`cda-tile ${tone || ""}`} onClick={() => go(to)}>{body}<ChevronRight size={16} className="cda-tile-go" /></button> : <div className={`cda-tile ${tone || ""}`}>{body}</div>;
 }
 
-function Dashboard({ dash, adminKey, onRefresh }: { dash: any; adminKey: string; onRefresh: () => void }) {
+function Dashboard({ dash, adminKey, onReset }: { dash: any; adminKey: string; onReset: () => void }) {
   const [imp, setImp] = useState<any>(null);
   useEffect(() => { fetch("/api/admin/osm-import", { headers: { "x-admin-key": adminKey } }).then((r) => r.json()).then(setImp).catch(() => {}); }, [adminKey]);
   if (!dash) return <p className="hint left"><span className="spin xs" /> Loading the dashboard…</p>;
   const c = dash.counts, p = dash.provider;
-  const resetUsage = async () => { if (!(await askConfirm("Reset all usage counts? This clears the rounds and scans totals (used before launch to clear test data).", { confirmLabel: "Reset counts" }))) return; await fetch("/api/admin/stats/reset", { method: "POST", headers: { "x-admin-key": adminKey } }).catch(() => {}); onRefresh(); };
+  const resetUsage = async () => { if (!(await askConfirm("Reset all usage counts? This clears the rounds and scans totals (used before launch to clear test data).", { confirmLabel: "Reset counts" }))) return; await fetch("/api/admin/stats/reset", { method: "POST", headers: { "x-admin-key": adminKey } }).catch(() => {}); onReset(); };
   return (
     <div data-testid="cda-dashboard">
-      <div className="cda-h"><h1>Dashboard</h1><button className="cda-icon" onClick={onRefresh} aria-label="Refresh"><RefreshCw size={18} /></button></div>
+      <div className="cda-h"><h1>Dashboard</h1></div>
       <h2>Needs attention</h2>
       <div className="cda-tiles">
         <Tile n={c.needsReview} label="Courses needing attention" to="courses?f=review" tone={c.needsReview ? "warn" : ""} />
@@ -330,7 +332,6 @@ function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: s
       <div className="cda-h"><h1>Review</h1></div>
       <div className="cda-panel">
         <div className="cda-h"><h2>Maps to check{list ? ` · ${maps.length}` : ""}</h2><button className="ghostbtn" disabled={!!run} onClick={() => void check()}>{run ? `Checking… ${run.done}/${run.total}` : "Check all maps"}</button></div>
-        <p className="hint left">Maps that do not fit their scorecard. Open one to fix the map or the scorecard.</p>
         {note && <p className="hint left" role="status">{note}</p>}
         <div className="cda-list">{maps.map((c) => (
           <button key={c.id} className="cda-row" onClick={() => go(`course/${c.id}/map`)}>
@@ -344,7 +345,6 @@ function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: s
       {noloc.length > 0 && (
         <div className="cda-panel">
           <h2>No location · {noloc.length}</h2>
-          <p className="hint left">These courses cannot be mapped or found by GPS until a location is set on their Scorecard tab.</p>
           <div className="cda-list">{noloc.slice(0, 40).map((c) => <button key={c.id} className="cda-row" onClick={() => go(`course/${c.id}`)}><span className="cda-row-main"><b>{c.name}</b><span className="cda-row-sub">{[c.where, c.layout].filter(Boolean).join(" · ")}</span></span><ChevronRight size={18} className="cda-row-go" aria-hidden /></button>)}</div>
         </div>
       )}
@@ -360,6 +360,7 @@ function Imports({ adminKey }: { adminKey: string }) {
   const [running, setRunning] = useState(false);
   const hdr = { "x-admin-key": adminKey };
   const load = async () => { try { setJob(await (await fetch("/api/admin/osm-import", { headers: hdr })).json()); } catch { /* */ } };
+  useRefresh(load);
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const start = async () => {
     if (!dry && !(await askConfirm("Run a real import? Maps found in OpenStreetMap are saved for courses that have none. Existing maps are never replaced.", { confirmLabel: "Run import" }))) return;
@@ -374,14 +375,13 @@ function Imports({ adminKey }: { adminKey: string }) {
   const c = job?.counts;
   return (
     <div data-testid="cda-imports">
-      <div className="cda-h"><h1>Imports</h1><button className="cda-icon" onClick={() => void load()} aria-label="Refresh"><RefreshCw size={18} /></button></div>
+      <div className="cda-h"><h1>Imports</h1></div>
       <div className="cda-panel">
         <h2>OpenStreetMap course maps · Wisconsin pilot region</h2>
-        <p className="hint left">Finds course maps in OpenStreetMap and saves them for courses that have none. A dry run shows what would be imported and saves nothing. Existing, hand-drawn and verified maps are never replaced.</p>
+        <p className="hint left">A dry run saves nothing. Existing maps are never replaced.</p>
         <label className="cda-check"><input type="checkbox" checked={dry} onChange={(e) => setDry(e.target.checked)} disabled={running || job?.status === "running"} /> Dry run (save nothing)</label>
         {c && <div className="cda-tiles"><Tile n={c.discovered || 0} label="Found" /><Tile n={c.complete || 0} label="Complete" /><Tile n={c.partial || 0} label="Partial" /><Tile n={c.boundary || 0} label="Boundary only" /><Tile n={c.saved || 0} label="Saved" /><Tile n={(c.failed || 0) + (c.skipped || 0)} label="Failed or skipped" tone={(c.failed || 0) ? "warn" : ""} /></div>}
         {job?.cells && <p className="hint left">{job.status}{job.dryRun ? " · dry run" : ""} · area {Math.min(job.cursor || 0, job.cells.length)} of {job.cells.length}{job.lastMessage ? ` · ${job.lastMessage}` : ""}</p>}
-        {job?.build && <p className="hint left">Import engine build {job.build}</p>}
         {running || job?.status === "running" ? <button className="ghostbtn" onClick={() => void stop()}>Stop</button> : <button className="primary" onClick={() => void start()}>{dry ? "Start dry run" : "Run import"}</button>}
       </div>
     </div>
@@ -446,7 +446,7 @@ function Administrators({ adminKey, me }: { adminKey: string; me: string }) {
         <button className="ghostbtn" disabled={busy || !uname.trim()} onClick={() => void add()}>Add</button>
       </div>
       {note && <p className="hint left" role="status">{note}</p>}
-      {d.keyMode === "recovery" && <p className="hint left">The platform admin password is kept for recovery only. Its use is recorded.</p>}
+      {d.keyMode === "recovery" && <p className="hint left">Password kept for recovery. Its use is recorded.</p>}
       {d.audit.length > 0 && <details className="cda-adminlog"><summary>Changes ({d.audit.length})</summary>
         <ul className="cda-activity">{(d.audit as any[]).map((x, i) => <li key={i}><div><b>{OP_LABEL[x.op] || x.op}</b></div><p>{x.label || `Account ${String(x.account).slice(0, 8)}`}{x.role ? ` · ${x.role === "owner" ? "Owner" : "Data admin"}` : ""} · {x.reason}</p><span>{when(x.at)} · {byLabel(x.by, d.admins, me)}</span></li>)}</ul>
       </details>}

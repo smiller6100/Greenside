@@ -73,7 +73,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // as metres is converted once, here), so "Card N" shows the right number in either display unit and every
   // comparison with the mapped lengths is yards against yards.
   const cardYds = cardYards(hole.yards, geo.cardUnit || "yd");
-  const navProp = { num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: nav.prev, onNext: nav.next, canPrev: nav.canPrev, canNext: nav.canNext };
+  const navProp = { num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: nav.prev, onNext: nav.next, canPrev: nav.canPrev, canNext: nav.canNext, standing: a.standing };
   const wrap = (body: React.ReactNode, extra?: React.ReactNode) => (
     <div className={p.parked ? "hx-parked" : "hx"} data-format={a.kind} hidden={p.parked || undefined}>
       {a.statusSlot}
@@ -180,7 +180,6 @@ export default function HoleExperience(p: HoleExperienceProps) {
               nav={navProp}
               track={a.track}
               players={a.players}
-              totalsHead={a.totalsHead}
               pops={a.pops}
               selectableScoreTarget={a.selectableScoreTarget}
               caddie={recOn ? { bag: myBag, wx: sky.wx, myWind: sky.manual, onOff: toggleClubRec } : null}

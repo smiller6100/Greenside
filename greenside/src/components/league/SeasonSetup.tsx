@@ -11,10 +11,10 @@ import { CalendarDays, ChevronDown, ChevronRight, Copy, MapPin, Plus, RefreshCw,
 import LgSheet from "./LgSheet";
 import PointsEditor, { fmtP, type PointsValue } from "./PointsEditor";
 import CoursePicker, { type CoursePick } from "../CoursePicker";
-import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand } from "../../lib/leagueCore";
+import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, everFinal, type Season, type LeagueEvent, type FlightBand } from "../../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance } from "../../lib/leagueMatch";
 import { cleanSchedule, generateSlots, planRegeneration, describeSchedule, addDays, daysBetween, weekdayOf, mondayOf, isDate, WD_SHORT, WEEKDAYS, DEFAULT_SCHEDULE, DEFAULT_POLICY, type ScheduleConfig, type PlayPolicy, type Frequency, type PlayMode } from "../../lib/leagueSchedule";
-import { askConfirm, askText } from "../ui/ask9";
+import { askConfirm } from "../ui/ask9";
 
 const fmtD = (d: string, y = false) => (isDate(d) ? new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(y ? { year: "numeric" } : {}), timeZone: "UTC" }) : "—");
 const fmtShort = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -75,7 +75,8 @@ function Opts<T extends string>({ id, label, value, options, onChange }: { id: s
   );
 }
 
-export default function SeasonSetup({ season, seasons, events, today, hasLocked, onClose, actFull, onSaved, onDuplicate, template }: {
+export default function SeasonSetup({ season, seasons, events, today, hasLocked, onClose, actFull, onSaved, onDuplicate, template, wholeLeague }: {
+  /** P15-E: "Delete league", next to "Delete season" so the two are told apart */ wholeLeague?: React.ReactNode;
   season?: Season; seasons: Season[]; events: LeagueEvent[]; today: string; hasLocked?: boolean; onClose: () => void;
   actFull: (op: string, b: any) => Promise<any>; onSaved: (id?: string) => void; onDuplicate?: (s: Season) => void; template?: Season | null;
 }) {
@@ -247,7 +248,6 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
     if (id === "scoring") return (
       <>
         <Opts id="lgs-fmt" label="Season default game" value={f.format as any} onChange={(v) => set({ format: v })} options={SCORING_FORMATS.map((x) => ({ id: x.id, title: x.label, desc: x.help, def: x.id === "net" }))} />
-        <p className="lgs-hint">Any event can use a different game or count as a special event. Set that on the event.</p>
         {f.format === "match" ? (
           <div className="lgs-grid2">
             <label className="lgx-f"><span className="lgs-lab">Points per hole won</span><input className="lgx-in sm" type="number" min={0} max={10} step="0.5" value={f.mpHole} onChange={(e) => set({ mpHole: e.target.value })} /></label>
@@ -267,7 +267,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
         {f.play.makeup && <Stepper label="Makeup deadline" value={f.play.makeupDays} min={0} max={60} fmt={(n) => (n ? `${n} day${n === 1 ? "" : "s"} after` : "Season end")} onChange={(n) => setP({ makeupDays: n })} />}
         {(f.play.advance || f.play.makeup) && <Toggle id="lgs-ap" label="Commissioner approves each one" on={f.play.approval} onChange={(v) => setP({ approval: v })} />}
         <Toggle id="lgs-ca" label="Allow club suggestions" desc="Off: league rounds show distances only, and a card from a round that had club suggestions waits for your decision." on={!!f.play.clubAssist} onChange={(v) => setP({ clubAssist: v })} />
-        <p className="lgs-hint">An off-date round counts only for the event the golfer names, with that event's course, tees, game and points. One round counts once; the first card filed for an event stands. You can also allow one golfer other dates from the event.</p>
+        <p className="lgs-hint">A round counts once, for the event the golfer names.</p>
       </>
     );
     return (
@@ -323,7 +323,8 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
         {season && (
           <div className="lgs-more">
             {onDuplicate && <button type="button" className="lgx-link" onClick={() => onDuplicate(season)}><Copy size={14} /> Duplicate for next season</button>}
-            <button type="button" className="lgx-link danger" onClick={async () => { const reason = ((await askText(`All of ${season.name}'s events and results are deleted. Give the reason (kept in the league's history).`, { required: true, danger: true, title: `Delete ${season.name}?`, confirmLabel: "Delete season" })) || "").trim(); if (!reason) return; const r = await actFull("season.delete", { seasonId: season.id, reason }); if (!r?.ok) setErr(r?.error || "Try again"); else onSaved(); }}><Trash2 size={14} /> Delete season</button>
+            {!mine.some(everFinal) && <button type="button" className="lgx-link danger" onClick={async () => { const w = mine.length; if (!(await askConfirm(`Deletes this season${w ? ` with its ${w} week${w === 1 ? "" : "s"}, cards and standings` : ""}. The league and its golfers stay. This can't be undone.`, { danger: true, title: `Delete ${season.name}?`, confirmLabel: "Delete" }))) return; const r = await actFull("season.delete", { seasonId: season.id }); if (!r?.ok) setErr(r?.error || "Try again"); else onSaved(); }}><Trash2 size={14} /> Delete season</button>}
+            {wholeLeague}
           </div>
         )}
       </LgSheet>

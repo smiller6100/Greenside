@@ -189,9 +189,14 @@ export function editImportedRound(orig: any, rebuilt: any, opt: { whenTs: number
     ...base,
     savedAt: Math.max(now, (Number(orig.savedAt) || 0) + 1),
     players: (orig.players || []).map((p: any, i: number) => ({ ...p, name: (rebuilt.players || [])[i]?.name || p.name })),
-    scores, stats, me: rebuilt.me ?? orig.me,
+    scores, stats, me: ids[(rebuilt.players || []).findIndex((p: any) => p.id === rebuilt.me)] ?? rebuilt.me ?? orig.me,
     playedAt: opt.whenTs, endedAt: opt.whenTs, editedAt: now,
+    holeNums: rebuilt.holeNums,
   };
+  // Other holes than before (18 now read as a front nine, or a total now entered hole by hole): the card follows them.
+  if ((rebuilt.course || []).map((h: any) => h.num).join() !== (orig.course || []).map((h: any) => h.num).join()) Object.assign(out, { course: rebuilt.course, courseLayout: rebuilt.courseLayout, parKnown: !!rebuilt.parKnown });
+  if (orig.totalOnly) { delete (out as any).totalOnly; delete (out as any).handicapExcluded; }
+  if (rebuilt.enteredPar) (out as any).enteredPar = rebuilt.enteredPar; else delete (out as any).enteredPar;
   delete (out as any).restore;
   return out;
 }
@@ -214,8 +219,9 @@ export function attachCourseToRound(orig: any, rebuilt: any, now = Date.now()): 
   });
   for (const id of ids) if (!scores[id]) scores[id] = { ...((orig.scores || {})[id] || {}) };
   const sameName = !orig.courseName || String(orig.courseName) === String(rebuilt.courseName || "");
+  const { enteredPar: _typed, ...was } = orig;       // the course brings its own par
   return {
-    ...orig,
+    ...was,
     savedAt: Math.max(now, (Number(orig.savedAt) || 0) + 1),
     name: rebuilt.name || orig.name, courseName: rebuilt.courseName || orig.courseName,
     ...(sameName ? {} : { importedCourseName: orig.importedCourseName || orig.courseName }),

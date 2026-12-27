@@ -73,14 +73,16 @@ async function tournament(env: Env, a: Acct, code: string, key: string): Promise
   if (!t) return undefined; if (!t.ok || !t.on) return null; if (t.status === "cancelled") return [];
   return (t.rounds as any[]).flatMap((r) => { const w = wall(r.startsAt, t.tz); return w ? [{ key: `${key}.${r.n}`, kind: "tournament" as const, title: t.name, ...(t.rounds.length > 1 ? { sub: `Round ${r.n}` } : {}), date: w.date, time: w.time, course: r.course || null, hash: `#/t/${code}`, ...(t.wait ? { status: "Waitlist" } : {}) }] : []; });
 }
+/** P15-E — a deleted league or Cup leaves this golfer's list the next time it is looked at. */
+async function gone(a: Acct, kind: string, code: string): Promise<null> { await ask(a.stub, "/comp-gone", { kind, code }).catch(() => null); return null; }
 async function league(env: Env, a: Acct, code: string, day: string): Promise<Got> {
   const l = await ask(env.LEAGUE.get(env.LEAGUE.idFromName(code)), "/__sched", { accountId: a.id, from: day, to: plus(day, 90) });
-  if (!l?.ok) return l ? null : undefined;
+  if (!l?.ok) return l?.error === "deleted" ? gone(a, "league", code) : l ? null : undefined;
   return (l.events as any[]).map((e) => ({ key: `league:${code}:${e.id}`, kind: "league", title: l.name, sub: e.name || "", date: e.date, ...(e.until && e.until !== e.date ? { until: e.until } : {}), course: e.course || null, hash: `#/leagues/${code}`, ...(e.cancelled ? { status: "Cancelled" } : {}) }));
 }
 async function cup(env: Env, a: Acct, code: string): Promise<Got> {
   const c = await ask(env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)), "/sched", { accountId: a.id });
-  if (!c?.ok) return c ? null : undefined;
+  if (!c?.ok) return c?.error === "deleted" ? gone(a, "cup", code) : c ? null : undefined;
   return c.on && c.date ? [{ key: `cup:${code}`, kind: "cup", title: c.name, date: c.date, course: c.course || null, hash: `#/cup/${code}` }] : [];
 }
 async function eventsOf(env: Env, a: Acct, me: any, day: string, d: Deps): Promise<EventRow[]> {

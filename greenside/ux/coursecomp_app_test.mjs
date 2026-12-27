@@ -259,7 +259,7 @@ try {
   await pg.waitForSelector(".cc-panel h3:has-text('Club Ryder Cups')");
   await pg.getByRole("link", { name: /New Ryder Cup/ }).click();
   await pg.waitForSelector("h2:has-text('New club Ryder Cup')");
-  ok((await pg.locator(".cup-intro").innerText()).includes("Course management"), "Cup create: the shared create screen in club mode");
+  ok(/#\/cup-club\//.test(pg.url()) && (await pg.getByPlaceholder(/Fall Classic/).count()) === 1 && (await pg.locator(".cup-intro").count()) === 0, "Cup create: the shared create screen in club mode, its title says so and nothing else explains it (P15)");
   await shot(pg, "cup_create_390_signature");
   await pg.getByPlaceholder(/Fall Classic/).fill("Lakeside Member Cup");
   await pg.getByRole("button", { name: /Create/ }).last().click();

@@ -25,6 +25,7 @@ import { clientAddr } from "./security";
 import { can } from "./org.ts";
 import { rateLimited } from "./ratelimit";
 import { facilityOwner, facilityStaffDecision, golferOwner, golferOrganizer, organizerKey, ownerOf, normOwner, type CompOwner } from "./facilityAuth.ts";
+import { goneRes, healIndex } from "./compDelete"; // P15-E
 import { ADMIN_FIELDS, pickFields, syncTournamentHistory } from "./tournamentRoutes";
 import { liveMember } from "./facsec8"; // FACSEC8
 
@@ -39,11 +40,11 @@ const B32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function rnd(n: number): string { const b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map((x) => B32[x % 32]).join(""); }
 
 type OwnerRead = { ok: boolean; owner: CompOwner; env: string; name: string; code: string; secret: string; summary: any };
-async function readOwner(env: Env, kind: "league" | "cup", code: string): Promise<OwnerRead | null> {
+async function readOwner(env: Env, kind: "league" | "cup", code: string): Promise<(OwnerRead & { deleted?: undefined }) | { deleted: true } | null> {
   try {
     const ns: any = kind === "league" ? (env as any).LEAGUE : (env as any).CUP_EVENT;
     const r = await ns.get(ns.idFromName(code)).fetch("https://do/__owner", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    if (!r.ok) return null;
+    if (!r.ok) return ((await r.json().catch(() => null)) as any)?.error === "deleted" ? { deleted: true } : null; // P15-E
     const d: any = await r.json();
     if (!d || !d.ok) return null;
     return { ok: true, owner: normOwner(d.owner), env: d.env === "test" ? "test" : "prod", name: String(d.name || ""), code: String(d.code || code), secret: String((kind === "league" ? d.adminSecret : d.adminToken) || ""), summary: d.summary || null };
@@ -83,13 +84,14 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       if (!v.ok || !v.role) return J({ ok: false, error: "not-a-member" }, 403);
       const orgEnv = String(v.org?.env || "prod");
       const out: any[] = [];
-      const evs = ((v.events || []) as any[]).filter((e) => e.type === "league" || e.type === "cup").slice(0, 60);
+      const evs = ((v.events || []) as any[]).filter((e) => e.type === "league" || e.type === "cup").sort((x, y) => Number(!!x.archivedAt) - Number(!!y.archivedAt)).slice(0, 60);
       await Promise.all(evs.map(async (e) => {
         const o = await readOwner(env, e.type, String(e.code).toUpperCase());
         // Listed only when the record itself says this club owns it, in this club's environment (defence in depth:
         // the index is written only by the create routes below).
+        if (o?.deleted) { ctx.waitUntil(healIndex(env, orgId, e.type, String(e.code))); return; } // P15-E
         if (!o || o.owner.kind !== "facility" || o.owner.facilityId !== orgId || o.env !== orgEnv) return;
-        out.push({ type: e.type, code: o.code, name: o.name || e.name, env: o.env, createdAt: e.createdAt, summary: o.summary });
+        out.push({ type: e.type, code: o.code, name: o.name || e.name, env: o.env, createdAt: e.createdAt, summary: o.summary, ...(e.archivedAt ? { archivedAt: e.archivedAt } : {}) });
       }));
       out.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
       return J({ ok: true, role: v.role, canManage: can(v.role, "manageEvents"), competitions: out });
@@ -107,19 +109,21 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       if (!can(meta.role, "manageEvents")) return J({ ok: false, error: "forbidden" }, 403);
       const b = await request.json<any>().catch(() => ({}));
       const owner = facilityOwner(orgId);
-      let code = "", secret = "", name = "";
+      let code = "", secret = "", name = "", made: Response;
       if (kind === "league") {
         code = rnd(5); secret = rnd(16); name = String(b.name || "League").trim().slice(0, 60) || "League";
-        await E.LEAGUE.get(E.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" },
+        made = await E.LEAGUE.get(E.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ name, code, adminSecret: secret, env: meta.env, tz: String(b.tz || "").slice(0, 64), owner }) });
       } else {
         code = rnd(6); secret = rnd(20);
         const cfg = b && typeof b.cfg === "object" ? b.cfg : {};
         name = String(cfg.name || "Ryder Cup").trim().slice(0, 60) || "Ryder Cup";
         // Same CupEvent engine and init as a private Cup; only the trusted fields differ (set LAST, never client-chosen).
-        await E.CUP_EVENT.get(E.CUP_EVENT.idFromName(code)).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" },
+        made = await E.CUP_EVENT.get(E.CUP_EVENT.idFromName(code)).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ ...cfg, name, roster: [], code, adminToken: secret, owner, env: meta.env }) });
       }
+      const mk: any = await made.json().catch(() => null);
+      if (!mk?.ok || mk.taken) return J({ ok: false, error: "busy", message: "Couldn't create it. Try again in a moment." }, 503); // P15-E: a used or deleted code is never handed out again
       const ea: any = await (await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: kind, code, name }) })).json().catch(() => ({}));
       if (!ea.ok) return J({ ok: false, error: ea.error || "index-failed" }, 409);
       // FACSEC8: the creator gets THEIR OWN staff grant (same field names, so a pre-FACSEC8 SPA keeps working); the
@@ -135,6 +139,7 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       if ((await rateLimited(env, [{ key: `fac-console:${a.id}`, windowMs: 600000, max: 300 }])).limited) return J({ ok: false, error: "rate-limited" }, 429);
       const o = await readOwner(env, kind, code);
       if (!o) return J({ ok: false, error: "not-found" }, 404);
+      if (o.deleted) return goneRes(kind);
       if (o.owner.kind !== "facility") return J({ ok: false, error: "private-event" }, 403);
       const live = await liveMember(env, orgId, a.id); // FACSEC8: fail closed
       if (!live.ok) return J({ ok: false, error: "auth-unavailable" }, 503);

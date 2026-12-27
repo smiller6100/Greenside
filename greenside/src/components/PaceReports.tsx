@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { BarChart3, Info } from "lucide-react";
 import { fetchPaceReport } from "../lib/org";
 import { fmtDuration, PACE_SOURCES, SOURCE_LABEL, type PaceSource, type Prov } from "../lib/pace";
@@ -29,11 +30,16 @@ export default function PaceReports({ orgId }: { orgId: string }) {
   const [src, setSrc] = useState<PaceSource[]>([]); // empty = every source
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const want = useRef(""); want.current = [orgId, days, src.join(",")].join("|"); // what the screen is showing now
   useEffect(() => {
     let live = true; setBusy(true); setErr("");
     fetchPaceReport(orgId, days, src).then((r) => { if (!live) return; setBusy(false); if (r.ok) { setRep(r.report); setSc(r.scoring || null); } else { setRep(null); setSc(null); setErr(r.error === "forbidden" ? "Your role cannot view reports for this club." : "Couldn't load the report."); } });
     return () => { live = false; };
   }, [orgId, days, src.join(",")]);
+  useRefresh(async () => { // the period and sources chosen stay; a missed read keeps the report on screen
+    const at = want.current; const r = await fetchPaceReport(orgId, days, src);
+    if (r.ok && want.current === at) { setRep(r.report); setSc(r.scoring || null); setErr(""); } return !!r.ok;
+  });
   const toggleSrc = (x: PaceSource) => setSrc((cur) => cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x]);
   const multiFac = (rep?.facilities?.length || 0) > 1;
   const facName = (f: string) => sc?.facilities.find((x) => x.facility === f)?.course || rep?.events.find((e: any) => e.facility === f)?.name || f;
@@ -83,7 +89,6 @@ export default function PaceReports({ orgId }: { orgId: string }) {
                   <td>{h.medianWaitMin == null ? "—" : `~${h.medianWaitMin.toFixed(1)} min`}</td><td>{h.waitShare == null ? "—" : `${Math.round(h.waitShare * 100)}%`}</td><td><ConfChip n={h.n} conf={h.conf} unit="groups" /></td></tr>
               ))}</tbody></table></div>
           )}
-          <p className="cm-help">A hole's time runs from the previous hole's last score (or the hole opened in the app) to its own last score. Waiting counts time over the allowance only when the group finished right behind the group in front, so it is a conservative estimate.</p>
         </div>
 
         <div className="pr-grid">
@@ -92,7 +97,7 @@ export default function PaceReports({ orgId }: { orgId: string }) {
               <table className="cm-gtable"><thead><tr><th>Hole</th><th>Events</th><th>Median wait (est.)</th><th>Confidence</th></tr></thead>
                 <tbody>{rep.bottlenecks.map((b) => <tr key={b.facility + "|" + b.pid} data-conf={b.conf}><td>{multiFac ? `${facName(b.facility)} · ` : ""}{b.num}{b.recurring && <span className="pr-tag">recurring</span>}</td><td>{b.events}</td><td>{b.medianWaitMin == null ? "—" : `~${b.medianWaitMin.toFixed(1)} min`}</td><td><ConfChip n={b.waits} conf={b.conf} unit="waits" /></td></tr>)}</tbody></table>
             )}
-            <p className="cm-help">Confidence grows with the number of held-up waits; a hole seen in one event only stays indicative.</p></div>
+            </div>
           <div className="cm-panel"><h3>Round times <span className="pr-h-meta"><ConfChip n={rep.rounds.n} conf={rep.rounds.conf} unit="rounds" /></span></h3>
             {rep.rounds.n === 0 ? <p className="cm-help">No group has both a known start and a recorded finish yet.</p> : (
               <table className="cm-gtable"><tbody>{rep.rounds.buckets.map((b) => <tr key={b.label}><td>{b.label}</td><td style={{ width: "50%" }}><Bar v={b.count} max={maxRb} label={`${b.label}: ${b.count}`} /></td><td>{b.count}</td></tr>)}</tbody></table>
@@ -102,7 +107,7 @@ export default function PaceReports({ orgId }: { orgId: string }) {
             {rep.playWait.n === 0 ? <p className="cm-help">Not enough timed holes per group yet.</p> : (
               <table className="cm-gtable"><tbody>{rep.playWait.waitBuckets.map((b) => <tr key={b.label}><td>{b.label}</td><td style={{ width: "50%" }}><Bar v={b.count} max={maxWb} label={`${b.label}: ${b.count}`} /></td><td>{b.count}</td></tr>)}</tbody></table>
             )}
-            <p className="cm-help">Estimated, scaled to a full round from each group's timed holes.</p></div>
+            <p className="cm-help">Estimated</p></div>
           <div className="cm-panel pr-ranger"><h3>Ranger effectiveness <span className="pr-h-meta"><ConfChip n={rep.ranger.evaluated} conf={rep.ranger.conf} unit="evaluated contacts" /></span></h3>
             {rep.ranger.contacts === 0 ? <p className="cm-help">No ranger contacts in this period.</p> : <>
               <table className="cm-gtable"><tbody>
@@ -114,7 +119,7 @@ export default function PaceReports({ orgId }: { orgId: string }) {
               </tbody></table>
               {rep.ranger.notEvaluable > 0 && <p className="cm-help">{rep.ranger.notEvaluable} contact{rep.ranger.notEvaluable === 1 ? "" : "s"} could not be evaluated (too few timed holes around the contact, or the round is no longer shared).</p>}
             </>}
-            <p className="cm-help">Compares pace lost per hole over the three holes before and after each contact, from score times.</p></div>
+            </div>
         </div>
 
         <div className="cm-panel"><h3>Events in this period</h3>
@@ -122,7 +127,6 @@ export default function PaceReports({ orgId }: { orgId: string }) {
             <div style={{ overflowX: "auto" }}><table className="cm-gtable"><thead><tr><th>Event</th><th>Source</th><th>Date</th><th>Groups</th><th>Timed groups</th><th>Median round</th><th>Finish spread</th></tr></thead>
               <tbody>{rep.events.map((e: any, i: number) => <tr key={e.code + ":" + i} data-src={e.src}><td>{e.name}</td><td><span className={"pz-src pz-src-" + e.src}>{e.srcLabel}</span></td><td>{e.startsAt ? new Date(e.startsAt).toLocaleDateString([], { month: "short", day: "numeric" }) : "Not scheduled"}</td><td>{e.groups}</td><td>{e.measuredGroups}</td><td>{e.medianRoundMin != null ? fmtDuration(e.medianRoundMin) : "—"}</td><td>{m(e.finishSpreadMin)}</td></tr>)}</tbody></table></div>
           )}
-          <p className="cm-help">Outings, tournaments, and rounds golfers or Cup commissioners share with the club all feed this report through the same score submission times. Rounds without a tee time have hole times but no round time.</p>
         </div>
 
         <ScoringPanel sc={sc} multiFac={multiFac} facName={facName} />

@@ -91,8 +91,9 @@ try {
   const settle = async (k) => { let last = -1; for (let i = 0; i < 40 && last !== reads[k]; i++) { last = reads[k]; await pg.clock.runFor(200); await sleep(150); } };
 
   await pg.goto(`${base}/#/org/live`, { waitUntil: "domcontentloaded", timeout: 30000 });
-  for (let i = 0; i < 80 && !(await pg.locator(".inav-sum").count()); i++) { await pg.clock.runFor(250); await sleep(100); }
-  ok(await pg.locator(".inav-sum").isVisible(), "the Live Course board is on screen");
+  for (let i = 0; i < 80 && !(await pg.locator('[data-testid="lc-sum"]').count()); i++) { await pg.clock.runFor(250); await sleep(100); }
+  for (let i = 0; i < 80 && !/group/.test(await pg.locator('[data-testid="lc-sum"]').innerText()); i++) { await pg.clock.runFor(250); await sleep(100); }
+  ok(await pg.locator('[data-testid="lc-sum"]').isVisible(), "the Live Course board is on screen");
   await settle("board");
 
   console.log("1 visible");
@@ -106,14 +107,14 @@ try {
 
   console.log("3 shown again");
   ok(await teeOff(2, ["Cy Park", "Di Stone"]), "meanwhile a second group tees off");
-  const before = await pg.locator(".inav-sum").innerText();
+  const before = await pg.locator('[data-testid="lc-sum"]').innerText();
   n = reads.board; await setHidden(false); await settle("board");
   ok(reads.board - n === 1, `shown again: the board is re-read at once, once (${reads.board - n})`);
   const b = await get(`/api/org/${orgId}/board`, owner);
-  let after = before; for (let i = 0; i < 40; i++) { after = await pg.locator(".inav-sum").innerText(); if (after !== before) break; await pg.clock.runFor(100); await sleep(100); }
+  let after = before; for (let i = 0; i < 40; i++) { after = await pg.locator('[data-testid="lc-sum"]').innerText(); if (after !== before) break; await pg.clock.runFor(100); await sleep(100); }
   const flat = (x) => x.replace(/\s+/g, " ").trim();
-  ok(/^1 group out\b/.test(flat(before)) && /\b2 golfers\b/.test(flat(before)), `while hidden the screen still held the board from before: one group (${JSON.stringify(flat(before).slice(0, 80))})`);
-  ok(/^2 groups out\b/.test(flat(after)) && /\b4 golfers\b/.test(flat(after)) && b.intel?.counts?.groups === 2, `and now shows the current board: two groups, four golfers (${JSON.stringify(flat(after).slice(0, 80))})`);
+  ok(/^1 group\b/.test(flat(before)) && /\b2 golfers\b/.test(flat(before)), `while hidden the screen still held the board from before: one group (${JSON.stringify(flat(before).slice(0, 80))})`);
+  ok(/^2 groups\b/.test(flat(after)) && /\b4 golfers\b/.test(flat(after)) && b.intel?.counts?.groups === 2, `and now shows the current board: two groups, four golfers (${JSON.stringify(flat(after).slice(0, 80))})`);
   n = reads.board; await run(41000);
   ok(reads.board - n === 2, `and polling resumes at its usual pace (${reads.board - n} reads in 41 s)`);
 

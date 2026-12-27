@@ -69,8 +69,8 @@ export default function PaceShare() {
         ) : (
           <>
             <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}><Timer size={20} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-              <p className="hint" style={{ margin: 0, textAlign: "left" }}>Share your group's pace of play with <b>{info.club}</b>. The club sees when each hole was finished (from score submissions) so it can keep the course moving. It never sees names, scores or locations. You can stop at any time; stopping deletes the recorded times.</p></div>
-            {items.length === 0 ? <p className="hint" style={{ marginTop: 14 }}>No round you set up today on this device. Start a round (or open your Ryder Cup) first, then come back to this link.</p> : (
+              <p className="hint" style={{ margin: 0, textAlign: "left" }}>Share your group's pace of play with <b>{info.club}</b>. It sees your group's size, which hole you are on and when each was finished. Never names, scores or locations. Stop at any time and the times are deleted.</p></div>
+            {items.length === 0 ? <p className="hint" style={{ marginTop: 14 }}>You have no round to share. Start one, then open this link again.</p> : (
               <div style={{ marginTop: 14, display: "grid", gap: 8 }}>
                 {items.map((it) => (
                   <div key={it.kind + it.code} className="ps-row" data-code={it.code} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: "1px solid var(--line, rgba(0,0,0,.12))", borderRadius: 12 }}>

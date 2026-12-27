@@ -108,10 +108,13 @@ const timed = async (label, pg, hash, sel) => {
   return ms;
 };
 
+// how many groups of each format the list shows, checked against the count above it
+const shown = async (pg) => { const r = await pg.evaluate(() => { const o = {}; for (const e of document.querySelectorAll(".lc-row, .cm-gtable tbody tr")) { const k = e.dataset.src || e.querySelector("[data-src]")?.getAttribute("data-src"); o[k] = (o[k] || 0) + 1; } return { o, n: Number(document.querySelector('[data-testid="live-course"]').dataset.groups) }; }); ok(Object.values(r.o).reduce((a, b) => a + b, 0) === r.n, `the list and the count agree (${JSON.stringify(r)})`); return r.o; };
 const live = async (w, h, mode, tag) => {
   const ctx = await ctxFor(owner, w, h, mode); const pg = await ctx.newPage();
-  await timed(`live_${tag}_${w}_${mode}`, pg, "#/org/live", ".inav-sum");
-  await sleep(600);
+  await timed(`live_${tag}_${w}_${mode}`, pg, "#/org/live", '[data-testid="lc-sum"]');
+  await pg.waitForFunction(() => Number(document.querySelector('[data-testid="live-course"]')?.dataset.groups) > 0, null, { timeout: 10000 }).catch(() => {});
+  await pg.getByRole("button", { name: "Groups and pace" }).click(); await sleep(300);
   return { ctx, pg };
 };
 // ===== 1. Uncertain: both groups shown, the note explains =====
@@ -120,26 +123,25 @@ for (const [w, h] of [[390, 844], [1280, 860]]) for (const mode of ["coastal", "
   const note = pg.locator(".inav-unsure");
   ok(await note.count() === 1, `[${w}/${mode}] the possible-duplicate note is shown`);
   const txt = await note.innerText().catch(() => "");
-  ok(/1 possible duplicate/.test(txt) && /Ryder Cup/.test(txt) && /unconfirmed/.test(txt) && /Both are shown and counted/.test(txt), `[${w}/${mode}] note names the formats and says nothing was merged (${txt.replace(/\s+/g, " ").slice(0, 160)})`);
-  ok(await pg.locator(".inav-note", { hasText: "counted once" }).count() === 0, `[${w}/${mode}] no 'counted once' claim while unproven`);
-  const chips = await pg.$$eval(".inav-chip", (xs) => Object.fromEntries(xs.map((x) => [x.getAttribute("data-src"), Number(x.querySelector("b")?.textContent)])));
+  ok(/^Possibly the same golfers, counted twice:/.test(txt) && /Ryder Cup/.test(txt) && /Everyday/i.test(txt), `[${w}/${mode}] note names the formats and says nothing was merged (${txt.replace(/\s+/g, " ").slice(0, 160)})`);
+  const chips = await shown(pg);
   ok(chips.cup === 1 && chips.everyday === 1, `[${w}/${mode}] both groups counted (${JSON.stringify(chips)})`);
-  const cr = await pg.evaluate(CONTRAST, [".inav-unsure p", ".inav-unsure li", ".inav-unsure li span"]);
+  const cr = await pg.evaluate(CONTRAST, [".inav-unsure", ".lc-sum b", ".lc-sum span"]);
   const bad = cr.filter((x) => x.r < 4.5);
   ok(cr.length >= 3 && !bad.length, `[${w}/${mode}] note contrast >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
-  ok(await pg.evaluate(() => { const s = document.querySelector(".inav-sum"); return !!s && s.scrollWidth <= s.clientWidth + 1; }), `[${w}/${mode}] summary does not overflow`);
+  ok(await pg.evaluate(() => { const s = document.querySelector('.inav-unsure') || document.querySelector('.lc'); return !!s && s.scrollWidth <= s.clientWidth + 1; }), `[${w}/${mode}] summary does not overflow`);
   const body = await pg.evaluate(() => document.body.innerText);
   ok(!body.includes(cc.code) && !body.includes(ev.code), `[${w}/${mode}] no shared code on screen`);
-  await pg.locator(".inav-sum").screenshot({ path: join(SHOTS, `${w === 1280 ? "desktop_1280" : "mobile_390"}_${mode}_live_summary_uncertain.png`) }).catch(() => {});
+  await pg.locator(".lc").screenshot({ path: join(SHOTS, `${w === 1280 ? "desktop_1280" : "mobile_390"}_${mode}_live_summary_uncertain.png`) }).catch(() => {});
   if (mode !== "lowpower") await pg.screenshot({ path: join(SHOTS, `${w === 1280 ? "desktop_1280" : "mobile_390"}_${mode}_live_uncertain.png`) });
   await ctx.close();
 }
 { // 320 px + larger text
   const { ctx, pg } = await live(320, 700, "coastal", "uncertain320");
   // larger text: the summary's 12-12.5 px text at 16 px (~130%), applied once (not compounded per nesting level)
-  await pg.addStyleTag({ content: ".inav-sum .inav-unsure, .inav-sum .inav-unsure *{font-size:16px !important}" }); await sleep(200);
+  await pg.addStyleTag({ content: ".inav-unsure, .inav-unsure *{font-size:16px !important}" }); await sleep(200);
   ok(await pg.evaluate(() => { const s = document.querySelector(".inav-unsure"); return !!s && s.getBoundingClientRect().right <= window.innerWidth + 1 && s.scrollWidth <= s.clientWidth + 1; }), "320 px + larger text: the note wraps, nothing clipped");
-  await pg.locator(".inav-sum").screenshot({ path: join(SHOTS, "mobile_320_signature_live_summary_uncertain_largetext.png") }).catch(() => {});
+  await pg.locator(".lc").screenshot({ path: join(SHOTS, "mobile_320_signature_live_summary_uncertain_largetext.png") }).catch(() => {});
   await ctx.close();
 }
 // ===== 2. Proven after three aligned holes: counted once, no uncertain note =====
@@ -148,10 +150,10 @@ const b1 = await get(`/api/org/${orgId}/board`, owner);
 ok(b1.intel?.dedup?.groups === 1 && !b1.intel.dedup.uncertain, `after three aligned holes: proven and folded (${JSON.stringify(b1.intel?.dedup)})`);
 for (const mode of ["coastal", "apex"]) {
   const { ctx, pg } = await live(390, 844, mode, "proven");
-  ok(await pg.locator(".inav-unsure").count() === 0 && await pg.locator(".inav-note", { hasText: "counted once" }).count() === 1, `[390/${mode}] proven: 'counted once', no possible-duplicate note`);
-  const chips = await pg.$$eval(".inav-chip", (xs) => Object.fromEntries(xs.map((x) => [x.getAttribute("data-src"), Number(x.querySelector("b")?.textContent)])));
+  ok(await pg.locator(".inav-unsure").count() === 0, `[390/${mode}] proven: no possible-duplicate note`);
+  const chips = await shown(pg);
   ok(chips.cup === 1 && !chips.everyday, `[390/${mode}] the Cup match once (${JSON.stringify(chips)})`);
-  await pg.locator(".inav-sum").screenshot({ path: join(SHOTS, `mobile_390_${mode}_live_summary_proven.png`) }).catch(() => {});
+  await pg.locator(".lc").screenshot({ path: join(SHOTS, `mobile_390_${mode}_live_summary_proven.png`) }).catch(() => {});
   await ctx.close();
 }
 writeFileSync(join(SHOTS, "render_timings.json"), JSON.stringify(timings, null, 2));

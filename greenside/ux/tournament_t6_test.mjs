@@ -187,14 +187,14 @@ try {
       ok(await pg.locator(".t6-concede-btn").count() === 1, `concede control offered to the golfer (${sfx})`);
       await checkSurface(pg, "#root", `event home ${sfx}`);
       await shot(pg, `t6_event_mymatch_${sfx}`);
-      // Round screen: the top-right totals card carries the live match status
+      // Round screen: the hole selector carries the live match status, once (P15; it was in the totals card)
       await pg.getByRole("button", { name: /Resume round|Start round|Open my scorecard/ }).first().click();
       await pg.waitForURL(/#\/r\//, { timeout: 9000 }).catch(() => {});
-      await pg.waitForSelector(".gmt-match", { timeout: 12000 }).catch(() => {});
-      const head = await pg.locator(".gmt-match").innerText().catch(() => "");
-      ok(/1 UP/.test(head) && /thru 7/.test(head), `Round totals card: "1 UP thru 7" (${sfx}) got "${head.replace(/\n/g, " ")}"`);
-      ok(await pg.locator(".glmap-tot .gmt-match").count() === 1, `match status sits inside the top-right totals card (${sfx})`);
-      await checkSurface(pg, ".glmap-tot", `totals card ${sfx}`);
+      await pg.waitForSelector(".glmap-top .hstd", { timeout: 12000 }).catch(() => {});
+      const head = (await pg.locator(".hstd-l").innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      ok(/^Match · You 1 up · thru 7$/.test(head) && await pg.locator(".hstd.t-up").count() === 1, `Round hole selector: "Match · You 1 up · thru 7" (${sfx}) got "${head}"`);
+      ok(await pg.locator(".glmap-top .hstd").count() === 1 && await pg.locator(".hstd, .gmt-match").count() === 1, `match status sits inside the hole selector, and nowhere else (${sfx})`);
+      await checkSurface(pg, ".glmap-tot", `totals card ${sfx}`); await checkSurface(pg, ".glmap-top", `hole selector ${sfx}`);
       await shot(pg, `t6_round_match_${sfx}`, false);
       ok(P.errs.length === 0, `golfer ${sfx}: no errors ${P.errs.join(" | ")}`);
       await P.ctx.close();

@@ -57,7 +57,6 @@ export function StartMonitor({ state, send, onOpenMatch }: { state: any; send: (
           </div>
         );
       })}
-      <p className="hint" style={{ margin: "6px 2px 0" }}>Starting a session announces its pairings as live on everyone's board. Golfers can tee off and score any time — scoring never waits on this. Tap a match to open it.</p>
     </div>
   );
 }

@@ -49,7 +49,6 @@ export default function AccountData() {
   return (
     <div className="acd" data-testid="acct-data">
       <div className="field"><span>Your data</span>
-        <p className="hint" style={{ margin: "0 0 8px" }}>A copy of everything GS2 keeps for your account: rounds, handicap, friends, preferences and memberships.</p>
         <button className="addp acd-btn" data-testid="acct-export" disabled={busy === "export"} onClick={download}><Download size={16} /> {busy === "export" ? "Preparing" : "Download my data"}</button>
       </div>
       <div className="field"><span>Delete my account</span>
@@ -57,11 +56,11 @@ export default function AccountData() {
           : req ? (
             <div className="acd-req" data-testid="acct-delete-status" data-status={req.status}>
               <p className="acd-line"><Check size={16} aria-hidden="true" /> {req.status === "requested" ? `Requested on ${day(req.at)}.` : req.status === "acknowledged" ? `Requested on ${day(req.at)}. GS2 has seen your request and will contact you.` : req.status === "declined" ? `Requested on ${day(req.at)}. GS2 has answered this request; nothing was deleted.` : `Requested on ${day(req.at)}.`}</p>
-              <p className="hint" style={{ margin: "0 0 8px" }}>Nothing has been deleted. Your account, rounds and competitions are exactly as they were.</p>
+              <p className="hint" style={{ margin: "0 0 8px" }}>Nothing has been deleted.</p>
               <button className="ghostbtn acd-btn" data-testid="acct-delete-withdraw" disabled={busy === "withdraw"} onClick={withdraw}>{open ? "Withdraw request" : "Clear this request"}</button>
             </div>
           ) : (<>
-            <p className="hint" style={{ margin: "0 0 8px" }}>Ask GS2 to delete your account and its data. Your request is reviewed by a person first, and nothing is removed until then.</p>
+            <p className="hint" style={{ margin: "0 0 8px" }}>A person reviews your request. Nothing is deleted until then.</p>
             <button className="ghostbtn acd-btn acd-del" data-testid="acct-delete-ask" disabled={busy === "ask"} onClick={ask}><Trash2 size={16} /> Ask to delete my account</button>
           </>)}
       </div>

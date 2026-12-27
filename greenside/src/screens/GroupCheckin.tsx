@@ -1,4 +1,5 @@
 import HomeLink from "../components/ui/HomeLink";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Flag, MapPin, Check, AlertTriangle, ChevronRight, User, RotateCcw } from "lucide-react";
 import { getAccount, authHeaders } from "../lib/account";
@@ -48,6 +49,7 @@ export default function GroupCheckin() {
   }, [call]);
 
   useEffect(() => { if (!p) { setState("notfound"); return; } load(); /* eslint-disable-next-line */ }, [load]);
+  useRefresh(load, !!p && state === "ok");
   useEffect(() => { const t = setInterval(() => { if (mounted.current && state === "ok") load(); }, 8000); return () => clearInterval(t); }, [load, state]);
 
   const toggle = async (g: G) => {
@@ -152,7 +154,7 @@ export default function GroupCheckin() {
           Open group scorecard <ChevronRight size={18} />
         </button>
         {notice && <p className="gci-notice">{notice}</p>}
-        <p className="gci-hint">Check-in records that you've arrived. Your scorecard opens from your personal scoring invitation.</p>
+        <p className="gci-hint">Your scorecard opens from your scoring invitation.</p>
       </div>
     </div>
   );

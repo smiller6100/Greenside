@@ -31,16 +31,15 @@ export default function ClaimCourse({ onClose, onSent }: { onClose: () => void; 
     finally { setBusy(false); }
   };
   return (
-    <Sheet title="Claim this course" subtitle="Tell GS2 you represent a course" onClose={onClose} dirty={dirty} testId="claim-course">
+    <Sheet title="Claim this course" subtitle="GS2 reviews every claim. This does not change your access." onClose={onClose} dirty={dirty} testId="claim-course">
       {done ? (
         <div className="clm" data-testid="claim-sent">
           <p className="clm-ok">Your claim is recorded.</p>
-          <p className="clm-note">A person at GS2 will review it and contact you. Sending a claim does not change what you can do in GS2.</p>
+          <p className="clm-note">A person at GS2 will review it and contact you.</p>
           <button className="primary" onClick={onClose}>Done</button>
         </div>
       ) : (
         <form className="clm" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          <p className="clm-note">GS2 checks every claim before a course is handed to anyone. Sending this does not change your access.</p>
           <label className="clm-f"><span>Course name</span><input value={f.courseName} onChange={set("courseName")} maxLength={100} data-testid="claim-course-name" autoComplete="organization" /></label>
           <label className="clm-f"><span>Town or city</span><input value={f.where} onChange={set("where")} maxLength={100} data-testid="claim-where" /></label>
           <label className="clm-f"><span>Your role at the course</span><input value={f.role} onChange={set("role")} maxLength={80} placeholder="e.g. Head professional" data-testid="claim-role" /></label>

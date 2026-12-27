@@ -1,8 +1,10 @@
 import { teamPairLabels } from "../lib/teamLabels";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useState, useEffect, useRef, useMemo } from "react";
 import { catLabel } from "../lib/teeCat";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import DeleteComp from "../components/ui/DeleteComp"; import { forgetDeleted } from "../lib/compDelete"; import { isArchived } from "../lib/archive"; import ArchivedFold from "../components/ui/ArchivedFold"; // P15-E
 import { askConfirm } from "../components/ui/ask9"; // WSF: removing a golfer asks first
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode, Play, Lock, Shield, Smartphone } from "lucide-react";
@@ -19,6 +21,8 @@ import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { AccountRequired } from "../components/AccountRequired";
 import { mgmtGrant, isGrant, dropStaffGrant, keepStaffGrant, staffGrant, syncMgmt } from "../lib/compContext"; // CTX9
 import HoleExperience from "../components/hole/HoleExperience";
+import HoleStandingLine from "../components/hole/HoleStandingLine"; // P15-A
+import { cupStandings } from "../lib/holeStanding";
 import { useHoleGeometry } from "../components/hole/useHoleGeometry";
 import { useHoleNav } from "../components/hole/useHoleNav";
 import { useHoleGps } from "../components/hole/useHoleGps";
@@ -174,21 +178,23 @@ function CupHome() {
   const [cups, setCups] = useState<any[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [joinCode, setJoinCode] = useState("");
+  const [turn, setTurn] = useState(0), told = useRef<() => void>(() => {});
+  useRefresh(() => new Promise<void>((z) => { told.current(); told.current = z; setTurn((n) => n + 1); }));
   useEffect(() => {
     let alive = true;
     (async () => {
       if (getAccount()) { try { await syncDown(); } catch { /* */ } } // pull cups saved to the account on other devices
       const mine = getMyCups();
       if (!alive) return;
-      if (!mine.length) { setCups([]); return; }
+      if (!mine.length) { setCups([]); told.current(); return; }
       const loaded = await Promise.all(mine.map(async (c) => {
-        try { const r = await compFetch("/api/cup/" + c.code); if (!r.ok) return { code: c.code, name: c.name, gone: true }; const s = await r.json(); if (migrateClubCup(c.code, s)) return null; return { code: c.code, name: s.name, teams: s.teams, score: scoreCup(s) }; }
+        try { const r = await compFetch("/api/cup/" + c.code); if (!r.ok && ((await r.clone().json().catch(() => null)) as any)?.error === "deleted") { forgetDeleted({ kind: "cup", code: c.code }); return null; } /* P15-E */ if (!r.ok) return { code: c.code, name: c.name, gone: true }; const s = await r.json(); if (migrateClubCup(c.code, s)) return null; return { code: c.code, name: s.name, teams: s.teams, score: scoreCup(s) }; }
         catch { return { code: c.code, name: c.name, offline: true }; }
       }));
-      if (alive) setCups(loaded.filter(Boolean));
+      if (alive) { setCups(loaded.filter(Boolean)); told.current(); }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [turn]);
 
   if (creating) return <CupCreate onBack={() => setCreating(false)} />;
 
@@ -204,11 +210,11 @@ function CupHome() {
         </div>
 
         {cups === null ? <p className="hint" style={{ textAlign: "center", marginTop: 18 }}><span className="spin sm" /> Loading your cups…</p> : cups.length === 0 ? (
-          <p className="hint" style={{ textAlign: "center", marginTop: 18 }}>No cups yet. Create one for your next guys' trip, or join with a code.</p>
+          <p className="hint" style={{ textAlign: "center", marginTop: 18 }}>No cups yet.</p>
         ) : (
           <div className="cuphome-list">
             <div className="cup-sub" style={{ marginTop: 18 }}><Trophy size={14} /> My cups</div>
-            {cups.map((c) => (
+            {(() => { const Row = (c: any) => (
               <button key={c.code} className="cuphome-item" onClick={() => { location.hash = "#/cup/" + c.code; }}>
                 <div className="chi-main">
                   <b>{c.name}</b>
@@ -224,7 +230,7 @@ function CupHome() {
                 )}
                 {c.gone && <span className="chi-x" onClick={(e) => { e.stopPropagation(); forgetMyCup(c.code); setCups((cs) => (cs || []).filter((x) => x.code !== c.code)); }}><X size={14} /></span>}
               </button>
-            ))}
+            ); return <>{cups.filter((c) => !isArchived("cup", c.code)).map(Row)}<ArchivedFold n={cups.filter((c) => isArchived("cup", c.code)).length}>{cups.filter((c) => isArchived("cup", c.code)).map(Row)}</ArchivedFold></>; })()}
           </div>
         )}
       </div>
@@ -250,7 +256,7 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
   const [rulesOpen, setRulesOpen] = useState(false);
   const [course, setCourse] = useState<any>(null);
   const [picking, setPicking] = useState(false);
-  const [playing, setPlaying] = useState(!!acct && !club); // COURSE-COMP: club staff usually run, not play
+  const [playing, setPlaying] = useState(!!acct && !club); // P15-E: a club Cup is run by its staff, never played in as staff
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -272,7 +278,7 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
           if (jr.ok && jd.token) { localStorage.setItem("gs:cup:" + d.code + ":ptoken", jd.token); localStorage.setItem("gs:cup:" + d.code + ":me", jd.id); markCupBinding(d.code, "seat"); }   // CUP3 tag
         } catch { /* */ }
       }
-      if (!club || (playing && acct)) addMyCup(d.code, name.trim() || "Ryder Cup"); // CTX9: a club Cup is personal only for staff who play in it
+      if (!club) addMyCup(d.code, name.trim() || "Ryder Cup"); // CTX9: a club Cup is listed in Course Management
       location.hash = eventHash("cup", d.code, club || "");
     } catch { setErr("Couldn't create the Cup — check your connection and try again."); } finally { setBusy(false); }
   };
@@ -289,7 +295,6 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
     <div className="gs"><div className="frame home">
       <header className="dash-head"><button className="backbtn" onClick={() => { onBack ? onBack() : (location.hash = ""); }} aria-label="Back"><ChevronLeft size={20} /></button><h2>{club ? "New club Ryder Cup" : "New Cup"}</h2><span /></header>
       <div className="panel wsb-create">
-        <p className="cup-intro"><Trophy size={15} /> {club ? "A Ryder Cup your club runs: your staff manage teams, sessions, pairings and results from Course management. Same live match status and Cup score golfers know." : "Team match play for your golf weekend — Four-Ball, Foursomes and Singles sessions, live match status and a running Cup score."}</p>
 
         <div className="field"><span>Event name</span><input className="dash-pw" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Fall Classic 2026" /></div>
 
@@ -313,7 +318,7 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
           </button>
         </div>
 
-        {acct && (
+        {acct && !club && (
           <div className="field"><span>You</span>
             <button className={`wsb-row wsb-toggle ${playing ? "on" : ""}`} role="switch" aria-checked={playing} onClick={() => setPlaying(!playing)}>
               <span className={`wsb-check ${playing ? "on" : ""}`} aria-hidden="true">{playing && <Check size={13} />}</span>
@@ -347,7 +352,6 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
 
         {err && <div className="cup-saveerr" role="alert">{err}</div>}
         <button className="primary" disabled={busy} onClick={create}>{busy ? "Creating…" : "Create the Cup"}</button>
-        <p className="hint">Next: invite golfers, set teams and pairings. Everything here can be changed later in setup.</p>
       </div>
     </div></div>
   );
@@ -367,7 +371,7 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
   const [conn, setConn] = useState<"connecting" | "online" | "offline">("connecting");
   // OWNER5-HOLE — before the first state arrives, a closed socket is either an unknown code (the Cup answers 404:
   // stop retrying, say so, offer a way out) or no connection (keep retrying, say so after a few tries).
-  const [missing, setMissing] = useState<"" | "notfound" | "unreachable" | "testonly">("");
+  const [missing, setMissing] = useState<"" | "notfound" | "unreachable" | "testonly" | "deleted">("");
   const [retryKey, setRetryKey] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   const token = useRef<string>("");
@@ -464,6 +468,8 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
 
   // CTX9 — a staff socket proves WHICH account presents the grant (the server honours a grant only from its own account).
   // Sent on connect and again after an account switch in this or another tab; signed out = an empty proof.
+  // Pull to refresh: the board is pushed over the socket, so a dropped socket is opened again and the server is asked once.
+  useRefresh(async () => { if (wsRef.current?.readyState !== WebSocket.OPEN) setRetryKey((k) => k + 1); return (await compFetch("/api/cup/" + code)).ok; }, !!state);
   const staffHello = (ws: WebSocket) => { const a = getAccount(); try { ws.send(JSON.stringify({ type: "staffHello", token: token.current || undefined, acctId: a?.id || "", acctSecret: a?.secret || "" })); } catch { /* */ } };
   useEffect(() => { const ws = wsRef.current; if (ws && ws.readyState === WebSocket.OPEN && (isGrant(token.current) || stateRef.current?.clubRun)) staffHello(ws); /* eslint-disable-next-line */ }, [acctKey]);
   useEffect(() => {
@@ -479,6 +485,7 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
       // the server handles messages concurrently, so anything sent alongside the proof could be dropped.
       let helloSent = false, identifyOnState = false;
       const sbxHello = (): boolean => { const a = getAccount(); if (!a) return false; helloSent = true; identifyOnState = true; try { ws.send(JSON.stringify({ type: "sbxHello", acctId: a.id, acctSecret: a.secret })); } catch { /* */ } return true; };
+      const cupGone = () => { refused = true; forgetDeleted({ kind: "cup", code }); setState(null); setMissing("deleted"); try { ws.close(); } catch { /* */ } }; // P15-E
       const sbxStop = () => { refused = true; setMissing("testonly"); sbxCompMark(code, false); try { ws.close(); } catch { /* */ } };
       ws.onopen = () => {
         if (!alive) return;
@@ -500,6 +507,7 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
           const d = JSON.parse(e.data);
           if (d.type === "sbxAuth") { if (helloSent) return; if (sbxHello()) sbxCompMark(code, true); else sbxStop(); return; }
           if (d.type === "sbxDenied") { sbxStop(); return; }
+          if (d.type === "deleted") { cupGone(); return; }
           if (d.type === "state" && identifyOnState) { identifyOnState = false; identify(); }
           if (d.type === "state") { gotState = true; setMissing(""); setState(d.state); if (seatsOpenRef.current && token.current) try { ws.send(JSON.stringify({ type: "seatList", token: token.current })); } catch { /* */ } }
           else if (d.type === "ack") { setLastAck({ reqId: d.reqId, ok: !!d.ok, reason: d.reason, ts: Date.now() }); void opsRef.current?.onAck(d); }
@@ -524,12 +532,12 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
       ws.onclose = () => {
         if (!alive || refused) return;
         setConn("offline");
-        if (gotState) { setTimeout(connect, 1500); return; }
+        if (gotState) { gotState = false; setTimeout(connect, 1500); return; } // P15-E: if the next attempt fails too, ask whether the Cup still exists
         // OWNER5-HOLE — never had the Cup: ask whether it exists before retrying forever.
         misses++;
         compFetch("/api/cup/" + encodeURIComponent(code)).then((r) => {
           if (!alive) return;
-          if (r.status === 404) { setMissing("notfound"); return; }   // unknown code: stop
+          if (r.status === 404) { void r.json().catch(() => null).then((x: any) => { if (!alive) return; if (x?.error === "deleted") cupGone(); else setMissing("notfound"); }); return; }   // unknown code: stop
           if (misses >= 3) setMissing("unreachable");
           setTimeout(connect, 1500);
         }).catch(() => { if (!alive) return; if (misses >= 3) setMissing("unreachable"); setTimeout(connect, 1500); });
@@ -584,14 +592,15 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
     setTimeout(() => { void opsRef.current?.refresh(); void opsRef.current?.replay(); }, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [acctKey]);
-  const mePlayer = state?.roster?.find((p: any) => p.id === meId.current) || null;
+  // P15-E — Course Management runs the Cup; it never plays in it. A manager's own seat, if they have one, is used from My cups.
+  const seatPlayer = state?.roster?.find((p: any) => p.id === meId.current) || null;
+  const mePlayer = cm ? null : seatPlayer;
   useEffect(() => { if (mePlayer && invite) { try { localStorage.removeItem("gs:cup:" + code + ":invite"); } catch { /* */ } } }, [!!mePlayer, invite, code]);
   // My role: commissioner (holds the token), captain of a team, or ordinary player.
   const myCaptainTeam: "A" | "B" | null = state?.captains?.A === meId.current ? "A" : state?.captains?.B === meId.current ? "B" : null;
   const canSetup = isAdmin || !!myCaptainTeam;
   // Never re-ask what GS2 knows: a signed-in golfer's name and handicap index prefill the join card.
   const [joinName, setJoinName] = useState(acct?.name || ""); const [joinHcp, setJoinHcp] = useState(() => { const sd = acct ? getHcpSeed() : null; return sd && Number.isFinite(sd.index) ? String(Math.max(0, Math.round(sd.index * 10) / 10)) : ""; }); // CUP9: the exact index (one decimal)
-  const [selfJoin, setSelfJoin] = useState(false); // [DESK8] club Cup staff: "I'm playing too" opens the join form in setup
   const doJoin = () => {
     const n = joinName.trim(); if (!n) return;
     let id = meId.current;
@@ -643,11 +652,11 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
         </header>
         <div className="cup-missing" role="alert">
           <Trophy size={22} aria-hidden="true" />
-          <b>{missing === "notfound" ? "We couldn't find that Cup" : "Can't reach the Cup right now"}</b>
-          <span>{missing === "notfound" ? <>No Cup uses the code <code>{code}</code>. Check the code or the link you were sent, or ask the commissioner for a new invite.</> : "Check your connection. GS2 keeps trying in the background."}</span>
+          <b>{missing === "deleted" ? "This Ryder Cup was deleted" : missing === "notfound" ? "We couldn't find that Cup" : "Can't reach the Cup right now"}</b>
+          <span>{missing === "deleted" ? "Rounds you saved stay in your History." : missing === "notfound" ? <>No Cup uses the code <code>{code}</code>. Check the code or the link you were sent, or ask the commissioner for a new invite.</> : "Check your connection. GS2 keeps trying in the background."}</span>
           <div className="cup-missing-acts">
             {missing === "unreachable" && <button className="primary" onClick={() => setRetryKey((k) => k + 1)}><RefreshCw size={16} style={{ marginRight: 6, verticalAlign: "-3px" }} /> Try again</button>}
-            <button className={missing === "notfound" ? "primary" : "ghostbtn"} onClick={() => { location.hash = ""; }}>Back to Home</button>
+            <button className={missing === "unreachable" ? "ghostbtn" : "primary"} onClick={() => { location.hash = ""; }}>Back to Home</button>
           </div>
         </div>
       </div></div>
@@ -662,7 +671,7 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
     return <MatchView key={mt.id + "|" + acctKey} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} resultFor={resultFor} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} ops={ops} initialTab={openTab} />;
   }
 
-  const myId = meId.current;
+  const myId = cm ? "" : meId.current;
   const goSetup = () => setView("setup");
   const openSeats = (id: string | null) => { setRotated(null); setSeatErr(""); setSeatFocus(id); setSeatsOpen(true); };
 
@@ -682,7 +691,7 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
       {conn !== "online" && (
         <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> {offlineCopy(ops)}</>}</div>
       )}
-      {cm && <CmStrip>{mePlayer && <span className="ctx9-note">You also play: it's in My cups</span>}</CmStrip>}{/* P13-NAV */}
+      {cm && <CmStrip>{seatPlayer && <span className="ctx9-note">You also play: it's in My cups</span>}</CmStrip>}{/* P13-NAV */}
       <CupOpsSummary ops={ops} conn={conn} hub />
       {cinv && ( /* [COMMISH] commissioner invite landing */
         <div className="cup-join cmx-accept" data-testid="commish-accept">
@@ -705,15 +714,13 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
       {!mePlayer && !isAdmin && inviteState === "none" && (
         <div className="cup-invite-note">You're following this Cup. Golfers join by invitation from the commissioner.</div>
       )}
-      {/* [DESK8] staff running a CLUB Cup are not asked to join it on the board; in setup they get an explicit "I'm playing too" */}
-      {!mePlayer && isAdmin && state.clubRun && view === "setup" && !selfJoin && <button className="ghostbtn d8-playtoo" onClick={() => setSelfJoin(true)}><Users size={15} /> I'm playing too</button>}
       {!mePlayer && !isAdmin && !acct && (inviteState === "valid" || inviteState === "checking") && view !== "setup" && (
         <AccountRequired title="Sign in to join this Cup" body="You're invited. Ryder Cups use your GS2 account, so your matches, scores and history stay with you on every device." testId="cup-join-account-required" />
       )}
-      {!mePlayer && (isAdmin || (!!acct && (inviteState === "valid" || inviteState === "checking"))) && (isAdmin && state.clubRun ? view === "setup" && selfJoin : view !== "setup") && (
+      {!cm && !mePlayer && (isAdmin || (!!acct && (inviteState === "valid" || inviteState === "checking"))) && view !== "setup" && (
         <div className="cup-join">
-          <div className="cj-h"><Users size={15} /> {isAdmin && state.clubRun ? "I'm playing too" : "Join this Cup"}</div>
-          <p>{isAdmin ? (state.clubRun ? "Add yourself to the roster so you can be put on a team." : "Playing too? Add yourself so you can be put on a team.") : "You're invited. Add your name and handicap to join."}</p>
+          <div className="cj-h"><Users size={15} /> Join this Cup</div>
+          <p>{isAdmin ? "Playing too? Add yourself so you can be put on a team." : "You're invited. Add your name and handicap to join."}</p>
           <div className="pf-coderow">
             <input className="dash-pw" style={{ margin: 0, flex: 2 }} value={joinName} onChange={(e) => setJoinName(e.target.value)} placeholder="Your name" />
             <input className="dash-pw" style={{ margin: 0, width: 56, flex: "none", textAlign: "center" }} value={joinHcp} onChange={(e) => setJoinHcp(e.target.value.replace(/[^0-9.]/g, "").replace(/^(\d*\.?\d?).*$/, "$1"))} placeholder="hcp" inputMode="decimal" aria-label="Handicap index" />
@@ -725,7 +732,7 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
 
       {view === "setup" && isAdmin && denied && !inviteOpen && <div className="cup-saveerr wsb-denied" role="alert">{denied}<button className="linkbtn" onClick={() => setDenied("")} aria-label="Dismiss">Dismiss</button></div>}
       {view === "setup" && canSetup ? (
-        <CupSetup code={code} state={state} send={send} isAdmin={isAdmin} captainTeam={myCaptainTeam} meId={meId.current} onInvite={() => setInviteOpen(true)} lastAck={lastAck} onOpenMatch={openMatch} onSeats={() => openSeats(null)} ops={ops} />
+        <CupSetup code={code} state={state} send={send} isAdmin={isAdmin} captainTeam={myCaptainTeam} meId={meId.current} onInvite={() => setInviteOpen(true)} lastAck={lastAck} onOpenMatch={openMatch} onSeats={() => openSeats(null)} ops={ops} del={isAdmin ? { kind: "cup", code, orgId: cm || undefined, token: cm ? undefined : token.current } : undefined} />
       ) : (
         <CupHub code={code} state={state} meId={myId} isAdmin={isAdmin} captainTeam={myCaptainTeam}
           onOpenMatch={openMatch} onOpenCard={openCard} onSetup={canSetup ? goSetup : undefined}
@@ -878,7 +885,7 @@ function CaptainSetup({ state, send, captainTeam, meId }: any) {
       {state.teamMode === "draft" ? (
         <DraftPanel state={state} send={send} isAdmin={false} captainTeam={captainTeam} meId={meId} />
       ) : (
-        <p className="hint" style={{ textAlign: "center" }}>The commissioner is assigning teams directly. Your squad appears below as it fills in.</p>
+        <p className="hint" style={{ textAlign: "center" }}>The commissioner is setting the teams.</p>
       )}
       <TeamColumns state={state} />
     </div>
@@ -887,7 +894,7 @@ function CaptainSetup({ state, send, captainTeam, meId }: any) {
 
 // What the commissioner sees: a readiness checklist — each item shows done / still-to-do and opens
 // its editor inline. Starts expanded on the first incomplete step.
-function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenMatch, onSeats, ops }: any) {
+function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenMatch, onSeats, ops, del }: any) {
   const unassigned = state.roster.filter((p: any) => !p.team);
   const draftMode = state.teamMode === "draft";
   // Manual A/B buttons are available except while a draft is actively on the clock — so the
@@ -950,7 +957,6 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
               <button className={(state.statEntryMode || "personal") === "personal" ? "on" : ""} onClick={() => send({ type: "meta", statEntryMode: "personal" })}>Each logs their own</button>
               <button className={state.statEntryMode === "group" ? "on" : ""} onClick={() => send({ type: "meta", statEntryMode: "group" })}>Anyone in the match</button>
             </div>
-            <p className="hint" style={{ margin: "6px 2px 0" }}>Optional per-hole putts &amp; fairways for Singles and Four-Ball — doesn't affect match results.</p>
           </>
         )}
       </>
@@ -964,7 +970,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
     if (key === "course") return (
       <>
         <CoursePicker state={state} send={send} />
-        <p className="hint" style={{ margin: "6px 2px 0" }}>Each session uses this unless you set a different course on the session (for a resort weekend across more than one course). A session locks to its course once scores are entered.</p>
+        <p className="hint" style={{ margin: "6px 2px 0" }}>Used by every session unless you set another course on it.</p>
       </>
     );
     if (key === "teams") return (
@@ -983,7 +989,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
           {rosterCount > 0 && <button className="wsb-seatsbtn" onClick={onSeats}><Smartphone size={15} aria-hidden="true" /> Seats &amp; devices</button>}
           {rosterCount > 0 && <button className="cup-hcps" data-testid="cup-hcps" onClick={() => setHcpOpen(true)}>Handicaps{noHcps > 0 && <em className="hcp-none">{noHcps} not set</em>}</button>}
         </div>
-        {state.teamMode === "draft" && !!state.draft?.turn && <p className="hint" style={{ margin: "6px 2px 0" }}>The draft is on the clock — golfers you add go into the draft pool.</p>}
+        {state.teamMode === "draft" && !!state.draft?.turn && <p className="hint" style={{ margin: "6px 2px 0" }}>Golfers you add go into the draft pool.</p>}
         <TeamColumns state={state} send={send} />
         {unassigned.length > 0 && (
           <div className="cup-unassigned">
@@ -1009,7 +1015,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
             ))}
           </div>
         )}
-        {rosterCount === 0 && <p className="hint" style={{ marginTop: 8 }}>Only golfers you invite can join. Add them from your friends, or send your invite link by text, email or QR code — names appear here as they join.</p>}
+        {rosterCount === 0 && <p className="hint" style={{ marginTop: 8 }}>No golfers yet. Only golfers you invite can join.</p>}
       </>
     );
     return (
@@ -1036,6 +1042,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
           {open === it.key && <div className="cuc-body">{section(it.key)}</div>}
         </div>
       ))}
+      {del && <DeleteComp comp={del} final={final || !!(state as any).officialAt} name={state.name} onDeleted={() => { if (!backToCourseMgmt()) location.hash = "#/cup"; }} />}
     </div>
   );
 }
@@ -1250,7 +1257,7 @@ function CaptainPicker({ state, send }: any) {
           </select>
         </div>
       ))}
-      {state.roster.length === 0 && <p className="hint">Nobody's joined yet. Invite golfers below — names show up here as they join, then pick your captains.</p>}
+      {state.roster.length === 0 && <p className="hint">No golfers yet.</p>}
     </div>
   );
 }
@@ -1552,8 +1559,11 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       sub={`${fmtLabel(mt.format)}${teamBall ? " (team ball)" : ""}${sess ? " · " + sess.name : ""} · ${course.name}${course.teeName ? ` · ${course.teeName} tees` : ""}`} />
   );
 
+  const people = (ids: string[]) => ids.map((id) => ({ id, name: rosterById[id]?.name || "Golfer" }));
+  const standing = { list: cupStandings(result, { format: fmtLabel(mt.format), a: people(mt.sideA), b: people(mt.sideB), meId, h }) }; // P15-A
   const adapter: HoleFormatAdapter = {
     kind: "cup",
+    standing,
     label: fmtLabel(mt.format),
     ballMode: teamBall ? "team" : "individual",
     players: glPlayers,
@@ -1576,7 +1586,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         {teamBall ? stepper("B", teamNames(mt.sideB, rosterById) + " (team ball)", state.teams.B.color) : mt.sideB.map((id: string) => stepper(id, rosterById[id]?.name || "—", state.teams.B.color))}
         <div className="mv-holebar hx-nomap-nav">
           <button className="backbtn" disabled={!hnav.canPrev} onClick={hnav.prev} aria-label="previous hole"><ChevronLeft size={20} /></button>
-          <div className="mv-holemid"><b>Hole {hole.num}</b><span>Par {hole.par} · SI {hole.si}</span></div>
+          <HoleStandingLine {...standing} hole={`Hole ${hole.num}, par ${hole.par}, stroke index ${hole.si}`}><div className="mv-holemid"><b>Hole {hole.num}</b><span>Par {hole.par} · SI {hole.si}</span></div></HoleStandingLine>
           <button className="backbtn" disabled={!hnav.canNext} onClick={hnav.next} aria-label="next hole"><ChevronRight size={20} /></button>
         </div>
       </div>
@@ -1697,7 +1707,6 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
               );
             })}
             {state.matches.length === 0 && <p className="hint" style={{ margin: "6px 2px" }}>No matches yet.</p>}
-            <p className="hint" style={{ margin: "10px 2px 0" }}>Tap any match to see its live scorecard. You can only enter scores for your own match.</p>
           </div>
         )
       ) : (

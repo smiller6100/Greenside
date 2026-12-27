@@ -66,9 +66,6 @@ button.fc-who { cursor: pointer; }
 .fc-list .pf-fav { width: 34px; height: 34px; font-size: 14px; }
 .fc-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .fc-acts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.fr-ask b { font-size: 16px; color: var(--ink); }
-.fr-ask p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: var(--mut); }
-.fr-ask { margin-top: 16px; }
 .fr-tag { font-style: normal; font-size: 13.5px; font-weight: 700; color: var(--mut); align-self: center; }
 .fr-hub .rm { width: 44px; height: 44px; }
 .fr-blank { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 26px 16px; text-align: center; color: var(--mut); }

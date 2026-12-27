@@ -34,6 +34,7 @@ const base = `http://127.0.0.1:${PORT}`;
 // P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
 const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 
+const SUM = '[data-testid="lc-sum"]';
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -187,7 +188,7 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
 // ===== 3. Legacy deep links + preserved golfer links =====
 {
   const ctx = await ctxFor(owner, 1280, 860); const pg = await ctx.newPage();
-  await timed("legacy_clubhouse_to_live", pg, "#/clubhouse", ".inav-sum");
+  await timed("legacy_clubhouse_to_live", pg, "#/clubhouse", SUM);
   ok(/#\/org\/live$/.test(pg.url()), `#/clubhouse lands on Course Management Live Course (${pg.url().split("#")[1]})`);
   ok(await pg.locator(".cm-top h1", { hasText: "Live Course" }).count() === 1, "Live Course is open");
   await timed("legacy_outing_to_builder", pg, "#/outing", ".inav-builder");
@@ -227,7 +228,7 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
   await pg.goto(`${base}/#/clubhouse`, { waitUntil: "load" }); await sleep(1500);
   ok(/#\/org\/live$/.test(pg.url()), "golfer's old #/clubhouse link redirects too");
   const t = await pg.evaluate(() => document.body.innerText);
-  ok(!/Amy|Cara|Vera|Member-Guest|Club Championship|groups out/i.test(t) && await pg.locator(".inav-sum").count() === 0, "…but shows no club data (the server refuses the board; the page offers create / join)");
+  ok(!/Amy|Cara|Vera|Member-Guest|Club Championship|groups out/i.test(t) && await pg.locator(SUM).count() === 0, "…but shows no club data (the server refuses the board; the page offers create / join)");
   await pg.screenshot({ path: join(SHOTS, "mobile_390_signature_golfer_old_clubhouse_link.png") });
   await ctx.close();
 }
@@ -237,23 +238,23 @@ const EXPECT_KINDS = { Outing: 2, Tournament: 2, "Ryder Cup": 1 };
 for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["coastal", "apex", "lowpower"]) {
   if (w === 390 && mode === "lowpower") continue;
   const ctx = await ctxFor(owner, w, h, mode); const pg = await ctx.newPage();
-  await timed(`live_${w}_${mode}`, pg, "#/org/live", ".inav-sum");
+  await timed(`live_${w}_${mode}`, pg, "#/org/live", SUM);
   await sleep(600);
-  const kpi = await pg.$$eval(".inav-kpi", (xs) => xs.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
-  const chips = await pg.$$eval(".inav-chip", (xs) => Object.fromEntries(xs.map((x) => [x.getAttribute("data-src"), Number(x.querySelector("b")?.textContent)])));
+  const kpi = (await pg.locator(SUM).innerText()).replace(/\s+/g, " ").trim();
   if (mode === "coastal" && w === 1280) {
-    ok(kpi.length === 3 && /group/.test(kpi[0]) && /golfer/.test(kpi[1]) && /event/.test(kpi[2]), `summary: groups / golfers / events (${kpi.join(" · ")})`);
-    ok(chips.cup === 1 && !chips.everyday && chips.outing >= 1, `summary by format: the Cup match once, its everyday duplicate not listed (${JSON.stringify(chips)})`);
-    ok(await pg.locator(".inav-note", { hasText: "counted once" }).count() === 1, "summary explains the fold (counted once)");
-    const ev = await pg.$$eval(".inav-ev", (xs) => xs.map((x) => x.getAttribute("data-ev")));
-    ok(ev.length >= 1 && ev.every((k) => ["measured", "reported", "score-entry", "estimate"].includes(k)) && await pg.locator(".inav-ev[title]").count() === ev.length, `evidence chips with explanations (${ev})`);
+    ok(/^\d+ groups? \d+ golfers? \d+ events?/.test(kpi), `summary: groups / golfers / events (${kpi})`);
+    await pg.getByRole("button", { name: "Groups and pace" }).click();
+    const src = await pg.$$eval(".cm-gtable [data-src]", (xs) => xs.map((x) => x.getAttribute("data-src"))); const lc = await pg.locator('[data-testid="live-course"]').getAttribute("data-groups");
+    ok(src.filter((x) => x === "cup").length === 1 && !src.includes("everyday") && src.includes("outing") && src.length === Number(lc), `groups list: the Cup match once, its everyday duplicate not listed, and as many rows as the summary says (${src}; ${lc})`);
+    ok(!(await pg.locator(".inav-unsure").count()), "a proven duplicate needs no note: the group is simply there once");
+    await pg.locator(".lc-namebtn").first().click(); ok(await pg.locator('[data-testid="lc-detail"] .pv-tag[data-prov]').count() === 1, "a group's panel says what its pace is based on");
     ok(!(await pg.evaluate(() => document.body.innerText)).includes(cc.code) && !(await pg.evaluate(() => document.body.innerText)).includes(pv.code), "Live Course: no shared code on screen");
   }
-  const cr = await pg.evaluate(CONTRAST, [".inav-kpi span", ".inav-kpi b", ".inav-chip", ".inav-ev", ".inav-note"]);
+  const cr = await pg.evaluate(CONTRAST, [".lc-sum b", ".lc-sum span", ".lc-upd", ".lc-tabs button", ".lc-legend b", ".lc-legend span"]);
   const bad = cr.filter((x) => x.r < 4.5);
   ok(cr.length >= 5 && !bad.length, `[${w}/${mode}] summary text contrast >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
-  ok(await pg.evaluate(() => { const s = document.querySelector(".inav-sum"); return !!s && s.scrollWidth <= s.clientWidth + 1; }), `[${w}/${mode}] summary does not overflow`);
-  await pg.locator(".inav-sum").screenshot({ path: join(SHOTS, `${w === 1280 ? "desktop_1280" : "mobile_390"}_${mode}_live_summary.png`) }).catch(() => {});
+  ok(await pg.evaluate(() => { const s = document.querySelector('[data-testid="lc-sum"]'); return !!s && s.scrollWidth <= s.clientWidth + 1; }), `[${w}/${mode}] summary does not overflow`);
+  await pg.locator(SUM).screenshot({ path: join(SHOTS, `${w === 1280 ? "desktop_1280" : "mobile_390"}_${mode}_live_summary.png`) }).catch(() => {});
   await pg.screenshot({ path: join(SHOTS, `${w === 1280 ? "desktop_1280" : "mobile_390"}_${mode}_live.png`) });
   // clubhouse board (the TV payload) — every format once, generic labels only
   if (w === 1280) {
@@ -273,13 +274,13 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["coastal", "
 // 320 px Live Course and large accessibility text
 {
   const ctx = await ctxFor(owner, 320, 700); const pg = await ctx.newPage();
-  await pg.goto(`${base}/#/org/live`, { waitUntil: "load" }); await pg.waitForSelector(".inav-sum", { timeout: 15000 }); await sleep(500);
-  ok(await pg.evaluate(() => { const s = document.querySelector(".inav-sum"); return !!s && s.getBoundingClientRect().right <= window.innerWidth + 1 && s.scrollWidth <= s.clientWidth + 1; }), "320 px: the summary fits");
+  await pg.goto(`${base}/#/org/live`, { waitUntil: "load" }); await pg.waitForSelector(SUM, { timeout: 15000 }); await sleep(500);
+  ok(await pg.evaluate(() => { const s = document.querySelector('[data-testid="lc-sum"]'); return !!s && s.getBoundingClientRect().right <= window.innerWidth + 1 && s.scrollWidth <= s.clientWidth + 1; }), "320 px: the summary fits");
   // Every text at exactly twice its own size (WCAG 1.4.4). A percentage on every nested element multiplied up instead,
   // to about three times at the innermost ones, so the result depended on which evidence chip was on the board.
-  await pg.evaluate(() => { const els = [...document.querySelectorAll(".inav-sum, .inav-sum *")]; const px = els.map((e) => parseFloat(getComputedStyle(e).fontSize)); els.forEach((e, i) => e.style.setProperty("font-size", px[i] * 2 + "px", "important")); }); await sleep(200);
-  ok(await pg.evaluate(() => { const s = document.querySelector(".inav-sum"); return !!s && s.scrollWidth <= s.clientWidth + 1; }), "320 px + larger text: the summary wraps instead of clipping");
-  await pg.locator(".inav-sum").screenshot({ path: join(SHOTS, "mobile_320_signature_live_summary_largetext.png") }).catch(() => {});
+  await pg.evaluate(() => { const els = [...document.querySelectorAll(".lc-top, .lc-top *")]; const px = els.map((e) => parseFloat(getComputedStyle(e).fontSize)); els.forEach((e, i) => e.style.setProperty("font-size", px[i] * 2 + "px", "important")); }); await sleep(200);
+  ok(await pg.evaluate(() => { const s = document.querySelector('[data-testid="lc-sum"]'); return !!s && s.scrollWidth <= s.clientWidth + 1; }), "320 px + larger text: the summary wraps instead of clipping");
+  await pg.locator(SUM).screenshot({ path: join(SHOTS, "mobile_320_signature_live_summary_largetext.png") }).catch(() => {});
   await ctx.close();
 }
 // builder at 390 (daylight)

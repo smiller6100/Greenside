@@ -126,7 +126,8 @@ try {
   await pg.waitForSelector(".ctx9-chip");
   ok(await isAdminView(pg), "1: the new club league opens in Course Management context with organizer controls");
   ok((await pg.locator(".ctx9-chip").innerText()).includes("Course Management"), "1: the screen says which context it is (Course Management)");
-  ok(await pg.locator("button:has-text(\"I'm playing too\")").count() === 1, "1: a staff member who doesn't play is offered 'I'm playing too' (explicit participation)");
+  // P15-E: Course Management runs the league and never plays in it (Package 9 offered "I'm playing too" here).
+  ok(await pg.locator("text=/playing too/i").count() === 0, "1: Course Management never offers its staff a place in the league they run");
   await shot(pg, "league_mgmt_390_signature");
   ok(!!(await staffTok(pg, MGR, "league", LCODE)), "1: the staff grant is kept in the account-scoped staff store");
   ok(!(JSON.parse(await pg.evaluate(() => localStorage.getItem("gs:leagues") || "[]"))).some((l) => l.code === LCODE), "1: nothing written to the personal league list");
@@ -142,9 +143,17 @@ try {
   await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.waitForSelector(".cc-switch");
   await pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); await pg.waitForSelector("button.cc-row");
   ok(await pg.locator("button.cc-row", { hasText: LNAME }).count() === 1, "2: Course Management lists the club league");
-  // ================================================================ 3. staff join as a golfer -> both contexts
+  // ================================================================ 3. the staff member joins with their personal account, from their own Leagues page -> both contexts
   await pg.locator("button.cc-row", { hasText: LNAME }).click(); await pg.waitForSelector(".ctx9-chip");
-  await pg.locator("button:has-text(\"I'm playing too\")").click();
+  await pg.getByRole("tab", { name: "Roster" }).click();
+  ok(await pg.locator('[data-testid="league-membership"]').count() === 0 && !/Your membership|Remove from my leagues/.test(await pg.locator(".lgx-panel").innerText()), "3: no personal membership card in the management view");
+  await pg.goto(`${base}/#/leagues`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".lgx-sec");
+  await pg.locator("#lgx-join").fill(LCODE); await pg.getByRole("button", { name: /^Join/ }).click();
+  await pg.waitForSelector(".lgx-tabs");
+  ok(!(await isAdminView(pg)), "3: joined from My leagues: the golfer view, no organizer controls");
+  await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cm-hero");
+  await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.waitForSelector(".cc-switch");
+  await pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); await pg.locator("button.cc-row", { hasText: LNAME }).click();
   await pg.waitForSelector(".ctx9-note", { timeout: 8000 }).catch(() => {});
   ok(await pg.locator(".ctx9-note").count() === 1 && await isAdminView(pg), "3: after joining, the management view stays admin and says it is also in My leagues");
   await shot(pg, "league_mgmt_playing_390_signature");
