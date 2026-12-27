@@ -236,6 +236,7 @@ bundle worker/_rv2_entry.ts           rv2_bundle.mjs   # RV2
 bundle worker/sharedMap.ts            sharedmap_bundle.mjs  # P12R3 shared-map identity / load / bank path (fail-closed tests)
 bundle worker/mapCenter.ts            mapcenter_bundle.mjs  # P12R3 Mapping Center store (module-level test on node:sqlite)
 bundle worker/sandboxSim.ts sandboxsim_bundle.mjs   # P13 (workstream D)
+bundle worker/_p15live_entry.ts p15live_bundle.mjs   # P15 (workstream F)
 bundle worker/displayCourse.ts displaycourse_bundle.mjs   # GAP3
 bundle worker/cardCorrect.ts          cardcorrect_bundle.mjs  # P12E round course / tee correction (pure validators)
 bundle worker/entitlements.ts         entitle_bundle.mjs  # P12 final (H) entitlement decision (pure)
@@ -426,6 +427,7 @@ run "P12R3 upgrade paths (Package 11 banked map that fails the card; round-2 pin
 run "P12R3 administrator geometry (far-from-course rule, audited override)" "node" worker/p12r3_admingeo_test.mjs
 run "P12F publish without imagery (audited acknowledgement) + course location from the workspace" "node" worker/p12f_noref_test.mjs
 run "P13 sandbox experience (simulation, audited reset, every test-club event isolated)" "node" worker/p13_sandbox_test.mjs
+run "P15 Live Course (who is out now, every format, one state, simulation, consent)" "node" worker/p15_live_test.mjs
 run "P13 canonical course identity across entry points; no admin access by selecting a course" "node" worker/p13_identity_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs

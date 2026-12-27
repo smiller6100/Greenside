@@ -280,6 +280,15 @@ export class League implements DurableObject {
         events: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, next: next ? { date: next.date, name: next.name || null } : null };
       return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name, code: meta.code, adminSecret: "", summary }); // FACSEC8: the shared secret never leaves
     }
+    // [P15-LIVE] Worker-internal: the rounds started from this league's weeks since `since` (codes only, for the club that
+    // owns the league; the Worker checks owner and environment, and each round names this league itself).
+    if (url.hostname === "do" && path.endsWith("/__live") && request.method === "POST") {
+      const since = Number((await request.json<any>().catch(() => ({})))?.since) || 0; const seen = new Map<string, any>();
+      for (const [k, recs] of await this.ctx.storage.list<Record<string, any>>({ prefix: "lgs:" })) {
+        for (const r of Object.values<any>(recs || {})) if (r && r.roundCode && Number(r.at) >= since && !seen.has(r.roundCode)) seen.set(String(r.roundCode), { code: String(r.roundCode), eventId: k.slice(4), at: Number(r.at) });
+      }
+      return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name || "", code: meta.code, rounds: [...seen.values()].sort((a, b) => a.at - b.at || a.code.localeCompare(b.code)).slice(-60) });
+    }
     // FACSEC8 — Worker-internal: issue a per-staff grant (the Worker has just verified the live role + index), drop a
     // revoked account's grants (Org DO clean-up delivery; idempotent), read the actor-specific staff audit.
     if (path.endsWith("/__staff-grant") && request.method === "POST") {

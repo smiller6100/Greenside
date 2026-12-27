@@ -154,7 +154,7 @@ export class GolfRound implements DurableObject {
       const state = await rr.json();
       const pos: any = url.searchParams.get("pos") === "1" ? await (await this.fetch(new Request("https://do/positions", { headers: ih }))).json().catch(() => ({})) : null;
       const prog: any = url.searchParams.get("prog") === "0" ? null : await (await this.fetch(new Request("https://do/progress", { headers: ih }))).json().catch(() => ({}));
-      return Response.json({ ok: true, state, positions: pos?.positions || {}, progress: prog });
+      return Response.json({ ok: true, state, positions: pos?.positions || {}, progress: prog, ...((await this.ctx.storage.get<boolean>("posEnded")) ? { ended: true } : {}) }); // [P15-LIVE] the coordinator ended the event
     }
 
     // Create / initialise the round (called once by the Worker on create).
@@ -2849,7 +2849,7 @@ export class GolfRound implements DurableObject {
   scoreGuard(epoch: number): () => Promise<boolean> {
     return async () => {
       const st = await this.ctx.storage.get<any>("state");
-      if (st && st.outing) return true;
+      if (st && (st.outing || clubLeagueRound(st))) return true;
       const [att, wd] = [await this.ctx.storage.get<any>("paceAttach"), await this.ctx.storage.get<any>("paceWd")];
       return !!att && (wd ? Number(wd.epoch) || 0 : 0) === epoch && !(wd && wd.pending);
     };
@@ -2870,7 +2870,7 @@ export class GolfRound implements DurableObject {
   async progGroupOf(st: any, playerId: string): Promise<{ g: string; members: any[] } | null> {
     const p = (st.players || []).find((x: any) => x.id === playerId); if (!p) return null;
     if (st.outing) { const g = groupOf(st, playerId); return g ? { g, members: (st.players || []).filter((m: any) => m.group != null && String(m.group) === g) } : null; }
-    if (!(await this.paceAttached())) return null;
+    if (!clubLeagueRound(st) && !(await this.paceAttached())) return null;
     const grouped = p.group != null && p.group !== "";
     const g = grouped ? String(p.group) : "\u2014";
     return { g, members: (st.players || []).filter((m: any) => grouped ? (m.group != null && String(m.group) === g) : (m.group == null || m.group === "")) };
@@ -2892,7 +2892,7 @@ export class GolfRound implements DurableObject {
   }
   async progGroupDone(st: any, group: string, hole: number): Promise<void> {
     const epoch = await this.paceEpoch(); // [WS-CID consent]
-    if (!st || !group || !(st.outing || await this.paceAttached())) return;
+    if (!st || !group || !(st.outing || clubLeagueRound(st) || await this.paceAttached())) return;
     const now = Date.now();
     await this.progWrite(group, (rec) => {
       const h = (rec.h[String(hole)] ||= {}); let ch = false;
@@ -3122,6 +3122,11 @@ export class GolfRound implements DurableObject {
     return groupOf(state, who.pid) === group;
   }
 }
+
+// [P15-LIVE] a round started from a week of a league the CLUB runs is the club's own event, like its Ryder Cup: when each
+// hole was scored is recorded (never a location), so its groups have a pace on Live Course. `orgId` and `lgStart` are set
+// by the league start itself (worker/leagueStart.ts), never by a client; a golfer's own league never matches.
+export const clubLeagueRound = (st: any): boolean => !!st && !st.outing && st.roundType === "league" && !!st.orgId && !!st.lgStart?.code;
 
 // [INTEL-NAV] pid -> accountId for de-duplicating overlapping projections (Worker-internal, via /progress only):
 // claimed outing slots (registration), tournament entries, and the verified sharer of a shared round. Best effort.

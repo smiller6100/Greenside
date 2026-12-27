@@ -154,9 +154,10 @@ ok(b.intel.dedup.groups === 1 && b.intel.dedup.merged.some((m) => m.kept === "cu
 const cupG = b.intel.groups.find((g) => g.key === `${AL(org, CUPC)}:${mid}`);
 ok(cupG && cupG.also.includes("everyday"), "the Cup match group says it is also scored as an everyday round");
 ok(b.intel.counts.bySource.cup?.golfers === 2 && !b.intel.counts.bySource.everyday, `Hal and Kim counted once (cup: ${JSON.stringify(b.intel.counts.bySource)})`);
-// each format contributes exactly once
+// each format contributes exactly once. P15: yesterday's tournament round (last heard from 26 hours ago) is not on the
+// course now, so round 2 is the tournament's one group in the live summary (both rounds stay readable on the board above).
 const bySrc = b.intel.groups.reduce((a, g) => ({ ...a, [g.src]: (a[g.src] || 0) + 1 }), {});
-ok(bySrc.cup === 1 && bySrc.tournament === 2 && bySrc.outing === 2 && !bySrc.everyday, `each format contributes exactly once: cup 1, tournament 2 (round 1 + round 2), outing 2 (club + private), everyday 0 (folded) (${JSON.stringify(bySrc)})`);
+ok(bySrc.cup === 1 && bySrc.tournament === 1 && b.intel.groups.some((g) => g.key === `${TP}R2:1`) && bySrc.outing === 2 && !bySrc.everyday, `each format contributes exactly once: cup 1, tournament 1 (today's round 2, not yesterday's round 1), outing 2 (club + private), everyday 0 (folded) (${JSON.stringify(bySrc)})`);
 ok(new Set(b.intel.groups.map((g) => g.key)).size === b.intel.groups.length, "no group key appears twice");
 const active = b.intel.groups.filter((g) => g.status !== "done" && g.status !== "notstarted");
 ok(b.intel.counts.groups === active.length, "count of active groups equals the de-duplicated group list");

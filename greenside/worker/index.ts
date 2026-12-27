@@ -5,7 +5,7 @@ import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
 import { sandboxEligibleId, sbxScopedNs } from "./sandboxAccess"; // P12R3
 import { handleGap4, handleGap4Admin, acctLog, type Gap4Deps } from "./gap4Routes"; // GAP STREAM 4
 import { SIGNIN_AUDIT_KEY } from "./platformReq"; // GAP STREAM 4
-import { simRound, normSim } from "./sandboxSim"; // P13 (workstream D)
+import { simRounds, normSim } from "./sandboxSim"; // P13 (workstream D)
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
@@ -35,7 +35,7 @@ import {
   clientAddr,
 } from "./security";
 import { normEnv, can } from "./org";
-import { computeField, groupKey, cupFieldRounds, paceOnlyState, resolveFacilities, tvKeys } from "../src/lib/paceField";
+import { computeField, computeLiveField, groupKey, cupFieldRounds, leagueFieldRound, paceOnlyState, resolveFacilities, tvKeys } from "../src/lib/paceField";
 import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, type PaceSource } from "../src/lib/pace";
 import { buildPaceReport, buildScoringStats } from "../src/lib/paceReport";
 import { validateCard, geometryVsCard } from "../src/lib/courseQA";
@@ -3232,7 +3232,7 @@ const app = {
       ctx.waitUntil(orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).then(() => {}).catch(() => {}));
     };
     // CUP9 — state + positions + progress of one scoring object in a single Durable Object request (GolfRound /pace-read).
-    const paceRead = async (stub: any, opt: { positions: boolean; progress: boolean }): Promise<{ state: any; positions: any; progress: any } | null> => {
+    const paceRead = async (stub: any, opt: { positions: boolean; progress: boolean }): Promise<{ state: any; positions: any; progress: any; ended?: boolean } | null> => {
       const r = await stub.fetch(`https://do/pace-read?pos=${opt.positions ? 1 : 0}&prog=${opt.progress ? 1 : 0}`);
       if (!r.ok) return null;
       const d: any = await r.json().catch(() => null);
@@ -3271,7 +3271,7 @@ const app = {
           // P5 — the scheduled start (org event index) rides along so pace is computed against the real tee
           // time; absent ⇒ pace is reported as unknown rather than invented.
           const src: PaceSource = e.type === "tournament" || st.tournament ? "tournament" : "outing";
-          const out: any[] = [{ code: e.code, name: e.name, outing: true, env: e.env, startsAt: e.startsAt ?? null, createdAt: e.createdAt ?? st.createdAt ?? null, state: st, positions, progress, src, _ref: String(e.code).toUpperCase(), _auth: 2, _ids: identTokens(idents) }];
+          const out: any[] = [{ code: e.code, name: e.name, outing: true, env: e.env, startsAt: e.startsAt ?? null, createdAt: e.createdAt ?? st.createdAt ?? null, state: st, positions, progress, src, ...(pk.ended ? { ended: true } : {}), _ref: String(e.code).toUpperCase(), _auth: 2, _ids: identTokens(idents) }];
           // [INTEL-NAV] a multi-round tournament plays rounds 2..N in their own scoring objects (`<code>R<n>`); each
           // round is its own projection, counted once, with the parent's entry identities (pids are stable).
           // [INTEL8] every child round the tournament has (its own round count, hard cap TOUR_CHILD_MAX), read in parallel.
@@ -3286,7 +3286,7 @@ const app = {
               if (opt.positions) try { const raw = ck.positions || {}; for (const [pid, p] of Object.entries<any>(raw)) { const ts = Number(p?.ts); if (!Number.isFinite(ts) || ts <= 0) continue; const ageMs = now - ts; if (ageMs <= STALE_MS && ageMs >= -5000) cpos[pid] = { lat: p.lat, lng: p.lng, hole: p.hole, acc: p.acc, ts, ageMs, fresh: ageMs <= FRESH_MS }; } } catch { /* */ }
               let cprog: Record<string, any> = {};
               if (opt.progress) try { cprog = (ck.progress || {}).groups || {}; } catch { /* */ }
-              return { code: cc, name: `${e.name || "Tournament"} · Round ${n}`, outing: true, env: e.env, startsAt: ct.startsAt ?? null, createdAt: ct.createdAt ?? null, state: ct, positions: cpos, progress: cprog, src, _ref: cc, _auth: 2, _ids: identTokens(idents) };
+              return { code: cc, name: `${e.name || "Tournament"} · Round ${n}`, outing: true, env: e.env, startsAt: ct.startsAt ?? null, createdAt: ct.createdAt ?? null, state: ct, positions: cpos, progress: cprog, src, ...(ck.ended ? { ended: true } : {}), _ref: cc, _auth: 2, _ids: identTokens(idents) };
             } catch { return null; } // a child that cannot be read is skipped, never invented
           }));
           for (const k of kids) if (k) out.push(k);
@@ -3311,6 +3311,28 @@ const app = {
           const cupIds = cupIdentTokens(rs0);
           const rs = rs0.map((x: any) => ({ ...x, _ref: `cup:${code}#${x.name}`, _auth: 2, _ids: cupIds, _club: true }));
           return opt.since ? rs.filter((r) => (Number(r.createdAt) || 0) >= opt.since! || Object.values<any>(r.progress || {}).some((p) => (Number(p?.upd) || 0) >= opt.since!) || Object.keys(r.state?.scores || {}).length > 0) : rs;
+        } catch { return null; }
+      }));
+      // [P15-LIVE] a league the club runs: the rounds its golfers started from a league week. The same rule as the club's own
+      // Ryder Cup: pace-only (no names, no scores, no location) and no separate share. The league names this club as its
+      // owner, and each round names this league and this club itself; anything else is left out.
+      const lgSince = Math.max(opt.since || 0, opt.positions ? now - 24 * 3600_000 : 0);
+      const clubLeagues = await Promise.all([...new Set(events.filter((e: any) => e.type === "league").map((e: any) => String(e.code || "").toUpperCase()))].slice(0, 20).map(async (code) => {
+        try {
+          const d: any = await (await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/__live", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ since: lgSince }) })).json().catch(() => null);
+          const o = d?.ok ? normOwner(d.owner) : null;
+          if (!o || o.kind !== "facility" || o.facilityId !== orgId || (d.env === "test" ? "test" : "prod") !== orgEnv) return null;
+          const read = await Promise.all((d.rounds || []).map(async (x: any) => { try { return { x, pk: await paceRead(env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(x.code))), { positions: false, progress: true }) }; } catch { return { x, pk: null }; } }));
+          const out: any[] = []; const next: Record<string, number> = {};
+          for (const { x, pk } of read) {
+            const st: any = pk?.state;
+            if (!st || st.roundType !== "league" || String(st.lgStart?.code || "").toUpperCase() !== code || String(st.orgId || "") !== orgId || String(st.env || "prod") !== orgEnv) continue;
+            const tag = "L" + (await sha256Hex("lglive:" + orgId + ":" + x.code)).slice(0, 5).toUpperCase(), first = next[x.eventId] || 1;
+            const r = leagueFieldRound({ league: code, name: [d.name || "League", st.lgStart?.eventName || st.lgStart?.date].filter(Boolean).join(" · "), tag, first, state: st, progress: (pk!.progress || {}).groups || {} });
+            next[x.eventId] = first + r.groups;
+            out.push({ ...r.round, ...(pk!.ended ? { ended: true } : {}), _ref: String(x.code).toUpperCase(), _ev: `lg:${code}:${x.eventId}`, _auth: 2, _club: true, _ids: identTokens((pk!.progress || {}).idents) });
+          }
+          return out;
         } catch { return null; }
       }));
       const links = (opt.links || []).slice(-80);
@@ -3341,7 +3363,7 @@ const app = {
           // [INTEL-NAV] score-submission stamps only, none from before the share (a private outing also records GPS
           // arrivals for its organizer; golfers never consented to give those to a club).
           const prog = sharedProgress(pr.groups || {}, Number(pr.attach.at) || 0);
-          const head = { code, name: `${src === "league" ? "League round" : src === "tournament" ? "Private tournament" : src === "outing" ? "Private outing" : "Everyday group"} · ${t.toISOString().slice(0, 10)}`, startsAt: null, createdAt: st.createdAt ?? null, state: st, positions: {}, progress: prog, src, paceOnly: true, _ref: code, _auth: 1, _real: code, _ids: identTokens(pr.idents) };
+          const head = { code, name: `${src === "league" ? "League round" : src === "tournament" ? "Private tournament" : src === "outing" ? "Private outing" : "Everyday group"} · ${t.toISOString().slice(0, 10)}`, startsAt: null, createdAt: st.createdAt ?? null, state: st, positions: {}, progress: prog, src, paceOnly: true, ...(sk.ended ? { ended: true } : {}), _ref: code, _auth: 1, _real: code, _ids: identTokens(pr.idents) };
           // CUP9 — a privately organized multi-round tournament plays rounds 2..N in child objects (`<code>R<n>`). They
           // ride on the organizer's ONE consent for the parent: same club, same consent window (score stamps from
           // the parent's share time on only), pace-only, the parent's entry identities (pids are stable across rounds),
@@ -3364,14 +3386,14 @@ const app = {
       // P13 (workstream D) — simulated course activity: added ONLY to the GS2 Test Golf Club's own field, in the test
       // environment, while its staff have it switched on. It is computed from the clock (no round exists), so it can
       // reach nothing but the three test-club views that call this loader.
-      const simEntry = orgId === SANDBOX_ORG_ID && orgEnv === "test" ? simRound(normSim(opt.sim), now) : null;
-      const dd = projectionDedup(resolveFacilities([...owned, ...clubCups, ...shared, simEntry ? [simEntry] : null].filter(Boolean).flat() as any[]) as IntelRound[]);
+      const simEntries = orgId === SANDBOX_ORG_ID && orgEnv === "test" ? simRounds(normSim(opt.sim), now) : [];
+      const dd = projectionDedup(resolveFacilities([...owned, ...clubCups, ...clubLeagues, ...shared, simEntries].filter(Boolean).flat() as any[]) as IntelRound[]);
       const all: any = dd.rounds; all._dedup = dd.info;
       return all as any[];
     };
     // F2 — what a client may receive for a round: owned rounds as before; shared rounds reduced to the
     // pace-only view (no names, scores or coordinates).
-    const clientRounds = (rounds: any[]) => rounds.map((r: any) => r.paceOnly ? { code: r.code, name: r.name, src: r.src, paceOnly: true, facility: r.facility, startsAt: null, state: paceOnlyState(r.state), positions: {}, progress: r.progress || {}, also: r._also || {}, maybe: r._maybe || {} } : { ...stripPrivate(r), also: r._also || {}, maybe: r._maybe || {} }); // [INTEL-NAV] server-only `_` fields never leave [INTEL8] maybe = unproven association
+    const clientRounds = (rounds: any[]) => rounds.map((r: any) => r.paceOnly ? { code: r.code, name: r.name, src: r.src, paceOnly: true, ...(r.simulated ? { simulated: true } : {}), ...(r.ended ? { ended: true } : {}), createdAt: r.createdAt ?? null, facility: r.facility, startsAt: null, state: paceOnlyState(r.state), positions: {}, progress: r.progress || {}, also: r._also || {}, maybe: r._maybe || {} } : { ...stripPrivate(r), also: r._also || {}, maybe: r._maybe || {} }); // [INTEL-NAV] server-only `_` fields never leave [INTEL8] maybe = unproven association
     // F-D/F2 — tracking numbers for every group on the board, with each group's latest activity so the
     // registry releases a number only after 36 h of inactivity (see assignTracking).
     const tvAssign = async (orgId: string, rounds: any[]): Promise<Record<string, number>> => {
@@ -4086,8 +4108,11 @@ const app = {
       // [INTEL-NAV] the format-agnostic operational summary (de-duplicated counts, measured / reported / score-entry /
       // estimate evidence per group) computed server-side from the same field the TV uses.
       const settingsB = normPaceSettings(view.pace);
-      const fieldB = computeField(rounds, settingsB, Date.now(), view.rangerSeen || null);
-      const intel = intelSummary(rounds as IntelRound[], fieldB.groups, fieldB.bottlenecks, tv, (rounds0 as any)._dedup || { objects: 0, groups: 0, merged: [] });
+      // [P15-LIVE] the summary, the counts and the list of groups that are out come from one field: the groups out NOW
+      // (lib/liveNow.ts). Finished, cancelled, later and abandoned events are not in it.
+      const fieldB = computeLiveField(rounds, settingsB, Date.now(), view.rangerSeen || null);
+      const intel = { ...intelSummary(rounds as IntelRound[], [...fieldB.groups, ...fieldB.waiting], fieldB.bottlenecks, tv, (rounds0 as any)._dedup || { objects: 0, groups: 0, merged: [] }),
+        live: { keys: fieldB.groups.map((g) => g.key), waiting: fieldB.waiting.map((g) => g.key), quiet: fieldB.quiet } };
       // [INTEL-NAV] shared projections reach staff under an alias, never their code (the code opens the event).
       const amap = await aliasMap(orgId, view.paceLinks || [], view.events);
       // F3 — never cache or retain a GPS board response across org/account changes.
@@ -4106,9 +4131,9 @@ const app = {
       const rounds = await consentRecheck(orgId, info.wdEpoch || 0, rounds0, request); // [WS-CID consent]
       const settings = normPaceSettings(info.pace);
       const now = Date.now();
-      const field = computeField(rounds, settings, now, info.seen || null);
+      const field = computeLiveField(rounds, settings, now, info.seen || null); // [P15-LIVE] the same groups staff see
       const tv = await tvAssign(orgId, rounds);
-      const pay: any = tvPayload(field.groups, field.bottlenecks, tv, info.club || "", settings, now);
+      const pay: any = tvPayload([...field.groups, ...field.waiting], field.bottlenecks, tv, info.club || "", settings, now);
       if ((rounds as any[]).some((r) => r && r.simulated === true)) { pay.simulated = true; pay.notes = ["Simulated groups are shown for testing. They are not real golfers.", ...pay.notes]; }
       return { pay, field, tv, rounds };
     };

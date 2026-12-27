@@ -5,7 +5,7 @@ import {
   type OrgRole, type OrgMembership, type EnvClass,
 } from "./org";
 import { normPaceSettings, assignTracking, type TvRegistry, type TvKeyIn } from "../src/lib/pace";
-import { normSim, simRunning, SIM_MAX_GROUPS, SIM_SPEEDS, type SimCfg } from "./sandboxSim.ts"; // P13 (workstream D)
+import { normSim, simRunning, isSimCode, SIM_MAX_GROUPS, SIM_SPEEDS, type SimCfg } from "./sandboxSim.ts"; // P13 (workstream D)
 import { SANDBOX_ORG_ID } from "./sandboxCourse.ts";
 import { pruneTombs, consentedKeys, withdrawnSince, type WdMap } from "../src/lib/paceConsent"; // WS-CID consent
 import { losesManagement, runIntent, intentStatus, revBackoff, staffRef, type RevIntent } from "./facsec8"; // FACSEC8
@@ -81,7 +81,7 @@ function sameHash(a: string, b: string): boolean {
   let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 }
-const PACE_TYPES = new Set(["outing", "tournament"]);
+const PACE_TYPES = new Set(["outing", "tournament", "league", "cup"]); // [P15-LIVE] every format the club runs is on its board
 // WS-CID consent — every step is idempotent (a re-run finds nothing left to delete / de-identify / re-key), so a
 // purge interrupted part-way is completed by simply running it again. `crashAfter` is a TEST_MODE-only seam that
 // throws after that many committed steps (failure injection for the interrupted-purge tests).
@@ -549,7 +549,7 @@ export class Organization implements DurableObject {
       // F2 — any round on this club's pace board: owned outings / tournaments, or rounds shared with the club.
       // [INTEL-NAV] a multi-round tournament's later rounds (`<code>R<n>`) are the club's own event too.
       const tourChildOf = (c: string) => { const m = c.match(/^([A-Z0-9]{3,12})R([2-8])$/); return m && events.some((e) => e.code === m[1] && e.type === "tournament"); };
-      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code) && !tourChildOf(code)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code) && !tourChildOf(code) && !(await this.simCode(code, meta))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       // WS-CID consent — a withdrawn round (tombstoned) can never receive a new contact mark or sighting.
       if (((await this.ctx.storage.get<WdMap>("paceWd")) || {})[code]) return Response.json({ ok: false, error: "withdrawn" }, { status: 410 });
       const now = Date.now();
@@ -818,6 +818,7 @@ export class Organization implements DurableObject {
       const rb = await request.clone().json<any>().catch(() => ({}));
       const simWas = normSim(await this.ctx.storage.get("sbxSim"));
       if (simWas && simWas.on) await this.ctx.storage.put("sbxSim", { ...simWas, on: false, stoppedAt: Date.now(), stoppedBy: this.actor(request) });
+      await this.simPurge();
       const removed = { events: hadEvents.map((e) => ({ type: String(e.type), code: String(e.code), name: String(e.name || "").slice(0, 60) })).slice(0, 200), retired: Array.isArray(rb?.retired) ? rb.retired.map((c: any) => String(c).slice(0, 12)).slice(0, 200) : [], dropped: Array.isArray(rb?.dropped) ? rb.dropped.length : 0, testRounds: Math.max(0, Math.round(Number(rb?.testRounds) || 0)), simulationStopped: !!(simWas && simWas.on) };
       const entry = await this.sbxAudit(this.actor(request), "reset", removed);
       return Response.json({ ok: true, audit: entry });
@@ -834,6 +835,7 @@ export class Organization implements DurableObject {
         const groups = Math.round(Number(b.groups)), speed = Number(b.speed);
         if (!Number.isInteger(groups) || groups < 1 || groups > SIM_MAX_GROUPS || !SIM_SPEEDS.includes(speed)) return Response.json({ ok: false, error: "bad-settings", maxGroups: SIM_MAX_GROUPS, speeds: SIM_SPEEDS }, { status: 400 });
         const sim: SimCfg = { on: true, startedAt: now, by: this.actor(request), groups, speed };
+        await this.simPurge(); // marks left by an earlier simulation do not belong to this one
         await this.ctx.storage.put("sbxSim", sim);
         await this.sbxAudit(sim.by, "sim-start", { groups, speed });
         this.dispWake(); // GAP3: the test club's displays show the simulated groups at once
@@ -843,6 +845,7 @@ export class Organization implements DurableObject {
         if (!cur || !cur.on) return Response.json({ ok: true, sim: cur ? { ...cur, running: false } : null, already: true });
         const sim: SimCfg = { ...cur, on: false, stoppedAt: now, stoppedBy: this.actor(request) };
         await this.ctx.storage.put("sbxSim", sim);
+        await this.simPurge(); this.dispWake(); // [P15-LIVE] everything simulated goes at once: board, marks, sightings, numbers, displays
         await this.sbxAudit(this.actor(request), "sim-stop", { groups: cur.groups, speed: cur.speed, ranMs: now - cur.startedAt });
         return Response.json({ ok: true, sim: { ...sim, running: false } });
       }
@@ -850,6 +853,20 @@ export class Organization implements DurableObject {
     }
 
     return new Response("Not found", { status: 404 });
+  }
+
+  // [P15-LIVE] staff may mark a simulated group while the simulation runs (test club only); its marks leave with it.
+  async simCode(code: string, meta: any): Promise<boolean> {
+    return isSimCode(code) && meta.env === "test" && meta.orgId === SANDBOX_ORG_ID && simRunning(normSim(await this.ctx.storage.get("sbxSim")), Date.now());
+  }
+  async simPurge(): Promise<void> {
+    for (const k of ["ranger", "rangerSeen", "tvreg"]) {
+      const m = await this.ctx.storage.get<Record<string, any>>(k); if (!m) continue;
+      const keep = Object.fromEntries(Object.entries(m).filter(([x]) => !isSimCode(x)));
+      if (Object.keys(keep).length !== Object.keys(m).length) await this.ctx.storage.put(k, keep);
+    }
+    const audit = await this.ctx.storage.get<any[]>("rangerAudit");
+    if (audit && audit.some((a) => isSimCode(a?.code))) await this.ctx.storage.put("rangerAudit", audit.filter((a) => !isSimCode(a?.code)));
   }
 
   // ---- GAP3: display courses + display push ----

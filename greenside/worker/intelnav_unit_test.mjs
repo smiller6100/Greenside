@@ -66,7 +66,8 @@ const groupRound = (code, src, g, pids, extra = {}) => round({
   ok(dd.info.objects === 0 && dd.info.groups === 0 && dd.rounds.length === 6, "six different formats with different golfers: nothing is folded");
   const f = computeField(dd.rounds, DEFAULT_PACE, NOW, null);
   const c = fieldCounts(dd.rounds, f.groups);
-  ok(c.groups === 6 && c.events === 6 && c.golfers === 12, `counts: 6 groups, 6 events, 12 golfers (${JSON.stringify(c)})`);
+  // P15: an everyday group is not an event, so six formats are six groups in five events
+  ok(c.groups === 6 && c.events === 5 && c.golfers === 12, `counts: 6 groups, 5 events, 12 golfers (${JSON.stringify(c)})`);
   ok(["outing", "tournament", "league", "cup", "everyday"].every((s) => c.bySource[s]?.groups >= 1) && c.bySource.outing.groups === 2, "by source: every format present, the two outings (club + private) under Outing");
   // Group spacing / bottlenecks are computed across formats on one facility.
   ok(new Set(f.groups.map((g) => g.courseKey)).size === 1, "all formats share one facility key (spaced against each other)");
