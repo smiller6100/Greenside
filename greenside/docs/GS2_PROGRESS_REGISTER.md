@@ -6,7 +6,7 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 ## Package 14: owner acceptance and usability (started 2026-12-27; development only)
 
 Start: production `6aa6d73`, development `013a98d`. Rollback of a Package 14 release = production `6aa6d73`, proven on Package 14
-data in both directions (`worker/p14_rollback_test.mjs`, 16/0). No deployment without the owner's explicit yes. Principle: fewer steps, fewer words, less scrolling, more golf.
+data in both directions (`worker/p14_rollback_test.mjs`, 26/0, with a simulator round in progress). No deployment without the owner's explicit yes. Principle: fewer steps, fewer words, less scrolling, more golf.
 
 | Item | Requirement | State |
 |---|---|---|
@@ -18,9 +18,20 @@ data in both directions (`worker/p14_rollback_test.mjs`, 16/0). No deployment wi
 | F | Original compact scoring bar everywhere; no explaining paragraph; green handicap-stroke mark; more map | done. `HoleMapGL.tsx`, `src/p14_score.css`. One line from 374 px wide (110 to 59 px high), two lines on a 320 px phone |
 | G | Scorecard marks identical everywhere; holes 15 / 16 yardage | marks done (one rule, `scoreMark` in `golf.ts`). Yardage cause found: Ironwood, The Meath 6 / 7. The stored source record has the two yardage columns swapped on every tee (`docs/review/par9/CATALOG_AUDIT.md`). No row shift or drawing fault in GS2. Not changed: needs the club's card |
 | H | Simulator Round switch inside normal create / log; separate entry removed; never in outdoor figures | done. `src/lib/simLive.ts`, `SimRound.tsx`. Own scores only; a simulator round started from a plan is not linked to that plan |
-| I | Add Golfers only selects golfers: tap the card, green check, no second list, no handicap entry, unknown handicap stays unknown | done. `AddGolfers.tsx`, `ContactStep.tsx`, `src/lib/hcp.ts`; search as you type uses item A. A Cup match still locks an unset handicap as 0 at its first score, after a warning |
+| I | Add Golfers only selects golfers: tap the card, green check, no second list, no handicap entry, unknown handicap stays unknown | done. `AddGolfers.tsx`, `ContactStep.tsx`, `src/lib/hcp.ts`; search as you type uses item A. In a Ryder Cup an unknown handicap waits for the commissioner (closeout, below) |
 | J | Event groups collapsed by default; live updates neither open them nor move the page | done. `src/components/ui/EventGroup.tsx` |
 | Owner | Merrill Hills hole 17 is a par 5 (owner, 2026-12-26). A production record: the owner corrects it on the scorecard screen, or authorises it | owner answer recorded |
+
+**Closeout after ChatGPT's independent review of `05cc30b` (GitHub run 52059647107, all green). Development only.**
+
+| Finding | Root cause | Now | Test |
+|---|---|---|---|
+| Exact username and friend code ignored a block | each lookup had its own check; only the name and partial-username search asked "has this golfer blocked you?". A request to a blocker answered "sent", on purpose | one question (`lookUp`, `/fr-peer/findable`) for exact username, friend code, `/api/account/find` and requests; a block either way, a switched-off username and "no such golfer" are the same bytes. "You have blocked this golfer" comes from the asker's own list only | `worker/p14_friends_test.mjs` A2, `privx_matrix`, `wsg_friends` |
+| Simulator score 5, 6, 5 came back as 6 | `mergeSim` skipped a hole when both copies showed the same score, and with it the newer time. Also found: the same instant on two phones was settled by arrival order; a copy that had lost its hole times (older app or server) lost earlier holes once edited | the later time is always kept; ties settle one way; lost times count from the save; a waiting upload goes only to the round's own account | `worker/sim_unit_test.mjs` section 10 (every arrival order, 400 random two-phone rounds), `ux/sim_live_app_test.mjs` |
+| Ryder Cup: unknown handicap became 0 at the first score | the lock copied the stored 0 | every score is kept, but the match has no strokes, result or points until the commissioner sets the handicap or chooses "Play at 0" (`hcp0`, in the audit trail, still "not set"). The Cup cannot be made final around it. Gross matches and matches already locked are unaffected | `worker/p14_cuphcp_test.mjs`, `ux/p14_golfers_app_test.mjs` |
+| Rollback with a simulator round in progress | not covered | live release, Package 14, live release, Package 14 on one storage: no hole lost, nothing counted outdoors, late copies change nothing | `worker/p14_rollback_test.mjs` |
+
+Known limits: the older release does not know the Cup rule, so after a rollback a waiting match would lock at 0 at its next score, as it does today. Two phones whose clocks disagree settle a hole by their own clocks.
 
 ## Package 13: DEPLOYED 2026-12-26 22:31 UTC as `6aa6d73` (tree = dev `9c35dfa`), owner: "I want to deploy"
 

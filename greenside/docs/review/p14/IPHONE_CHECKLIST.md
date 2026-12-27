@@ -1,6 +1,6 @@
 # iPhone checklist for Package 14
 
-**Only after this version is released.** 10 steps, about 20 minutes, on your iPhone from the GS2 icon.
+**Only after this version is released.** 11 steps, about 20 minutes, on your iPhone from the GS2 icon.
 If a step fails, take a screenshot and send it to Claude with the step number.
 
 First: open GS2 with signal, wait 10 seconds, close it, open it again, so the new version loads.
@@ -15,3 +15,4 @@ First: open GS2 with signal, wait 10 seconds, close it, open it again, so the ne
 8. **Scoring on the hole map, outdoors.** The bar is one line and more of the map shows. Score a hole with your thumb. A green mark shows a hole where you get a stroke.
 9. **Simulator round.** Turn on "Simulator round" on Start, play two holes, close GS2, open it, Resume. Your handicap has not changed.
 10. **Add golfers and groups.** Tap golfers to select them; no handicap is asked for. Open an outing: the groups start closed, and a group you open stays open while scores come in.
+11. **Ryder Cup without a handicap.** In a test Cup, add a guest with no handicap and score one hole. The match says "Handicap needed" and the score is kept. Tap Set handicap: enter one, or choose Play at 0. The match then shows its result.
