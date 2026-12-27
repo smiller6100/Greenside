@@ -5,21 +5,21 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 
 ## Package 14: owner acceptance and usability (started 2026-12-27; development only)
 
-Start: production `6aa6d73`, development `013a98d`. Rollback of a Package 14 release = production `6aa6d73` (to be proven against
-the new stored data). No deployment without the owner's explicit yes. Principle: fewer steps, fewer words, less scrolling, more golf.
+Start: production `6aa6d73`, development `013a98d`. Rollback of a Package 14 release = production `6aa6d73`, proven on Package 14
+data in both directions (`worker/p14_rollback_test.mjs`, 16/0). No deployment without the owner's explicit yes. Principle: fewer steps, fewer words, less scrolling, more golf.
 
 | Item | Requirement | State |
 |---|---|---|
-| A | Golfer search: first, last, full name, partial username, exact friend code, results as you type; separate name and username controls, nothing broadened silently; accounts, friends and saved partners kept apart; why a saved partner could not be found | in progress |
-| B | Friends screen: golf first, Plan a Round, search, requests, text and QR, View Profile / Invite to Play, 15 rounds with scorecards; privacy, code and blocked behind a gear; no social feed | in progress |
-| C | Plan / Invite inside Friends; Schedule tab (list, optional calendar) with rounds, leagues, outings, tournaments, dated Ryder Cups; Everyday shows Today's Golf only on the day, hidden when empty, Start / Resume, no duplicate rounds | in progress |
-| D | One notification bell with a count; requests, acceptances, invitations, changes, cancellations, day-of reminders; direct answers; correct across devices and accounts; no paid service, no polling | in progress |
-| E | Planned-round title: default "Golf", no weekday added, editable, carried through; renaming keeps every answer | in progress |
+| A | Golfer search: first, last, full name, partial username, exact friend code, results as you type; separate name and username controls, nothing broadened silently; accounts, friends and saved partners kept apart; why a saved partner could not be found | done. `worker/golferDir.ts`, `worker/friends.ts`. Name search is OFF for everyone until each golfer chooses. Cause: the old search took only a complete username or code, and saved partners (names, not accounts) were labelled "Friends" |
+| B | Friends screen: golf first, Plan a Round, search, requests, text and QR, View Profile / Invite to Play, 15 rounds with scorecards; privacy, code and blocked behind a gear; no social feed | done. `src/screens/Friends.tsx`, `src/components/friends/` |
+| C | Plan / Invite inside Friends; Schedule tab (list, optional calendar) with rounds, leagues, outings, tournaments, dated Ryder Cups; Everyday shows Today's Golf only on the day, hidden when empty, Start / Resume, no duplicate rounds | done. `Schedule.tsx`, `PlayUpcoming.tsx`. A small optional Date was added to Ryder Cup setup so a Cup can be listed |
+| D | One notification bell with a count; requests, acceptances, invitations, changes, cancellations, day-of reminders; direct answers; correct across devices and accounts; no paid service, no polling | done. `worker/golfFeed.ts`, `GolfBell.tsx`; refreshed on open, return and change only |
+| E | Planned-round title: default "Golf", no weekday added, editable, carried through; renaming keeps every answer | done |
 | F | Original compact scoring bar everywhere; no explaining paragraph; green handicap-stroke mark; more map | in progress |
 | G | Scorecard marks identical everywhere; holes 15 / 16 yardage | cause found: Ironwood, The Meath 6 / 7. The stored source record has the two yardage columns swapped on every tee (`docs/review/par9/CATALOG_AUDIT.md`). No row shift or drawing fault in GS2. Not changed: needs the club's card |
-| H | Simulator Round switch inside normal create / log; separate entry removed; never in outdoor figures | in progress |
-| I | Add Golfers only selects golfers: tap the card, green check, no second list, no handicap entry, unknown handicap stays unknown | in progress |
-| J | Event groups collapsed by default; live updates neither open them nor move the page | in progress |
+| H | Simulator Round switch inside normal create / log; separate entry removed; never in outdoor figures | done. `src/lib/simLive.ts`, `SimRound.tsx`. Own scores only; a simulator round started from a plan is not linked to that plan |
+| I | Add Golfers only selects golfers: tap the card, green check, no second list, no handicap entry, unknown handicap stays unknown | done. `AddGolfers.tsx`, `ContactStep.tsx`, `src/lib/hcp.ts`; search as you type uses item A. A Cup match still locks an unset handicap as 0 at its first score, after a warning |
+| J | Event groups collapsed by default; live updates neither open them nor move the page | done. `src/components/ui/EventGroup.tsx` |
 | Owner | Merrill Hills hole 17 is a par 5 (owner, 2026-12-26). A production record: the owner corrects it on the scorecard screen, or authorises it | owner answer recorded |
 
 ## Package 13: DEPLOYED 2026-12-26 22:31 UTC as `6aa6d73` (tree = dev `9c35dfa`), owner: "I want to deploy"
