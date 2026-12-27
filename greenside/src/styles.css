@@ -2265,8 +2265,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .sa-tab { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--mut); background: none; border: none; border-bottom: 2px solid transparent; padding: 9px 10px; margin-bottom: -1px; cursor: pointer; transition: color .15s, border-color .15s; }
 .sa-tab:hover { color: var(--pine); }
 .sa-tab.on { color: var(--pine); border-bottom-color: var(--brass); }
-.sa-tabn { font-size: 11px; font-weight: 700; color: var(--mut); background: rgba(34,77,143,.07); border-radius: 20px; padding: 0 6px; }
-.sa-tab.on .sa-tabn { color: var(--pine); }
 .sa-tabbody { padding: 4px 14px 10px; }
 /* contact tab */
 .sa-crow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -4481,7 +4479,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
 :root:not([data-appearance^="apex"]) .bagsheet-confirm .dangerbtn { color: #a8281b; }
 /* scoring assignment: the unassigned pool was a hard-coded near-white panel under Signature's light text */
 .sa-pool, .sa-tabs { background: var(--card-2); }
-.sa-tabn { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 /* group check-in: dark gold / dark green text on the fairway card */
 .gci-eyebrow { color: var(--gold-text); }
 .gci-you { color: var(--pine); border-color: color-mix(in srgb, var(--pine) 40%, transparent); background: color-mix(in srgb, var(--pine) 10%, transparent); }

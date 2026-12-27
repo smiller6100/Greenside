@@ -34,7 +34,7 @@ export default function RoundHandicaps({ players, plus = 0, onSave, onClose }: {
   const [v, setV] = useState(() => hcpDraft(list));
   const changes = hcpChanges(list, v), bad = changes.some(([id, h]) => (h == null ? v[id] !== "" : h > 54 || h < -plus));
   return (
-    <Sheet title="Handicaps" onClose={onClose} dirty={changes.length > 0} testId="round-hcp-sheet" focusFirst
+    <Sheet title="Handicaps" className="sheet p14s" onClose={onClose} dirty={changes.length > 0} testId="round-hcp-sheet" focusFirst
       foot={<button className="primary" disabled={!changes.length || bad} onClick={() => { if (onSave(changes)) onClose(); }}>Save</button>}>
       <HcpRows players={list} value={v} onChange={setV} />
     </Sheet>

@@ -21,7 +21,7 @@ export default function ContactStep({ names, email, phone, onClose, onSave }: { 
     if (r === true) onClose(); else setErr(r || "Not saved. Check your connection and try again.");
   };
   return (
-    <Sheet title="Contact details" className="sheet cst" onClose={onClose} dirty={!saving} dirtyMessage={`Leave without adding ${rows.length === 1 ? rows[0].name : `${rows.length} golfers`}?`} focusFirst testId="contact-step"
+    <Sheet title="Contact details" className="sheet p14s cst" onClose={onClose} dirty={!saving} dirtyMessage={`Leave without adding ${rows.length === 1 ? rows[0].name : `${rows.length} golfers`}?`} focusFirst testId="contact-step"
       foot={<button className="primary" disabled={missing || saving} onClick={save}>{saving ? "Saving…" : `Add ${rows.length}`}</button>}>
       {rows.map((r, i) => (
         <fieldset className="cst-row" key={i}>

@@ -2,7 +2,7 @@
 // its starting hole, how many golfers and how many have checked in. What is open lives in useOpenGroups, keyed by the
 // group, and only a tap changes it: a live update redraws the numbers and nothing else.
 import { useCallback, useState, type HTMLAttributes, type ReactNode } from "react";
-import { ChevronDown, MapPin, UserCheck, Users } from "lucide-react";
+import { ChevronDown, MapPin } from "lucide-react";
 
 /** Which groups are open. `searching`: the person is looking for a name, so matching groups start open until tapped shut. */
 export function useOpenGroups(searching = false) {
@@ -14,7 +14,7 @@ export function useOpenGroups(searching = false) {
 }
 
 export function EventGroup({ id, name, note, start, count, of, checkedIn, open, onToggle, tags, aside, head, className = "", children, box }: {
-  id: string; name: ReactNode; note?: ReactNode;      // note: a short second line (its number, tee time, status)
+  id: string; name: ReactNode; note?: ReactNode;      // note: a short word beside the name (its number, tee time, progress)
   start?: string | null;                              // "4", "4A" or a ready text such as "Hole 4 (A)"
   count: number; of?: number;                         // golfers, and the places when that matters
   checkedIn?: number | null;                          // null / absent: this event keeps no check-in
@@ -29,12 +29,13 @@ export function EventGroup({ id, name, note, start, count, of, checkedIn, open, 
     <section {...box} className={`eg${open ? " open" : ""}${className ? " " + className : ""}`} data-group={id} aria-label={typeof name === "string" ? name : `Group ${id}`}>
       <div className="eg-head">
         {head || <button type="button" className="eg-tog" aria-expanded={open} onClick={onToggle}>
-          <span className="eg-tx"><b className="eg-nm">{name}</b>{note && <small className="eg-note">{note}</small>}</span>
-          <span className="eg-meta">
-            {tags}
-            {hole && <span className="eg-hole"><MapPin size={13} aria-hidden="true" />{hole}</span>}
-            <span className="eg-n" title="Golfers"><Users size={13} aria-hidden="true" />{count}{of ? `/${of}` : ""}<span className="sr-only"> golfers</span></span>
-            {checkedIn != null && <span className={`eg-ci${all ? " all" : ""}`} title="Checked in"><UserCheck size={13} aria-hidden="true" />{checkedIn}/{count}<span className="sr-only"> checked in</span></span>}
+          <span className="eg-tx">
+            <span className="eg-top"><b className="eg-nm">{name}</b>{note && <span className="eg-note">{note}</span>}{tags}</span>
+            <span className="eg-meta">
+              {hole && <span className="eg-hole"><MapPin size={13} aria-hidden="true" />{hole}</span>}
+              <span>{count}{of ? ` of ${of}` : ""} {(of || count) === 1 ? "golfer" : "golfers"}</span>
+              {checkedIn != null && <span className={`eg-ci${all ? " all" : ""}`}>{checkedIn}/{count} checked in</span>}
+            </span>
           </span>
           <ChevronDown size={18} className="eg-chev" aria-hidden="true" />
         </button>}
