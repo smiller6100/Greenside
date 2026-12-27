@@ -721,6 +721,10 @@ export class RegStore {
   }
   // The slot an account currently CLAIMS in this outing (duplicate-ownership guard). Pending candidacy does
   // not count as ownership.
+  holds(accountId: string, regId: string | null): boolean {
+    if (accountId && this.sql.exec("SELECT g.id FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.account_id=?1 AND g.own_state='claimed' AND r.status!='cancelled' LIMIT 1", accountId).toArray().length) return true;
+    return !!regId && this.sql.exec("SELECT id FROM registration WHERE id=?1 AND status!='cancelled' LIMIT 1", regId).toArray().length > 0;
+  }
   accountSlot(accountId: string): RowId | null {
     const r = this.sql.exec("SELECT id FROM golfer WHERE account_id=?1 AND own_state='claimed' LIMIT 1", accountId).toArray()[0] as any;
     return r ? String(r.id) : null;

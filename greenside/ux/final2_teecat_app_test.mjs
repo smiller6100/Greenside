@@ -173,6 +173,8 @@ let CODE = "";
   const st2 = await roundOf(CODE);
   ok(st2.playerCards.p1.holes[0].par === 5 && st2.playerCards.p1.rating === 75.3 && st2.playerCards.p2.category === "F" && st2.course[0].par === 4 && st2.scores.p1[1] === 5 && st2.scores.p2[1] === 5 && st2.teeName === "White",
     "C: only Sam's card changed: Ann's card, the round's card, the tee and every score are as they were");
+  // The server has it before the phone has its answer: a reload in that instant would cut the save off half way.
+  ok(await until(() => pg.evaluate((c) => { for (const k of Object.keys(localStorage)) { try { const v = JSON.parse(localStorage.getItem(k)); if (Array.isArray(v) && v.some((r) => r && r.code === c && r.playerCards?.p1?.category === "F")) return true; } catch { /* not a list */ } } return false; }, CODE)), "C: the corrected card reaches the phone's own history");
   await openHist();
   ok(await until(async () => (await rowScore()) === "5E"), `C: History now shows Sam's 5 as level par (${await rowScore()})`);
   await ctx.close(); }

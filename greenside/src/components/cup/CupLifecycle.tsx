@@ -83,6 +83,7 @@ export function FinalizeCup({ state, send, lastAck, ops }: { state: any; send: (
   const [reason, setReason] = useState("");
   const [pol, setPol] = useState<"halve" | "asis">("halve"); // CUP9: committee decision for matches stopped by finalizing
   const final = !!state.finalizedAt;
+  const waitingN = (state.matches || []).filter((m: any) => { const r = matchResultFor(state, m, byId); return r.waiting && r.holesPlayed > 0; }).length;
   const stoppedN = (state.matches || []).filter((m: any) => { const r = matchResultFor(state, m, byId); return r.holesPlayed > 0 && !r.final; }).length;
   return (
     <div className="cupl-final">
@@ -109,8 +110,10 @@ export function FinalizeCup({ state, send, lastAck, ops }: { state: any; send: (
           </div>
         </div>
       ) : (
-        <button className="primary cupl-finalbtn" disabled={!(state.matches || []).length} onClick={() => setConfirm(true)}><Lock size={15} aria-hidden="true" /> Finalize the Cup</button>
+        <button className="primary cupl-finalbtn" disabled={!(state.matches || []).length || waitingN > 0} onClick={() => setConfirm(true)}><Lock size={15} aria-hidden="true" /> Finalize the Cup</button>
       )}
+
+      {!final && waitingN > 0 && <p className="hint" data-testid="final-wait">{waitingN} {waitingN === 1 ? "match is" : "matches are"} waiting for a golfer's handicap. Set it under Players &amp; teams first.</p>}
 
       <Corrections state={state} send={send} lastAck={lastAck} ops={ops} />
       <AuditTrail state={state} />
@@ -213,7 +216,7 @@ function AuditTrail({ state }: { state: any }) {
         {items.map((e: any, i: number) => (
           <li key={i}>
             <span className="cupl-at">{new Date(e.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-            <span className="cupl-aw">{e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : e.slot === "concede-match" ? `${concLine(state, e)} the match` : e.slot === "concede-hole" ? `${concLine(state, e)} hole ${e.hole + 1}` : /^course:/.test(String(e.slot)) ? `Course card · hole ${e.hole} ${e.slot === "course:si" ? "stroke index" : "par"}: ${e.from ?? "–"} → ${e.to}` /* PAR9 */ : `${who(e)} · hole ${e.hole + 1}${e.key ? (e.key === "putts" ? " putts" : " fairway") : ""}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
+            <span className="cupl-aw">{/^hcp0:/.test(String(e.slot)) ? `${byId[String(e.slot).slice(5)]?.name || "Golfer"}: ${e.to === 0 ? "plays at 0, no handicap set" : "no longer plays at 0"}` : e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : e.slot === "concede-match" ? `${concLine(state, e)} the match` : e.slot === "concede-hole" ? `${concLine(state, e)} hole ${e.hole + 1}` : /^course:/.test(String(e.slot)) ? `Course card · hole ${e.hole} ${e.slot === "course:si" ? "stroke index" : "par"}: ${e.from ?? "–"} → ${e.to}` /* PAR9 */ : `${who(e)} · hole ${e.hole + 1}${e.key ? (e.key === "putts" ? " putts" : " fairway") : ""}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
           </li>
         ))}
       </ul>

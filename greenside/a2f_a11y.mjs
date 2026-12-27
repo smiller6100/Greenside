@@ -207,6 +207,8 @@ KEY.push(
     ["planned round (invite sheet)", `#/play/${plan?.id}`, { wait: 1500, before: tap("pl-invite"), expect: { sel: t("iv-code") } }],
     ["invitation landing", `#/i/${inv.token}`, { wait: 1500, expect: { sel: t("invite-landing") } }],
     ["simulator round (entry)", "#/import/sim", { wait: 1200, before: tap("sim-manual"), expect: { sel: t("sim-review") } }],
+    ["simulator round (Start form, switch on)", "#/", { wait: 1200, before: async (page) => { await page.locator(".sim-switch").click(); await page.waitForTimeout(500); }, expect: { sel: t("sim-start") } }],
+    ["simulator round (being played)", "#/", { wait: 1200, before: async (page) => { await page.locator(".sim-switch").click(); await tap("sim-start")(page); await page.waitForTimeout(900); }, expect: { sel: t("sim-live") } }],
     ["friends (request waiting)", "#/friends", { wait: 1400, expect: { sel: t("fr-incoming") } }],
     ["Smart Caddie (hole view)", `#/r/${cad.code}`, { init: cadInit, wait: 900, before: openCaddie(false), expect: { sel: t("caddie-club") } }],
     ["Smart Caddie (reasons)", `#/r/${cad.code}`, { init: cadInit, wait: 900, before: openCaddie(true), expect: { sel: t("caddie-sheet") } }],

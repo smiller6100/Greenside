@@ -12,6 +12,7 @@
 //     round).
 // Pure: no DOM, no storage. The caller passes the storage reads (see readResumeInputs) so it is unit-testable.
 import { dedupeRecords, isActive, isFinalized, isProvisional, sourceOf, playedAtOf, fmtPlayedDate, type RoundRecord } from "./history";
+import { isSimOpen, isSimulator, openSim } from "./simRecord";
 
 export const RESUME_WINDOW_MS = 3 * 24 * 3600 * 1000;      // an unfinished round untouched for 3 days is not "in progress"
 export const SUBMIT_WINDOW_MS = 7 * 24 * 3600 * 1000;      // a complete league card can still be filed for a week
@@ -27,6 +28,7 @@ export interface ResumeItem {
   holes: number;          // holes on the card
   at: number;             // last activity (ordering)
   openScore: boolean;     // open on the Play tab (next hole / assigned start), not the Leaderboard
+  sim?: true;             // a simulator round being played: it has its own screen
 }
 
 export interface ResumeInputs {
@@ -62,12 +64,13 @@ function activityOf(r: RoundRecord): number {
 export function resumableRounds(inp: ResumeInputs): ResumeItem[] {
   const byCode = new Map<string, ResumeItem>();
   const seen = new Set<string>();
-  for (const r of dedupeRecords(inp.rounds || [])) {
-    if (!r || !r.code) continue;
+  for (const rec of dedupeRecords(inp.rounds || [])) {
+    if (!rec || !rec.code) continue;
+    const sim = isSimOpen(rec), r = sim ? openSim(rec) : rec;
     const code = String(r.code);
     seen.add(code.toUpperCase());
     const src = sourceOf(r);
-    if (src === "cup" || src === "import") continue;            // Cup has its own indicator; imports are past rounds
+    if (src === "cup" || (src === "import" && !sim) || (isSimulator(r) && !sim)) continue;   // Cup has its own indicator; imports are past rounds
     if (r.hidden || !isActive(r) || isProvisional(r) || isFinalized(r)) continue;
     if (inp.ended(code)) continue;                               // ended on this device
     const isLast = !!inp.lastCode && code.toUpperCase() === inp.lastCode;
@@ -77,7 +80,7 @@ export function resumableRounds(inp: ResumeInputs): ResumeItem[] {
     const at = activityOf(r);
     const complete = holes > 0 && thru >= holes;
     let kind: ResumeKind = "resume";
-    if (complete) {
+    if (complete && !sim) {                                      // a simulator round is finished by the golfer, not by its last hole
       // A finished card. Only a league card that has not been filed is still an open task.
       const leagueCard = inp.inLeague && (src === "casual" || src === "league");
       if (!leagueCard || inp.filed(code)) continue;
@@ -85,8 +88,8 @@ export function resumableRounds(inp: ResumeInputs): ResumeItem[] {
       kind = "submit";
     } else if (!isLast && inp.now - at > RESUME_WINDOW_MS) continue;
     const item: ResumeItem = {
-      code, kind, title: titleOf(r), format: kind === "submit" ? "League" : (FORMAT[src] || "Casual"),
-      date: fmtPlayedDate(r, "short"), thru, holes, at, openScore: kind === "resume",
+      code, kind, title: titleOf(r), format: kind === "submit" ? "League" : sim ? "Simulator" : (FORMAT[src] || "Casual"),
+      date: fmtPlayedDate(r, "short"), thru, holes, at, openScore: kind === "resume", ...(sim ? { sim: true as const } : {}),
     };
     const prev = byCode.get(code);
     if (!prev || item.at > prev.at || (item.at === prev.at && item.thru > prev.thru)) byCode.set(code, item);
@@ -132,5 +135,5 @@ export function openResume(it: ResumeItem) {
     localStorage.removeItem(`gs:ended:${it.code}`);
     if (it.openScore) sessionStorage.setItem(`gs:openScore:${it.code}`, "1");
   } catch { /* */ }
-  location.hash = `#/r/${it.code}`;
+  location.hash = it.sim ? `#/import/sim/${it.code}` : `#/r/${it.code}`;
 }

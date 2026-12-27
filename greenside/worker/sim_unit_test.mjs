@@ -164,4 +164,101 @@ const outdoor = [1, 2, 3].map((i) => ({ code: `out${i}`, me: "p1", acct: "a1", n
   T("refused: more putts than strokes", eq(await bad({ ...rec.sim, stats: { 1: { putts: 9 } } }), [422, "stats-invalid"]));
   T("cleaning twice changes nothing", eq(M.cleanSim(k.sim), k.sim) && eq(M.intakeSim(k, true).snap, k));
 }
+
+// ---- 8. a round being played, started with the switch on Home (Package 14 H) -------------------------------------------------------
+{
+  const T0 = Date.now(), day0 = { ...M.emptyDraft("18"), course: "Alder Creek", courseId: "c1", par: by(PAR) };
+  const start = M.recordFromDraft(day0, { whenTs: T0, name: "Ana", acct: "A", open: true }, T0);
+  T("it can be started with nothing entered", !!start && start.sim.open === true && eq(start.sim.scores, {}) && !start.sim.at);
+  T("the same card, not being played, is still refused", M.recordFromDraft(day0, { whenTs: T0, name: "Ana", acct: "A" }, T0) === null && M.cleanSim({ ...start.sim, open: undefined }) === null && M.cleanSim({ ...start.sim, open: "yes" }) === null);
+  T("sealed from its first moment", eq(start.scores, {}) && eq(start.course, []) && eq(start.stats, {}) && start.handicapExcluded === true && start.me === "ip1");
+  const enter = (rec, holes, now, open = true) => M.recordFromDraft({ ...M.draftFromRecord(rec), scores: { ...M.draftFromRecord(rec).scores, ...holes } }, { whenTs: rec.playedAt, name: "", orig: rec, open }, now);
+  const h1 = enter(start, { 1: 5 }, T0 + 1000), done18 = enter(start, by(AVA), T0 + 2000), fin = enter(done18, {}, T0 + 3000, false);
+  T("a hole keeps the time it was entered, the others none", eq(h1.sim.at, { 1: T0 + 1000 }), h1.sim.at);
+  T("it stays the same round", h1.code === start.code && fin.code === start.code && fin.playedAt === T0);
+  T("being played is not finished, finishing is", !M.H.isFinalized(start) && !M.H.isFinalized(done18) && M.H.isFinalized(fin) && fin.sim.open === undefined);
+  const figures = (rs) => JSON.stringify([M.H.eligibleForIndividualStats(rs), M.H.eligibleForGrossStats(rs), M.H.eligibleForHandicapInput(rs), M.roundDiffs(rs), M.estimateHandicap(M.roundDiffs(rs)), M.personalBests(rs)]), plain = ({ sim, ...r }) => r;
+  const old = (r) => M.H.eligibleForHandicapInput([...outdoor, r]).length === 3 && M.roundDiffs([r]).length === 0 && eq(M.personalBests([...outdoor, r]), M.personalBests(outdoor));
+  const nothing = (r) => [r, M.openSim(r)].every((x) => figures([...outdoor, x]) === figures(outdoor)) && old(plain(r)) && !M.H.eligibleForHandicap(r) && M.roundMetrics(plain(r)) === null;   // as stored, opened, and what a build without `sim` can work out of it
+  for (const [n, r] of [["just started", start], ["one hole in", h1], ["every hole in, not finished", done18]]) {
+    T(`${n}: in no simulator statistic yet`, M.simEntries([r]).length === 0);
+    T(`${n}: changes no outdoor statistic, handicap or record, on this build or an older one`, nothing(r));
+  }
+  T("finished: one simulator round, still nothing outdoors", M.simEntries([fin]).length === 1 && nothing(fin));
+  const resume = (rounds, now = T0 + 5000) => M.resumableRounds({ rounds, now, lastCode: "", ended: () => false, filed: () => false, inLeague: true });
+  T("Home offers it, marked as what it is", eq(resume([h1]).map((x) => [x.code, x.kind, x.format, x.thru, x.sim]), [[start.code, "resume", "Simulator", 1, true]]), resume([h1]));
+  T("also with every hole in: it is never sent to a league", eq(resume([done18]).map((x) => x.kind), ["resume"]));
+  T("not once finished, and never a simulator round entered later", resume([fin]).length === 0 && resume([mk()]).length === 0);
+
+  // two phones
+  const one = enter(h1, { 2: 4, 3: 6 }, T0 + 5000), two = enter(h1, { 4: 3, 5: 5 }, T0 + 9000);
+  const want = { 1: 5, 2: 4, 3: 6, 4: 3, 5: 5 };
+  T("two phones: every hole from both is kept, in either order", eq(M.mergeSim(two, one).sim.scores, want) && eq(M.mergeSim(one, two).sim.scores, want), M.mergeSim(one, two).sim.scores);
+  T("the mixed copy is newer than both, and mixing again changes nothing", M.mergeSim(two, one).savedAt > two.savedAt && M.mergeSim(M.mergeSim(two, one), one).savedAt === M.mergeSim(two, one).savedAt);
+  T("history mixes them the same way", eq(M.H.mergeRecords([one], [two])[0].sim.scores, want) && M.H.mergeRecords([one], [two]).length === 1);
+  const fix = enter(one, { 2: 7 }, T0 + 20000); T("the later entry of one hole stands, whichever copy was saved last", M.mergeSim({ ...one, savedAt: T0 + 90000 }, fix).sim.scores[2] === 7 && M.mergeSim(fix, one).sim.scores[2] === 7);
+  { const d = M.draftFromRecord(one); delete d.scores[3]; const cleared = M.recordFromDraft(d, { whenTs: T0, name: "", orig: one, open: true }, T0 + 30000); T("a hole cleared later stays cleared", M.mergeSim(two, cleared).sim.scores[3] === undefined && M.mergeSim(cleared, two).sim.scores[3] === undefined && M.mergeSim(cleared, two).sim.scores[4] === 3); }
+  T("a finished round is not reopened by a phone still playing it", M.mergeSim(enter(one, { 9: 4 }, T0 + 99000), fin).sim.open === undefined && M.mergeSim(fin, one).sim.open === undefined);
+  T("mixing keeps it sealed and clean", eq(M.cleanSim(M.mergeSim(two, one).sim), M.mergeSim(two, one).sim) && eq(M.mergeSim(two, one).scores, {}));
+  const a1 = mk(), a2 = { ...a1, savedAt: a1.savedAt + 10, sim: { ...a1.sim, scores: { ...a1.sim.scores, 1: 9 } } }; T("rounds entered afterwards: the later save stands, untouched", M.mergeSim(a2, a1) === a2 && a1.sim.at === undefined);
+}
+// ---- 9. the switch on Add a past round carries what was entered, both ways ---------------------------------------------------------
+{
+  const cells = PAR.slice(0, 9).map((_, i) => ({ hole: i + 1, value: i < 3 ? AVA[i] : null, uncertain: i === 4 }));
+  const rv = { course: "Alder Creek", holes: 9, anyUncertain: true, players: [{ name: "Cal", cells: cells.map((c) => ({ ...c, value: 8 })) }, { name: "Ana", cells }] };
+  const pick = { id: "c1", version: 2, name: "Alder Creek", holeNums: [1, 2, 3, 4, 5, 6, 7, 8, 9], pars: PAR.slice(0, 9), si: SI.slice(0, 9), yards: null, teeName: "White" };
+  const d = M.draftFromReview(rv, 1, pick, { 1: { putts: 2, fir: true } }, null);
+  T("on: course, tee, holes, scores, statistics and doubts come along; nobody else's scores", d.side === "front" && d.courseId === "c1" && d.teeName === "White" && eq(d.scores, by(AVA.slice(0, 3))) && d.unsure[5] === true && eq(d.stats, { 1: { putts: 2, fir: true } }) && eq(d.par, by(PAR.slice(0, 9))), d);
+  const b = M.reviewFromDraft(d, "Ana"); T("off: the same scores, blanks, doubts and course are back", eq(b.review.players, [{ name: "Ana", cells }]) && eq(b.pick.pars, pick.pars) && b.pick.id === "c1" && b.pick.teeName === "White" && eq(b.stats, { 1: { putts: 2, fir: true } }), b);
+  const kept = { ...d, platform: "Studio 9", mulligans: true }; const again = M.draftFromReview(b.review, 0, b.pick, b.stats, kept); T("on again: the simulator settings are still there", again.platform === "Studio 9" && again.mulligans === true && eq(again.scores, d.scores));
+  T("a blank hole is never filled", M.simOf(d) && Object.keys(M.simOf(d).scores).length === 3);
+}
+// ---- 10. two phones, copies arriving in any order (Package 14 closeout) --------------------------------------------------------------
+{
+  const T0 = Date.now() + 1e6, base = M.recordFromDraft({ ...M.emptyDraft("18"), course: "Alder Creek", par: by(PAR) }, { whenTs: T0, name: "Ana", acct: "A", open: true }, T0);
+  // `set` = what a phone does: { hole: score | null (cleared) }, `st` its statistics
+  const tap = (rec, set, now, st = {}, open = true) => { const d = M.draftFromRecord(rec), scores = { ...d.scores }, stats = { ...d.stats, ...st }; for (const [h, v] of Object.entries(set)) if (v == null) delete scores[h]; else scores[h] = v; for (const h of Object.keys(st)) if (!st[h]) delete stats[h]; return M.recordFromDraft({ ...d, scores, stats }, { whenTs: rec.playedAt, name: "", orig: rec, open }, now); };
+  // the server's rule (UserProfile): the later save leads, the other is mixed in
+  const arrive = (stored, inc) => (!stored ? inc : (inc.savedAt > stored.savedAt ? M.mergeSim(inc, stored) : M.mergeSim(stored, inc)));
+  const orders = (xs) => (xs.length < 2 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])));
+  const play = (xs) => xs.reduce(arrive, null), all = (xs, want, pick = (r) => r.sim.scores) => { const bad = orders(xs).filter((o) => !eq(want, pick(play([...o, ...o])))); return bad.length === 0 ? true : (console.log("  orders that differ:", bad.length, "of", orders(xs).length, JSON.stringify(pick(play(bad[0])))), false); };
+  const five = tap(base, { 1: 5 }, T0 + 1000), six = tap(five, { 1: 6 }, T0 + 2000), back = tap(six, { 1: 5 }, T0 + 3000), other = tap(five, { 2: 4 }, T0 + 4000);
+  T("5, then 6, then 5 again on phone two; hole 2 on phone one; the 6 arrives last: still 5", play([five, back, other, six]).sim.scores[1] === 5, play([five, back, other, six]).sim.scores);
+  T("and in every other order of arrival, each copy delivered twice", all([five, six, back, other], { 1: 5, 2: 4 }));
+  T("the time of the last entry is what is kept, though the score is the same", M.mergeSim(other, back).sim.at[1] === T0 + 3000 && M.mergeSim(back, other).sim.at[1] === T0 + 3000);
+  T("mixing the result again with any copy changes nothing", [five, six, back, other].every((c) => { const m = play([five, back, other, six]); return M.mergeSim(m, c) === m; }));
+  const clr = tap(six, { 1: null }, T0 + 5000), again = tap(clr, { 1: 6 }, T0 + 6000);
+  T("cleared, and an older 6 arrives late: it stays cleared, in every order", all([five, six, clr, other], { 2: 4 }));
+  T("cleared and entered again: the late clear does not remove it", all([six, clr, again, other], { 1: 6, 2: 4 }));
+  const clr2 = tap(five, { 1: null }, T0 + 5500), late6 = tap(five, { 1: 6 }, T0 + 5200);
+  T("both phones cleared the hole: the later clear counts against a 6 entered between them", all([tap(five, { 1: null }, T0 + 5100), clr2, late6], {}));
+  const p2 = tap(five, {}, T0 + 2000, { 1: { putts: 2 } }), p3 = tap(p2, {}, T0 + 2500, { 1: { putts: 3 } }), p2b = tap(p3, {}, T0 + 3000, { 1: { putts: 2 } }), off = tap(p3, {}, T0 + 3500, { 1: null });
+  T("putts changed and changed back: a late 3 does not return", all([five, p2, p3, p2b, other], { 1: { putts: 2 } }, (r) => r.sim.stats));
+  T("putts removed: they stay removed", all([p2, p3, off, other], {}, (r) => r.sim.stats));
+  T("a hole's score and its statistics always come from the same entry", orders([p2, late6, p2b, other]).every((o) => { const s = play(o).sim; return s.scores[1] === 6 && s.stats[1] === undefined; }));   // the 6 was entered last, without putts
+  const x = tap(five, { 3: 4 }, T0 + 7000), y = tap(other, { 3: 7 }, T0 + 7000);
+  T("the same hole entered on both phones in the same instant: both phones and the server settle on one score", all([x, y], play([x, y]).sim.scores) && eq(M.mergeSim(x, y).sim.scores, M.mergeSim(y, x).sim.scores), [M.mergeSim(x, y).sim.scores, M.mergeSim(y, x).sim.scores]);
+  T("a score and a clear in the same instant: the score is kept", all([tap(six, { 1: null }, T0 + 8000), tap(six, { 1: 4 }, T0 + 8000)], { 1: 4 }));
+  // a copy whose hole times were lost (an older server or app drops them), then carried on here
+  const bare = (r, savedAt) => { const { at, ...sim } = r.sim; return { ...r, savedAt, sim }; };
+  const old = bare(tap(back, { 4: 3 }, T0 + 9000), T0 + 9000), on = tap(old, { 5: 6 }, T0 + 10000);
+  T("a copy without hole times counts from when it was saved", eq(play([six, old]).sim.scores, { 1: 5, 4: 3 }) && eq(play([old, six]).sim.scores, { 1: 5, 4: 3 }));
+  T("carried on from such a copy: its earlier holes are not overtaken by older ones", all([six, five, on], { 1: 5, 4: 3, 5: 6 }));
+  T("mixing such a copy keeps its holes against older ones that arrive later", all([old, tap(five, { 6: 5 }, T0 + 9500), six], { 1: 5, 4: 3, 6: 5 }));
+  const fin = tap(back, {}, T0 + 11000, {}, false);
+  T("finished on one phone, a late 6 from the other: finished, and still 5", orders([five, six, back, other, fin]).every((o) => { const r = play(o); return !r.sim.open && r.sim.scores[1] === 5 && r.sim.scores[2] === 4; }));
+  { const s1 = { ...back, savedAt: T0 + 50000 }, s2 = { ...six, savedAt: T0 + 50000 }, m = M.mergeSim(s1, s2); T("two contents saved in the same instant: the mixed copy is newer than both, so every device fetches it", m.savedAt > T0 + 50000 && m.sim.scores[1] === 5 && M.mergeSim(m, s2) === m && M.mergeSim(s1, { ...s1 }) === s1); }
+  T("one golfer's copies only: another account's round of the same code keeps its own account", M.mergeSim(other, back).acct === "A" && play([five, back, other, six]).code === base.code);
+  { // 400 random games: two phones, any order, copies lost and repeated: phones and server end the same, on each hole's last entry
+    let seed = 11, wrong = 0; const R = (n) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
+    for (let g = 0; g < 400; g++) {
+      const phone = [base, base], sent = [], last = {}; let now = T0;
+      for (let i = 0; i < 14; i++) { const w = R(2), h = 1 + R(4), v = R(5) ? 3 + R(4) : null; now += 1 + R(50); const before = phone[w].sim.scores[h] ?? null; phone[w] = tap(phone[w], { [h]: v }, now); if (before !== v) last[h] = v; sent.push(phone[w]); if (!R(3)) phone[w] = arrive(phone[w], phone[1 - w]); }
+      for (let i = sent.length - 1; i > 0; i--) { const j = R(i + 1); [sent[i], sent[j]] = [sent[j], sent[i]]; }
+      const server = play([...sent, sent[R(sent.length)]]), one = arrive(phone[0], server), two = arrive(phone[1], server), sc = (r) => [1, 2, 3, 4].map((h) => r.sim.scores[h] ?? null);
+      if (!eq(sc(server), [1, 2, 3, 4].map((h) => last[h] ?? null)) || !eq(sc(one), sc(server)) || !eq(sc(two), sc(server))) wrong++;
+    }
+    T("400 random rounds on two phones end alike everywhere, on the last entry of each hole", wrong === 0, wrong);
+  }
+}
 console.log(`sim unit: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -18,10 +18,12 @@ export function guestKey(): string {
 }
 export const guestPlays = (): string[] => { try { const l = JSON.parse(localStorage.getItem(MINE) || "[]"); return Array.isArray(l) ? l.filter((x) => typeof x === "string").slice(0, 12) : []; } catch { return []; } };
 export const keepGuestPlay = (id: string, on = true) => { try { localStorage.setItem(MINE, JSON.stringify([...(on ? [id] : []), ...guestPlays().filter((x) => x !== id)].slice(0, 12))); } catch { /* */ } };
+export const PLAYS_EVENT = "gs-plays";
 async function call<T>(path: string, body?: any): Promise<Res<T>> {
   try {
     const r = await fetch("/api/play" + path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", "x-play-guest": guestKey(), ...(getAccount() ? authHeaders() : {}) }, body: body ? JSON.stringify(body) : undefined });
     const d: any = await r.json().catch(() => null);
+    if (body && r.ok && d?.ok) window.dispatchEvent(new Event(PLAYS_EVENT)); // the bell, Schedule and Today's Golf ask again
     return r.ok && d?.ok ? d : { ok: false, error: r.status === 429 ? "rate" : d?.error || "failed", status: r.status };
   } catch { return { ok: false, error: "offline", status: 0 }; }
 }
@@ -51,8 +53,8 @@ const put = (k: string, v: any) => { try { sessionStorage.setItem(k, JSON.string
 const take = (k: string) => { try { const v = JSON.parse(sessionStorage.getItem(k) || "null"); sessionStorage.removeItem(k); return v; } catch { return null; } };
 export const invitePlay = (d: PlayDraft = {}) => { put("gs:playDraft", d); location.hash = "#/play/new"; };
 export const takeDraft = (): PlayDraft => take("gs:playDraft") || {};
-export type PlayStart = { id: string; title: string; course: PlayCourse | null; holes: 9 | 18; players: string[] };
-export const startPlay = (s: PlayStart) => { put("gs:playStart", s); location.hash = "#/"; };
+export type PlayStart = { id: string; title: string; named?: boolean; course: PlayCourse | null; holes: 9 | 18; players: string[] };
+export const startPlay = (s: PlayStart) => { put("gs:playStart", s); if (/^#?\/?$/.test(location.hash)) window.dispatchEvent(new Event("gs-playstart")); else location.hash = "#/"; }; // already on Everyday golf (Today's Golf): it takes it from there
 export const takeStart = (): PlayStart | null => take("gs:playStart");
 
 export const PLAY_ERR: Record<string, string> = {

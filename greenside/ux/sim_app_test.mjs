@@ -1,5 +1,6 @@
 // Package 13 M — simulator golf in the RUNNING app (built SPA + real worker, Chromium; production blocked).
-// One golfer, by taps only: Everyday Golf > Log a simulator round, then a photo, an uploaded picture, hole by hole and
+// One golfer, by taps only: History > Add a past round > Simulator round (Package 14 H; a round played from Home is in
+// ux/sim_live_app_test.mjs), then a photo, an uploaded picture, hole by hole and
 // total only; picking their own row off a card with three golfers; correcting before saving; a duplicate; History and
 // its filters; edit, delete, undo; My stats; and that the outdoor handicap, records and course list do not move.
 // The vision model cannot run here: ux/ai_stub.mjs answers for it with the text of the picture. The pictures are drawn by
@@ -29,8 +30,11 @@ const device = async (acc, w, h, mode = "coastal") => {
   ctx.on("request", (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol)) ctx._req.push((u.origin === base ? "" : u.origin) + u.pathname + u.search); });
   const pg = await ctx.newPage(); pg.t = (id) => pg.locator(T(id)); return pg;
 };
-const home = async (pg) => { await pg.goto(base + "/", { waitUntil: "load" }); await pg.t("home-sim").waitFor(); };
-const open = async (pg) => { await home(pg); await pg.t("home-sim").click(); await pg.t("sim-manual").waitFor(); };
+const home = async (pg) => { await pg.goto(base + "/", { waitUntil: "load" }); await pg.t("sim-switch").waitFor(); };
+const past = async (pg) => { await home(pg); await pg.evaluate(() => { location.hash = "#/history"; }); await pg.locator(".hist-import").click(); await pg.locator(".imp-choose").waitFor(); };
+const open = async (pg) => { await past(pg); await pg.locator(".sim-switch").click(); await pg.t("sim-manual").waitFor(); };
+const course = async (pg, name) => { await pg.t("sim-course").click(); await pg.locator(".cp-sheet .ag-search input").fill(name); await pg.locator(".cp-sheet .ag-guest").click(); await until(async () => (await pg.t("sim-course").innerText()).includes(name)); };
+const courseIs = async (pg, name) => (await pg.t("sim-course").innerText()).split("\n")[0].trim() === name;
 const go = async (pg, hash) => { await pg.evaluate((h) => { location.hash = h; }, hash); };
 const stored = (pg) => pg.evaluate(() => JSON.parse(localStorage.getItem("gs:rounds") || "[]").filter((r) => r.sim));
 const saved = async (pg) => { await pg.t("sim-save").click(); await pg.t("sim-detail").waitFor(); };
@@ -57,10 +61,10 @@ const before = await figures(); ok(/\d/.test(before.hcp), "setup: an outdoor han
 ok(await A.t("st-place").count() === 0, "no simulator rounds: My stats looks as it always did");
 
 // ---- 1. the way in
-await home(A); await shot(A, "home_390"); ok(await A.t("home-sim").innerText() === "Log a simulator round" && (await A.t("home-sim").boundingBox()).height >= 44, "Everyday Golf offers Log a simulator round");
+await home(A); await shot(A, "home_390"); ok(await A.t("home-sim").count() === 0 && await A.t("sim-switch").isChecked() === false && (await A.locator(".sim-switch").boundingBox()).height >= 44, "Everyday Golf has the Simulator round switch, off, and no separate entry");
 ok(await A.locator(".primary", { hasText: "Create round" }).count() === 1, "and Create round is still the main action");
-A.context()._req.length = 0; await A.evaluate(() => { window.__geo = 0; });
-await A.t("home-sim").click(); await A.t("sim-camera").waitFor(); await layout(A, "ways to enter, 390"); await shot(A, "choose_390");
+await past(A); ok(await A.t("sim-switch").isChecked() === false && await A.locator(".imp-opt").count() === 2, "Add a past round has the same switch, off"); A.context()._req.length = 0; await A.evaluate(() => { window.__geo = 0; });
+await A.locator(".sim-switch").click(); await A.t("sim-camera").waitFor(); ok(/by hand/.test(await A.locator(".imp-opt").first().innerText()), "typing it in comes first, photos after"); await layout(A, "ways to enter, 390"); await shot(A, "choose_390");
 ok(await A.t("sim-camera-in").getAttribute("capture") === "environment" && await A.t("sim-upload-in").getAttribute("capture") === null, "Take a photo opens the camera, Upload a picture opens the photo library");
 
 // ---- 2. an uploaded picture with three golfers
@@ -71,7 +75,7 @@ await A.t("sim-who").waitFor(); ok(pictures.length === 1 && pictures[0].length >
 ok(await A.t("sim-who").locator(".pf-link").count() === 3 && await A.t("sim-save").count() === 0, "three golfers on the card: the golfer must say which one they are"); await shot(A, "who_390");
 await A.t("sim-who").getByRole("button", { name: /Bo/ }).click(); await A.t("sim-review").waitFor(); await layout(A, "review, 390"); await shot(A, "review_390");
 ok(await box(A, 1).inputValue() === String(BO[0]) && await box(A, 18).inputValue() === String(BO[17]), "their row is filled in to check");
-ok(await A.t("sim-course").inputValue() === "Cedar Mesa", "with the course name from the card");
+ok(await courseIs(A, "Cedar Mesa"), "with the course name from the card");
 await box(A, 3).fill("5"); await A.t("sim-date").fill("2026-12-10");
 await saved(A); let mine = await stored(A);
 ok(mine.length === 1 && mine[0].sim.scores[3] === 5 && mine[0].sim.scores[1] === BO[0] && !/Ava|"Cy"/.test(JSON.stringify(mine)), "the corrected round is saved, and nobody else's");
@@ -82,11 +86,11 @@ await open(A); reply = cardOf("misread");
 { const [fc] = await Promise.all([A.waitForEvent("filechooser"), A.t("sim-camera").click()]); await fc.setFiles({ name: "photo.png", mimeType: "image/png", buffer: png3 }); }
 await A.t("sim-sum").waitFor(); ok(/Front 9 on the card is 42, these add up to 44/.test(await A.t("sim-sum").innerText()), "a card that does not add up is said, with both numbers", await A.t("sim-sum").innerText()); await shot(A, "misread_390");
 await box(A, 2).fill("6"); await until(async () => await A.t("sim-sum").count() === 0); ok(await A.t("sim-sum").count() === 0, "correcting the hole clears it");
-await A.t("sim-course").fill("Moon Base 9 (Virtual)"); await A.t("sim-date").fill("2026-12-11"); await saved(A);
+await course(A, "Moon Base 9 (Virtual)"); await A.t("sim-date").fill("2026-12-11"); await saved(A);
 await open(A); reply = cardOf("unreadable-cells"); await A.t("sim-camera-in").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: png3 }); await A.t("sim-check").waitFor();
 ok(await A.t("sim-save").isDisabled() && await box(A, 3).inputValue() === "", "unreadable holes are empty and must be looked at first"); await shot(A, "check_390");
 await box(A, 3).fill("3"); ok(await A.t("sim-check").count() === 1, "one is still open"); await A.t("sim-looks-right").click(); ok(await A.t("sim-save").isEnabled(), "leaving the other blank is allowed");
-await A.getByRole("button", { name: "Back", exact: true }).click(); await A.getByRole("button", { name: "Leave" }).click(); await A.t("home-sim").waitFor(); ok((await stored(A)).length === 2, "leaving asks first, and saves nothing");
+await A.getByRole("button", { name: "Back", exact: true }).click(); await A.getByRole("button", { name: "Leave" }).click(); await A.locator(".hist-list").waitFor(); ok((await stored(A)).length === 2, "leaving asks first, and saves nothing");
 
 // ---- 4. pictures that cannot be read
 await open(A); reply = null; await A.t("sim-upload-in").setInputFiles({ name: "cat.png", mimeType: "image/png", buffer: png3 }); const alert = A.t("sim-screen").getByRole("alert"); await alert.waitFor();
@@ -106,23 +110,23 @@ ok(mine[0].sim.holes === 9 && mine[0].sim.stats[1].putts === 2 && mine[0].sim.st
 ok(/Garage Bay 1/.test(await A.t("sim-detail").innerText()) && /Gimmies/.test(await A.t("sim-detail").innerText()), "and shown on the scorecard");
 
 // ---- 6. total only, and the same round twice
-const total = async (gross, day) => { await open(A); await A.t("sim-manual").click(); await A.t("sim-mode-total").click(); await A.t("sim-course").fill("Cedar Mesa"); await A.t("sim-gross").fill(gross); await A.t("sim-date").fill(day); };
+const total = async (gross, day) => { await open(A); await A.t("sim-manual").click(); await A.t("sim-mode-total").click(); await course(A, "Cedar Mesa"); await A.t("sim-gross").fill(gross); await A.t("sim-date").fill(day); };
 await total("31", "2026-12-13"); ok(await A.t("sim-save").isDisabled() && /Check the total/.test(await A.t("sim-problem").innerText()), "31 for 18 holes is questioned"); await A.t("sim-gross").fill("80"); await A.t("sim-par-total").fill("72"); await shot(A, "total_390"); await layout(A, "total only, 390"); await saved(A);
 mine = await stored(A); ok(mine[0].sim.totalOnly === true && mine[0].sim.gross === 80 && Object.keys(mine[0].sim.scores).length === 0 && Object.keys(mine[0].sim.stats).length === 0, "a total-only round holds a total and no hole figures"); ok(/80/.test(await A.t("sim-total-card").innerText()) && /\+8/.test(await A.t("sim-total-card").innerText()), "its page shows 80 (+8)"); await shot(A, "total_detail_390");
 await total("80", "2026-12-13"); await A.t("sim-dup").waitFor(); ok(await A.t("sim-save").isDisabled(), "the same total, course and day: the golfer decides"); await shot(A, "dup_390"); await A.t("sim-dup").getByRole("button", { name: "Update it" }).click(); await saved(A); ok((await stored(A)).length === 4, "Update it does not make a second round");
-await open(A); await A.t("sim-manual").click(); await A.t("sim-mode-total").click(); await A.t("sim-course").fill("Cedar Mesa"); await A.t("sim-gross").fill("86"); await A.t("sim-date").fill("2026-12-10"); await A.t("sim-dup").waitFor();
+await open(A); await A.t("sim-manual").click(); await A.t("sim-mode-total").click(); await course(A, "Cedar Mesa"); await A.t("sim-gross").fill("86"); await A.t("sim-date").fill("2026-12-10"); await A.t("sim-dup").waitFor();
 ok(/hole by hole/.test(await A.t("sim-dup").innerText()) && await A.t("sim-dup").getByRole("button", { name: "Update it" }).count() === 0, "a total can never replace a round already saved hole by hole"); await A.t("sim-dup").getByRole("button", { name: "Open it" }).click(); await A.t("sim-detail").waitFor(); ok(/December 10/.test(await A.locator("body").innerText()), "the saved one can be opened instead");
 
 // ---- 7. nothing left the golfer's own account
-{ const req = A.context()._req; const off = req.filter((u) => /\/api\/(courses|geo|places|nearby|weather|elevation|map)/.test(u) || /^https?:/.test(u));
-  ok(off.length === 0, "entering simulator rounds asked for no course, address, map or outside service", off.slice(0, 5)); ok(await A.evaluate(() => window.__geo || 0) === 0, "and no location"); }
+{ const req = A.context()._req; const off = req.filter((u) => /\/api\/(courses(?!\/search\?q=)|geo|places|nearby|weather|elevation|holemap|map|round\b)/.test(u) || /^https?:/.test(u));
+  ok(off.length === 0, "entering simulator rounds looked courses up by name and asked for nothing else: no course added or identified, no address, map or outside service", off.slice(0, 5)); ok(await A.evaluate(() => window.__geo || 0) === 0, "and no location"); }
 ok(JSON.stringify((await api("/api/courses/search?q=Cedar")).courses || (await api("/api/courses/search?q=Cedar")).results || []) === searchBefore && !JSON.stringify(await api("/api/courses/search?q=Moon")).includes("Moon Base"), "the virtual names are not in the course list");
 
 // ---- 7b. a course already in GS2: its card fills in par, the scores typed first stay (the course list is answered here)
 { const C = await device(ANA, 390, 844); const holes = NUMS.map((n) => ({ num: n, par: PAR[n - 1], si: n, yards: 350 })); const course = { id: "simreal1", name: "Alder Creek", where: "Ashford", lat: null, lng: null, holes, tees: [{ name: "Blue", holes: holes.map((h) => ({ num: h.num, yards: 350 })) }], defaultTee: "Blue" };
   await C.route(/\/api\/courses\/search/, (r) => r.fulfill({ json: { courses: [{ id: course.id, name: course.name, where: course.where }] } })); await C.route(/\/api\/courses\/simreal1/, (r) => r.fulfill({ json: course }));
-  await open(C); await C.t("sim-manual").click(); await box(C, 1).fill("5"); C.context()._req.length = 0; await C.t("sim-find").click(); await C.locator(".cp-sheet .ag-search input").fill("Alder"); await C.locator(".cp-sheet .ag-row", { hasText: "Alder Creek" }).first().click(); await C.locator(".cp-foot .ag-done").click(); await until(async () => await C.t("sim-course").inputValue() === "Alder Creek");
-  ok(await C.t("sim-course").inputValue() === "Alder Creek" && await box(C, 1).inputValue() === "5" && await C.t("sim-par").innerText() === "Edit par", "Find picks a course already in GS2: its par is filled in and the typed score stays");
+  await open(C); await C.t("sim-manual").click(); await box(C, 1).fill("5"); C.context()._req.length = 0; await C.t("sim-course").click(); await C.locator(".cp-sheet .ag-search input").fill("Alder"); await C.locator(".cp-sheet .ag-row", { hasText: "Alder Creek" }).first().click(); await C.locator(".cp-foot .ag-done").click(); await until(async () => await courseIs(C, "Alder Creek"));
+  ok(await courseIs(C, "Alder Creek") && await box(C, 1).inputValue() === "5" && await C.t("sim-par").innerText() === "Edit par", "the course list picks a course already in GS2: its par is filled in and the typed score stays");
   ok(!C.context()._req.some((u) => /identify|contribute/.test(u)) && await C.evaluate(() => window.__geo || 0) === 0, "nothing is sent to the course list, and no location is asked for"); await C.context().close(); }
 
 // ---- 8. History: filters, edit, delete, undo
@@ -149,7 +153,7 @@ for (const [w, h, mode, tag] of [[1280, 900, "coastal", "1280"], [1280, 900, "ap
   const D = await device(ANA, w, h, mode); await D.goto(base + "/#/history", { waitUntil: "load" }); await until(async () => (await D.locator(".hist-badge.t-simulator").count()) === 4); ok(await D.locator(".hist-badge.t-simulator").count() === 4, `${tag}: the rounds are on this device too`); await layout(D, `history, ${tag}`); await shot(D, `history_${tag}`);
   await D.locator(".hist-open", { hasText: "Moon Base" }).click(); await D.t("sim-detail").waitFor(); await shot(D, `detail_${tag}`);
   await go(D, "#/stats"); await D.t("st-place-simulator").click(); await D.t("sim-records").waitFor(); await layout(D, `stats, ${tag}`); await shot(D, `stats_sim_${tag}`); await D.t("st-place-all").click(); await D.t("sim-side").waitFor(); await shot(D, `stats_all_${tag}`);
-  await D.goto(base + "/#/", { waitUntil: "load" }); await D.t("home-sim").waitFor(); await shot(D, `home_${tag}`); await D.t("home-sim").click(); await D.t("sim-upload").waitFor(); await layout(D, `ways to enter, ${tag}`); await shot(D, `choose_${tag}`); reply = cardOf("unreadable-cells"); await D.t("sim-upload-in").setInputFiles({ name: "p.png", mimeType: "image/png", buffer: png3 }); await D.t("sim-review").waitFor(); await D.t("sim-stats").click(); await D.t("sim-more").click(); await layout(D, `review, ${tag}`); await shot(D, `review_${tag}`);
+  await D.goto(base + "/#/", { waitUntil: "load" }); await D.t("sim-switch").waitFor(); await shot(D, `home_${tag}`); await open(D); await D.t("sim-upload").waitFor(); await layout(D, `ways to enter, ${tag}`); await shot(D, `choose_${tag}`); reply = cardOf("unreadable-cells"); await D.t("sim-upload-in").setInputFiles({ name: "p.png", mimeType: "image/png", buffer: png3 }); await D.t("sim-review").waitFor(); await D.t("sim-stats").click(); await D.t("sim-more").click(); await layout(D, `review, ${tag}`); await shot(D, `review_${tag}`);
   await D.t("sim-mode-total").click(); await layout(D, `total only, ${tag}`); await shot(D, `total_${tag}`); ok(D.context()._dialogs.length === 0, `${tag}: no browser dialogs`); await D.context().close();
 }
 // ---- 11. signed out: kept on this phone, and no connection needed to type a round in

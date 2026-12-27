@@ -716,20 +716,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 /* vertical bands so each hole column reads cleanly down the card */
 .nine td:nth-child(even), .nine th:nth-child(even) { background: #f0f2f4; }
 
-/* Score color lives in the NUMBER, not the cell background */
-.nine tbody td.sc-eagle { color: #427cd3; font-weight: 800; }
-.nine tbody td.sc-bird  { color: #6494db; font-weight: 800; }
-.nine tbody td.sc-par   { color: var(--ink); }
-.nine tbody td.sc-bog   { color: #cf8410; font-weight: 800; }
-.nine tbody td.sc-dbl   { color: #d83f2f; font-weight: 800; }
-
-/* Hole-view stepper: white box, color-coded number */
-.num.sc-eagle span { color: #427cd3; }
-.num.sc-bird span  { color: #6494db; }
-.num.sc-par span   { color: var(--ink); }
-.num.sc-bog span   { color: #cf8410; }
-.num.sc-dbl span   { color: #d83f2f; }
-
 /* Sixes Points/Skins toggle */
 .gcard-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 .gcard-head h3 { margin: 0; }
@@ -1045,10 +1031,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .dm-sub { font-size:12.5px; color:var(--mut); margin-top:3px; }
 .dm-flag { margin-top:9px; font-size:13px; font-weight:700; padding:6px 11px; border-radius:999px; display:inline-block; }
 .dash-groups { display:flex; flex-direction:column; gap:10px; }
-.grpcard { border:1px solid var(--line); border-radius:13px; background:var(--card); padding:12px 14px; }
-.grpcard-top { display:flex; align-items:center; gap:10px; }
-.grpcard-top b { font-size:15.5px; color:var(--ink); }
-.grpthru { margin-left:auto; font-size:13px; color:var(--mut); font-weight:700; }
 .pacebadge { font-size:11.5px; font-weight:800; letter-spacing:.02em; padding:3px 9px; border-radius:999px; }
 .pacebadge.behind, .dm-flag.behind { background:#fbe7e4; color:#b3372a; }
 .pacebadge.ahead, .dm-flag.ahead { background:#eaeef4; color:#426cab; }
@@ -2238,7 +2220,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .sa-own.guest { color: #6e4e00; border-color: #e7c98a; background: #fff7e8; }
 .sa-own.pending { color: #475569; border-color: #cbd5e1; background: #f1f5f9; }
 .sa-collapse { background: none; border: none; color: var(--pine); cursor: pointer; padding: 0 2px; display: inline-flex; align-items: center; }
-.sa-gcount { margin-left: auto; color: var(--mut); font-weight: 600; font-size: 12px; background: rgba(34,77,143,.06); border-radius: 20px; padding: 1px 9px; }
 .sa-grpactions { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 0 2px; }
 .rm-ghost.xs { padding: 4px 9px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; }
 .sa-list { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -2265,25 +2246,11 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .sa-assign { display: flex; align-items: center; gap: 6px; }
 .sa-grp { width: 48px; text-align: center; font: inherit; font-size: 13px; padding: 6px 4px; border: 1px solid var(--line); border-radius: 8px; }
 /* A.3 — premium, tappable, tabbed group card */
-.sa-group { margin-bottom: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; transition: box-shadow .2s, border-color .2s; }
-.sa-group.open { box-shadow: 0 6px 20px -12px rgba(21,37,62,.28); border-color: rgba(34,77,143,.22); }
-.sa-grouphd { display: flex; align-items: center; gap: 4px; }
-.sa-grouphd-main { flex: 1 1 auto; display: flex; align-items: center; gap: 9px; min-width: 0; font: inherit; font-size: 15px; font-weight: 700; color: var(--pine); background: none; border: none; text-align: left; padding: 13px 14px; cursor: pointer; transition: background .15s; }
-.sa-grouphd-main:hover { background: rgba(34,77,143,.04); }
-.sa-grouphd-main:active { background: rgba(34,77,143,.07); }
-.sa-grouphd-main > svg:first-child { color: var(--mut); flex: 0 0 auto; }
-.sa-gflag { color: var(--brass); flex: 0 0 auto; }
-.sa-gtitle { display: inline-flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sa-gname { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.sa-start-chip { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--brass); background: rgba(176,124,42,.1); border: 1px solid rgba(176,124,42,.28); border-radius: 20px; padding: 1px 8px 1px 6px; }
-.sa-start-chip svg { color: var(--brass); }
 /* tabs */
 .sa-tabs { display: flex; align-items: center; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); background: #fcfdfd; }
 .sa-tab { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--mut); background: none; border: none; border-bottom: 2px solid transparent; padding: 9px 10px; margin-bottom: -1px; cursor: pointer; transition: color .15s, border-color .15s; }
 .sa-tab:hover { color: var(--pine); }
 .sa-tab.on { color: var(--pine); border-bottom-color: var(--brass); }
-.sa-tabn { font-size: 11px; font-weight: 700; color: var(--mut); background: rgba(34,77,143,.07); border-radius: 20px; padding: 0 6px; }
-.sa-tab.on .sa-tabn { color: var(--pine); }
 .sa-tabbody { padding: 4px 14px 10px; }
 /* contact tab */
 .sa-crow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -2375,7 +2342,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .rd-qr { display: flex; flex-direction: column; align-items: center; gap: 9px; margin-top: 14px; padding: 16px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .rd-qr svg { border-radius: 6px; }
 .rd-qr-cap { font-size: 12px; color: var(--mut); max-width: 250px; text-align: center; line-height: 1.35; }
-.sa-gname-num { font-style: normal; font-weight: 500; font-size: 11px; color: var(--mut); }
 .sa-gname-edit { display: inline-flex; align-items: center; gap: 4px; }
 .sa-gname-in { font: inherit; font-size: 13px; font-weight: 600; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; max-width: 170px; }
 .rm-ic.danger { color: var(--over); }
@@ -2627,25 +2593,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gmt-row > b.under { color:#8ee6a8; } .gmt-row > b.over { color:#ff9e8a; } .gmt-row > b.even { color:rgba(255,255,255,0.9); }
 
 /* §2 — FULL-WIDTH bottom scoring dock: SCORE | FAIRWAY | PUTTS spread, with a caption line */
-.glmap-dock { position:absolute; left:10px; right:10px;
-  bottom:calc(8px + env(safe-area-inset-bottom, 0px)); z-index:4; display:flex; flex-direction:column; gap:4px;
-  background:rgba(12,20,34,0.9); backdrop-filter:blur(7px); border-radius:16px; padding:8px 12px 7px;
-  box-shadow:0 6px 22px rgba(0,0,0,0.4); }
-.gdk-row { display:flex; align-items:flex-end; justify-content:space-between; gap:10px; }
-.gdk-grp { display:flex; flex-direction:column; align-items:center; gap:3px; }
-.gdk-cap { text-align:center; font-size:9px; font-weight:600; letter-spacing:.02em; color:rgba(255,255,255,0.5); }
-.gdk-lbl { font-size:9px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:rgba(255,255,255,0.55); max-width:72px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.gdk-scoregrp { align-items:flex-start; }
-.gdk-score, .gdk-putts, .gdk-fir { display:flex; align-items:center; gap:5px; }
-.gdk-score button, .gdk-putts button { width:32px; height:32px; border-radius:9px; border:0; background:rgba(255,255,255,0.1); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
-.gdk-score button:active, .gdk-putts button:active { background:rgba(255,255,255,0.22); }
-.gdk-num { min-width:44px; height:34px; display:flex; align-items:center; justify-content:center; gap:3px; background:rgba(255,255,255,0.14)!important; border-radius:10px!important; }
-.gdk-num > b { font-size:20px; font-weight:800; color:#fff; } .gdk-num > b.ghost { color:rgba(255,255,255,0.4); }
-.gdk-num > small { font-size:10px; font-weight:800; } .gdk-num small.under { color:#8ee6a8; } .gdk-num small.over { color:#ff9e8a; } .gdk-num small.even { color:rgba(255,255,255,0.8); }
-.gdk-pn { min-width:20px; text-align:center; font-size:16px; font-weight:800; color:#fff; font-variant-numeric:tabular-nums; }
-.gdk-fir button { width:34px; height:32px; border-radius:9px; border:1.5px solid rgba(255,255,255,0.22); background:rgba(255,255,255,0.07); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
-.gdk-fir button.hit { background:#94b5e6; border-color:#94b5e6; color:#132c51; }
-.gdk-fir button.miss { background:#e5563f; border-color:#e5563f; color:#fff; }
 
 /* §4 — on-map gear menu (keeps all secondary controls off the page, no scroll) */
 .glmap-gear { position:absolute; top:12px; right:10px; z-index:6; }
@@ -2694,9 +2641,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .ag-search svg { color: var(--mut); flex: none; }
 .ag-search input { flex: 1; border: none; background: transparent; font: inherit; font-size: 16px; color: var(--pine); padding: 12px 0; outline: none; }
 .ag-clr { border: none; background: transparent; color: var(--mut); cursor: pointer; display: flex; padding: 6px; }
-.ag-staged { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
-.ag-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--pine); color: var(--cream); border: none; font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 10px 8px 13px; border-radius: 999px; cursor: pointer; min-height: var(--tap); }
-.ag-chip svg { opacity: .85; }
 .ag-note { margin-top: 10px; font-size: 12.5px; color: var(--mut); font-weight: 600; }
 .ag-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 6px -4px 0; padding: 6px 4px; }
 .ag-sec { margin-top: 10px; }
@@ -2707,7 +2651,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .ag-av { width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--brand-soft, #dfe6ee); color: var(--pine); font-weight: 800; font-size: 15px; display: flex; align-items: center; justify-content: center; }
 .ag-nm { flex: 1; color: var(--pine); font-weight: 600; font-size: 15.5px; display: flex; flex-direction: column; }
 .ag-nm em { font-style: normal; font-size: 12px; color: var(--mut); font-weight: 600; }
-.ag-ck { color: var(--pine); flex: none; }
 .ag-pl { color: var(--brass); flex: none; }
 .ag-added { font-size: 12px; font-weight: 700; color: var(--mut); }
 .ag-find, .ag-guest { display: inline-flex; align-items: center; gap: 8px; width: 100%; justify-content: center; border: 1px dashed rgba(30,51,82,.3); background: transparent; color: var(--pine); font: inherit; font-size: 14px; font-weight: 600; padding: 13px; border-radius: 12px; cursor: pointer; min-height: 48px; margin-top: 4px; }
@@ -2924,14 +2867,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .scard-v { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; line-height: 24px; font-weight: 700; box-sizing: border-box; }
 .scard-v.partial { font-style: italic; font-weight: 600; color: var(--ink); }
 .scard-v.topar { font-weight: 800; }
-/* Traditional scoring indicators: NUMBER stays ink (AA); ring = under par, box = over par, doubled = 2+. */
-.scard-cell.sc-eagle .scard-v, .scard-cell.sc-bird .scard-v { border: 1.5px solid var(--under); border-radius: 50%; font-weight: 800; }
-.scard-cell.sc-eagle .scard-v { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--under); }
-.scard-cell.sc-bog .scard-v, .scard-cell.sc-dbl .scard-v { border: 1.5px solid var(--over); border-radius: 4px; font-weight: 800; }
-.scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--over); }
-.scard-prow.me .scard-cell.sc-eagle .scard-v, .scard-prow.me .scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3.5px currentColor; }
-.scard-prow.me .scard-cell.sc-eagle .scard-v { color: var(--ink); box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3.5px var(--under); }
-.scard-prow.me .scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3.5px var(--over); }
 .scard-cell { position: relative; }
 .scard-cell.emph .scard-v { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .scard-cell.unc { box-shadow: inset 0 0 0 2px var(--even); border-radius: 4px; }
@@ -2951,8 +2886,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
   font-variant-numeric: tabular-nums; color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--ink) 24%, transparent); border-radius: 7px; color-scheme: inherit; box-sizing: border-box; }
 .scard[data-editable="1"] .scard-cell input:focus { outline: none; border-color: var(--select); box-shadow: 0 0 0 2px var(--select); background: var(--card-2); }
 .scard[data-editable="1"] .scard-cell input::placeholder { color: var(--mut); opacity: .8; }
-.scard[data-editable="1"] .scard-cell.sc-bird input, .scard[data-editable="1"] .scard-cell.sc-eagle input { border-color: var(--under); border-radius: 50%; }
-.scard[data-editable="1"] .scard-cell.sc-bog input, .scard[data-editable="1"] .scard-cell.sc-dbl input { border-color: var(--over); }
 .scard[data-editable="1"] .scard-cell.unc input { border-color: var(--even); border-width: 2px; }
 /* Format rows (e.g. Ryder Cup "Match") */
 .scard-xrow th, .scard-xrow td { font-size: 11px; font-weight: 800; color: var(--mut); background: var(--card-2); }
@@ -2962,10 +2895,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .scard-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: var(--mut); }
 .scard-legend .scl { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
 .scard-legend .scm { width: 14px; height: 14px; display: inline-block; box-sizing: border-box; }
-.scard-legend .ring1 { border: 1.5px solid var(--under); border-radius: 50%; }
-.scard-legend .ring2 { border: 1.5px solid var(--under); border-radius: 50%; box-shadow: 0 0 0 2px var(--cream), 0 0 0 3.5px var(--under); }
-.scard-legend .box1 { border: 1.5px solid var(--over); border-radius: 3px; }
-.scard-legend .box2 { border: 1.5px solid var(--over); border-radius: 3px; box-shadow: 0 0 0 2px var(--cream), 0 0 0 3.5px var(--over); }
 .scard-legend .popdot { width: 6px; height: 6px; border-radius: 50%; background: var(--select); }
 .scard-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--mut); }
 .scard-note em { color: var(--ink); }
@@ -3137,7 +3066,6 @@ html.bag-dragging, html.bag-dragging * { user-select:none !important; -webkit-us
 /* end CoursePicker shared */
 /* R-SHARED-2 AddGolfers reuse */
 /* The shared picker grows only where a format needs per-golfer fields (Cup handicap, registration contact). */
-.ag-sheet.ag-wide { max-width: 480px; }
 .ag-top { margin-bottom: 10px; }
 .ag-top .rm-kind2 { margin-bottom: 8px; }
 .ag-top .rm-kind2 button { min-height: 40px; }
@@ -3149,18 +3077,6 @@ html.bag-dragging, html.bag-dragging * { user-select:none !important; -webkit-us
 .ag-sides button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 .ag-sides button i { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px rgba(255,255,255,.5); }
 .ag-sides button.on { border-color: var(--pine); background: var(--pine); color: var(--cream); }
-.ag-slist { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 38vh; overflow-y: auto; }
-.ag-srow { border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 8px 8px 10px 10px; }
-.ag-srow-h { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.ag-snm { flex: 1; min-width: 0; color: var(--ink); font-weight: 700; font-size: 15px; overflow-wrap: anywhere; line-height: 1.25; }
-.ag-snm em { font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--mut); margin-left: 7px; white-space: nowrap; }
-.ag-srm { flex: none; width: 44px; height: 44px; border: none; background: transparent; color: var(--mut); border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.ag-sfields { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; padding-left: 39px; }
-.ag-f { display: flex; flex-direction: column; gap: 3px; flex: 1 1 150px; min-width: 0; }
-.ag-f.ag-f-hcp { flex: 0 0 96px; }
-.ag-f span { font-size: 11.5px; font-weight: 700; color: var(--mut); }
-.ag-f input { width: 100%; min-height: 44px; border: 1px solid var(--line); background: var(--cream); color: var(--ink); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 16px; }
-.ag-f.bad input { border-color: var(--over); box-shadow: 0 0 0 1px var(--over); }
 .ag-err { margin-top: 10px; padding: 9px 11px; border-radius: 10px; border-left: 3px solid var(--over); background: var(--card); color: var(--ink); font-size: 13px; font-weight: 600; }
 .cup-addgolfers { margin: 4px 0 12px; }
 .modal.ag-modal { z-index: 90; }
@@ -3432,11 +3348,10 @@ button.lgx-tr { cursor: pointer; }
   padding: 3px 10px calc(3px + var(--hx-sb, 0px)); border-radius: 0 0 14px 14px;
   background: rgba(10,13,17,0.78); color: #edeff3; font-size: 10px; line-height: 1.25; font-weight: 600; letter-spacing: .01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
-.glmap-dock { bottom: calc(26px + var(--hx-sb, 0px)); }
 .shots-sheet { bottom: calc(114px + var(--hx-sb, 0px)); }
 /* Rail chips (group / match scoring): swatch · name (pops) · this hole · to-par. */
 .gmt-sw { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
-.gmt-pop { font-style: normal; color: #ffd60a; margin-left: 3px; letter-spacing: -1px; font-size: 12px; }
+.gmt-pop { font-style: normal; color: var(--stroke); margin-left: 3px; letter-spacing: -1px; font-size: 12px; }
 /* Yardage semantics + below-map notes stay compact (one or two lines). */
 .hx-yardnote.hm-note.hm-conflict { display: block; text-align: left; opacity: 1; font-size: 12px; line-height: 1.45; margin-top: 8px;
   color: var(--ink); background: var(--card-2); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 10px; padding: 7px 10px; }
@@ -3852,8 +3767,6 @@ div.cx-match { cursor: default; }
 /* Groups */
 .tn-groups { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .tn-grp { background: var(--card-grad); border: 1px solid var(--line); border-radius: var(--tn-r); box-shadow: var(--elev-1); overflow: hidden; }
-.tn-grp header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 13px; background: color-mix(in srgb, var(--ink) 6%, transparent); border-bottom: 1px solid var(--line); font-size: 14px; }
-.tn-grp header span { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .tn-grp ul, .tn-names { list-style: none; margin: 0; padding: 4px 0; }
 .tn-grp li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 13px; font-size: 14.5px; }
 .tn-grp li small { display: inline-flex; align-items: center; gap: 10px; color: var(--mut); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
@@ -3906,7 +3819,6 @@ div.cx-match { cursor: default; }
 .tn-ro-name { display: flex; flex-direction: column; min-width: 0; }
 .tn-ro-name b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-ro-name small { font-size: 12px; color: var(--mut); font-weight: 600; line-height: 1.35; }
-.tn-ro-grp { font-size: 13px; font-weight: 700; color: var(--mut); white-space: nowrap; }
 .tn-ro-st { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; display: inline-flex; gap: 4px; }
 .tn-ro-st i { font-style: normal; color: var(--over); }
 .tn-ro-st.st-wd, .tn-ro-st.st-dq, .tn-ro-st.st-nc { color: var(--over); }
@@ -4159,17 +4071,12 @@ div.cx-match { cursor: default; }
 .gm-navmid .gm-hmeta span { opacity: 1; font-size: 15px; font-weight: 800; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gm-navmid .gm-hmeta .gm-hm2 { font-size: 13.5px; font-weight: 700; }
 .gm-hmeta em { font-style: normal; font-weight: 700; color: rgba(255,255,255,.78); font-size: .86em; }
-.gm-hpop { font-style: normal; margin-left: 8px; color: #162438; background: #ffd60a; border-radius: 999px; padding: 1px 7px; font-size: 12px; font-weight: 900; letter-spacing: 0; }
+.gm-hpop { font-style: normal; margin-left: 8px; color: var(--stroke-ink); background: var(--stroke); border-radius: 999px; padding: 1px 7px; font-size: 12px; font-weight: 900; letter-spacing: 0; }
 .glmap-gear { top: 8px; right: 8px; }
 .glmap-gearbtn { width: 44px; height: 44px; border-radius: 12px; }
 .glmap-panel, .glmap-tot { top: 70px; }
 .holenav-suggest.sat { top: 70px; }
 @media (max-width: 359px) { .gm-navmid .gm-hn b { font-size: 26px; } .gm-navmid .gm-hmeta span { font-size: 13px; } }
-/* Dock fairway: Left · Hit · Right (miss side is a real, optional stat). */
-.gdk-fir { gap: 4px; }
-.gdk-fir button { width: 32px; }
-.gdk-fir button.miss-any { box-shadow: inset 0 0 0 2px #e5563f; }
-.gdk-cap { font-size: 10px; color: rgba(255,255,255,0.66); }
 /* Info sheet for yardage diagnostics (gear menu -> "About these yardages"). */
 .hx-info { position: absolute; left: 10px; right: 10px; top: 70px; z-index: 8; background: var(--map-overlay); backdrop-filter: var(--map-overlay-blur);
   color: var(--map-overlay-text); border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 13px; line-height: 1.45; }
@@ -4232,30 +4139,11 @@ div.cx-match { cursor: default; }
 .contest-sheet .contest-h { padding-right: 0; }
 .contest-sheet .contest-x { margin-left: auto; width: 44px; height: 44px; margin: -10px -10px -10px auto; display: grid; place-items: center; background: none; border: 0; color: var(--mut); border-radius: 10px; }
 .contest-sheet .contest-in, .contest-sheet .contest-post { min-height: 44px; }
-/* OWNER-3: the dock carries score + fairway + putts on one row at 360–390px without clipping; each small button
-   keeps a >=44px hit area through an invisible extension. */
-.glmap-dock { padding: 8px 10px 7px; }
-.gdk-row { gap: 6px; }
-.gdk-score, .gdk-putts { gap: 4px; }
-.gdk-putts button, .gdk-fir button { width: 30px; }
-.gdk-pn { min-width: 16px; }
-.gdk-score button, .gdk-putts button, .gdk-fir button { position: relative; }
-.gdk-score button::after, .gdk-putts button::after, .gdk-fir button::after { content: ""; position: absolute; inset: -6px -2px; }
-.gdk-fir button.hit svg { color: #132c51; stroke: #132c51; }
 .se-foot .ghostbtn.se-done { flex: 0 0 auto; padding: 0 22px; }
 .se-foot .se-next { white-space: nowrap; font-size: 16px; }
 .score-editor .sp-main { justify-content: center; }
 .hx-mstat.compact .hx-ms-dt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hx-mstat.compact .hx-ms-hl { flex: 0 0 auto; }
-@media (max-width: 389px) {
-  .glmap-dock { padding: 8px 8px 7px; }
-  .gdk-row { gap: 4px; }
-  .gdk-score, .gdk-putts, .gdk-fir { gap: 3px; }
-  .gdk-score button { width: 30px; }
-  .gdk-putts button, .gdk-fir button { width: 28px; }
-  .gdk-num { min-width: 40px; }
-}
-.gdk-fir button, .gdk-fir button.hit { padding: 0; } /* the global .hit card padding would collapse the icon */
 .se-foot .ghostbtn.se-done.cell-done { width: auto; flex: 0 0 auto; padding: 0 22px; }
 .se-foot .se-next { flex: 1 1 auto; min-width: 0; }
 .ihe-holebyhole { flex-direction: row; text-align: left; padding: 8px 14px; }
@@ -4329,7 +4217,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
 /* No clipped rims: focus rings in the hole view, header and tabs are drawn INSIDE the control (the segmented
    tabs are a scroll container, the map clips its overlays, the screen edge clips the rest). */
 .hx :focus-visible, .hx-mstat :focus-visible, .seg :focus-visible, .glmap :focus-visible { outline-offset: -2px; }
-.gdk-fir button.miss-any { box-shadow: inset 0 0 0 2px #e5563f; }
 /* ==== end OWNER-4 ==== */
 /* WS-F — course intelligence: provenance tags + legend, sample/confidence chips, ranger sighting control */
 .pv-tags, .pv-basis { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center; vertical-align:middle; }
@@ -4376,7 +4263,7 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
 /* setup: players & teams actions, balance, final lock, pairing helpers, denials */
 .wsb-teamacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
 .wsb-teamacts .cup-invite { flex: 1 1 180px; margin: 0; }
-.wsb-seatsbtn { flex: 1 1 150px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.wsb-seatsbtn, .cup-hcps { flex: 1 1 150px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .wsb-seatsbtn svg { color: var(--pine); }
 .wsb-balance { margin-left: auto; min-height: 32px; }
 .wsb-final { display: flex; gap: 9px; align-items: flex-start; padding: 11px 12px; margin: 0 0 10px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--select) 55%, transparent); background: var(--cx-card); color: var(--ink); font-size: 13px; font-weight: 600; }
@@ -4519,7 +4406,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
 :root:not([data-appearance^="apex"]) .bagsheet-confirm .dangerbtn { color: #a8281b; }
 /* scoring assignment: the unassigned pool was a hard-coded near-white panel under Signature's light text */
 .sa-pool, .sa-tabs { background: var(--card-2); }
-.sa-tabn { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 /* group check-in: dark gold / dark green text on the fairway card */
 .gci-eyebrow { color: var(--gold-text); }
 .gci-you { color: var(--pine); border-color: color-mix(in srgb, var(--pine) 40%, transparent); background: color-mix(in srgb, var(--pine) 10%, transparent); }
@@ -4627,16 +4513,12 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .glmap-tot.pick > .gmt-row.tap.locked { cursor: progress; }
 .glmap-tot.pick > .gmt-row.tap.ask { box-shadow: inset 0 0 0 1.5px #ffd60a; }
 /* Whose score the dock enters: the selected ball by name (and team swatch), readable at a glance. */
-.gdk-lbl.gdk-who { display: inline-flex; align-items: center; gap: 5px; color: #fff; font-size: 10px; letter-spacing: .06em; max-width: 96px; }
-.gdk-lbl.gdk-who .gmt-sw { width: 8px; height: 8px; }
-.gdk-cap.ask { color: #ffd60a; }
 
 /* Safe areas: overlays clear the notch / Dynamic Island / rounded corners in landscape; the map stays full-bleed. */
 .glmap-panel { left: calc(10px + var(--sa-l)); }
 .glmap-tot { right: calc(8px + var(--sa-r)); }
 .glmap-gear { right: calc(8px + var(--sa-r)); }
 .glmap-top { left: calc(8px + var(--sa-l)); right: calc(56px + var(--sa-r)); }
-.glmap-dock { left: calc(10px + var(--sa-l)); right: calc(10px + var(--sa-r)); }
 .hx-info, .shots-sheet { left: calc(10px + var(--sa-l)); right: calc(10px + var(--sa-r)); }
 .glmap-attrib { padding-left: calc(10px + var(--sa-l)); padding-right: calc(10px + var(--sa-r)); }
 .frame:has(.hx .glmap) > .topbar { padding-top: calc(9px + var(--sa-t)); padding-left: calc(20px + var(--sa-l)); padding-right: calc(20px + var(--sa-r)); }
@@ -4664,7 +4546,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
   .glmap-panel { top: 8px; }
   .glmap-top { left: calc(132px + var(--sa-l)); right: calc(60px + var(--sa-r)); max-width: 420px; }
   .glmap-tot { top: 60px; }
-  .glmap-dock { left: max(calc(132px + var(--sa-l)), calc(50% - 230px)); right: max(calc(178px + var(--sa-r)), calc(50% - 230px)); }
   .hx-info { top: 8px; max-height: calc(100% - 40px); overflow-y: auto; }
   .shots-sheet { max-height: calc(100% - 140px); }
 }
@@ -4690,9 +4571,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .t5-pg { border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--ink) 4%, transparent); overflow: hidden; display: flex; flex-direction: column; }
 .t5-pg.over { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent); }
 .t5-pg.locked { background: color-mix(in srgb, var(--ink) 9%, transparent); }
-.t5-pg header { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 11px; border-bottom: 1px solid var(--line); font-size: 14px; }
-.t5-pg header b { white-space: nowrap; }
-.t5-pg-meta { display: inline-flex; align-items: center; gap: 4px; color: var(--t5-mut); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .t5-lock { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
 .t5-lock.on { background: var(--ivory); color: var(--ivory-ink); border-color: var(--ivory-line); }
 .t5-pg ul { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; gap: 3px; }
@@ -4927,14 +4805,13 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 /* LGCID end */
 /* SV2 — putts/strokes rule on the quick hole-view controls (dock + no-map steppers), the editor's putts cap note and
    the committee correction's putts fix. The dock is always dark (map overlay), so its note is light on dark. */
-.gdk-cap.sv2-dock-note { font-size: 12px; font-weight: 700; line-height: 1.3; color: #ffe08a; letter-spacing: 0; padding: 2px 4px 0; }
-.gdk-putts button.sv2-capped, .pbtn.sv2-capped, .se-step.sv2-capped { opacity: .45; }
 .sv2-step-note { margin: 6px 0 0; font-size: 13px; font-weight: 700; line-height: 1.35; color: color-mix(in srgb, var(--over) 70%, var(--ink)); }
 .se-note.sv2-cap-note { color: color-mix(in srgb, var(--over) 70%, var(--ink)); font-weight: 700; }
 .tn-gate.sv2-tn-fix { border-color: var(--over); }
 .sv2-tn-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 /* SV2 end */
 /* T6 — tournament T6: live match line in the totals card, concessions, pairs, team rounds, spectator series */
+.pbtn.sv2-capped, .se-step.sv2-capped { opacity: .45; }
 .glmap-tot .gmt-match { display:flex; flex-direction:column; align-items:center; gap:0; width:100%; padding-bottom:3px; grid-column:1 / -1; }
 .glmap-tot .gmt-match > b { font-size:17px; font-weight:800; color:#fff; font-variant-numeric:tabular-nums; line-height:1.1; white-space:nowrap; }
 .glmap-tot .gmt-match > small { font-size:10px; font-weight:600; color:rgba(255,255,255,0.78); white-space:nowrap; }
@@ -5314,7 +5191,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
   .glmap-panel { top: 8px; }
   .glmap-tot { top: max(60px, var(--gm-top-b, 60px)); max-width: 40%; }
   .glmap-tot.pick { max-width: 40%; }
-  .glmap-dock { right: max(calc(var(--gm-tot-w, 170px) + 16px + var(--sa-r)), calc(50% - 230px)); }
 }
 /* Cup not found / unreachable (was an endless spinner) */
 .cup-missing { margin: 16px; padding: 22px 18px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--ink); }
@@ -7027,72 +6903,13 @@ button.fr-who { cursor: pointer; }
 .scard-tap { height: 44px; }
 .scard-nm { min-height: 44px; }
 
-/* 2. The score dock on the map. Its eight controls were 28-32 pt wide so that they fit one line on a phone; they
-   are now 44 pt. Where the map is narrower than 470 pt (every portrait phone) the dock is two lines: score and
-   putts, then fairway beside the caption. Wider maps (landscape, tablet split, desktop) keep the single line. */
-.glmap { container: glmap / inline-size; }
-.gdk-score button, .gdk-putts button, .gdk-fir button { width: 44px; height: 44px; border-radius: 11px; }
-.gdk-score button::after, .gdk-putts button::after, .gdk-fir button::after { content: none; }
-.gdk-num, button.gdk-num { min-width: 48px; height: 44px; }
-.gdk-score, .gdk-putts, .gdk-fir { gap: 3px; }
-.gdk-pn { min-width: 20px; }
-.gdk-lbl { font-size: 10px; color: rgba(255,255,255,.78); }
-.gdk-cap { font-size: 11px; line-height: 1.25; color: rgba(255,255,255,.82); }
-.glmap-dock { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "score cap"; column-gap: 10px; row-gap: 6px; align-items: center; padding: 8px 10px; }
-.glmap-dock > .gdk-row { display: contents; }
-.glmap-dock .gdk-grp { flex-direction: row; align-items: center; gap: 6px; min-width: 0; }
-.glmap-dock .gdk-scoregrp { grid-area: score; }
-.glmap-dock .gdk-scoregrp:has(.gdk-who) { flex-direction: column; align-items: flex-start; gap: 3px; }
-.glmap-dock .gdk-grp:has(.gdk-putts) { grid-area: putts; justify-self: end; }
-.glmap-dock .gdk-grp:has(.gdk-fir) { grid-area: fir; justify-self: start; }
-.glmap-dock > .gdk-cap { grid-area: cap; text-align: right; min-width: 0; }
-.glmap-dock:has(.gdk-putts) { grid-template-areas: "score putts" "cap cap"; grid-template-columns: auto minmax(0, 1fr); }   /* a par 3: the same columns as a par 4, so the score's label is not cut to "SC..." */
-.glmap-dock:has(.gdk-putts) > .gdk-cap { text-align: center; }
-.glmap-dock:has(.gdk-fir) { grid-template-areas: "score putts" "fir cap"; grid-template-columns: auto minmax(0, 1fr); }
-.glmap-dock:has(.gdk-fir) > .gdk-cap { text-align: right; }
-.glmap-dock:has(.gdk-fir) .gdk-grp:has(.gdk-putts) { justify-self: end; }
-@media (max-width: 389px) {   /* small phones: the score needs no label (the number sits between its own - and +). At 375 the two labels do not fit: "Putts" was drawn over the score's + */
-  .glmap-dock .gdk-scoregrp > .gdk-lbl:not(.gdk-who) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .glmap-dock { padding: 8px 6px; column-gap: 6px; }
-  .glmap-dock .gdk-grp { gap: 4px; }
-  .gdk-score, .gdk-putts, .gdk-fir { gap: 2px; }
-}
-@container glmap (min-width: 470px) {
-  .glmap-dock, .glmap-dock:has(.gdk-putts), .glmap-dock:has(.gdk-fir) { grid-template-columns: auto auto auto; grid-template-areas: "score fir putts" "cap cap cap"; justify-content: space-between; row-gap: 4px; }
-  .glmap-dock:not(:has(.gdk-putts)) { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "score cap"; }
-  .glmap-dock .gdk-grp, .glmap-dock .gdk-scoregrp { flex-direction: column; align-items: center; gap: 3px; }
-  .glmap-dock .gdk-scoregrp { align-items: flex-start; }
-  .glmap-dock:has(.gdk-putts) > .gdk-cap, .glmap-dock:has(.gdk-fir) > .gdk-cap { text-align: center; }
-  .glmap-dock .gdk-grp:has(.gdk-fir) { justify-self: center; }
-}
-/* The narrowest phones (320): beside its buttons the word "Putts" was drawn over the score's +. It goes above them. */
-@media (max-width: 345px) {
-  .glmap-dock .gdk-grp:has(.gdk-putts) { flex-direction: column; align-items: center; gap: 3px; }
-  .glmap.gm-tight .glmap-dock:has(.gdk-fir) > .gdk-cap:not(.ask):not(.sv2-dock-note) { display: none; }   /* larger text: the hint took five lines beside the fairway buttons */
-}
-/* A phone on its side: the dock stands between the distances and the players' card. With two or four players it was
-   narrower than its own controls, so + lay under the fairway arrow. Names in the card are shorter here, the dock uses
-   the freed width, and on the shortest phones it goes back to two lines. */
-@media (orientation: landscape) and (max-height: 500px) {
-  .glmap-tot.pick > .gmt-row > span { max-width: 48px; }   /* a percentage here would not narrow the card */
-  .glmap-dock { left: max(calc(132px + var(--sa-l)), calc(50% - 245px)); padding: 8px; }
-  .glmap-dock:has(.gdk-putts) { column-gap: 6px; }
-  .glmap-dock .gdk-score, .glmap-dock .gdk-putts, .glmap-dock .gdk-fir { gap: 2px; }
-}
-@media (orientation: landscape) and (max-height: 500px) and (max-width: 759px) {
-  .glmap:has(.glmap-tot > .gmt-row:nth-of-type(2)) .glmap-dock:has(.gdk-fir) { grid-template-areas: "score putts" "fir cap"; grid-template-columns: auto minmax(0, 1fr); }
-  .glmap:has(.glmap-tot > .gmt-row:nth-of-type(2)) .glmap-dock:has(.gdk-putts):not(:has(.gdk-fir)) { grid-template-areas: "score putts" "cap cap"; grid-template-columns: auto minmax(0, 1fr); }
-  .glmap:has(.glmap-tot > .gmt-row:nth-of-type(2)) .glmap-dock .gdk-grp:not(:has(.gdk-who)) { flex-direction: row; gap: 4px; }
-  .glmap:has(.glmap-tot > .gmt-row:nth-of-type(2)) .glmap-dock .gdk-scoregrp > .gdk-lbl:not(.gdk-who) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-}
+/* 2. The score bar on the map: src/p14_score.css. */
 
 /* 3. Numbers a golfer reads outdoors. A suggested (not yet recorded) score was drawn at 32-40% opacity: 2.1:1 on
    the card, 2.9:1 on the dock. It now reads at full contrast and is told apart by its dashed frame and lighter
    weight, not by being faint. The yardage panel's labels and origin caption were 8.5-9.5 px. */
 .sp-num.sp-ghost .sp-val, .num span.ghost { opacity: 1; color: var(--mut); font-weight: 600; }
 .sp-num.sp-ghost, .num:has(span.ghost) { border-style: dashed; border-color: var(--mut); box-shadow: none; }
-.gdk-num > b.ghost { color: rgba(255,255,255,.86); font-weight: 600; }
-.gdk-num:has(b.ghost) { outline: 1.5px dashed rgba(255,255,255,.55); outline-offset: -1.5px; }
 .dist-row > span { font-size: 11px; color: rgba(255,255,255,.8); }
 .dist-cap { font-size: 10px; color: rgba(255,255,255,.8); }
 .kbd-hint-lbl { color: var(--mut); }
@@ -7180,10 +6997,7 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .imp-holes button { min-height: 44px; }
 .imp-cancel { min-height: 44px; width: 100%; font: inherit; font-size: 14px; font-weight: 600; }
 /* Package 13 M: simulator golf (screens/SimRound.tsx, components/SimBits.tsx). Tokens only. */
-.sim-entry { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 44px; margin: 4px 0 0; color: var(--mut); font-weight: 600; }
-.sim-entry:hover { color: var(--ink); }
 .sim .imp-choose { gap: 10px; }
-.sim .imp-opt { font: inherit; }
 .sim-course .ghostbtn, .sim-acts .ghostbtn, .sim-warn .ghostbtn { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
 .sim-form { display: flex; flex-direction: column; gap: 14px; }
 .sim-form .field, .sim-form .seg { margin: 0; }
@@ -7345,7 +7159,6 @@ button.sim-cell { cursor: pointer; }
 .cuc-status { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.3; min-width: 0; }
 /* League week rows and tee sheets: course line and "time · hole" wrap rather than drop "18 holes" / the hole. */
 .lg9-evm em, .lg9-evr em { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.3; }
-.t5-pg-meta { overflow: visible; white-space: nowrap; flex: 0 0 auto; }
 /* Standings near me: a tied position ("T17") has room, and the highlighted row keeps its gutter. */
 .lg9-strow { grid-template-columns: 44px minmax(0, 1fr) 48px; column-gap: 4px; }
 .lg9-nm { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.25; padding: 4px 0; }
@@ -7506,8 +7319,6 @@ button.sim-cell { cursor: pointer; }
 .scard[data-editable="1"] .scard-band:not(:last-child) tr:last-child th, .scard[data-editable="1"] .scard-band:not(:last-child) tr:last-child td { border-bottom: none; }
 .scard[data-editable="1"] .scard-grid tbody td.scard-cell { height: 54px; padding: 0 1px; }
 .scard[data-editable="1"] .scard-cell input { width: calc(100% - 2px); max-width: 52px; min-width: 44px; height: 44px; font-size: 18px; border-radius: 10px; }
-.scard[data-editable="1"] .scard-cell.sc-bird input, .scard[data-editable="1"] .scard-cell.sc-eagle input { border-radius: 999px; border-width: 2px; }
-.scard[data-editable="1"] .scard-cell.sc-bog input, .scard[data-editable="1"] .scard-cell.sc-dbl input { border-width: 2px; }
 .scard[data-editable="1"] .scard-nine:not(.scard-totals) .scard-nm { min-height: 54px; line-height: 54px; padding-left: 6px; }
 .scard-grid .scard-pad { background: transparent; }
 .scard-grid thead .scard-pad { background: var(--card-2); }

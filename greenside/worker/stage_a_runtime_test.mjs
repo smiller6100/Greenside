@@ -5,11 +5,11 @@
 // Identity model: a GPS credential is minted only at player creation (addPlayer, for a NEW id) or by
 // a coordinator-gated claim (for a seeded roster id, admin token required). identify only verifies.
 import mfpkg from "miniflare";
+import { settle as sleep, soon } from "./_settle.mjs";
 const { Miniflare } = mfpkg;
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // [P9-INTEG] wait for a condition (up to 3 s) instead of a fixed 40-90 ms sleep: on a slower CI runner the shareAck /
 // stored fix arrived after the fixed sleep (GitHub runs 50163438580 and 50363491381 failed these 4 checks; local runs pass).
 const until = async (fn, ms = 3000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t > ms) return v; await sleep(25); } };
@@ -58,7 +58,7 @@ async function run() {
   const gen1 = c1.buf.find((m) => m.type === "shareAck")?.gen;
   ok(gen1 === 1, "runtime: shareStart issues generation 1");
   send(c1, { type: "pos", id: "u1", lat: 43.1, lng: -88.1, acc: 4, hole: 7, gen: gen1 }); await sleep(80);
-  ok((await positions("R1")).u1?.lat === 43.1, "runtime: an authorized position is stored");
+  ok(await soon(async () => (await positions("R1")).u1?.lat === 43.1), "runtime: an authorized position is stored");
 
   // 2) identify alone never verifies; a spoof socket cannot post or clear
   const cx = await connect("R1");
@@ -79,12 +79,12 @@ async function run() {
   const spec = await connect("R1"); send(spec, { type: "identify", pid: "ghost" }); await sleep(40);
   c1.buf.length = 0; spec.buf.length = 0;
   send(c2, { type: "pos", id: "u2", lat: 43.2, lng: -88.2, hole: 7, gen: 1 }); await sleep(90);
-  ok(c1.got("pos", "u2"), "runtime: a verified same-group member receives precise GPS");
+  ok(await soon(() => c1.got("pos", "u2")), "runtime: a verified same-group member receives precise GPS");
   ok(!spec.got("pos", "u2"), "runtime: a spectator/unauthorized socket does NOT receive precise GPS");
 
   // 5) Persistent consent withdrawal + replay/legacy rejection
   send(c1, { type: "posClear", id: "u1" }); await sleep(80);
-  ok((await positions("R1")).u1 == null, "runtime: consent withdrawal removes the stored fix");
+  ok(await soon(async () => (await positions("R1")).u1 == null), "runtime: consent withdrawal removes the stored fix");
   send(c1, { type: "pos", id: "u1", lat: 43.1, lng: -88.1, hole: 7, gen: gen1 }); await sleep(80);
   ok((await positions("R1")).u1 == null, "runtime: a replayed fix after withdrawal cannot restore (generation)");
   send(c1, { type: "pos", id: "u1", lat: 43.1, lng: -88.1, hole: 7 }); await sleep(80);
@@ -97,22 +97,22 @@ async function run() {
   send(c1, { type: "pos", id: "u1", lat: 9, lng: 9, hole: 7, gen: 1 }); await sleep(80);
   ok((await positions("R1")).u1 == null, "runtime: an old-generation fix is rejected after re-enable");
   send(c1, { type: "pos", id: "u1", lat: 43.5, lng: -88.5, hole: 7, gen: gen2 }); await sleep(80);
-  ok((await positions("R1")).u1?.lat === 43.5, "runtime: a current-generation fix is accepted");
+  ok(await soon(async () => (await positions("R1")).u1?.lat === 43.5), "runtime: a current-generation fix is accepted");
 
   // 7) Staff revocation: coordinator removePlayer purges the credential + position; device locked out
   const coord = await connect("R1"); send(coord, { type: "identify", pid: "", token: "TOK" }); await sleep(60);
   send(coord, { type: "removePlayer", token: "TOK", id: "u1" }); await sleep(90);
-  ok((await positions("R1")).u1 == null, "runtime: removePlayer purges the removed player's position");
+  ok(await soon(async () => (await positions("R1")).u1 == null), "runtime: removePlayer purges the removed player's position");
   send(c1, { type: "pos", id: "u1", lat: 43.5, lng: -88.5, hole: 7, gen: gen2 }); await sleep(80);
   ok((await positions("R1")).u1 == null, "runtime: a removed player can no longer post GPS (credential revoked)");
 
   // 8) Round-completion cleanup (coordinator-only)
   send(c2, { type: "pos", id: "u2", lat: 43.2, lng: -88.2, hole: 7, gen: 1 }); await sleep(80);
-  ok(Object.keys(await positions("R1")).length > 0, "runtime: positions present before completion");
+  ok(await soon(async () => Object.keys(await positions("R1")).length > 0), "runtime: positions present before completion");
   send(c2, { type: "endPositions" }); await sleep(60);
   ok(Object.keys(await positions("R1")).length > 0, "runtime: a non-coordinator cannot clear the board");
   send(coord, { type: "endPositions" }); await sleep(90);
-  ok(Object.keys(await positions("R1")).length === 0, "runtime: round-completion (coordinator) purges all fixes");
+  ok(await soon(async () => Object.keys(await positions("R1")).length === 0), "runtime: round-completion (coordinator) purges all fixes");
   // authoritative completion: sharing cannot be reactivated after the coordinator ends the event
   c2.buf.length = 0;
   send(c2, { type: "shareStart", id: "u2" }); await sleep(60);

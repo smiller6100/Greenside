@@ -114,8 +114,11 @@ export function popsOn(state: { course?: Hole[]; playerCards?: any; handicapMode
 
 export const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 export const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
-// Color-code a score by result vs par (eagle/birdie/par/bogey/double+)
+// The result of a hole against its par: eagle or better, birdie, par, bogey, double bogey or worse.
 export const scoreTone = (rel: number) => (rel <= -2 ? "sc-eagle" : rel === -1 ? "sc-bird" : rel === 0 ? "sc-par" : rel === 1 ? "sc-bog" : "sc-dbl");
+/** The mark of a gross score against that hole's par, for every scorecard, its key and every other place a score is
+ *  drawn (drawn by .sc-mark in p14_score.css). No score or no known par: no mark. */
+export const scoreMark = (gross: number | null | undefined, par: number | null | undefined) => (gross == null || par == null ? "" : `sc-mark ${scoreTone(gross - par)}${gross > 9 ? " sc-2d" : ""}`);
 
 // Chicago (Quota) per-hole points off GROSS score vs par: dbl+ 0, bogey 1, par 2, birdie 4, eagle+ 8
 function chicagoPts(toPar: number): number {

@@ -25,6 +25,7 @@ import { BoardSwitch, GroupCard, PastEventStart } from "../components/tournament
 // WS-T5: match play knockout, team boards, name consent and the guest series pass
 import Bracket, { MyMatch } from "../components/tournament/Bracket";
 import TeamBoard from "../components/tournament/TeamBoard";
+import { EventGroup, useOpenGroups } from "../components/ui/EventGroup"; // P14-J
 import { tourConsent, linkSeriesPass } from "../lib/tournamentApi";
 import { cmOrgOf, eventHash } from "../lib/navRoutes"; import { CmStrip } from "../components/facility/CmContext"; // P13-NAV
 import { useSpectLive } from "../lib/useSpectLive"; // SPECT — live board socket
@@ -240,6 +241,7 @@ function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the cl
 
 function Groups({ v, myPid }: { v: TourView; myPid: string | null }) {
   const [openG, setOpenG] = useState<string | null>(null);
+  const groups = useOpenGroups();
   const ungrouped = v.field.filter((f) => !f.group && f.status === "active");
   if (!v.groups.length) return (
     <section className="tn-card">
@@ -254,15 +256,16 @@ function Groups({ v, myPid }: { v: TourView; myPid: string | null }) {
         cards out of order). The A/B sentence appears only when some hole actually has two groups. */}
     {v.start && v.start.type !== "tee" && <p className="tn-muted small tn-start-note">{v.start.summary}.{v.start.type === "shotgun" && v.groups.some((g) => /[AB]$/.test(String(g.start || ""))) ? " Where two groups share a hole, A tees off first and B follows once A has cleared it." : ""}</p>}
     <div className="tn-groups">
-      {v.groups.map((g) => (
-        <section key={g.group} className={"tn-grp" + (g.players.some((p) => p.pid === myPid) ? " mine" : "")} aria-label={`Group ${g.group}`}>
-          <header><b>{g.match ? (g.match.bye ? "Bye" : `Match ${g.group}`) : `Group ${g.group}`}</b><span><Clock size={13} /> {g.teeTime ? fmtWhen(g.teeTime, { date: false }) : "Time to be set"}{g.start ? ` · ${startText(g.start, v)}` : ""}</span></header>
+      {v.groups.map((g) => { const mine = g.players.some((p) => p.pid === myPid); return (
+        <EventGroup key={g.group} id={g.group} className={"tn-grp" + (mine ? " mine" : "")} name={g.match ? (g.match.bye ? "Bye" : `Match ${g.group}`) : `Group ${g.group}`}
+          note={g.teeTime ? fmtWhen(g.teeTime, { date: false }) : "Time to be set"} start={g.start ? startText(g.start, v) : null} count={g.players.length}
+          checkedIn={v.cfg.checkin !== "off" ? g.players.filter((p) => p.checkedIn).length : null} tags={mine && <i className="tn-you">You</i>} open={groups.isOpen(g.group)} onToggle={() => groups.toggle(g.group)}>
           {g.teams && g.teams.length > 0 && v.team && <p className="tn-muted small t5-grp-teams">{g.teams.map((tm) => v.team!.teams.find((x) => x.id === tm.id)?.name || tm.id).join(" v ")}</p>}
           <ul>{g.players.map((p) => <li key={p.pid}><span>{p.name}{p.pid === myPid ? <i className="tn-you">You</i> : null}</span><small>{p.checkedIn ? <span className="tn-in"><UserCheck size={13} /> In</span> : null}{(v.frozen?.format || v.cfg.format) !== "gross" ? <span>HCP {fmtHcp(p.playingHcp)}</span> : null}</small></li>)}</ul>
           {canView && <button className="tn-link tn-grp-open" aria-expanded={openG === g.group} onClick={() => setOpenG(openG === g.group ? null : g.group)}>{openG === g.group ? "Hide card" : "View card"}</button>}
           {canView && openG === g.group && <GroupCard v={v} group={g} myPid={myPid} />}
-        </section>
-      ))}
+        </EventGroup>
+      ); })}
     </div>
     {ungrouped.length > 0 && <p className="tn-wait">Not yet placed: {ungrouped.map((u) => u.name).join(", ")}</p>}
     </>

@@ -99,39 +99,44 @@ const openCupPicker = async (pg) => {
   ok(await sheet.isVisible().catch(() => false), "cup: the SAME .ag-sheet picker opens");
   ok((await pg.locator('.ag-sheet[role="dialog"][aria-modal="true"]').count()) === 1, "cup: picker is an aria-modal dialog");
   ok(await pg.locator(".ag-sides").isVisible().catch(() => false), "cup: 'Add to' side choice (Unassigned / Eagles / Hawks) is shown");
-  ok(await pg.locator(".ag-lbl", { hasText: "Friends" }).isVisible().catch(() => false), "cup: account friends are offered first");
-  ok(await pg.locator(".ag-lbl", { hasText: "Recent partners" }).isVisible().catch(() => false), "cup: recent partners are offered");
-  // friend -> staged row with handicap prefilled from the friend (9.6)
+  await pg.locator('.ag-row[data-kind="friend"], .ag-row[data-kind="golfer"]').first().waitFor({ timeout: 8000 }).catch(() => {});
+  ok(await pg.locator(".ag-row").first().getByText("Jane Whitfield").isVisible().catch(() => false), "cup: account golfers are offered first");
+  ok(await pg.locator('.ag-row[data-kind="partner"]', { hasText: "Casey Recent" }).getByText("Saved partner · Hcp 14").isVisible().catch(() => false), "cup: recent partners are offered, said to be saved partners, with the saved handicap");
+  // P14-I: a tap selects the golfer's own card; there is no second list and no handicap field in this window
   await pg.locator(".ag-row", { hasText: "Jane Whitfield" }).click(); await pg.waitForTimeout(150);
-  ok((await pg.locator(".ag-srow").count()) === 1, "cup: picking a friend stages an editable row");
-  const janeHcp = await pg.locator('input[aria-label="Handicap for Jane Whitfield"]').inputValue().catch(() => "");
-  ok(janeHcp === "9.6" || janeHcp === "", "cup: friend's handicap carried into the handicap field when known (" + janeHcp + ")");
-  await pg.locator('input[aria-label="Handicap for Jane Whitfield"]').fill("10");
+  ok((await pg.locator(".ag-row", { hasText: "Jane Whitfield" }).count()) === 1 && (await pg.locator('.ag-row[aria-pressed="true"]').count()) === 1, "cup: picking a friend selects their one card");
+  ok((await pg.locator(".ag-sheet input").count()) === 1 && (await pg.locator(".ag-search input").count()) === 1, "cup: the search box is the only field in the window (no handicap entry)");
   // long guest name (40 chars) via Enter
   await pg.locator(".ag-search input").fill(LONG40); await pg.keyboard.press("Enter"); await pg.waitForTimeout(150);
-  ok((await pg.locator(".ag-srow").count()) === 2, "cup: a guest is added by typing a name + Enter");
-  const longBox = await pg.locator(".ag-srow", { hasText: LONG40 }).boundingBox();
+  ok((await pg.locator('.ag-row[aria-pressed="true"]').count()) === 2 && (await pg.locator('.ag-row[data-kind="guest"]').count()) === 1, "cup: a guest is added by typing a name + Enter");
+  const longBox = await pg.locator(".ag-row", { hasText: LONG40 }).boundingBox();
   const sheetBox = await sheet.boundingBox();
   ok(longBox && sheetBox && longBox.x + longBox.width <= sheetBox.x + sheetBox.width + 1, "cup: a 40-char name wraps inside the sheet (no horizontal overflow)");
   const hscroll = await pg.evaluate(() => { const s = document.querySelector(".ag-sheet"); return s.scrollWidth > s.clientWidth + 1; });
   ok(!hscroll, "cup: no horizontal scroll inside the picker");
-  // invalid handicap disables confirm; fix re-enables
-  await pg.locator(`input[aria-label="Handicap for ${LONG40}"]`).fill("99");
-  ok(await pg.locator(".ag-done").isDisabled(), "cup: an out-of-range handicap (99) blocks confirm");
-  await pg.locator(`input[aria-label="Handicap for ${LONG40}"]`).fill("18.4");
-  ok(!(await pg.locator(".ag-done").isDisabled()), "cup: a valid handicap re-enables confirm");
   // add + remove the recent partner
   await pg.locator(".ag-row", { hasText: "Casey Recent" }).click(); await pg.waitForTimeout(100);
-  ok((await pg.locator(".ag-srow").count()) === 3, "cup: recent partner staged");
-  await pg.locator('button[aria-label="Remove Casey Recent"]').click(); await pg.waitForTimeout(100);
-  ok((await pg.locator(".ag-srow").count()) === 2, "cup: a staged golfer can be removed before confirming");
+  ok((await pg.locator('.ag-row[aria-pressed="true"]').count()) === 3, "cup: recent partner selected");
+  await pg.locator(".ag-row", { hasText: "Casey Recent" }).click(); await pg.waitForTimeout(100);
+  ok((await pg.locator('.ag-row[aria-pressed="true"]').count()) === 2 && (await pg.locator(".ag-row", { hasText: "Casey Recent" }).getAttribute("aria-pressed")) === "false", "cup: a selected golfer can be taken back before confirming, by tapping the same card");
   // side = Eagles
   await pg.locator(".ag-sides button", { hasText: "Eagles" }).click();
   ok((await pg.locator('.ag-sides button[aria-checked="true"]', { hasText: "Eagles" }).count()) === 1, "cup: side choice is selectable (Eagles)");
   await pg.screenshot({ path: join(SHOTS, "cup_picker_390.png") });
-  ok((await pg.locator(".ag-done").textContent()).includes("Add 2 golfers"), "cup: confirm reads 'Add 2 golfers'");
+  ok((await pg.locator(".ag-done").textContent()) === "Add 2", "cup: confirm reads 'Add 2'");
   await pg.locator(".ag-done").click(); await pg.waitForTimeout(900);
   ok(!(await sheet.isVisible().catch(() => false)), "cup: sheet closes after a successful save");
+  // P14-I: nobody typed a handicap for the guest, so the cup says so; the commissioner sets handicaps from the roster
+  const st0 = await J(await api(`/api/cup/${cup.code}`)), g0 = (st0.roster || []).find((p) => p.name === LONG40);
+  ok(g0 && g0.hcpSet === false && await pg.locator(".crt-p", { hasText: LONG40 }).getByText("No handicap").isVisible().catch(() => false), "cup: a golfer with no known handicap is saved and shown as 'No handicap', not 0");
+  await pg.locator('[data-testid="cup-hcps"]').click();
+  const hs = pg.locator('[data-testid="round-hcp-sheet"]'), save = hs.locator("button.primary"); await hs.waitFor();
+  await pg.locator('input[aria-label="Jane Whitfield handicap"]').fill("10");
+  await pg.locator(`input[aria-label="${LONG40} handicap"]`).fill("99");
+  ok(await save.isDisabled(), "cup: an out-of-range handicap (99) blocks saving");
+  await pg.locator(`input[aria-label="${LONG40} handicap"]`).fill("18.4");
+  ok(!(await save.isDisabled()), "cup: a valid handicap can be saved");
+  await save.click(); await hs.waitFor({ state: "detached" }); await pg.waitForTimeout(500);
   // persisted via the real worker
   const st = await J(await api(`/api/cup/${cup.code}`));
   const rj = (st.roster || []).find((p) => p.id === "acct_" + jane.accountId);
@@ -186,7 +191,7 @@ const openReg = async (pg) => {
   ok(await sheet.isVisible().catch(() => false), "reg: Walk-in opens the SAME .ag-sheet picker");
   ok((await sheet.locator("h3").textContent()) === "Add a walk-in", "reg: picker titled 'Add a walk-in'");
   ok((await pg.locator(".rm-modal").count()) === 0, "reg: the old bespoke walk-in modal is gone");
-  ok((await pg.locator(".ag-find").count()) === 0 && (await pg.locator(".ag-lbl", { hasText: "Friends" }).count()) === 0, "reg: no @username lookup / personal friends (registration stores names only)");
+  ok((await pg.locator(".ag-find").count()) === 0 && (await pg.locator(".ag-row").count()) === 0, "reg: no @username lookup / personal friends (registration stores names only)");
   // Individual: max 1
   await pg.locator(".ag-search input").fill("Pat Solo"); await pg.keyboard.press("Enter"); await pg.waitForTimeout(100);
   await pg.locator(".ag-search input").fill("Second Person");
@@ -197,20 +202,26 @@ const openReg = async (pg) => {
   await pg.locator(".ag-top input.rm-in").fill("The Long Hitters");
   await pg.locator(".ag-search input").fill(LONG60); await pg.keyboard.press("Enter"); await pg.waitForTimeout(100);
   await pg.locator(".ag-search input").fill("Robin Diaz"); await pg.keyboard.press("Enter"); await pg.waitForTimeout(100);
-  ok((await pg.locator(".ag-srow").count()) === 3, "reg: Group accepts several golfers (3 staged)");
-  ok(await pg.locator(".ag-srow", { hasText: LONG60 }).isVisible(), "reg: a 60-char name is accepted (registration limit, not the 40-char round limit)");
-  await pg.locator('button[aria-label="Remove Pat Solo"]').click();
-  ok((await pg.locator(".ag-srow").count()) === 2, "reg: remove a staged golfer");
+  ok((await pg.locator('.ag-row[aria-pressed="true"]').count()) === 3, "reg: Group accepts several golfers (3 selected)");
+  ok(await pg.locator(".ag-row", { hasText: LONG60 }).isVisible(), "reg: a 60-char name is accepted (registration limit, not the 40-char round limit)");
+  await pg.locator(".ag-row", { hasText: "Pat Solo" }).click();
+  ok((await pg.locator('.ag-row[aria-pressed="true"]').count()) === 2, "reg: tapping a selected golfer takes them back");
+  ok((await pg.locator('.ag-sheet input[type="email"], .ag-sheet input[type="tel"]').count()) === 0, "reg: the window only selects; contact details are the next step");
+  const hs0 = await pg.evaluate(() => { const s = document.querySelector(".ag-sheet"); return s.scrollWidth > s.clientWidth + 1; });
+  ok(!hs0, "reg: no horizontal scroll inside the picker with long names");
+  await pg.locator(".ag-done").click();
+  const step = pg.locator('[data-testid="contact-step"]'), add = step.locator("button.primary"); await step.waitFor();
+  ok((await regs()).length === 0, "reg: nobody is registered until the contact step is confirmed");
   await pg.locator('input[aria-label="Email for Robin Diaz"]').fill("not-an-email");
-  ok(await pg.locator(".ag-done").isDisabled(), "reg: an invalid email blocks confirm");
+  ok(await add.isDisabled(), "reg: an invalid email blocks confirm");
   await pg.locator('input[aria-label="Email for Robin Diaz"]').fill("robin@example.com");
   await pg.locator('input[aria-label="Phone for Robin Diaz"]').fill("608-555-0120");
-  ok(!(await pg.locator(".ag-done").isDisabled()), "reg: valid contact re-enables confirm");
-  const hs = await pg.evaluate(() => { const s = document.querySelector(".ag-sheet"); return s.scrollWidth > s.clientWidth + 1; });
-  ok(!hs, "reg: no horizontal scroll inside the picker with long names + contact fields");
+  ok(!(await add.isDisabled()), "reg: valid contact re-enables confirm");
+  const hs = await pg.evaluate(() => { const s = document.querySelector('[data-testid="contact-step"]'); return s.scrollWidth > s.clientWidth + 1; });
+  ok(!hs, "reg: no horizontal scroll in the contact step with long names");
   await pg.screenshot({ path: join(SHOTS, "reg_walkin_390.png") });
-  await pg.locator(".ag-done").click(); await pg.waitForTimeout(1000);
-  ok(!(await sheet.isVisible().catch(() => false)), "reg: sheet closes after the server accepts the walk-in");
+  await add.click(); await pg.waitForTimeout(1000);
+  ok(!(await sheet.isVisible().catch(() => false)) && !(await step.isVisible().catch(() => false)), "reg: sheet closes after the server accepts the walk-in");
   let rs = await regs();
   const team = rs.find((r) => r.teamName === "The Long Hitters");
   ok(team && team.kind === "team" && team.golfers.length === 2, "reg: walk-in persisted as a GROUP registration with 2 golfers");
@@ -219,15 +230,17 @@ const openReg = async (pg) => {
 
   // Individual walk-in
   await pg.locator("#od-registration .rm-toolbar button", { hasText: "Walk-in" }).click(); await pg.waitForTimeout(300);
-  ok((await pg.locator(".ag-srow").count()) === 0, "reg: picker reopens empty");
+  ok((await pg.locator(".ag-row").count()) === 0, "reg: picker reopens empty");
   await pg.locator(".ag-search input").fill("Pat Solo"); await pg.keyboard.press("Enter"); await pg.waitForTimeout(100);
-  await pg.locator(".ag-done").click(); await pg.waitForTimeout(900);
+  await pg.locator(".ag-done").click(); await add.click(); await pg.waitForTimeout(900); // optional contact left blank
   rs = await regs();
   ok(rs.some((r) => r.kind === "individual" && r.golfers[0]?.name === "Pat Solo"), "reg: Individual walk-in persisted");
 
   // Add golfer to the existing group (same picker; dedup against the group's golfers; group-size cap)
   await pg.locator(".rm-disclose").click(); await pg.waitForTimeout(500);
-  const card = pg.locator(".rm-reg", { hasText: "The Long Hitters" });
+  const card = pg.locator(".eg", { hasText: "The Long Hitters" });
+  ok((await card.locator(".eg-tog").getAttribute("aria-expanded")) === "false" && !(await card.locator(".rm-addg").count()), "reg: a group registration starts collapsed");
+  await card.locator(".eg-tog").click();
   await card.locator(".rm-addg").click(); await pg.waitForTimeout(300);
   ok(await sheet.isVisible().catch(() => false), "reg: group 'Add golfer' opens the SAME picker");
   ok((await sheet.locator("h3").textContent()).includes("The Long Hitters"), "reg: titled with the group name");
@@ -238,11 +251,11 @@ const openReg = async (pg) => {
   await pg.locator(".ag-search input").fill("Fifth Golfer");
   ok(await pg.locator(".ag-guest").isDisabled(), "reg: group size (4) caps how many more can be added (2 left)");
   await pg.locator(".ag-search input").fill("");
-  await pg.locator(".ag-done").click(); await pg.waitForTimeout(1200);
+  await pg.locator(".ag-done").click(); await add.click(); await pg.waitForTimeout(1200);
   rs = await regs();
   const team2 = rs.find((r) => r.teamName === "The Long Hitters");
   ok(team2 && team2.golfers.length === 4 && team2.golfers.some((g) => g.name === "Taylor Reed"), "reg: added golfers persisted to the group (4 total)");
-  ok(!(await card.locator(".rm-addg").count()), "reg: a full group no longer offers Add golfer");
+  ok((await card.locator(".eg-tog").getAttribute("aria-expanded")) === "true" && !(await card.locator(".rm-addg").count()), "reg: a full group no longer offers Add golfer");
   await ctx.close();
 }
 // Server validation preserved: a full group refuses more via the existing addGolfer contract.
@@ -261,8 +274,9 @@ const SAMPLE = (sels) => {
   for (const sel of sels) { const el = document.querySelector(sel); if (!el) { out.push({ sel, missing: true }); continue; } const fg = rgb(getComputedStyle(el).color) || [0, 0, 0]; const bg = bgOf(el); const a = L(fg), b = L(bg); out.push({ sel, r: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }); }
   return out;
 };
-const CUP_SELS = [".ag-head h3", ".ag-sides-l", ".ag-sides button.on span", ".ag-sides button:not(.on) span", ".ag-lbl", ".ag-row .ag-nm", ".ag-snm", ".ag-f span", ".ag-f input", ".ag-search input", ".ag-cancel", ".ag-done"];
-const REG_SELS = [".ag-head h3", ".ag-top .rm-kind2 button.on", ".ag-top input.rm-in", ".ag-snm", ".ag-f span", ".ag-f input", ".ag-note", ".ag-cancel", ".ag-done"];
+const CUP_SELS = [".ag-head h3", ".ag-sides-l", ".ag-sides button.on span", ".ag-sides button:not(.on) span", ".ag-row .ag-nm", ".ag-row.on .ag-nmt", ".ag-row.on .ag-nm em", ".ag-row:not(.on) .ag-nm em", ".ag-guest", ".ag-search input", ".ag-cancel", ".ag-done"];
+const REG_SELS = [".ag-head h3", ".ag-top .rm-kind2 button.on", ".ag-top input.rm-in", ".ag-row.on .ag-nmt", ".ag-note", ".ag-cancel", ".ag-done"];
+const STEP_SELS = [".cst .gs-sheet-title", ".cst-row legend", ".cst-row input", ".cst .primary"];
 for (const mode of ["coastal", "apex", "lowpower"]) {
   for (const [w, h] of [[390, 844], [820, 1180], [1280, 900]]) {
     // Cup picker
@@ -272,7 +286,7 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
     await pg.locator(".cup-addgolfers").click(); await pg.waitForTimeout(400);
     await pg.locator(".ag-row", { hasText: "Casey Recent" }).click().catch(() => {});
     await pg.locator(".ag-search input").fill(LONG40); await pg.keyboard.press("Enter"); await pg.waitForTimeout(150);
-    await pg.locator(".ag-search input").fill("ca"); await pg.waitForTimeout(150);
+    await pg.locator(".ag-search input").fill("e"); await pg.waitForTimeout(150);
     if (w === 390) for (const s of await pg.evaluate(SAMPLE, CUP_SELS)) { if (s.missing) { ok(false, `contrast ${mode} cup: ${s.sel} not rendered`); continue; } ok(s.r >= 4.5, `contrast ${mode} cup ${s.sel} ${s.r.toFixed(2)}:1 >= 4.5`); }
     await pg.screenshot({ path: join(SHOTS, `cup_${mode}_${w}.png`) });
     await ctx.close();
@@ -287,6 +301,8 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
     await pg.waitForTimeout(150);
     if (w === 390) for (const s of await pg.evaluate(SAMPLE, REG_SELS)) { if (s.missing) { ok(false, `contrast ${mode} reg: ${s.sel} not rendered`); continue; } ok(s.r >= 4.5, `contrast ${mode} reg ${s.sel} ${s.r.toFixed(2)}:1 >= 4.5`); }
     await pg.screenshot({ path: join(SHOTS, `reg_${mode}_${w}.png`) });
+    await pg.locator(".ag-done").click(); await pg.waitForSelector('[data-testid="contact-step"]');
+    if (w === 390) for (const s of await pg.evaluate(SAMPLE, STEP_SELS)) { if (s.missing) { ok(false, `contrast ${mode} contact step: ${s.sel} not rendered`); continue; } ok(s.r >= 4.5, `contrast ${mode} contact step ${s.sel} ${s.r.toFixed(2)}:1 >= 4.5`); }
     await ctx.close();
   }
 }
@@ -297,7 +313,7 @@ for (const [w, h] of [[390, 844], [820, 1180], [1280, 900]]) {
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(1300);
   await pg.locator(".addgolfers").first().click().catch(() => {}); await pg.waitForTimeout(400);
   ok(await pg.locator(".ag-sheet").isVisible().catch(() => false), `home ${w}: the same picker still opens from Home`);
-  ok((await pg.locator(".ag-srow").count()) === 0 && (await pg.locator(".ag-sides").count()) === 0, `home ${w}: Home's picker has no per-format extras (unchanged)`);
+  ok((await pg.locator('.ag-row[aria-pressed="true"]').count()) === 0 && (await pg.locator(".ag-sides").count()) === 0, `home ${w}: Home's picker has no per-format extras (unchanged)`);
   await pg.screenshot({ path: join(SHOTS, `home_signature_${w}.png`) });
   await ctx.close();
 }

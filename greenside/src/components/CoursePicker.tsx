@@ -168,6 +168,7 @@ type InlineProps = {
   signedIn?: boolean;                                      // offers the guest→account course migration
   msgAction?: ReactNode;                                   // follow-up action under a search/load message
   children?: ReactNode;                                    // scanned / custom course entry
+  onName?: (name: string) => void;                         // a simulator round: any name will do (virtual courses), nothing is near, nothing is added
 };
 
 export default function CoursePicker(props: SheetProps | InlineProps) {
@@ -236,7 +237,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
         if (inline && !d) throw new Error("bad json");
         const list: CourseHit[] = d.courses || [];
         if (inline) {
-          if (d.unconfigured && !list.length) setErr("Not finding it? Scan the scorecard instead.");
+          if (inl?.onName) { if (!list.length) setErr("No course by that name."); }
+          else if (d.unconfigured && !list.length) setErr("Not finding it? Scan the scorecard instead.");
           else if (!list.length) setErr("No match yet — scan the scorecard to add it.");
           setResults(list);
         } else { setErr(""); setResults(list.slice(0, 12)); }
@@ -244,7 +246,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       } catch {
         if (seq !== searchSeq.current) return;
         setSearchState("error");
-        setErr(inline ? "Search unavailable. Scan the scorecard or use the demo course." : "Couldn't reach course search — check your connection.");
+        setErr(inl?.onName ? "Search is unavailable." : inline ? "Search unavailable. Scan the scorecard or use the demo course." : "Couldn't reach course search — check your connection.");
       }
     }, 300);
     return () => clearTimeout(t);
@@ -284,7 +286,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       if (!res.ok) {
         const status = res.status;
         if (inline) {
-          if (status === 429) setErr(`"${hit.name}" couldn't load — the course database is at its daily limit. Scan the scorecard and it'll save permanently for everyone.`);
+          if (inl?.onName) setErr("No scorecard on file.");
+          else if (status === 429) setErr(`"${hit.name}" couldn't load — the course database is at its daily limit. Scan the scorecard and it'll save permanently for everyone.`);
           else if (status === 404) setErr(`No scorecard on file for "${hit.name}" yet. Scan it once and it saves for everyone.`);
           else setErr("Couldn't load that course. Try again in a moment, or scan it.");
           inl?.onLoadError?.(hit, status);
@@ -480,7 +483,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       <div className="cpi">
         <div className="searchbox">
           <Search size={16} className="si" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => { setSearchOpen(true); if (nearState === "idle") findNearby(); }} placeholder="Search for a course…" aria-label="Search for a course" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => { setSearchOpen(true); if (nearState === "idle" && !inl.onName) findNearby(); }} placeholder="Search for a course…" aria-label="Search for a course" />
         </div>
         {(searchState === "loading" || loadingDetail) && <div className="srow muted" role="status">Searching…</div>}
         {results.map((c) => (
@@ -496,6 +499,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
             {inl.msgAction}
           </div>
         )}
+        {inl.onName && q.trim().length >= 2 && !loadingDetail && <button className="srow" data-testid="cpi-name" onClick={() => { inl.onName!(q.trim().slice(0, 120)); setQ(""); }}><Check size={14} /><span className="sr-name">Use “{q.trim()}”</span></button>}
         {searchOpen && !q.trim() && !results.length && (
           <div className="nearby">
             {cand.length > 0 && (
@@ -523,7 +527,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
               </>
             )}
             {nearState === "locating" && <div className="srow muted"><span className="spin sm" /> Finding courses near you…</div>}
-            {nearState === "ok" && nearby.length > 0 && (
+            {!inl.onName && nearState === "ok" && nearby.length > 0 && (
               <>
                 <div className="nearby-h">Near you</div>
                 {nearby.map((c) => (
@@ -536,7 +540,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                 ))}
               </>
             )}
-            {nearState === "ok" && nearby.length === 0 && (
+            {!inl.onName && nearState === "ok" && nearby.length === 0 && (
               <div className="srow muted">No saved courses near you yet — search by name above, or scan a card to add one.</div>
             )}
             {nearState === "off" && inl.getPosition && <button className="srow muted nearby-on" onClick={findNearby}><MapPin size={14} /> Turn on location to see courses near you</button>}

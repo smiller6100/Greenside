@@ -8,7 +8,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Dialog } from "./Dialog";
 
-type TextOpts = { title?: string; label?: string; confirmLabel?: string; required?: boolean; danger?: boolean; placeholder?: string; initial?: string };
+type TextOpts = { /** a short one-line value, such as a name */ line?: number; title?: string; label?: string; confirmLabel?: string; required?: boolean; danger?: boolean; placeholder?: string; initial?: string };
 type ConfirmOpts = { title?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean };
 
 function mount<T>(render: (done: (v: T) => void) => JSX.Element): Promise<T> {
@@ -33,7 +33,8 @@ function TextDialog({ message, o, done }: { message: string; o: TextOpts; done: 
     <Dialog title={o.title || "Reason"} onClose={() => done(null)} role="alertdialog" testId="m9-ask-text" focusFirst backdropClose={false}>
       <form onSubmit={(e) => { e.preventDefault(); if (ok) done(v); }}>
         <label className="m9-ask-lab"><span className="m9-msg">{message}</span>
-          <textarea className="m9-ask-in" rows={3} value={v} placeholder={o.placeholder || (o.required ? "Required" : "Optional")} onChange={(e) => setV(e.target.value)} />
+          {o.line ? <input className="m9-ask-in" value={v} maxLength={o.line} placeholder={o.placeholder} onChange={(e) => setV(e.target.value)} />
+          : <textarea className="m9-ask-in" rows={3} value={v} placeholder={o.placeholder || (o.required ? "Required" : "Optional")} onChange={(e) => setV(e.target.value)} />}
         </label>
         <button type="submit" className={o.danger ? "dangerbtn" : "primary"} disabled={!ok}>{o.confirmLabel || "Continue"}</button>
         <button type="button" className="ghostbtn" onClick={() => done(null)}>Cancel</button>

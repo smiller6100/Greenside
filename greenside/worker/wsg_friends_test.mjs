@@ -141,7 +141,7 @@ const leaks = (r) => /Zqx Links|WSGA1|WSGA2|Secretpartner/.test(r._text);
   const priv = (a, b) => put("/api/friends/privacy", a, b);
   const NONE = { find: false, friends: false, hcp: false, stats: false, rounds: false, cards: false };
   const first = (await get("/api/friends", DEE)).privacy;
-  ok(JSON.stringify(first) === JSON.stringify({ rounds: false, stats: false, find: true, friends: false, hcp: false, cards: false }), `P13: a new golfer shares nothing; only being found by exact username is on (${JSON.stringify(first)})`);
+  ok(JSON.stringify(first) === JSON.stringify({ name: false, list: false, chosen: false, rounds: false, stats: false, find: true, friends: false, hcp: false, cards: false }), `P13: a new golfer shares nothing; only being found by exact username is on (${JSON.stringify(first)})`);
   // seventeen finished rounds (two at one course), one unfinished, one cut short, one simulator, one team round, one unofficial competition round
   for (let i = 0; i < 17; i++) { const r = await put("/api/account/round", DEE, { ...snap("P13R" + String(i).padStart(2, "0"), T + i * 86400000, 4 + (i % 2)), courseName: i >= 15 ? "Same Course" : "Course " + i }); if (!r.ok) ok(false, "P13 setup " + r._text); }
   const st = (await mf.getDurableObjectNamespace("USER_PROFILE")); const dd = st.get(st.idFromName(DEE.id));
@@ -220,7 +220,8 @@ const leaks = (r) => /Zqx Links|WSGA1|WSGA2|Secretpartner/.test(r._text);
   const la = await get("/api/friends", ANA);
   ok(la.blocked.length === 1 && la.blocked[0].id === BEN.id && la.blocked[0].name === "Ben Ross" && la.friends.length === 0, "E: Ben is on Ana's blocked list by name");
   const re = await post("/api/friends/request", BEN, { username: "ana_golf" });
-  ok(re.ok === true && re.state === "sent", `E: a blocked golfer's new request looks sent to him (${re._text})`);
+  const noone = await post("/api/friends/request", BEN, { username: "nobody_here_1" });
+  ok(re.s === 404 && re.s === noone.s && re._text === noone._text, `E: a blocked golfer who asks again gets exactly what a username nobody has gets (${re._text})`);
   ok((await get("/api/friends", ANA)).incoming.length === 0, "E: and never reaches Ana");
   const mine = await post("/api/friends/request", ANA, { username: "ben_golf" });
   ok(mine.s === 409 && mine.error === "blocked-by-you", "E: Ana cannot send a request to someone she has blocked without unblocking first");

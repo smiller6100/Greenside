@@ -5,7 +5,7 @@
 // route, free text) is refused with a reason the scanner shows. The result is always a hash route inside this app;
 // a scanned address is never navigated to as-is.
 export type Gs2Link =
-  | { ok: true; hash: string; kind: "round" | "outing" | "league" | "cup" | "tournament" | "watch" | "invite" | "play"; label: string }
+  | { ok: true; hash: string; kind: "round" | "outing" | "league" | "cup" | "tournament" | "watch" | "invite" | "play" | "friend"; label: string }
   | { ok: false; reason: "empty" | "not-gs2" | "not-supported" };
 
 const C = "[A-Za-z0-9]";
@@ -21,6 +21,7 @@ const ROUTES: { re: RegExp; kind: Extract<Gs2Link, { ok: true }>["kind"]; label:
   { re: new RegExp(`^#/t/${C}{3,12}$`), kind: "tournament", label: "Tournament" },
   { re: /^#\/i\/[A-Za-z0-9]{12}$/, kind: "invite", label: "Invitation" },        // P13-H: a short code in front of one of these
   { re: /^#\/play\/[A-Z0-9]{10}$/, kind: "play", label: "Planned round" }, // P13-K
+  { re: /^#\/friends\/add\/a_[A-Za-z0-9]{6,40}$/, kind: "friend", label: "Friend request" }, // P14-B: a golfer's personal code; it asks before sending
   { re: /^#\/watch\/[A-Za-z0-9_-]{3,80}(?:\/[A-Za-z0-9_-]{1,80})?$/, kind: "watch", label: "Tournament leaderboard" },
 ];
 const GS2_ROUTE = /^#\/(?:r|i|play|join|gci|signup|leagues|cup|t|watch|manage|claim|tv|pace-share|admin|org|profile|friends|stats|history|import|bag|tournaments|cup-club)(?:[/?]|$)/;

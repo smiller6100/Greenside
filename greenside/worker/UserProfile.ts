@@ -1,8 +1,11 @@
 /// <reference types="@cloudflare/workers-types" />
 import { svNewlyInvalid } from "./svRecord.ts"; // WS-SV
+import { mergeSim } from "../src/lib/simRecord.ts";
 import { friendsPeer, friendsOwn } from "./friends.ts"; // Workstream G
 import { inviteObject, invitesOwn } from "./invites.ts"; // P13-H
 import { planObject, plansOwn } from "./plays.ts"; // P13-K
+import { dirObject } from "./golferDir.ts"; // P14-A
+import { feedOwn } from "./golfFeed.ts"; // P14-C/D
 
 // B-02 — server-side authority ordering, enforced at the persistence boundary (not just client merge).
 // A record with a server-assigned revision is AUTHORITATIVE; one with only a client savedAt is not. An
@@ -58,7 +61,7 @@ export class UserProfile implements DurableObject {
     // has switched on. These peer routes are reached only through the Worker, which authenticated the other account.
     { const pr = await friendsPeer(this.ctx.storage, request, path, url); if (pr) return pr; }
     // P13 — an invitation (inv_...) or a planned round (pln_...) is an object of this class with no secret; both refuse on an account.
-    { const pr = (await inviteObject(this.ctx.storage, request, path, url)) || (await planObject(this.ctx.storage, request, path, url)); if (pr) return pr; }
+    { const pr = (await inviteObject(this.ctx.storage, request, path, url)) || (await planObject(this.ctx.storage, request, path, url)) || (await dirObject(this.ctx, request, path, url)); if (pr) return pr; }
 
     // Minimal identity: just the golf display name. Used by the player-picker username lookup so it never
     // has to read the full card (rounds/history) merely to show a name.
@@ -116,7 +119,7 @@ export class UserProfile implements DurableObject {
 
     if (path.endsWith("/auth")) return Response.json({ ok: true });
     { const fr = await friendsOwn(this.ctx.storage, request, path); if (fr) return fr; }
-    { const r = (await invitesOwn(this.ctx.storage, request, path)) || (await plansOwn(this.ctx.storage, request, path)); if (r) return r; } // P13
+    { const r = (await invitesOwn(this.ctx.storage, request, path)) || (await plansOwn(this.ctx.storage, request, path)) || (await feedOwn(this.ctx.storage, request, path)); if (r) return r; } // P13, P14
 
     // Record the username this account logs in under, so credential rotation can also refresh the
     // AccountCred secret copy. Idempotent.
@@ -207,7 +210,7 @@ export class UserProfile implements DurableObject {
       }
       if (b.formats && typeof b.formats === "object") next.formats = b.formats;
       if (typeof b.hcpMode === "string") next.hcpMode = b.hcpMode.slice(0, 16);
-      if (Array.isArray(b.recentPlayers)) next.recentPlayers = b.recentPlayers.slice(0, 16).map((p: any) => ({ name: String(p.name || "").slice(0, 40), hcp: p.hcp })).filter((p: any) => p.name);
+      if (Array.isArray(b.recentPlayers)) next.recentPlayers = b.recentPlayers.slice(0, 16).map((p: any) => ({ name: String(p.name || "").slice(0, 40), hcp: p.hcp, ...(p.acctId ? { acctId: String(p.acctId).slice(0, 64) } : {}) })).filter((p: any) => p.name);
       next.updatedAt = Date.now();
       await this.ctx.storage.put("prefs", next);
       return Response.json({ ok: true, prefs: next });
@@ -357,6 +360,13 @@ export class UserProfile implements DurableObject {
       if (request.headers.get("x-sv-validate") === "1") {
         const bad = svNewlyInvalid(snap, existing);
         if (bad.length) return Response.json({ ok: false, error: "stats-invalid", reason: "putts-exceed", cells: bad }, { status: 422 });
+      }
+      // A simulator round carried on by two phones: each hole's later entry is kept, whichever copy arrives last.
+      if (existing?.sim && snap.sim && !tomb) {
+        const later = shouldReplace(existing, snap), m: any = mergeSim(later ? snap : existing, later ? existing : snap);
+        if (m === existing) return Response.json({ ok: true, kept: true });
+        await this.ctx.storage.delete(other); await this.ctx.storage.put(ns, m);
+        return Response.json({ ok: true });
       }
       if (existing && !shouldReplace(existing, snap)) return Response.json({ ok: true, kept: true });
       // STATS9 — a finished self-scored round stays finished: a newer client snapshot taken before End round (another

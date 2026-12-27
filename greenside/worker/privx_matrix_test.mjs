@@ -111,7 +111,10 @@ for (const [who, A] of AUD) { let bad = [];
   ok((await get("/api/account/username-available?u=free_name_2", null, null, "203.0.113.78"))._text === '{"valid":true,"available":true}', "username-available: another address is unaffected");
   // friend request: by username, by code, and what a blocked golfer is told
   const rb = await post("/api/friends/request", BLOCKED, { username: "ana_privx" }), rs = await post("/api/friends/request", STRANGER, { username: "ana_privx" });
-  ok(rb.s === rs.s && JSON.stringify(Object.keys(JSON.parse(rb._text)).sort()) === JSON.stringify(Object.keys(JSON.parse(rs._text)).sort()) && rb.state === "sent" && rs.state === "sent" && !leaks(rb) && !leaks(rs), "friend request: a blocked golfer is told exactly what anyone is told");
+  const r0 = await post("/api/friends/request", BLOCKED, { username: "nobody_privx" }), rc = await post("/api/friends/request", BLOCKED, { code: ANA.id }), rc0 = await post("/api/friends/request", BLOCKED, { code: "a_NOSUCHACCOUNT00" });
+  ok(rs.state === "sent" && !leaks(rs) && rb.s === 404 && rb.s === r0.s && rb._text === r0._text && rc.s === rc0.s && rc._text === rc0._text, `friend request: a blocked golfer is told exactly what a name or code nobody has answers (${rb._text} ${rc._text})`);
+  const fb = await get("/api/account/find?u=ana_privx", BLOCKED), f0 = await get("/api/account/find?u=nobody_privx", BLOCKED), sb = await get("/api/friends/find?q=" + ANA.id, BLOCKED), s0 = await get("/api/friends/find?q=a_NOSUCHACCOUNT00", BLOCKED), ub2 = await get("/api/friends/find?q=ana_privx", BLOCKED), u0 = await get("/api/friends/find?q=nobody_privx", BLOCKED);
+  ok(fb._text === f0._text && fb.s === f0.s && sb._text === s0._text && sb.s === s0.s && ub2._text === u0._text && ub2.s === u0.s, "every lookup: a blocked golfer gets the same bytes as for a golfer who does not exist");
   const la = await get("/api/friends", ANA); ok(!la.incoming.some((x) => x.id === BLOCKED.id) && la.incoming.some((x) => x.id === STRANGER.id), "friend request: the blocked golfer's request never reached Ana; the stranger's is waiting");
   ok((await view(STRANGER)).s === 403 && (await view(BLOCKED)).s === 403, "friend request: asking opens nothing");
   const byCode = await post("/api/friends/request", LEGACY, { code: ANA.id }); ok(byCode.state === "sent" && JSON.stringify(Object.keys(JSON.parse(byCode._text)).sort()) === '["id","name","ok","state"]' && !leaks(byCode), "friend request by code returns a name and nothing else");
@@ -137,7 +140,7 @@ for (const [who, A] of AUD) { let bad = [];
   ok(paths.length >= 30 && paths.includes("/me") && paths.includes("/fr-peer/view") && paths.includes("/fr/list"), `the account object's routes were read from its source (${paths.length})`);
   // Secretless by design: Worker-internal only (objects are not publicly addressable). Anything else must be 401.
   const OPEN = new Set(["/create", "/ident", "/currentsecret", "/lifecycle", "/acctlog", "/__age-tomb", "/fr-peer/", "/fr-peer/view", "/fr-peer/incoming", "/fr-peer/accepted", "/fr-peer/drop",
-    "/fr-peer/list", "/fr-peer/listed", "/fr-peer/findable", "/fr-peer/invite"]); // P13: ids of a shared friends list; "may I be named?"; "may I be found?"; an event invitation from a friend (each checked below)
+    "/fr-peer/list", "/fr-peer/listed", "/fr-peer/findable", "/fr-peer/found", "/fr-peer/invite"]); // P13: ids of a shared friends list; "may I be named?"; "may I be found?"; an event invitation from a friend (each checked below)
   const ns = await mf.getDurableObjectNamespace("USER_PROFILE"), stub = ns.get(ns.idFromName(ANA.id));
   const probe = "zz_probe_0000"; const unexpected = [], leaky = [];
   for (const p of paths) for (const m of ["GET", "POST", "PUT", "DELETE"]) {
@@ -157,6 +160,9 @@ for (const [who, A] of AUD) { let bad = [];
     ok(l.status === 403 && (await l.text()) === REFUSAL && nt === '{"ok":false}' && c.status === 403, `account object: ${who} is refused the friends list, the name and a scorecard by the owner's object itself (${l.status} ${nt} ${c.status})`);
     const iv = await stub.fetch("https://do/fr-peer/invite", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: A.id, name: "Eve", token: "ABCDEFGHJKLM", kind: "round", to: "#/r/ABCD" }) });
     ok(iv.status === 403 && !leaks({ _text: await iv.text() }), `account object: an invitation from ${who} is not taken in (${iv.status})`); }
+  // P14 — golfer search: with its two switches off (as every account starts) the account says nothing, whoever asks.
+  for (const [who, A] of [["a stranger", STRANGER], ["an accepted friend", FRIEND], ["a blocked golfer", BLOCKED]]) { const r = await stub.fetch("https://do/fr-peer/found?viewer=" + A.id), t = await r.text(); ok(t === '{"ok":false}', `account object: a search on behalf of ${who} is told nothing about Ana (${t})`); }
+  for (const p of ["/dir/put", "/dir/find", "/gf/read", "/gf/add", "/gf/seen", "/fr/listing"]) { const r = await stub.fetch("https://do" + p, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); ok(r.status === 401 || r.status === 404, `account object: ${p} answers nobody without the secret (${r.status})`); }
   { const r = await stub.fetch("https://do/fr-peer/view"); ok(r.status === 403, "account object: a view with no viewer is refused"); }
   // a forged "accepted" from the Worker side for a request Ana never sent creates nothing
   const fa = await stub.fetch("https://do/fr-peer/accepted", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: STRANGER.id, name: "Eve" }) });
@@ -172,6 +178,7 @@ for (const [who, A] of AUD) { let bad = [];
   expect("do/fr-peer/list?", { "friendRoutes.ts": 1 });                   // after /fr/has as well
   expect("do/fr-peer/listed", { "friendRoutes.ts": 1 });                  // only for ids the shared list gave
   expect("do/fr-peer/findable", { "friendRoutes.ts": 1 });
+  expect("do/fr-peer/found", { "friendRoutes.ts": 1 });                   // P14: only for ids the opt-in list gave, and the account decides again
   expect("do/fr-peer/invite", { "invites.ts": 1 });                        // sender signed in; the receiver's object takes it from a friend only
   expect("do/fr-peer/view", { "friendRoutes.ts": 1 });                    // after /fr/has on the viewer's own account
   expect("do/currentsecret", { "index.ts": 2, "tournamentRoutes.ts": 1 }); // login reconcile, recovery redeem, tournament history write

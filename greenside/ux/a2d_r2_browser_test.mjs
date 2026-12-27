@@ -85,6 +85,8 @@ try {
     return preview;
   };
   ok((await place(p3)).includes("of 3"), "R2-F6: the auto-fill preview reflects the chosen group size (3)");
+  // P14-J: groups start collapsed; open them to count who is inside
+  for (const g of await p3.locator(".sa-group .eg-tog").all()) await click(g);
   const sizes = await p3.$$eval(".sa-group", (gs) => gs.map((g) => g.querySelectorAll(".sa-row").length));
   ok(sizes.every((n) => n <= 3) && sizes.some((n) => n === 3), "R2-F6: auto-fill produced groups of at most 3 (server-enforced size)");
   ok(sizes.reduce((a, b) => a + b, 0) === 5, "R2-F6: and everyone was placed");
@@ -124,7 +126,11 @@ try {
   await p2.evaluate(() => document.getElementById("od-registration")?.scrollIntoView({ block: "start" }));
   await openList(p2);
   // click "Check in all" on the team registration
-  const teamBtn = p2.locator(".rm-reg button[aria-label^='Check in all']").first();
+  // P14-J: a group registration starts collapsed; its controls are inside
+  const team = p2.locator("#od-registration .eg", { hasText: "Sandbaggers" });
+  ok((await team.locator(".eg-tog").getAttribute("aria-expanded")) === "false", "a group registration starts collapsed");
+  await click(team.locator(".eg-tog"));
+  const teamBtn = team.locator("button[aria-label^='Check in all']").first();
   ok(await teamBtn.count() > 0, "R2-F6: a team registration offers a bulk 'Check in all' control");
   await click(teamBtn);
   await p2.waitForTimeout(800);

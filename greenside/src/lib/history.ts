@@ -6,7 +6,7 @@
 // See docs/GSS_HISTORY_ARCHITECTURE.md for the full contract.
 
 import { unresolvedCells, validHoleStat, type UnresolvedCell } from "./statValidity";
-import { isSimulator } from "./simRecord"; // simulator rounds: listed, never counted with outdoor golf
+import { isSimOpen, isSimulator, mergeSim } from "./simRecord"; // simulator rounds: listed, never counted with outdoor golf
 
 export type Source = "casual" | "outing" | "league" | "cup" | "import" | "tournament";
 export type Env = "prod" | "test";
@@ -153,6 +153,7 @@ export function eligibleForHandicap(r: RoundRecord): boolean {
 // Tournaments are managed: only the official (finalized/corrected) result counts, never the device copy.
 const MANAGED_SOURCES = new Set<Source>(["outing", "league", "cup", "tournament"]);
 export function isFinalized(r: RoundRecord): boolean {
+  if (isSimOpen(r)) return false;               // a simulator round still being played
   const managed = MANAGED_SOURCES.has(sourceOf(r));
   if (managed) return r.lifecycle === "finalized" || r.lifecycle === "corrected";
   return !!r.endedAt || r.lifecycle === "finalized" || r.lifecycle === "corrected";
@@ -185,6 +186,7 @@ function supersedes(r: RoundRecord, cur: RoundRecord): boolean {
 // could drop endedAt, so the round never reached Stats ("team or scramble play" on every device).
 function carryEnded(win: RoundRecord, lose: RoundRecord): RoundRecord {
   if (win === lose || authorityTier(win) !== 0 || authorityTier(lose) !== 0) return win;
+  if (isSimulator(win) && isSimulator(lose)) return mergeSim(win, lose);   // hole by hole, so two phones keep both
   // P12 §5 — a corrected play date carries forward the same way (a snapshot rebuilt by a device that has not seen
   // the correction must not undo it).
   const playedAt = (win as any).playedAt == null && (lose as any).playedAt != null ? { playedAt: (lose as any).playedAt } : null;

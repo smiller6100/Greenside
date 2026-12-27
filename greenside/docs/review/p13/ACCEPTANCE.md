@@ -1,6 +1,6 @@
 # GS2 Package 13: consolidated review package (for ChatGPT and the owner)
 
-Development only. **Production is unchanged at `b9729a6`.** Nothing here was deployed. Every screen result is Chromium at
+**Released on 26 December 2026 as `6aa6d73`** (the content of `9c35dfa`), on the owner's word. The rest was written before the release, when production was `b9729a6`. Every screen result is Chromium at
 phone or desktop size; none is a physical iPhone. One script also ran in Linux WebKit (section 17).
 
 ## 1. Revisions

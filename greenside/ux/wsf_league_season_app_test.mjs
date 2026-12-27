@@ -44,7 +44,7 @@ let CODE = "", W;
 const lstate = () => A.get(`/api/league/${CODE}/state`, SAM);
 const evNamed = async (name) => (await lstate()).events.find((e) => e.name === name);
 // Wait until Home is on screen before going back: two address changes within one frame leave the league (and its open week) as it was.
-const openLeague = async (p) => { await p.goto(`${A.base}/#/`, { waitUntil: "domcontentloaded" }); await p.locator("[data-testid=home-invite-play]").waitFor(); await p.goto(`${A.base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await p.getByRole("tab", { name: "Overview" }).click(); await p.waitForSelector("[data-testid=lg9-overview]"); };
+const openLeague = async (p) => { await p.goto(`${A.base}/#/`, { waitUntil: "domcontentloaded" }); await p.locator(".gs2home .seg-btn").first().waitFor(); await p.goto(`${A.base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await p.getByRole("tab", { name: "Overview" }).click(); await p.waitForSelector("[data-testid=lg9-overview]"); };
 const openWeek = async (p, name) => { await openLeague(p); await p.getByRole("tab", { name: "Schedule" }).click(); await p.locator(".lgx-ev", { hasText: name }).click(); await p.waitForSelector("[data-testid=lg9-week]"); };
 // Finish a started round through the golfer's own seat on the round socket, holes `from`..18.
 async function finishCard(p, who, strokes, from = 1) {

@@ -114,6 +114,7 @@ export function clearAccount() {
   try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ } // the seed is account data — don't leak it
   if (a) clearStaffGrants(a.id); // CTX9: club staff grants never outlive the session (Course Management re-issues them)
   sbxWipe(); // P12R3: test-course passes are erased with the session
+  try { localStorage.removeItem("gs:golfday"); } catch { /* */ } // P14: what is ahead of them (golfFeed.ts) goes with the account
   try { localStorage.removeItem("gs:platform-role"); } catch { /* */ } // P12R3 (review): the display-only role cache is the account's
   try { localStorage.removeItem("gs:account"); } catch { /* */ }
   bumpSessionGen();
@@ -763,27 +764,6 @@ export async function removeFriend(id: string): Promise<any[]> {
 }
 export async function friendCard(id: string): Promise<{ name: string; rounds: any[] } | null> {
   try { const r = await fetch(`/api/account/card/${encodeURIComponent(id)}`, { headers: authHeaders() }); if (!r.ok) return null; const d = await r.json(); return d.ok ? { name: d.name, rounds: d.rounds || [] } : null; } catch { return null; }
-}
-
-// Add a registered golfer to the picker by EXACT username (privacy-safe — see the worker route). The
-// leading "@" is optional. Returns a discriminated result so the picker can distinguish a hit from "no such
-// golfer", a rate limit, and a network/server error (each wants a different message).
-export type GolferLookup =
-  | { status: "found"; id: string; name: string; username: string }
-  | { status: "none" }
-  | { status: "rate" }
-  | { status: "error" };
-export async function findGolfer(username: string): Promise<GolferLookup> {
-  const u = username.trim().replace(/^@+/, "");
-  try {
-    const r = await fetch("/api/account/find?u=" + encodeURIComponent(u), { headers: authHeaders() });
-    if (r.status === 429) return { status: "rate" };
-    if (!r.ok) return { status: "error" };
-    const d: any = await r.json();
-    return d.ok && d.found
-      ? { status: "found", id: String(d.id), name: String(d.name || u), username: String(d.username || u) }
-      : { status: "none" };
-  } catch { return { status: "error" }; }
 }
 
 // The name shown for the signed-in golfer on golfing screens: the golf display name, falling back to the

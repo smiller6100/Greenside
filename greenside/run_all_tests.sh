@@ -465,6 +465,7 @@ run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mj
 run "WSG friends with consent (security)" "node" worker/wsg_friends_test.mjs
 run "P13 invitations: one scheme, participation only" "node" worker/p13_invite_test.mjs
 run "P13 planned rounds: replies, privacy, one round" "node" worker/p13_play_test.mjs
+run "P14 golfer search, schedule, notifications, plan names" "node" worker/p14_friends_test.mjs
 run "Privacy closure: who can read another account (route matrix)" "node" worker/privx_matrix_test.mjs
 run "Privacy closure: live-build data, patched rollback, roll-forward" "node" worker/privx_recovery_test.mjs
 run "WSG event branding validation (sponsors)" "node" worker/wsg_sponsors_test.mjs
@@ -490,6 +491,8 @@ run "P13 corrected scorecards on rounds already played; maps drawn during the ed
 run "P13 Smart Caddie calculations and shared course weather" "node" worker/p13_caddie_test.mjs
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "P13 privacy across upgrade, the prepared rollback and forward recovery" "node" worker/p13_rollback_test.mjs
+run "P14 Ryder Cup golfers without a handicap" "node" worker/p14_cuphcp_test.mjs
+run "P14 upgrade, rollback to the live release and forward recovery" "node" worker/p14_rollback_test.mjs
 run "P13 competitive rounds, league weeks and club suggestions" "node" worker/p13_compete_test.mjs
 run "P13 Ryder Cup changes made while a course is being checked" "node" worker/p13_cuprace_test.mjs
 run "QA4: par order alone never establishes course identity (76,250 re-ordered wrong pairings shown: zero)" "node" worker/qa4_parorder_test.mjs

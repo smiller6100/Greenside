@@ -104,6 +104,7 @@ const lowContrast = (pg, sel) => pg.evaluate((s) => {
   return bad;
 }, sel);
 const shot = (pg, name, full = true) => pg.screenshot({ path: join(EVID, name + ".png"), fullPage: full });
+const openGroups = async (pg) => { await pg.locator(".eg-tog").first().waitFor(); const t = pg.locator('.eg-tog[aria-expanded="false"]'); while (await t.count()) await t.first().click(); }; // P14-J: groups start closed
 const tab = (pg, name) => pg.getByRole("tab", { name }).click();
 
 try {
@@ -136,6 +137,7 @@ try {
     ok(await pg.locator(".tn-draw-row select").count() === 1, `${w}: pairing choice next to Draw groups`);
     ok(await noHScroll(pg), `${w}: manage has no horizontal scroll`);
     await shot(pg, `t3_manage_prestart_${w}`);
+    ok(await pg.locator('.eg-tog[aria-expanded="true"]').count() === 0, `${w}: groups start closed`); await openGroups(pg);
     await pg.getByRole("button", { name: `Manage ${NAMES[7]}` }).first().click();
     await pg.getByRole("button", { name: /Substitute another golfer/ }).click();
     await pg.waitForSelector(".tn-sheet");
@@ -172,7 +174,7 @@ try {
     const bad = await lowContrast(pg, ".tn-skins"); ok(bad.length === 0, `${w}: skins small text >= 4.5:1 ${bad.slice(0, 4).join(" | ")}`);
     await shot(pg, `t3_board_skins_${w}`);
     await tab(pg, "Groups");
-    await pg.locator(".tn-grp-open").first().click();
+    await openGroups(pg); await pg.locator(".tn-grp-open").first().click();
     await pg.waitForSelector(".tn-grp-card .scard, .tn-grp-card table, .tn-grp-card .sc-wrap", { timeout: 9000 }).catch(() => null);
     ok(await pg.locator(".tn-grp-card").count() === 1, `${w}: another group's card opens read-only`);
     ok(await noHScroll(pg), `${w}: group card has no horizontal scroll`);

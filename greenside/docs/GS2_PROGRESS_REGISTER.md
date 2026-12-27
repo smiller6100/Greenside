@@ -3,7 +3,42 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Package 13 checkpoint (2026-12-26, development only; production unchanged at `b9729a6`)
+## Package 14: owner acceptance and usability (started 2026-12-27; development only)
+
+Start: production `6aa6d73`, development `013a98d`. Rollback of a Package 14 release = production `6aa6d73`, proven on Package 14
+data in both directions (`worker/p14_rollback_test.mjs`, 26/0, with a simulator round in progress). No deployment without the owner's explicit yes. Principle: fewer steps, fewer words, less scrolling, more golf.
+
+| Item | Requirement | State |
+|---|---|---|
+| A | Golfer search: first, last, full name, partial username, exact friend code, results as you type; separate name and username controls, nothing broadened silently; accounts, friends and saved partners kept apart; why a saved partner could not be found | done. `worker/golferDir.ts`, `worker/friends.ts`. Name search is OFF for everyone until each golfer chooses. Cause: the old search took only a complete username or code, and saved partners (names, not accounts) were labelled "Friends" |
+| B | Friends screen: golf first, Plan a Round, search, requests, text and QR, View Profile / Invite to Play, 15 rounds with scorecards; privacy, code and blocked behind a gear; no social feed | done. `src/screens/Friends.tsx`, `src/components/friends/` |
+| C | Plan / Invite inside Friends; Schedule tab (list, optional calendar) with rounds, leagues, outings, tournaments, dated Ryder Cups; Everyday shows Today's Golf only on the day, hidden when empty, Start / Resume, no duplicate rounds | done. `Schedule.tsx`, `PlayUpcoming.tsx`. A small optional Date was added to Ryder Cup setup so a Cup can be listed |
+| D | One notification bell with a count; requests, acceptances, invitations, changes, cancellations, day-of reminders; direct answers; correct across devices and accounts; no paid service, no polling | done. `worker/golfFeed.ts`, `GolfBell.tsx`; refreshed on open, return and change only |
+| E | Planned-round title: default "Golf", no weekday added, editable, carried through; renaming keeps every answer | done |
+| F | Original compact scoring bar everywhere; no explaining paragraph; green handicap-stroke mark; more map | done. `HoleMapGL.tsx`, `src/p14_score.css`. One line from 374 px wide (110 to 59 px high), two lines on a 320 px phone |
+| G | Scorecard marks identical everywhere; holes 15 / 16 yardage | marks done (one rule, `scoreMark` in `golf.ts`). Yardage cause found: Ironwood, The Meath 6 / 7. The stored source record has the two yardage columns swapped on every tee (`docs/review/par9/CATALOG_AUDIT.md`). No row shift or drawing fault in GS2. Not changed: needs the club's card |
+| H | Simulator Round switch inside normal create / log; separate entry removed; never in outdoor figures | done. `src/lib/simLive.ts`, `SimRound.tsx`. Own scores only; a simulator round started from a plan is not linked to that plan |
+| I | Add Golfers only selects golfers: tap the card, green check, no second list, no handicap entry, unknown handicap stays unknown | done. `AddGolfers.tsx`, `ContactStep.tsx`, `src/lib/hcp.ts`; search as you type uses item A. In a Ryder Cup an unknown handicap waits for the commissioner (closeout, below) |
+| J | Event groups collapsed by default; live updates neither open them nor move the page | done. `src/components/ui/EventGroup.tsx` |
+| Owner | Merrill Hills hole 17 is a par 5 (owner, 2026-12-26). A production record: the owner corrects it on the scorecard screen, or authorises it | owner answer recorded |
+
+**Closeout after ChatGPT's independent review of `05cc30b` (GitHub run 52059647107, all green). Development only.**
+
+| Finding | Root cause | Now | Test |
+|---|---|---|---|
+| Exact username and friend code ignored a block | each lookup had its own check; only the name and partial-username search asked "has this golfer blocked you?". A request to a blocker answered "sent", on purpose | one question (`lookUp`, `/fr-peer/findable`) for exact username, friend code, `/api/account/find` and requests; a block either way, a switched-off username and "no such golfer" are the same bytes. "You have blocked this golfer" comes from the asker's own list only | `worker/p14_friends_test.mjs` A2, `privx_matrix`, `wsg_friends`, `ux/wsg_friends_app_test.mjs` (his phone shows what it shows for nobody) |
+| Simulator score 5, 6, 5 came back as 6 | `mergeSim` skipped a hole when both copies showed the same score, and with it the newer time. Also found: the same instant on two phones was settled by arrival order; a copy that had lost its hole times (older app or server) lost earlier holes once edited | the later time is always kept; ties settle one way; lost times count from the save; a waiting upload goes only to the round's own account | `worker/sim_unit_test.mjs` section 10 (every arrival order, 400 random two-phone rounds), `ux/sim_live_app_test.mjs` |
+| Ryder Cup: unknown handicap became 0 at the first score | the lock copied the stored 0 | every score is kept, but the match has no strokes, result or points until the commissioner sets the handicap or chooses "Play at 0" (`hcp0`, in the audit trail, still "not set"). The Cup cannot be made final around it. Gross matches and matches already locked are unaffected | `worker/p14_cuphcp_test.mjs`, `ux/p14_golfers_app_test.mjs` |
+| Rollback with a simulator round in progress | not covered | live release, Package 14, live release, Package 14 on one storage: no hole lost, nothing counted outdoors, late copies change nothing | `worker/p14_rollback_test.mjs` |
+
+The full regression also caught the release privacy guard accepting a file that merely mentions the friendship check. It now requires the refusal right after it, and refuses a build where a blocked golfer can look an account up (`tools/privacy_deploy_guard.sh`, two new cases in `worker/release_guard_test.mjs`).
+
+Known limits: the older release does not know the Cup rule, so after a rollback a waiting match would lock at 0 at its next score, as it does today. Two phones whose clocks disagree settle a hole by their own clocks.
+
+## Package 13: DEPLOYED 2026-12-26 22:31 UTC as `6aa6d73` (tree = dev `9c35dfa`), owner: "I want to deploy"
+
+Deploy run 52016751692: every gate and the deploy passed; `verify_live.sh` 13/0. Rollback: `b9729a6` with `tools/rollback/b9729a6-privacy.patch`, never bare (`docs/review/p13/ACCEPTANCE.md` section 14).
+Open: the owner's iPhone checklist, ChatGPT's review of `9c35dfa`, Merrill Hills hole 17 par, finding golfers by username on by default. The text below was written before the release.
 
 **Friends (`ba29e27`, CI green).** Every request needs an explicit Accept or Decline.
 
@@ -43,7 +78,7 @@ A release needs the owner's explicit yes. The rollback is `b9729a6` with `tools/
 **Closeout after the review of `15644a1` (development only):** scorecard verification, invitation privacy, competitive rounds, weather from the National Weather Service only,
 photo reading marked experimental, privacy-safe rollback, browser-test registry. Details and proof: `docs/review/p13/ACCEPTANCE.md` sections 14 and 17. "Push to live" was given
 and then withdrawn ("Do not deploy"); the run was cancelled before its deploy step, so production did not change. The live branch's tip `bd99ba2` holds the undeployed `15644a1`:
-**do not press "Run workflow" on it.**
+superseded by `6aa6d73`.
 All 35 unregistered browser tests and 19 more scripts are registered (90 gates became 145), with a guard. They found three faults that are on the live site and fixed only here: Ryder Cup changes
 lost while a course is checked, handicaps not saved before a pass is issued, score controls overlapping (section 18). Results: section 8.
 

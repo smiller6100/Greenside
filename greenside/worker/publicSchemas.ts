@@ -250,7 +250,7 @@ export const CUP_PUBLIC: Sch = o({
   course: CUP_COURSE,
   courses: m(CUP_COURSE),
   teams: o({ A: o(vs("name", "color")), B: o(vs("name", "color")) }),
-  roster: a(o(vs("id", "name", "hcp", "hx", "team"))),
+  roster: a(o(vs("id", "name", "hcp", "hx", "hcpSet", "hcp0", "team"))),
   captains: o(vs("A", "B")),
   draft: o(vs("first", "turn", "started")),
   sessions: a(o(vs("id", "name", "format", "order", "startedAt", "courseId", "courseLockedAt", "lockedMethod", "lockedScoring", "frozenLegacy", "calc"))),

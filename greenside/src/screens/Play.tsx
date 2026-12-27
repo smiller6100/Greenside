@@ -1,19 +1,19 @@
 // Package 13 (K) — planned rounds: #/play (what is ahead), #/play/new (invite to play), #/play/<id> (one plan).
 // A plan is a proposed time between golfers. It never books a tee time, and the screen says so.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CalendarPlus, Check, ChevronLeft, CloudSun, Download, Flag, MapPin, Pencil, Play as PlayIcon, Plus, RotateCcw, Search, Send, UserMinus, X } from "lucide-react";
 import { getAccount, golfName } from "../lib/account";
 import { AccountRequired } from "../components/AccountRequired";
 import HomeLink from "../components/ui/HomeLink";
 import { Sheet } from "../components/ui/Sheet";
-import { askConfirm } from "../components/ui/ask9";
+import { askConfirm, askText } from "../components/ui/ask9";
 import AddGolfers, { useGolferSources, acctKey, nameKey, type PickedGolfer } from "../components/AddGolfers";
 import InviteSheet from "../components/invite/InvitePanel";
 import PlayForm, { type PlayFields } from "../components/play/PlayForm";
-import { PlayRow, InviteRow } from "../components/play/PlayUpcoming";
+import { PlayRow, InviteRow, beginPlay } from "../components/play/PlayUpcoming";
 import { InstalledHint } from "./Invite";
 import { mintInvite, sendInvite } from "../lib/invites";
-import { upcoming, isPast, bySoonest, playGet, playMake, playReply, playEdit, playPeople, playCancel, playOutlook, playErr, keepGuestPlay, takeDraft, invitePlay, startPlay, type Play as Plan, type PlayPerson, type Seed, type WaitingInvite, type Suggestion } from "../lib/plays";
+import { upcoming, isPast, bySoonest, playGet, playMake, playReply, playEdit, playPeople, playCancel, playOutlook, playErr, keepGuestPlay, takeDraft, invitePlay, type Play as Plan, type PlayPerson, type Seed, type WaitingInvite, type Suggestion } from "../lib/plays";
 import { inviteText, whenText, dateText, timeText, googleCalendarUrl, REPLY_LABEL, type Reply } from "../lib/playPlan";
 
 const Head = ({ title, back }: { title: string; back: () => void }) => <header className="dash-head"><button className="backbtn" onClick={back} aria-label="Back"><ChevronLeft size={20} /></button><h2>{title}</h2><span /></header>;
@@ -22,10 +22,11 @@ const goBack = () => { if (history.length > 1) history.back(); else location.has
 
 export default function Play() {
   const h = location.hash, id = (h.match(/^#\/play\/([A-Z0-9]{10})$/) || [])[1];
-  return id ? <OnePlan id={id} /> : /^#\/play\/new/.test(h) ? <NewPlan /> : <AllPlans />;
+  return id ? <OnePlan id={id} /> : /^#\/play\/new/.test(h) ? <NewPlan /> : getAccount() ? <ToSchedule /> : <AllPlans />;
 }
 
-// ---- what is ahead ----
+// ---- what is ahead: Friends, Schedule for a signed-in golfer; a guest sees the plans this phone answered ----
+function ToSchedule() { useEffect(() => { location.replace("#/friends/schedule"); }, []); return null; }
 function AllPlans() {
   const [d, setD] = useState<{ plans: Plan[]; invites: WaitingInvite[]; failed?: boolean } | null>(null);
   const load = useCallback(() => { setD(null); void upcoming().then(setD); }, []);
@@ -45,7 +46,7 @@ function AllPlans() {
 }
 
 // ---- propose a round ----
-const seedOf = (p: PickedGolfer, friends: Set<string>): Seed => (p.acctId && friends.has(p.acctId) ? { name: p.name, friend: p.acctId } : { name: p.name });
+const seedOf = (p: PickedGolfer): Seed => (p.acctId ? { name: p.name, friend: p.acctId } : { name: p.name }); // the server ties a golfer to their account only while they are an accepted friend
 function NewPlan() {
   const [draft] = useState(takeDraft);
   const [v, setV] = useState<PlayFields>({ course: draft.course || null, date: "", time: "", holes: draft.holes || 18 });
@@ -53,9 +54,8 @@ function NewPlan() {
   const [more, setMore] = useState(false), [title, setTitle] = useState(""), [note, setNote] = useState(""), [booked, setBooked] = useState(false);
   const [pick, setPick] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const src = useGolferSources(!!getAccount());
-  const ids = useMemo(() => new Set(src.friends.map((f) => f.id)), [src.friends]);
   const keys = new Set([nameKey(golfName() || ""), ...people.map((p) => (p.friend ? acctKey(p.friend) : nameKey(p.name)))]);
-  if (!getAccount()) return <Frame title="Invite to play" back={goBack}><div className="panel"><AccountRequired title="Sign in to plan a round" body="Your friends can answer without an account." returnTo="#/play/new" /></div></Frame>;
+  if (!getAccount()) return <Frame title="Plan a Round" back={goBack}><div className="panel"><AccountRequired title="Sign in to plan a round" body="Your friends can answer without an account." returnTo="#/play/new" /></div></Frame>;
   const go = async () => {
     setBusy(true); setErr("");
     const r = await playMake({ ...v, date: v.date || null, time: v.time || null, title, note, booked, people, again: draft.again });
@@ -65,16 +65,16 @@ function NewPlan() {
     location.replace(`${location.pathname}${location.search}#/play/${r.plan.id}`);
   };
   return (
-    <Frame title="Invite to play" back={goBack}><div className="panel" data-testid="pl-form">
+    <Frame title="Plan a Round" back={goBack}><div className="panel" data-testid="pl-form">
+      <label className="field"><span>Name</span><input className="pl-in" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} placeholder="Golf" data-testid="pl-name-in" /></label>
       <PlayForm v={v} set={setV} />
       <div className="field"><span>Golfers</span>
         {draft.again && <p className="hint left" data-testid="pl-again">Everyone from last time is invited again.</p>}
         {people.map((p, i) => <div className="selp" key={(p.friend || "") + p.name}><span className="ag-av sm" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span><span className="selp-nm">{p.name}</span><button className="rm" aria-label={`Remove ${p.name}`} onClick={() => setPeople(people.filter((_, k) => k !== i))}><X size={15} /></button></div>)}
         <button className="addgolfers" onClick={() => setPick(true)}><Search size={16} /> Add golfers</button>
       </div>
-      <button className={`disclose ${more ? "open" : ""}`} aria-expanded={more} onClick={() => setMore(!more)}><span>Name, note, tee time</span><span className="dl-r">optional</span></button>
+      <button className={`disclose ${more ? "open" : ""}`} aria-expanded={more} onClick={() => setMore(!more)}><span>Note, tee time</span><span className="dl-r">optional</span></button>
       {more && <div className="pl-more">
-        <label className="field"><span>Name</span><input className="pl-in" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} placeholder="Saturday golf" /></label>
         <label className="field"><span>Note</span><input className="pl-in" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Meet at the range at 8" /></label>
         <label className="fr-toggle"><span><b>I have booked this tee time</b></span><input type="checkbox" className="gs-switch" checked={booked} onChange={(e) => setBooked(e.target.checked)} /></label>
       </div>}
@@ -82,7 +82,7 @@ function NewPlan() {
       <button className="primary" disabled={busy} onClick={go} data-testid="pl-create">{busy ? "Creating…" : "Create and invite"}</button>
       <p className="hint">This proposes a time. It doesn't book a tee time.</p>
       <AddGolfers open={pick} onClose={() => setPick(false)} friends={src.friends} recent={src.recent} signedIn={src.signedIn} existingKeys={keys} maxAdd={Math.max(0, 23 - people.length)} fullNote="That's the most for one plan."
-        onConfirm={(ps) => setPeople([...people, ...ps.map((p) => seedOf(p, ids))])} />
+        onConfirm={(ps) => setPeople([...people, ...ps.map((p) => seedOf(p))])} />
     </div></Frame>
   );
 }
@@ -118,7 +118,7 @@ function OnePlan({ id }: { id: string }) {
   };
   const link = `${location.origin}/#/play/${id}`, gcal = googleCalendarUrl({ ...p, title: p.named ? p.title : "" }, link);
   const editing = () => { setF({ course: p.course, date: p.date || "", time: p.time || "", holes: p.holes }); setSheet("edit"); };
-  const begin = () => startPlay({ id, title: p.title, course: p.course, holes: p.holes, players: p.people.filter((x) => x.reply === "in" && !x.org).map((x) => x.name) });
+  const begin = () => beginPlay(p);
   const row = (x: PlayPerson) => (
     <li key={x.pid} data-person={x.name}><span className="ag-av sm" aria-hidden="true">{x.name.slice(0, 1).toUpperCase()}</span>
       <span className="pl-pn"><b>{x.name}{x.pid === p.me ? " (you)" : ""}</b>{x.org && <small>Organizer</small>}{x.old && open && <small>Answered before the change</small>}{x.sug && <small className="pl-sug">Suggests {sugText(x.sug)}</small>}</span>
@@ -126,7 +126,7 @@ function OnePlan({ id }: { id: string }) {
   );
   return (
     <Frame title="Planned round" back={goBack}><div className="panel" data-testid="pl-plan" data-rev={p.rev}>
-      <h1 className="pl-title">{p.title}</h1>
+      <h1 className="pl-title">{p.title}{org && open && <button className="pl-rename" aria-label="Rename this round" disabled={!!busy} onClick={async () => { const t = await askText("Everyone's answers stay as they are.", { title: "Name this round", initial: p.named ? p.title : "", placeholder: "Golf", confirmLabel: "Save", line: 60 }); if (t !== null) void run("title", playEdit(id, { title: t.trim() })); }} data-testid="pl-rename"><Pencil size={17} aria-hidden="true" /></button>}</h1>
       <p className="pl-by">{org ? "You are organizing" : `From ${p.by}`}</p>
       <dl className="pl-facts">
         <div><CalendarPlus size={18} aria-hidden="true" /><dt className="sr-only">When</dt><dd data-testid="pl-when">{whenText(p)}</dd></div>
@@ -198,10 +198,9 @@ function InviteHint() { const [c] = useState(() => { try { return sessionStorage
 
 function PeopleSheet({ open, p, src, busy, onClose, run }: { open: boolean; p: Plan; src: ReturnType<typeof useGolferSources>; busy: boolean; onClose: () => void; run: (k: string, q: Promise<any>) => Promise<boolean> }) {
   const [pick, setPick] = useState(false);
-  const ids = new Set(src.friends.map((f) => f.id));
   if (!open) return null;
   const add = async (ps: PickedGolfer[]) => {
-    const seeds = ps.map((x) => seedOf(x, ids)); if (!(await run("people", playPeople(p.id, { add: seeds })))) return "That didn't go through. Try again.";
+    const seeds = ps.map((x) => seedOf(x)); if (!(await run("people", playPeople(p.id, { add: seeds })))) return "That didn't go through. Try again.";
     const fr = seeds.flatMap((s) => (s.friend ? [s.friend] : [])); if (fr.length) { const t = await mintInvite(`#/play/${p.id}`); if (t) await sendInvite(t.token, fr); }
     return true;
   };

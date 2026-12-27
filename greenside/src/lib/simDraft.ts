@@ -1,9 +1,9 @@
 // Simulator golf — the round being entered on screens/SimRound.tsx: a scanned card or an empty one, corrected by the
 // golfer, and only then a record. Pure and unit-tested. Everything is keyed by hole number, so switching between 18,
 // front 9 and back 9 loses nothing until the round is saved.
-import { cleanSim, grossRange, isSimTotalOnly, isSimulator, openSim, parRange, sealSim, simSettings, type SimInfo, type SimStat } from "./simRecord";
+import { cleanSim, grossRange, isSimTotalOnly, isSimulator, openSim, parRange, sealSim, simSettings, stampSim, type SimInfo, type SimStat } from "./simRecord";
 import type { SimScan } from "./simCard";
-import { findDuplicate, normalizeScan } from "./scorecardImport";
+import { findDuplicate, normalizeScan, type ReviewModel } from "./scorecardImport";
 import { statIssueOf } from "./statValidity";
 
 export type Side = "18" | "front" | "back";
@@ -69,6 +69,24 @@ export function withCourse(d: SimDraft, pick: { id: string | null; name: string;
   return { ...d, course: pick.name, courseId: pick.id, layout: pick.layout || null, teeName: pick.teeName || null, side: typed ? d.side : (usual as Side), par, si: fill(d.si, pick.si), yards: fill(d.yards, pick.yards), parFrom: keep ? d.parFrom : Object.keys(par).length ? "course" : "" };
 }
 
+// ---- the "Simulator round" switch on Add a past round: what was already entered goes along, both ways -------------------
+type Pick9 = { id: string | null; name: string; holeNums: number[]; pars: (number | null)[] | null; si: (number | null)[] | null; yards: (number | null)[] | null; teeName?: string; layout?: string | null };
+export function draftFromReview(rv: ReviewModel, row: number, pick: Pick9 | null, stats: ByHole<SimStat>, kept: SimDraft | null): SimDraft {
+  const cells = rv.players[row]?.cells || []; const nums = cells.map((c) => c.hole);
+  let d: SimDraft = { ...(kept || emptyDraft()), course: rv.course, side: nums.length === 18 ? "18" : nums[0] >= 10 ? "back" : "front", scores: {}, unsure: {}, stats: {} };
+  if (pick) d = { ...withCourse({ ...d, parFrom: "" }, { ...pick, name: rv.course || pick.name }), side: d.side };
+  for (const c of cells) { if (c.value != null) d.scores[c.hole] = c.value; else if (c.uncertain) d.unsure[c.hole] = true; if (stats[c.hole]) d.stats[c.hole] = { ...stats[c.hole] }; }
+  if (cells.some((c) => c.value != null)) d.mode = "holes";
+  return d;
+}
+export function reviewFromDraft(d: SimDraft, name: string): { review: ReviewModel; stats: ByHole<SimStat>; pick: any } {
+  const nums = sideHoles(d.side); const row = (o: ByHole<number>) => (nums.some((n) => o[n] != null) ? nums.map((n) => o[n] ?? null) : null);
+  const pars = row(d.par); const stats: ByHole<SimStat> = {};
+  for (const n of nums) if (d.stats[n]) { const { gir: _g, ...c } = d.stats[n]; if (Object.keys(c).length) stats[n] = c; }   // an outdoor round works its greens out from the putts
+  return { stats, review: { course: d.course, holes: nums.length, anyUncertain: nums.some((n) => d.unsure[n]), players: [{ name, cells: nums.map((n) => ({ hole: n, value: d.scores[n] ?? null, uncertain: !!d.unsure[n] })) }] },
+    pick: d.courseId || pars ? { id: d.courseId, version: null, name: d.course, holeNums: nums, pars, parsComplete: !!pars && pars.every((p) => p != null), si: row(d.si), yards: row(d.yards), teeName: d.teeName || undefined, layout: d.layout || undefined, holes: nums.length } : null };
+}
+
 const num = (s: string): number | null => (/^\d{1,3}$/.test(s.trim()) ? Number(s) : null);
 export const draftTotal = (d: SimDraft): { total: number; played: number; blank: number[] } => { const nums = sideHoles(d.side); const got = nums.filter((n) => d.scores[n] != null); return { total: got.reduce((t, n) => t + d.scores[n], 0), played: got.length, blank: nums.filter((n) => d.scores[n] == null) }; };
 export const puttIssues = (d: SimDraft): number[] => (d.mode === "holes" ? sideHoles(d.side).filter((n) => statIssueOf(d.scores[n] ?? null, d.stats[n])) : []);
@@ -87,15 +105,17 @@ export function draftProblem(d: SimDraft, dateISO: string, todayISO: string): st
   if (dateISO > todayISO) return "The date is in the future.";
   return "";
 }
-export function simOf(d: SimDraft): SimInfo | null {
+export function simOf(d: SimDraft, open = false): SimInfo | null {
   const settings = { platform: d.platform, ...(d.putting ? { putting: d.putting } : {}), ...(d.gimmies ? { gimmies: true } : {}), ...(d.mulligans ? { mulligans: true } : {}) };
   if (d.mode === "total") return cleanSim({ holes: sideCount(d.side), totalOnly: true, gross: num(d.gross), par: num(d.parTotal), ...settings });
   const stats: ByHole<SimStat> = {}; for (const h of sideHoles(d.side)) if (d.stats[h] && d.scores[h] != null) stats[h] = d.stats[h];
-  return cleanSim({ holes: sideCount(d.side), course: sideHoles(d.side).map((h) => ({ num: h, par: d.par[h] ?? null, si: d.si[h] ?? null, yards: d.yards[h] ?? null })), scores: d.scores, stats, ...settings });
+  return cleanSim({ holes: sideCount(d.side), course: sideHoles(d.side).map((h) => ({ num: h, par: d.par[h] ?? null, si: d.si[h] ?? null, yards: d.yards[h] ?? null })), scores: d.scores, stats, ...settings, ...(open ? { open: true } : {}) });
 }
-/** The record to save. `orig` = the round being corrected or updated: it keeps its identity and wins on every device. */
-export function recordFromDraft(d: SimDraft, o: { whenTs: number; name: string; acct?: string; orig?: any; code?: string }, now = Date.now()): any | null {
-  const sim = simOf(d); if (!sim) return null;
+/** The record to save. `orig` = the round being corrected or updated: it keeps its identity and wins on every device.
+ *  `open` = still being played (lib/simLive.ts). */
+export function recordFromDraft(d: SimDraft, o: { whenTs: number; name: string; acct?: string; orig?: any; code?: string; open?: boolean }, now = Date.now()): any | null {
+  const card = simOf(d, !!o.open && d.mode === "holes"); if (!card) return null;
+  const sim = stampSim(card, isSimulator(o.orig) ? o.orig.sim : null, now, o.orig?.savedAt);
   const base = o.orig ? { ...o.orig, savedAt: Math.max(now, (Number(o.orig.savedAt) || 0) + 1), editedAt: now, restore: undefined } : { code: o.code || `sim_${Math.random().toString(36).slice(2, 10)}${now.toString(36).slice(-4)}`, savedAt: now, env: "prod", me: "ip1", players: [{ id: "ip1", name: o.name }], acct: o.acct };
   return sealSim({ ...base, courseName: d.course, courseId: d.courseId, courseLayout: d.layout, teeName: d.teeName, playedAt: o.whenTs, endedAt: o.whenTs }, sim);
 }

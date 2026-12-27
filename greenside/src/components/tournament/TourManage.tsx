@@ -13,6 +13,7 @@ import { TnSheet, ReasonSheet, Seg } from "./TourPrimitives";
 import TourSetup from "./TourSetup";
 // WS-T5 — manual pairing board, match play seeding, sharing + privacy
 import PairingBoard from "./PairingBoard";
+import { EventGroup, useOpenGroups } from "../ui/EventGroup";
 import { BracketSetup } from "./Bracket";
 import ShareCard from "./ShareCard";
 import { QRCodeSVG } from "qrcode.react"; // Workstream G
@@ -74,6 +75,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
   const roster = v.roster || [];
   const active = roster.filter((e) => !e.wait && !(e.status === "wd" && pre));
   const ciOn = v.cfg.checkin !== "off";
+  const groups = useOpenGroups();
   void Scissors;
   const waiting = roster.filter((e) => e.wait);
   const grouped = active.filter((e) => e.group).length;
@@ -141,6 +143,21 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
     return step0;
   })();
 
+  const byName = [...active].sort((a, b) => a.name.localeCompare(b.name));
+  const loose = byName.filter((e) => !v.groups.some((g) => g.group === e.group));
+  const startText = (l: string) => { const m = String(l).match(/^(\d+)([A-D])?$/); return m ? `Hole ${m[1]}${m[2] ? ` (${m[2]})` : ""}` : ""; };
+  const rosterRow = (e: TourEntryView) => (
+      <li key={e.pid} className={e.status !== "active" ? "out" : ""}>
+        <button className="tn-ro-main" onClick={() => setSheet({ kind: "golfer", entry: e })}>
+          <span className="sr-only">Manage </span><span className="tn-ro-name"><b>{e.name}</b><small>{[e.kind === "guest" ? "Guest" : e.kind === "staff" ? "Desk entry" : null, e.hcpIndex != null ? `Index ${fmtHcp(e.hcpIndex)} (${HCP_SOURCE_LABEL[(e.hcpSource || "self") as HcpSource].toLowerCase()})` : "No index", pre ? null : `Plays ${fmtHcp(e.playingHcp)}`, e.flight, e.cut ? (mt ? (e.cut.made ? null : `out (${mt.bracket?.names[e.cut.after - 1] || `round ${e.cut.after}`})`) : e.cut.made ? "made cut" : "missed cut") : null].filter(Boolean).join(" · ")}</small></span>
+          <span className={"tn-ro-st st-" + e.status}>{e.status === "active" ? (pre ? "" : `${e.thru || 0}/${(v.frozen?.course || v.cfg.course)?.holeNums.length || 18}`) : e.status.toUpperCase()}{e.penalties.length ? <i>+{e.penalties.reduce((a, p) => a + p.strokes, 0)}</i> : null}</span>
+        </button>
+        {ciOn && !official && v.status !== "cancelled" && <button className={"tn-ci" + (e.checkedIn ? " on" : "")} disabled={!v.canBoard || !!busy || e.status !== "active"} aria-pressed={e.checkedIn} aria-label={`${e.checkedIn ? "Checked in" : "Check in"} ${e.name}`} onClick={() => act({ action: "checkin", pid: e.pid, on: !e.checkedIn }, "ci:" + e.pid)}>
+          <Check size={15} /><span>{e.checkedIn ? "In" : "Check in"}</span>
+        </button>}
+      </li>
+  );
+
   return (
     <div className="tn-manage">
       <section className={"tn-card tn-step-card st-" + v.status}>
@@ -180,20 +197,15 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
           </div>
         )}
         {active.length === 0 ? <p className="tn-empty">No entries yet.</p> : (
-          <ul className="tn-roster">
-            {[...active].sort((a, b) => (Number(a.group || 999) - Number(b.group || 999)) || a.name.localeCompare(b.name)).map((e) => (
-              <li key={e.pid} className={e.status !== "active" ? "out" : ""}>
-                <button className="tn-ro-main" onClick={() => setSheet({ kind: "golfer", entry: e })}>
-                  <span className="sr-only">Manage </span><span className="tn-ro-name"><b>{e.name}</b><small>{[e.kind === "guest" ? "Guest" : e.kind === "staff" ? "Desk entry" : null, e.hcpIndex != null ? `Index ${fmtHcp(e.hcpIndex)} (${HCP_SOURCE_LABEL[(e.hcpSource || "self") as HcpSource].toLowerCase()})` : "No index", pre ? null : `Plays ${fmtHcp(e.playingHcp)}`, e.flight, e.cut ? (mt ? (e.cut.made ? null : `out (${mt.bracket?.names[e.cut.after - 1] || `round ${e.cut.after}`})`) : e.cut.made ? "made cut" : "missed cut") : null].filter(Boolean).join(" · ")}</small></span>
-                  <span className="tn-ro-grp">{e.group ? `Grp ${e.group}` : "—"}</span>
-                  <span className={"tn-ro-st st-" + e.status}>{e.status === "active" ? (pre ? "" : `${e.thru || 0}/${(v.frozen?.course || v.cfg.course)?.holeNums.length || 18}`) : e.status.toUpperCase()}{e.penalties.length ? <i>+{e.penalties.reduce((a, p) => a + p.strokes, 0)}</i> : null}</span>
-                </button>
-                {ciOn && !official && v.status !== "cancelled" && <button className={"tn-ci" + (e.checkedIn ? " on" : "")} disabled={!v.canBoard || !!busy || e.status !== "active"} aria-pressed={e.checkedIn} aria-label={`${e.checkedIn ? "Checked in" : "Check in"} ${e.name}`} onClick={() => act({ action: "checkin", pid: e.pid, on: !e.checkedIn }, "ci:" + e.pid)}>
-                  <Check size={15} /><span>{e.checkedIn ? "In" : "Check in"}</span>
-                </button>}
-              </li>
-            ))}
-          </ul>
+          // P14-J: once groups are drawn the field is its groups, collapsed; before that, one list of names
+          v.groups.length === 0 ? <ul className="tn-roster">{byName.map(rosterRow)}</ul> : (<div className="tn-rgroups">
+            {v.groups.map((g) => { const es = byName.filter((e) => e.group === g.group); return es.length > 0 && (
+              <EventGroup key={g.group} id={g.group} name={`${mt ? "Match" : "Group"} ${g.group}`} note={g.teeTime ? fmtWhen(g.teeTime, { date: false }) : undefined} start={g.start ? startText(g.start) : null}
+                count={es.length} checkedIn={ciOn ? es.filter((e) => e.checkedIn).length : null} open={groups.isOpen(g.group)} onToggle={() => groups.toggle(g.group)}>
+                <ul className="tn-roster">{es.map(rosterRow)}</ul>
+              </EventGroup>); })}
+            {loose.length > 0 && <><h4 className="tn-sub">Not in a group</h4><ul className="tn-roster">{loose.map(rosterRow)}</ul></>}
+          </div>)
         )}
         {waiting.length > 0 && !official && (
           <div className="tn-waitlist tn-wait">
@@ -209,7 +221,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
       {/* WS-T5 — match play seeding; manual pairing board; sharing + privacy */}
       {mt && pre && can && <BracketSetup v={v} act={act} busy={busy} />}
       {mt && can && !official && v.status !== "cancelled" && <label className="t5-consent t6-selfc"><input type="checkbox" checked={mt.rule.selfConcede !== false} disabled={!!busy} onChange={(e) => act({ action: "selfConcede", on: e.target.checked }, "selfConcede")} /><span>Golfers can concede their own match from their phone <small>Recorded in the history; they can withdraw it for 10 minutes. You can override any result from the bracket.</small></span></label>}{/* T6 */}
-      {!mt && can && !official && v.status !== "cancelled" && v.groups.length > 0 && <PairingBoard v={v} act={act} busy={busy} startText={(l) => { const m = String(l).match(/^(\d+)([A-D])?$/); return m ? `Hole ${m[1]}${m[2] ? ` (${m[2]})` : ""}` : ""; }} />}
+      {!mt && can && !official && v.status !== "cancelled" && v.groups.length > 0 && <PairingBoard v={v} act={act} busy={busy} startText={startText} />}
       {v.canManage && !!v.orgId && <ShareCard v={v} reload={reload} />}{/* COURSE-COMP: spectator link + clubhouse display are club features */}
 
       {!official && v.status !== "cancelled" && <section className="tn-card tn-share">

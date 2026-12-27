@@ -7,6 +7,7 @@
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node worker/stage_a2f_preflight_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { settle as sleep } from "./_settle.mjs";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
@@ -22,7 +23,6 @@ const post = (p, a, b, h) => mf.dispatchFetch(`${base}${p}`, { method: "POST", h
 const get = (p, a) => mf.dispatchFetch(`${base}${p}`, { headers: { ...(a ? auth(a) : {}), "cf-connecting-ip": fip() } });
 const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/api/account/create`, { method: "POST", body: JSON.stringify({ name: n }) })); return { id: d.accountId, secret: d.secret }; };
 const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // P13 — every event of the test club is open to its authorised testers only. The devices in this test belong to an
 // authorised tester (the platform owner's account): each socket opens with a single-use connect ticket and each plain
 // read carries the account-bound pass, exactly as the app does for a test round. The retirement answers below (410,

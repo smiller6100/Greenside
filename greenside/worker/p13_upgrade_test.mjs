@@ -43,12 +43,13 @@ await K.start(NEW);
 
 console.log("B. Package 13 data");
 const sim = M.recordFromDraft({ ...M.emptyDraft("18"), course: "Harbor Links (Virtual)", par: by(PAR), scores: by(AVA.map((x) => x - 1)) }, { whenTs: T0 + 864e5, name: "Ana Ruiz", acct: ANA.id });
+const now = Date.now(), open = M.recordFromDraft({ ...M.emptyDraft("18"), course: "Glacier Hall (Virtual)", par: by(PAR), scores: { 1: 5, 2: 4 } }, { whenTs: now, name: "Ana Ruiz", acct: ANA.id, open: true }, now); // P14: one still being played
 const day = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
 const P = await post("/api/play", ANA, { holes: 18, date: day, time: "08:30", people: [{ friend: BEN.id }] }), PID = P.plan?.id;
 const BAG = [{ id: "i7", type: "iron", name: "7 iron", carry: 150, loft: 32, order: 0, updatedAt: 5 }, { id: "i8", type: "iron", name: "8 iron", carry: 139, loft: 36, carryEst: true, order: 1, updatedAt: 5 }];
 const raw = await get(`/api/admin/courses/record?id=${cid}`, null, ADM); const ver = raw.course?.version ?? raw.version ?? 1;
 const fixed = await post("/api/admin/courses/correct", null, { id: cid, baseVersion: ver, holes: [{ num: 3, par: HS[2].par === 3 ? 4 : 3 }] }, ADM);
-ok((await put("/api/account/round", ANA, sim)).ok && P.ok && (await put("/api/account/prefs", ANA, { bag: BAG })).ok, "B: a simulator round, a planned round and estimated clubs are stored");
+ok((await put("/api/account/round", ANA, sim)).ok && (await put("/api/account/round", ANA, open)).ok && P.ok && (await put("/api/account/prefs", ANA, { bag: BAG })).ok, "B: a simulator round, one still being played, a planned round and estimated clubs are stored");
 ok(fixed.ok === true, `B: an administrator corrects hole 3 with no written reason (${fixed._text.slice(0, 160)})`);
 await put("/api/friends/privacy", ANA, { rounds: false, stats: false }); ok((await friendRounds()).n === null, "B: Ana turns sharing off");
 const bagOf = async (a) => { const m = await get("/api/account/me", a); return m.prefs?.bag || m.profile?.bag || m.bag || []; };
@@ -58,6 +59,8 @@ console.log("C. rollback to the live build");
 await K.start(OLD);
 { const v = await friendRounds(); ok(v.s === 200 && v.n === null && !v.stats && !/Harbor/.test(v.t), "C: what Ana made private stays private"); ok((await get(`/api/friends/view/${ANA.id}`, EVE)).s === 403, "C: a stranger is refused");
   const rs = await rounds(ANA), s = rs.find((r) => r.code === sim.code); ok(rs.some((r) => r.code === "OUT111") && !!s, "C: her history opens"); ok(!!s && Object.keys(s.scores || {}).length === 0 && (s.course || []).length === 0, "C: the simulator round carries nothing the live build could count in a handicap or a record");
+  const u = rs.find((r) => r.code === open.code); ok(!!u && Object.keys(u.scores || {}).length === 0 && (u.course || []).length === 0, "C: nor does the one still being played");
+  const d2 = M.draftFromRecord(open); d2.scores[3] = 6; ok((await put("/api/account/round", ANA, M.recordFromDraft(d2, { whenTs: now, name: "", orig: open, open: true }, now + 1000))).ok === true, "C: a phone still playing it can go on saving to the live build");
   const w = await K.ws(`/api/round/${R.code}`); await w.until((m) => m.state); w.send({ type: "score", token: R.adminToken, playerId: "p1", hole: 1, val: 4, player: "p1", value: 4 }); ok((await get(`/api/round/${R.code}`)).players?.length === 1, "C: the round in play opens");
   const c = await get(`/api/courses/${cid}`); const h3 = (c.course?.holes || c.holes || []).find((h) => h.num === 3); ok(h3 && h3.par !== HS[2].par, `C: the live build serves the corrected par (${h3?.par})`);
   ok((await get(`/api/play/${PID}`)).s !== 500, "C: a planned-round address does not break the live build"); await put("/api/account/round", ANA, play("OUT222", null, ANA.id, T0 + 2 * 864e5)); }
@@ -65,6 +68,7 @@ await K.start(OLD);
 console.log("D. forward again");
 await K.start(NEW);
 { const rs = await rounds(ANA); ok(["OUT111", "OUT222", sim.code].every((c) => rs.some((r) => r.code === c)), "D: rounds from both builds and the simulator round are all there"); const s = rs.find((r) => r.code === sim.code); ok(JSON.stringify(s?.sim) === JSON.stringify(sim.sim), "D: the simulator card is whole");
+  const u = rs.find((r) => r.code === open.code); ok(JSON.stringify(u?.sim?.scores) === JSON.stringify({ 1: 5, 2: 4, 3: 6 }) && Object.keys(u.scores || {}).length === 0, `D: the one being played has every hole, still sealed (${JSON.stringify(u?.sim?.scores)})`);
   const p = await get(`/api/play/${PID}`, ANA); ok(p.ok && p.plan.date === day && p.plan.people.length === 2, "D: the planned round is there"); ok((await friendRounds()).n === null, "D: sharing is still off");
   ok((await bagOf(ANA)).length === 2, "D: the bag is there"); }
 await K.stop(); rmSync(OLD, { force: true }); console.log(`P13 upgrade: ${PASS} passed, ${FAIL} failed`); process.exit(FAIL ? 1 : 0);

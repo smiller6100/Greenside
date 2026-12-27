@@ -64,6 +64,7 @@ export interface MatchInput {
   gross: Record<string, (number | null)[]>;
   course: CupCourse;
   scoring?: Scoring; // default "match"
+  date?: string | null; // P14-C: the day it is played, when set
   calc?: string;     // CUP9: the handicap calculation this match locked under (absent = legacy)
   conceded?: Record<number | string, Side>; // CUP9: hole index -> the side that CONCEDED that hole
   concededBy?: Side | null;                 // CUP9: the side that conceded the match
@@ -142,6 +143,7 @@ export interface MatchResult {
   scoring: Scoring;
   segments?: { key: "front" | "back" | "total"; label: string; result: SegResult }[]; // nassau only
   how?: "conceded" | "stopped-halved" | "stopped-asis" | null; // CUP9: a match that ended off the course
+  waiting?: true;      // Ryder Cup: a golfer has no handicap and nobody has decided what to play at. Holes are counted, nothing is won.
 }
 
 // One Nassau segment (front 9 / back 9 / total 18), decided by holes won — a tie goes to whoever won

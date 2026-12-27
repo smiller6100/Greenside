@@ -24,10 +24,14 @@ type Ctx = { isAdmin: boolean; actorId: string | null; now: number; snapOf: (ses
 type Out = { ok: true } | { ok: false; reason: string; error: string };
 const no = (reason: string, error: string): Out => ({ ok: false, reason, error });
 
+/** The mark a roster entry carries when no handicap was given: hcp stays 0 so everything still computes, and says so. */
+export const noHcp = (raw: unknown): { hcpSet?: false } => (raw == null || raw === "" || !Number.isFinite(Number(raw)) ? { hcpSet: false } : {});
+
 /** One decimal exact index next to the whole-number handicap. Returns true when it changed. */
 export function setIndex(p: any, raw: unknown): boolean {
   const h = Number(raw);
   if (!p || raw == null || raw === "" || !Number.isFinite(h)) return false;
+  delete p.hcpSet; delete p.hcp0;
   const hx = Math.round(Math.max(-10, Math.min(54, h)) * 10) / 10;
   if (p.hx === hx) return false;
   p.hx = hx; return true;

@@ -27,7 +27,8 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
 }
 import { getAccount, syncDown, deleteRound, pushPrefs, golfName, authHeaders } from "../lib/account";
 import { sbxStore } from "../lib/sandboxPass";
-import AddGolfers, { acctKey, nameKey, type PickedGolfer } from "../components/AddGolfers";
+import AddGolfers, { acctKey, nameKey, type PickedGolfer, type SourcePartner } from "../components/AddGolfers";
+import { hcpFields, keepHcp, knownHcp } from "../lib/hcp";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
 import HomeResume from "../components/home/HomeResume"; // ROUND8 (#27)
 import { resumableRounds, readResumeInputs } from "../lib/homeResume"; // ROUND8 (#27)
@@ -39,11 +40,15 @@ import { payloadFromGames, gamesFromRound, type RoundGames } from "../lib/games/
 import { gameDef } from "../lib/games/catalog"; // GAMES9
 import { recordCourse } from "../lib/courses";
 import { parseGs2Link } from "../lib/gs2Link";
-import PlayUpcoming from "../components/play/PlayUpcoming"; // P13-K
-import { takeStart, invitePlay } from "../lib/plays";
+import { TodayGolf } from "../components/play/PlayUpcoming"; // P13-K, P14-C
+import GolfBell from "../components/play/GolfBell"; // P14-D
+import { takeStart } from "../lib/plays";
 import { fetchCourse } from "../components/CoursePicker";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
-import { QrCode, Briefcase, Users, MonitorPlay } from "lucide-react";
+import { QrCode, Briefcase, Users } from "lucide-react";
+import { SimSwitch } from "../components/SimBits"; // Package 14 H
+import { emptyDraft, withCourse } from "../lib/simDraft";
+import { simHash, startSim } from "../lib/simLive";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import { lazy, Suspense } from "react";
 const QrScannerLazy = lazy(() => import("../components/qr/QrScanner")); // Workstream G — loaded only when opened
@@ -103,12 +108,11 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const pendingPayload = useRef<any>(null); // a built Quick payload waiting on the "replace old round?" prompt
   const [competitive, setCompetitive] = useState(false); // P13 — the golfer's word, before the round starts
   const inviteOnStartRef = useRef(false);   // B3 — set when the host starts via "Start & invite" (opens the invite sheet on the round)
-  const [recent, setRecent] = useState<{ name: string; hcp: any }[]>([]);
+  const [recent, setRecent] = useState<SourcePartner[]>([]);
   type QState = "idle" | "locating" | "found" | "none" | "denied" | "error";
   const [qState, setQState] = useState<QState>("idle");
   const [qHit, setQHit] = useState<any>(null); // nearest course the GPS fix resolved to (Quick)
   const [qDist, setQDist] = useState(0);
-  const [autoHcp, setAutoHcp] = useState<number | null>(null); // estimated handicap from round history
   const posRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
   // B3 (1A) — the device profile (recent partners, default formats, last course) is scoped PER ACCOUNT when
   // signed in, so one golfer's recent players / preferences never leak to another account on a shared device.
@@ -132,14 +136,14 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     const prof = loadProfile();
     let auto: number | null = null;
     try { const raw = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); const h = estimateHandicap(roundDiffs(raw)); if (h) auto = Math.max(0, Math.round(h.index)); } catch { /* */ }
-    setAutoHcp(auto);
+
     if (Array.isArray(prof.recent)) setRecent(prof.recent);
     // §2 — the signed-in golfer is automatically included as player 1 from their ACCOUNT (name + saved
     // handicap), so they never type their own name. A guest falls back to their last-used name. Their saved
     // handicap is the history estimate or the entered index (hcpSeed). Non-playing scorekeeper stays a choice.
     let seedTop: any = null; try { seedTop = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { /* */ }
     // Self handicap default from history estimate → entered seed → last remembered — but NEVER fabricated:
-    // a golfer with no handicap starts blank, and a blank handicap plays as scratch rather than a made-up 12.
+    // a golfer with no handicap starts blank, and a blank handicap is stored as not set (lib/hcp.ts).
     // ONLY the golfer's OWN handicap: the account/history estimate or their explicitly entered seed. Never
     // prof.recent (those are now playing partners — using them could assign a partner's handicap to the
     // golfer). Unknown stays blank — distinct from an explicitly entered 0, and never a fabricated scratch.
@@ -261,14 +265,16 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   }
   // P13-K — "Start this round" on a plan: its course, holes and golfers are filled in here, in the ordinary setup. The
   // plan's id travels with the round, and the server gives a plan one round however often it is started.
-  const [plan, setPlan] = useState<{ id: string; title: string } | null>(null);
+  const [plan, setPlan] = useState<{ id: string; title: string; named: boolean } | null>(null);
   useEffect(() => {
-    const s = takeStart(); if (!s) return;
-    setPlan({ id: s.id, title: s.title }); setPlayers(s.players.slice(0, 7).map((name) => ({ name, hcp: "", group: "A" })));
+    const begin = () => { const s = takeStart(); if (!s) return;
+    setMode("create"); setSim(false); requestAnimationFrame(() => document.querySelector(".gs2home .seg-btn")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    setPlan({ id: s.id, title: s.title, named: !!s.named }); setPlayers(s.players.slice(0, 7).map((name) => ({ name, hcp: "", group: "A" })));
     const c = s.course; if (!c) return;
     const hit = { id: c.id || "", name: c.name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null };
     if (!c.id) { keepCourseIdentity(hit); setMsg("no-card"); return; }
     void fetchCourse(c.id).then((r) => { if (!r.ok || !r.data?.holes?.length) { keepCourseIdentity(hit); setMsg("no-card"); return; } applyCatalogCourse(r.data, hit); if (s.holes === 9 && r.data.holes.length === 18) setPlayNine("front"); });
+    }; begin(); window.addEventListener("gs-playstart", begin); return () => window.removeEventListener("gs-playstart", begin);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // No scorecard on file: keep the course identity + location, so a scan (or starting anyway) still gets a
   // satellite hole map instead of a dead end.
@@ -374,7 +380,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const onPickGolfers = (picks: PickedGolfer[]) => {
     setPlayers((ps) => {
       const room = Math.max(0, cap - 1 - ps.length);
-      const add = picks.slice(0, room).map((p) => ({ name: p.name, hcp: p.hcp ?? "", group: "A", acctId: p.acctId }));
+      const add = picks.slice(0, room).map((p) => ({ name: p.name, hcp: p.hcp ? String(Math.round(Number(p.hcp))) : "", group: "A", acctId: p.acctId }));
       return [...ps, ...add];
     });
   };
@@ -394,6 +400,27 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const catOpts = loaded && selTee && !(ninesRaw && ninesRaw.length) ? categoryOptions(selTee) : [];
   const catDef = catOpts.length ? (defaultCategory(selTee) || "") : "";
   const catOf = (v: string | null | undefined) => (catOpts.length ? (v != null && catOpts.some((o) => o.value === v) ? v : catDef) : "");
+
+  // Package 14 H — "Simulator round": the same setup (course, holes, tee, scorecard), scored on its own card. Nothing is
+  // created on the server and the round last opened here is left as it is: it starts as a sealed simulator record
+  // (lib/simLive.ts). Playing partners, games, handicaps, plans and club suggestions belong to an outdoor round.
+  const [sim, setSim] = useState(false);
+  const simNamed = useRef(false);            // a course known by name only: never carried into an outdoor round
+  const setSimOn = (v: boolean) => { setErr(""); setSim(v); if (v) import("./SimRound").catch(() => { /* fetched again when it opens */ }); /* here before the signal goes */ if (!v && simNamed.current && loaded && !courseId && !scanned) clearCourse(); simNamed.current = false; };
+  const useSimName = (name: string) => { const blank = DEFAULT_COURSE.map((h) => ({ ...h, par: 0, yards: 0, si: 0 })); clearCourse(); setTees([{ name: "Tees", total: 0, holes: blank }]); setTeeName("Tees"); setCourse(blank); setCourseName(name); setLoaded(true); simNamed.current = true; };
+  function startSimulator() {
+    setErr("");
+    const cut = loaded && course.length === 18 && !(ninesRaw && ninesRaw.length) && playNine !== "18" ? playNine : null;
+    const cat = catOf(selfCat), row = cat ? resolveTeeCard(tees, teeName, cat, course) : null;
+    const card = (row ? course.map((h, i) => ({ ...h, par: row.holes[i].par, si: row.holes[i].si })) : course).slice(cut === "back" ? 9 : 0, cut === "front" ? 9 : undefined);
+    if (card.length !== 9 && card.length !== 18) { setErr("Choose 9 or 18 holes."); return; }
+    const known = (v: unknown) => (Number(v) > 0 ? Number(v) : null);
+    const draft = !loaded ? emptyDraft() : withCourse(emptyDraft(), { id: scanned ? null : courseId, name: courseName.trim(), holeNums: card.map((h) => h.num), pars: card.map((h) => known(h.par)), si: siEstimated ? null : card.map((h) => known(h.si)), yards: card.map((h) => known(h.yards)),
+      teeName: courseId ? teeName : undefined, layout: cut ? `${cut}9` : ninesRaw && ninesRaw.length ? "nines" : String(card.length) });
+    const rec = startSim(draft, selfDisplay);
+    if (!rec) { setErr("This device is out of space, so the round was not started."); return; }
+    location.hash = simHash(rec.code);
+  }
 
   function onCreatePress() {
     setErr("");
@@ -420,7 +447,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   }
   async function doCreate() {
     setConfirmNew(false); setBusy(true);
-    const named = buildRoster().map((p, i) => ({ name: p.name.trim(), hcp: p.hcp, group: p.group, cat: catOf(i === 0 ? selfCat : (p as any).cat) })).filter((p) => p.name);
+    const named = buildRoster().map((p, i) => ({ name: p.name.trim(), hcp: p.hcp, group: p.group, cat: catOf(i === 0 ? selfCat : (p as any).cat), acctId: (p as any).acctId as string | undefined })).filter((p) => p.name);
+    partnerAccts.current = named.map((p) => p.acctId);
     // For a three-nines course, save ALL nines to the catalog (raw, per-nine SI) so it stays a
     // 27-hole course on future searches — the round itself still uses the composed selection.
     let catalogHoles: any = null, catalogTees: any = null;
@@ -451,7 +479,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     const rc = outing && catOpts.length ? catOf(roundCat) : "";
     const rcCard = rc ? resolveTeeCard(playedTees || [], teeName, rc, playedCourse) : null;
     const payload = {
-      name: autoName, formats: g9 ? g9.formats : formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : (g9 ? g9.games : games),
+      name: plan?.named ? plan.title : autoName, /* P14-E: a plan's own name stays with the round */ formats: g9 ? g9.formats : formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : (g9 ? g9.games : games),
       ...(g9 && !outing ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}), // GAMES9
       outing, roundType, groupCount, handicapMode: hcpMode, noClubAssist: competitive,
       course: rcCard ? playedCourse.map((h, i) => ({ ...h, par: rcCard.holes[i].par, si: rcCard.holes[i].si })) : playedCourse, lat: loc.lat, lng: loc.lng,
@@ -469,12 +497,13 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       catalogHoles, catalogTees,
       // P11-A — an estimated stroke index is for THIS round only: the worker banks it as unknown in the shared catalog.
       siEstimated: !!siEstimated,
-      players: named.map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim(), hcp: Math.max(0, Math.min(54, parseInt(p.hcp) || 0)), ...(outing ? { group: p.group } : {}), ...(!outing && catOpts.length ? { cat: p.cat } : {}) })),
+      players: named.map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim(), ...hcpFields(p.hcp), ...(outing ? { group: p.group } : {}), ...(!outing && catOpts.length ? { cat: p.cat } : {}) })),
     };
     return submitPayload(payload);
   }
 
   // Shared POST + local bookkeeping for both the full form and Quick round.
+  const partnerAccts = useRef<(string | undefined)[]>([]); // the account behind each player of the payload: kept on this phone only, never sent with the round
   function saveProfileFromPayload(payload: any) {
     try {
       const prof = loadProfile();
@@ -482,11 +511,13 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       if (!getAccount()) { try { const self = String((payload.players || [])[0]?.name || "").trim(); if (self) localStorage.setItem("gs:selfName", self); } catch { /* */ } }
       // Recent PARTNERS only — the roster's first entry is the golfer themselves, so skip it (you're not your
       // own recent partner).
-      const incoming = (payload.players || []).slice(1).map((p: any) => ({ name: String(p.name || "").trim(), hcp: p.hcp })).filter((p: any) => p.name);
-      const seen = new Set<string>(); const recentNext: { name: string; hcp: any }[] = [];
-      for (const p of [...incoming, ...((prof.recent as any[]) || [])]) {
-        const k = p.name.toLowerCase(); if (!p.name || seen.has(k)) continue; seen.add(k);
-        recentNext.push({ name: p.name, hcp: p.hcp }); if (recentNext.length >= 12) break;
+      const incoming = (payload.players || []).map((p: any, i: number): SourcePartner => ({ name: String(p.name || "").trim(), hcp: keepHcp(p), acctId: partnerAccts.current[i] })).slice(1);
+      const old = ((prof.recent as SourcePartner[]) || []).filter((p) => p?.name), recentNext: SourcePartner[] = [];
+      const key = (p: SourcePartner) => (p.acctId ? acctKey(p.acctId) : nameKey(p.name)), seen = new Set<string>();
+      for (const p of [...incoming, ...old]) {
+        const k = key(p); if (!p.name || seen.has(k)) continue; seen.add(k);
+        // no handicap this time: keep the one saved before
+        recentNext.push({ name: p.name, hcp: p.hcp ?? old.find((o) => key(o) === k && knownHcp(o.hcp))?.hcp ?? null, ...(p.acctId ? { acctId: p.acctId } : {}) }); if (recentNext.length >= 12) break;
       }
       const next: any = { recent: recentNext, formats: payload.formats, hcpMode: payload.handicapMode };
       if (payload.gameId !== undefined || payload.sideGames) next.games9 = gamesFromRound(payload); // GAMES9 — remember the format + side games
@@ -535,10 +566,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     return gp.gameId ? { formats: gp.formats, gameId: gp.gameId, gameConfig: gp.gameConfig, sideGames: [] } : {};
   }
   // Build a solo casual Quick-round payload. Pass the course to play (GPS-detected, last-played, or
-  // null for the demo Par 72); your remembered name / handicap / scoring fill in the rest.
+  // null for the demo Par 72); your OWN name and handicap (never a recent partner's) and remembered scoring fill in the rest.
   function quickPayload(c: any) {
     const prof = loadProfile();
-    const me = (prof.recent && prof.recent[0]) || { name: "You", hcp: 0 };
     const fmts = prof.formats && Object.values(prof.formats).some(Boolean) ? prof.formats : { net: true, gross: true, stableford: false, chicago: false, skins: false };
     const dateStr = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
     return {
@@ -551,11 +581,11 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       courseName: c?.name || "", courseWhere: c?.where || "", teeName: c?.teeName || "",
       tees: c?.tees && c.tees.length ? c.tees : null, defaultTee: c?.teeName || "",
       catalogHoles: null, catalogTees: null,
-      players: [{ id: "p1", name: String(me.name || "You").trim() || "You", hcp: autoHcp != null ? autoHcp : Math.max(0, Math.min(54, parseInt(me.hcp) || 0)) }],
+      players: [{ id: "p1", name: selfDisplay.trim() || "You", ...hcpFields(selfHcp) }],
     };
   }
   function startQuick(c: any) {
-    setErr("");
+    setErr(""); partnerAccts.current = [];
     const payload = quickPayload(c);
     if (last.code) { pendingPayload.current = payload; setConfirmNew(true); return; }
     submitPayload(payload);
@@ -597,7 +627,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
           <div className="gs-brand" role="img" aria-label="GS2 — Green Side Strokes">
             <img className="gs2mark gs2mark-coastal" src="/gs2-logo-coastal.png" width="720" height="257" alt="" aria-hidden="true" decoding="async" /><img className="gs2mark gs2mark-apex" src="/gs2-logo-apex.png" width="720" height="257" alt="" aria-hidden="true" decoding="async" />{/* DESIGN9: palette-matched wordmarks; CSS shows the one for the appearance */}
           </div>
-          <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button>
+          <div className="gs-topbar-end"><GolfBell />
+          <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button></div>
         </header>
 
         {menuOpen && (
@@ -611,7 +642,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
 
         {/* ROUND8 (#27) — Resume round: one prominent action, plus a chooser when several rounds are in progress. */}
         <HomeResume items={resumeItems} editCode={last.code} />
-        <PlayUpcoming />{/* P13-K: nothing at all unless something is planned */}
+        <TodayGolf resuming={resumeItems.map((x) => x.code)} />{/* P14-C: only on the day itself; everything else ahead is in Friends, Schedule */}
 
         {/* A link or QR for a round ended on this phone does not reopen it silently, and does not fail silently either. */}
         {endedLink && (
@@ -633,6 +664,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
         {mode === "create" ? (
           <div className="panel">
             {plan && <p className="pl-from" data-testid="plan-start"><span>Starting <b>{plan.title}</b>{msg === "no-card" && !loaded ? `. We couldn't load the scorecard for ${courseName || "the course"}. Search for it below, or start without it.` : ""}</span><button type="button" className="rm" aria-label="Not this planned round" onClick={() => setPlan(null)}><X size={15} /></button></p>}
+            <SimSwitch on={sim} onChange={setSimOn} />
             <div className="field">
               <span>Course</span>
               {!loaded ? (
@@ -640,15 +672,17 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                   <CoursePicker
                     variant="inline"
                     onLoaded={applyCatalogCourse}
-                    onLoadError={(hit) => keepCourseIdentity(hit)}
+                    onLoadError={(hit) => (sim ? useSimName(hit.name) : keepCourseIdentity(hit))}
+                    onName={sim ? useSimName : undefined}
                     getPosition={getPos}
                     signedIn={signedIn}
-                    msgAction={!scanning && !scanChoose ? (
+                    msgAction={!sim && !scanning && !scanChoose ? (
                       <button className="cpi-scannow" onClick={() => setScanChoose(true)}>
                         <Camera size={14} /> Scan the course scorecard
                       </button>
                     ) : null}
                   >
+                    {!sim && <>
                     <input ref={fileIn} type="file" accept="image/*" onChange={onScan} style={{ display: "none" }} />
                     {!scanChoose ? (
                       <button className="scanbtn" disabled={scanning} onClick={() => setScanChoose(true)}>
@@ -666,6 +700,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                     )}
                     {/* ROUND8 — reads a COURSE (not a past round: that is History > Add a past round). No "demo Par 72" for signed-in golfers. */}
                     <p className="hint left">{signedIn ? "Course not listed? Scan its scorecard and we'll add it for everyone." : "Course not listed? Scan its scorecard and we'll add it for everyone, or leave it blank for a standard par 72."}</p>
+                    </>}
                   </CoursePicker>
                 </>
               ) : (
@@ -674,7 +709,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                     <div className="cc-info">
                       <textarea className="cc-nameinput" rows={1} aria-label="Course name" value={courseName} onChange={(e) => setCourseName(e.target.value.replace(/[\r\n]+/g, " "))} placeholder="Course name"
                         ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }} />{/* PREM — a long course name wraps; it was cut off in a one-line field */}
-                      <div className="cc-meta">{course.length} holes · Par {parTotal}{teeName ? ` · ${teeName}` : ""}{selTee?.total ? ` · ${selTee.total.toLocaleString()} yds` : ""}</div>
+                      <div className="cc-meta">{course.length} holes{parTotal ? ` · Par ${parTotal}` : ""}{teeName && (parTotal || courseId) ? ` · ${teeName}` : ""}{selTee?.total ? ` · ${selTee.total.toLocaleString()} yds` : ""}</div>
                       {(selTee?.rating != null || selTee?.slope != null) && (
                         // B3 — surface the published COURSE RATING / SLOPE for the selected tee. These are the
                         // full-18 figures; for a front/back-9 round we say so rather than halving them (a 9-hole
@@ -692,7 +727,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                     </div>
                     <button className="rm" onClick={clearCourse} aria-label="clear course"><X size={15} /></button>
                   </div>
-                  {loc.lat == null && (
+                  {loc.lat == null && !sim && (
                     <div className="cc-where">
                       <label className="cc-where-l">Course location <span>— so the hole map loads automatically</span></label>
                       <input className="cc-where-in" value={courseWhere} onChange={(e) => setCourseWhere(e.target.value)} placeholder="City, State (e.g. Pewaukee, WI)" />
@@ -711,9 +746,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                       </div>
                     </div>
                   )}
-                  <button className="addp" onClick={() => setEditing(!editing)}>
+                  {!(sim && !parTotal) && <button className="addp" onClick={() => setEditing(!editing)}>
                     <ChevronDown size={15} style={{ transform: editing ? "rotate(180deg)" : "none", transition: ".2s" }} /> {editing ? "Hide scorecard" : "Select Tee / Edit Scorecard"}
-                  </button>
+                  </button>}
                   {editing && (
                     <div className="cardgrid">
                       {(() => {
@@ -800,7 +835,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
               )}
             </div>
 
-            {outing && catOpts.length > 0 && (
+            {!sim && outing && catOpts.length > 0 && (
               <div className="field" data-testid="round-cat-row">
                 <span>Scorecard for</span>
                 <div className="cp-seg" role="group" aria-label="Scorecard category">
@@ -809,6 +844,11 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                 <p className="hint left">The {teeName} tees print more than one row. The whole outing is scored on the one you choose.</p>
               </div>
             )}
+            {sim && catOpts.length > 0 && (
+              <label className="selp selp-cat" data-testid="sim-cat-row"><span className="selp-nm">Your scorecard</span>
+                <select className="catsel" aria-label="Your scorecard category" value={catOf(selfCat)} onChange={(e) => setSelfCat(e.target.value)}>{catOpts.map((o) => <option key={o.value || "base"} value={o.value}>{o.label}</option>)}</select></label>
+            )}
+            {!sim && <>
             {!outing && (
             <div className="field">
               <span>Playing partners</span>
@@ -830,9 +870,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
               {players.map((p, i) => (
                 <div className="selp" key={i}>
                   <span className="ag-av sm">{(p.name || "?").slice(0, 1).toUpperCase()}</span>
-                  <span className="selp-nm">{p.name}</span>
+                  <span className="selp-nm">{p.name}{!p.hcp && <em className="hcp-none">No handicap</em>}</span>
                   {catOpts.length > 0 && <select className="catsel" data-testid={`p-cat-${i}`} aria-label={`${p.name} scorecard category`} value={catOf(p.cat)} onChange={(e) => setPlayers(players.map((x, k) => (k === i ? { ...x, cat: e.target.value } : x)))}>{catOpts.map((o) => <option key={o.value || "base"} value={o.value}>{o.label}</option>)}</select>}
-                  <div className="hcpbox"><input className="phcp" inputMode="numeric" value={p.hcp} onChange={(e) => setP(i, "hcp", e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="—" aria-label={`${p.name} handicap`} /><em>hcp</em></div>
+                  <div className="hcpbox"><input className="phcp" inputMode="numeric" value={p.hcp} onChange={(e) => setP(i, "hcp", e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="Set" aria-label={`${p.name} handicap`} /><em>hcp</em></div>
                   <button className="rm" onClick={() => rmP(i)} aria-label={`remove ${p.name}`}><X size={15} /></button>
                 </div>
               ))}
@@ -858,15 +898,15 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
               sides={!outing} allowed={outing ? ["stroke-net", "stroke-gross"] : undefined} />
             <div className="field">
               <button className={`disclose ${advOpen ? "open" : ""}`} onClick={() => setAdvOpen((o) => !o)} aria-expanded={advOpen}>
-                <span>Your handicap</span><span className="dl-r">{selfHcp ? selfHcp : "optional"}<ChevronDown size={16} /></span>
+                <span>Your handicap</span><span className="dl-r">{selfHcp ? selfHcp : "Not set"}<ChevronDown size={16} /></span>
               </button>
               {advOpen && (
                 <div className="discl-body">
                   {/* §1 — the golfer's own round handicap lives here, out of the main setup. Optional:
-                      left blank, the golfer plays scratch (no fabricated number). */}
+                      left blank it is stored as not set (no fabricated number). */}
                   <div className="adv-self-hcp">
-                    <label>For this round <em className="opt">blank plays off scratch</em></label>
-                    <div className="hcpbox"><input className="phcp" inputMode="numeric" value={selfHcp} onChange={(e) => setSelfHcp(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="—" aria-label="your handicap" /><em>hcp</em></div>
+                    <label>For this round</label>
+                    <div className="hcpbox"><input className="phcp" inputMode="numeric" value={selfHcp} onChange={(e) => setSelfHcp(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="Set" aria-label="your handicap" /><em>hcp</em></div>
                   </div>
                 </div>
               )}
@@ -882,10 +922,12 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
             </div>
 
             <label className="fr-toggle cmp-toggle"><span>Competitive round<small>No club suggestions for anyone in it; distances still work. It stays that way once you start.</small></span><input type="checkbox" role="switch" className="gs-switch" data-testid="competitive" checked={competitive} onChange={(e) => setCompetitive(e.target.checked)} /></label>
+            </>}
             {err && <p className="err">{err}</p>}
+            {sim ? <button className="primary" data-testid="sim-start" onClick={startSimulator}>Start round</button> : <>
             <button className="primary" disabled={busy} onClick={onCreatePress}>{busy ? "Creating…" : "Create round"}</button>
             <p className="hint">You'll get a short code to share with the group.</p>
-            <button className="ghostbtn pl-homebtn" data-testid="home-invite-play" onClick={() => invitePlay()}><CalendarPlus size={17} aria-hidden="true" /> Plan a round and invite friends</button>
+            </>}
           </div>
         ) : mode === "quick" ? (
           <div className="panel">
@@ -949,8 +991,6 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
             <p className="hint">Ask whoever started the round for the code, or scan the QR code they shared.</p>
           </div>
         )}
-
-        <button className="linkbtn sim-entry" data-testid="home-sim" onClick={() => { location.hash = "#/import/sim"; }}><MonitorPlay size={16} aria-hidden="true" /> Log a simulator round</button>
 
         {confirmNew && (
           /* MODAL9 — closing = Cancel: the old round is kept and no new round is created */

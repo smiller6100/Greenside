@@ -1227,6 +1227,12 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
     if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
     return J(await eng.view(t, { me: await resolveMe(t), staff: !!b.staff }));
   }
+  if (seg === "sched") { // P14-C: is this account entered, and when does it play?
+    const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
+    const e = b.accountId ? eng.entryByAccount(t, String(b.accountId)) : null;
+    return J({ ok: true, on: !!e && e.status !== "wd" && t.status !== "draft", wait: !!e?.wait, name: t.cfg.name, status: t.status, tz: t.cfg.tz || null,
+      rounds: t.rounds.filter((r) => r.status !== "complete" && r.status !== "cancelled").map((r) => ({ n: r.n, startsAt: r.startsAt, course: (r.course || (r.n === 1 ? t.cfg.course : t.cfg.laterRounds?.[r.n - 2]?.course) as any)?.name || null })) });
+  }
   if (seg === "series-rows") { const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404); return J(await seriesRowsOf(t)); }
   if (seg === "history" && request.method === "POST") {
     const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);

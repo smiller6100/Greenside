@@ -1,72 +1,109 @@
-import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, UserPlus, X, Users, Copy, Check, ChevronRight, Lock } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarPlus, ChevronLeft, ChevronRight, MessageSquare, QrCode, Search, Settings, UserPlus, Users, X } from "lucide-react";
 import { getAccount, syncDown, removeFriend } from "../lib/account";
 import { fmtToPar, fmtIndex } from "../lib/golf";
 import Scorecard from "../components/Scorecard";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import { askConfirm } from "../components/ui/ask9";
 import { invitePlay } from "../lib/plays";
-import { friendList, friendRequest, friendRespond, friendCancel, friendRemove, friendBlock, friendPrivacy, friendView, friendCard, friendFriends, friendErr, announceRequests, ALL_PRIVATE, type FriendList, type FriendRef, type FriendView, type FriendRound, type FriendCard, type Privacy } from "../lib/friendsApi";
+import { refreshGolf } from "../lib/golfFeed";
+import { AccountRequired } from "../components/AccountRequired";
+import { InviteActions, InviteQr } from "../components/invite/InvitePanel";
+import Schedule from "../components/friends/Schedule";
+import FriendSettings from "../components/friends/FriendSettings";
+import { friendList, friendRequest, friendRespond, friendCancel, friendRemove, friendBlock, friendPrivacy, friendView, friendCard, friendFriends, friendErr, announceRequests, ALL_PRIVATE, type FriendList, type FriendRef, type FriendView, type FriendRound, type FriendCard, type Privacy, golferFind, type Found } from "../lib/friendsApi";
 
-// Friends (My golf in the menu). Workstream G: a friend is someone who ACCEPTED your request (or whose request you
-// accepted), found by their exact @username or the code they gave you. What a friend can see of your golf is yours to
-// decide and is off until you switch it on. Accepted friends also appear in the Add Golfers picker; golfers you only
-// added as playing partners stay in that picker and can see nothing.
-const EMPTY: FriendList = { friends: [], incoming: [], outgoing: [], blocked: [], privacy: { ...ALL_PRIVATE, find: true } };
-// What each switch opens, in the order a golfer meets it. Every one stands alone and is enforced by the server.
-const SHARES: { key: Exclude<keyof Privacy, "find">; label: string; note?: string }[] = [
-  { key: "rounds", label: "Recent rounds" },
-  { key: "cards", label: "Individual scorecards", note: "Opened from your recent rounds" },
-  { key: "stats", label: "Statistics" },
-  { key: "hcp", label: "Handicap" },
-  { key: "friends", label: "Friends list", note: "Shows only friends who share theirs too" },
-];
-const sub = (f: FriendRef) => (f.username ? "@" + f.username : "GS2 golfer");
+// Friends (My golf in the menu). A friend is someone who ACCEPTED your request, or whose request you accepted. What a
+// friend can see of your golf, and whether anyone can find you, is yours to decide (the gear). Package 14 (B): the page is
+// for playing golf with people, so it opens on Plan a Round, then the people; Schedule is the other half of it. Saved
+// partners are names this golfer keeps for the Add Golfers picker: never shown as friends, never linked by name.
+const EMPTY: FriendList = { friends: [], incoming: [], outgoing: [], blocked: [], privacy: { ...ALL_PRIVATE, find: true, chosen: true } };
+const sub = (f: { username?: string | null }) => (f.username ? "@" + f.username : "GS2 golfer");
 const Avatar = ({ name }: { name: string }) => <span className="pf-fav" aria-hidden="true">{(name || "?").slice(0, 1).toUpperCase()}</span>;
 const SimTag = () => <i className="fr-sim">Simulator</i>;
 const fmtDate = (t: number) => (t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const hits = (f: { name?: string; username?: string | null }, q: string) => { const t = plain(q).replace(/^@/, "").trim(); return !!t && (plain(f.name || "").includes(t) || plain(f.username || "").includes(t)); };
+const inviteMsg = "Play golf with me on GS2. Scores, GPS and tee times with friends:";
+const myLink = (id: string) => `${location.origin}/#/friends/add/${id}`;
+const goBack = () => { if (history.length > 1) history.back(); else location.hash = "#/"; };
 
-export default function Friends() {
-  const acc = getAccount();
-  const [data, setData] = useState<FriendList>(EMPTY);
-  const [partners, setPartners] = useState<any[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  // PREMIUM — the list could not be read (offline, or the server failed). The screen used to say "No friends yet",
-  // which is untrue for a golfer who has some: it now says what happened and offers to try again.
+export default function Friends({ hash }: { hash: string }) {
+  const [, bump] = useState(0);
+  useEffect(() => { const f = () => bump((n) => n + 1); window.addEventListener("gs-account", f); return () => window.removeEventListener("gs-account", f); }, []);
+  const add = (hash.match(/^#\/friends\/add\/(a_[A-Za-z0-9]{6,40})$/) || [])[1], sched = hash.startsWith("#/friends/schedule"), acc = getAccount();
+  const Head = <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><span /></header>;
+  if (!acc) return (
+    <div className="gs"><div className="frame home">{Head}<div className="panel">
+      <AccountRequired title={add ? "Sign in to add this friend" : "Sign in to see your friends"} body="Plan rounds and see the golf your friends share." returnTo={add ? hash : sched ? "#/friends/schedule" : "#/friends"} />
+    </div></div></div>
+  );
+  return add ? <AddByCode key={add + acc.id} code={add} /> : <Hub key={acc.id} sched={sched} />;
+}
+
+/** Someone's personal QR code or link. Opening it asks; nothing is sent until the golfer says so. */
+function AddByCode({ code }: { code: string }) {
+  const [g, setG] = useState<Found | null | undefined>(undefined), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const load = useCallback(() => { setErr(""); void golferFind(code).then((r) => { if (r.ok) setG(r.golfers[0] || null); else setErr(friendErr(r.error)); }); }, [code]);
+  useEffect(load, [load]);
+  const send = async () => { setBusy(true); setErr(""); const r = await friendRequest({ code }); setBusy(false); if (r.ok) setG((x) => (x ? { ...x, state: r.state } : x)); else setErr(friendErr(r.error)); };
+  const accept = async () => { setBusy(true); const r = await friendRespond(code, true); setBusy(false); if (r.ok) { setG((x) => (x ? { ...x, state: "friends" } : x)); void refreshGolf(true); } else setErr(friendErr(r.error)); };
+  return (
+    <div className="gs"><div className="frame home"><header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goBack}><ChevronLeft size={20} /></button><h2>Add friend</h2><span /></header>
+      <div className="panel fr-addcode" data-testid="fr-addcode">
+        {g === undefined ? (err ? null : <p className="hint">Loading…</p>) : !g ? <p className="hint" role="status">{code === getAccount()?.id ? "This is your own code." : "This code doesn't lead to a golfer."}</p> : (<>
+          <Avatar name={g.name} /><h1>{g.name}</h1>
+          {g.state === "none" ? <button className="primary" disabled={busy} onClick={send} data-testid="fr-addcode-go">Send friend request</button>
+            : g.state === "incoming" ? <button className="primary" disabled={busy} onClick={accept}>Accept request</button>
+            : <p className="fr-ok" role="status">{g.state === "friends" ? "You are friends." : `Request sent. You'll hear when ${g.name} accepts.`}</p>}
+        </>)}
+        {err && <p className="err" role="alert">{err}</p>}
+        <button className="ghostbtn" onClick={() => { location.hash = "#/friends"; }}>All friends</button>
+      </div></div></div>
+  );
+}
+
+function Hub({ sched }: { sched: boolean }) {
+  const acc = getAccount()!;
+  const [data, setData] = useState<FriendList>(EMPTY), [partners, setPartners] = useState<any[]>([]), [loaded, setLoaded] = useState(false);
+  // The list could not be read (offline, or the server failed): say so and offer to try again, never "No friends yet".
   const [loadFail, setLoadFail] = useState<"" | "offline" | "failed">("");
-  const [who, setWho] = useState("");
-  const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [q, setQ] = useState(""), [found, setFound] = useState<{ q: string; list: Found[]; err?: string } | null>(null);
+  const [busy, setBusy] = useState(""), [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
+  const [gear, setGear] = useState(false), [qr, setQr] = useState(false);
   const [card, setCard] = useState<{ f: FriendRef; view: FriendView | null; err?: string } | null>(null);
   const [sc, setSc] = useState<{ row: FriendRound; card: FriendCard | null; err?: string } | null>(null);   // one of their scorecards, inside the same sheet
   const [theirs, setTheirs] = useState<string[] | null>(null);
-  const goBack = () => { if (history.length > 1) history.back(); else location.hash = "#/"; };
+  const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   const load = useCallback(async () => {
-    const r = await friendList();
+    const r = await friendList(); if (!live.current) return;
     if (r.ok) { setLoadFail(""); announceRequests((r.incoming || []).length); setData({ friends: r.friends || [], incoming: r.incoming || [], outgoing: r.outgoing || [], blocked: r.blocked || [], privacy: { ...EMPTY.privacy, ...(r.privacy || {}) } }); }
     else { setLoadFail(r.error === "offline" ? "offline" : "failed"); if (r.error !== "offline") setMsg({ text: friendErr(r.error), err: true }); }
-    const d = await syncDown(); if (d) setPartners(d.friends || []);
+    const d = await syncDown(); if (!live.current) return; if (d) setPartners(d.friends || []);
     setLoaded(true);
   }, []);
-  useEffect(() => { if (getAccount()) void load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
+
+  // Results follow the typing: this golfer's own people at once, then golfers who chose to be found.
+  const term = q.trim(), wide = /^a_/.test(term) ? term.length >= 8 : term.replace(/^@/, "").length >= 3;
+  useEffect(() => {
+    if (!wide) { setFound(null); return; }
+    let on = true; const t = setTimeout(() => { void golferFind(term).then((r) => { if (on) setFound(r.ok ? { q: term, list: r.golfers } : { q: term, list: [], err: friendErr(r.error) }); }); }, 250);
+    return () => { on = false; clearTimeout(t); };
+  }, [term, wide, data]);
 
   const run = async (key: string, f: () => Promise<{ ok: boolean; error?: string }>, done?: string) => {
     setBusy(key); setMsg(null);
     const r = await f();
-    await load(); setBusy(""); // the list first, so the message never describes something the list does not show yet
+    await load(); void refreshGolf(true); setBusy(""); // the list first, so the message never describes something the list does not show yet
     if (!r.ok) setMsg({ text: friendErr((r as any).error), err: true }); else if (done) setMsg({ text: done });
     return r.ok;
   };
-  const doAdd = async () => {
-    const v = who.trim(); if (!v) return;
+  const add = async (g: { id: string; name: string; username?: string | null }) => {
     setBusy("add"); setMsg(null);
-    // An account id (the friend code) starts "a_"; anything else is a username.
-    const r = await friendRequest(/^a_[A-Za-z0-9]{6,}$/.test(v) ? { code: v } : { username: v });
-    await load(); setBusy("");
-    if (r.ok) { setWho(""); setMsg({ text: r.state === "friends" ? `You and ${r.name} are already friends.` : r.state === "incoming" ? `${r.name} has already sent you a request. Accept or decline it below.` : `Request sent to ${r.name}. They will appear here once they accept.` }); }
-    else setMsg({ text: friendErr(r.error), err: true });
+    const r = await friendRequest(g.username ? { username: g.username } : { code: g.id }); await load(); setBusy("");
+    setMsg(r.ok ? { text: r.state === "sent" ? `Request sent to ${r.name}.` : r.state === "friends" ? `You and ${r.name} are already friends.` : `${r.name} already sent you a request.` } : { text: friendErr(r.error), err: true });
   };
   const open = async (f: FriendRef) => {
     setCard({ f, view: null }); setSc(null); setTheirs(null);
@@ -95,122 +132,66 @@ export default function Friends() {
     if (r.ok) setData((d) => ({ ...d, privacy: { ...d.privacy, ...r.privacy } })); else { setMsg({ text: friendErr(r.error), err: true }); void load(); }
   };
   const dropPartner = async (id: string) => { setPartners(await removeFriend(id)); };
-  const copyCode = async () => { try { await navigator.clipboard.writeText(acc?.id || ""); setCopied(true); setTimeout(() => setCopied(false), 1400); } catch { /* */ } };
 
-  if (!acc) {
-    return (
-      <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><span /></header>
-        <div className="panel"><div className="pf-hero"><Users size={26} /><p>Sign in to add friends and see the golf they share with you.</p></div>
-          <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your account</button>
-        </div>
-      </div></div>
-    );
-  }
-
-  const friendIds = new Set(data.friends.map((f) => f.id));
-  const onlyPartners = partners.filter((p) => p && p.id && !friendIds.has(p.id));
-  const v = card?.view;
-  const priv = data.privacy, allPrivate = !Object.values(priv).some(Boolean);
+  const friends = [...data.friends].sort((a, b) => a.name.localeCompare(b.name)), friendIds = new Set(friends.map((f) => f.id));
+  const saved = partners.filter((p) => p && p.id && !friendIds.has(p.id));
+  const stateOf = (id: string): Found["state"] => (friendIds.has(id) ? "friends" : data.incoming.some((x) => x.id === id) ? "incoming" : data.outgoing.some((x) => x.id === id) ? "sent" : "none");
+  const priv = data.privacy, v = card?.view;
   const nothing = !!v && !v.shares.rounds && !v.shares.stats && !v.shares.hcp && !v.shares.friends;
+  const sFriends = term ? friends.filter((f) => hits(f, term)) : [], sSaved = term ? saved.filter((f) => hits(f, term)) : [];
+  const others = found && found.q === term ? found.list.filter((g) => !friendIds.has(g.id)) : [], otherIds = new Set(others.map((g) => g.id));
+  const smsHref = `sms:?&body=${encodeURIComponent(`${inviteMsg}\n${myLink(acc.id)}`)}`;
+
+  const addBtn = (g: { id: string; name: string }) => { const s = stateOf(g.id); return s === "none" ? <button className="fr-btn go" disabled={!!busy} onClick={() => add(g)} aria-label={`Add ${g.name}`}><UserPlus size={16} aria-hidden="true" /> Add</button>
+    : s === "incoming" ? <button className="fr-btn go" disabled={!!busy} onClick={() => run("acc:" + g.id, () => friendRespond(g.id, true), `You and ${g.name} are now friends.`)}>Accept</button> : <em className="fr-tag">{s === "sent" ? "Requested" : "Friends"}</em>; };
+  const friendCardOf = (f: FriendRef) => (
+    <div className="fc" key={f.id} data-fr={f.id}>
+      <button className="fc-who" onClick={() => open(f)} aria-label={`${f.name}: view profile`}><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span><ChevronRight size={18} aria-hidden="true" /></button>
+      <div className="fc-acts"><button className="fr-btn" onClick={() => open(f)}>View profile</button><button className="fr-btn go" onClick={() => invitePlay({ people: [{ name: f.name, friend: f.id }] })} aria-label={`Invite ${f.name} to play`}>Invite to play</button></div>
+    </div>
+  );
+  const savedRow = (f: any) => (
+    <div className="fr-row" key={f.id} data-partner={f.id}><div className="fr-who"><Avatar name={f.name} /><span><b>{f.name || "Golfer"}</b></span></div>
+      <div className="fr-acts">{addBtn({ id: f.id, name: f.name || "Golfer" })}<button className="rm" onClick={() => dropPartner(f.id)} aria-label={`Remove ${f.name || "partner"}`}><X size={16} /></button></div></div>
+  );
+  const tab = (to: string) => (e: React.MouseEvent) => { e.preventDefault(); location.replace(to); };
   return (
     <div className="gs"><div className="frame home">
-      <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><span /></header>
-      <div className="panel pf-panel" data-testid="friends">
-        <div className="field"><span>Add a friend</span>
-          <div className="pf-coderow">
-            <input className="dash-pw" style={{ margin: 0 }} value={who} onChange={(e) => setWho(e.target.value.trim())} onKeyDown={(e) => { if (e.key === "Enter") void doAdd(); }} placeholder="@username or friend code" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Username or friend code" data-testid="fr-add-in" />
-            <button className="primary pf-codebtn" disabled={busy === "add" || !who} onClick={doAdd} aria-label="Send friend request" data-testid="fr-add-go"><UserPlus size={15} /></button>
-          </div>
-          <p className={`fr-msg${msg?.err ? " err" : ""}`} role="status" aria-live="polite" data-testid="fr-msg">{msg?.text || "Enter their exact username. They choose whether to accept."}</p>
-        </div>
-
-        {/* PREMIUM — every section below is laid out only once the first answer is in: requests and friends used to
-            arrive a moment after the page and push the privacy switches and the friend code down (CLS 0.15). */}
-        {!loaded ? <section className="fr-sec" data-testid="fr-friends" aria-busy="true"><h3>Your friends</h3><p className="fr-empty" role="status">Loading…</p></section> : <>
-        {data.incoming.length > 0 && (
-          <section className="fr-sec" data-testid="fr-incoming"><h3>Requests</h3>
-            {data.incoming.map((f) => (
-              <div className="fr-row fr-row-stack" key={f.id} data-fr={f.id}>
-                <div className="fr-who"><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></div>
-                <div className="fr-acts">
-                  <button className="fr-btn go" disabled={!!busy} onClick={() => run("acc:" + f.id, () => friendRespond(f.id, true), `You and ${f.name} are now friends.`)}>Accept</button>
-                  <button className="fr-btn" disabled={!!busy} onClick={() => run("dec:" + f.id, () => friendRespond(f.id, false))}>Decline</button>
-                  <button className="fr-btn" disabled={!!busy} onClick={() => block(f)} aria-label={`Block ${f.name}`}>Block</button>
-                </div>
-              </div>
-            ))}
-          </section>
-        )}
-
-        <section className="fr-sec" data-testid="fr-friends"><h3>Your friends</h3>
-          {loadFail && data.friends.length === 0
-            ? <div className="fr-fail" role="alert" data-testid="fr-load-failed"><p>{loadFail === "offline" ? "You're offline, so your friends could not be loaded." : "Your friends could not be loaded just now."}</p><button className="fr-btn" disabled={!!busy} onClick={() => run("reload", async () => ({ ok: true }))}>Try again</button></div>
-            : data.friends.length === 0
-            ? <p className="fr-empty">No friends yet. Send a request with their username above.</p>
-            : data.friends.map((f) => (
-              <div className="fr-row" key={f.id} data-fr={f.id}>
-                <button className="fr-who" onClick={() => open(f)} aria-label={`${f.name}: view shared golf`}><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></button>
-                <ChevronRight size={18} aria-hidden="true" style={{ color: "var(--mut)" }} />
-              </div>
-            ))}
-        </section>
-
-        {data.outgoing.length > 0 && (
-          <section className="fr-sec" data-testid="fr-outgoing"><h3>Sent, waiting</h3>
-            {data.outgoing.map((f) => (
-              <div className="fr-row" key={f.id} data-fr={f.id}>
-                <div className="fr-who"><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></div>
-                <div className="fr-acts"><button className="fr-btn" disabled={!!busy} onClick={() => run("can:" + f.id, () => friendCancel(f.id))}>Withdraw</button></div>
-              </div>
-            ))}
-          </section>
-        )}
-
-        {/* PREMIUM — with the list unread the switches would show "off" whatever they really are, so they wait. */}
-        {!loadFail && <section className="fr-sec" data-testid="fr-privacy"><h3>What friends can see</h3>
-          {SHARES.map((x) => (
-            <label className="fr-toggle" key={x.key}><span>{x.label}{x.note && <small>{x.note}</small>}</span><input type="checkbox" role="switch" className="gs-switch" checked={priv[x.key]} onChange={(e) => setPriv({ [x.key]: e.target.checked })} data-testid={"fr-share-" + x.key} /></label>
-          ))}
-          <p className="hint" style={{ margin: "6px 0 0" }}>Private until you switch these on. Only friends you have accepted, and only your own scores.</p>
-          <h3 className="fr-sub">Who can find you</h3>
-          <label className="fr-toggle"><span>Find me by username<small>They can only send you a request</small></span><input type="checkbox" role="switch" className="gs-switch" checked={priv.find} onChange={(e) => setPriv({ find: e.target.checked })} data-testid="fr-share-find" /></label>
-          {allPrivate ? <p className="fr-allpriv" role="status" data-testid="fr-all-private"><Lock size={16} aria-hidden="true" /> Everything is private</p>
-            : <button className="ghostbtn" onClick={() => setPriv(ALL_PRIVATE)} data-testid="fr-make-private">Make everything private</button>}
-        </section>}
-
-        <div className="field fr-sec"><span>Your friend code</span>
-          <button className="pf-link" onClick={copyCode}><code style={{ flex: 1, textAlign: "left", fontSize: 13 }}>{acc.id}</code>{copied ? <Check size={16} /> : <Copy size={16} />}</button>
-          <p className="hint" style={{ margin: "6px 0 0" }}>{acc.username && priv.find ? <>Golfers can also find you as <b>@{acc.username}</b>. </> : null}It only lets someone send you a request.</p>
-        </div>
-
-        {onlyPartners.length > 0 && (
-          <section className="fr-sec" data-testid="fr-partners"><h3>Playing partners</h3>
-            <div className="pf-friends">
-              {onlyPartners.map((f) => (
-                <div className="pf-friend" key={f.id}>
-                  <div className="pf-friend-main"><span className="pf-fav">{(f.name || "?").slice(0, 1).toUpperCase()}</span><b>{f.name || "Golfer"}</b></div>
-                  <button className="pf-friend-x" onClick={() => dropPartner(f.id)} aria-label={`remove ${f.name || "partner"}`}><X size={15} /></button>
-                </div>
-              ))}
+      <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><button className="backbtn fr-gear" aria-label="Friend settings" onClick={() => setGear(true)} disabled={!loaded || !!loadFail} data-testid="fr-gear"><Settings size={20} /></button></header>
+      <div className="fr-hub" data-testid="friends">
+        <button className="fr-plan" onClick={() => invitePlay()} data-testid="fr-plan"><CalendarPlus size={22} aria-hidden="true" /><span><b>Plan a Round</b><small>Pick a day and invite your group</small></span><ChevronRight size={20} aria-hidden="true" /></button>
+        <nav className="fr-tabs" aria-label="Friends"><a href="#/friends" aria-current={sched ? undefined : "page"} onClick={tab("#/friends")}>Friends{data.incoming.length > 0 && <i>{data.incoming.length}</i>}</a><a href="#/friends/schedule" aria-current={sched ? "page" : undefined} onClick={tab("#/friends/schedule")} data-testid="fr-tab-schedule">Schedule</a></nav>
+        {sched ? <Schedule /> : (<>
+          <label className="fr-search"><Search size={18} aria-hidden="true" /><input type="search" value={q} onChange={(e) => { setQ(e.target.value); setMsg(null); }} placeholder="Name, username or friend code" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} maxLength={60} aria-label="Search golfers" data-testid="fr-search" />{q && <button type="button" aria-label="Clear search" onClick={() => setQ("")}><X size={17} /></button>}</label>
+          <div className="fr-inv"><a className="fr-btn" href={smsHref} data-testid="fr-text"><MessageSquare size={17} aria-hidden="true" /> Text an invite</a><button className="fr-btn" onClick={() => setQr(true)} data-testid="fr-qr"><QrCode size={17} aria-hidden="true" /> My QR code</button></div>
+          {msg && <p className={`fr-msg${msg.err ? " err" : ""}`} role="status" aria-live="polite" data-testid="fr-msg">{msg.text}</p>}
+          {!loaded ? <section className="fr-sec" data-testid="fr-friends" aria-busy="true"><p className="fr-empty" role="status">Loading…</p></section>
+          : term ? (
+            <div data-testid="fr-results">
+              {sFriends.length > 0 && <section className="fr-sec"><h3>Friends</h3>{sFriends.map(friendCardOf)}</section>}
+              {others.length > 0 && <section className="fr-sec" data-testid="fr-golfers"><h3>GS2 golfers</h3><div className="fc fc-list">{others.map((g) => <div className="fr-row" key={g.id} data-fr={g.id}><div className="fr-who"><Avatar name={g.name} /><span><b>{g.name}</b>{g.username && <small>@{g.username}</small>}</span></div><div className="fr-acts">{addBtn(g)}</div></div>)}</div></section>}
+              {sSaved.some((p) => !otherIds.has(p.id)) && <section className="fr-sec"><h3>Saved partners</h3><div className="fc fc-list">{sSaved.filter((p) => !otherIds.has(p.id)).map(savedRow)}</div></section>}
+              {found?.err && found.q === term ? <p className="fr-msg err" role="alert">{found.err}</p>
+                : wide && (!found || found.q !== term) ? <p className="fr-empty" role="status">Searching…</p>
+                : !sFriends.length && !others.length && !sSaved.length ? <p className="fr-empty" data-testid="fr-none">{wide ? "No golfer found. They may have name search off: ask for their username, or text them an invite." : "Keep typing."}</p> : null}
             </div>
-            <p className="hint" style={{ margin: "6px 0 0" }}>Quick picks when you add golfers to a round. They cannot see your golf.</p>
-          </section>
-        )}
-
-        {data.blocked.length > 0 && (
-          <section className="fr-sec" data-testid="fr-blocked"><h3>Blocked</h3>
-            {data.blocked.map((f) => (
-              <div className="fr-row" key={f.id} data-fr={f.id}>
-                <div className="fr-who"><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></div>
-                <div className="fr-acts"><button className="fr-btn" disabled={!!busy} onClick={() => run("unb:" + f.id, () => friendBlock(f.id, false))}>Unblock</button></div>
-              </div>
-            ))}
-          </section>
-        )}
-        </>}
+          ) : (<>
+            {data.incoming.length > 0 && <section className="fr-sec" data-testid="fr-incoming"><h3>Requests</h3>{data.incoming.map((f) => (
+              <div className="fc fc-req" key={f.id} data-fr={f.id}><div className="fc-who"><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></div>
+                <div className="fc-acts three"><button className="fr-btn go" disabled={!!busy} onClick={() => run("acc:" + f.id, () => friendRespond(f.id, true), `You and ${f.name} are now friends.`)}>Accept</button><button className="fr-btn" disabled={!!busy} onClick={() => run("dec:" + f.id, () => friendRespond(f.id, false))}>Decline</button><button className="fr-btn" disabled={!!busy} onClick={() => block(f)} aria-label={`Block ${f.name}`}>Block</button></div></div>))}</section>}
+            {!loadFail && !priv.chosen && <section className="fc fr-ask" data-testid="fr-ask"><b>Let golfers find you by name?</b><p>Right now only your complete username or code finds you. You still accept every request.</p>
+              <div className="fc-acts"><button className="fr-btn" onClick={() => setPriv({ name: false })}>Not now</button><button className="fr-btn go" onClick={() => setPriv({ name: true })}>Turn on</button></div></section>}
+            <section className="fr-sec" data-testid="fr-friends">{(friends.length > 0 || loadFail) && <h3>Your friends{friends.length > 0 && <i>{friends.length}</i>}</h3>}
+              {loadFail && !friends.length ? <div className="fr-fail" role="alert" data-testid="fr-load-failed"><p>{loadFail === "offline" ? "You're offline, so your friends could not be loaded." : "Your friends could not be loaded just now."}</p><button className="fr-btn" disabled={!!busy} onClick={() => run("reload", async () => ({ ok: true }))}>Try again</button></div>
+                : !friends.length ? <div className="fr-blank"><Users size={26} aria-hidden="true" /><p>No friends yet. Search above, or text someone an invite.</p></div> : friends.map(friendCardOf)}</section>
+            {data.outgoing.length > 0 && <section className="fr-sec" data-testid="fr-outgoing"><h3>Sent, waiting</h3><div className="fc fc-list">{data.outgoing.map((f) => <div className="fr-row" key={f.id} data-fr={f.id}><div className="fr-who"><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></div><div className="fr-acts"><button className="fr-btn" disabled={!!busy} onClick={() => run("can:" + f.id, () => friendCancel(f.id))}>Withdraw</button></div></div>)}</div></section>}
+            {saved.length > 0 && <section className="fr-sec" data-testid="fr-partners"><h3>Saved partners</h3><div className="fc fc-list">{saved.map(savedRow)}</div><p className="hint left">Quick picks for a round. They can't see your golf.</p></section>}
+          </>)}
+        </>)}
       </div>
 
+      {gear && <FriendSettings data={data} busy={!!busy} setPriv={setPriv} unblock={(f) => void run("unb:" + f.id, () => friendBlock(f.id, false))} onClose={() => setGear(false)} />}
+      {qr && <Sheet title="My QR code" subtitle={acc.name} onClose={() => setQr(false)} testId="fr-qr-sheet"><InviteQr value={myLink(acc.id)} title="Add me on GS2" caption="Scan to send me a friend request" print={false} /><InviteActions url={myLink(acc.id)} title="Add me on GS2" text={inviteMsg} /></Sheet>}
       {card && (
         <Sheet title={sc ? sc.row.courseName : card.f.name} subtitle={sc ? card.f.name : sub(card.f)} testId="fr-view"
           onClose={(why) => { if (sc && why !== "x") { setSc(null); return false; } setSc(null); setCard(null); }}
@@ -226,18 +207,19 @@ export default function Friends() {
               : !v ? <p className="hint">Loading…</p>
               : nothing ? <p className="hint" data-testid="fr-view-private">{v.name || card.f.name} has not shared rounds or statistics with friends.</p>
               : (<>
-                {v.shares.hcp && <p className="fr-hcp" data-testid="fr-view-hcp"><span>Handicap</span><b>{v.hcp ? fmtIndex(v.hcp.index) : "–"}</b>{v.hcp && <em>{v.hcp.basis === "estimate" ? "GS2 estimate, not official" : "Entered by the golfer"}</em>}</p>}
-                {v.stats && (<>
-                  <h4>Statistics</h4>
+                {(v.shares.hcp || v.stats) && <div className="fr-top" data-testid="fr-view-top">
+                  {v.shares.hcp && <div data-testid="fr-view-hcp"><em>Handicap</em><b>{v.hcp ? fmtIndex(v.hcp.index) : "–"}</b>{v.hcp && <small>{v.hcp.basis === "estimate" ? "GS2 estimate, not official" : "Entered by the golfer"}</small>}</div>}
+                  {v.stats && <div><em>Average</em><b>{v.stats.full18.avgGross == null ? "–" : v.stats.full18.avgGross.toFixed(1)}</b><small>18 holes</small></div>}
+                  {v.stats && <div><em>Best round</em><b>{v.stats.full18.best ?? "–"}</b><small>18 holes</small></div>}
+                </div>}
+                {v.stats && (
                   <div className="fr-stats" data-testid="fr-view-stats">
                     <div className="fr-stat"><em>Rounds</em><b>{v.stats.rounds}</b></div>
-                    <div className="fr-stat"><em>Average (18 holes)</em><b>{v.stats.full18.avgGross == null ? "–" : v.stats.full18.avgGross.toFixed(1)}</b></div>
-                    <div className="fr-stat"><em>Best 18</em><b>{v.stats.full18.best ?? "–"}</b></div>
                     <div className="fr-stat"><em>Putts per hole</em><b>{v.stats.puttsPerHole == null ? "–" : v.stats.puttsPerHole.toFixed(2)}</b></div>
                     {v.stats.fairways && <div className="fr-stat"><em>Fairways</em><b>{Math.round((v.stats.fairways.hit / v.stats.fairways.of) * 100)}%</b></div>}
                     {v.stats.greens && <div className="fr-stat"><em>Greens in regulation</em><b>{Math.round((v.stats.greens.hit / v.stats.greens.of) * 100)}%</b></div>}
                   </div>
-                </>)}
+                )}
                 {v.rounds && (<>
                   <h4>Recent rounds</h4>
                   {v.rounds.length === 0 ? <p className="hint">No completed rounds yet.</p> : (
@@ -255,8 +237,7 @@ export default function Friends() {
                 </>)}
               </>)}
             <button className="primary" onClick={() => invitePlay({ people: [{ name: card.f.name, friend: card.f.id }] })} data-testid="fr-invite">Invite to play</button>{/* P13-K */}
-            <button className="ghostbtn" onClick={() => remove(card.f)} data-testid="fr-remove">Remove friend</button>
-            <button className="ghostbtn" onClick={() => block(card.f)} data-testid="fr-block">Block</button>
+            <div className="fr-end"><button className="linkbtn" onClick={() => remove(card.f)} data-testid="fr-remove">Remove friend</button><button className="linkbtn" onClick={() => block(card.f)} data-testid="fr-block">Block</button></div>
             </>)}
           </div>
         </Sheet>

@@ -245,6 +245,13 @@ export class League implements DurableObject {
       const so = normOwner(meta.owner);
       if (so.kind === "facility" && so.facilityId === SANDBOX_ORG_ID) return J({ ok: false, error: "sandbox-auth", env: "test", sandbox: true }, 403);
     }
+    // P14-C — Worker-internal: this account's own dates in this league (the account id was verified by the Worker).
+    if (url.hostname === "do" && path === "/__sched" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({})), id = String(b.accountId || "");
+      if (!id || !(await this.members()).some((m) => m.accountId === id && !m.removedAt)) return J({ ok: false }, 403);
+      const evs = (await this.events()).filter((e) => !e.finalizedAt && (e.windowEnd || e.date) >= String(b.from) && (e.windowStart || e.date) <= String(b.to)).sort((x, y) => x.date.localeCompare(y.date)).slice(0, 16);
+      return J({ ok: true, name: meta.name, events: evs.map((e) => ({ id: e.id, name: e.name || "", date: e.playMode === "day" ? e.date : e.windowStart || e.date, until: e.playMode === "day" ? null : e.windowEnd || null, course: (e.course as any)?.name || null, cancelled: e.status === "cancelled" })) });
+    }
     // Public: league name + member count only (no roster names — minimal disclosure).
     if (path.endsWith("/info")) {
       const members = await this.members();

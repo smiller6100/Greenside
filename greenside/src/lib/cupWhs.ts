@@ -19,6 +19,7 @@
 // the index for a scheduled 9-hole match (the 9-hole handicap the WHS uses; the legacy arithmetic gave a 9-hole match
 // the full 18-hole strokes).
 import { HCP_CALC, courseHandicapU, roundWHS } from "./whs";
+import { hcpUndecided } from "./hcp";
 
 export const CUP_CALC = HCP_CALC;
 
@@ -54,9 +55,25 @@ export function matchCalc(state: any, mt: any): string | null {
   return sessionCalc(state, mt?.sessionId);
 }
 
-/** Server: freeze a match's handicap inputs at its first score (idempotent; never changes a locked match). */
+/** The golfers this match is waiting for: it uses handicaps and nobody has set theirs. A handicap nobody gave is never
+ *  taken as 0; the commissioner sets it, or decides that the golfer plays at 0 (`hcp0`). Gross matches wait for nobody,
+ *  and a match already locked is never reopened. */
+export function hcpWaiting(state: any, mt: any): any[] {
+  if (!mt || mt.lockedHcps) return [];
+  const sess = (state?.sessions || []).find((s: any) => s.id === mt.sessionId);
+  if ((sess?.lockedMethod ?? state?.method) === "gross") return [];
+  return (state?.roster || []).filter((p: any) => ((mt.sideA || []).includes(p.id) || (mt.sideB || []).includes(p.id)) && hcpUndecided(p));
+}
+const played = (mt: any): boolean => !!mt.conc || !!mt.concede || Object.values(mt.scores || {}).some((a: any) => (a || []).some((v: any) => v != null));
+/** Server: matches with scores that were waiting for a handicap lock as soon as the last one is decided. */
+export function lockDecided(state: any, snapOf: (sessionId: string) => any): void {
+  for (const mt of state.matches || []) if (!mt.lockedHcps && played(mt)) { lockMatchHcps(state, mt, snapOf(mt.sessionId)); if (mt.lockedHcps) mt.rev = (mt.rev || 0) + 1; }
+}
+
+/** Server: freeze a match's handicap inputs at its first score (idempotent; never changes a locked match). Does nothing
+ *  while the match waits for a handicap: its scores are kept and it locks when the commissioner decides. */
 export function lockMatchHcps(state: any, mt: any, snap: any): void {
-  if (!mt || mt.lockedHcps) return;
+  if (!mt || mt.lockedHcps || hcpWaiting(state, mt).length) return;
   const calc = sessionCalc(state, mt.sessionId);
   const ids: string[] = [...(mt.sideA || []), ...(mt.sideB || [])];
   const byId = (id: string) => (state.roster || []).find((r: any) => r.id === id);

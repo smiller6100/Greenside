@@ -337,7 +337,7 @@ export default function History() {
     const code = decodeURIComponent(m[1]); const r = all.find((x) => x.code === code);
     if (r) { open(r); try { history.replaceState(null, "", location.pathname + location.search + "#/history"); } catch { /* */ } }
   }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
-  const resume = (r: RoundRecord) => { try { localStorage.removeItem(`gs:ended:${r.code}`); } catch { /* */ } location.hash = `#/r/${r.code}`; };
+  const resume = (r: RoundRecord) => { if (isSimulator(r)) { location.hash = "#/import/sim/" + r.code; return; } try { localStorage.removeItem(`gs:ended:${r.code}`); } catch { /* */ } location.hash = `#/r/${r.code}`; };
   const openLive = (r: RoundRecord) => { reenter(r.code); location.hash = `#/r/${r.code}`; };
   const goHome = () => { location.hash = ""; };
 
@@ -359,7 +359,7 @@ export default function History() {
             {/* P3 — later catalog association for a round imported without a course (scores keep their hole numbers). */}
             {(detail as any).imported && !isSimulator(detail) && !(detail as any).courseId && <button className="primary" onClick={() => { location.hash = "#/import/attach/" + detail.code; }}><MapPin size={15} /> Attach the course</button>}
             {isCupRecord(detail) ? <button className="ghostbtn" onClick={() => { location.hash = "#/cup/" + (detail as any).cup.code; }}><Trophy size={15} /> Open the Cup</button>
-              : isSimulator(detail) ? null
+              : isSimulator(detail) && finished ? null
               : finished
               ? <button className="ghostbtn" onClick={() => openLive(detail)}><Share2 size={15} /> Open live view</button>
               : <button className="primary" onClick={() => resume(detail)}><Play size={15} /> Resume scoring</button>}

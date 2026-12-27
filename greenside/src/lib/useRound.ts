@@ -621,7 +621,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     return true;
   }, []);
 
-  const sendAddPlayer = useCallback((player: { id: string; name: string; hcp: number; group?: string }) => {
+  const sendAddPlayer = useCallback((player: { id: string; name: string; hcp: number; hcpSet?: false; group?: string }) => {
     if (!sendLive("Joining the round", { type: "addPlayer", ...player })) return false;
     setState((s) => (s && !s.players.some((p) => p.id === player.id)
       ? { ...s, players: [...s.players, player as any] } : s));
@@ -649,6 +649,12 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     if (!sendLive("The round settings", { type: "setRules", token, ...rules })) return false;
     setState((s) => (s && rules.handicapMode ? { ...s, handicapMode: rules.handicapMode as any } : s));
     return true;
+  }, []);
+
+  /** Handicaps set or corrected during the round ([player id, handicap or null = not set]); the server decides who may. */
+  const sendSetHcps = useCallback((token: string, changes: [string, number | null][]) => {
+    if (!changes.every(([id, hcp]) => sendLive("The handicap", { type: "setHcp", token, id, hcp }))) return false;
+    return true;   // no echo: the round shows it when the server has accepted it
   }, []);
 
   // Consent enable: record intent, request a generation; shows "pending" until shareAck. If offline,
@@ -746,5 +752,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
-  return { state, connected, missing, testOnly, dismissNotStored, discardHeld, joinRefused, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, dismissPick, retryPick, dismissPickStoreError, liveBlocked, clearLiveBlocked, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
+  return { state, connected, missing, testOnly, dismissNotStored, discardHeld, joinRefused, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendSetHcps, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, dismissPick, retryPick, dismissPickStoreError, liveBlocked, clearLiveBlocked, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
 }
