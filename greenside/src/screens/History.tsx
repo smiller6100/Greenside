@@ -252,7 +252,7 @@ export default function History() {
       {!Number.isFinite(editDateTs) && <p className="hint left" role="alert">Choose a date that is not in the future.</p>}
       <button className="primary" disabled={!Number.isFinite(editDateTs) || editDate === isoOf(playedAtOf(editing) || 0)} onClick={saveDate}>Save date</button>
       <button className="pf-link hist-edit-go" onClick={() => editScores(editing)}><Pencil size={18} /><span>Edit scores, putts and fairways</span><ChevronRight size={16} /></button>
-      <p className="hint left">Scores are corrected on the round's own scorecard{Array.isArray(editing.players) && editing.players.length > 1 ? ", so every player sees the correction" : ""}.</p>
+      {Array.isArray(editing.players) && editing.players.length > 1 && <p className="hint left">Every player in the round sees the correction.</p>}
       <section className="hist-fix" aria-labelledby="hist-fix-h" data-testid="hist-fix" aria-busy={cardBusy || !cardInfo || undefined}>
         <h3 id="hist-fix-h">Course and tee</h3>
         {!cardInfo ? <p className="hint left" role="status">Checking this round…</p>

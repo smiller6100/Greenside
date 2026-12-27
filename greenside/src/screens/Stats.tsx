@@ -203,7 +203,7 @@ export default function Stats() {
             <p className="st-sample" role="status">
               <b>{plural(N, "round")}</b> · {agg.holes} holes{filtered ? <> · {describeFilter(filter, opts.courses.find((c) => c.key === filter.course)?.label)}</> : null}
               {agg.score.partial.length ? <span className="st-sample-x"> · {agg.score.partial.length} partial</span> : null}
-              {place === "outdoor" && allRms.length !== played ? <span className="st-sample-x"> · team and scramble rounds are participation only and never counted</span> : null}
+              {place === "outdoor" && allRms.length !== played ? <span className="st-sample-x"> · team and scramble rounds not counted</span> : null}
             </p>
 
             {place !== "all" && <ScoringTiles s={agg.score} hasPutts={hasStats && agg.puttsN > 0} />}
@@ -326,7 +326,7 @@ function PartialNote({ rounds }: { rounds: RM[] }) {
   return (
     <div className="s9-partial" role="note">
       <b>{rounds.length === 1 ? "Partial round" : `${rounds.length} partial`}</b>
-      <span>{rounds.slice(0, 3).map((r) => `${r.hp} holes ${fmtPar(r.toPar)} · ${fmtDay(r.date)}`).join(" · ")}{rounds.length > 3 ? " · …" : ""} — counted per hole only, never as a best round.</span>
+      <span>{rounds.slice(0, 3).map((r) => `${r.hp} holes ${fmtPar(r.toPar)} · ${fmtDay(r.date)}`).join(" · ")}{rounds.length > 3 ? " · …" : ""}</span>
     </div>
   );
 }

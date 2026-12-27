@@ -180,8 +180,6 @@ export default function Profile() {
       <div className="panel pf-panel">
         {!acc ? (
           <>
-            <div className="pf-hero"><User size={28} /><p>Sign in so your rounds, stats, leagues and Ryder Cups follow you to any device.</p></div>
-
             <div className="pf-seg">
               <button className={authMode === "in" ? "on" : ""} onClick={() => { setAuthMode("in"); setAuthErr(""); }}>Sign in</button>
               <button className={authMode === "create" ? "on" : ""} onClick={() => { setAuthMode("create"); setAuthErr(""); }}>Create account</button>

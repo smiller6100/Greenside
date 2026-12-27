@@ -1,0 +1,17 @@
+/* P15 D13: the same header, segmented control, primary button and page inset on every screen. */
+
+/* Header: icon buttons keep their 44 px target without making the bar taller, so every bar is one height. */
+.dash-head { min-height: 50px; padding-top: 3px; padding-bottom: 3px; box-sizing: border-box; }
+.dash-head.dash-head-top { padding-top: calc(3px + var(--sa-t)); min-height: calc(50px + var(--sa-t)); }
+.dash-head > .backbtn:first-child { margin-top: 0; margin-bottom: 0; }
+.dash-head > .fr-gear, .s9-stats .dash-head .s9-info-btn { margin-top: 0; margin-bottom: 0; }
+.panel { padding-top: 14px; }
+
+/* Segmented control: one track, one raised choice. A strip with a single choice is not a choice. */
+.fr-tabs, .sch-seg { border-color: transparent; background: var(--seg-track); border-radius: 12px; padding: 3px; gap: 2px; }
+.fr-tabs a, .sch-seg button { color: var(--seg-ink); border-radius: 9px; }
+.fr-tabs a[aria-current], .sch-seg button.on { background: var(--seg-on); color: var(--seg-on-ink); box-shadow: var(--seg-on-shadow); }
+.seg.wrap:has(> .seg-btn:only-child) { display: none; }
+
+/* Primary action: one navy. */
+:root:not([data-appearance^="apex"]) .tn-btn.primary { background: var(--primary); color: var(--on-primary); }

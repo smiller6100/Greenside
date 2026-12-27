@@ -681,7 +681,6 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                       </div>
                     )}
                     {/* ROUND8 — reads a COURSE (not a past round: that is History > Add a past round). No "demo Par 72" for signed-in golfers. */}
-                    <p className="hint left">{signedIn ? "Course not listed? Scan its scorecard and we'll add it for everyone." : "Course not listed? Scan its scorecard and we'll add it for everyone, or leave it blank for a standard par 72."}</p>
                   </CoursePicker>
                 </>
               ) : (
@@ -809,7 +808,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                           );
                         });
                       })()}
-                      <p className="hint left">Tap a tee name to use it for this round. Tap any number to fix it — Par and S.I. apply to every tee.</p>
+                      <p className="hint left">Tap any number to fix it. Par and S.I. apply to every tee.</p>
                     </div>
                   )}
                 </>
@@ -899,7 +898,6 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
 
             {err && <p className="err">{err}</p>}
             <button className="primary" disabled={busy} onClick={onCreatePress}>{busy ? "Creating…" : "Create round"}</button>
-            <p className="hint">You'll get a short code to share with the group.</p>
           </div>
         ) : mode === "quick" ? (
           <div className="panel">
@@ -932,9 +930,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
             {(qState === "none" || qState === "denied" || qState === "error") && (
               <div className="qfallback">
                 <p className="hint left">
-                  {qState === "denied" ? "Location is off, so we can't spot your course. Turn it on and try again — or start one of these now:"
-                    : qState === "none" ? "No saved course near you yet. Scan its scorecard once from Start and it'll be here next time. For now:"
-                    : "Couldn't check your location just now. Try again, or start one of these:"}
+                  {qState === "denied" ? "Location is off. Turn it on to find your course, or start one of these:"
+                    : qState === "none" ? "No saved course near you. Start one of these, or search:"
+                    : "Couldn't check your location. Try again, or start one of these:"}
                 </p>
                 <div className="tees">
                   {(() => { const c = loadProfile().course; return c?.name ? (
@@ -960,7 +958,6 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
             {err && <p className="err">{err}</p>}
             <button className="primary" onClick={join}>Join round</button>
             <button className="ghostbtn hm-scan" onClick={() => setScanOpen(true)} data-testid="home-scan"><QrCode size={17} aria-hidden="true" /> Scan a QR code</button>
-            <p className="hint">Ask whoever started the round for the code, or scan the QR code they shared.</p>
           </div>
         )}
 

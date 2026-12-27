@@ -1499,7 +1499,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                     );
                   })}
                 </div>
-                <p className="foot">{totalThru === 0 ? (me ? "No scores yet. Tap Play to start scoring." : "No scores yet.") : standings.length > 0 && standings.every((r) => r.thru >= (state.course?.length || 18)) ? "Final: every hole is scored" : "Updates the instant anyone logs a score"}</p>
+                <p className="foot">{totalThru === 0 ? (me ? "No scores yet. Tap Play to start scoring." : "No scores yet.") : standings.length > 0 && standings.every((r) => r.thru >= (state.course?.length || 18)) ? "Final: every hole is scored" : ""}</p>
                 {view !== "gross" && state.handicapMode !== "gross" && standings.some((r) => !r.hcpSet) && (
                   <p className="foot prov-note">Net is provisional without a handicap.
                     {hcpMine.some(hcpUnset) && <button className="linkbtn" data-testid="set-hcps" onClick={() => setHcpOpen(true)}>Set {hcpMine.length > 1 ? "handicaps" : "my handicap"}</button>}</p>

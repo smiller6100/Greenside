@@ -97,10 +97,10 @@ function Hub() {
           <section className="tn-card cc-priv-card">{/* COURSE-COMP — golfer-organized */}
             <div className="tn-card-head"><h3><Lock size={17} /> Organize for friends</h3>
               <button className="tn-btn primary sm" onClick={() => { location.hash = `#/tournaments/new/${PRIVATE_ORG}`; }}><Plus size={15} /> Private tournament</button></div>
-            <p className="tn-empty">A private event you run for your group. The course you play doesn't get access to it.</p>
+            <p className="tn-empty">The course you play can't see it.</p>
           </section>
         )}
-        {!mine.length && <p className="tn-empty center"><Trophy size={22} /><br />Your organizer shares a code or link. {signedIn ? "" : "Sign in to keep results in your history."}</p>}
+        {!mine.length && <p className="tn-empty center"><Trophy size={22} /><br />No tournaments yet. {signedIn ? "" : "Sign in to keep results in your history."}</p>}
       </div>
     </>
   );
@@ -390,7 +390,6 @@ function MyEntry({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
       {full && partners.length > 0 && !isOfficial(v.status) && <p className="tn-muted">Playing with {partners.map((p) => p.name).join(", ")}</p>}
       {canPlay && <button className="tn-btn primary block big" disabled={busy} onClick={() => run(() => playTournament(v.code))}>{thru > 0 ? <><RotateCcw size={18} /> {done ? "Open my scorecard" : `Resume round · thru ${thru}`}</> : <><Play size={18} /> Start round</>}</button>}
       {v.status === "suspended" && !me.wait && me.status === "active" && <button className="tn-btn ghost block" disabled={busy} onClick={() => run(() => playTournament(v.code))}><Play size={16} /> Open my scorecard</button>}
-      {isPreStart(v.status) && !me.wait && <p className="tn-muted small">Your scorecard opens here at the start.</p>}
       {isOfficial(v.status) && <p className="tn-muted small"><ShieldCheck size={13} /> Official result{acct ? " — saved to your History." : "."}</p>}
       {done && isLive(v.status) && !between && <p className="tn-muted small"><CheckCircle2 size={13} /> Card complete. {v.multi && v.cur < v.rounds.length ? "The committee closes the round, then the next round's tee times are published." : "Results become official when the committee finalizes."}</p>}
       {between && !missedCut && me.status === "active" && <p className="tn-muted small">Round {v.cur + 1} tee times are published when the committee starts the round{v.rounds[v.cur]?.startsAt ? ` (${fmtWhen(v.rounds[v.cur].startsAt)})` : ""}.</p>}

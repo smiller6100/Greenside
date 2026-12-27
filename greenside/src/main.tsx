@@ -5,6 +5,7 @@ import "./p14_friends.css"; // P14 A-E
 import "./p14_sim.css";
 import "./p14_golfers.css"; // P14 I/J: choosing golfers, handicaps not set, group cards
 import "./p14_score.css";
+import "./p15_ui.css"; // P15 D13: one header, one segmented control, one primary button
 import "./p15_golf.css"; // P15 A, B: the standing in the hole selector, friend cards, rounds arriving late on Home
 import { getAppearance, applyAppearance, installAppearanceNormalizer } from "./lib/prefs";
 import { loadRound } from "./lib/roundChunk";
