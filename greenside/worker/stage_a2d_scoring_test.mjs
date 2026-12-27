@@ -5,6 +5,7 @@
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node worker/stage_a2d_scoring_test.mjs
 import mfpkg from "miniflare";
+import { settle as sleep, soon } from "./_settle.mjs";
 const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -21,7 +22,6 @@ const get = (p, a) => mf.dispatchFetch(`${base}${p}`, { headers: { ...(a ? auth(
 const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/api/account/create`, { method: "POST", body: JSON.stringify({ name: n }) })); return { id: d.accountId, secret: d.secret }; };
 const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
 async function member(org, A, role) { const m = await acct(role); const inv = await J(await post(`/api/org/${org}/invite`, A, { role })); await post(`/api/org/${org}/accept`, m, { code: inv.code }); return m; }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // open a scoring WebSocket to a round, drive a few messages, return collected inbound messages
 async function wsRound(code, drive) {
@@ -254,14 +254,14 @@ async function run() {
     await sleep(20);
     ws.send(JSON.stringify({ type: "score", playerId: asgBen.pid, hole: 2, strokes: 5 }));
     await sleep(40);
-    ok(lastScores()[asgBen.pid]?.["2"] === 5, "F2: Ben's live authenticated socket can score before revocation");
+    ok(await soon(() => lastScores()[asgBen.pid]?.["2"] === 5), "F2: Ben's live authenticated socket can score before revocation");
     // R2-F5 — reissuing a CLAIMED (active-device) pass requires explicit confirmation
     ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/reissue`, M, { golferId: gById.Ben }))).error === "confirm-required", "R2-F5: reissuing a claimed pass needs confirmation (revokes an active device)");
     // staff reissue Ben (lost device, confirmed): new pass secret + rotated sk + live socket invalidated
     const reBen = await J(await post(`/api/org/${org}/outing/${code}/scoring/reissue`, M, { golferId: gById.Ben, confirm: true }));
     ok(reBen.ok && reBen.rotated === true && reBen.wasClaimed === true && reBen.secret !== asgBen2.secret, "F2: reissue mints a new pass secret and rotates Ben's credential");
     await sleep(30);
-    ok(inbox.some((m) => m.type === "credentialRevoked" && m.pid === asgBen.pid), "F2: the live socket is told its credential was revoked");
+    ok(await soon(() => inbox.some((m) => m.type === "credentialRevoked" && m.pid === asgBen.pid)), "F2: the live socket is told its credential was revoked");
     // the SAME socket now tries to score again → refused (verified flag cleared); old score intact, new not recorded
     ws.send(JSON.stringify({ type: "score", playerId: asgBen.pid, hole: 3, strokes: 9 }));
     await sleep(40);

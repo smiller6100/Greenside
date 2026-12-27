@@ -4,6 +4,7 @@
 // fully healed by a retry. Also: no credential for a missing player; concurrent assign+cancel; concurrent
 // auto-fill + manual change. Build the worker bundle first, then:  node worker/stage_a2d_recovery_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { settle as sleep } from "./_settle.mjs";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
@@ -16,7 +17,6 @@ const post = (p, a, b) => mf.dispatchFetch(`${base}${p}`, { method: "POST", head
 const get = (p, a) => mf.dispatchFetch(`${base}${p}`, { headers: { ...(a ? { "x-account-id": a.id, "x-account-secret": a.secret } : {}), "cf-connecting-ip": fip() } });
 const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/api/account/create`, { method: "POST", body: JSON.stringify({ name: n }) })); return { id: d.accountId, secret: d.secret }; };
 const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function wsRound(code, drive) {
   const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
   const ws = res.webSocket; const inbox = []; ws.accept();
