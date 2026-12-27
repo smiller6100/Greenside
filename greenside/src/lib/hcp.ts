@@ -15,8 +15,10 @@ export const keepHcp = (p: { hcp?: unknown; hcpSet?: boolean }): string | null =
 /** Nobody has set this golfer's handicap. (`hx`: a Ryder Cup golfer's exact index; it is only ever written with a real value.) */
 export const hcpUnset = (p: any): boolean => !p || p.hcp == null || (p.hcpSet === false && p.hx == null);
 
-/** For a list: the handicap, or `none` when nobody has set it. */
-export const hcpText = (p: any, none = "No handicap"): string => (hcpUnset(p) ? none : showHcp(p.hcp));
+/** Ryder Cup: still not set, and the commissioner has not decided that this golfer plays at 0 (`hcp0`) either. */
+export const hcpUndecided = (p: any): boolean => !!p && hcpUnset(p) && p.hcp0 !== true;
+/** For a list: the handicap, or `none` when nobody has set it. A decision to play at 0 is said as one, never shown as a scratch golfer. */
+export const hcpText = (p: any, none = "No handicap"): string => (hcpUnset(p) ? (p?.hcp0 === true ? "Plays at 0" : none) : showHcp(p.hcp));
 /** A plus handicap is stored below zero and written "+2". */
 export const showHcp = (n: number): string => (n < 0 ? `+${-n}` : String(n));
 /** The number typed ("12.4", "+2"), or null when the field is blank or no number. */

@@ -84,29 +84,44 @@ export function cleanSim(raw: any): SimInfo | null {
 // the moment it is started: there is never an outdoor round behind it. A build that does not know `open` lists it as a
 // simulator round and can still edit it.
 const cellOf = (s: SimInfo, n: string | number) => JSON.stringify([s.scores[n] ?? null, s.stats[n] ?? null]);
-/** The time of every hole that differs from the stored copy. A round entered after it was played keeps no times. */
-export function stampSim(sim: SimInfo, prev: SimInfo | null, now: number): SimInfo {
+const BLANK = "[null,null]";
+/** When this copy's hole was last entered or cleared. A copy without hole times (an older app or server drops them)
+ *  counts from when it was saved; 0 = not known. */
+const timeOf = (s: SimInfo, savedAt: unknown, n: string | number): number => s.at?.[n] ?? (s.at || cellOf(s, n) === BLANK ? 0 : Number(savedAt) || 0);
+/** The time of every hole that differs from the stored copy `prev`, saved at `prevAt`. A round entered after it was played keeps no times. */
+export function stampSim(sim: SimInfo, prev: SimInfo | null, now: number, prevAt?: number): SimInfo {
   if (sim.totalOnly || (!sim.open && !prev?.open && !prev?.at)) return sim;
-  const at: Record<string, number> = { ...(prev?.at || {}) };
-  for (const h of sim.course) if (prev ? cellOf(prev, h.num) !== cellOf(sim, h.num) : sim.scores[h.num] != null) at[h.num] = Math.max(now, (at[h.num] || 0) + 1);
+  const at: Record<string, number> = {};
+  for (const { num: n } of sim.course) {
+    const was = prev ? timeOf(prev, prevAt, n) : 0, t = cellOf(sim, n) !== (prev ? cellOf(prev, n) : BLANK) ? Math.max(now, was + 1) : was;
+    if (t) at[n] = t;
+  }
   return Object.keys(at).length ? { ...sim, at } : sim;
 }
-/** Two copies of one simulator round, `win` the later save: the later entry of each hole is kept, and a finished round
- *  stays finished. Rounds without hole times (entered after they were played) are not mixed: the later save stands. */
+/** Two copies of one simulator round, `win` the later save. Hole by hole the later entry stands, and its TIME is kept even
+ *  when both copies show the same score: 5, changed to 6 and back to 5, is a newer 5, and a 6 that arrives late must lose
+ *  to it. The same instant on both phones is settled the same way whichever copy comes first. A finished round stays
+ *  finished. Rounds without hole times (entered after they were played) are not mixed: the later save stands. */
 export function mergeSim<T extends { savedAt?: number }>(win: T, lose: T): T {
   const a = (win as any).sim as SimInfo, b = (lose as any).sim as SimInfo;
   if (!a || !b || a.totalOnly || b.totalOnly || !(a.at || b.at)) return win;
-  const time = (s: SimInfo, r: T, n: number) => s.at?.[n] ?? (s.at || s.scores[n] == null ? 0 : Number(r.savedAt) || 0);
-  let sim = a;
+  const scores = { ...a.scores }, stats = { ...a.stats }, at: Record<string, number> = {};
+  let changed = false, ahead = !a.open && !!b.open;
   for (const { num: n } of a.course) {
-    if (time(b, lose, n) <= time(a, win, n) || cellOf(a, n) === cellOf(b, n)) continue;
-    if (sim === a) sim = { ...a, scores: { ...a.scores }, stats: { ...a.stats }, at: { ...(a.at || {}) } };
-    if (b.scores[n] == null) delete sim.scores[n]; else sim.scores[n] = b.scores[n];
-    if (b.stats[n]) sim.stats[n] = b.stats[n]; else delete sim.stats[n];
-    sim.at![n] = time(b, lose, n);
+    const ta = timeOf(a, win.savedAt, n), tb = timeOf(b, lose.savedAt, n), ca = cellOf(a, n), cb = cellOf(b, n);
+    const theirs = tb > ta || (tb === ta && tb > 0 && ca !== cb && (ca === BLANK || (cb !== BLANK && cb > ca)));
+    const t = theirs ? tb : ta; if (t) at[n] = t;
+    if (ta > tb) ahead = true;
+    if (!theirs) continue;
+    changed = true;
+    if (b.scores[n] == null) delete scores[n]; else scores[n] = b.scores[n];
+    if (b.stats[n]) stats[n] = b.stats[n]; else delete stats[n];
   }
-  if (sim.open && !b.open) { sim = { ...sim }; delete sim.open; }
-  return sim === a || !(sim.open || Object.keys(sim.scores).length) ? win : { ...win, sim, savedAt: Math.max(Number(win.savedAt) || 0, Number(lose.savedAt) || 0) + 1 };
+  const ended = !!a.open && !b.open;
+  if (ahead && Number(win.savedAt) === Number(lose.savedAt)) changed = true;   // one save time, two contents: a new one, so every device sees there is something to fetch
+  if (!(changed || ended) || !((a.open && !ended) || Object.keys(scores).length)) return win;
+  const { open: _o, at: _t, ...rest } = a;
+  return { ...win, sim: { ...rest, scores, stats, ...(a.open && !ended ? { open: true as const } : {}), ...(Object.keys(at).length ? { at } : {}) }, savedAt: Math.max(Number(win.savedAt) || 0, Number(lose.savedAt) || 0) + 1 };
 }
 
 /** The stored record: identity and dates from `base`, the card sealed inside `sim`, only the golfer's own row. */

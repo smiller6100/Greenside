@@ -35,10 +35,15 @@ const own = (a: Acct, p: string, method = "GET", body?: any) => a.stub.fetch("ht
 const peer = (env: Env, id: string, p: string, body: any) => profile(env, id).fetch("https://do" + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const json = async (r: Response) => { try { return await r.json<any>(); } catch { return null; } };
 
-/** May `viewerId` find this account by its exact username (its own discoverability choice)? */
-export async function findable(env: Env, id: string, viewerId: string): Promise<boolean> {
-  const r = await json(await profile(env, id).fetch("https://do/fr-peer/findable?viewer=" + encodeURIComponent(viewerId)));
-  return !!r && r.ok === true;
+/** The one question every exact lookup asks (username, friend code, the older /api/account/find, a friend request): may
+ *  `a` find this account that way? Its display name ("" when it has none), or null: no such account, switched off, or
+ *  either golfer blocked the other. Callers answer null exactly like a name or code nobody has. */
+export async function lookUp(env: Env, a: Acct, id: string, by: "username" | "code"): Promise<string | null> {
+  const [them, mine] = await Promise.all([
+    json(await profile(env, id).fetch(`https://do/fr-peer/findable?by=${by}&viewer=` + encodeURIComponent(a.id))),
+    json(await own(a, "/fr/has?id=" + encodeURIComponent(id))),
+  ]);
+  return them?.ok === true && mine?.ok === true && !mine.blocked ? String(them.name || "").slice(0, 40) : null;
 }
 
 /** End a friendship (or pending request) from `a`'s side first, so `a`'s data closes before anything else happens. */
@@ -106,14 +111,14 @@ export async function handleFriends(env: Env, request: Request, path: string, d:
     for (const [k, s] of [["blocked", "blocked"], ["outgoing", "sent"], ["incoming", "incoming"], ["friends", "friends"]]) for (const f of (lists?.[k] || [])) state.set(f.id, s);
     const row = (id: string, name: string, username: string | null) => ({ id, name, username, state: state.get(id) || "none" });
     if (/^a_/.test(q)) {                                          // a friend code: whole, or nothing
-      if (!friendIdOk(q) || q === a.id || state.get(q) === "blocked") return J({ ok: true, golfers: [] });
-      const i = await json(await profile(env, q).fetch("https://do/ident"));
-      return J({ ok: true, golfers: i?.exists ? [row(q, String(i.name || "Golfer").slice(0, 40), null)] : [] });
+      const n = friendIdOk(q) && q !== a.id ? await lookUp(env, a, q, "code") : null;
+      return J({ ok: true, golfers: n == null ? [] : [row(q, n || "Golfer", null)] });
     }
     const out = new Map<string, any>(), u = userPart(q);
     if (d.USERNAME_RE.test(u)) {                                  // the complete username, for whoever allows exactly that
       const rec = await json(await d.credStub(env, u).fetch("https://do/record")), id = rec?.exists ? String(rec.accountId || "") : "";
-      if (id && id !== a.id && state.get(id) !== "blocked" && (await findable(env, id, a.id))) { const i = await json(await profile(env, id).fetch("https://do/ident")); if (i?.exists) out.set(id, row(id, String(i.name || u).slice(0, 40), u)); }
+      const n = id && id !== a.id ? await lookUp(env, a, id, "username") : null;
+      if (n != null) out.set(id, row(id, n || u, u));
     }
     if (nameWords(q).join("").length >= FIND_MIN || u.length >= FIND_MIN) {
       const ids = (await dirFind(env, q)).filter((id) => id !== a.id && !out.has(id) && state.get(id) !== "blocked");
@@ -133,22 +138,24 @@ export async function handleFriends(env: Env, request: Request, path: string, d:
       { key: "frreq:ip:" + ip, windowMs: 3600000, max: 60 },
     ], { required: true });
     if (rl.limited) return d.rlReject(rl);
+    // A golfer who can't be found gets one answer, whatever the reason: no such name or code, switched off, or blocked.
+    const nobody = () => J({ ok: false, error: "not-found" }, 404);
     let target = "", username: string | null = null;
     if (typeof b?.username === "string" && b.username.trim()) {
-      const u = d.normUser(b.username.replace(/^@/, ""));
-      if (!d.USERNAME_RE.test(u)) return J({ ok: false, error: "not-found" }, 404);
-      const rec = await json(await d.credStub(env, u).fetch("https://do/record"));
-      if (!rec || !rec.exists || !rec.accountId) return J({ ok: false, error: "not-found" }, 404);
-      target = String(rec.accountId); username = u;
-      // Someone who switched "find me by username" off answers exactly like a name nobody has.
-      if (target !== a.id && !(await findable(env, target, a.id))) return J({ ok: false, error: "not-found" }, 404);
-    } else if (friendIdOk(b?.code)) {
-      target = b.code;
-    } else return J({ ok: false, error: "not-found" }, 404);
+      username = d.normUser(b.username.replace(/^@/, "")) as string;
+      if (!d.USERNAME_RE.test(username)) return nobody();
+      const rec = await json(await d.credStub(env, username).fetch("https://do/record"));
+      target = rec?.exists ? String(rec.accountId || "") : "";
+    } else if (friendIdOk(b?.code)) target = b.code;
+    if (!target) return nobody();
     if (target === a.id) return J({ ok: false, error: "self" }, 400);
-    const idn = await json(await profile(env, target).fetch("https://do/ident"));
-    if (!idn || idn.exists !== true) return J({ ok: false, error: "not-found" }, 404);
-    const name = String(idn.name || username || "Golfer").slice(0, 40);
+    // "You have blocked this golfer" is said from the asker's own list alone (the code, or the username they knew them by),
+    // so it reads the same whether or not that golfer also blocked them.
+    const mine = await json(await own(a, "/fr/has?id=" + encodeURIComponent(target)));
+    if (mine?.blocked && (!username || mine.blockedAs === username)) return J({ ok: false, error: "blocked-by-you" }, 409);
+    const found = await lookUp(env, a, target, username ? "username" : "code");
+    if (found == null) return nobody();
+    const name = found || username || "Golfer";
     const o = await json(await own(a, "/fr/out", "POST", { id: target, name, username }));
     if (!o || !o.ok) return J({ ok: false, error: (o && o.error) || "failed" }, 409);
     if (o.state === "friends") return J({ ok: true, state: "friends", id: target, name });

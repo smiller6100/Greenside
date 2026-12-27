@@ -26,7 +26,7 @@ export function CupConcede({ state, mt, result, meId, isAdmin, course, send }: {
   const concList = Object.entries(conc).map(([h, s]) => ({ hole: Number(h), side: s })).sort((a, b) => a.hole - b.hole);
   const mc = mt.concede && (mt.concede.side === "A" || mt.concede.side === "B") ? mt.concede : null;
   const decided = result.final && !result.how;
-  const nextIdx = result.holeResults.findIndex((r) => r == null);
+  const nextIdx = result.waiting ? Math.min(result.holesPlayed, result.holesTotal - 1) : result.holeResults.findIndex((r) => r == null);
   const canWithdrawMatch = !!mc && (isAdmin || (mc.by === meId && Date.now() <= Number(mc.undoUntil || 0)));
   const canWithdrawHole = (s: Side) => isAdmin || (s === mySide && !result.final);
   if (decided && !concList.length && !mc && !isAdmin) return null;

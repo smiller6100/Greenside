@@ -115,7 +115,7 @@ export function simOf(d: SimDraft, open = false): SimInfo | null {
  *  `open` = still being played (lib/simLive.ts). */
 export function recordFromDraft(d: SimDraft, o: { whenTs: number; name: string; acct?: string; orig?: any; code?: string; open?: boolean }, now = Date.now()): any | null {
   const card = simOf(d, !!o.open && d.mode === "holes"); if (!card) return null;
-  const sim = stampSim(card, isSimulator(o.orig) ? o.orig.sim : null, now);
+  const sim = stampSim(card, isSimulator(o.orig) ? o.orig.sim : null, now, o.orig?.savedAt);
   const base = o.orig ? { ...o.orig, savedAt: Math.max(now, (Number(o.orig.savedAt) || 0) + 1), editedAt: now, restore: undefined } : { code: o.code || `sim_${Math.random().toString(36).slice(2, 10)}${now.toString(36).slice(-4)}`, savedAt: now, env: "prod", me: "ip1", players: [{ id: "ip1", name: o.name }], acct: o.acct };
   return sealSim({ ...base, courseName: d.course, courseId: d.courseId, courseLayout: d.layout, teeName: d.teeName, playedAt: o.whenTs, endedAt: o.whenTs }, sim);
 }

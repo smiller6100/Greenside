@@ -27,6 +27,7 @@ export function cupMatchStatus(r: MatchResult, mySide: Side | null, teams: { A: 
   const n = r.holesTotal, p = r.holesPlayed, toPlay = Math.max(0, n - p);
   const name = (s: Side) => shortTeamName(teams[s].name);
   const base = { toPlay, dormie: !!r.dormie, final: !!r.final };
+  if (r.waiting && p) return { ...base, headline: "–", detail: `Handicap needed · thru ${p}`, tone: "neutral", leader: null };
   if (r.scoring === "nassau") {
     // OWNER-3 — Nassau POINTS for this match (never Cup points, never holes-up), shown once: viewer-relative
     // "mine–theirs" for a player, A–B for a spectator. Segments live in the header's tap-to-expand disclosure.

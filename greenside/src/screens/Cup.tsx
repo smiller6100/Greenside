@@ -37,8 +37,8 @@ import { CupOpRows, CupUpgradeNotice, cupOpChoice, cupOpWhat, cupOpVal } from ".
 import { rebindCupSeat, markCupBinding, useAccountKey } from "../lib/cupSeatBinding"; // CUP3
 import type { OutboxEntry } from "../lib/outbox";
 import { fairwayOf, firWire, fairwayLabel, type FairwayVal } from "../lib/fairway";
-import RoundHandicaps from "../components/RoundHandicaps";
-import { hcpText, hcpUnset, readHcp } from "../lib/hcp";
+import { hcpText, hcpUndecided, hcpUnset, readHcp } from "../lib/hcp";
+import { CupHandicaps, HcpWait } from "../components/cup/HcpWait";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
 // Workstream B — Cup hub + shared board model (pure helpers consolidated in lib/cupState).
 import { MatchComplete } from "../components/cup/CupFinal"; // WS-CUPSTATS
@@ -895,7 +895,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
   const canManualAssign = !draftMode || !state.draft.turn;
   const final = !!state.finalizedAt;
   const rosterCount = state.roster.length;
-  const noHcps = state.roster.filter(hcpUnset).length;
+  const noHcps = state.roster.filter(hcpUndecided).length;
   const [hcpOpen, setHcpOpen] = useState(false);
 
   // WS-B: one model for the checklist (lib/cupState setupSteps — the same one the hub's next-action card uses);
@@ -957,7 +957,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
     );
     if (key === "commish") return <CupCommish code={code} state={state} />; // [COMMISH]
     if (key === "live") return (<>
-      {noHcps > 0 && state.method !== "gross" && <p className="hint hcp-warn">{noHcps} {noHcps === 1 ? "golfer has" : "golfers have"} no handicap and would play at 0. <button className="linkbtn" onClick={() => setHcpOpen(true)}>Set {noHcps === 1 ? "it" : "them"}</button></p>}
+      {noHcps > 0 && state.method !== "gross" && <p className="hint hcp-warn">{noHcps} {noHcps === 1 ? "golfer has" : "golfers have"} no handicap. Their matches have no result until you decide. <button className="linkbtn" onClick={() => setHcpOpen(true)}>Set {noHcps === 1 ? "it" : "them"}</button></p>}
       <StartMonitor state={state} send={send} onOpenMatch={onOpenMatch} />
     </>);
     if (key === "finalize") return <FinalizeCup state={state} send={send} lastAck={lastAck} ops={ops} />;   // CUP3 ops: corrections go through the durable queue
@@ -1022,7 +1022,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
 
   return (
     <div className="panel cup-panel">
-      {hcpOpen && <RoundHandicaps players={state.roster} plus={10} onClose={() => setHcpOpen(false)} onSave={(c) => c.every(([id, hcp]) => send({ type: "rosterUpdate", id, hcp }))} />}
+      {hcpOpen && <CupHandicaps players={state.roster} send={send} onClose={() => setHcpOpen(false)} />}
       <SetupProgress state={state} />
       {final && <div className="wsb-final" role="note"><Lock size={15} aria-hidden="true" /><span>The Cup is final. Settings, roster, seats and pairings are locked. You can still correct a result (with a reason, shown in the audit trail) or reopen the Cup.</span></div>}
       {items.map((it) => (
@@ -1657,6 +1657,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       )}
       {idDenied && <div className="cup-saveerr">This device isn't recognized as a player here — ask the commissioner to re-add you to score.</div>}
       {saveErr && !edit && <div className="cup-saveerr">{saveErr}</div>}
+      <HcpWait state={state} mt={mt} isAdmin={isAdmin} send={send} />
       <CupOpsSummary ops={ops} conn={conn} onRetry={retryOp}
         who={(e) => { const m = state.matches.find((x: any) => x.id === e.group); return e.player === "A" || e.player === "B" ? shortTeam(state.teams[e.player].name) : (rosterById[e.player]?.name?.split(" ")[0] || "Golfer") + (m && m.id !== mt.id ? " (other match)" : ""); }}
         holeNum={(e) => { const m = state.matches.find((x: any) => x.id === e.group); return (m ? courseForSession(state, m.sessionId).holes[e.hole]?.num : null) ?? e.hole + 1; }} />

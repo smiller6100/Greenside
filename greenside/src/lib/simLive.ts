@@ -30,12 +30,14 @@ export function saveSim(d: SimDraft, seen: any, open: boolean): { rec: any; mixe
   return store(rec) ? { rec, mixed } : "full";
 }
 
+/** Only to the account the round belongs to: someone else may have signed in while it waited. */
+const owned = (r: any): boolean => !!r.acct && r.acct === getAccount()?.id;
 let due: ReturnType<typeof setTimeout> | null = null, dueCode = "";
 /** To the account, once the golfer pauses. Without signal it stays here and goes with the next sync. */
 export function pushSimSoon(code: string) {
   if (due) clearTimeout(due);
-  dueCode = code; due = setTimeout(() => { due = null; const r = findSim(code); if (r) pushRoundIfChanged(r); }, 1200);
+  dueCode = code; due = setTimeout(() => { due = null; const r = findSim(code); if (r && owned(r)) pushRoundIfChanged(r); }, 1200);
 }
 /** Leaving the screen or the app: what is waiting goes now (or is dropped with a discarded round). */
-export function flushSim(send = true) { if (!due) return; clearTimeout(due); due = null; const r = send ? findSim(dueCode) : null; if (r) pushRoundNow(r); }
+export function flushSim(send = true) { if (!due) return; clearTimeout(due); due = null; const r = send ? findSim(dueCode) : null; if (r && owned(r)) pushRoundNow(r); }
 export { isSimOpen };

@@ -32,6 +32,33 @@ await put("/api/friends/privacy", BEN, { name: false }); ok((await find(ANA, "be
 ok((await get("/api/account/find?u=ana_golf", EVE)).found === true, "A: the older exact lookup still works");
 { let lim = 0; for (let i = 0; i < 160 && !lim; i++) if ((await find(EVE, "xyz" + (i % 7))).s === 429) lim = i; ok(lim > 100, `A: searching is limited per golfer (${lim})`); }
 
+// ---- A2. a block closes every way of looking, both ways, and is never told apart from "nobody" ----
+{ const PIA = await K.signup("pia_hart", "Pia Hart"), RAY = await K.signup("ray_moss", "Ray Moss"), UMA = await K.signup("uma_west", "Uma West");
+  for (const g of [PIA, RAY]) await put("/api/friends/privacy", g, { name: true, list: true });
+  // each way of looking for `g` (username u), beside the same question about somebody who does not exist
+  const ways = (g, u, name) => [["exact username", "GET", "/api/friends/find?q=" + u, "/api/friends/find?q=nobody_here"], ["part of the username", "GET", "/api/friends/find?q=" + u.slice(0, 5), "/api/friends/find?q=nobod"], ["name", "GET", "/api/friends/find?q=" + encodeURIComponent(name), "/api/friends/find?q=nobody%20here"],
+    ["friend code", "GET", "/api/friends/find?q=" + g.id, "/api/friends/find?q=a_NOSUCHACCOUNT00"], ["the older lookup", "GET", "/api/account/find?u=" + u, "/api/account/find?u=nobody_here"],
+    ["request by username", "POST", { username: u }, { username: "nobody_here" }], ["request by code", "POST", { code: g.id }, { code: "a_NOSUCHACCOUNT00" }]];
+  const ask = (a, m, x) => (m === "GET" ? get(x, a) : post("/api/friends/request", a, x));
+  const closed = async (a, g, u, name, who) => { for (const [n, m, x, y] of ways(g, u, name)) { const r = await ask(a, m, x), z = await ask(a, m, y); ok(r.s === z.s && r._text === z._text && !r._text.includes(g.id) && !r._text.includes(name), `A2: ${who}: ${n} answers exactly like nobody (${r.s} ${r._text.slice(0, 90)})`); } };
+  const open = async (a, g, u, name, who, skip = []) => { for (const [n, m, x] of ways(g, u, name)) { if (skip.includes(n)) continue; const r = await ask(a, m, x); ok(r.s === 200 && r._text.includes(g.id), `A2: ${who}: ${n} finds the golfer (${r.s} ${r._text.slice(0, 90)})`); if (m === "POST") await post("/api/friends/cancel", a, { id: g.id }); } };
+  await open(RAY, PIA, "pia_hart", "Pia Hart", "before any block");
+  await post("/api/friends/request", RAY, { username: "pia_hart" }); await post("/api/friends/block", PIA, { id: RAY.id, on: true });
+  await closed(RAY, PIA, "pia_hart", "Pia Hart", "she blocked him");
+  { const l = await get("/api/friends", RAY); ok(l.outgoing.length === 0 && l.blocked.length === 0 && (await get("/api/friends", PIA)).incoming.length === 0, "A2: nothing is waiting on either side, and nothing in his lists says he is blocked"); }
+  await open(UMA, PIA, "pia_hart", "Pia Hart", "everyone else, code included");
+  // the other way round: the golfer she blocked is not offered to her
+  for (const [n, m, x] of ways(RAY, "ray_moss", "Ray Moss")) { const r = await ask(PIA, m, x); ok(!r._text.includes(RAY.id) && (m === "GET" ? r.s === 200 : r.s === 409 && r.error === "blocked-by-you"), `A2: she blocked him, she looks: ${n} (${r.s} ${r._text.slice(0, 90)})`); }
+  // he blocks her too: her answers do not change by a byte, so she cannot learn of it
+  const seen = async () => { const o = []; for (const [, m, x] of ways(RAY, "ray_moss", "Ray Moss")) { const r = await ask(PIA, m, x); o.push(r.s + r._text); } return o.join("\n"); };
+  const b4 = await seen(); await post("/api/friends/block", RAY, { id: PIA.id, on: true }); ok((await seen()) === b4, "A2: blocked by both: she is told what she was told before");
+  await post("/api/friends/block", RAY, { id: PIA.id, on: false }); await post("/api/friends/block", PIA, { id: RAY.id, on: false });
+  await open(RAY, PIA, "pia_hart", "Pia Hart", "unblocked");
+  // the name and username choices stay independent of each other, and of the code
+  await put("/api/friends/privacy", PIA, { find: false }); await open(UMA, PIA, "pia_hart", "Pia Hart", "username off", ["exact username", "part of the username", "the older lookup", "request by username"]);
+  ok((await get("/api/account/find?u=pia_hart", UMA)).found === false && (await find(UMA, "pia_hart")).golfers.every((g) => g.username === null) && !(await find(UMA, "ia_har")).ids.length, "A2: username off: the username ways are closed; her name, still on, finds her without showing the username");
+  await put("/api/friends/privacy", PIA, { find: true, name: false, list: true }); await open(UMA, PIA, "pia_hart", "Pia Hart", "name off", ["name"]); ok(!(await find(UMA, "pia hart")).ids.length, "A2: name off closes the name way only"); }
+
 // ---- C / D. feed ----
 const feed = (a, day = TODAY) => get("/api/golf?day=" + day, a), kinds = (f) => f.notices.map((n) => n.kind).join();
 ok((await get("/api/golf", null)).s === 401, "D: the feed needs an account");

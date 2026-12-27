@@ -192,11 +192,14 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
     const yes = exists && friendIdOk(of) && friendIdOk(viewer) && !!(await s.get("fr2:" + of)) && !(await s.get("blk:" + viewer)) && (await privacyOf(s)).friends;
     return J(yes ? { ok: true, name: cleanName(await s.get<string>("name")) || "Golfer" } : { ok: false });
   }
-  // May `viewer` find this account by its username? Someone already connected to it always can.
+  // May `viewer` find this account: by its complete username (its own switch; someone already connected always can), or
+  // by a friend code it handed out? Never someone it blocked, whichever way they look. One answer for "no such account",
+  // "switched off" and "blocked", so the answer never says which it was.
   if (path.endsWith("/fr-peer/findable") && request.method === "GET") {
     const viewer = url.searchParams.get("viewer") || "";
-    const known = friendIdOk(viewer) && ((await s.get("fr2:" + viewer)) || (await s.get("frq:out:" + viewer)));
-    return J({ ok: exists && (!!known || (await privacyOf(s)).find) });
+    if (!exists || !friendIdOk(viewer) || (await s.get("blk:" + viewer))) return J({ ok: false });
+    const yes = url.searchParams.get("by") === "code" || (await privacyOf(s)).find || (await s.get("fr2:" + viewer)) || (await s.get("frq:out:" + viewer));
+    return J(yes ? { ok: true, name: cleanName(await s.get<string>("name")) } : { ok: false });
   }
   // P14-A: what this account shows a golfer who is searching: nothing unless it chose to be found that way.
   if (path.endsWith("/fr-peer/found") && request.method === "GET") {
@@ -264,7 +267,8 @@ export async function friendsOwn(s: S, request: Request, path: string): Promise<
   }
   if (path.endsWith("/fr/has") && request.method === "GET") {
     const id = new URL(request.url).searchParams.get("id") || "";
-    return J({ ok: true, friend: friendIdOk(id) && !!(await s.get("fr2:" + id)) });
+    const blk = friendIdOk(id) ? await s.get<any>("blk:" + id) : null;
+    return J({ ok: true, friend: friendIdOk(id) && !!(await s.get("fr2:" + id)), blocked: !!blk, blockedAs: blk?.username || null });
   }
   if (path.endsWith("/fr/privacy") && request.method === "PUT") {
     const b = await request.json<any>().catch(() => ({}));

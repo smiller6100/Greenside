@@ -143,6 +143,7 @@ export interface MatchResult {
   scoring: Scoring;
   segments?: { key: "front" | "back" | "total"; label: string; result: SegResult }[]; // nassau only
   how?: "conceded" | "stopped-halved" | "stopped-asis" | null; // CUP9: a match that ended off the course
+  waiting?: true;      // Ryder Cup: a golfer has no handicap and nobody has decided what to play at. Holes are counted, nothing is won.
 }
 
 // One Nassau segment (front 9 / back 9 / total 18), decided by holes won — a tie goes to whoever won

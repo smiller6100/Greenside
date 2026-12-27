@@ -195,6 +195,28 @@ let CODE = "", TOKEN = "";
   ok(!!(await until(async () => { const m = (await ros()).find((p) => p.name === "Mo Tran"); return m.hcp === 11 && m.hx === 11.4 && m.hcpSet !== false; })), "Cup: the handicap is set from the roster");
   await ctx.close();
 }
+// a match with a golfer nobody gave a handicap: scored as usual, and without a result until the commissioner decides
+{
+  const cup = await api("/api/cup/create", DANA, { name: "Winter Cup", method: "low", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { customCard: { reason: "test scorecard" }, name: "Oak Hollow", holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 350 })) } });
+  const w = (await mf.dispatchFetch(`${base}/api/cup/${cup.code}`, { headers: { Upgrade: "websocket", "cf-connecting-ip": ip() } })).webSocket; w.accept(); const say = (m) => w.send(JSON.stringify({ ...m, token: cup.adminToken })), S = async () => { const d = await api(`/api/cup/${cup.code}`); return d.state || d; };
+  say({ type: "rosterAdd", reqId: "a", players: [{ name: "Dana Host", acctId: DANA.id, hcp: 7, team: "A" }, { name: "Mo Tran", acctId: MO.id, team: "B" }] }); await until(async () => (await S()).roster.length === 2);
+  say({ type: "sessionAdd", name: "Singles", format: "singles" }); await until(async () => (await S()).sessions.length === 1); const sid = (await S()).sessions[0].id;
+  say({ type: "matchAdd", sessionId: sid, sideA: ["acct_" + DANA.id], sideB: ["acct_" + MO.id] }); await until(async () => (await S()).matches.length === 1); const mid = (await S()).matches[0].id;
+  for (let h = 0; h < 3; h++) for (const [p, v] of [[DANA, 5], [MO, 4]]) say({ type: "score", reqId: `${h}${v}`, matchId: mid, slot: "acct_" + p.id, hole: h, value: v });
+  await until(async () => (await S()).matches[0].scores["acct_" + MO.id]?.[2] === 4);
+  const link = `${base}/#/cup/${cup.code}?match=${mid}`;
+  { const { ctx, pg } = await page(MO); await pg.goto(link); const wait = pg.locator('[data-testid="hcp-wait"]'); await wait.waitFor(); ok(/Mo Tran has no handicap/.test(await wait.innerText()) && /Scores are saved/.test(await wait.innerText()) && (await wait.locator("button").count()) === 0, `Cup match: a golfer is told what it waits for, and cannot decide it (${await wait.innerText()})`);
+    ok(/Handicap needed · thru 3/.test(await pg.locator("body").innerText()) && !/\b3 UP\b/.test(await pg.locator("body").innerText()), "Cup match: no score is claimed"); await ctx.close(); }
+  const { ctx, pg } = await page(DANA, { set: [["gs:cup:" + cup.code + ":token", cup.adminToken]] });
+  await pg.goto(`${base}/#/cup/${cup.code}`); await pg.locator(`[data-testid="cupmatch-${mid}"]`).first().waitFor(); ok(/Handicap needed/.test(await pg.locator(`[data-testid="cupmatch-${mid}"]`).first().innerText()) && !/UP/.test(await pg.locator(`[data-testid="cupmatch-${mid}"]`).first().innerText()), `Cup board: the match card says a handicap is needed (${(await pg.locator(`[data-testid="cupmatch-${mid}"]`).first().innerText()).replace(/\s+/g, " ")})`); await shots(pg, "4_cup_board_wait");
+  await pg.locator(`[data-testid="cupmatch-${mid}"]`).first().click(); const wait = pg.locator('[data-testid="hcp-wait"]'); await wait.waitFor(); await shots(pg, "4_cup_match_wait");
+  const b = await wait.locator("button").boundingBox(); ok(b.height >= 44 && (await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth)), "Cup match: a full-size button, nothing off the side"); await wait.locator("button").click();
+  const sheet = pg.locator('[data-testid="round-hcp-sheet"]'), zero = pg.locator('button[aria-label="Mo Tran: play at 0"]'); await sheet.waitFor();
+  ok((await zero.getAttribute("aria-pressed")) === "false" && await sheet.locator(".primary").isDisabled() && (await pg.locator('button[aria-label="Dana Host: play at 0"]').count()) === 0, "Cup: nothing is decided by opening it; only a golfer without a handicap can be told to play at 0");
+  const look = () => zero.evaluate((e) => getComputedStyle(e).backgroundColor), off = await look(); await zero.click(); ok(!!(await until(async () => (await look()) !== off)) && (await zero.getAttribute("aria-pressed")) === "true", "Cup: once chosen it looks chosen"); await shots(pg, "4_cup_play_at_0"); ok((await zero.boundingBox()).height >= 44, "Cup: Play at 0 is a full-size control"); await sheet.locator(".primary").click();
+  ok(!!(await until(async () => { const s = await S(), p = s.roster.find((x) => x.name === "Mo Tran"); return p.hcp0 === true && p.hcpSet === false && s.matches[0].lockedHcps; })), "Cup: the decision is stored as one, and the match has its strokes"); await wait.waitFor({ state: "detached" });
+  ok(!/Handicap needed/.test(await pg.locator("body").innerText()), "Cup match: the score is there at once"); await shots(pg, "4_cup_match_decided"); await ctx.close(); w.close();
+}
 
 // =============================== J. outing: registration and groups ===============================
 const ORG = (await api("/api/org/create", DANA, { name: "Riverside Golf Club" })).orgId;

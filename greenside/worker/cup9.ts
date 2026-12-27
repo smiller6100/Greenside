@@ -31,7 +31,7 @@ export const noHcp = (raw: unknown): { hcpSet?: false } => (raw == null || raw =
 export function setIndex(p: any, raw: unknown): boolean {
   const h = Number(raw);
   if (!p || raw == null || raw === "" || !Number.isFinite(h)) return false;
-  delete p.hcpSet;
+  delete p.hcpSet; delete p.hcp0;
   const hx = Math.round(Math.max(-10, Math.min(54, h)) * 10) / 10;
   if (p.hx === hx) return false;
   p.hx = hx; return true;

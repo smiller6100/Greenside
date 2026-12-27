@@ -99,6 +99,15 @@ ok(await box(B, 1).inputValue() === String(PAR[0] + 1) && await box(B, 3).inputV
 await A.context().setOffline(false); await until(async () => Object.keys((await mine())[0].sim.scores).length === 6); let m = (await mine())[0]; ok(m.sim.scores[3] === 5 && m.sim.scores[4] === 6 && m.sim.scores[5] === 4 && m.sim.scores[6] === 3, "back in range, both phones' holes are on the account", m.sim.scores);
 await until(async () => await box(A, 5).inputValue() === "4"); ok(await box(A, 5).inputValue() === "4" && await box(A, 3).inputValue() === "5", "and the first phone shows them all");
 await box(A, 7).fill("5"); await until(async () => (await mine())[0].sim.scores[7] === 5); await box(B, 8).fill("4"); await until(async () => (await mine())[0].sim.scores[8] === 4); m = (await mine())[0]; ok(m.sim.scores[7] === 5 && m.sim.scores[8] === 4 && Object.keys(m.sim.scores).length === 8, "two phones on one round do not overwrite each other", m.sim.scores);
+// ---- phone two changes hole 5 to 6 and back to 4; the 6 is stuck on the way; phone one enters another hole; then the 6 arrives
+{ const old = (await mine())[0].sim.at[5]; let stuck = null;
+  await B.route(/\/api\/account\/round$/, (r) => { const b = r.request().method() === "PUT" ? r.request().postDataJSON() : null; if (!stuck && b?.sim?.scores?.[5] === 6) { stuck = { headers: r.request().headers(), body: r.request().postData() }; return r.abort(); } return r.continue(); });
+  await box(B, 5).fill("6"); await until(async () => stuck); ok(!!stuck, "(setup) the 6 left phone two and is on its way"); await box(B, 5).fill("4"); await until(async () => (await mine())[0].sim.at[5] > old);
+  await box(A, 7).fill("6"); await until(async () => (await mine())[0].sim.scores[7] === 6);
+  const s = await B.evaluate(async (x) => (await fetch("/api/account/round", { method: "PUT", headers: { "content-type": "application/json", "x-account-id": x.headers["x-account-id"], "x-account-secret": x.headers["x-account-secret"] }, body: x.body })).status, stuck);
+  m = (await mine())[0]; ok(s === 200 && m.sim.scores[5] === 4 && m.sim.scores[7] === 6, "a score changed and changed back stays as it was left, when the change in between arrives last", m.sim.scores);
+  for (const [pg, n] of [[A, "one"], [B, "two"]]) { await pg.evaluate(() => window.dispatchEvent(new Event("online"))); await pg.waitForTimeout(900); ok(await box(pg, 5).inputValue() === "4" && await box(pg, 7).inputValue() === "6", `and phone ${n} shows the same`); }
+  await B.unroute(/\/api\/account\/round$/); await box(A, 7).fill("5"); await until(async () => (await mine())[0].sim.scores[7] === 5); }
 await nothingOutdoor("half way, two phones", 1);
 
 // ---- finished

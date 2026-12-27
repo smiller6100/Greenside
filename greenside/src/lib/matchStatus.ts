@@ -44,6 +44,8 @@ export interface MatchStatus {
   projected: { A: number; B: number };
   /** CUP9: the match ended off the course — conceded by a side, or stopped at the Cup's finalize and decided by policy. */
   how?: "conceded" | "stopped-halved" | "stopped-asis";
+  /** Under way, but a golfer has no handicap yet: no score to show. */
+  waiting?: true;
 }
 
 export interface SegmentStatus {
@@ -89,6 +91,8 @@ export function matchStatus(r: MatchResult): MatchStatus {
   const holesTotal = r.holesTotal || d.n;
   const thru = r.holesPlayed;
   const base = { points: r.points, projected: r.projected, holesTotal, thru, ...(r.how ? { how: r.how } : {}) };
+
+  if (r.waiting && thru > 0) return { ...base, phase: "live", leader: null, outcome: null, margin: 0, remaining: holesTotal - thru, dormie: false, closedOut: false, waiting: true, score: "Handicap needed", detail: `thru ${thru}` };
 
   if (r.scoring === "nassau" && r.segments) {
     const nassau = r.segments.map((s) => ({ key: s.key, label: s.key === "total" ? "Overall" : s.label, status: segmentStatus(s.result) }));
@@ -139,6 +143,7 @@ export function matchStatus(r: MatchResult): MatchStatus {
 /** The status from one side's point of view: "2 UP", "2 DOWN", "AS", "Won 3&2", "Lost 1 UP", "Halved". */
 export function fromSide(st: MatchStatus, side: Side): { text: string; tone: Tone } {
   if (st.phase === "upcoming") return { text: "Not started", tone: "idle" };
+  if (st.waiting) return { text: st.score, tone: "idle" };
   if (st.nassau) {
     const pts = st.phase === "final" ? st.points : st.projected;
     const mine = pts[side], theirs = pts[side === "A" ? "B" : "A"];
@@ -158,6 +163,7 @@ export function fromSide(st: MatchStatus, side: Side): { text: string; tone: Ton
 /** Board wording with the team named: "USA 2 UP", "Europe win 3&2", "All square", "Halved". */
 export function withTeam(st: MatchStatus, teamName: (s: Side) => string): string {
   if (st.phase === "upcoming") return "Not started";
+  if (st.waiting) return st.score;
   if (st.nassau) {
     if (!st.leader) return st.phase === "final" ? `Halved ${st.score}` : `All square ${st.score}`;
     return `${teamName(st.leader)} ${st.phase === "final" ? "win" : "lead"} ${st.score}`;

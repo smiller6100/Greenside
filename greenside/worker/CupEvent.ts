@@ -33,7 +33,9 @@ import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
 import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck, type GrantPresenter } from "./facsec8"; // FACSEC8 (+ CTX9 presenter)
 import { cupBoardSummary } from "./facilitySummary.ts"; // COURSE-COMP
-import { lockMatchHcps } from "../src/lib/cupWhs.ts"; // CUP9 — versioned WHS handicaps, locked per match
+import { lockMatchHcps, lockDecided, hcpWaiting } from "../src/lib/cupWhs.ts";
+import { hcpUnset } from "../src/lib/hcp.ts";
+import { matchResultFor } from "../src/lib/cupState.ts"; // CUP9 — versioned WHS handicaps, locked per match
 import { cupConcede, cupStopPolicy, noHcp, setIndex } from "./cup9.ts"; // CUP9 — concessions, stopped-match policy, exact index
 import { publicCup } from "./publicSchemas.ts"; // CUP9 — PRIV8-style allowlist for every non-staff Cup payload
 import { cupCourseCorrect } from "./courseCorrect"; // PAR9
@@ -60,7 +62,7 @@ type CupState = {
   statsOn?: boolean;                           // commissioner opt-in: track putts & fairways
   statEntryMode?: "personal" | "group";        // who may record a player's stats (default personal)
   teams: { A: { name: string; color: string }; B: { name: string; color: string } };
-  roster: { id: string; name: string; hcp: number; hcpSet?: false; hx?: number; team: Side | null }[]; // hcpSet false: nobody has given one (hcp is then 0)
+  roster: { id: string; name: string; hcp: number; hcpSet?: false; hcp0?: true; hx?: number; team: Side | null }[]; // hcp0: not set, and the commissioner decided they play at 0. hcpSet false: nobody has given one (hcp is then 0)
   captains: { A: string | null; B: string | null }; // roster ids
   teamMode: "assign" | "draft"; // how players reach a team
   draft: { first: Side; turn: Side | null; started: boolean };
@@ -570,7 +572,7 @@ export class CupEvent implements DurableObject {
     await this.ctx.storage.put({ adminToken: "x" + [...b].map((x) => x.toString(16).padStart(2, "0")).join(""), fs8Retired: Date.now() });
   }
 
-  async save(state: CupState) { await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
+  async save(state: CupState) { if (!state.finalizedAt) lockDecided(state, (sid) => sessionCourse(state, sid)); await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
 
   // [F2 cup-pace] record a match's hole progression (server receipt time) when this Cup is attached to a club.
   _paceAttach: any = undefined;
@@ -825,7 +827,13 @@ export class CupEvent implements DurableObject {
         const p = state.roster.find((r) => r.id === data.id); if (!p) return;
         if (typeof data.name === "string") p.name = data.name.slice(0, 40);
         if (Number.isFinite(data.hcp)) { p.hcp = Math.round(data.hcp); setIndex(p, data.hcp); } // CUP9 exact index
-        else if (data.hcp === null) { p.hcp = 0; p.hcpSet = false; delete p.hx; }
+        else if (data.hcp === null) { p.hcp = 0; p.hcpSet = false; delete p.hx; delete p.hcp0; }
+        // The one way a golfer without a handicap plays at 0: the commissioner says so, and it is on record. It stays
+        // "not set" (never a scratch handicap) and can be taken back until their match has locked.
+        else if (typeof data.play0 === "boolean" && hcpUnset(p) && data.play0 !== (p.hcp0 === true)) {
+          if (data.play0) p.hcp0 = true; else delete p.hcp0;
+          state.audit = [...(state.audit || []), { ts: Date.now(), matchId: "", slot: "hcp0:" + p.id, hole: -1, from: null, to: data.play0 ? 0 : null, reason: "" }].slice(-60);
+        }
         if (data.team === "A" || data.team === "B" || data.team === null) {
           if (data.team !== p.team) {
             if (state.teamMode === "draft" && state.draft.turn) return deny("rosterUpdate", "The draft is on the clock — captains are picking teams.");
@@ -999,7 +1007,7 @@ export class CupEvent implements DurableObject {
         if (!isAdmin) return deny("cupFinalize", COMMISH_ONLY_MSG);
         const reason = String(data.reason || "").trim().slice(0, 140);
         if (data.reopen === true) { state.finalizedAt = null; delete (state as any).unfinished; } // CUP9: the stopped-match decision is re-made at the next finalize
-        else { if (!state.matches.length) return deny("cupFinalize", "There are no matches to finalize."); state.finalizedAt = Date.now(); const pol = cupStopPolicy(state, data.unfinished); if (pol) (state as any).unfinished = pol; } // CUP9
+        else { if (!state.matches.length) return deny("cupFinalize", "There are no matches to finalize."); if (state.matches.some((m: any) => hcpWaiting(state, m).length && matchResultFor(state, m).holesPlayed > 0 && !m.concede)) return deny("cupFinalize", "A match is waiting for a golfer's handicap. Set it, or choose Play at 0, under Players & teams."); state.finalizedAt = Date.now(); const pol = cupStopPolicy(state, data.unfinished); if (pol) (state as any).unfinished = pol; } // CUP9
         state.audit = [...(state.audit || []), { ts: Date.now(), matchId: "", slot: data.reopen ? "reopen" : "finalize", hole: -1, from: null, to: null, reason }].slice(-60);
         return this.save(state);
       }

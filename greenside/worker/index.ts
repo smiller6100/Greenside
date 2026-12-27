@@ -12,7 +12,7 @@ import { validLatLng } from "./geoValid"; // P10-F
 import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCards"; // P11-A/B
 import { applyTeeCards } from "./teeCards"; // tee categories
 import { courseGate, sandboxGate, namesSandbox } from "./compGate"; // P11-4 (review 3): one fail-closed gate
-import { handleFriends, endFriendship, findable } from "./friendRoutes"; // Workstream G
+import { handleFriends, endFriendship, lookUp } from "./friendRoutes"; // Workstream G
 import { handleInvites } from "./invites"; // P13-H
 import { handlePlays, reserveStart, commitStart } from "./plays"; // P13-K
 import { handleGolfFeed, noteEvent } from "./golfFeed"; // P14-C/D
@@ -3117,10 +3117,11 @@ const app = {
       if (rl.limited) return rlReject(rl);
       const rec: any = await (await credStub(env, uname).fetch("https://do/record")).json().catch(() => null);
       if (!rec || !rec.exists || !rec.accountId) return Response.json({ ok: true, found: false });
-      if (rec.accountId !== a.id && !(await findable(env, String(rec.accountId), a.id))) return Response.json({ ok: true, found: false }); // their discoverability choice
-      // Minimal identity lookup — just the display name, not the full card/history.
-      const idn: any = await (await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(rec.accountId)).fetch("https://do/ident")).json().catch(() => null);
-      const name = idn && idn.name ? String(idn.name).slice(0, 40) : uname;
+      // Their discoverability choice, and a block in either direction, answer like a name nobody has.
+      const idn: any = rec.accountId === a.id ? await (await a.stub.fetch("https://do/ident")).json().catch(() => null) : null;
+      const n = rec.accountId === a.id ? String(idn?.name || "").slice(0, 40) : await lookUp(env, a, String(rec.accountId), "username");
+      if (n == null) return Response.json({ ok: true, found: false });
+      const name = n || uname;
       return Response.json({ ok: true, found: true, id: rec.accountId, name, username: uname });
     }
 

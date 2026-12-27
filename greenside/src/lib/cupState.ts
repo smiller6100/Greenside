@@ -5,10 +5,10 @@
 // the board and the live match view all compute from one place. Unit-tested in
 // worker/cup_matchstatus_test.mjs.
 import { computeMatch, clinch, entityStrokes, type MatchResult, type Side } from "./cup";
-import { matchCalc, cupCourseHcp, CUP_CALC } from "./cupWhs"; // CUP9
+import { matchCalc, cupCourseHcp, hcpWaiting, CUP_CALC } from "./cupWhs"; // CUP9
 import { matchStatus, fromSide, formatInfo, type MatchStatus } from "./matchStatus";
 import { applyCorrections } from "./courseRecon"; // PAR9
-import { hcpUnset } from "./hcp";
+import { hcpUndecided } from "./hcp";
 
 // Demo course (par 72, SI 1–18) so a Cup can be created and tested instantly.
 export const DEMO_COURSE = {
@@ -63,7 +63,7 @@ export function matchStrokes(state: any, mt: any, byId: Record<string, any> = ro
   const snap = courseForSession(state, mt.sessionId);
   const { method, calc } = matchInputs(state, mt, byId);
   const { sideA, sideB } = sideInputs(state, mt, byId);
-  return entityStrokes({ format: mt.format, method, sideA, sideB, calc: calc || undefined }, snap.holes.map((h: any) => h.si));
+  return entityStrokes({ format: mt.format, method: hcpWaiting(state, mt).length ? "gross" : method, sideA, sideB, calc: calc || undefined }, snap.holes.map((h: any) => h.si));
 }
 // Points a single match can award: Nassau on a full 18 is worth 3 (front/back/total), otherwise 1.
 export function matchPointCapacity(state: any, mt: any): number {
@@ -89,7 +89,14 @@ export function matchResultFor(state: any, mt: any, byId: Record<string, any> = 
   const conc = mt.conc && typeof mt.conc === "object" ? mt.conc : undefined;
   const concededBy = mt.concede && (mt.concede.side === "A" || mt.concede.side === "B") ? mt.concede.side : null;
   const stop = state?.finalizedAt && (state.unfinished === "halve" || state.unfinished === "asis") ? state.unfinished : null;
-  return computeMatch({ format: mt.format, method, scoring, sideA, sideB, gross, course: { pars, sis }, calc: calc || undefined, conceded: conc, concededBy, stop });
+  const input = { format: mt.format, method, scoring, sideA, sideB, gross, course: { pars, sis }, calc: calc || undefined, conceded: conc, concededBy, stop };
+  // Nobody has given a golfer's handicap: the holes played are counted, but who won them is not known. (A side that
+  // concedes the match has lost it whatever the strokes.)
+  if (hcpWaiting(state, mt).length && !concededBy) {
+    const { segments: _s, how: _h, ...r } = computeMatch({ ...input, stop: null }), none = { A: 0, B: 0 }, text = r.holesPlayed ? "Handicap needed" : r.statusShort;
+    return { ...r, up: 0, leader: null, decided: false, final: false, dormie: false, label: r.holesPlayed ? text : r.label, statusShort: text, points: { ...none }, projected: { ...none }, holeResults: r.holeResults.map(() => null), waiting: true };
+  }
+  return computeMatch(input);
 }
 
 // ---- Cup standing -------------------------------------------------------------------------------
@@ -230,7 +237,7 @@ export function setupSteps(state: any): SetupStep[] {
   const sums = sessionSummaries(state);
   const startedAny = sums.some((s) => s.phase === "live" || s.phase === "complete");
   const st = cupStanding(state);
-  const noHcps = roster.filter(hcpUnset).length;
+  const noHcps = roster.filter(hcpUndecided).length;
   return [
     { key: "course", label: "Course & tees", done: courseDone, status: courseDone ? `${defCourse.name} · ${defCourse.holes.length} holes` : "Pick the real course" },
     { key: "teams", label: "Players & teams", done: teamsDone, status: roster.length === 0 ? "Invite golfers" : teamsDone ? `${roster.length} ${roster.length === 1 ? "player" : "players"} · ${noHcps ? `${noHcps} no handicap` : "all on teams"}` : `${roster.length} in · ${unassigned} to assign` },
