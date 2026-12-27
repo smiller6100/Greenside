@@ -142,7 +142,7 @@ ok(/Pine Hollow/.test(await A.pg.locator(".imp-course-nm").textContent()), "and 
 await cells.first().fill("3"); await A.pg.locator('.imp-field input[type="date"]').fill("2026-06-01");
 await A.pg.screenshot({ path: join(SHOTS12, "history_edit_round_390.png") });
 ok((await A.pg.locator(".imp-save").textContent()).trim() === "Save changes", "the action reads Save changes");
-await A.pg.locator(".imp-save").click();
+await A.pg.locator(".imp-save").click(); await A.pg.getByRole("button", { name: "Back to history" }).click();
 await A.pg.locator(".hist-card").first().waitFor({ timeout: 8000 }); await A.pg.waitForTimeout(600);
 const p2 = A.pg.locator(".hist-card", { hasText: "Pine Hollow" });
 ok((await p2.count()) === 1 && (await p2.locator(".hist-score b").textContent()).trim() === "88" && /Jun\s*1/.test(await p2.locator(".hist-date").textContent()), `the same round shows the corrected score and date, not a second copy (${await p2.locator(".hist-score b").textContent().catch(() => "")} · ${await p2.locator(".hist-date").textContent().catch(() => "")})`);

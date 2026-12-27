@@ -2502,10 +2502,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
   box-shadow:var(--elev-1); transition:transform .12s, box-shadow .12s; }
 .hist-import:active { transform:translateY(1px); box-shadow:none; }
 .imp-choose { display:flex; flex-direction:column; gap:12px; }
-.imp-holes { display:flex; align-items:center; gap:8px; }
-.imp-holes span { color:var(--mut); font-size:14px; }
-.imp-holes button { border:1px solid var(--line); background:var(--card); border-radius:8px; padding:5px 14px; cursor:pointer; }
-.imp-holes button.on { background:#4b7bc4; color:#fff; border-color:#4b7bc4; }
 .imp-opt { display:flex; align-items:center; gap:12px; text-align:left; border:1px solid var(--line); background:var(--card); border-radius:12px; padding:14px; cursor:pointer; color:#262e3a; }
 .imp-opt svg { color:#4b7bc4; flex:0 0 auto; }
 .imp-opt b { display:block; font-size:15px; }
@@ -2524,14 +2520,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
    defined field surface, and let the native control follow the appearance's color-scheme. */
 .imp-field input { border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:15px; color:var(--ink); background:var(--card); color-scheme:inherit; }
 .imp-field input::-webkit-datetime-edit, .imp-field input::-webkit-datetime-edit-fields-wrapper { color:var(--ink); }
-.imp-grid-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
-.imp-grid { border-collapse:collapse; font-size:13px; }
-.imp-grid th, .imp-grid td { border:1px solid #f0f1f3; padding:2px; text-align:center; }
-.imp-grid th { background:var(--card); color:var(--mut); font-weight:600; min-width:26px; padding:5px 3px; }
 .imp-pname { width:84px; border:0; font-weight:600; padding:4px; font-size:13px; }
-.imp-cell { width:30px; border:0; text-align:center; padding:6px 0; font-size:14px; background:transparent; }
-.imp-cell.unc { background:#fdf1e7; outline:1px solid #e9b887; border-radius:4px; }
-.imp-tot { font-weight:700; background:var(--card); min-width:34px; }
 .imp-save { border:0; background:#4b7bc4; color:#fff; font-weight:600; border-radius:10px; padding:12px; font-size:15px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:7px; }
 .imp-save:disabled { opacity:.5; }
 .imp-cancel { border:0; background:transparent; color:var(--mut); font-size:13px; cursor:pointer; }
@@ -2543,12 +2532,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .st-pb-l { font-size:13px; font-weight:600; color:#262e3a; }
 .st-pb-s { font-size:11px; color:var(--mut); }
 .hist-more { width:100%; border:1px solid var(--line); background:var(--card); color:#4b7bc4; font-weight:600; border-radius:10px; padding:10px; margin-top:8px; cursor:pointer; }
-.imp-dupopts { display:flex; gap:6px; margin-top:6px; }
-.imp-dupopts button { border:1px solid #e9b887; background:var(--card); color:#8a4b2b; border-radius:7px; padding:4px 10px; font-size:12px; cursor:pointer; }
-.imp-dupopts button.on { background:#8a4b2b; color:#fff; }
-.imp-grid tr.imp-me { background:#f1f4f8; }
-.imp-merow { width:24px; height:24px; border:1px solid var(--line); border-radius:6px; background:var(--card); cursor:pointer; display:flex; align-items:center; justify-content:center; color:#4b7bc4; }
-.imp-merow.on { background:#4b7bc4; border-color:#4b7bc4; color:#fff; }
 
 .pf-build { text-align:center; color:#a0a5ac; font-size:11px; padding:8px 0 16px; }
 
@@ -2729,35 +2712,12 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* ---- Import: mobile-friendly hole-by-hole entry (no horizontal scrolling) ---- */
 .ihe { margin-top: 4px; }
-.ihe-prog { position: sticky; top: 0; z-index: 2; background: var(--cream, #f7f4ec); padding: 6px 0 8px; display: flex; flex-direction: column; gap: 6px; }
-.ihe-prog span { font-size: 13px; font-weight: 700; color: var(--pine); }
-.ihe-bar { height: 5px; border-radius: 999px; background: rgba(34,77,143,.12); overflow: hidden; }
-.ihe-bar > div { height: 100%; background: var(--pine); border-radius: 999px; transition: width .2s; }
-.ihe-list { display: flex; flex-direction: column; gap: 7px; }
-.ihe-row { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 7px 10px; }
-.ihe-hd { flex: none; width: 56px; display: flex; flex-direction: column; line-height: 1.05; }
-.ihe-hd b { font-family: var(--font-display); font-size: 18px; color: var(--pine); }
-.ihe-hd em { font-style: normal; font-size: 11px; color: var(--mut); }
-.ihe-inputs { flex: 1; display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-.ihe-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.ihe-cell.solo { flex: 1; align-items: flex-end; }
-.ihe-pl { font-size: 10.5px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .04em; }
-.ihe-cell.me .ihe-pl { color: var(--pine); }
-.ihe-step { display: flex; align-items: center; gap: 4px; }
-.ihe-step button { width: 36px; height: 40px; border: 1px solid var(--line); background:var(--card); border-radius: 9px; font-size: 20px; font-weight: 700; color: var(--pine); cursor: pointer; line-height: 1; display: flex; align-items: center; justify-content: center; }
-.ihe-step input { width: 44px; height: 40px; text-align: center; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 18px; font-weight: 700; color: var(--pine); background:var(--card); }
-.ihe-step input.unc { border-color: #d08a00; background: rgba(208,138,0,.08); }
 .ihe-players { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
 .ihe-players-lbl { font-size: 12px; color: var(--mut); font-weight: 600; }
 .ihe-phd { display: flex; align-items: center; gap: 9px; border: 1px solid var(--line); border-radius: 11px; padding: 5px 9px; background: var(--card); }
 .ihe-phd.on { border-color: var(--pine); background: rgba(34,77,143,.05); }
 .ihe-phd .imp-pname { flex: 1; border: none; background: transparent; font: inherit; font-weight: 600; color: var(--pine); outline: none; }
 .ihe-ptot { font-weight: 800; color: var(--pine); min-width: 24px; text-align: right; }
-/* Desktop: lay holes out in an efficient multi-column full card. */
-@media (min-width: 720px) {
-  .ihe-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-}
-.ihe-step button:disabled { opacity: .3; cursor: default; }
 
 /* ---- Account: GS2 appearance picker ---- */
 .pf-appr { display: flex; flex-direction: column; gap: 9px; }
@@ -4945,8 +4905,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .imp-opt svg { color: var(--primary); }
 :root:not([data-appearance^="apex"]) .imp-opt svg { color: var(--ivory-accent); }
 .imp-opt b { color: var(--ink); }
-.imp-holes button { min-width: 52px; min-height: 40px; color: var(--ink); font: inherit; font-weight: 700; border-radius: 10px; }
-.imp-holes button.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 :root[data-appearance^="apex"] .imp-err { background: color-mix(in srgb, var(--over) 14%, transparent); color: var(--ink); border-color: color-mix(in srgb, var(--over) 45%, transparent); }
 :root[data-appearance^="apex"] .imp-warn, :root[data-appearance^="apex"] .imp-dup { background: color-mix(in srgb, var(--select) 12%, transparent); color: var(--ink); border-color: color-mix(in srgb, var(--select) 40%, transparent); }
 /* PA-03 — Account > Privacy & data: device-round names were #1d2b22 on forest (1.03:1); list hairlines were
@@ -6964,7 +6922,6 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .addp { min-height: 44px; }
 .mybag-unit button { min-height: 44px; min-width: 48px; font: inherit; font-size: 13.5px; font-weight: 700; }
 .pf-friend-x { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 11px; }
-.imp-holes button { min-height: 44px; }
 .imp-cancel { min-height: 44px; width: 100%; font: inherit; font-size: 14px; font-weight: 600; }
 /* Package 13 M: simulator golf (screens/SimRound.tsx, components/SimBits.tsx). Tokens only. */
 .sim .imp-choose { gap: 10px; }
@@ -7503,7 +7460,6 @@ button.fr-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .pl .ghostbtn { min-height: 48px; }
 .pl .disclose + .primary, .pl .pl-more + .primary { margin-top: 18px; }
 .pl-homebtn { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; }
-.cmp-toggle { margin: 14px 0 16px; border-top: 1px solid var(--line); }
 
 /* ---------- [P15-LIVE] Live Course: a status line, the view switch, then the course ---------- */
 .lc { display:flex; flex-direction:column; gap:8px; min-width:0; }

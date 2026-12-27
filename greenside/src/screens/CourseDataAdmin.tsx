@@ -160,7 +160,7 @@ export default function CourseDataAdmin() {
       </nav>
       <main className={`cda-main ${sec === "course" && (route.seg[2] || "scorecard") === "map" ? "wide" : ""}`}>
         {err && <p className="err" role="alert">{err} <button className="ghostbtn sm" onClick={() => void reload()}>Try again</button></p>}
-        {sec === "" && <Dashboard dash={dash} adminKey={key} />}
+        {sec === "" && <Dashboard dash={dash} adminKey={key} onReset={reload} />}
         {sec === "" && access && access.accounts && (!who || who.role === "owner") && <Administrators adminKey={key} me={who ? who.account : ""} />}
         {sec === "" && dash && <SystemPanel adminKey={key} />}{/* GAP-4h: read-only readiness + health, owner review lists */}
         {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
@@ -180,12 +180,12 @@ function Tile({ n, label, to, tone }: { n: number | string; label: string; to?: 
   return to != null ? <button className={`cda-tile ${tone || ""}`} onClick={() => go(to)}>{body}<ChevronRight size={16} className="cda-tile-go" /></button> : <div className={`cda-tile ${tone || ""}`}>{body}</div>;
 }
 
-function Dashboard({ dash, adminKey }: { dash: any; adminKey: string }) {
+function Dashboard({ dash, adminKey, onReset }: { dash: any; adminKey: string; onReset: () => void }) {
   const [imp, setImp] = useState<any>(null);
   useEffect(() => { fetch("/api/admin/osm-import", { headers: { "x-admin-key": adminKey } }).then((r) => r.json()).then(setImp).catch(() => {}); }, [adminKey]);
   if (!dash) return <p className="hint left"><span className="spin xs" /> Loading the dashboard…</p>;
   const c = dash.counts, p = dash.provider;
-  const resetUsage = async () => { if (!(await askConfirm("Reset all usage counts? This clears the rounds and scans totals (used before launch to clear test data).", { confirmLabel: "Reset counts" }))) return; await fetch("/api/admin/stats/reset", { method: "POST", headers: { "x-admin-key": adminKey } }).catch(() => {}); onRefresh(); };
+  const resetUsage = async () => { if (!(await askConfirm("Reset all usage counts? This clears the rounds and scans totals (used before launch to clear test data).", { confirmLabel: "Reset counts" }))) return; await fetch("/api/admin/stats/reset", { method: "POST", headers: { "x-admin-key": adminKey } }).catch(() => {}); onReset(); };
   return (
     <div data-testid="cda-dashboard">
       <div className="cda-h"><h1>Dashboard</h1></div>

@@ -1,4 +1,4 @@
-// Simulator golf — the round being entered on screens/SimRound.tsx: a scanned card or an empty one, corrected by the
+// Simulator golf — the round being entered (screens/ImportRound.tsx, SimRound.tsx): a scanned card or an empty one, corrected by the
 // golfer, and only then a record. Pure and unit-tested. Everything is keyed by hole number, so switching between 18,
 // front 9 and back 9 loses nothing until the round is saved.
 import { cleanSim, grossRange, isSimTotalOnly, isSimulator, openSim, parRange, sealSim, simSettings, stampSim, type SimInfo, type SimStat } from "./simRecord";
@@ -53,7 +53,7 @@ export function draftFromScan(scan: SimScan, row: number): SimDraft {
 export function draftFromRecord(r: any): SimDraft | null {
   if (!isSimulator(r)) return null;
   const s = r.sim as SimInfo; const nums = (s.course || []).map((h) => h.num);
-  const d = emptyDraft(s.holes === 18 ? "18" : nums[0] >= 10 ? "back" : "front");
+  const d = emptyDraft(s.holes === 18 ? "18" : nums[0] >= 10 || (s.totalOnly && r.courseLayout === "back9") ? "back" : "front");
   const pick = (k: "par" | "si" | "yards") => from<number>(nums, s.course.map((h) => h[k]));
   Object.assign(d, { course: String(r.courseName || ""), courseId: r.courseId || null, layout: r.courseLayout || null, teeName: r.teeName || null, platform: s.platform || "", putting: s.putting || "", gimmies: !!s.gimmies, mulligans: !!s.mulligans });
   if (s.totalOnly) return { ...d, mode: "total", gross: String(s.gross ?? ""), parTotal: s.par != null ? String(s.par) : "" };
@@ -69,7 +69,7 @@ export function withCourse(d: SimDraft, pick: { id: string | null; name: string;
   return { ...d, course: pick.name, courseId: pick.id, layout: pick.layout || null, teeName: pick.teeName || null, side: typed ? d.side : (usual as Side), par, si: fill(d.si, pick.si), yards: fill(d.yards, pick.yards), parFrom: keep ? d.parFrom : Object.keys(par).length ? "course" : "" };
 }
 
-// ---- the "Simulator round" switch on Add a past round: what was already entered goes along, both ways -------------------
+// ---- a golfer's row as an outdoor review and back (lib/pastCard.ts) ------------------------------------------------------
 type Pick9 = { id: string | null; name: string; holeNums: number[]; pars: (number | null)[] | null; si: (number | null)[] | null; yards: (number | null)[] | null; teeName?: string; layout?: string | null };
 export function draftFromReview(rv: ReviewModel, row: number, pick: Pick9 | null, stats: ByHole<SimStat>, kept: SimDraft | null): SimDraft {
   const cells = rv.players[row]?.cells || []; const nums = cells.map((c) => c.hole);
@@ -79,8 +79,8 @@ export function draftFromReview(rv: ReviewModel, row: number, pick: Pick9 | null
   if (cells.some((c) => c.value != null)) d.mode = "holes";
   return d;
 }
-export function reviewFromDraft(d: SimDraft, name: string): { review: ReviewModel; stats: ByHole<SimStat>; pick: any } {
-  const nums = sideHoles(d.side); const row = (o: ByHole<number>) => (nums.some((n) => o[n] != null) ? nums.map((n) => o[n] ?? null) : null);
+export function reviewFromDraft(d: SimDraft, name: string, nums: number[] = sideHoles(d.side)): { review: ReviewModel; stats: ByHole<SimStat>; pick: any } {
+  const row = (o: ByHole<number>) => (nums.some((n) => o[n] != null) ? nums.map((n) => o[n] ?? null) : null);
   const pars = row(d.par); const stats: ByHole<SimStat> = {};
   for (const n of nums) if (d.stats[n]) { const { gir: _g, ...c } = d.stats[n]; if (Object.keys(c).length) stats[n] = c; }   // an outdoor round works its greens out from the putts
   return { stats, review: { course: d.course, holes: nums.length, anyUncertain: nums.some((n) => d.unsure[n]), players: [{ name, cells: nums.map((n) => ({ hole: n, value: d.scores[n] ?? null, uncertain: !!d.unsure[n] })) }] },

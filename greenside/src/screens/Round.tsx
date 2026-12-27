@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
+import { eligibleForHandicapInput } from "../lib/history"; // the same rounds My stats counts
 import { adviceRestricted } from "../lib/adviceRule";
 import { askConfirm } from "../components/ui/ask9"; // GAP-4c
 import { HeldRoundScores } from "../components/HeldScores"; // changes a closed round could not take
@@ -326,7 +327,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   const [joinSeed] = useState(() => {
     let name = "", hcp = "";
     try { name = String(getAccount()?.name || localStorage.getItem("gs:selfName") || "").trim().slice(0, 24); } catch { /* */ }
-    try { const h = estimateHandicap(roundDiffs(JSON.parse(localStorage.getItem("gs:rounds") || "[]"))); if (h) hcp = String(Math.max(0, Math.round(h.index))); } catch { /* */ }
+    try { const h = estimateHandicap(roundDiffs(eligibleForHandicapInput(JSON.parse(localStorage.getItem("gs:rounds") || "[]")))); if (h) hcp = String(Math.max(0, Math.round(h.index))); } catch { /* */ }
     if (!hcp) { try { const sd = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); if (sd && Number(sd.index) >= 0) hcp = String(Math.round(Number(sd.index))); } catch { /* */ } }
     return { name, hcp };
   });
