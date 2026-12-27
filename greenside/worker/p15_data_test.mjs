@@ -2,7 +2,7 @@
 // (never changed), on ANY course; and a round GS2 cannot trust for a handicap stays in the golfer's history and stats.
 // The courses here are made up. BUNDLE is not needed: the modules are built from the source under test (SRC=<root>).
 import { build } from "esbuild";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -55,6 +55,8 @@ const inH = (r) => H.eligibleForHandicap(r), inS = (r) => H.eligibleForIndividua
 { const r = rd(course(18, (h) => (h.num === 4 ? { ...h, par: null } : h)), sc(1, 18)); ok(!inH(r) && shown(r) && H.eligibleForGrossStats([r]).length === 1 && /not known/.test(why(r)), "an unknown par: out of the estimate, still in history and gross bests"); }
 { const r = rd(course(18, ({ yards, ...h }) => { void yards; return h; }), sc(1, 18)); ok(inH(r) && quiet(r), "a card with real pars and no yardages still counts: nothing about it is in doubt"); }
 { const r = rd(course(18, (h) => (h.num === 8 ? { ...h, par: 4 } : h)), sc(1, 18)); ok(inH(r), "a long but possible par 4 still counts: a maybe is not a reason to drop a golfer's round"); }
+{ const c = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/corpus_p12/p12_legend_bristlecone_card.json"), "utf8")); const l = c.tees.map((t) => [t.name, t.yards.map((yards, i) => ({ num: i + 1, par: c.rows[t.parRow][i], si: c.rows[t.siRow][i], yards }))]);
+  const out = l.filter(([, h]) => !inH(rd(h, sc(1, 18)))).map(([n]) => n); ok(l.length === 7 && Math.min(...l.map(([, h]) => h[2].yards)) < 100 && !out.length, `every tee of an official card counts, down to a par 5 of 95 yards from the junior tee (left out: ${out})`); }
 { const r = rd(course(), sc(1, 18), { provisional: true, src: "outing" }); ok(!inH(r) && shown(r), "an unconfirmed managed result is not used"); }
 { const l = [rd(course(), sc(1, 18)), rd(course(), sc(1, 18)), rd(course(), sc(1, 13))]; ok(G.estimateHandicap(G.roundDiffs(H.eligibleForHandicapInput(l))) === null, "two whole rounds and a 13-hole one do not make an estimate"); }
 console.log(`\np15_data: ${PASS} passed, ${FAIL} failed`); process.exit(FAIL ? 1 : 0);

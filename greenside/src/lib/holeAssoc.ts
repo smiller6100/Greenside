@@ -795,13 +795,6 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
     if (!ms.hasGreen) add("green-missing", "review", "no green mapped", ms.ref);
     if (!ms.hasTee) add("tee-missing", "review", "no tee mapped", ms.ref);
   }
-  // P15 — the map source states a par of its own on this hole and the scorecard states another. A question about ONE of
-  // them, for a person: never a par change, never evidence against the map (assocReport decides that), and not asked
-  // when so many differ that this may be another course's card (course-mismatch says so).
-  if (card && card.length >= 3 && !amb) {
-    const mss = m.holes.map((h: any) => measureHole(h)) as HoleMeasure[], pc = parTagConflicts(mss, card), said = new Set(out.filter((x) => x.code === "card-par-doubt").map((x) => x.hole));
-    if (pc.against.length <= parTagSlack(pc.tagged)) for (const n of pc.against) if (!said.has(n)) add("card-par-doubt", "review", `the scorecard says par ${card.find((c) => Number(c.num) === n)?.par}, OpenStreetMap says par ${mss.find((x) => x.ref === n)?.osmPar}: check the club's current card`, n);
-  }
   if (!card || card.length < 3) {
     const un = m.holes.filter((h: any) => !Number.isFinite(Number(h?.ref)) || h?.ref == null).length;
     if (un) add("hole-unnumbered", "review", `${un} mapped hole${un > 1 ? "s have" : " has"} no hole number` + numNote(m));
@@ -831,6 +824,14 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
   // WCA — not rejected is not validated: golfers are shown no distances from this map. ONE task for the course and
   // layout; it closes only when a later check positively validates the map or a person verifies it.
   else if (!i.verified && !accepted && !amb && rep.validated !== true && !adminTied(m)) add("map-unvalidated", "block", `golfers are shown no distances from this map: ${rep.issues.filter((x) => !/^(duplicate mapped|no mapped hole for|\d+ mapped holes? ha)/.test(x)).slice(-1)[0] || "nothing positively ties it to the scorecard"}`);
+  // P15 — the map source states a par of its own on this hole and the scorecard states another. A question about ONE of
+  // them, for a person: never a par change, never evidence against the map (assocReport decides that), and not asked
+  // when so many differ that this may be another course's card (course-mismatch says so), nor on a hole already listed
+  // as in conflict: that question covers it.
+  if (!amb) {
+    const mss = m.holes.map((h: any) => measureHole(h)) as HoleMeasure[], pc = parTagConflicts(mss, card), said = new Set(out.filter((x) => x.hole != null && ["card-par-doubt", "verified-conflict", "verified-conflict-resolved", "hole-fails-card"].includes(x.code)).map((x) => x.hole));
+    if (pc.against.length <= parTagSlack(pc.tagged)) for (const n of pc.against) if (!said.has(n)) add("card-par-doubt", "review", `the scorecard says par ${card.find((c) => Number(c.num) === n)?.par}, OpenStreetMap says par ${mss.find((x) => x.ref === n)?.osmPar}: check the club's current card`, n);
+  }
   if (rep.suggestion) add("numbering-suggestion", "review", rep.suggestion.detail);
   return out;
 }

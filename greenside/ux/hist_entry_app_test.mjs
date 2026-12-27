@@ -18,9 +18,9 @@ await mf.ready;
 
 const PARS18 = [4,4,3,5,4,4,3,5,4, 4,4,3,5,4,4,3,5,4];
 const mk18 = (id, name, pars) => ({ id, name, where: "Menomonee Falls, WI", lat: 43.17, lng: -88.17,
-  holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: pars[i], si: i + 1, yards: 350 })),
-  tees: [{ name: "White", rating: 70.1, slope: 124, holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, yards: 350 })) },
-         { name: "Blue", rating: 72.3, slope: 131, holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, yards: 375 })) }], defaultTee: "White" });
+  holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: pars[i], si: i + 1, yards: pars[i] === 3 ? 165 : 350 })), // a par 3 of 350 yards is a card in doubt, which the handicap estimate leaves out (P15)
+  tees: [{ name: "White", rating: 70.1, slope: 124, holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, yards: pars[i] === 3 ? 165 : 350 })) },
+         { name: "Blue", rating: 72.3, slope: 131, holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, yards: pars[i] === 3 ? 180 : 375 })) }], defaultTee: "White" });
 const WANAKI = mk18("wanaki1", "Wanaki Golf Course", PARS18);
 const PARTIAL = mk18("partial1", "Partial Par GC", PARS18.map((p, i) => (i < 15 ? p : null))); // last 3 holes missing par
 const NINE = { id: "nine1", name: "Pine Nine", where: "Hartland, WI", lat: 43.1, lng: -88.3,

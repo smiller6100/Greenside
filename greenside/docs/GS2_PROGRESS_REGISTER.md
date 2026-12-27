@@ -22,9 +22,11 @@ Reviewed candidate `16ea5ee`. Production stays `0e5f7df` (Package 14), which is 
 - Merrill Hills 17: stored par 4. The club's 2026 card (`worker/fixtures/corpus/legend_merrillhills_2026.json`: par 5 men and ladies, 537 from Black, stroke index 2, total 72), OpenStreetMap (par 5, read 2026-12-27) and the owner agree on par 5. Several stored yardages and stroke indexes also differ from that card. Ready for the owner to correct from the card.
 - Ironwood, The Meath: stored par 4 3 4 4 5 3 5 4 4. The owner's photo of the card: 4 3 4 4 4 5 3 5 4 (holes 5 to 8 differ). GS2 already questions 6 and 7, where yardage rules the par out. The stored position is in Ohio; the club is in Sussex, Wisconsin. The Callow and Birr yardages differ between sources and stay unresolved.
 
-**Test expectations changed:** the "Pace targets saved" message is "Pace settings saved" (the same button now also stops sharing). None was relaxed.
+**Test expectations changed:** none was relaxed. Test cards that were impossible as golf now look like real ones: `xscreen_consistency` and `wsg_friends` (eighteen par 4s, which is how a provider's missing par arrives; the friends check now compares each hole with its own par) and `past_card`, `hist_entry_app`, `sim_live_app` (par 3s of 303 to 385 yards). `privx_matrix` lists the new internal archive message and proves no public address reaches it. `phase0_integration`'s stand-in for the server platform gained the one real method the Cup now uses.
 
-**Limits.** Reopening a final week or Cup withdraws its final status, so it can then be deleted; a reopening is recorded. A long but possible par 4 on a course with no map par is not questioned. Position is checked for US addresses only. Physical iPhone: not tested.
+**Found by the regression and repaired:** when a golfer withdrew while a board was being built, the round was gone but its anonymous tracking number was still in that one answer. Marks, sightings, numbers and links of a round that has left now leave with it.
+
+**Limits.** Reopening a final week or Cup withdraws its final status, so it can then be deleted; a reopening is recorded. A long but possible par 4 on a course with no map par is not questioned. The estimate treats a par 3 over 280 yards from a full-length tee as in doubt (the owner's existing limit); the few real ones are left out of it. Position is checked for US addresses only. Physical iPhone: not tested.
 
 ## Package 15: Site-Wide Refinement and Live Course Operations (development only; NOT deployed; for ChatGPT's review and the owner's authorization)
 

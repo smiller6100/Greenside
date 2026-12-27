@@ -9,7 +9,9 @@ import { roundDiffs, estimateHandicap, fmtIndex } from "../golf_bundle.mjs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
 
-const holes = (from, to, par = 4) => Array.from({ length: to - from + 1 }, (_, i) => ({ num: from + i, par }));
+// a real card has par 3s and par 5s (every hole par 4 is a provider's placeholder, which the estimate leaves out: P15)
+const PARS = [4, 5, 3, 4, 4, 3, 4, 5, 4, 4, 5, 3, 4, 4, 3, 4, 5, 4];
+const holes = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => ({ num: from + i, par: PARS[from + i - 1] }));
 const scoresFor = (from, to, s) => { const o = {}; for (let n = from; n <= to; n++) o[n] = s; return o; };
 const round = (code, s, date) => ({ code, me: "p1", endedAt: date, savedAt: date, course: holes(1, 18), scores: { p1: scoresFor(1, 18, s) } });
 

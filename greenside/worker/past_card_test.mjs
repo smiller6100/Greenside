@@ -5,7 +5,8 @@ import { CARDS, PAR, SI } from "./fixtures/sim_cards.mjs";
 let pass = 0, fail = 0; const T = (n, c, d) => { if (c) pass++; else { fail++; console.log("FAIL:", n, d === undefined ? "" : JSON.stringify(d).slice(0, 400)); } };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b), NUMS = PAR.map((_, i) => i + 1), at = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
 const DAY = "2026-08-02", TODAY = "2026-12-27", WHEN = at(2026, 8, 2), SAVE = { whenTs: WHEN, name: "Ana", acct: "a1" };
-const part = (layout, from, to) => ({ id: "c1", version: "7", name: "Alder Creek", holeNums: NUMS.slice(from, to), pars: PAR.slice(from, to), parsComplete: true, si: SI.slice(from, to), yards: NUMS.slice(from, to).map((n) => 300 + n), teeName: "Blue", rating: layout === "18" ? 71.2 : null, slope: layout === "18" ? 128 : null, layout, holes: to - from });
+// yardages a real card could print: a par 3 at 303 yards is a card in doubt, which the handicap estimate leaves out (P15)
+const part = (layout, from, to) => ({ id: "c1", version: "7", name: "Alder Creek", holeNums: NUMS.slice(from, to), pars: PAR.slice(from, to), parsComplete: true, si: SI.slice(from, to), yards: NUMS.slice(from, to).map((n) => ({ 3: 150, 4: 300, 5: 500 })[PAR[n - 1]] + n), teeName: "Blue", rating: layout === "18" ? 71.2 : null, slope: layout === "18" ? 128 : null, layout, holes: to - from });
 const sides = { 18: part("18", 0, 18), front9: part("front9", 0, 9), back9: part("back9", 9, 18) }, course = (l) => ({ ...sides[l], sides });
 const choose = (c, pick, sim) => M.setCourse(c, M.planCourse(c, pick, sim, false), sim);
 const fill = (c, scores) => ({ ...c, rows: c.rows.map((r, i) => (i ? r : NUMS.reduce((x, n) => (scores[n] ? M.withScore(x, n, scores[n]) : x), r))) });

@@ -23,7 +23,7 @@ class FakeStorage {
   async list(opts: any = {}) { const out = new Map(); for (const k of [...this.m.keys()].sort()) { if (!opts.prefix || k.startsWith(opts.prefix)) out.set(k, structuredClone(this.m.get(k))); } return out; }
   async setAlarm() {/* no-op */} async getAlarm() { return null; } async deleteAlarm() {/* no-op */}
 }
-class FakeState { constructor(public storage: FakeStorage, public id: any) {} acceptWebSocket() {} getWebSockets() { return []; } }
+class FakeState { constructor(public storage: FakeStorage, public id: any) {} async blockConcurrencyWhile(f: () => Promise<any>) { try { return await f(); } catch { return undefined; /* this stand-in has no SQL: such an object fails at its first use, as before */ } } acceptWebSocket() {} getWebSockets() { return []; } }
 
 type NS = { idFromName(n: string): any; get(id: any): any; __failOnce(sub: string): void; __storages: Map<string, FakeStorage> };
 function makeNamespace(DOClass: any, env: any): NS {

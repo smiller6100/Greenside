@@ -18,7 +18,7 @@ const SHOT = process.env.SHOTS !== "0", DIR = process.env.SHOT_DIR || shotDir();
 const app = await startApp(await freePort(process.env.SIM_PORT)); const { base, api } = app;
 const ANA = await app.signup("ana_live", "Ana Ruiz"), BEN = await app.signup("ben_live", "Ben Ross");
 const NUMS = PAR.map((_, i) => i + 1), by = (a) => Object.fromEntries(a.map((v, i) => [i + 1, v]));
-const holesOf = (y) => NUMS.map((n) => ({ num: n, par: PAR[n - 1], si: n, yards: y + n }));
+const holesOf = (y) => NUMS.map((n) => ({ num: n, par: PAR[n - 1], si: n, yards: PAR[n - 1] === 3 ? y + n - 210 : y + n })); // a par 3 of 385 yards is a card in doubt, which the handicap estimate leaves out (P15)
 const COURSE = { id: "simreal1", name: "Alder Creek", where: "Ashford", lat: 40.1, lng: -80.2, holes: holesOf(380), defaultTee: "Blue", tees: [{ name: "Blue", total: 6900, holes: holesOf(380), rating: 72.1, slope: 130 }, { name: "White", total: 6100, holes: holesOf(330), rating: 69.5, slope: 121 }] };
 for (const i of [1, 2, 3, 4]) { const at = Date.parse(`2026-10-0${i}T17:00:00Z`); ok((await api("/api/account/round", ANA, { code: `LIVOUT${i}`, me: "p1", savedAt: at, endedAt: at, name: "Alder Creek", courseName: "Alder Creek", course: holesOf(380), players: [{ id: "p1", name: "Ana", hcp: 10 }], scores: { p1: by(PAR.map((p, k) => p + (k < 12 + i ? 1 : 0))) }, stats: { p1: { 1: { putts: 2, fir: true } } }, teamMode: "individual" }, "PUT")).ok === true, "setup: an outdoor round"); }
 await api("/api/friends/request", BEN, { username: "ana_live" }); await api("/api/friends/respond", ANA, { id: BEN.id, accept: true });

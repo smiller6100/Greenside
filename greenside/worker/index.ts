@@ -3425,6 +3425,11 @@ const app = {
         return gone.size ? rounds.filter((r: any) => r._club || (!gone.has(String(r.code || "").toUpperCase()) && !gone.has(String(r._parent || "").toUpperCase()))) : rounds; // CUP9: a private tournament's child rounds leave with it // [INTEL-NAV] a club-owned Cup needs no share
       } catch { return rounds.filter((r: any) => !r.paceOnly || r._club); } // re-check unavailable: fail closed for shared rounds
     };
+    /** What was read or numbered before the re-check, without the rounds the re-check took out: a round that has left
+     *  leaves no mark, sighting, tracking number or link in the same answer either. Keys are "<code>:<group>". */
+    const leftOut = (before: any[], after: any[]) => { const left = new Set(after.map((r: any) => r?.code)), out = new Set<string>(before.map((r: any) => String(r?.code || "")).filter((c) => c && !left.has(c)));
+      return { keys: <T,>(m: Record<string, T> | null | undefined): Record<string, T> => (out.size ? Object.fromEntries(Object.entries(m || {}).filter(([k]) => !out.has(k.slice(0, k.indexOf(":"))))) as Record<string, T> : m || {}),
+        links: (l: any[]) => (out.size ? (l || []).filter((x: any) => !out.has(String(x?.code || ""))) : l || []) }; };
     const orgFwd = (orgId: string, sub: string, actorId: string, bodyObj?: any) =>
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
 
@@ -4118,8 +4123,8 @@ const app = {
       // F-D — server-side tracking numbers (stable while the group is active) for the staff "TV #".
       // P15: everything that has to be waited for comes first, then the consent re-check, then only arithmetic: a
       // withdrawal can no longer land between the re-check and the answer.
-      const tv = await tvAssign(orgId, rounds0), amap = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV] shared projections reach staff under an alias, never their code
-      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent]
+      const tv0 = await tvAssign(orgId, rounds0), amap = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV] shared projections reach staff under an alias, never their code
+      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request), still = leftOut(rounds0, rounds), tv = still.keys(tv0 as Record<string, any>); // [WS-CID consent]
       // [INTEL-NAV] the format-agnostic operational summary (de-duplicated counts, measured / reported / score-entry /
       // estimate evidence per group) computed server-side from the same field the TV uses.
       const settingsB = normPaceSettings(view.pace);
@@ -4129,7 +4134,7 @@ const app = {
       const intel = { ...intelSummary(rounds as IntelRound[], [...fieldB.groups, ...fieldB.waiting], fieldB.bottlenecks, tv, (rounds0 as any)._dedup || { objects: 0, groups: 0, merged: [] }),
         live: { keys: fieldB.groups.map((g) => g.key), waiting: fieldB.waiting.map((g) => g.key), quiet: fieldB.quiet } };
       // F3 — never cache or retain a GPS board response across org/account changes.
-      return Response.json(scrubCodes({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, seen: view.rangerSeen || {}, tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: view.paceLinks || [], rounds: clientRounds(rounds), intel }, amap), { headers: { "cache-control": "no-store" } });
+      return Response.json(scrubCodes({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: still.keys(view.ranger), seen: still.keys(view.rangerSeen), tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: still.links(view.paceLinks), rounds: clientRounds(rounds), intel }, amap), { headers: { "cache-control": "no-store" } });
     }
 
     // F-D — PUBLIC clubhouse TV board. Returns ONLY the minimal TvPayload (anonymous tracking number, hole,
@@ -4141,8 +4146,8 @@ const app = {
     // labelled on the display itself through its existing notes line. `info` comes from the display key or the member.
     const publicBoard = async (orgId: string, info: any) => {
       const rounds0 = await loadOrgRounds(orgId, String(info.env || "prod"), info.events || [], { positions: true, progress: true, links: info.links, since: Date.now() - TV_KEEP_MS, sim: info.sim });
-      const tv = await tvAssign(orgId, rounds0);
-      const rounds = await consentRecheck(orgId, info.wdEpoch || 0, rounds0, request); // [WS-CID consent] last wait before the answer (P15)
+      const tv0 = await tvAssign(orgId, rounds0);
+      const rounds = await consentRecheck(orgId, info.wdEpoch || 0, rounds0, request), tv = leftOut(rounds0, rounds).keys(tv0 as Record<string, any>); // [WS-CID consent] last wait before the answer (P15)
       const settings = normPaceSettings(info.pace);
       const now = Date.now();
       const field = computeLiveField(rounds, settings, now, info.seen || null); // [P15-LIVE] the same groups staff see

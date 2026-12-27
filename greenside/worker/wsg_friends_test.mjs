@@ -21,7 +21,7 @@ const rq = (m) => (p, a, b, ip) => mf.dispatchFetch(base + p, { method: m, heade
 const put = rq("PUT"), get = rq("GET"), post = rq("POST");
 const signup = async (username, name) => { const d = await post("/api/account/signup", null, { username, password: "secret-pw-1", name }); if (!d.ok) throw new Error("signup " + username + " " + d._text); await post("/api/account/name", { id: d.accountId, secret: d.secret }, { name }); return { id: d.accountId, secret: d.secret, username, name }; };
 const ANA = await signup("ana_golf", "Ana Ruiz"), BEN = await signup("ben_golf", "Ben Ross"), EVE = await signup("eve_golf", "Eve Stone"), CAL = await signup("cal_golf", "Cal Dunn");
-const holes = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 }));
+const holes = [4, 5, 3, 4, 4, 3, 4, 5, 4, 4, 5, 3, 4, 4, 3, 4, 5, 4].map((par, i) => ({ num: i + 1, par, si: i + 1 })); // par 72 with real par 3s and 5s: eighteen par 4s is a placeholder card, never in the estimate (P15)
 const snap = (code, at, s, extra = {}) => ({ code, me: "p1", savedAt: at, endedAt: at, name: "Round " + code, courseName: "Zqx Links " + code.slice(-1), course: holes, players: [{ id: "p1", name: "A", hcp: 10 }, { id: "p2", name: "Secretpartner", hcp: 3 }], scores: { p1: Object.fromEntries(holes.map((h) => [h.num, s])), p2: Object.fromEntries(holes.map((h) => [h.num, 3])) }, stats: { p1: Object.fromEntries(holes.map((h) => [h.num, { putts: 2 }])) }, source: "casual", ...extra });
 const T = Date.parse("2026-06-01T12:00:00Z");
 ok((await put("/api/account/round", ANA, snap("WSGA1", T, 5))).ok === true, "setup: Ana's first round is stored (90)");
@@ -172,7 +172,7 @@ const leaks = (r) => /Zqx Links|WSGA1|WSGA2|Secretpartner/.test(r._text);
   ok(/^[0-9a-f]{24}$/.test(row.key) && v.rounds[0].key === undefined, "P13: with scorecards on, a round has a handle; a team round has none");
   ok(!/P13R|P13SIM|P13TEAM|Secretpartner|"players"|"scores"/.test(v._text), "P13: no round code and no other golfer in the list");
   let c = await part(FAY, DEE, "card/" + row.key);
-  ok(c.s === 200 && c.card.courseName === "Course 14" && c.card.gross === 72 && c.card.holes.length === 18 && c.card.holes.every((h) => h.score === 4 && h.par === 4), `P13: the scorecard opens with her own strokes hole by hole (${c._text.slice(0, 120)})`);
+  ok(c.s === 200 && c.card.courseName === "Course 14" && c.card.gross === 72 && c.card.holes.length === 18 && c.card.holes.every((h, i) => h.score === 4 && h.par === holes[i].par), `P13: the scorecard opens with her own strokes hole by hole (${c._text.slice(0, 120)})`);
   ok(!/P13R|Secretpartner|putts|"p2"|players/.test(c._text), "P13: the scorecard names no other golfer, no round code, and leaves putts to the statistics control");
   ok((await part(EVE, DEE, "card/" + row.key)).s === 403 && (await part(null, DEE, "card/" + row.key)).s === 401, "P13: a stranger or a signed-out caller holding the same address is refused");
   ok((await part(FAY, DEE, "card/" + "0".repeat(24))).s === 403 && (await part(FAY, DEE, "card/P13R14")).s === 404, "P13: a guessed handle or a round code opens nothing");
