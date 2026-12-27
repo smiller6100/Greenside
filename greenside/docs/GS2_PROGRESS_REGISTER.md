@@ -28,6 +28,8 @@ Reviewed candidate `16ea5ee`. Production stays `0e5f7df` (Package 14), which is 
 
 **One browser check was measuring too early:** `prem_compete` once read a screen during its 0.2 second fade-in, when the screen's code arrived late. Reproduced by delaying it; the check now waits for the loader to hand over. The contrast limit is unchanged and the screen at rest passes.
 
+**Results (2026-12-27).** Full regression under CPU load on the final code: 14,944 passed, 0 failed, 264 suites. Browser gates: 153 of 154 in one run, the last (above) repaired and run again, 38,893 checks. Accessibility 205 / 0; premium 10,800 / 0; WebKitGTK 113 / 0 (Linux WebKit, not an iPhone); type check no new errors. GitHub runs all of it again on the exact commit.
+
 **Limits.** Reopening a final week or Cup withdraws its final status, so it can then be deleted; a reopening is recorded. A long but possible par 4 on a course with no map par is not questioned. The estimate treats a par 3 over 280 yards from a full-length tee as in doubt (the owner's existing limit); the few real ones are left out of it. Position is checked for US addresses only. Physical iPhone: not tested.
 
 ## Package 15: Site-Wide Refinement and Live Course Operations (development only; NOT deployed; for ChatGPT's review and the owner's authorization)
