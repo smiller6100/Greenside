@@ -12,7 +12,7 @@
 //   Nine Points, Vegas  GS2 custom: each golfer plays off their full Playing Handicap (allowance configurable).
 import { computeMatch, type MatchResult } from "../cup.ts";
 import { roundWHS } from "../whs.ts";
-import { type GameCards, type Handicaps, type GameResult, type ResultRow, type ResultLine, holeVal, playingHcp, strokeMap, holesOf, rankRows, fmtPts, failed, teamLabel, nameOf } from "./core.ts";
+import { type GameCards, type Handicaps, type GameResult, type ResultRow, type ResultLine, type LineMatch, holeVal, playingHcp, strokeMap, holesOf, rankRows, fmtPts, failed, teamLabel, nameOf } from "./core.ts";
 
 const pctOf = (cfg: any, d: number) => (Array.isArray(cfg.allowance) && cfg.allowance.length ? Number(cfg.allowance[0]) : d);
 
@@ -51,6 +51,11 @@ export function matchText(r: MatchResult, nameA: string, nameB: string): string 
   return r.up === 0 ? `All square · thru ${r.holesPlayed}` : `${lead} ${Math.abs(r.up)} up · thru ${r.holesPlayed}`;
 }
 
+// The finished match in the words of matchText ("3&2", "1 up"), else the live lead.
+const lineMatch = (r: MatchResult, a: string[], b: string[], n: number): LineMatch => {
+  const m = r.decided ? r.label.replace(/^[AB] /, "") : "";
+  return { a, b, lo: 0, hi: n - 1, up: r.decided && r.leader ? (r.leader === "A" ? 1 : -1) * (Number(m.split("&")[0]) || Math.abs(r.up)) : r.up, thru: r.holesPlayed, done: !!r.final, ...(m && !/&0$/.test(m) ? { won: m } : {}), ...(r.dormie && !r.final ? { dormie: true } : {}) };
+};
 function twoSides(cards: GameCards, size: number): [string[], string[]] | null {
   const ids = cards.players.map((p) => p.id);
   if (ids.length !== size * 2) return null;
@@ -80,7 +85,7 @@ export function scoreMatch(gameId: string, cfg: any, cards: GameCards, hcps: Han
   if (r.final) { rows[0].display = r.points.A === 1 ? "Won" : r.points.A === 0 ? "Lost" : "Halved"; rows[1].display = r.points.B === 1 ? "Won" : r.points.B === 0 ? "Lost" : "Halved"; }
   for (const row of rows) row.detail = row.members!.map((p) => `${nameOf(cards, p)} gets ${strokes[p] || 0}`).join(" · ");
   return {
-    gameId, ok: true, better: "high", rows: rankRows(rows, "high"), lines: [{ label: "Match", status, leader: r.leader === "A" ? "t0" : r.leader === "B" ? "t1" : null }],
+    gameId, ok: true, better: "high", rows: rankRows(rows, "high"), lines: [{ label: "Match", status, leader: r.leader === "A" ? "t0" : r.leader === "B" ? "t1" : null, m: lineMatch(r, a, b, cards.holes.length) }],
     playing: strokes, allowanceText: net ? `${pct}% of Course Handicap; ${size === 1 ? "the higher Playing Handicap receives the difference" : "strokes off the lowest of the four"}` : "Gross: no handicap strokes",
     tieText: "A match level after the last hole is halved (½ point each)", complete: r.final,
   };
@@ -118,7 +123,7 @@ export function scoreNassau(gameId: string, cfg: any, cards: GameCards, hcps: Ha
     const up = Math.abs(wa - wb);
     const lead = wa > wb ? nA : wb > wa ? nB : null;
     const status = !played ? "Not started" : done ? (win ? `${win === "A" ? nA : nB} wins${!lead ? " (hardest hole)" : ` ${up} up`}` : "Halved") : lead ? `${lead} ${up} up · thru ${played}` : `All square · thru ${played}`;
-    return { label: `${s.label} · ${pts} pt${pts > 1 ? "s" : ""}`, status, leader: win === "A" ? "t0" : win === "B" ? "t1" : null };
+    return { label: `${s.label} · ${pts} pt${pts > 1 ? "s" : ""}`, status, leader: win === "A" ? "t0" : win === "B" ? "t1" : null, m: { a, b, lo: s.lo, hi: s.hi, up: lead ? wa - wb : done && win ? (win === "A" ? 1 : -1) : 0, thru: played, done, ...(done && win && !lead ? { won: "on the hardest hole" } : {}) } };
   });
   const thru = r.holesPlayed;
   const rows = [sideRow(cards, "t0", a, A, thru ? `${fmtPts(A)} pts` : "\u2013", thru, ""), sideRow(cards, "t1", b, B, thru ? `${fmtPts(B)} pts` : "\u2013", thru, "")];
@@ -149,7 +154,7 @@ export function scoreRoundRobin(gameId: string, cfg: any, cards: GameCards, hcps
     const p = r.final ? r.points : r.projected;
     pts[a] += p.A; pts[b] += p.B;
     if (r.final) { if (p.A === 1) { rec[a][0]++; rec[b][1]++; } else if (p.B === 1) { rec[b][0]++; rec[a][1]++; } else { rec[a][2]++; rec[b][2]++; } }
-    lines.push({ label: `${nameOf(cards, a)} v ${nameOf(cards, b)}`, status: matchText(r, nameOf(cards, a), nameOf(cards, b)), leader: r.leader === "A" ? a : r.leader === "B" ? b : null });
+    lines.push({ label: `${nameOf(cards, a)} v ${nameOf(cards, b)}`, status: matchText(r, nameOf(cards, a), nameOf(cards, b)), leader: r.leader === "A" ? a : r.leader === "B" ? b : null, m: lineMatch(r, [a], [b], cards.holes.length) });
   }
   const rows: ResultRow[] = ids.map((p) => {
     const t = cards.holes.filter((h) => holeVal(cards, p, h.num) != null).length;
@@ -189,7 +194,7 @@ export function scoreSixes(gameId: string, cfg: any, cards: GameCards, hcps: Han
     if (bySegments && done) { if (wa > wb) s.a.forEach((p) => pts[p]++); else if (wb > wa) s.b.forEach((p) => pts[p]++); else P.forEach((p) => { pts[p] += 0.5; }); }
     const nA = teamLabel(cards, s.a), nB = teamLabel(cards, s.b), up = Math.abs(wa - wb);
     const status = !played ? "Not started" : done ? (wa === wb ? "Halved" : `${wa > wb ? nA : nB} win ${up} up`) : wa === wb ? `All square · thru ${played}` : `${wa > wb ? nA : nB} ${up} up · thru ${played}`;
-    return { label: `Holes ${k * 6 + 1}\u2013${k * 6 + 6}: ${nA} v ${nB}`, status, leader: wa > wb ? s.a.join(",") : wb > wa ? s.b.join(",") : null };
+    return { label: `Holes ${k * 6 + 1}\u2013${k * 6 + 6}: ${nA} v ${nB}`, status, leader: wa > wb ? s.a.join(",") : wb > wa ? s.b.join(",") : null, m: { a: s.a, b: s.b, lo: s.lo, hi: s.lo + 5, up: wa - wb, thru: played, done } };
   });
   const rows: ResultRow[] = P.map((p) => { const t = holes.filter((h) => holeVal(cards, p, h.num) != null).length; return { key: p, name: nameOf(cards, p), value: pts[p], display: t ? `${fmtPts(pts[p])} pts` : "\u2013", detail: `Gets ${strokes[p] || 0}`, thru: t, pos: null, posLabel: "" }; });
   return {

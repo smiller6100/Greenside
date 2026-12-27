@@ -701,16 +701,12 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 /* Code pill inside the Home sheet */
 .sheetcode { margin: 2px auto 12px; }
 
-/* Press (money match) controls */
-.pressbar { background: linear-gradient(105deg, #f3c850, #e6a92b); border-radius: 15px; padding: 12px 15px; margin-bottom: 14px; box-shadow: 0 6px 18px rgba(193,138,20,.28); }
-.pressbar .wolf-head { color: #3d2c06; font-size: 13px; font-weight: 600; margin-bottom: 0; }
-.pressbar .wolf-head b { color: #20180a; font-weight: 800; }
+/* Press (money match) controls, in the Standings sheet of the hole view */
 .pressbtn { margin-top: 10px; width: 100%; border: none; background: var(--pine); color: var(--cream); font: inherit; font-size: 13px; font-weight: 700; padding: 11px 10px; border-radius: 11px; cursor: pointer; }
 .pressbtn.on { background: #20180a; }
 .segstatus { display: block; color: var(--pine); font-weight: 800; margin-top: 3px; }
 .presrow { display: block; color: var(--brass); font-size: 12px; font-weight: 600; margin-top: 2px; }
 .grow.presrowline span, .grow.presrowline b { color: var(--brass); font-size: 12.5px; }
-.pressbar .presrow { color: #4a3608; opacity: 1; font-weight: 700; font-size: 12.5px; margin-top: 6px; }
 
 /* ===== Pop: zebra bands + color-coded scores ===== */
 /* vertical bands so each hole column reads cleanly down the card */
@@ -4810,14 +4806,8 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .tn-gate.sv2-tn-fix { border-color: var(--over); }
 .sv2-tn-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 /* SV2 end */
-/* T6 — tournament T6: live match line in the totals card, concessions, pairs, team rounds, spectator series */
+/* T6 — tournament T6: concessions, pairs, team rounds, spectator series */
 .pbtn.sv2-capped, .se-step.sv2-capped { opacity: .45; }
-.glmap-tot .gmt-match { display:flex; flex-direction:column; align-items:center; gap:0; width:100%; padding-bottom:3px; grid-column:1 / -1; }
-.glmap-tot .gmt-match > b { font-size:17px; font-weight:800; color:#fff; font-variant-numeric:tabular-nums; line-height:1.1; white-space:nowrap; }
-.glmap-tot .gmt-match > small { font-size:10px; font-weight:600; color:rgba(255,255,255,0.78); white-space:nowrap; }
-.glmap-tot .gmt-match.t6-up > b, .glmap-tot .gmt-match.t6-won > b { color:#c0d5f0; }
-.glmap-tot .gmt-match.t6-down > b, .glmap-tot .gmt-match.t6-lost > b { color:#ff9e8a; }
-.glmap-tot .gmt-match + .gmt-row { border-top:1px solid rgba(255,255,255,0.14); padding-top:3px; }
 .t6-concede { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 2px; padding:8px 10px; border-radius:10px; background:var(--tn-warn-bg, color-mix(in srgb, #d98a1c 14%, transparent)); font-size:13px; }
 .t6-concede > span { flex:1 1 180px; }
 .t6-concede-btn { display:inline-flex; align-items:center; gap:4px; margin-top:6px; }

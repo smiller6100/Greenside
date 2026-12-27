@@ -387,8 +387,10 @@ async function auditView(label, pg, errs, { expectHole = 8, wantPutts = true, ca
   ok(capOne, `${label}: distance origin caption on ONE line`);
   // OWNER-4: one compact totals card at the top right in EVERY format; the mid-right "Tap to score" rail is gone
   ok((await pg.locator(".glmap-right, .gm-total, .gm-ttl-hdr").count()) === 0, `${label}: no mid-right score rail`);
+  // P15 — where a match or side game is on, its standing is one more line (at most 20px) in the hole header, and the cards start below it
+  const lineH = (await pg.locator(".glmap-top .hstd").count()) ? (await box(pg, ".glmap-top .hstd")).height : 0;
   const tot = await box(pg, ".glmap-tot"), cvb = await box(pg, ".glmap-canvas");
-  ok(!!tot && !!cvb && tot.x + tot.width >= cvb.x + cvb.width - 14 && tot.y - cvb.y <= 80 && tot.y - cvb.y >= 50, `${label}: totals card top-right under the hole header (${tot && Math.round(tot.x + tot.width - cvb.x)}, ${tot && Math.round(tot.y - cvb.y)})`);
+  ok(!!tot && !!cvb && tot.x + tot.width >= cvb.x + cvb.width - 14 && tot.y - cvb.y - lineH <= 80 && tot.y - cvb.y - lineH >= 50 && lineH <= 20, `${label}: totals card top-right under the hole header (${tot && Math.round(tot.x + tot.width - cvb.x)}, ${tot && Math.round(tot.y - cvb.y)})`);
   ok(!/tap to score/i.test(await pg.locator(".glmap").innerText().catch(() => "")), `${label}: no "Tap to score" label`);
   const noAdvice = /tournament|league/i.test(label); // P13 I: a competition keeps distances and loses advice (Rule 4.3a); a round started as a league round is one, unless the league allows suggestions (p13_compete_app_test)
   ok((await pg.locator(".glmap-panel .gpcl-name").count()) === (noAdvice ? 0 : 1) && (!noAdvice || (await pg.locator(".gpcl-plays").count()) === 0), `${label}: ${noAdvice ? "no club or plays-like number in a competition" : "a club from My Bag in the shared panel"}`);
@@ -416,7 +418,7 @@ async function auditView(label, pg, errs, { expectHole = 8, wantPutts = true, ca
   // hole header never collides with the gear or the distance panel
   ok(!inter(await box(pg, ".glmap-top"), await box(pg, ".glmap-gear")) && !inter(await box(pg, ".glmap-top"), await box(pg, ".glmap-panel")), `${label}: hole header clear of gear + distance panel`);
   await fillCheck(label, pg);
-  return { tot, panel: await box(pg, ".glmap-panel"), dock: await box(pg, ".glmap-dock"), top: await box(pg, ".glmap-top"), gear: await box(pg, ".glmap-gear"), canvas: await box(pg, ".glmap-canvas"), attrib: at };
+  return { tot, line: lineH, panel: await box(pg, ".glmap-panel"), dock: await box(pg, ".glmap-dock"), top: await box(pg, ".glmap-top"), gear: await box(pg, ".glmap-gear"), canvas: await box(pg, ".glmap-canvas"), attrib: at };
 }
 async function auditInteractive(label, pg) {
   const cv = await box(pg, ".glmap-canvas");
@@ -597,6 +599,9 @@ for (const format of ["singles", "fourball", "foursomes"]) {
   const head = (await pg.locator(".hx-mstat").innerText()).replace(/\s+/g, " ");
   ok(head.split(hl).length === 2, `${L}: match status appears exactly once in the header`);
   ok(/Sam/.test(head) && /Bo/.test(head) && (await pg.locator(".hx-mstat .hx-ms-sides .hx-ms-sw").count()) === 2, `${L}: both sides (team colour + golfers) in the header`);
+  // P15 — the same match in the hole selector, in words: the Nassau match this hole (8) is in, or the match itself
+  const hs = (await pg.locator(".glmap-top .hstd-l").innerText().catch(() => "")).replace(/\s+/g, " ").trim(), tone = format === "fourball" ? (/ (up|won)/.test(hs) ? "up" : / (down|lost)/.test(hs) ? "down" : "even") : / UP/.test(hl) ? "up" : /DOWN/.test(hl) ? "down" : "even";
+  ok(format === "fourball" ? /^Nassau · Front 9 · (Sam\S*\/\S+ ((won|lost) )?\d (up|down)|All square)$/.test(hs) : new RegExp(`^(Singles|Foursomes|Alternate Shot) · (${tone === "even" ? "All square" : `(You|Sam\\S*/\\S+) ${hl.toLowerCase()}`}) · thru 7$`, "i").test(hs) && (await pg.locator(`.glmap-top .hstd.t-${tone}`).count()) === 1, `${L}: the hole selector says the same match ("${hs}")`);
   const st = await box(pg, ".hx-mstat"), cv = geom[format].canvas;
   ok(st && st.height <= 80, `${L}: compact header height budget (${st && Math.round(st.height)}px <= 80)`);
   ok(st && cv && st.y + st.height <= cv.y, `${L}: header above the map (never on it)`);
@@ -618,7 +623,7 @@ for (const format of ["singles", "fourball", "foursomes"]) {
   const chips = await rows.count();
   ok(chips === (format === "singles" ? 2 : format === "fourball" ? 4 : 2), `${L}: ${format === "foursomes" ? "one team ball per side" : "individual balls"} in the top-right totals card (${chips})`);
   const ct = geom[format].tot, et = geom.everyday.tot;
-  ok(ct && et && Math.abs((ct.x + ct.width) - (et.x + et.width)) <= 2 && Math.abs(ct.y - et.y - (geom[format].canvas.y - geom.everyday.canvas.y)) <= 2, `${L}: totals card anchored exactly where everyday's is (right ${ct && Math.round(ct.x + ct.width)} vs ${et && Math.round(et.x + et.width)})`);
+  ok(ct && et && Math.abs((ct.x + ct.width) - (et.x + et.width)) <= 2 && Math.abs(ct.y - geom[format].line - et.y - (geom[format].canvas.y - geom.everyday.canvas.y)) <= 2, `${L}: totals card anchored exactly where everyday's is (right ${ct && Math.round(ct.x + ct.width)} vs ${et && Math.round(et.x + et.width)})`);
   ok(ct && ct.width <= 180, `${L}: totals card stays compact (${ct && Math.round(ct.width)}px wide)`);
   ok((await rows.first().getAttribute("aria-pressed")) === "true", `${L}: the viewer's own ball is selected by default`);
   const selShadow = await pg.locator(".glmap-tot .gmt-row.sel").evaluate((el) => getComputedStyle(el).boxShadow).catch(() => "");
@@ -795,9 +800,9 @@ const HIST = [];
 const near = (a, b, t = 3) => Math.abs(a - b) <= t;
 for (const f of ["outing", "tournament", "singles", "fourball", "foursomes"]) {
   const e = geom.everyday, c = geom[f]; if (!c) { ok(false, `position parity ${f}: geometry`); continue; }
-  ok(e.panel && c.panel && near(e.panel.x - e.canvas.x, c.panel.x - c.canvas.x) && near(e.panel.y - e.canvas.y, c.panel.y - c.canvas.y), `position parity ${f}: distance/club panel upper-left`);
+  ok(e.panel && c.panel && near(e.panel.x - e.canvas.x, c.panel.x - c.canvas.x) && near(e.panel.y - e.canvas.y, c.panel.y - c.canvas.y - c.line), `position parity ${f}: distance/club panel upper-left`);
   if (c.dock) ok(e.dock && near(e.dock.x - e.canvas.x, c.dock.x - c.canvas.x) && near((e.canvas.y + e.canvas.height) - (e.dock.y + e.dock.height), (c.canvas.y + c.canvas.height) - (c.dock.y + c.dock.height)), `position parity ${f}: score dock bottom, full width`);
-  ok(e.top && c.top && near(e.top.y - e.canvas.y, c.top.y - c.canvas.y) && near(e.top.height, c.top.height), `position parity ${f}: hole header top`);
+  ok(e.top && c.top && near(e.top.y - e.canvas.y, c.top.y - c.canvas.y) && near(e.top.height, c.top.height - c.line), `position parity ${f}: hole header top`);
   ok(e.gear && c.gear && near(e.gear.y - e.canvas.y, c.gear.y - c.canvas.y), `position parity ${f}: gear top-right`);
   ok(e.attrib && c.attrib && near((e.canvas.y + e.canvas.height) - (e.attrib.y + e.attrib.height), (c.canvas.y + c.canvas.height) - (c.attrib.y + c.attrib.height)), `position parity ${f}: attribution band bottom`);
 }

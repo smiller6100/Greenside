@@ -19,6 +19,8 @@ import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { AccountRequired } from "../components/AccountRequired";
 import { mgmtGrant, isGrant, dropStaffGrant, keepStaffGrant, staffGrant, syncMgmt } from "../lib/compContext"; // CTX9
 import HoleExperience from "../components/hole/HoleExperience";
+import HoleStandingLine from "../components/hole/HoleStandingLine"; // P15-A
+import { cupStandings } from "../lib/holeStanding";
 import { useHoleGeometry } from "../components/hole/useHoleGeometry";
 import { useHoleNav } from "../components/hole/useHoleNav";
 import { useHoleGps } from "../components/hole/useHoleGps";
@@ -1552,8 +1554,11 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       sub={`${fmtLabel(mt.format)}${teamBall ? " (team ball)" : ""}${sess ? " · " + sess.name : ""} · ${course.name}${course.teeName ? ` · ${course.teeName} tees` : ""}`} />
   );
 
+  const people = (ids: string[]) => ids.map((id) => ({ id, name: rosterById[id]?.name || "Golfer" }));
+  const standing = { list: cupStandings(result, { format: fmtLabel(mt.format), a: people(mt.sideA), b: people(mt.sideB), meId, h }) }; // P15-A
   const adapter: HoleFormatAdapter = {
     kind: "cup",
+    standing,
     label: fmtLabel(mt.format),
     ballMode: teamBall ? "team" : "individual",
     players: glPlayers,
@@ -1576,7 +1581,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         {teamBall ? stepper("B", teamNames(mt.sideB, rosterById) + " (team ball)", state.teams.B.color) : mt.sideB.map((id: string) => stepper(id, rosterById[id]?.name || "—", state.teams.B.color))}
         <div className="mv-holebar hx-nomap-nav">
           <button className="backbtn" disabled={!hnav.canPrev} onClick={hnav.prev} aria-label="previous hole"><ChevronLeft size={20} /></button>
-          <div className="mv-holemid"><b>Hole {hole.num}</b><span>Par {hole.par} · SI {hole.si}</span></div>
+          <HoleStandingLine {...standing} hole={`Hole ${hole.num}, par ${hole.par}, stroke index ${hole.si}`}><div className="mv-holemid"><b>Hole {hole.num}</b><span>Par {hole.par} · SI {hole.si}</span></div></HoleStandingLine>
           <button className="backbtn" disabled={!hnav.canNext} onClick={hnav.next} aria-label="next hole"><ChevronRight size={20} /></button>
         </div>
       </div>

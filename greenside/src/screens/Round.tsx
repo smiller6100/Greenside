@@ -43,7 +43,9 @@ import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitRoundToLeague, fetchReadiness } from "../lib/leagues";
 import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
-import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; // T6 — live match line in the totals card
+import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; // T6
+import HoleStandingLine, { type HoleStandingProps } from "../components/hole/HoleStandingLine"; // P15-A
+import { roundStandings, tourStanding } from "../lib/holeStanding";
 import { resumeHoleIdx } from "../lib/resumeHole"; // OWNER5B (PREMIUM #10)
 import TourJoinSheet from "../components/tournament/TourJoinSheet"; // OWNER5B (TOUR7)
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
@@ -54,7 +56,7 @@ import TourEventLink from "../components/tournament/TourEventLink"; // ROUND8 �
 import GameBoard from "../components/games/GameBoard"; // GAMES9
 import GamesField from "../components/games/GamesField"; // GAMES9
 import { roundBoards, gamesFromRound, payloadFromGames, type RoundGames } from "../lib/games/round"; // GAMES9
-import { estimateHandicap, roundDiffs, computeStandings, computeGames, computeTeams, computeFieldSkins, popsOn, playerHole, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
+import { estimateHandicap, roundDiffs, computeStandings, computeGames, computeTeams, computeFieldSkins, popsOn, playerHole, toParClass, fmtToPar, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 import { playerCardLabel } from "../lib/teeCat";
 import RoundHandicaps, { HcpRows, hcpChanges, hcpDraft } from "../components/RoundHandicaps";
 import { hcpFields, hcpUnset } from "../lib/hcp";
@@ -591,6 +593,8 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
 
   const standings = useMemo(() => (state && !["card", "teams", "fieldskins", "contests", "flights", "results"].includes(view) ? computeStandings(state, view.startsWith("g:") ? "net" : view) : []), [state, view]); // GAMES9: a catalog view never reaches computeStandings as a format
   const games = useMemo(() => (state ? computeGames(state) : null), [state]);
+  // P15-A — where the side games and matches stand on the hole being viewed, the one that hole belongs to first.
+  const hstd = useMemo(() => ((state as any)?.tournament ? tourStanding(tourMatchHead, state!.players || [], me) : roundStandings(state, games, boards, me, hcard[holeIdx]?.num ?? 0)), [state, games, boards, me, hcard, holeIdx, tourMatchHead]);
   const settle = useMemo(() => {
     if (!state) return null;
     const stakes = (state.stakes as any) || {};
@@ -643,6 +647,8 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   const canEditPid = (pid: string) => !state.outing || isAdmin || (!!me && groupOfP(me) === groupOfP(pid));
   const nameOf = (id: string) => state.players.find((p) => p.id === id)?.name || "?";
   const enabledGames = state.games ? Object.keys(state.games).filter((k) => (state.games as any)[k]) : [];
+  const holeStanding: HoleStandingProps = { list: hstd, onPress: sendPress, // P15-A
+    ...((state as any).tournament ? {} : enabledGames.length > 0 ? { onAll: () => setScView("games"), allLabel: "Open Games" } : { onAll: () => { setView(boards[0]?.key || (state.outing ? "teams" : view)); setTab("board"); }, allLabel: "Open Leaderboard" }) };
   const myGroup = state.players.find((p) => p.id === me)?.group;
   const groups = state.outing ? Array.from(new Set(state.players.map((p) => p.group || "1"))).sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0) || a.localeCompare(b)) : [];
   // The foursomes on offer at sign-up are the organizer's (outingGroupLimit); a link to a group beyond them is treated
@@ -1524,7 +1530,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
             {(!satView || holeFallback /* LOAD9 */) && (<>
             <div className="holehead">
               <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
-              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par}{hole.yards ? <> · {dispDist(hole.yards)} {dispUnit()}</> : null} · SI {hole.si}</div></div>
+              <HoleStandingLine {...holeStanding} hole={`Hole ${hole.num}, par ${hole.par}, stroke index ${hole.si}`}><div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par}{hole.yards ? <> · {dispDist(hole.yards)} {dispUnit()}</> : null} · SI {hole.si}</div></div></HoleStandingLine>
               <button className="nav" aria-label="Next hole" disabled={!hnav.canNext} onClick={hnav.next}><ChevronRight size={20} /></button>
             </div>
             <div className="prog"><span style={{ width: `${(hnav.pos / course.length) * 100}%` }} /></div>
@@ -1723,6 +1729,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                 kind: "outing",
                 label: "Scramble",
                 ballMode: "team",
+                standing: holeStanding,
                 players: scrPlayers,
                 canScore: scoreHere && !!me,
                 selectableScoreTarget: false,
@@ -1740,7 +1747,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                 label: "Stroke play",
                 ballMode: "individual",
                 players: glPlayers,
-                totalsHead: tourMatchHead || undefined, // T6 — "2 UP · thru 7" for a tournament match
+                standing: holeStanding,
                 canScore: scoreHere,
                 selectableScoreTarget: false,
                 onAdjust: (id, d) => adjust(id, d),
@@ -1779,48 +1786,6 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
             })()}
             </div>
             </div>
-            {(state.games?.sixes || state.games?.nassau) && state.players.length === 4 && (() => {
-              const blocks: any[] = [];
-              const teamNames = (t: any[]) => t.map((p) => p.name).join("/");
-              const statusOf = (a: any[], b: any[], lo: number, hi: number) => {
-                const u = holesUp(state, a, b, lo, hi);
-                return u === 0 ? "all square" : `${teamNames(u > 0 ? a : b)} ${Math.abs(u)} up`;
-              };
-              const render = (key: string, label: string, a: any[], b: any[], lo: number, hi: number, game: "sixes" | "nassau") => {
-                const up = holesUp(state, a, b, lo, hi);
-                const all = ((state.presses as any)?.[game] || []) as number[];
-                const pressList = all.filter((h) => h >= lo && h <= hi).sort((x, y) => x - y)
-                  .map((start) => ({ start, status: statusOf(a, b, start, hi) }));
-                if (up === 0 && pressList.length === 0) return; // hide until a team is down
-                const down = up > 0 ? b : up < 0 ? a : null;
-                const onDown = !!me && !!down && down.some((p: any) => p.id === me);
-                const activePress = pressList.length ? pressList[0].start : null; // one at a time
-                const canStart = onDown && activePress == null && hole.num < hi;
-                const canUndo = onDown && activePress != null;
-                blocks.push(
-                  <div className="pressbar" key={key}>
-                    <div className="wolf-head">{label}: <b>{up === 0 ? "all square" : `${teamNames(up > 0 ? a : b)} ${Math.abs(up)} up`}</b></div>
-                    {pressList.map((pr, i) => (<div className="presrow light" key={i}>Press from {pr.start}: {pr.status}</div>))}
-                    {canStart && (
-                      <button className="pressbtn" onClick={() => sendPress(game, hole.num)}>Press — start a new bet from here</button>
-                    )}
-                    {canUndo && (
-                      <button className="pressbtn on" onClick={() => sendPress(game, activePress as number)}>Undo press (from {activePress})</button>
-                    )}
-                  </div>
-                );
-              };
-              if (state.games?.sixes) {
-                const seg = sixesSegs(state.players).find((s) => hole.num >= s.lo && hole.num <= s.hi);
-                if (seg) render("sixes", `Sixes · Holes ${seg.lo}\u2013${seg.hi}`, seg.a, seg.b, seg.lo, seg.hi, "sixes");
-              }
-              if (state.games?.nassau) {
-                const t1 = [state.players[0], state.players[1]], t2 = [state.players[2], state.players[3]];
-                const lo = hole.num <= 9 ? 1 : 10, hi = hole.num <= 9 ? 9 : 18, label = hole.num <= 9 ? "Front 9" : "Back 9";
-                render("nassau", `Nassau · ${label}`, t1, t2, lo, hi, "nassau");
-              }
-              return blocks;
-            })()}
             {state.games?.wolf && (state.players.length === 3 || state.players.length === 4) && (() => {
               const wolf = state.players[(hole.num - 1) % state.players.length];
               const others = state.players.filter((p) => p.id !== wolf.id);

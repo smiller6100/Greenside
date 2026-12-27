@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Settings, Crosshair, ArrowLeft, ArrowRight } from "lucide-react";
+import HoleStandingLine, { type HoleStandingProps } from "./hole/HoleStandingLine"; // P15-A
 import { CaddieBlock, CaddieSheet, useCaddie, type CaddieProps } from "./hole/Caddie";
 import { dispDist, dispUnit } from "../lib/prefs";
 import maplibregl from "maplibre-gl";
@@ -103,10 +104,9 @@ type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null
 
 const strokesText = (who: string, n: number) => `${who} ${n > 0 ? (who === "You" ? "get" : "gets") : (who === "You" ? "give" : "gives")} ${n < 0 ? "back " : ""}${Math.abs(n)} stroke${Math.abs(n) > 1 ? "s" : ""} here`;
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending, totalsHead }: {
-  totalsHead?: { label: string; value: string; detail?: string; tone?: string };
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
-  nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
+  nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean; standing?: HoleStandingProps };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null };
   players?: PlayerScore[];
   onAdjust?: (id: string, d: number) => void;
@@ -808,6 +808,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {nav && (
         <div className="glmap-top" role="group" aria-label={`Hole ${nav.num}, par ${nav.par}`}>
           <button className="gm-navbtn" disabled={!nav.canPrev} onClick={nav.onPrev} aria-label="previous hole"><ChevronLeft size={24} strokeWidth={2.6} /></button>
+          <HoleStandingLine {...(nav.standing || { list: [] })} hole={[`Hole ${nav.num}, par ${nav.par}`, nav.yards ? `${dispDist(nav.yards)} ${U}` : "", `stroke index ${nav.si}`, myPops !== 0 ? strokesText("You", myPops) : ""].filter(Boolean).join(", ")}>
           <div className="gm-navmid">
             <div className="gm-hn"><span>Hole </span><b>{nav.num}</b></div>
             <div className="gm-hmeta">
@@ -815,6 +816,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
               <span className="gm-hm2"><em>SI</em> {nav.si}{myPops !== 0 && <i className="gm-hpop" role="img" aria-label={strokesText("You", myPops)}>{myPops > 0 ? <>{"•".repeat(Math.min(3, myPops))} +{myPops}</> : <>−{-myPops}</>}</i>}</span>
             </div>
           </div>
+          </HoleStandingLine>
           <button className="gm-navbtn" disabled={!nav.canNext} onClick={nav.onNext} aria-label="next hole"><ChevronRight size={24} strokeWidth={2.6} /></button>
         </div>
       )}
@@ -846,7 +848,6 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           ring that the screen edge could clip). Team colours ride on a small swatch. */}
       {players && players.length > 0 && !capture && (
         <div className={`glmap-tot ${selectable ? "pick" : ""}`} ref={rightRef} role={selectable && canScoreAny ? "group" : undefined} aria-label={selectable && canScoreAny ? "Choose whose score to enter" : "Totals"}>
-          {totalsHead && <div className={`gmt-match t6-${totalsHead.tone || "even"}`} role="status" aria-label={`${totalsHead.label}: ${totalsHead.value}${totalsHead.detail ? `, ${totalsHead.detail}` : ""}`}><span className="gmt-hdr">{totalsHead.label}</span><b>{totalsHead.value}</b>{totalsHead.detail && <small>{totalsHead.detail}</small>}</div>}{/* T6 */}
           {players.length === 1 && !selectable
             ? <><span className="gmt-hdr">Total</span><b className={players[0].toParTxt ? players[0].toParCls : "even"}>{players[0].toParTxt || "E"}</b></>
             : players.map((p) => {
