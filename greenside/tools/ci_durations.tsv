@@ -268,6 +268,7 @@ gate	ux/p12e_integrity_app_test.mjs	28	93
 gate	ux/final2_teecat_app_test.mjs	6	32
 gate	ux/p12_sandbox_app_test.mjs	25	33
 gate	ux/p13_sandbox_app_test.mjs	23	33
+gate	ux/p15_live_app_test.mjs	20	41
 gate	ux/p12r3_conflict_app_test.mjs	32	27
 gate	ux/p12r3_adminauth_app_test.mjs	82	28
 gate	ux/p12r3_workspace_app_test.mjs	25	119

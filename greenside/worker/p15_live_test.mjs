@@ -43,6 +43,29 @@ const outing = rnd("OUTA", "outing", { 1: [7, 14, 2], 2: [18, 13, 5], 3: [3, 24,
   const q = f.groups.find((g) => g.groupId === "1"); ok(q && q.status === "unknown" && q.curHole === 7 && f.quiet["QUIE:1"] === 80 && !q.isCause && !f.bottlenecks.length && !L.needsAttention(f.groups, {}, NOW).some((a) => a.g.key === "QUIE:1"), `U5 no score for 80 minutes: shown as no update, pace unknown, no slow alert (${JSON.stringify({ s: q?.status, q: f.quiet })})`);
   const seen = field([rnd("QUIE", "outing", { 1: [6, 14, 80] }, { startsAt: NOW - 175 * MIN })], { "QUIE:1": { hole: 8, at: NOW - 4 * MIN } }); ok(!Object.keys(seen.quiet).length && seen.groups[0].curHole === 8 && seen.groups[0].posSource === "observed", "U5 a staff sighting is news: the group is no longer quiet"); }
 { const f = field([]); ok(!f.groups.length && !f.waiting.length && !f.bottlenecks.length && L.fieldCounts([], f.groups).groups === 0, "U6 nobody out: an empty course, no error"); }
+{ // a no-show or a group not keeping score: listed as not started while its event is out, never slow; gone when the event is over
+  const late = (o = {}) => rnd("LATG", "outing", { 1: [9, 14, 3], 2: [0, 0, 0] }, { startsAt: NOW - 130 * MIN, ...o });
+  const f = field([late()]); ok(keys(f) === "LATG:1" && f.waiting.map((g) => g.key).join() === "LATG:2" && !L.needsAttention(f.groups, {}, NOW).length, `U7 no score two hours after the start while others play: not started, no alert (${f.waiting.map((g) => g.key)})`);
+  const over = field([late({ ended: true })]); ok(!over.groups.length && !over.waiting.length, "U7 and gone when the event ends"); }
+
+// ---- V. what every view is drawn from
+{ const at = (m) => ({ lat: 43.001, lng: -89.001, ts: NOW - m * MIN, hole: 8, acc: 6 });
+  const gps = rnd("GPSO", "outing", { 1: [7, 14, 2], 2: [7, 14, 2], 3: [5, 14, 2] }, { startsAt: NOW - 100 * MIN, positions: { GPSO1a: { ...at(0), ts: NOW - 10000 }, GPSO2a: at(5) } });
+  const all = L.buildLiveBoard([everyday, gps, rnd("NEXT", "outing", { 1: [6, 14, 5] }, { startsAt: NOW + 7 * 24 * HR })], P, NOW), c = L.liveCounts(all);
+  ok(c.groups === 4 && c.golfers === 8 && c.events === 1 && all.events.map((e) => e.code).join() === "GPSO" && all.rounds.length === 2, `V1 one board: four groups, eight golfers, one event; next week's event is not even a filter choice (${JSON.stringify(c)})`);
+  const ev = L.filterBoard(all, { event: "everyday" }), on = L.filterBoard(all, { location: "on" }); ok(L.liveCounts(ev).groups === 1 && L.liveCounts(ev).events === 0 && !ev.events.length && ev.rounds.every((r) => r.code === "DAYA") && L.liveCounts(on).groups === 1, "V2 a filter changes the groups, counts, events and leaderboards together");
+  const line = [[43, -89], [43.004, -89]], pl = Object.fromEntries(L.placeGroups(all.groups, () => ({ line })).map((x) => [x.key, x]));
+  ok(pl["GPSO:1"].how === "live" && pl["GPSO:1"].lat === 43.001 && pl["GPSO:2"].how === "last" && pl["GPSO:3"].how === "hole" && pl["GPSO:3"].hole === 6 && pl["DAYA:\u2014"].how === "hole", `V3 a shared location is drawn as GPS, one five minutes old as last known, the rest on their scoring hole (${Object.values(pl).map((x) => x.how)})`);
+  ok(L.placeGroups(all.groups, () => null).length === 2, "V3 with no hole map nothing is estimated: only real locations are placed");
+  ok(L.placeGroups(all.groups, () => ({ line }), () => false).every((x) => x.how === "hole"), "V3 a location off this course is not drawn on it");
+  const day = all.groups.find((g) => g.src === "everyday"); ok(!day.roster.length && !JSON.stringify(day).includes("NDAYA"), "V4 an everyday group carries no golfer's name or score to the screen");
+  const lb = L.liveLeaderboards(all); ok(lb.length === 1 && lb[0].code === "GPSO" && lb[0].rows.length === 6, `V5 leaderboards only for events whose scores the club may see (${lb.map((x) => x.code)})`); }
+{ const sc = { ...outing.state, format: "stableford" }; const two = L.liveLeaderboards(L.buildLiveBoard([{ ...outing, state: sc }, rnd("SCRA", "outing", { 1: [6, 14, 2], 2: [6, 14, 2] }, { startsAt: NOW - 90 * MIN, state: { teamMode: "scramble" } })], P, NOW));
+  ok(two.length === 2 && two[0].format !== two[1].format && /scramble/i.test(two[1].format) && two[1].rows.every((r) => /^Team/.test(r.name)), `V6 different formats are never ranked together, and a scramble lists its teams (${two.map((x) => x.format)})`); }
+{ const mk = (l) => l.map(([x, y], i) => ({ i, p: { x, y } })), apart = (l) => l.every((a, i) => l.every((b, j) => j <= i || Math.abs(a.p.x - b.p.x) >= 44 || Math.abs(a.p.y - b.p.y) >= 44));
+  const far = L.spread(mk([[60, 200], [200, 200]]), 360, 400); ok(far[0].p.x === 60 && far[1].p.x === 200, "V7 markers with room stay exactly where the groups are");
+  const near = L.spread(mk([[100, 200], [104, 203], [98, 199], [110, 210]]), 360, 400); ok(apart(near) && near.every((a, i) => Math.hypot(a.p.x - [100, 104, 98, 110][i], a.p.y - [200, 203, 199, 210][i]) < 90), `V7 four groups on one tee are each separately tappable, and stay close by (${near.map((a) => a.p.x.toFixed(0) + "," + a.p.y.toFixed(0)).join(" ")})`);
+  const edge = L.spread(mk([[358, 5], [350, 8], [2, 398]]), 360, 400); ok(apart(edge) && edge.every((a) => a.p.x >= 22 && a.p.x <= 338 && a.p.y >= 22 && a.p.y <= 378 && !(a.p.x + 22 > 301 && a.p.y - 22 < 59)), "V7 inside the map, and clear of its button"); }
 
 // ---- S. the simulation: every format, one state, consistent counts, movement, slow groups, completion, stop
 { const sim = { on: true, startedAt: NOW, by: "x", groups: 8, speed: 10 }; const at = (m) => NOW + m * MIN; const see = (t) => { const r = L.projectionDedup(L.resolveFacilities(L.simRounds(sim, t))).rounds; return { r, f: L.computeLiveField(r, P, t, null) }; };

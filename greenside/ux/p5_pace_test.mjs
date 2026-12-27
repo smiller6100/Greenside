@@ -109,7 +109,7 @@ const openSection = async (pg, label) => {
   else { await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(250); await pg.locator(".cm-drawer-panel .cm-nav button", { hasText: label }).first().click(); }
   await pg.waitForTimeout(400);
 };
-const openTab = async (pg, label) => { await pg.locator(".cm-lctabs button", { hasText: label }).first().click(); await pg.waitForTimeout(250); };
+const openTab = async (pg, label) => { await pg.getByRole("button", { name: label }).first().click(); await pg.waitForTimeout(250); };
 const load = async (pg) => { await pg.goto(`${base}/#/org`, { waitUntil: "load", timeout: 30000 }); await pg.waitForSelector(".cm-main", { timeout: 10000 }); await pg.waitForTimeout(1800); };
 
 // Compositing-aware rendered contrast of an element's text against what is actually painted beneath it.
@@ -147,7 +147,7 @@ const CONTRAST = (sels) => {
   }
   return out;
 };
-const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-blocked", ".pz-tvlink .cm-help", ".pz-chip", ".pz-alert-t", ".pz-alert-s", ".pz-row .sub", ".pz-row .nm", ".pz-cause", ".pz-gap", ".pz-count", ".pz-tv-sub", ".pz-tv-table th", ".pz-tv-table td", ".pz-tv-note", ".pz-tv-foot", ".pz-tv-sum span"];
+const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-tvlink .cm-help", ".pz-chip", ".pz-alert-t", ".pz-alert-s", ".pz-row .sub", ".pz-row .nm", ".pz-cause", ".lc-sum", ".lc-detail dt", ".lc-detail dd", ".lc-legend span", ".pz-count", ".pz-tv-sub", ".pz-tv-table th", ".pz-tv-table td", ".pz-tv-note", ".pz-tv-foot", ".pz-tv-sum span"];
 
 // ===== Owner, desktop: callout, table, ranger list, mark contacted =====
 {
@@ -155,58 +155,58 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-bloc
   const pg = await ctx.newPage();
   await load(pg);
   await openSection(pg, "Live Course");
+  await openTab(pg, /^Needs attention/); // P15: the callout heads the attention list, so the map keeps the whole screen
   const alerts = await pg.locator(".pz-alert").allInnerTexts();
   ok(alerts.length === 1, `exactly one bottleneck callout (got ${alerts.length})`);
   const a0 = (alerts[0] || "").replace(/\s+/g, " ");
-  ok(/Bottleneck \(likely cause\) at hole 7/.test(a0), `callout names hole 7 with its confidence (${a0})`);
+  ok(/Likely bottleneck at hole 7/.test(a0), `callout names hole 7 with its confidence (${a0})`);
   // Seeded scores arrive in one burst (batch entry), so timing is estimated, not measured: the wording must say "likely".
   ok(/Likely cause: Group 2 is about \d+ min behind with open space ahead, holding up Group 3\..*confirm on course/.test(a0), "callout names Group 2 as the LIKELY cause holding up Group 3 (estimated, not confirmed)");
   ok(!/Confirmed/.test(a0), "never says 'Confirmed' without measured evidence");
   await pg.screenshot({ path: join(SHOTS, "desktop_1280_live_callout.png") });
 
-  await openTab(pg, "Groups & pace");
+  await openTab(pg, "Groups and pace");
   const rows = await pg.$$eval(".cm-gtable tbody tr", (trs) => trs.map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => td.textContent.trim())));
-  const row = (g) => rows.find((r) => new RegExp(`^Group ${g}(?!\\d)`).test(r[0])) || [];
-  const tvRefs = rows.map((r) => (r[0].match(/TV #(\d{3})$/) || [])[1]).filter(Boolean);
+  const row = (g) => rows.find((r) => new RegExp(`Group ${g}(?!\\d)`).test(r[0])) || [];
+  const tvRefs = rows.map((r) => (r[0].match(/^(\d{3}) /) || [])[1]).filter(Boolean);
   ok(tvRefs.length === rows.length && new Set(tvRefs).size === tvRefs.length, `staff table shows a unique TV tracking number per group (${tvRefs.join(",")})`);
   ok(/On pace/.test(row(1)[5] || ""), `Group 1 on pace (${row(1)[5]})`);
-  ok(/min behind/.test(row(2)[5] || "") && /holding 1/.test(row(2)[5] || ""), `Group 2 behind + holding 1 (${row(2)[5]})`);
+  ok(/min behind/.test(row(2)[5] || "") && /1 group waiting/.test(row(2)[5] || ""), `Group 2 behind, with one group waiting (${row(2)[5]})`);
   ok(/3 holes/.test(row(2)[6] || ""), `Group 2 gap ahead = 3 holes (${row(2)[6]})`);
   ok(/same hole as Group 2/.test(row(3)[6] || ""), `Group 3 shares hole 7 with Group 2 (${row(3)[6]})`);
   ok(row(3)[2] === "7" && row(4)[2] === "6", `current holes: G3 7 (GPS), G4 6 (${row(3)[2]}, ${row(4)[2]})`);
-  ok(/Not started/.test(row(5)[5] || ""), `Group 5 not started (${row(5)[5]})`);
+  const waitRef = (await pg.locator('[data-testid="lc-waiting"] .lc-badge').first().innerText().catch(() => "")).trim();
+  { const w = (await pg.locator('[data-testid="lc-waiting"]').innerText()).replace(/\s+/g, " "); ok(/Not started 1/.test(w) && /Group 5/.test(w) && !row(5).length, `Group 5 has not started: listed as not started, not among the groups on the course (${w})`); }
   await pg.screenshot({ path: join(SHOTS, "desktop_1280_groups_pace.png") });
 
-  await openTab(pg, "Needs attention");
+  await openTab(pg, /^Needs attention/);
   const order = await pg.$$eval(".pz-row", (rs) => rs.map((r) => r.getAttribute("data-key")));
   ok(order.join(",") === [`${code}:2`, `${code}:4`, `${code}:3`].join(","), `ranger order: cause, then free-running slow group, then held-up group (${order.join(",")})`);
-  ok(/Held up by Group 2; not the cause/.test(await pg.locator(`.pz-row[data-key="${code}:3"]`).innerText()), "Group 3 (behind, but stuck behind Group 2) is labelled held up, not the cause");
-  // WS-F — provenance as tags: pace / hole / clock, each with its source; estimates are tagged Estimated.
-  const basis2 = await pg.$$eval(`.pz-row[data-key="${code}:2"] .pz-basis .pv-tag`, (ts) => ts.map((t) => `${t.textContent}|${t.getAttribute("data-prov")}`));
-  ok(basis2.length === 3 && /^Pace Estimated\|est-position$/.test(basis2[0]) && /^Clock Tee sheet\|scheduled$/.test(basis2[2]), `ranger row tags the pace basis, hole and clock (${basis2.join(", ")})`);
-  const basis3 = await pg.$$eval(`.pz-row[data-key="${code}:3"] .pz-basis .pv-tag`, (ts) => ts.map((t) => t.getAttribute("data-prov")));
-  ok(basis3[1] === "app-hole", `GPS-backed hole is tagged as the app hole, not measured (${basis3.join(",")})`);
-  ok(await pg.locator(".pz-ranger .pv-legend").count() === 1 && /Estimated from holes scored/.test(await pg.locator(".pz-ranger .pv-legend").innerText()), "ranger list carries a compact provenance legend");
-  ok(!/measured/i.test(await pg.locator(".pz-ranger").innerText()), "the ranger list never calls score timing or estimates measured");
+  ok(/held up by Group 2/.test(await pg.locator(`.pz-row[data-key="${code}:3"]`).innerText()), "Group 3 (behind, but stuck behind Group 2) is labelled held up, not the cause");
+  // P15: the row names the group, its pace and hole; what each figure rests on is one tap away in the group's own panel.
+  ok(!/measured/i.test(await pg.locator('[data-testid="lc-attention"]').innerText()), "the attention list never calls score timing or estimates measured");
   ok(!(await pg.locator(".pz-row", { hasText: "Group 1" }).count()), "on-pace group not in the ranger list");
   await pg.screenshot({ path: join(SHOTS, "desktop_1280_ranger.png") });
-  await pg.locator(`.pz-row[data-key="${code}:2"] button`, { hasText: "Mark contacted" }).click();
+  await pg.locator(`.pz-row[data-key="${code}:2"] button`, { hasText: "Contacted" }).click();
   await pg.waitForTimeout(600);
   const order2 = await pg.$$eval(".pz-row", (rs) => rs.map((r) => r.getAttribute("data-key")));
   ok(order2[order2.length - 1] === `${code}:2`, `contacted group moves to the end (${order2.join(",")})`);
   ok(/Contacted .* by you/.test(await pg.locator(`.pz-row[data-key="${code}:2"]`).innerText()), "row shows who contacted and when");
   // WS-F — physical observation: the ranger records where they saw group 4.
-  await pg.locator(`.pz-row[data-key="${code}:4"] .pz-seen select`).selectOption("6");
-  await pg.locator(`.pz-row[data-key="${code}:4"] .pz-seen button`).click();
+  await pg.locator(`.pz-row[data-key="${code}:4"] select`).selectOption("6");
   await pg.waitForTimeout(600);
   const t4 = await pg.locator(`.pz-row[data-key="${code}:4"]`).innerText();
-  const prov4 = await pg.$$eval(`.pz-row[data-key="${code}:4"] .pz-basis .pv-tag`, (ts) => ts.map((t) => t.getAttribute("data-prov")));
-  ok(/Seen on hole 6/.test(t4) && prov4[1] === "observed", `sighting recorded and the group's hole is tagged as a staff sighting (${prov4.join(",")})`);
+  await openTab(pg, "Groups and pace");
+  const panel = async (n) => { await pg.locator(`.cm-gtable tr[data-group="${code}:${n}"] .lc-namebtn`).click(); return { t: (await pg.locator('[data-testid="lc-detail"]').innerText()).replace(/\s+/g, " "), pv: await pg.locator('[data-testid="lc-detail"] .pv-tag').getAttribute("data-prov") }; };
+  const d4 = await panel(4), d2 = await panel(2), d3 = await panel(3);
+  ok(/Seen on hole 6/.test(t4) && /Hole 6 Seen by staff/.test(d4.t), `sighting recorded and the group's hole is shown as seen by staff (${d4.t.slice(0, 80)})`);
+  ok(d2.pv === "est-position" && /Hole 7 Estimated/.test(d2.t), `the group's panel says its pace and hole are estimated (${d2.pv}; ${d2.t.slice(0, 70)})`);
+  ok(/Hole 7 GPS/.test(d3.t) && !/measured/i.test(d3.t), `a group sharing location is shown by GPS, never as a measured pace (${d3.t.slice(0, 70)})`);
   const b1 = await get(`/api/org/${orgId}/board`, owner);
   ok(b1.seen?.[`${code}:4`]?.hole === 6 && b1.seen[`${code}:4`].by === owner.accountId, "sighting persisted in the Organization DO with hole, time and actor");
   ok(b1.ranger?.[`${code}:2`]?.by === owner.accountId && Date.now() - b1.ranger[`${code}:2`].at < 60000, "contact persisted in the Organization DO with actor + timestamp");
   await pg.reload({ waitUntil: "load" }); await pg.waitForTimeout(1800);
-  await openSection(pg, "Live Course"); await openTab(pg, "Needs attention");
+  await openSection(pg, "Live Course"); await openTab(pg, /^Needs attention/);
   ok(/Contacted/.test(await pg.locator(`.pz-row[data-key="${code}:2"]`).innerText().catch(() => "")), "contact survives a reload");
   await pg.screenshot({ path: join(SHOTS, "desktop_1280_ranger_contacted.png") });
 
@@ -215,7 +215,7 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-bloc
   const tvNos = await pg.$$eval(".pz-tv-table tbody tr td:first-child", (tds) => tds.map((td) => td.textContent.trim()));
   ok(tvNos.length >= 4 && tvNos.every((t) => /^\d{3}$/.test(t)), `clubhouse board lists groups by 3-digit tracking number only (${tvNos.join(",")})`);
   ok(new Set(tvNos).size === tvNos.length, "tracking numbers are unique on the board");
-  ok(tvNos.every((t) => tvRefs.includes(t)), "every TV tracking number matches a staff-side TV # reference");
+  ok(tvNos.every((t) => tvRefs.includes(t) || t === waitRef), "every TV tracking number matches a staff-side TV # reference");
   ok(!/Group\s*\d/i.test(tv), "clubhouse board shows no group numbers");
   ok(!PLAYERS.some((p) => tv.includes(p.name) || tv.includes(p.name.split(" ")[0])), "clubhouse board shows no golfer names");
   ok(/waiting around hole 7/.test(tv) && !/Group 2 is/.test(tv), "clubhouse announces the delay hole without blaming a group");
@@ -271,7 +271,7 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-bloc
   const pg = await ctx.newPage();
   await load(pg);
   await openSection(pg, "Live Course");
-  await openTab(pg, "Needs attention");
+  await openTab(pg, /^Needs attention/);
   ok(await pg.locator(".pz-row").count() === 3, "viewer sees the ranger list");
   ok(await pg.locator(".pz-row button").count() === 0, "viewer gets no Mark contacted control");
   const st = await pg.evaluate(async (a) => (await fetch(`/api/org/${a.orgId}/ranger`, { method: "POST", headers: { "x-account-id": a.id, "x-account-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ code: a.code, group: "4", action: "contacted" }) })).status, { orgId, id: viewer.accountId, secret: viewer.secret, code });
@@ -289,12 +289,12 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
     const pg = await ctx.newPage();
     await load(pg);
     await openSection(pg, "Live Course");
-    await openTab(pg, "Needs attention");
+    await openTab(pg, /^Needs attention/);
     const hOverflow = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     ok(hOverflow <= 1, `[${mode}/${name}] no horizontal page overflow on the ranger view (${hOverflow}px)`);
     if ((mode === "coastal" || mode === "apex") && (w === 390 || w === 1280)) await pg.screenshot({ path: join(SHOTS, `${name}_${mode}_ranger.png`), fullPage: w === 390 });
     let samples = await pg.evaluate(CONTRAST, SMALL);
-    await openTab(pg, "Groups & pace");
+    await openTab(pg, "Groups and pace");
     samples = samples.concat(await pg.evaluate(CONTRAST, [".pz-chip", ".pz-cause", ".pz-gap"]));
 
     await openSection(pg, "Clubhouse");

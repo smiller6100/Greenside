@@ -2,7 +2,8 @@
 // the attention list, the leaderboard, the clubhouse display and the overview, so they can never disagree.
 //
 //   live     has started, has not finished, and something was heard from it in the last LIVE_IDLE_MS
-//   waiting  has not started, and is due about now (its tee time, or a round just set up). Never an alert.
+//   waiting  has not started, and is due about now (its tee time, or a round just set up), or its tee time has passed
+//            while others in its event are out. Never an alert.
 //   (absent) everything else: later today, next week, finished, cancelled, ended, deleted, abandoned
 //
 // A live group nothing was heard from for QUIET_MS stays on the board as "no update for N min": its pace is not known,
@@ -63,6 +64,12 @@ export function livePace(ins: PaceGroupIn[], roundOf: (key: string) => any, now:
     if (s.state === "waiting") waiting.push(g);
     if (s.state !== "live") continue;
     live.add(g.key); if (s.quietMin != null) quiet[g.key] = s.quietMin;
+  }
+  // No score from a group whose tee time has passed, while the rest of its event is out: it is still listed as not
+  // started (nobody knows yet whether it is playing), never dropped and never called slow.
+  const outRounds = new Set(all.filter((g) => live.has(g.key)).map((g) => roundOf(g.key)));
+  for (const g of all) if (g.status === "notstarted" && !waiting.includes(g) && outRounds.has(roundOf(g.key)) && !roundOver(roundOf(g.key))) {
+    const due = num(g.teeAt) || num(roundOf(g.key)?.startsAt); if (due && due <= now && !heardAt(roundOf(g.key), g.groupId, now, num(seen?.[g.key]?.at))) waiting.push(g);
   }
   const heard = computePace(ins.filter((g) => live.has(g.key) && quiet[g.key] == null), now, settings);
   const by = new Map(heard.groups.map((g) => [g.key, g]));

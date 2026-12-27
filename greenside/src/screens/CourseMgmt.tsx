@@ -1,43 +1,36 @@
 import { testRoundState } from "../lib/testRound";
-import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useMediaQuery } from "../lib/useScrollLock";
 import { NavDrawer } from "../components/NavDrawer";
 import {
   LayoutGrid, Flag, Activity, Building2, BarChart3, Users, Settings as SettingsIcon,
-  ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
-  AlertTriangle, Tv, Medal, CalendarDays, X as M9X,
+  ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, RotateCcw,
+  Tv, Medal, CalendarDays,
 } from "lucide-react";
-import { askText, askConfirm } from "../components/ui/ask9"; // P12 §4
-import { useOverlay } from "../lib/overlay9"; // MODAL9
+import { askConfirm } from "../components/ui/ask9"; // P12 §4
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret, deleteRound } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
   transferInitiate, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, testSim, type TestSim, type TestAudit, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
   type OrgView, type OrgRole,
 } from "../lib/org";
-import { computeStandings, fmtToPar } from "../lib/golf";
 import OutingDetailView from "./OutingDetailView";
+import LiveCourse, { type LiveTab } from "../components/live/LiveCourse"; import { buildLiveBoard } from "../lib/liveBoard"; // [P15-LIVE]
 import {
-  DEFAULT_PACE, normPaceSettings, computePace, roundPaceInputs, needsAttention, paceLabel, fmtDuration, bottleneckText,
-  isFreshFix, fixAgeMs, SOURCE_LABEL, normSource,
-  type PaceSettings, type PaceGroupIn, type RangerMark,
+  DEFAULT_PACE, normPaceSettings, needsAttention, fmtDuration,
+  type PaceSettings, type RangerMark,
 } from "../lib/pace";
-import { fieldGroupRows, resolveFacilities } from "../lib/paceField";
 import PaceTvBoard from "../components/PaceTvBoard";
-import CourseBoardMap from "../components/tv/CourseBoardMap"; // DISPLAY-B
 import DisplayLayoutDialog from "../components/tv/DisplayLayoutDialog";
 import DisplayCourseDialog from "../components/tv/DisplayCourseDialog";
-import { validCourseId } from "../lib/courseMapIdentity";
 import { DEFAULT_LAYOUT, fetchDisplay, rememberCourse, rememberLayout, setDisplayCourse, storedCourse, storedLayout, tvLink as buildTvLink, useCourseDisplay, type TvLayout } from "../lib/courseDisplay";
-import { courseMapIdent, idMapKey } from "../lib/courseMapIdentity";
 import OrgTournaments from "../components/tournament/OrgTournaments"; // WS-T5 — the club's tournaments for staff
-import { ClubLeagues, ClubCups, CompSwitch, ScopeNote, useClubComps, compCounts, type CompSection } from "../components/facility/ClubCompetitions"; // COURSE-COMP
+import { ClubLeagues, ClubCups, CompSwitch, ScopeNote, useClubComps, compCounts } from "../components/facility/ClubCompetitions"; // COURSE-COMP
 import { privateToursAvailable } from "../lib/facilityComp"; // COURSE-COMP
 import { CmNavItems, EVENT_SECTIONS, noteClub, type CmSection, type EventSection } from "../components/facility/CmNav"; import { CmOverview } from "../components/facility/CmOverview"; // P13-NAV
 import { comingUp, courseNow, toDo, whenText } from "../lib/cmNow"; import { cmSectionOf } from "../lib/navRoutes"; // P13-NAV
 import PaceReports from "../components/PaceReports";
-import { ProvTag, ProvLegend } from "../components/PaceProv";
-import { useCmDeepLink, CmOutingBuilder, CmIntelSummary } from "../components/intelnav/CmDashboards"; // [INTEL-NAV] facility dashboards
+import { useCmDeepLink, CmOutingBuilder } from "../components/intelnav/CmDashboards"; // [INTEL-NAV] facility dashboards
 
 // Deep link for an outing detail page: #/org/outing/<orgId>/<code> — identifies both org and outing,
 // so a refresh or a shared link reopens exactly this outing (re-authorized server-side on every load).
@@ -45,15 +38,10 @@ function parseDetailHash(): { orgId: string; code: string } | null {
   const m = location.hash.match(/^#\/org\/outing\/([A-Za-z0-9_-]+)\/([A-Za-z0-9]+)/);
   return m ? { orgId: m[1], code: m[2].toUpperCase() } : null;
 }
-import type { Green, GroupDot } from "../components/CourseMap";
 import { EventRow } from "../components/desk8/EventRow"; // [DESK8] one event row for every CM list
-import { plural } from "../lib/spectStatus"; // [DESK8] pluralization
 import ClaimCourse, { myClaims, CLAIM_STATUS, type MyClaim } from "../components/ClaimCourse"; // GAP-4i
 import GsLoading from "../components/GsLoading"; // LOAD9 — the shared branded loader
-const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
-const DOT_COLORS = ["#2563eb", "#dc2626", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#4d7c0f", "#b45309"];
-const FRESH_MS = 45000;   // a fix older than this reads as stale (derived client-side from the timestamp)
 const DROP_MS = 120000;   // after this long with no successful poll, sensitive precise state is cleared
 const ROLES: OrgRole[] = ["admin", "manager", "proshop", "viewer"];
 const roleLabel: Record<OrgRole, string> = { owner: "Owner", admin: "Administrator", manager: "Event manager", proshop: "Pro-shop", viewer: "Viewer" };
@@ -79,79 +67,6 @@ const fmtAge = (ms?: number) => {
   if (s < 60) return `${s}s ago`;
   const m = Math.round(s / 60); return `${m} min ago`;
 };
-
-// Build the operational Live Course view from the real org board + saved hole map. Freshness comes
-// from the server (position.fresh / ageMs); nothing here is fabricated. P5: pace, spacing and bottlenecks
-// come from the shared pure module (src/lib/pace.ts) — computed once across every event on the board so
-// groups from two outings on the same course are spaced against each other.
-function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; green: number[] }>, paceSettings: PaceSettings, nowT: number, tvMap: Record<string, number> = {}, seen: Record<string, { hole: number; at: number }> = {}) {
-  const dots: GroupDot[] = [];
-  let colorI = 0;
-  const raw: any[] = [];
-  const paceIn: PaceGroupIn[] = [];
-  const events: { code: string; name: string; src: string }[] = [];
-  rounds.forEach((rnd: any) => {
-    const st = rnd.state || {};
-    const posById: Record<string, any> = rnd.positions || {};
-    // F2 — a round shared with the club (everyday / league / Cup) arrives as a pace-only view: no names,
-    // scores or coordinates, so no standings are computed for it.
-    const fmt = (["net", "gross", "stableford", "chicago"].find((f: string) => st?.formats?.[f]) || "net") as string;
-    const useNet = st?.handicapMode !== "gross" && fmt === "net";
-    const byId: Record<string, any> = rnd.paceOnly ? {} : Object.fromEntries(computeStandings(st, fmt).map((s: any) => [s.id, s]));
-    const src = normSource(rnd.src);
-    if (!events.some((e) => e.code === rnd.code && e.name === (rnd.name || st?.courseName || rnd.code))) events.push({ code: rnd.code, name: rnd.name || st?.courseName || rnd.code, src });
-    // F2 — the SAME group adapter the public TV and reports use (thru, members, latest fix), so every surface
-    // agrees on a group's progress.
-    const rows: any[] = fieldGroupRows(rnd).map((r) => {
-      const mem = r.members;
-      // latest fix across the group that carries coordinates and a usable time (a fix without a time is
-      // never fresh and never "latest")
-      let fix: any = null;
-      for (const p of mem) { const f = posById[p.id]; if (f && isFinite(f.lat) && isFinite(f.lng) && fixAgeMs(f, nowT) != null && (!fix || Number(f.ts) > Number(fix.ts))) fix = f; }
-      // Freshness derived from the server timestamp client-side, so a marker ages (and greys out) even
-      // when polling stalls — never shown as "live" past the window.
-      const live = !!fix && isFreshFix(fix, nowT, FRESH_MS);
-      // F-B — the raw fix goes to the shared adapter, which validates time, accuracy and layout before it
-      // may stand as the group's current hole (a stale or vague fix never does).
-      const gps = fix ? { hole: Number(fix.hole) || 0, ts: Number(fix.ts) || 0, acc: fix.acc ?? null } : r.gps;
-      const sharingCount = mem.filter((p: any) => isFreshFix(posById[p.id], nowT, FRESH_MS)).length;
-      const roster = rnd.paceOnly ? [] : mem.map((p: any) => {
-        const s = byId[p.id]; const f = posById[p.id];
-        const share = isFreshFix(f, nowT, FRESH_MS) ? "sharing" : f ? "stale" : "off";
-        return { name: p.name, share, score: s && s.thru ? `${s.gross || "–"} (${fmtToPar(useNet ? s.toParNet : s.toParGross)})` : `${p.hcp ?? 0} hcp` };
-      });
-      return { key: r.key, groupId: r.groupId, label: r.label, thru: r.thru, gps, seen: seen[r.key] ? { hole: Number(seen[r.key].hole), at: Number(seen[r.key].at) } : null, done: r.done, holes: r.holes, fix, live, sharingCount, total: mem.length, roster,
-        eventCode: rnd.code, eventName: r.eventName, src, srcLabel: SOURCE_LABEL[src], paceOnly: !!rnd.paceOnly };
-    });
-    paceIn.push(...roundPaceInputs(rnd, rows, paceSettings, nowT));
-    raw.push(...rows);
-  });
-  const pace = computePace(paceIn, nowT, paceSettings);
-  const paceByKey = new Map(pace.groups.map((p) => [p.key, p]));
-  const groups = raw.map((r) => {
-    const pg = paceByKey.get(r.key)!;
-    // The hole being played: validated app hole, else the next hole on this group's route (shotgun-aware).
-    const curHole = r.done ? 0 : (pg?.curHole || 0);
-    let pos: { lat: number; lng: number } | null = null;
-    let estimated = false;
-    if (r.fix) { pos = { lat: r.fix.lat, lng: r.fix.lng }; estimated = !r.live; }
-    else if (curHole > 0 && holePos[curHole]?.tee && !r.paceOnly) { pos = { lat: holePos[curHole].tee[0], lng: holePos[curHole].tee[1] }; estimated = true; }
-    const color = DOT_COLORS[colorI % DOT_COLORS.length];
-    if (pos && !r.done) { dots.push({ key: r.key, label: r.groupId === "—" ? "•" : r.groupId.slice(0, 3), lat: pos.lat, lng: pos.lng, hole: curHole || undefined, color, fresh: r.live, estimated }); colorI++; }
-    // F2 — provenance wording: a fresh fix is a measured GPS observation; an old one is stale; a marker on a
-    // tee is an estimate from holes scored. Shared rounds never carry coordinates.
-    const source = r.live ? "Measured GPS fix" : pg?.posSource === "observed" ? `Staff sighting on hole ${pg.curHole}` : r.fix ? "Stale (last GPS fix)" : r.paceOnly ? "Score submissions only (shared round)" : (pos ? "Estimated from holes scored" : "No location");
-    return {
-      ...r, color: pos && !r.done ? color : null, curHole, estimated, source,
-      ageMs: r.fix ? fixAgeMs(r.fix, nowT) : null, acc: r.fix && isFinite(r.fix.acc) ? r.fix.acc : null,
-      lat: pos?.lat, lng: pos?.lng, pace: pg,
-    };
-  });
-  // F-D — tracking numbers come from the server registry (stable while the group is active).
-  groups.forEach((g: any) => { g.tvNo = tvMap[g.key] ?? null; });
-  return { dots, groups, events, bottlenecks: pace.bottlenecks, paceGroups: pace.groups };
-}
-
 
 // P12R §3 — what the sandbox has been used for: the test rounds played on the test course, and this account's own test
 // rounds with their totals. None of it is in real History, Stats, handicap estimates or any course's live board.
@@ -216,17 +131,12 @@ export default function CourseMgmt() {
   const [view, setView] = useState<OrgView | null>(null);
   const [msg, setMsg] = useState("");
   // P13 (workstream D) — simulated course activity controls (test club only)
-  const [simGroups, setSimGroups] = useState(4);
+  const [simGroups, setSimGroups] = useState(8);
   const [simSpeed, setSimSpeed] = useState(10);
   const [simBusy, setSimBusy] = useState(false);
 
   // board / live-course state
   const [rounds, setRounds] = useState<any[]>([]);
-  const [greens, setGreens] = useState<Green[]>([]);
-  const [holesGeo, setHolesGeo] = useState<any[]>([]);
-  const [holePos, setHolePos] = useState<Record<number, { tee: number[]; green: number[] }>>({});
-  const [course, setCourse] = useState<{ lat: number; lng: number } | null>(null);
-  const greensFor = useRef("");
   const [updated, setUpdated] = useState(0);
   const [connErr, setConnErr] = useState<"" | "network" | "denied">("");
   const lastOkRef = useRef(0);
@@ -236,7 +146,6 @@ export default function CourseMgmt() {
   const [ranger, setRanger] = useState<Record<string, RangerMark>>({});         // P5 — ranger contact marks
   const [rangerBusy, setRangerBusy] = useState("");
   const [seenMap, setSeenMap] = useState<Record<string, { hole: number; at: number; by?: string }>>({}); // WS-F — staff sightings
-  const [seenPick, setSeenPick] = useState<Record<string, number>>({});
   const [paceForm, setPaceForm] = useState<PaceSettings | null>(null);
   const [tvFull, setTvFull] = useState(false);
   // DISPLAY-B — the club's course is loaded by itself (never through a round) for Live Course and the clubhouse board
@@ -254,17 +163,8 @@ export default function CourseMgmt() {
   const [, setTick] = useState(0); // forces re-render so client-side freshness/age advances between polls
 
   // live-course UI
-  const [lcTab, setLcTab] = useState<"map" | "pace" | "ranger" | "lb">("map");
+  const [lcTab, setLcTab] = useState<LiveTab>("map");
   const [fEvent, setFEvent] = useState("all");
-  const [fGroup, setFGroup] = useState("all");
-  const [fShare, setFShare] = useState("all");
-  const [sel, setSel] = useState<string | null>(null);
-  const [focus, setFocus] = useState<{ lat: number; lng: number; key?: string } | null>(null);
-  const [fs, setFs] = useState(false);
-  const fsRef = useRef<HTMLDivElement>(null); // MODAL9 — full-screen map: visible X, Escape and Back exit full screen
-  useOverlay({ open: fs, onClose: () => setFs(false), panel: fsRef, lockScroll: false, trapFocus: false });
-  const [selCourse, setSelCourse] = useState<string>(""); // selected physical course (when events span several)
-  const [markerMode, setMarkerMode] = useState<"group" | "individual">("group");
 
   // forms
   const [newName, setNewName] = useState("");
@@ -288,10 +188,7 @@ export default function CourseMgmt() {
   const backToOutings = () => { location.hash = "#/org/outings"; setDetail(null); setSection("outings"); };
   // Event-specific Live Course: pre-select this outing's event + physical course, then show Live Course.
   const openOutingLive = (code: string, courseKey?: string | null) => {
-    let ck = courseKey || null;
-    if (!ck) { const rnd: any = resolveFacilities(rounds).find((r: any) => r.code === code); if (rnd?.facility) ck = rnd.facility; }
-    if (ck) setSelCourse(ck);
-    setFEvent(code); setSel(null); setFocus(null); setDetail(null); setSection("live");
+    void courseKey; setFEvent(code); setDetail(null); setSection("live");
     location.hash = "#/org/live";
   };
   const copy = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(""), 1400); } catch { /* */ } };
@@ -325,8 +222,8 @@ export default function CourseMgmt() {
   loadOrgsRef.current = loadOrgs;
   // Clear all sensitive/derived GPS state (on org/account change, auth failure, or a prolonged outage).
   const clearSensitive = () => {
-    setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); setCourse(null); setRanger({}); setSeenMap({}); setIntel(null); // [INTEL-NAV]
-    setSel(null); setFocus(null); greensFor.current = ""; lastOkRef.current = 0;
+    setRounds([]); setRanger({}); setSeenMap({}); setIntel(null); // [INTEL-NAV]
+    lastOkRef.current = 0;
   };
   const openOrg = async (id: string) => {
     setOrgId(id); orgRef.current = id; clearSensitive(); setConnErr("");
@@ -373,22 +270,6 @@ export default function CourseMgmt() {
       if (lastOkRef.current && Date.now() - lastOkRef.current > DROP_MS) clearSensitive();
     }
   };
-  const fetchGreens = async (lat: number, lng: number, forOrg: string, cid?: string | null) => {
-    const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-    try {
-      // DISPLAY-B: by the round's catalog identity when it has one (the same shared map its golfers are served)
-      const r = await fetch(`/api/holemap?lat=${lat}&lng=${lng}${cid ? `&cid=${encodeURIComponent(cid)}` : ""}`, cid ? { headers: authHeaders() } : undefined); const d: any = await r.json();
-      // P1 — discard a late geometry response if the org or the selected course changed meanwhile, so
-      // one course's geometry is never applied to another.
-      if (orgRef.current !== forOrg || greensFor.current !== key) return;
-      const holes = (d?.available && Array.isArray(d.holes) ? d.holes : []);
-      setGreens(holes.filter((h: any) => h.greenC && isFinite(h.greenC[0])).map((h: any) => ({ num: h.ref || 0, lat: h.greenC[0], lng: h.greenC[1] })));
-      const pos: Record<number, { tee: number[]; green: number[] }> = {};
-      holes.forEach((h: any) => { if (h.ref && Array.isArray(h.tee) && Array.isArray(h.greenC)) pos[h.ref] = { tee: h.tee, green: h.greenC }; });
-      setHolePos(pos); setHolesGeo(holes);
-    } catch { if (orgRef.current === forOrg && greensFor.current === key) { setGreens([]); setHolePos({}); setHolesGeo([]); } }
-  };
-
   useEffect(() => {
     if (!acct) return;
     // LOAD9 — open the deep-linked or last-opened club now, in parallel with the membership read (verified in loadOrgs).
@@ -431,30 +312,7 @@ export default function CourseMgmt() {
     /* eslint-disable-next-line */
   }, []);
   useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 10000); return () => clearInterval(t); }, []); // advance client-side freshness between polls
-  // P1 — load geometry for the SELECTED physical course only (never the first round's), re-running when
-  // the course set or selection changes; late responses are discarded by fetchGreens.
-  useEffect(() => {
-    const cs = Array.from(new Map(resolveFacilities(rounds).filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility as string, { lat: r.state.lat, lng: r.state.lng, cid: validCourseId(r.state.courseId) && !r.state.courseLayout && !(Array.isArray(r.state.nines) && r.state.nines.length) ? r.state.courseId as string : null }])).entries());
-    const eff = cs.find(([k]) => k === selCourse) || cs[0];
-    if (!eff) { if (greensFor.current) { setCourse(null); setGreens([]); setHolePos({}); setHolesGeo([]); greensFor.current = ""; } return; }
-    const [, c] = eff; const key = `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
-    setCourse({ lat: c.lat, lng: c.lng });
-    if (greensFor.current !== key) { greensFor.current = key; fetchGreens(c.lat, c.lng, orgRef.current, c.cid); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selCourse, rounds]);
-
   const courseDisp = useCourseDisplay(orgId, undefined, !!orgId && !!acct, tvCourse);
-  // GAP3 — Live Course draws the SAME permanent course drawing with rounds present: the course of the rounds being
-  // viewed (its catalog identity, composed nines included), or the club's display course when nobody is out.
-  const liveKey = useMemo(() => {
-    const fr = resolveFacilities(rounds).filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng));
-    const first = fr.find((r: any) => r.facility === selCourse) || fr[0];
-    const fac = first ? first.facility : null;
-    for (const r of fr as any[]) { if (r.facility !== fac) continue; const id = courseMapIdent({ courseId: r.state.courseId, layout: r.state.courseLayout, nines: r.state.nines }); if (id) return idMapKey(id).slice(4); }
-    return null;
-  }, [rounds, selCourse]);
-  const liveOwn = useCourseDisplay(orgId, undefined, !!orgId && !!acct && !!liveKey, liveKey);
-  const liveDisp = liveKey ? liveOwn : courseDisp;
   useEffect(() => { setTvLayout(storedLayout(orgId) || DEFAULT_LAYOUT); setTvCourse(storedCourse(orgId)); setTvFull(false); setTvOpts(false); setDcOpen(null); }, [orgId]);
   const comps = useClubComps(orgId, compsTick); // COURSE-COMP — the club's leagues + Ryder Cups (status lines)
   if (!acct) {
@@ -471,49 +329,10 @@ export default function CourseMgmt() {
   const isTest = view?.org.env === "test";
   const canStaff = role === "owner" || role === "admin";
   const canEvents = role === "owner" || role === "admin" || role === "manager";
-  // P1 — physical courses present on the board; everything below is scoped to the selected one so a
-  // group is never estimated or drawn using another course's geometry.
-  // F2 — physical courses come from the server's stable facility key (coordinates within 800 m or the same
-  // course name share one), so a Cup snapshot or a shared round on the same course lands with the outings.
-  const facRounds = resolveFacilities(rounds);
-  const courses = Array.from(new Map(facRounds.filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility, { key: r.facility as string, name: r.state.courseName || r.name || "Course", lat: r.state.lat, lng: r.state.lng }])).values());
-  // PREMIUM — with several courses on the board the one opened first is the one with golfers on it (it used to be whichever
-  // event the server listed first, so twelve groups could be out while the map said "no groups out").
-  const busy = (k: string) => facRounds.filter((r: any) => r.facility === k).reduce((n: number, r: any) => n + (Array.isArray(r.state?.players) ? r.state.players.length : 0), 0);
-  const effCourseKey = (courses.find((c) => c.key === selCourse) || [...courses].sort((a, b) => busy(b.key) - busy(a.key))[0])?.key || "";
-  const courseRounds = effCourseKey ? facRounds.filter((r: any) => r.facility === effCourseKey) : facRounds;
+  // [P15-LIVE] one board for every view of what is happening now (Live Course, the dashboard, the outings list).
   const nowB = Date.now();
-  const board = buildBoard(courseRounds, holePos, paceCfg, nowB, tvMap, seenMap);
-  // P5 — ranger list + bottlenecks (selected physical course).
+  const board = buildLiveBoard(rounds, paceCfg, nowB, tvMap, seenMap);
   const canBoard = role === "owner" || role === "admin" || role === "manager" || role === "proshop";
-  const attention = needsAttention(board.paceGroups, ranger, nowB);
-  const gByKey = new Map(board.groups.map((g: any) => [g.key, g]));
-  const behindN = board.paceGroups.filter((p) => p.status === "behind" || p.status === "wellbehind").length;
-  const unknownN = board.paceGroups.filter((p) => p.status === "unknown").length;
-  // apply filters
-  const fGroups = board.groups.filter((g) =>
-    (fEvent === "all" || g.eventCode === fEvent) &&
-    (fGroup === "all" || g.groupId === fGroup) &&
-    (fShare === "all" || (fShare === "sharing" ? g.sharingCount > 0 : g.sharingCount === 0))
-  );
-  const fKeys = new Set(fGroups.map((g) => g.key));
-  const groupDots = board.dots.filter((d) => fKeys.has(d.key));
-  // P1 — individual mode: a measured marker per consenting golfer (fresh fixes only; never estimates,
-  // so a non-sharing golfer is never implied to be at a measured spot).
-  const nowI = Date.now(); const indivDots: GroupDot[] = []; let ci = 0;
-  courseRounds.forEach((rnd: any) => {
-    if (fEvent !== "all" && rnd.code !== fEvent) return;
-    const posById = rnd.positions || {};
-    (rnd.state?.players || []).forEach((p: any) => {
-      if (fGroup !== "all" && (p.group || "—") !== fGroup) return;
-      if (fShare === "off") return;
-      const f = posById[p.id];
-      if (f && isFinite(f.lat) && isFinite(f.lng) && isFreshFix(f, nowI, FRESH_MS)) indivDots.push({ key: rnd.code + ":" + p.id, label: (p.name || "?").slice(0, 1).toUpperCase(), lat: f.lat, lng: f.lng, hole: f.hole, color: DOT_COLORS[ci++ % DOT_COLORS.length], fresh: true, estimated: false });
-    });
-  });
-  const fDots = markerMode === "individual" ? indivDots : groupDots;
-  const sharingGroups = board.groups.filter((g) => g.sharingCount > 0).length;
-  const selG = fGroups.find((g) => g.key === sel) || board.groups.find((g) => g.key === sel) || null;
 
   const doCreate = async () => { setMsg(""); if (!newName.trim()) return; const r = await createOrg(newName.trim()); if (r.ok && r.orgId) { setNewName(""); await loadOrgs(); openOrg(r.orgId); } else setMsg(r.error || "Couldn't create that organization."); };
   const doJoin = async () => { setMsg(""); const [id, code] = joinStr.split("~"); if (!id || !code) { setMsg("Paste the full invite (organization~code)."); return; } const r = await acceptInvite(id.trim(), code.trim()); if (r.ok) { setJoinStr(""); await loadOrgs(); openOrg(id.trim()); } else setMsg(r.error || "That invite didn't work."); };
@@ -553,7 +372,7 @@ export default function CourseMgmt() {
     if (!orgId || simBusy) return; setSimBusy(true);
     const r = await testSim(orgId, start ? { action: "start", groups: simGroups, speed: simSpeed } : { action: "stop" });
     setSimBusy(false);
-    setMsg(r.ok ? (start ? `Simulation started: ${simGroups} simulated groups. See Live and Clubhouse.` : "Simulation stopped.") : r.error === "forbidden" ? "Only staff who run the board can start or stop the simulation." : "The simulation could not be changed. Try again.");
+    setMsg(r.ok ? "" : r.error === "forbidden" ? "Only staff who run the board can start or stop the simulation." : "The simulation could not be changed. Try again.");
     openOrg(orgId);
   };
   const whoTest = (id: string) => (id === acct?.id ? "you" : view?.members?.[id] ? roleLabel[view.members[id]].toLowerCase() : "former staff");
@@ -568,7 +387,7 @@ export default function CourseMgmt() {
         <div className="cm-dl" data-testid="cm-sim-status"><span className="k">Status</span><span className="v">{on ? `Running · ${sim!.groups} simulated groups · ${speedLabel(sim!.speed)} · started ${whenTest(sim!.startedAt)} by ${whoTest(sim!.by)}` : sim && sim.stoppedAt ? `Off · last stopped ${whenTest(sim.stoppedAt)} by ${whoTest(sim.stoppedBy || "")}` : "Off"}</span></div>
         {canBoard && !on && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 }}>
           <label className="cm-help" style={{ display: "grid", gap: 4 }}>Groups
-            <select data-testid="cm-sim-groups" value={simGroups} onChange={(e) => setSimGroups(Number(e.target.value))} style={{ minHeight: 44, minWidth: 84 }}>{[2, 4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+            <select data-testid="cm-sim-groups" value={simGroups} onChange={(e) => setSimGroups(Number(e.target.value))} style={{ minHeight: 44, minWidth: 84 }}>{[4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
           <label className="cm-help" style={{ display: "grid", gap: 4 }}>Speed
             <select data-testid="cm-sim-speed" value={simSpeed} onChange={(e) => setSimSpeed(Number(e.target.value))} style={{ minHeight: 44, minWidth: 132 }}><option value={1}>Real time</option><option value={10}>10x faster</option><option value={60}>60x faster</option></select></label>
           <button className="cm-btn primary sm" data-testid="cm-sim-start" style={{ minHeight: 44 }} disabled={simBusy} onClick={() => doSim(true)}>Start simulation</button>
@@ -632,7 +451,6 @@ export default function CourseMgmt() {
     if (r.ok && r.seen) setSeenMap((m) => ({ ...m, [k]: r.seen! }));
     else setMsg(r.status === 403 ? "Your role can view the course but not record sightings." : (r.error || "Couldn't save that."));
   };
-  const markAge = (m?: RangerMark | null) => m ? fmtAge(Date.now() - m.at) : "";
   const byWho = (m?: RangerMark | null) => !m ? "" : m.by === acct.id ? "you" : (view?.members?.[m.by] ? roleLabel[view.members[m.by]].toLowerCase() : "staff");
 
   const go = (s: Section) => { setSection(s); setDrawer(false); setMsg(""); if (EVENT_SECTIONS.includes(s)) { try { sessionStorage.setItem("gs:cm:comp", s); } catch { /* */ } } closeBuilder(); location.hash = "#/org/" + s; }; // [INTEL-NAV] closeBuilder · P13-NAV: the address follows
@@ -672,14 +490,13 @@ export default function CourseMgmt() {
 
   // P13-NAV — the dashboard: every course on the board, not only the one Live Course is showing.
   const Dashboard = () => {
-    const field = courses.length > 1 ? buildBoard(facRounds, {}, paceCfg, nowB, tvMap, seenMap) : board;
     const evs = view?.events || [], list = comps.list || [], known = comps.list !== null && comps.known;
     const live = updated && intel ? (connErr ? "stale" : "ok") : connErr || updated ? "unavailable" : "loading";
     return <CmOverview orgId={orgId} go={go} openOuting={openOutingDetail}
-      now={courseNow(intel, field.groups, field.paceGroups, paceCfg.targetMin18)} live={live} updatedAt={updated} retry={poll}
+      now={courseNow(intel, board.groups, board.paceGroups, paceCfg.targetMin18)} live={live} updatedAt={updated} retry={poll}
       counts={{ outing: view ? navCounts.outings : null, tournament: view ? counts.tournaments || 0 : null, league: known ? counts.leagues || 0 : null, cup: known ? counts.cups || 0 : null }}
       coming={comingUp(evs, list, nowB)} compsKnown={known} compsLoading={comps.list === null}
-      todo={toDo(needsAttention(field.paceGroups, ranger, nowB).filter((a) => !a.recent).length, list, canEvents)}
+      todo={toDo(needsAttention(board.paceGroups, ranger, nowB).filter((a) => !a.recent).length, list, canEvents)}
       staff={view?.members ? Object.keys(view.members).length : null} canStaff={canStaff} canEvents={canEvents} />;
   };
   const Overview = () => (
@@ -731,7 +548,7 @@ export default function CourseMgmt() {
           ? <Empty icon={Flag} title="No outings yet." sub2="Create one to generate a live scorecard and a public leaderboard your golfers can follow." />
           : (view?.events || []).filter((e) => e.type === "outing").map((e) => {
             const b = board.groups.filter((g) => g.eventCode === e.code);
-            const liveN = b.filter((g) => g.live && !g.done).length;
+            const liveN = b.length; // groups on the course now
             // [DESK8] the shared event row (same component as tournaments, leagues and Cups); Live Course is a separate button
             return <EventRow key={e.code} rowClass="od-row" icon={<Flag size={15} />} name={e.name || e.code} onOpen={() => openOutingDetail(e.code)}
               line={[(e as any).startsAt ? whenText({ at: (e as any).startsAt, day: null, tz: (e as any).tz }, nowB) : "Date to be set", `Code ${e.code}`].join(" · ")} chip={liveN ? { t: `${liveN} live`, k: "live" } : null}
@@ -741,203 +558,10 @@ export default function CourseMgmt() {
     </>
   );
 
-  const gpsNoteText = (n: string) => ({ stale: "Not used: last fix is too old", inaccurate: "Not used: fix accuracy worse than 50 m", "behind-scores": "Not used: behind the scorecard (looking back)", "far-ahead": "Not used: too far ahead of the scorecard", "not-in-layout": "Not used: hole not in this layout", "not-on-route": "Not used: hole not on this group's route", future: "Not used: fix time is in the future", "no-time": "Not used: fix has no time", "no-hole": "No hole reported" } as Record<string, string>)[n] || "Not used";
-  const PaceChip = ({ p }: { p: any }) => !p ? null : <span className={`pz-chip pz-${p.status}`} title={p.basis === "estimated" ? "Estimated (no score submission time behind this figure)" : p.basis === "measured" ? "From score submission times" : undefined}>{p.basis === "estimated" && /min (behind|ahead)/.test(paceLabel(p)) ? "~" : ""}{paceLabel(p)}</span>;
-  // F-A/B — say where a verdict came from, so staff know how much to trust it.
-  // F2 — provenance: score submission times vs estimates; app-reported hole vs estimated position.
-  // WS-F — provenance as short tags (tooltip + legend carry the full meaning): pace figure, hole shown, clock.
-  const Basis = ({ p }: { p: any }) => !p || p.status === "unknown" || p.status === "notstarted" ? null : (
-    <span className="pv-basis">
-      <ProvTag lead="Pace " p={p.prov?.pace || (p.basis === "measured" ? "score-time" : "est-position")} />
-      <ProvTag lead="Hole " p={p.prov?.position || "est-position"} />
-      <ProvTag lead="Clock " p={p.prov?.start || "scheduled"} />
-      {p.anchor === "actual" && p.startDelayMin != null ? <span className="pv-note">teed off {Math.round(p.startDelayMin)} min late</span> : null}
-      {p.anchor === "first-hole" ? <span className="pv-note">no tee time</span> : null}
-    </span>
-  );
-  const gapText = (p: any) => !p?.ahead ? "—" : p.ahead.holes === 0 ? `same hole as ${p.ahead.label}` : `${p.ahead.holes} hole${p.ahead.holes === 1 ? "" : "s"} · ~${Math.round(p.ahead.minutes)} min`;
-  const Bottlenecks = () => board.bottlenecks.length === 0 ? null : (
-    <div className="pz-alerts">
-      {board.bottlenecks.map((b) => {
-        // F-C — the wording carries the confidence: confirmed (measured), likely (estimated), or congestion
-        // with no cause. Groups queued behind the front group are named as held up, never as the cause.
-        const nm = (k: string) => { const g: any = gByKey.get(k); return g ? g.label + (board.events.length > 1 ? ` (${g.eventName})` : "") : "a group"; };
-        const title = b.confidence === "confirmed" ? "Bottleneck (confirmed)" : b.causeKey ? "Bottleneck (likely cause)" : "Congestion";
-        return (
-          <div className={"pz-alert pz-conf-" + b.confidence} role="status" key={b.courseKey + b.pid} data-hole={b.hole} data-confidence={b.confidence}>
-            <AlertTriangle size={18} className="pz-alert-ic" aria-hidden="true" />
-            <div className="pz-alert-body">
-              <div className="pz-alert-t">{title} at hole {b.hole}</div>
-              <div className="pz-alert-s">{bottleneckText(b, nm)}</div>
-            </div>
-            {lcTab !== "ranger" && <button className="cm-btn ghost sm" onClick={() => setLcTab("ranger")}>Ranger list</button>}
-          </div>
-        );
-      })}
-    </div>
-  );
-  const Ranger = () => (
-    <div className="cm-panel pz-ranger">
-      <h3><Flag size={15} /> Needs attention <span className="pz-count">{attention.length}</span></h3>
-      {attention.length === 0
-        ? <Empty icon={Check} title={board.paceGroups.some((p) => p.curHole > 0) ? "Every group on the course is on pace." : "No groups on the course right now."} sub2="Groups that fall behind pace or hold up others appear here, worst first." />
-        : attention.map(({ g: p, mark, recent, blocked }) => {
-          const g: any = gByKey.get(p.key); const k = `${p.eventCode}:${p.groupId}`;
-          return (
-            <div className={"pz-row" + (recent ? " done" : "")} key={p.key} data-key={k}>
-              <span className="pz-dot" style={{ background: g?.color || "var(--mut)" }} aria-hidden="true" />
-              <div className="pz-main">
-                <div className="nm">{p.label}{board.events.length > 1 ? ` · ${g?.eventName || p.eventCode}` : ""} <PaceChip p={p} /></div>
-                <div className="sub">Hole {p.curHole}{p.isCause ? ` · ${p.causeConfidence === "confirmed" ? "confirmed" : "likely"} cause, holding up ${p.waitingBehind} group${p.waitingBehind === 1 ? "" : "s"}` : ""} · gap ahead {gapText(p)}{p.finishAt ? ` · finish ~${new Date(p.finishAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
-                {blocked && <div className="sub pz-blocked">Held up by {(gByKey.get(p.blockedByKey!) as any)?.label || "the group ahead"}; not the cause. Speak to the front of the queue first.</div>}
-                <div className="sub pz-basis"><Basis p={p} /></div>
-                {mark && <div className="sub pz-mark">Contacted {markAge(mark)} by {byWho(mark)}</div>}
-                {seenMap[k] && <div className="sub pz-mark">Seen on hole {seenMap[k].hole} {markAge(seenMap[k] as any)}</div>}
-              </div>
-              {canBoard && <div className="pz-acts">
-                {recent
-                  ? <button className="cm-btn ghost sm" disabled={rangerBusy === k} onClick={() => doRanger(p.eventCode, p.groupId, "clear")}>Undo</button>
-                  : <button className="cm-btn primary sm" disabled={rangerBusy === k} onClick={() => doRanger(p.eventCode, p.groupId, "contacted")}>Mark contacted</button>}
-                <span className="pz-seen">
-                  <select className="cm-input sm" aria-label={`Hole where ${p.label} was seen`} value={seenPick[k] || p.curHole || ""} onChange={(e) => setSeenPick((m) => ({ ...m, [k]: Number(e.target.value) }))}>
-                    {(p.nums && p.nums.length ? p.nums : Array.from({ length: p.pars?.length || 18 }, (_: any, i: number) => i + 1)).map((n: number) => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                  <button className="cm-btn ghost sm" disabled={rangerBusy === k} onClick={() => doSeen(p.eventCode, p.groupId, seenPick[k] || p.curHole)}>Seen here</button>
-                </span>
-              </div>}
-            </div>
-          );
-        })}
-      {attention.length > 0 && <ProvLegend only={[...new Set<any>(attention.flatMap(({ g }) => [g.prov?.pace, g.prov?.position, g.prov?.start]).filter((x) => x && x !== "none"))]} />}
-      {unknownN > 0 && <p className="cm-help">{unknownN} group{unknownN === 1 ? " has" : "s have"} no usable start time, so pace can't be worked out. Set the start time on the event's page.</p>}
-      <p className="cm-help">Pace compares each group's hole (the hole open in the app with a fresh GPS fix, else estimated from holes scored) with a {fmtDuration(paceCfg.targetMin18)} round spread by par, from its tee time ({paceCfg.teeIntervalMin} min apart on each tee; shotgun and split-tee starts follow each group's starting hole). Where score submission times have been recorded, pace comes from them rather than from the mid-hole estimate, and "Seen here" records where you saw a group (used for 15 minutes); rounds shared without a tee time start their clock at the first hole's completion. A slow group that is held up by the group ahead is listed after the group causing the queue. {canBoard ? "" : "Your role can view this list; recording contacts is for pro-shop staff and above."}</p>
-    </div>
-  );
-
-  const Live = () => (
-    <>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
-        <div className="cm-help" style={{ marginTop: 0 }}>Where every group is and who's leading — across your events{updated ? ` · updated ${new Date(updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
-        {connErr && <span className="cm-chip off" style={{ color: connErr === "denied" ? "var(--over)" : "var(--brass)" }}>{connErr === "denied" ? "Access revoked — cleared" : "Disconnected — not updating"}</span>}
-        <button className="cm-btn ghost sm" style={{ marginLeft: connErr ? 0 : "auto" }} onClick={poll}><RotateCcw size={14} /> Refresh</button>
-      </div>
-      <CmIntelSummary intel={intel} />{/* [INTEL-NAV] every format, counted once */}
-      <div className="cm-lctabs">
-        <button className={lcTab === "map" ? "on" : ""} onClick={() => setLcTab("map")}><MapPin size={14} /> Course map</button>
-        <button className={lcTab === "pace" ? "on" : ""} onClick={() => setLcTab("pace")}><Users size={14} /> Groups &amp; pace</button>
-        <button className={lcTab === "ranger" ? "on" : ""} onClick={() => setLcTab("ranger")}><Flag size={14} /> Needs attention{attention.filter((a) => !a.recent).length ? <span className="pz-count">{attention.filter((a) => !a.recent).length}</span> : null}</button>
-        <button className={lcTab === "lb" ? "on" : ""} onClick={() => setLcTab("lb")}><BarChart3 size={14} /> Live leaderboard</button>
-      </div>
-      <Bottlenecks />
-      <div className="cm-filters">
-        {courses.length > 1 && <div className="fl"><label>Course</label><select aria-label="Course" value={effCourseKey} onChange={(e) => { setSelCourse(e.target.value); setSel(null); setFocus(null); }}>{courses.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select></div>}
-        <div className="fl"><label>Event</label><select aria-label="Event" value={fEvent} onChange={(e) => setFEvent(e.target.value)}><option value="all">All events</option>{board.events.map((e) => <option key={e.code} value={e.code}>{e.name}</option>)}</select></div>
-        <div className="fl"><label>Group</label><select aria-label="Group" value={fGroup} onChange={(e) => setFGroup(e.target.value)}><option value="all">All groups</option>{[...new Set(board.groups.map((g) => g.groupId))].map((g) => <option key={g} value={g}>{g === "—" ? "Ungrouped" : `Group ${g}`}</option>)}</select></div>
-        <div className="fl"><label>Location sharing</label><select aria-label="Location sharing" value={fShare} onChange={(e) => setFShare(e.target.value)}><option value="all">All</option><option value="sharing">Sharing GPS</option><option value="off">Not sharing</option></select></div>
-        <div className="fl"><label>Markers</label><select aria-label="Markers" value={markerMode} onChange={(e) => setMarkerMode(e.target.value as any)}><option value="group">By group</option><option value="individual">Individual golfers</option></select></div>
-        <div className="cm-share"><MapPin size={13} /> <b>{sharingGroups}</b>&nbsp;of&nbsp;{plural(board.groups.length, "group")} sharing GPS</div>
-      </div>
-
-      {lcTab === "map" && (
-        <div className="cm-lcgrid">
-          <div>
-            <div ref={fsRef} className={"cm-mapwrap" + (fs ? " fsmap" : "")} style={fs ? { position: "fixed", inset: 12, zIndex: 80, minHeight: 0 } : {}}>
-              <div className="cm-maptools">
-                <button title={fs ? "Close full screen" : "Full screen"} aria-label={fs ? "Close" : "Full screen"} className={fs ? "m9-x" : undefined} onClick={() => setFs(!fs)}>{fs ? <M9X size={20} /> : <Maximize2 size={16} />}</button>
-                {selG && selG.lat != null && <button title="Center on selected group" onClick={() => setFocus({ lat: selG.lat, lng: selG.lng, key: selG.key })}><Crosshair size={16} /></button>}
-              </div>
-              {liveDisp.data?.state === "mapped" && liveDisp.data.map ? (
-                <div className="dsp-staffmap" data-testid="lc-course" data-groups={fDots.length} data-course-id={liveDisp.data.course?.id || ""}>{/* DISPLAY-B / GAP3: one drawing, with or without groups */}
-                  <CourseBoardMap holes={liveDisp.data.map.holes} markers={[]} dots={fDots} selected={sel} label={`${liveDisp.data.course?.name || "Course"} map with ${fDots.length} ${fDots.length === 1 ? "marker" : "markers"}`} />
-                  <span className="dsp-staffmap-tag">{liveDisp.data.course?.name}{liveDisp.data.course?.layout ? ` · ${liveDisp.data.course.layout}` : ""}{liveDisp.data.course?.test ? " · test geometry, not a real course" : ""}{board.groups.length === 0 ? " · no groups out" : ""}</span>
-                </div>
-              ) : course ? (
-                // Only when this course has no drawing GS2 can serve (unmapped, being checked, or a round on a card typed
-                // by hand): the earlier satellite view, so staff still see where consenting groups are.
-                <Suspense fallback={<div className="cm-gl-load"><GsLoading inline label="Loading course map" timeoutMs={0} /></div>}>
-                  <div data-testid="lc-satellite" style={{ position: "absolute", inset: 0 }}><CourseMapGL center={course} greens={greens} groups={fDots} holes={holesGeo} focus={focus} /></div>
-                </Suspense>
-              ) : <div data-testid="lc-nocourse" style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dbe3f0", textAlign: "center", padding: 20 }}>{
-                !courseDisp.data ? "Loading the course…"
-                : courseDisp.data.state === "unset" ? "No course is set for this club yet. Choose it in Clubhouse and it stays here whether or not groups are out."
-                : courseDisp.data.state === "unmapped" ? `${courseDisp.data.course?.name || "This course"} has not been mapped yet. It has been sent to GS2 course data for mapping; nothing is needed from you.`
-                : courseDisp.data.state === "checking" ? `The map for ${courseDisp.data.course?.name || "this course"} is being checked, so it is not shown for now.`
-                : "The course map could not be loaded just now. It will appear by itself."}</div>}
-            </div>
-            <div className="cm-legend">
-              <span><span className="cm-lg1" /> Measured GPS (sharing)</span>
-              <span><span className="cm-lg2" /> Estimated from scoring hole</span>
-              <span><span className="cm-lg3" /> Stale / stopped sharing</span>
-            </div>
-            {course && fDots.length === 0 && <p className="cm-help" style={{ textAlign: "center" }}>{greens.length === 0 ? "This course has no saved hole map yet, so groups can't be placed. It is queued for GS2 course data; nothing is needed from you." : "No groups match the current filters."}</p>}
-          </div>
-          <div className="cm-detail">
-            {selG ? (
-              <>
-                <div className="dh"><div className="av" style={{ background: selG.color || "#5a6b62" }}>{selG.groupId === "—" ? "•" : selG.groupId}</div><div><div className="nm">{selG.label}</div><div className="ev">{selG.srcLabel} · {selG.eventName} · TV #{selG.tvNo ?? "—"}</div></div></div>
-                <div className="cm-dl"><span className="k">Position source</span><span className={"v " + (selG.live ? "meas" : selG.estimated ? "est" : "stale")}>{selG.source}</span></div>
-                <div className="cm-dl"><span className="k">Sharing</span><span className="v">{selG.sharingCount} of {selG.total} golfers</span></div>
-                <div className="cm-dl"><span className="k">Scoring progress</span><span className="v">{selG.thru} of {selG.holes} holes</span></div>
-                <div className="cm-dl"><span className="k">On hole</span><span className="v">{selG.pace?.curHole ? `${selG.pace.curHole} (${selG.pace.posSource === "gps" ? "hole open in the app, device-reported" : "estimated from holes scored"})` : "—"}</span></div>
-                {selG.pace?.gpsNote && selG.pace.posSource !== "gps" && <div className="cm-dl"><span className="k">GPS hole</span><span className="v">{gpsNoteText(selG.pace.gpsNote)}</span></div>}
-                <div className="cm-dl"><span className="k">GPS freshness</span><span className="v">{selG.live ? `Fresh · ${fmtAge(selG.ageMs)}` : selG.ageMs != null ? `Stale · ${fmtAge(selG.ageMs)}` : "No live fix"}</span></div>
-                <div className="cm-dl"><span className="k">Accuracy</span><span className="v">{selG.acc != null ? `±${Math.round(selG.acc)} m` : "—"}</span></div>
-                <div className="cm-dl"><span className="k">Pace</span><span className="v"><PaceChip p={selG.pace} /></span></div>
-                <div className="cm-dl"><span className="k">Gap to group ahead</span><span className="v">{gapText(selG.pace)}{selG.pace?.blockedByKey && !selG.pace?.isCause ? " (held up)" : ""}</span></div>
-                {selG.pace && selG.pace.status !== "unknown" && selG.pace.status !== "notstarted" && <div className="cm-dl"><span className="k">Sources</span><span className="v"><Basis p={selG.pace} /></span></div>}
-                {selG.pace?.finishAt && <div className="cm-dl"><span className="k">Projected finish</span><span className="v">{new Date(selG.pace.finishAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></div>}
-                <div className="cm-dl" style={{ gap: 8 }}><span className="k" /><span className="v">
-                  {selG.lat != null && <button className="cm-btn ghost sm" onClick={() => { setFocus({ lat: selG.lat, lng: selG.lng, key: selG.key }); setLcTab("map"); }}><Crosshair size={13} /> Center on map</button>}
-                </span></div>
-                <div style={{ marginTop: 12 }}>
-                  {selG.roster.map((m: any, i: number) => (
-                    <div className="cm-roster" key={i} style={{ padding: "8px 11px" }}><div style={{ flex: 1 }}><div className="nm" style={{ fontSize: 12.5 }}>{m.name}</div><div className="sub">{m.score}</div></div><span className={"cm-chip " + (m.share === "sharing" ? "ok" : "off")}>{m.share === "sharing" ? "GPS" : m.share === "stale" ? "stale" : "no GPS"}</span></div>
-                  ))}
-                </div>
-              </>
-            ) : <div className="cm-empty" style={{ padding: "20px 8px" }}><div className="eic"><Users size={20} /></div><p>Select a group</p><p className="s">Pick a group from the map markers' list in Groups &amp; pace to see its details. Precise coordinates are staff-only.</p></div>}
-          </div>
-        </div>
-      )}
-
-      {lcTab === "pace" && (
-        <div className="cm-panel" style={{ padding: 0 }}>
-          {fGroups.length === 0 ? <div style={{ padding: 20 }}><Empty icon={Users} title="No groups out right now." sub2="Groups appear here the moment someone starts a round in one of your events." /></div> : (
-            <div style={{ overflowX: "auto" }}>
-              <table className="cm-gtable"><thead><tr><th>Group</th><th>Event</th><th>Hole</th><th>Progress</th><th>Location</th><th>Pace</th><th>Gap ahead</th></tr></thead>
-                <tbody>{fGroups.map((g) => (
-                  <tr key={g.key} style={{ cursor: "pointer", background: sel === g.key ? "rgba(15,90,55,.05)" : "" }} onClick={() => setSel(g.key)}>
-                    <td><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", marginRight: 7, verticalAlign: "middle", background: g.color || "#bbb" }} /><span style={{ whiteSpace: "nowrap" }}>{g.label}</span><span className="pz-tvref">TV #{g.tvNo ?? "—"}</span></td>
-                    <td><span className={"pz-src pz-src-" + g.src} data-src={g.src}>{g.srcLabel}</span> {g.eventName}</td><td>{g.done ? "Done" : g.curHole || "—"}</td><td>{g.thru} of {g.holes}</td>
-                    <td className={g.live ? "share-on" : "share-off"} style={{ color: g.live ? "var(--under)" : "var(--mut)" }}>{g.live ? `Sharing · ${g.acc != null ? "±" + Math.round(g.acc) + " m" : fmtAge(g.ageMs)}` : g.ageMs != null ? `Stale · ${fmtAge(g.ageMs)}` : g.paceOnly ? "Scores only" : "Estimated"}</td>
-                    <td><PaceChip p={g.pace} />{g.pace?.isCause && <span className="pz-cause">holding {g.pace.waitingBehind}</span>}</td>
-                    <td className="pz-gap">{gapText(g.pace)}</td>
-                  </tr>
-                ))}</tbody></table>
-            </div>
-          )}
-          <p className="cm-help" style={{ padding: "0 14px 14px" }}>Tap a group to inspect it on the map. Pace is measured against a {fmtDuration(paceCfg.targetMin18)} round spread by par, from each group's tee time; a group with no start time shows "Pace unknown", never "on pace".</p>
-        </div>
-      )}
-
-      {lcTab === "ranger" && <Ranger />}
-
-      {lcTab === "lb" && (
-        <div className="cm-panel"><h3>Live leaderboard</h3>
-          {rounds.length === 0 ? <Empty icon={BarChart3} title="No live events right now." sub2="A leaderboard appears here as scores come in from your events." />
-            : rounds.filter((rnd: any) => !rnd.paceOnly).map((rnd: any) => {
-              const st = rnd.state || {}; const fmt = (["net", "gross", "stableford", "chicago"].find((f: string) => st?.formats?.[f]) || "net") as string;
-              const useNet = st?.handicapMode !== "gross" && fmt === "net";
-              const standings = computeStandings(st, fmt).filter((s: any) => s.thru > 0).slice(0, 8);
-              return <div key={rnd.code} style={{ marginBottom: 14 }}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>{rnd.name || rnd.code}</div>
-                {standings.length === 0 ? <p className="cm-help" style={{ marginTop: 0 }}>No scores posted yet.</p> : standings.map((s: any, i: number) => (
-                  <div className="cm-roster" key={s.id} style={{ padding: "8px 11px" }}><span style={{ width: 20, fontWeight: 700, color: "var(--pine)" }}>{i + 1}</span><div style={{ flex: 1 }}><div className="nm">{s.name}</div></div><b style={{ color: "var(--under)" }}>{fmtToPar(useNet ? s.toParNet : s.toParGross)}</b><span className="sub" style={{ marginLeft: 8 }}>thru {s.thru}</span></div>
-                ))}</div>;
-            })}
-          <p className="cm-help"><KeyRound size={12} style={{ verticalAlign: -2 }} /> The field board shows standings and scoring hole — never precise coordinates. Precise GPS stays in Live Course for authorized staff.</p>
-        </div>
-      )}
-    </>
+  const live = () => (
+    <LiveCourse key={orgId} orgId={orgId} board={board} intel={intel} ranger={ranger as any} seen={seenMap} tab={lcTab} setTab={setLcTab} event={fEvent} setEvent={setFEvent}
+      canBoard={canBoard} busy={rangerBusy} mark={doRanger} sighted={doSeen} byWho={byWho} updated={updated} connErr={connErr} refresh={poll} now={nowB}
+      sim={isTest ? { on: !!view?.sim?.running, can: canBoard, busy: simBusy, start: () => doSim(true) } : null} />
   );
 
   const Staff = () => (
@@ -1107,7 +731,7 @@ export default function CourseMgmt() {
             {msg && <div className="cm-msg">{msg}</div>}
             {/* P13 (workstream D) — simulated groups are never mistaken for golfers: labelled wherever the field shows. */}
             {isTest && (section === "live" || section === "reports" || section === "overview") && rounds.some((r: any) => r && r.simulated) && (
-              <div className="cm-simnote" data-testid="cm-sim-ribbon" role="status">Simulated groups are showing. They are made up for testing and are not real golfers.{canBoard && <button className="cm-btn ghost sm" style={{ minHeight: 44 }} onClick={() => doSim(false)} disabled={simBusy}>Stop simulation</button>}</div>)}
+              <div className="cm-simnote" data-testid="cm-sim-ribbon" role="status"><span>Simulation · not real golfers</span>{canBoard && <button className="cm-btn ghost sm" style={{ minHeight: 44 }} onClick={() => doSim(false)} disabled={simBusy}>Stop</button>}</div>)}
             {/* LOAD9 — the branded loader while the club (essential) is read: never the "you're not in a club" forms
                 before membership is known, never an empty hero. Course Management's shell and nav stay put. */}
             {!detail && !builder && ((!orgsReady && !orgId) || (!!orgId && (viewFor !== orgId || (!view && !orgsReady)))) ? <GsLoading label="Opening Course Management" onRetry={() => { loadOrgs(); if (orgRef.current) openOrg(orgRef.current); }} /> :
@@ -1131,7 +755,7 @@ export default function CourseMgmt() {
               {section === "cups" && <ClubCups orgId={orgId} canEvents={canEvents} />}
               <ScopeNote />
             </>)}
-            {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : Live())}
+            {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : live())}
             {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : PaceBoard())}
             {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <PaceReports orgId={orgId} />)}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}

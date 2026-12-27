@@ -5,3 +5,5 @@ export * from "../src/lib/paceField";
 export { fieldCounts, projectionDedup } from "../src/lib/intelDedup";
 export { DEFAULT_PACE, needsAttention } from "../src/lib/pace";
 export * from "./sandboxSim";
+export { buildLiveBoard, filterBoard, liveCounts, placeGroups, drawingCovers, liveLeaderboards } from "../src/lib/liveBoard";
+export { spread } from "../src/lib/spread";

@@ -85,25 +85,21 @@ try {
     const row = pg.locator(T("cm-testlog-row")).first(); await row.scrollIntoViewIfNeeded();
     ok(/Started the simulation \(4 groups, 60x\)/.test(await row.innerText()) && /by you/.test(await row.innerText()), `2: the log's newest line is the start, by you ("${(await row.innerText()).replace(/\s+/g, " ").slice(0, 80)}")`); }
   await pg.locator(T("cm-sim")).scrollIntoViewIfNeeded(); await shot(pg, "d_sim_running_390.png");
-  await pg.waitForTimeout(16000); // 16 real seconds at 60x = 16 simulated minutes: group 1 has finished hole 1, group 2 is on the course
 
   // ---- 3. Live: the simulated groups are drawn and labelled
   await pg.goto(`${base}/#/org/live`, { waitUntil: "load" });
   const ribbon = pg.locator(T("cm-sim-ribbon")); await ribbon.waitFor({ timeout: 15000 });
   { const rb = await box(ribbon);
-    ok(/Simulated groups are showing\. They are made up for testing and are not real golfers\./.test(await ribbon.innerText()) && rb.width > 200 && rb.height >= 30, "3: Live carries a visible note that the groups are simulated");
-    await pg.getByRole("button", { name: /Refresh/ }).first().click(); // Live refreshes on its own timer; the tester taps Refresh instead of waiting
-    // the course map, on the test course (the test outing above is on other ground, so Live offers both courses)
-    const courseSel = pg.locator("select").filter({ has: pg.locator("option", { hasText: /GS2 Test Golf Club/ }) }).first();
-    await courseSel.selectOption({ label: await courseSel.locator("option", { hasText: /GS2 Test Golf Club/ }).first().innerText() });
-    await pg.waitForFunction(() => /[2-4]\s*of [2-4] groups sharing GPS/.test(document.body.innerText.replace(/\s+/g, " ")), null, { timeout: 15000 }).catch(() => {});
-    const t1 = await text(pg); const m = t1.match(/(\d+)\s*of (\d+) groups sharing GPS/);
-    ok(!!m && Number(m[1]) >= 2 && Number(m[1]) === Number(m[2]) && Number(m[2]) <= 4, `3: on the test course's map every simulated group on the course reports a (simulated) position (${m && m[0]})`);
+    ok(/Simulation · not real golfers/.test(await ribbon.innerText()) && rb.width > 200 && rb.height >= 30, "3: Live carries a visible note that the groups are simulated");
+    // P15: Live Course shows only courses with groups out now, so the test outing on other ground (nobody playing) no longer
+    // adds a second course to choose; the counts line replaces "n of n groups sharing GPS".
+    const LC = '[data-testid="live-course"]'; await pg.waitForFunction((q) => Number(document.querySelector(q)?.dataset.groups) === 4 && document.querySelectorAll(".dsp-dot").length === 4, LC, { timeout: 15000 }).catch(() => {});
+    const m = await pg.evaluate((q) => ({ g: Number(document.querySelector(q).dataset.groups), dots: document.querySelectorAll('[data-testid="lc-course"] .dsp-dot').length, live: document.querySelectorAll('.dsp-dot[data-state="live"]').length }), LC);
+    ok(m.g === 4 && m.dots === 4 && m.live === 2, `3: on the test course's map every simulated group is placed, the two outing groups by their (simulated) location (${JSON.stringify(m)})`);
     await shot(pg, "d_sim_live_390.png");
-    await pg.getByRole("button", { name: /Groups & pace/ }).first().click();
-    await pg.waitForFunction(() => /Simulated group 1/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
-    const t = await text(pg);
-    ok(/Simulated group 1/.test(t) && /Simulated group 2/.test(t) && !/Simulated group 5/.test(t), `3: Groups & pace lists Simulated group 1 and 2 (and no fifth group: four were started)`);
+    await pg.getByRole("button", { name: "Groups and pace" }).first().click();
+    const t = await text(pg); const rows = await pg.locator(".lc-row").allInnerTexts();
+    ok(rows.length === 4 && rows.every((r) => /Simulated/.test(r)), `3: Groups lists exactly the four groups that were started, each named as simulated (${rows.length})`);
     ok(/Sim (Avery|Blake|Casey|Devon|Ellis|Finley|Gray|Harper|Indy|Jules|Kit|Lane|Morgan|Noel|Oakley|Parker)/.test(t) || !/Avery|Blake|Casey/.test(t), "3: a simulated golfer is never shown under a real-looking name (always \"Sim ...\")");
     ok(await noHScroll(pg), "3: no sideways scroll on Live at 390px"); }
   await shot(pg, "d_sim_groups_390.png");
@@ -112,7 +108,7 @@ try {
   const d = await open(OWNER, "#/org/clubhouse", { width: 1280, height: 900 });
   await d.pg.waitForFunction(() => /Simulated groups are shown for testing/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
   { const t = await text(d.pg); const rows = await d.pg.locator("table tbody tr").count();
-    ok(/Simulated groups are shown for testing\. They are not real golfers\./.test(t) && rows >= 2 && rows <= 4 && (t.match(/Simulated groups are/g) || []).length === 1, `4: the Clubhouse pace board (1280px) lists the simulated groups by tracking number under one note that they are simulated (${rows} rows)`); }
+    ok(/Simulated groups are shown for testing\. They are not real golfers\./.test(t) && rows === 4 && (t.match(/Simulated groups are/g) || []).length === 1, `4: the Clubhouse pace board (1280px) lists the simulated groups by tracking number under one note that they are simulated (${rows} rows)`); }
   await shot(d.pg, "d_sim_clubhouse_1280.png");
   await d.pg.goto(`${base}/#/org/live`, { waitUntil: "load" }); await d.pg.locator(T("cm-sim-ribbon")).waitFor({ timeout: 15000 }); await d.pg.waitForTimeout(800); await shot(d.pg, "d_sim_live_1280.png");
 
@@ -122,7 +118,7 @@ try {
   await tv.pg.waitForFunction(() => /Simulated groups are shown for testing/.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {});
   { const t = await text(tv.pg); const payload = await (await mf.dispatchFetch(`${base}/api/org/gss-test-club/tv`, { headers: { "x-tv-key": key.key } })).json();
     ok(/Simulated groups are shown for testing\. They are not real golfers\./.test(t), "5: the TV display itself says the groups are simulated");
-    ok(payload.rows.length >= 2 && payload.rows.length <= 4 && payload.simulated === true, `5: the display's data has the simulated groups (${payload.rows.length})`);
+    ok(payload.rows.length === 4 && payload.simulated === true, `5: the display's data has the simulated groups (${payload.rows.length})`);
     const nos = payload.rows.map((r) => String(r.no));
     const drawn = await tv.pg.evaluate((ns) => ns.filter((n) => [...document.querySelectorAll("body *")].some((e) => e.children.length === 0 && (e.textContent || "").trim().replace(/^#/, "") === n && e.getBoundingClientRect().width > 0)).length, nos);
     ok(drawn === nos.length, `5: every one of them is drawn on the 1920x1080 display by its tracking number (${drawn}/${nos.length})`);
@@ -139,12 +135,12 @@ try {
     await g.ctx.close(); }
 
   // ---- 7. stop it from the note on Live
-  { const stop = ribbon.locator("button", { hasText: "Stop simulation" }); const sb = await box(stop);
+  { const stop = ribbon.locator("button", { hasText: "Stop" }); const sb = await box(stop);
     ok(sb.height >= 44, `7: the note's Stop control is at least 44px tall (${Math.round(sb.height)})`);
     await stop.click(); await ribbon.waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
-    await pg.waitForFunction(() => !/Simulated group/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
+    await pg.waitForFunction(() => !/Simulat/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
     const t = await text(pg); const v = await api("/api/org/gss-test-club/get", OWNER);
-    ok(!(await ribbon.count()) && !/Simulated group/.test(t) && v.sim.on === false && v.sim.stoppedBy === OWNER.id, "7: Stop removes the note and every simulated group from Live, and the server records who stopped it"); }
+    ok(!(await ribbon.count()) && !/Simulat/.test(t) && v.sim.on === false && v.sim.stoppedBy === OWNER.id, "7: Stop removes the note and every simulated group from Live, and the server records who stopped it"); }
   await d.ctx.close();
 
   // ---- 8. reset test activity: X closes without removing; confirm removes and logs
