@@ -8,7 +8,7 @@ import { computeStandings, fmtToPar } from "../lib/golf";
 import { getAccount, authHeaders } from "../lib/account";
 import { EventGroup, useOpenGroups } from "../components/ui/EventGroup"; // P14-J
 import { hcpText, hcpUnset } from "../lib/hcp";
-import DeleteComp from "../components/ui/DeleteComp"; import { askDelete, type CompRef } from "../lib/compDelete"; // P15-E
+import DeleteComp from "../components/ui/DeleteComp"; import { outingFinal } from "../lib/outingFinal"; import { askDelete, type CompRef } from "../lib/compDelete"; // P15-E
 
 type Hole = { num: number; par: number; yards: number; si: number };
 type Tee = { name: string; total: number; holes: Hole[] };
@@ -352,7 +352,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
               </div>
             )}
             {!standings.length && <p className="hint">No players yet.</p>}
-            {mine && <DeleteComp comp={mine} final={standings.some((s: any) => state?.course?.length > 0 && s.thru >= state.course.length)} name={state.name || "Outing"} onDeleted={() => { setMine(null); setState(null); codeRef.current = ""; setMode("new"); }} />}
+            {mine && <DeleteComp comp={mine} final={outingFinal(state, false)} name={state.name || "Outing"} onDeleted={() => { setMine(null); setState(null); codeRef.current = ""; setMode("new"); }} />}
           </>
         )}
       </div>

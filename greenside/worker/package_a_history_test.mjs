@@ -82,20 +82,22 @@ ok(H.isIndividualEligible({ code: "a", teamMode: "mystery-format" }) === false, 
   ok(m.length === 1 && m[0].rev === 3, "A-03: a client savedAt (even huge) never outranks an authoritative server revision");
 }
 
+const CARD18 = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4].map((par, i) => ({ num: i + 1, par, si: i + 1, yards: { 3: 170, 4: 390, 5: 520 }[par] })); // P15: a round without its scorecard has no par, so it is no handicap round
 // handicap-differential eligibility is stricter: complete rounds only, and excludes shared-ball
 {
-  const full = { code: "h1", me: "p1", endedAt: 1, teamMode: null, env: "prod", source: "casual", scores: { p1: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
-  const partial = { code: "h2", me: "p1", endedAt: 1, teamMode: null, env: "prod", source: "casual", scores: { p1: { 1: 4, 2: 5 } } };
+  const full = { code: "h1", me: "p1", course: CARD18, endedAt: 1, teamMode: null, env: "prod", source: "casual", scores: { p1: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
+  const partial = { code: "h2", me: "p1", course: CARD18, endedAt: 1, teamMode: null, env: "prod", source: "casual", scores: { p1: { 1: 4, 2: 5 } } };
   const scr = { code: "h3", me: "p1", endedAt: 1, teamMode: "scramble", env: "prod", source: "outing", lifecycle: "finalized" };
   const hin = H.eligibleForHandicapInput([full, partial, scr], "prod").map((r) => r.code);
   ok(hin.length === 1 && hin[0] === "h1", "A-06: handicap input = complete individual rounds only (excludes partial + scramble)");
+  ok(!H.eligibleForHandicapInput([{ ...full, course: undefined }], "prod").length && H.historyForDisplay([{ ...full, course: undefined }], "prod").length === 1, "P15: the same round without its scorecard stays in history but is not handicap input");
 }
 
 // D-1 — a PROVISIONAL managed round is retained for display but EXCLUDED from verified stats + handicap, so
 // a client-submitted managed scorecard can never be presented as verified individual play.
 {
-  const prov = { code: "pv1", me: "p1", endedAt: 1, teamMode: null, env: "prod", source: "outing", lifecycle: "finalized", provisional: true, scores: { p1: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
-  const real = { code: "cv1", me: "p1", endedAt: 1, teamMode: null, env: "prod", source: "casual", scores: { p1: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
+  const prov = { code: "pv1", me: "p1", course: CARD18, endedAt: 1, teamMode: null, env: "prod", source: "outing", lifecycle: "finalized", provisional: true, scores: { p1: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
+  const real = { code: "cv1", me: "p1", course: CARD18, endedAt: 1, teamMode: null, env: "prod", source: "casual", scores: { p1: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
   const stats = H.eligibleForIndividualStats([prov, real], "prod").map((r) => r.code);
   ok(stats.length === 1 && stats[0] === "cv1", "D-1: a provisional managed round is EXCLUDED from individual stats");
   const hc = H.eligibleForHandicapInput([prov, real], "prod").map((r) => r.code);

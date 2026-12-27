@@ -1042,7 +1042,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
           {open === it.key && <div className="cuc-body">{section(it.key)}</div>}
         </div>
       ))}
-      {del && <DeleteComp comp={del} final={final} name={state.name} onDeleted={() => { if (!backToCourseMgmt()) location.hash = "#/cup"; }} />}
+      {del && <DeleteComp comp={del} final={final || !!(state as any).officialAt} name={state.name} onDeleted={() => { if (!backToCourseMgmt()) location.hash = "#/cup"; }} />}
     </div>
   );
 }

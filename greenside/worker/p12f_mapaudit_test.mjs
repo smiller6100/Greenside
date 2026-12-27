@@ -17,6 +17,8 @@
 //      when the provider answers
 //   J. authorization
 //   K. P15: a par OpenStreetMap contradicts, and a saved position in another state than the address
+//   L. P15: the two reference courses as they are stored in production: their questions stay open until a person
+//      corrects the record, and the prepared corrections (docs/review/p15, NOT applied) are valid and close them
 // Build: npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { readFileSync } from "node:fs";
@@ -30,6 +32,7 @@ const teesOf = (c) => c.tees.map((t) => ({ name: t.name, holes: t.yards.map((y, 
 const TEES = teesOf(cardJ), HOLES = TEES.find((t) => t.name === "Blue").holes, BER_TEES = teesOf(berJ), BER_HOLES = BER_TEES.find((t) => t.name === "Blue").holes;
 const OSM = J("worker/fixtures/osm/legend_bristlecone.json");
 const AT = { lat: 43.1141, lng: -88.3225 };
+const OSM_MERRILL = J("worker/fixtures/osm/legend_merrill_hills.json"), MERRILL = { lat: 42.983442, lng: -88.2921125 };
 let down = false;
 const near = (la, ln, c) => Math.abs(la - c.lat) < 0.06 && Math.abs(ln - c.lng) < 0.08;
 const DO = (c) => ({ className: c, useSQLite: true });
@@ -38,7 +41,7 @@ const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.
     const u = new URL(req.url);
     if (/overpass/.test(u.hostname)) { if (down) return new Response("down", { status: 504 });
       const body = decodeURIComponent(await req.text().catch(() => "")); const m = /around:\d+,(-?[\d.]+),(-?[\d.]+)/.exec(body); const la = m ? Number(m[1]) : NaN, ln = m ? Number(m[2]) : NaN;
-      return new Response(JSON.stringify({ elements: near(la, ln, AT) ? OSM.elements : [] }), { headers: { "content-type": "application/json" } }); }
+      return new Response(JSON.stringify({ elements: near(la, ln, AT) ? OSM.elements : near(la, ln, MERRILL) ? OSM_MERRILL.elements : [] }), { headers: { "content-type": "application/json" } }); }
     if (u.hostname === "api.openstreetmap.org") return down ? new Response("down", { status: 503 }) : new Response(JSON.stringify({ elements: [] }), { headers: { "content-type": "application/json" } });
     return new Response("no network in test", { status: 599 });
   },
@@ -219,6 +222,21 @@ console.log("K. P15: a par the map source itself contradicts, and a position in 
   const c = (await raw()).courses.find((x) => x.id === S.id); ok(Math.abs(Number(c.lat) - 41.543) < 1e-6, "the position is never moved automatically");
   await call("/api/admin/courses/location", { body: { id: S.id, lat: 43.1317, lng: -88.2792, expect: { lat: 41.543, lng: -84.164 }, reason: "right place" } }); await recAudit();
   const c2 = (await raw()).courses.find((x) => x.id === S.id); ok(Math.abs(Number(c2.lat) - 43.1317) < 1e-3 && !(await tasksOf(S)).some((x) => x.code === "location-state"), `an administrator's corrected location closes it (${c2.lat})`); }
+
+// ------------------------------------------------------------------------------------------------ L
+console.log("L. P15: the reference courses, as stored in production, until they are corrected");
+{ const stored = (id) => { const { id: _i, version: _v, verified: _f, provenance: _p, ...c } = J(`worker/fixtures/par9/catalog/${id}.json`); return cat("upsert", { ...c, source: "provider", coordSrc: "provider" }); };
+  const both = async () => { await fullAudit({ limit: 25 }); await recAudit(); }, open = async (c) => sig((await tasksOf(c)).filter((t) => ["card-par-doubt", "card-conflict", "location-state"].includes(t.code))), said = async (c) => (await tasksOf(c)).filter((t) => t.code === "card-conflict").map((t) => t.detail).join("; "), ver = async (c) => (await raw()).courses.find((x) => x.id === c.id).version;
+  const M = await stored("c_d33c5b93"); await golfer(M, MERRILL); const I = await stored("c_d9ffb1d8"); await both(); const m0 = await open(M), i0 = await open(I);
+  ok(m0.includes("card-par-doubt#17"), `Merrill Hills 17 is a question for a person (${m0})`); ok(i0.includes("location-state#0") && /Hole 6 \(The Meath\): par 3 at 547/.test(await said(I)), `Ironwood: its position, and its scorecard (The Meath, whose own yardages rule its pars out), are questions (${i0}; ${await said(I)})`);
+  await both(); await both(); ok((await open(M)) === m0 && (await open(I)) === i0, "two more audits later the same questions are still open, once each: nothing closes them but a correction");
+  const pre = J("docs/review/p15/merrillhills_correction.json").body, v0 = await ver(M), send = (b) => call("/api/admin/courses/correct", { body: { ...pre, id: M.id, baseVersion: v0, ...b } });
+  const p = (await send({})).j; ok(p.ok && p.preview && (await ver(M)) === v0 && (await open(M)) === m0, `the prepared Merrill Hills card passes every check, and a preview changes nothing (${JSON.stringify(p).slice(0, 160)})`);
+  const w = (await send({ preview: false })).j; await both(); ok(w.ok && !(await open(M)).includes("#17"), `applied to a copy, it closes the question on 17 (${w.error || "ok"}; left: ${await open(M)})`);
+  const loc = J("docs/review/p15/ironwood_location.json").body, l = (await call("/api/admin/courses/location", { body: { ...loc, id: I.id, preview: false } })).j; await both(); const i1 = await open(I); ok(l.ok && !i1.includes("location-state") && i1.includes("card-conflict#0"), `the prepared Ironwood position closes only the position question (${l.error || "ok"}; left: ${i1})`);
+  // (test copy only: the owner's photograph of the card reads 4 5 3 5 on Meath 5 to 8; the real record waits for the owner)
+  const { id: _a, version: _b, verified: _c, provenance: _d, ...R } = J("worker/fixtures/par9/catalog/c_d9ffb1d8.json"), row = { 5: 4, 6: 5, 7: 3, 8: 5 }, fx = (hs) => hs.map((h) => (h.nine === "The Meath" && row[h.num] ? { ...h, par: row[h.num] } : h));
+  await cat("upsert", { ...R, courseId: I.id, holes: fx(R.holes), tees: R.tees.map((t) => ({ ...t, holes: fx(t.holes) })), source: "admin", force: true, lat: loc.lat, lng: loc.lng }); await both(); ok((await open(I)) === "", `a corrected row closes the last one (${await open(I)} ${await said(I)})`); }
 
 // ------------------------------------------------------------------------------------------------ J
 console.log("J. authorization");

@@ -11,7 +11,7 @@ import { CalendarDays, ChevronDown, ChevronRight, Copy, MapPin, Plus, RefreshCw,
 import LgSheet from "./LgSheet";
 import PointsEditor, { fmtP, type PointsValue } from "./PointsEditor";
 import CoursePicker, { type CoursePick } from "../CoursePicker";
-import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand } from "../../lib/leagueCore";
+import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, everFinal, type Season, type LeagueEvent, type FlightBand } from "../../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance } from "../../lib/leagueMatch";
 import { cleanSchedule, generateSlots, planRegeneration, describeSchedule, addDays, daysBetween, weekdayOf, mondayOf, isDate, WD_SHORT, WEEKDAYS, DEFAULT_SCHEDULE, DEFAULT_POLICY, type ScheduleConfig, type PlayPolicy, type Frequency, type PlayMode } from "../../lib/leagueSchedule";
 import { askConfirm } from "../ui/ask9";
@@ -323,7 +323,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
         {season && (
           <div className="lgs-more">
             {onDuplicate && <button type="button" className="lgx-link" onClick={() => onDuplicate(season)}><Copy size={14} /> Duplicate for next season</button>}
-            <button type="button" className="lgx-link danger" onClick={async () => { const w = mine.length; if (!(await askConfirm(`Deletes this season${w ? ` with its ${w} week${w === 1 ? "" : "s"}, cards and standings` : ""}. The league and its golfers stay. This can't be undone.`, { danger: true, title: `Delete ${season.name}?`, confirmLabel: "Delete" }))) return; const r = await actFull("season.delete", { seasonId: season.id }); if (!r?.ok) setErr(r?.error || "Try again"); else onSaved(); }}><Trash2 size={14} /> Delete season</button>
+            {!mine.some(everFinal) && <button type="button" className="lgx-link danger" onClick={async () => { const w = mine.length; if (!(await askConfirm(`Deletes this season${w ? ` with its ${w} week${w === 1 ? "" : "s"}, cards and standings` : ""}. The league and its golfers stay. This can't be undone.`, { danger: true, title: `Delete ${season.name}?`, confirmLabel: "Delete" }))) return; const r = await actFull("season.delete", { seasonId: season.id }); if (!r?.ok) setErr(r?.error || "Try again"); else onSaved(); }}><Trash2 size={14} /> Delete season</button>}
             {wholeLeague}
           </div>
         )}

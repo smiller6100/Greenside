@@ -20,7 +20,7 @@ import { cmOrgOf, eventHash } from "../lib/navRoutes"; import { CmStrip, CmReope
 import { mgmtGrant, staffRec, leaveMgmt, syncMgmt, dropStaffGrant } from "../lib/compContext"; // CTX9
 import { migrateStaffLeagues, migrateLegacyClubLeagues } from "../lib/leagues"; // CTX9
 import { useAccountKey } from "../lib/cupSeatBinding"; // CTX9: re-resolve on an account switch (this or another tab)
-import { SCORING_FORMATS, hcpBasisOf, flightBasisOf, eventRulesOf, type Season, type LeagueEvent, type EventResult, type PendingResult } from "../lib/leagueCore";
+import { SCORING_FORMATS, hcpBasisOf, flightBasisOf, eventRulesOf, everFinal, type Season, type LeagueEvent, type EventResult, type PendingResult } from "../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, defaultAllowance, type Pairing } from "../lib/leagueMatch";
 import Scorecard from "../components/Scorecard";
 import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
@@ -359,7 +359,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   // P15-E — Course Management runs the league; it never plays in it. A manager's own roster spot, if they have one, is
   // used from My leagues only.
   const mine = l._mgmt ? { ...data, me: null, myStarts: {}, managing: true } : data;
-  const delLeague = admin ? <DeleteComp final={data.events.some((e: any) => !!e.finalizedAt)} name={data.league.name} onDeleted={onBack} comp={l._mgmt ? { kind: "league", code: l.code, orgId: cmOrgOf(location.hash) || staffRec("league", l.code)?.orgId } : { kind: "league", code: l.code, token: me.adminSecret }} /> : null;
+  const delLeague = admin ? <DeleteComp final={data.events.some(everFinal)} name={data.league.name} onDeleted={onBack} comp={l._mgmt ? { kind: "league", code: l.code, orgId: cmOrgOf(location.hash) || staffRec("league", l.code)?.orgId } : { kind: "league", code: l.code, token: me.adminSecret }} /> : null;
   const seasons: Season[] = data.seasons || [];
   const allMembers: any[] = data.members || [];
   const members: any[] = allMembers.filter((m) => !m.removedAt);
@@ -652,8 +652,9 @@ function EventPanel({ head, ev, season, comp, admin, meId, nameOf, onEdit, onSub
               <button className="lgx-link" onClick={onRelock}><RefreshCw size={14} /> Re-lock from current roster</button>
             )}
             {started && !ev.finalizedAt && <em className="lgx-fhelp">Re-takes this week's handicaps and flights from the roster and re-scores it.</em>}
-            {!final && <button className="lgx-link danger" onClick={onDelete} aria-label="Delete event"><Trash2 size={14} /> Delete event</button>}
+            {!final && !everFinal(ev) && <button className="lgx-link danger" onClick={onDelete} aria-label="Delete event"><Trash2 size={14} /> Delete event</button>}
             {final && <em className="lgx-fhelp">A final week can't be changed or deleted. Reopen it (with a reason) to make a correction.</em>}
+            {!final && everFinal(ev) && <em className="lgx-fhelp">This week has had final results, so it can be corrected but not deleted.</em>}
             {(ev.audit?.length || 0) > 0 && (
               <details className="lgx-hist">
                 <summary>Week history ({ev.audit!.length})</summary>

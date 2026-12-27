@@ -125,6 +125,7 @@ export interface LeagueEvent {
   id: string; seasonId: string; date: string; name?: string; holes: 9 | 18;
   course: EventCourse | null; subs: EventSub[]; results: Record<string, EventResult>;
   lock?: EventLock | null; finalizedAt?: number | null;
+  officialAt?: number;                           // first finalized with cards in it; stays when the week is reopened
   // Integrity fields (additive; absent on older events = rev 0, nothing pending, no audit yet):
   rev?: number;                                  // bumped on every change to this week (If-Match style ifRev)
   pending?: Record<string, PendingResult>;       // memberId -> card awaiting confirmation
@@ -568,6 +569,13 @@ export function matchPlayers(players: { id: string; name: string }[], members: M
 // `event.reopen` (admin, with a reason, audited). Corrections to a finalized week = reopen -> fix -> finalize.
 export type EventOp = "submit" | "confirm" | "reject" | "result.remove" | "result.confirm" | "result.reject" | "sub.set" | "sub.clear"
   | "event.save" | "event.delete" | "event.relock" | "event.finalize" | "event.reopen" | "pairings.set";
+/** Final now, or final once with cards in it and since reopened: its results are never deleted. Weeks reopened before
+ *  `officialAt` existed are known by their own history. A week finalized empty and reopened never had a result. */
+export function everFinal(ev: LeagueEvent): boolean {
+  if (ev.finalizedAt || ev.officialAt) return true;
+  const a = ev.audit || [];
+  return a.some((x) => x.op === "event.finalize" || x.op === "event.reopen") && (Object.keys(ev.results || {}).length > 0 || a.some((x) => !!x.roundCode || x.op.startsWith("result.")));
+}
 export function lifecycleCheck(ev: LeagueEvent, op: EventOp): null | { error: string; message: string } {
   if (ev.finalizedAt) {
     if (op === "event.reopen") return null;

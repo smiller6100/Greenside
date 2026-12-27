@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 const ROOT = process.env.SRC || join(dirname(fileURLToPath(import.meta.url)), "..");
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const out = join(tmpdir(), `p15data-${process.pid}.mjs`);
-await build({ stdin: { contents: `export * as A from "./src/lib/holeAssoc"; export * as H from "./src/lib/history"; export * as G from "./src/lib/golf"; export * as M from "./worker/mapCenter";`, resolveDir: ROOT, loader: "ts" }, bundle: true, format: "esm", platform: "neutral", mainFields: ["module", "main"], outfile: out, logLevel: "error" });
-const { A, H, G, M } = await import(pathToFileURL(out)); rmSync(out);
+await build({ stdin: { contents: `export * as A from "./src/lib/holeAssoc"; export * as H from "./src/lib/history"; export * as G from "./src/lib/golf"; export * as M from "./worker/mapCenter"; export * as L from "./src/lib/leagueCore"; export * as C from "./src/lib/account";`, resolveDir: ROOT, loader: "ts" }, bundle: true, format: "esm", platform: "neutral", mainFields: ["module", "main"], outfile: out, logLevel: "error" });
+const { A, H, G, M, L, C } = await import(pathToFileURL(out)); rmSync(out);
 let U = null; try { const o2 = out.replace(".mjs", "-u.mjs"); await build({ entryPoints: [join(ROOT, "src/lib/usStates.ts")], bundle: true, format: "esm", outfile: o2, logLevel: "silent" }); U = await import(pathToFileURL(o2)); rmSync(o2); } catch { /* the earlier release has no such check */ }
 
 // ---- 5a. the map source's own par tag against the scorecard
@@ -58,5 +58,31 @@ const inH = (r) => H.eligibleForHandicap(r), inS = (r) => H.eligibleForIndividua
 { const c = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/corpus_p12/p12_legend_bristlecone_card.json"), "utf8")); const l = c.tees.map((t) => [t.name, t.yards.map((yards, i) => ({ num: i + 1, par: c.rows[t.parRow][i], si: c.rows[t.siRow][i], yards }))]);
   const out = l.filter(([, h]) => !inH(rd(h, sc(1, 18)))).map(([n]) => n); ok(l.length === 7 && Math.min(...l.map(([, h]) => h[2].yards)) < 100 && !out.length, `every tee of an official card counts, down to a par 5 of 95 yards from the junior tee (left out: ${out})`); }
 { const r = rd(course(), sc(1, 18), { provisional: true, src: "outing" }); ok(!inH(r) && shown(r), "an unconfirmed managed result is not used"); }
+// Exactly nine or eighteen, on the card the golfer really played.
+const more = (n) => Array.from({ length: n }, (_, i) => ({ num: i + 1, par: P18[i % 18], si: (i % 18) + 1, yards: Y18[i % 18] })), stays = (r) => shown(r) && inS(r);
+for (const n of [27, 36, 12, 19, 10]) { const r = rd(more(n), sc(1, n)); ok(!inH(r) && stays(r) && /nine or eighteen/.test(why(r)), `all ${n} holes of a ${n}-hole card: not a handicap round, still in history and stats (${why(r)})`); }
+{ const r = rd(more(27), sc(1, 18)), q = rd(more(27), sc(1, 9)); ok(!inH(r) && !inH(q) && stays(r), "eighteen or nine holes of a 27-hole card: which course that was is not known, so it is not guessed"); }
+{ const dup = [...course(9), ...course(9)], r = rd(dup, sc(1, 9)); ok(!inH(r) && shown(r), "a card that numbers two holes the same is not eighteen holes"); }
+{ const r = rd(course(9), sc(1, 10)); ok(!inH(r) && shown(r), "a score on a hole the card does not have"); }
+{ const r = rd([], sc(1, 18)); ok(!inH(r) && shown(r) && H.eligibleForGrossStats([r]).length === 1 && /not known/.test(why(r)), `a total without a scorecard: its par is not known (${why(r)})`); }
+const seat = (x) => [{ id: "p1", name: "Golfer", ...x }], other = (f) => ({ tee: "Red", category: "F", holes: course(18, f) });
+{ const good = rd(course(), sc(1, 18), { teeName: "Blue", players: seat({ tee: "Red", cat: "F" }), playerCards: { p1: other((h) => (h.num === 4 ? { ...h, par: 5, yards: 470 } : h)) } }); ok(inH(good) && quiet(good) && G.roundDiffs([good])[0].diff === 90 - 73, "another tee and category: used, against that tee's own par"); }
+{ const bad = other((h) => (h.num === 6 ? { ...h, par: 5 } : h)), r = rd(course(), sc(1, 18), { teeName: "Blue", players: seat({ tee: "Red", cat: "F" }), playerCards: { p1: bad } }); ok(!inH(r) && shown(r) && /hole 6/.test(why(r)), "the golfer's own row is in doubt although the round's card is fine: left out"); }
+{ const hole = other((h) => (h.num === 6 ? { ...h, par: 0 } : h)), r = rd(course(), sc(1, 18), { teeName: "Blue", players: seat({ tee: "Red", cat: "F" }), playerCards: { p1: hole } }); ok(!inH(r) && shown(r) && /not known/.test(why(r)), `a par missing on the golfer's own row: left out, although the round's card has it (${why(r)})`); }
+for (const [what, x] of [["a tee whose card is missing", { players: seat({ tee: "Red" }) }], ["a category whose row is missing", { players: seat({ cat: "F" }) }], ["the card of another tee", { players: seat({ tee: "Gold" }), playerCards: { p1: other() } }], ["the card of another category", { players: seat({ tee: "Red", cat: "S" }), playerCards: { p1: other() } }], ["a card of other holes", { players: seat({ tee: "Red", cat: "F" }), playerCards: { p1: { ...other(), holes: course(9) } } }]]) { const r = rd(course(), sc(1, 18), { teeName: "Blue", ...x }); ok(!inH(r) && shown(r) && /tee you played/.test(why(r)), `${what}: the round's own card is not used in its place (${why(r)})`); }
+{ const r = rd(course(), sc(1, 18), { teeName: "Blue", players: seat({ tee: "Blue" }) }); ok(inH(r) && quiet(r), "the round's own tee, named: counts"); }
+
+// A tee corrected after the round: the history record follows, and so does the estimate.
+{ const ls = {}, old = { fetch: globalThis.fetch, localStorage: globalThis.localStorage, window: globalThis.window }; Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k) => ls[k] ?? null, setItem: (k, v) => { ls[k] = String(v); }, removeItem: (k) => { delete ls[k]; } } }); globalThis.window = { dispatchEvent() {} };
+  const red = { tee: "Red", category: "F", holes: course(18) }, gold = { tee: "Gold", category: null, holes: course(18) }, start = rd(course(), sc(1, 18), { teeName: "Blue", players: seat({ tee: "Red", cat: "F" }), playerCards: { p1: red } });
+  const fix = async (card, cardFix = { ts: 1, n: 1 }) => { ls["gs:rounds"] = JSON.stringify([start]); globalThis.fetch = async (u) => new Response(JSON.stringify(/card-correction/.test(String(u)) ? { ok: true, card: { course: course(), courseName: start.courseName, teeName: "Blue", ...card }, cardFix } : { ok: true }), { headers: { "content-type": "application/json" } }); await C.correctRoundCard(start.code, { tee: "Blue" }); return JSON.parse(ls["gs:rounds"])[0]; };
+  const a = await fix({}), b = await fix({ playerCards: { p1: gold } }); ok(!a.players[0].tee && !a.players[0].cat && inH(a), `corrected to the round's own tee: counts, and the old tee's name is gone (${JSON.stringify(a.players[0])}, ${why(a)})`); ok(b.players[0].tee === "Gold" && !b.players[0].cat && inH(b), `corrected to another tee: that tee's card, and counts (${JSON.stringify(b.players[0])}, ${why(b)})`);
+  for (const r of [{ ...a, players: start.players }, { ...b, players: start.players }]) ok(inH(r) && quiet(r), "a record corrected by an earlier version, which still carries the old label, counts too");
+  globalThis.fetch = old.fetch; globalThis.window = old.window; }
+
+// A league week that was final once (weeks reopened before GS2 remembered it are known by their own history).
+{ const e = (x) => ({ id: "e", results: {}, ...x }), a = (...ops) => ops.map((op) => ({ op, at: 1, by: "x", rev: 1 })), F = L.everFinal || ((x) => !!x.finalizedAt);
+  ok(F(e({ finalizedAt: 5 })) && F(e({ officialAt: 5 })) && F(e({ results: { m: {} }, audit: a("event.finalize", "event.reopen") })) && F(e({ audit: a("event.finalize", "event.reopen", "result.remove") })), "a final week, one reopened, and one reopened and emptied by an earlier version are all known");
+  ok(!F(e({})) && !F(e({ results: { m: {} }, audit: a("event.create", "submit") })) && !F(e({ audit: a("event.finalize", "event.reopen") })), "a week with results that was never final, and one finalized empty by mistake, are not"); }
 { const l = [rd(course(), sc(1, 18)), rd(course(), sc(1, 18)), rd(course(), sc(1, 13))]; ok(G.estimateHandicap(G.roundDiffs(H.eligibleForHandicapInput(l))) === null, "two whole rounds and a 13-hole one do not make an estimate"); }
 console.log(`\np15_data: ${PASS} passed, ${FAIL} failed`); process.exit(FAIL ? 1 : 0);

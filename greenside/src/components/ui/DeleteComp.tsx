@@ -14,10 +14,11 @@ export async function deleteComp(c: CompRef, name: string, onStart?: (what: stri
   if (!p.ok && !p.deleted) return no(p.message, isArchived(c.kind, c.code) ? "Not restored" : "Not deleted");
   const nm = p.name || name;
   if (p.preview && !p.deleted && (p.official || p.archived)) {
-    if (!p.archived && !(await askConfirm(archiveText(c.kind), { title: `Archive ${nm}?`, confirmLabel: "Archive" }))) return null;
-    onStart?.(p.archived ? "Restoring…" : "Archiving…");
-    const d = await askDelete(c, p.archived ? "restore" : "archive"); if (!d.ok) return no(d.message, p.archived ? "Not restored" : "Not archived");
-    setArchived(c.kind, c.code, !p.archived); staleClubComps(); return p.archived ? "restored" : "archived";
+    const back = isArchived(c.kind, c.code); // what the button said: pressing Archive again after a lost answer never restores
+    if (!back && !p.archived && !(await askConfirm(archiveText(c.kind), { title: `Archive ${nm}?`, confirmLabel: "Archive" }))) return null;
+    onStart?.(back ? "Restoring…" : "Archiving…");
+    const d = await askDelete(c, back ? "restore" : "archive"); if (!d.ok) return no(d.message, d.unsure ? "Not confirmed" : back ? "Not restored" : "Not archived");
+    setArchived(c.kind, c.code, !back); staleClubComps(); return back ? "restored" : "archived";
   }
   if (p.preview) {
     if (!p.deleted && !(await askConfirm(deleteText(c.kind, p.counts), { title: `Delete ${nm}?`, confirmLabel: "Delete", danger: true }))) return null; // already deleted: this only finishes it

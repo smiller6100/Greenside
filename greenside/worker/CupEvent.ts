@@ -29,7 +29,7 @@ import {
 } from "./competition";
 import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
 import { accountsGovern, tokenOwner, seedLead, entryOf, listOf as commishOf } from "./commissioners"; // [COMMISH]
-import { TOMB, alarmIn, clubOnly, crashAt, deletionAlarm, finalRes, finishComp, goneRes, mayAgain, notFinalRes, notYours, organizerBy, reasonOf, repeatDelete, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
+import { TOMB, alarmIn, bury, clubOnly, crashAt, deletionAlarm, finalRes, finishComp, goneRes, keepResult, mayAgain, notFinalRes, notYours, organizerBy, reasonOf, repeatDelete, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
 import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
 import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck, type GrantPresenter } from "./facsec8"; // FACSEC8 (+ CTX9 presenter)
@@ -74,6 +74,7 @@ type CupState = {
   chat?: { id: string; name: string; by?: string; text: string; ts: number }[];
   // ---- Additive (no migration): Cup lifecycle + transparency ----
   holder?: "A" | "B" | null;      // defending team — retains the Cup on a tie (optional)
+  officialAt?: number;             // first finalized: stays when the Cup is reopened, so it is never deleted
   finalizedAt?: number | null;    // commissioner finalized the Cup: results locked (corrections audited)
   // A1 — `key` is present for a STATISTIC correction ("putts" | "fir"); absent for a score.
   audit?: { ts: number; matchId: string; slot: string; hole: number; from: any; to: any; reason: string; key?: "putts" | "fir" }[];
@@ -168,6 +169,8 @@ function holeCountForSession(state: CupState, sessionId: string): number {
 }
 
 // Fill in fields that predate a given version so older saved Cups keep working.
+/** Final now, or final once and reopened (a Cup reopened before `officialAt` existed is known by its own record). */
+const everFinalCup = (s: any): boolean => !!s?.finalizedAt || !!s?.officialAt || (s?.audit || []).some((a: any) => a?.slot === "finalize");
 function normalize(s: any): CupState {
   if (!s.captains) s.captains = { A: null, B: null };
   if (s.scoring !== "match" && s.scoring !== "nassau") s.scoring = "match";
@@ -245,7 +248,7 @@ export class CupEvent implements DurableObject {
       if (p === "/__staff-revoke" || p === "/__sbx-purge") return Response.json({ ok: true, gone: true, dropped: 0 });
       return goneRes("cup", request.method === "GET" ? 404 : 410); // 404 on a read: every app version already stops there
     }
-    if (url.hostname === "do" && url.pathname === "/__delete" && request.method === "POST") return this.deleteCup(await request.json<any>().catch(() => ({})));
+    if (url.hostname === "do" && url.pathname === "/__delete" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})), run = this.delTurn.then(() => this.deleteCup(b)); this.delTurn = run.then(() => null, () => null); return run; }
     // P14-C — Worker-internal: the day of this Cup, for an account that is on its roster or runs it.
     if (url.hostname === "do" && url.pathname === "/sched" && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({})), st = await this.ctx.storage.get<any>("state"), id = String(b.accountId || "");
@@ -588,7 +591,10 @@ export class CupEvent implements DurableObject {
 
   // P15-E — delete the whole Cup: teams, sessions, matches, scores, chat, invitations and staff access. The tombstone and
   // the removal of `state` are one write, so an older release finds no Cup here either.
+  delTurn: Promise<unknown> = Promise.resolve(); // one deletion or archive at a time
   async deleteCup(b: any): Promise<Response> {
+    const again = (t: Tomb) => { this.gone = true; return repeatDelete(this.env, t, b, () => { this.closeAll(); return finishComp(this.ctx, this.env); }); };
+    { const t = await this.ctx.storage.get<Tomb>(TOMB); if (t) return again(t); }
     const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") }), env = (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod";
     const club = b.staff ? await staffMayDelete(this.env, owner, env, b.staff) : null; // asks another object: before the state is read
     if (club && !club.ok) return club.res;
@@ -596,28 +602,40 @@ export class CupEvent implements DurableObject {
     const raw = await this.ctx.storage.get<any>("state");
     if (!raw) return Response.json({ ok: false, error: "not-found", message: "No Ryder Cup uses this code." }, { status: 404 });
     const st: any = normalize(raw), acct = String(b.acct || "");
+    const mayNow = async (x: any) => (accountsGovern(x) ? !!acct && commishOf(x).some((c) => c.acct === acct) : isCommissioner(await this.ctx.storage.get("adminToken"), b.token));
     if (!club) {
       if (owner.kind === "facility") return clubOnly("cup");
-      const may = accountsGovern(st) ? !!acct && commishOf(st).some((c) => c.acct === acct) : isCommissioner(await this.ctx.storage.get("adminToken"), b.token);
-      if (!may) return notYours("cup");
+      if (!(await mayNow(st))) return notYours("cup");
     }
     if ("archive" in b) { // out of the lists, nothing lost; only what has final results
-      if (b.archive === true && !st.finalizedAt) return notFinalRes("cup");
+      if (b.archive === true && !everFinalCup(st)) return notFinalRes("cup");
       if (b.archive === true) await this.ctx.storage.put("archivedAt", Date.now()); else await this.ctx.storage.delete("archivedAt");
+      if (["ack", "lost"].includes(crashAt(this.env, b))) throw new Error("test crash");
       return Response.json({ ok: true, archived: b.archive === true, name: st.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null });
     }
-    const board = cupBoardSummary(st);
-    const counts = { golfers: st.roster.length, sessions: st.sessions.length, matches: st.matches.length, live: board.live, final: !!st.finalizedAt };
-    if (b.confirm !== true) return Response.json({ ok: true, preview: true, name: st.name, counts, official: !!st.finalizedAt, archived: !!(await this.ctx.storage.get("archivedAt")) });
-    if (st.finalizedAt) return finalRes("cup", st.name);
-    const accts = [...new Set([...st.roster.map((r: any) => (String(r.id).startsWith("acct_") ? String(r.id).slice(5) : "")), ...commishOf(st).map((c) => c.acct)].filter(Boolean) as string[])];
-    const tomb: Tomb = { at: Date.now(), kind: "cup", code: String(st.code || b.code || "").toUpperCase(), name: st.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null, by, counts, ...reasonOf(b), ...(club ? {} : await mayAgain(accountsGovern(st) ? commishOf(st).map((c) => c.acct) : [acct], accountsGovern(st) ? "" : b.token)), purge: 1, ...(accts.length ? { accts } : {}) };
-    this.gone = true;
-    await this.ctx.storage.transaction(async (t) => { await t.put(TOMB, tomb); await t.delete("state"); await t.setAlarm(Date.now() + alarmIn(this.env, b)); });
+    const countsOf = (x: any) => ({ golfers: x.roster.length, sessions: x.sessions.length, matches: x.matches.length, live: cupBoardSummary(x).live, final: !!x.finalizedAt }), counts = countsOf(st);
+    if (b.confirm !== true) return Response.json({ ok: true, preview: true, name: st.name, counts, official: everFinalCup(st), archived: !!(await this.ctx.storage.get("archivedAt")) });
+    if (everFinalCup(st)) return finalRes("cup", st.name);
+    const repeat = club ? {} : await mayAgain(accountsGovern(st) ? commishOf(st).map((c) => c.acct) : [acct], accountsGovern(st) ? "" : b.token);
+    // Scores and finalizing do not wait for a deletion, so the Cup is judged again inside the write itself.
+    let r: Awaited<ReturnType<typeof bury>>;
+    try {
+      r = await bury(this.ctx.storage, alarmIn(this.env, b), async (t) => {
+        const x: any = normalize((await t.get<any>("state")) || raw);
+        if (everFinalCup(x)) return finalRes("cup", x.name);
+        if (!club && !(await mayNow(x))) return notYours("cup");
+        this.gone = true;
+        const accts = [...new Set([...x.roster.map((g: any) => (String(g.id).startsWith("acct_") ? String(g.id).slice(5) : "")), ...commishOf(x).map((c) => c.acct)].filter(Boolean) as string[])];
+        return { at: Date.now(), kind: "cup", code: String(x.code || b.code || "").toUpperCase(), name: x.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null, by, counts: countsOf(x), ...reasonOf(b), ...repeat, purge: 1, ...(accts.length ? { accts } : {}) };
+      }, async (t) => { await t.delete("state"); if (crashAt(this.env, b) === "before") throw new Error("test crash"); });
+    } catch (e) { this.gone = false; throw e; } // not deleted: the Cup goes on
+    if ("no" in r) return r.no;
+    if ("had" in r) return again(r.had);
+    const tomb = r.tomb;
     if (crashAt(this.env, b) === "tomb") throw new Error("test crash");
     this.closeAll();
     await finishComp(this.ctx, this.env, { crash: crashAt(this.env, b) }); this._sbx = null;
-    return Response.json({ ok: true, deleted: true, name: tomb.name, env, facilityId: tomb.facilityId, counts });
+    return Response.json({ ok: true, deleted: true, name: tomb.name, env, facilityId: tomb.facilityId, counts: tomb.counts });
   }
   closeAll(): void { for (const ws of this.ctx.getWebSockets()) { try { ws.send(JSON.stringify({ type: "deleted" })); ws.close(4410, "deleted"); } catch { /* */ } } }
   /** Only a deletion that was interrupted sets one. */
@@ -1061,8 +1079,8 @@ export class CupEvent implements DurableObject {
         // reason (e.g. rain-shortened). Reopen clears it (both audited).
         if (!isAdmin) return deny("cupFinalize", COMMISH_ONLY_MSG);
         const reason = String(data.reason || "").trim().slice(0, 140);
-        if (data.reopen === true) { state.finalizedAt = null; delete (state as any).unfinished; } // CUP9: the stopped-match decision is re-made at the next finalize
-        else { if (!state.matches.length) return deny("cupFinalize", "There are no matches to finalize."); if (state.matches.some((m: any) => hcpWaiting(state, m).length && matchResultFor(state, m).holesPlayed > 0 && !m.concede)) return deny("cupFinalize", "A match is waiting for a golfer's handicap. Set it, or choose Play at 0, under Players & teams."); state.finalizedAt = Date.now(); const pol = cupStopPolicy(state, data.unfinished); if (pol) (state as any).unfinished = pol; } // CUP9
+        if (data.reopen === true) { if (state.finalizedAt) { state.officialAt ||= state.finalizedAt; const { audit: _a, ...was } = state as any; if (!this.gone) await keepResult(this.ctx.storage, "cup", state.finalizedAt, was, actorId || "commissioner", reason); } state.finalizedAt = null; delete (state as any).unfinished; } // CUP9: the stopped-match decision is re-made at the next finalize
+        else { if (!state.matches.length) return deny("cupFinalize", "There are no matches to finalize."); if (state.matches.some((m: any) => hcpWaiting(state, m).length && matchResultFor(state, m).holesPlayed > 0 && !m.concede)) return deny("cupFinalize", "A match is waiting for a golfer's handicap. Set it, or choose Play at 0, under Players & teams."); state.finalizedAt = Date.now(); state.officialAt ||= state.finalizedAt; const pol = cupStopPolicy(state, data.unfinished); if (pol) (state as any).unfinished = pol; } // CUP9
         state.audit = [...(state.audit || []), { ts: Date.now(), matchId: "", slot: data.reopen ? "reopen" : "finalize", hole: -1, from: null, to: null, reason }].slice(-60);
         return this.save(state);
       }

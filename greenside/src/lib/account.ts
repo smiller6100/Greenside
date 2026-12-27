@@ -385,6 +385,8 @@ export async function correctRoundCard(code: string, change: { tee?: string; car
       if (d.cardFix) next.cardFix = d.cardFix; else delete next.cardFix;
       if (k.playerCards) next.playerCards = k.playerCards; else delete next.playerCards; // tee categories: each golfer's own card
       if (k.teeCategory) next.teeCategory = k.teeCategory; else delete next.teeCategory;
+      // each golfer's tee / category label follows their card, as it does on the round itself (worker/cardCorrect.ts)
+      if (Array.isArray(next.players)) next.players = next.players.map((p: any) => { const { tee: _t, cat: _c, ...q } = p || {}, pc = next.playerCards?.[q.id]; return pc ? { ...q, ...(pc.tee !== next.teeName ? { tee: pc.tee } : {}), ...(pc.category ? { cat: pc.category } : {}) } : q; });
       // The composed name leads with the course ("Course · date · type"): keep the rest, replace the course.
       if (typeof next.name === "string" && all[i].courseName && next.name.startsWith(all[i].courseName)) next.name = next.courseName + next.name.slice(String(all[i].courseName).length);
       all[i] = next;

@@ -18,7 +18,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function askDelete(c: CompRef, act: "ask" | "delete" | "archive" | "restore"): Promise<DeleteAnswer> {
   const path = c.orgId ? `/api/org/${encodeURIComponent(c.orgId)}/${c.kind}/${encodeURIComponent(c.code)}/delete` : `/api/comp/${c.kind}/${encodeURIComponent(c.code)}/delete`;
   const body = JSON.stringify({ ...(act === "delete" ? { confirm: true } : act === "ask" ? {} : { archive: act === "archive" }), ...(c.token ? { token: c.token } : {}) });
-  const lost: DeleteAnswer = act === "delete" ? { ok: false, error: "unknown", unsure: true, message: LOST } : { ok: false, error: "offline", message: "Couldn't reach GS2. Nothing was changed. Check your connection and try again." };
+  const lost: DeleteAnswer = act === "delete" ? { ok: false, error: "unknown", unsure: true, message: LOST } : act !== "ask" ? { ok: false, error: "unknown", unsure: true, message: `GS2 couldn't confirm whether it was ${act}d. Check your connection and try again: repeating it is safe.` } : { ok: false, error: "offline", message: "Couldn't reach GS2. Nothing was changed. Check your connection and try again." };
   for (let i = 0; ; i++) {
     let r: Response, d: any;
     try { r = await fetch(path, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body }); d = await r.json().catch(() => null); }
@@ -26,6 +26,7 @@ export async function askDelete(c: CompRef, act: "ask" | "delete" | "archive" | 
     if (d?.ok) return d;
     if (d?.retryable && (d.deleted || d.error === "unknown" || d.error === "list-pending") && i < 2) { await wait(300); continue; } // a list or a later round still has to follow
     if (d?.error === "unknown" || (!d && r.status >= 500)) return lost;
+    if (d?.error === "list-pending" && !d.deleted) return { ...d, unsure: true }; // done, but a list has not caught up
     if (!d || !d.message) return { ok: false, error: d?.error || "unsupported", message: d?.error === "rate-limited" ? "Too many requests. Try again in a few minutes." : "GS2 can't do that right now. Try again in a few minutes." }; // an older server has no such route
     return d;
   }

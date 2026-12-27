@@ -3,6 +3,24 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
+## Package 15: final targeted release corrections (development only; NOT deployed)
+
+Reviewed candidate `f88082e`. Production stays `0e5f7df` (Package 14), which is also the rollback. "Before" is the same test on `f88082e`.
+
+| # | Finding, root cause | Correction | Proof, before / after |
+|---|---|---|---|
+| 1 | A finished scramble, best ball or best 2 outing could be deleted for good: only golfers' own full cards counted as a result | One rule for server and app (`src/lib/outingFinal.ts`): own ball, best ball, best 2 and scramble; a team's card is a card. Once there was a result, clearing scores or removing golfers does not make it deletable. The club's outing screen said "Delete" for every finished outing; it says "Archive" | `worker/p15_release_test.mjs` A; whole test 42 failed / 0 failed, 197 checks |
+| 2 | Reopening a final league week or Cup removed its protection; the league, season, week or Cup could then be deleted | "Was final once" is kept for good, also for weeks reopened before this release. The result as it stood is stored before anyone corrects it. League, season, week, Cup: archive only. A tournament's official result is never withdrawn; an outing has no reopen. A week made final by mistake with no card in it still deletes | same test, B; `worker/integrity3_league_test.mjs` |
+| 3 | Two first requests at the same moment could each start a deletion and forget the other's unfinished rounds; the server could stop between the record and its alarm; a lost Archive answer said "Nothing was changed" | Decision, rights and existing record are read again inside the serialized step; record and alarm are written as one; an unfinished record is never replaced, and each round is ticked off by itself. A lost Archive answer is asked again; if still unknown, the app says so. Archive pressed twice never restores | same test, C and D (stopped at every step, restarted, finished with nobody asking); `ux/p15_archive_app_test.mjs` |
+| 4 | The estimate took 10 to 36 hole cards, cards with no par, and the round's card for a golfer whose own tee card was missing | Exactly nine or eighteen holes, on the golfer's own tee and category, every par known and none in doubt. The rest stays in History and statistics with one line that says why. Nothing calls a card verified because it looks right | `worker/p15_data_test.mjs` 15 failed / 0 failed on the first 48 of its 52 checks |
+| 5 | Merrill Hills 17 and Ironwood | Still questions in Course Data Admin after repeated audits, closed only by a correction. Corrections prepared, not applied: `docs/review/p15/PROD_CORRECTIONS.md` | `worker/p12f_mapaudit_test.mjs` L |
+
+Found on the way and repaired: after a golfer corrected their tee, the phone's History record kept the old tee's name on the golfer (`src/lib/account.ts`); with rule 4 that round would have been left out.
+
+**Test expectations changed:** none was relaxed. `integrity3_league` deleted a season whose week had been final and reopened; it now proves that is refused, and deletes a season that was never final. `package_a_history` gives its rounds a scorecard and adds that one without a card is not used.
+
+**Limits.** The stored earlier result of a reopened week or Cup has no screen. Nothing automatic can show that Ironwood's Meath 5 and 8 are wrong. Physical iPhone: not tested.
+
 ## Package 15: independent review corrections (development only; NOT deployed)
 
 Reviewed candidate `16ea5ee`. Production stays `0e5f7df` (Package 14), which is also the rollback. "Before" is the same test on `16ea5ee`.
@@ -30,7 +48,7 @@ Reviewed candidate `16ea5ee`. Production stays `0e5f7df` (Package 14), which is 
 
 **Results (2026-12-27).** Full regression under CPU load on the final code: 14,944 passed, 0 failed, 264 suites. Browser gates: 153 of 154 in one run, the last (above) repaired and run again, 38,893 checks. Accessibility 205 / 0; premium 10,800 / 0; WebKitGTK 113 / 0 (Linux WebKit, not an iPhone); type check no new errors. GitHub runs all of it again on the exact commit.
 
-**Limits.** Reopening a final week or Cup withdraws its final status, so it can then be deleted; a reopening is recorded. A long but possible par 4 on a course with no map par is not questioned. The estimate treats a par 3 over 280 yards from a full-length tee as in doubt (the owner's existing limit); the few real ones are left out of it. Position is checked for US addresses only. Physical iPhone: not tested.
+**Limits.** A long but possible par 4 on a course with no map par is not questioned. The estimate treats a par 3 over 280 yards from a full-length tee as in doubt (the owner's existing limit); the few real ones are left out of it. Position is checked for US addresses only. Physical iPhone: not tested.
 
 ## Package 15: Site-Wide Refinement and Live Course Operations (development only; NOT deployed; for ChatGPT's review and the owner's authorization)
 

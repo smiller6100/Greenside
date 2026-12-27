@@ -1,6 +1,6 @@
 # iPhone checklist for Package 15
 
-Use it after Package 15 is released. About 15 minutes, from the GS2 icon. If a step fails, send Claude a screenshot and the step number.
+Use it after Package 15 is released. About 20 minutes, from the GS2 icon. If a step fails, send Claude a screenshot and the step number.
 
 **First:** open GS2 with signal, wait 10 seconds, close it, and open it again. That loads the new version.
 
@@ -20,3 +20,5 @@ Use it after Package 15 is released. About 15 minutes, from the GS2 icon. If a s
 | 12 | Make a small test league. Turn on airplane mode, press Delete league and confirm. Turn it off and press Delete again | It never says "nothing was deleted". The second press removes it |
 | 13 | Course management, Settings. With a round shared, turn off Accept shared rounds and save | It asks once, and the shared round leaves Live Course |
 | 14 | History. Open a round you stopped before 18 | It is still there, and one line says why it is not in your handicap estimate |
+| 15 | Course management, Outings. Open a scramble in which a team has finished 18 holes | The button at the bottom says Archive outing, not Delete |
+| 16 | Course management, Leagues. In a test league, make a week with a card final, then reopen it | There is no Delete for that week or its season, and the league still says Archive league |

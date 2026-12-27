@@ -253,12 +253,15 @@ export class RoundStore {
       list: (o?: any) => self.list(o),
       setAlarm: (t: any, o?: any) => self.setAlarmF(t, o),
       deleteAlarm: (o?: any) => self.deleteAlarmF(o),
+      // Writes made inside go through this layer, so its copy of `state` follows them; when the transaction fails they
+      // are undone on disk and the copy is dropped (the next access reads it again).
+      transaction: async (fn: (t: any) => Promise<any>) => { if (!self.opts.passthrough) await self.init(); try { return await raw.transaction(() => fn(self.facade)); } catch (e) { self.invalidate(); throw e; } },
     };
     // An empty proxy target: the trap forwards to the real object, and no proxy invariant can bind to the real
     // object's own (possibly non-configurable) properties.
     this.facade = new Proxy({}, {
       get(_t, prop) {
-        if (typeof prop === "string" && hasOwn(over, prop) && (prop !== "setAlarm" && prop !== "deleteAlarm" || typeof raw[prop] === "function")) return over[prop];
+        if (typeof prop === "string" && hasOwn(over, prop) && (prop !== "setAlarm" && prop !== "deleteAlarm" && prop !== "transaction" || typeof raw[prop] === "function")) return over[prop];
         const v = raw[prop];
         return typeof v === "function" ? v.bind(raw) : v;
       },

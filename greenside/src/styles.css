@@ -7512,7 +7512,7 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 .ptr-key:not(:focus-visible) { transform:translate(-50%, -160px); opacity:0; pointer-events:none; } /* whole, just above the screen, until the keyboard reaches it */
 
 /* P15-E — "Delete outing" on a club outing (the other three use their screen's own danger link) */
-.cm-btn.p15-del-out { color: var(--over-text); margin-top: 4px; min-height: 44px; }
+.cm-btn.p15-del-out.danger { color: var(--over-text); } .cm-btn.p15-del-out { margin-top: 4px; min-height: 44px; }
 .p15-del:disabled { opacity: .6; }
 /* P15 — finished competitions, closed at the end of a list */
 .arch-fold { margin-top: 6px; }

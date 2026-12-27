@@ -112,7 +112,7 @@ export function isIndividualEligible(r: RoundRecord): boolean {
 // a handicap differential (otherwise par is treated as 0 and the differential is garbage). Normal rounds
 // have valid par, so this changes nothing for them.
 export function hasUsablePar(r: RoundRecord): boolean {
-  const course: any[] = (r as any).course || [];
+  const course: any[] = holesFor<any>(r as any, r.me); // the golfer's own card (tee / category)
   if (!course.length) return true; // no course detail to judge (legacy/minimal record) — don't block here
   const sc = ((r as any).scores || {})[String((r as any).me)] || {};
   let anyPar = false, anyScored = false;
@@ -142,19 +142,32 @@ export function isCompleteRound(r: RoundRecord): boolean {
 // posts a differential (conceded holes/putts, no "most likely score" capture): a record marked
 // `handicapExcluded`, and every source "cup" record (fail closed), counts toward Stats but never the handicap.
 export function isHandicapExcluded(r: RoundRecord): boolean { return r.handicapExcluded === true || sourceOf(r) === "cup" || isSimulator(r); }
-/** P15 — every hole of what was played: the whole card, or a whole nine of it. A round stopped on 13 stays in History and
- *  Stats; stretching its 13 holes to 18 is not a handicap round. A record without its card is judged by the count. */
+/** P15 — the card the golfer was really scored on: the round's, or their own row when they played another tee or category
+ *  (state.playerCards, resolved by the server). null when they chose one and its row is missing or is another tee's: the
+ *  round's card is then not theirs, and its par must not be used as if it were. */
+export function ownCard(r: RoundRecord): any[] | null {
+  const me = String(r.me), p: any = ((r.players || []) as any[]).find((x) => String(x?.id) === me), pc = (r as any).playerCards?.[me], course = ((r as any).course || []) as any[];
+  if ((r as any).cardFix) return pc ? holesFor<any>(r as any, r.me) : course; // corrected on the round by the server: its card is the golfer's (a phone's label may be the old one)
+  if (!pc) return p?.cat || (p?.tee && p.tee !== ((r as any).teeName || "")) ? null : course;
+  if ((p?.tee && p.tee !== pc.tee) || (p?.cat && p.cat !== pc.category)) return null;
+  const own = holesFor<any>(r as any, r.me); return own === pc.holes ? own : null;
+}
+/** P15 — a full nine or a full eighteen: a card of exactly nine or eighteen different holes, every one of them played (or
+ *  one whole nine of the eighteen) and nothing scored outside it. A round stopped on 13, a 27-hole day or a card nobody
+ *  kept stays in History and Stats; it is not a handicap round. */
 export function isWholeRound(r: RoundRecord): boolean {
-  const sc: any = (r.scores || {})[String(r.me)] || {}, on = (n: any) => sc[n] != null && sc[n] !== "", nums: any[] = holesFor<any>(r as any, r.me).map((h: any) => h?.num).filter((n: any) => n != null);
-  const played = Object.keys(sc).filter(on).length; if (nums.length < 9) return played === 9 || played === 18;
-  if (nums.every(on)) return true;
-  return nums.length === 18 && played === 9 && [nums.slice(0, 9), nums.slice(9)].some((l) => l.every(on));
+  const sc: any = (r.scores || {})[String(r.me)] || {}, nums = (ownCard(r) || []).map((h: any) => Number(h?.num)), size = new Set(nums).size;
+  if (size !== nums.length || (size !== 9 && size !== 18)) return false;
+  const played = Object.keys(sc).filter((k) => sc[k] != null && sc[k] !== "").map(Number), on = (l: number[]) => l.every((n) => played.includes(n));
+  if (played.some((n) => !nums.includes(n))) return false;
+  return played.length === size ? on(nums) : size === 18 && played.length === 9 && (on(nums.slice(0, 9)) || on(nums.slice(9)));
 }
 /** P15 — the round's own card contradicts itself (a par its yardage rules out): the same rule that keeps a competition
- *  from publishing official results on it (scorecardTrust). The holes in doubt; empty when none. */
+ *  from publishing official results on it (scorecardTrust). The holes in doubt; empty when none. Empty means that nothing
+ *  speaks against the card, NOT that it was verified: nothing may present it as verified. */
 export function parDoubtHoles(r: RoundRecord): number[] {
-  const rows = holesFor<any>(r as any, r.me).filter((h: any) => Number(h?.num) > 0 && Number(h?.par) >= 3); if (!rows.length) return [];
-  try { return competitionParGate(rows).suspectHoles; } catch { return []; }
+  const rows = (ownCard(r) || []).filter((h: any) => Number(h?.num) > 0 && Number(h?.par) >= 3); if (!rows.length) return [];
+  try { return competitionParGate(rows).suspectHoles; } catch { return rows.map((h: any) => Number(h.num)); } // a card that cannot be read is not a good one
 }
 /** Why a finished round is not in the handicap estimate, in the golfer's words; null when it is, or while it is not finished. */
 export function whyNotInHandicap(r: RoundRecord): string | null {
@@ -163,7 +176,9 @@ export function whyNotInHandicap(r: RoundRecord): string | null {
   if (sourceOf(r) === "cup" || isHandicapExcluded(r)) return "match play is not used";
   if (!isIndividualEligible(r)) return "it was a team score";
   if (isProvisional(r)) return "its result is not confirmed yet";
-  if (!hasUsablePar(r)) return "the par of a hole is not known";
+  const card = ownCard(r); if (!card) return "the scorecard of the tee you played is not known";
+  if (!card.length || !hasUsablePar(r)) return "the par of a hole is not known";
+  if (![9, 18].includes(card.length)) return "only nine or eighteen holes are used";
   if (!isCompleteRound(r) || !isWholeRound(r)) return "it needs a full nine or eighteen holes";
   const d = parDoubtHoles(r); if (!d.length) return null;
   return d.length > 3 ? "the scorecard's par looks wrong" : d.length === 1 ? `the par of hole ${d[0]} looks wrong` : `the par of holes ${d.slice(0, -1).join(", ")} and ${d[d.length - 1]} looks wrong`;

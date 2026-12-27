@@ -50,7 +50,7 @@ suite	worker/cup_seat_security2_test.mjs	9	39
 suite	worker/cup_commish_security_test.mjs	8	74
 suite	worker/a1_score_ops_test.mjs	4	44
 suite	worker/p0cup_ops_test.mjs	11	48
-suite	worker/package_a_history_test.mjs	0	33
+suite	worker/package_a_history_test.mjs	0	34
 suite	worker/package_a_acceptance_test.mjs	3	38
 suite	worker/package_a_client_test.mjs	0	96
 suite	worker/b1_scoring_sync_test.mjs	2	21
@@ -113,7 +113,7 @@ suite	worker/t3_tourformats_core_test.mjs	0	62
 suite	worker/t3_tournament_admin_test.mjs	8	68
 suite	worker/t3_tournament_largefield_test.mjs	182	12
 suite	worker/integrity3_tour_gate_test.mjs	18	83
-suite	worker/integrity3_league_test.mjs	5	40
+suite	worker/integrity3_league_test.mjs	5	41
 suite	worker/t5_tourformats_core_test.mjs	0	45
 suite	worker/t5_tournament_formats_test.mjs	9	113
 suite	worker/t6_tournament_test.mjs	12	96
@@ -167,7 +167,7 @@ suite	worker/p12r3_mapcenter_test.mjs	19	123
 suite	worker/display_course_test.mjs	7	58
 suite	worker/display_gap3_test.mjs	22	95
 suite	worker/p12f_teefit_test.mjs	2	34
-suite	worker/p12f_mapaudit_test.mjs	7	51
+suite	worker/p12f_mapaudit_test.mjs	10	67
 suite	worker/p12f_league_gate_test.mjs	11	18
 suite	worker/p12r3_pins_test.mjs	11	49
 suite	worker/p12r3_loops_test.mjs	4	46
@@ -404,5 +404,6 @@ suite	worker/hole_standing_test.mjs	1	126
 suite	worker/p15_rollback_test.mjs	7	21
 suite	worker/p15_review_test.mjs	14	277
 suite	worker/p15_consent_test.mjs	8	34
-suite	worker/p15_data_test.mjs	1	28
-gate	ux/p15_archive_app_test.mjs	25	27
+suite	worker/p15_data_test.mjs	1	52
+gate	ux/p15_archive_app_test.mjs	32	32
+suite	worker/p15_release_test.mjs	28	197

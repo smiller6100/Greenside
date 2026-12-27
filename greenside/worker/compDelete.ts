@@ -9,8 +9,10 @@
 //     { archive: true | false } -> { archived }                        final results: out of the lists, nothing lost
 //
 // FINAL RESULTS ARE NEVER DELETED. A league with a finalized week, a finalized Cup, a tournament whose result is official
-// and an outing that was ended or has a finished card answer { error: "official" }: they can only be archived. The rule
-// is asked inside the competition's own object, in the same turn as the deletion.
+// and an outing that was ended or has a finished card (a golfer's or a team's) answer { error: "official" }: they can only
+// be archived. ONCE FINAL, ALWAYS KEPT: reopening a week or a Cup to correct it, or removing the card that made an outing
+// final, does not make it deletable (`officialAt`, `hadFinal`). The rule is asked inside the competition's own object, in
+// the same turn as the deletion.
 //
 // Every request, the repeated one included, is authorized first, by the same rule: staff by their live role in the club
 // that ran it, a golfer by being the account (or holding the host key) that could delete it.
@@ -20,11 +22,15 @@
 // answered "deleted" and can never bring it back. What is still to be cleared is written WITH the tombstone (`purge`,
 // `children`, `accts`) and finished by whichever comes first: the same request, pressing Delete again, or the object's own
 // alarm. Lists also drop an entry whose object says deleted.
+//
+// The tombstone, what hides the competition and the alarm are ONE transaction (`bury`), which never replaces a tombstone
+// that is already there: of two first requests at the same moment the second one only finishes what the first one started.
 import type { Env } from "./GolfRound";
 import { rateLimited } from "./ratelimit.ts";
 import { staffMsg, staffRef, staffStatus, verifyStaff, type StaffCheck } from "./facsec8.ts";
 import { golferOrganizer, normOwner, organizerKey, ownerOf, type CompOwner } from "./facilityAuth.ts";
 import { RegStore } from "./registration.ts";
+import { cardsIn, outingFinal } from "../src/lib/outingFinal.ts";
 
 export type DelKind = "league" | "cup" | "outing" | "tournament";
 export const TOMB = "deleted"; // storage key in the competition's object
@@ -63,9 +69,33 @@ export async function repeatDelete(env: any, t: Tomb, b: any, finish: () => Prom
 const roundsPending = () => J({ ok: false, error: "finishing", retryable: true, deleted: true, message: "It was deleted. Clearing what it held is still finishing; GS2 keeps going by itself." }, 503);
 export const FINAL_ERR = "official";
 /** Final results are kept. */
-export const finalRes = (k: DelKind, name: string) => J({ ok: false, error: FINAL_ERR, official: true, name, message: `This ${NOUN[k]} has final results, so it is kept. You can archive it.` }, 409);
+export const finalRes = (k: DelKind, name: string) => J({ ok: false, error: FINAL_ERR, official: true, name, message: `This ${NOUN[k]} has had final results, so it is kept. You can archive it.` }, 409);
 export const notFinalRes = (k: DelKind) => J({ ok: false, error: "not-final", message: `This ${NOUN[k]} has no final results yet. Delete it if you don't need it.` }, 409);
 export const ALARM_MS = 15000;
+/** The one way to write a tombstone. Everything is stored together or not at all: the tombstone, `also` (what hides the
+ *  competition) and the alarm that finishes it. Answers the tombstone that was already there, untouched, or null. `make`
+ *  is asked inside the transaction, so it judges what is stored then; a Response from it means "not deleted". */
+export async function bury(s: DurableObjectStorage, alarmMs: number, make: (t: DurableObjectTransaction) => Promise<Tomb | Response>, also: (t: DurableObjectTransaction) => Promise<unknown>): Promise<{ had: Tomb } | { no: Response } | { tomb: Tomb }> {
+  let out: { had: Tomb } | { no: Response } | { tomb: Tomb } | null = null;
+  await s.transaction(async (t) => {
+    const had = await t.get<Tomb>(TOMB); if (had) { out = { had }; return; }
+    const m = await make(t); if (m instanceof Response) { out = { no: m }; return; }
+    await t.put(TOMB, m); await also(t); await t.setAlarm(Date.now() + alarmMs); out = { tomb: m };
+  });
+  return out!;
+}
+/** Take finished work off the tombstone, and only that: two runs at once can repeat work, never forget it. */
+async function doneWith(s: DurableObjectStorage, d: { purge?: boolean; children?: string[]; accts?: string[] }): Promise<Tomb> {
+  let n!: Tomb;
+  await s.transaction(async (t) => {
+    n = { ...(await t.get<Tomb>(TOMB))! }; if (d.purge) delete n.purge;
+    for (const k of ["children", "accts"] as const) if (d[k]?.length && n[k]) { const left = n[k]!.filter((x) => !d[k]!.includes(x)); if (left.length) n[k] = left; else delete n[k]; }
+    await t.put(TOMB, n);
+  });
+  return n;
+}
+/** The official result as it stood, kept before a reopened week or Cup is corrected. */
+export const keepResult = (s: DurableObjectStorage, id: string, at: number, result: unknown, by: string, reason: string) => s.put(`final:${id}:${at}`, { at, by, reason, reopenedAt: Date.now(), result });
 
 /** Take a deleted competition off the lists of the accounts that had it; answers the accounts still to do. */
 export async function dropFromAccounts(env: any, kind: DelKind, code: string, accts: string[]): Promise<string[]> {
@@ -77,16 +107,16 @@ export async function dropFromAccounts(env: any, kind: DelKind, code: string, ac
  *  only after it is done. The accounts' lists never hold the answer up. */
 export async function finishComp(ctx: DurableObjectState, env: any, o: { crash?: string } = {}): Promise<Tomb> {
   const s = ctx.storage, t = (await s.get<Tomb>(TOMB))!;
-  if (t.purge) { await purgeAllBut(s, [TOMB]); if (o.crash === "purge") throw new Error("test crash"); const { purge: _p, ...rest } = (await s.get<Tomb>(TOMB))!; await s.put(TOMB, rest); }
-  const now = (await s.get<Tomb>(TOMB))!;
+  let now = t;
+  if (t.purge) { await purgeAllBut(s, [TOMB]); if (o.crash === "purge") throw new Error("test crash"); now = await doneWith(s, { purge: true }); }
   if (o.crash === "ack") throw new Error("test crash"); // done, but the answer is lost
   if (now.accts?.length) ctx.waitUntil(finishAccts(s, env).catch(() => null));
   return now;
 }
 export async function finishAccts(s: DurableObjectStorage, env: any): Promise<void> {
   const t = await s.get<Tomb>(TOMB); if (!t?.accts?.length) return;
-  const left = await dropFromAccounts(env, t.kind, String(t.code || ""), t.accts), { accts: _a, ...rest } = (await s.get<Tomb>(TOMB)) || t;
-  await s.put(TOMB, left.length ? { ...rest, accts: left } : rest);
+  const left = await dropFromAccounts(env, t.kind, String(t.code || ""), t.accts);
+  await doneWith(s, { accts: t.accts.filter((a) => !left.includes(a)) });
 }
 /** The object's own alarm: an interrupted deletion finishes although nobody presses anything. */
 export async function deletionAlarm(ctx: DurableObjectState, env: any): Promise<void> {
@@ -125,21 +155,26 @@ const KEEP = /^(state|deleted|sbx|sbxpass|sbxtix|sjc|sjq|sreg|appliedOps)$|^(sj|
 async function childDelete(gr: any, code: string, child: string): Promise<Record<string, string> | null> {
   try { const r = await gr.env.GOLF_ROUND.get(gr.env.GOLF_ROUND.idFromName(child)).fetch("https://do/__delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true, parent: code }) }); const d: any = await r.json(); return d?.ok ? d.owners || {} : d?.error === "not-found" ? {} : null; } catch { return null; }
 }
-/** Final: the tournament's result is official; or the outing was ended with scores in it, or somebody finished their card. */
-const eventFinal = (kind: "outing" | "tournament", st: any, tour: any, ended: boolean): boolean => {
-  if (kind === "tournament") return !!tour && (!!tour.official || ["finalized", "corrected"].includes(String(tour.status)));
-  const nums: number[] = (Array.isArray(st?.course) ? st.course : []).map((h: any) => Number(h?.num)).filter((n: number) => n > 0), cards = Object.values<any>(st?.scores || {}).map((c) => (c ? Object.entries(c).filter(([, v]) => Number(v) > 0).map(([h]) => Number(h)) : [])).filter((c) => c.length);
-  return cards.length > 0 && (ended || (nums.length > 0 && cards.some((c) => nums.every((h) => c.includes(h)))));
-};
+/** A tournament's official result is never withdrawn: a correction publishes a new version. */
+const tourFinal = (tour: any): boolean => !!tour && (!!tour.official || !!tour.officialLog?.length || ["finalized", "corrected"].includes(String(tour.status)));
+export const HAD_FINAL = "hadFinal";
+/** Asked of an outing before anything that can take a score, a golfer or a group out of it: a result it has now is
+ *  remembered, so clearing or moving a card later does not make the outing deletable. */
+export async function noteFinal(gr: any, st: any): Promise<void> {
+  if (!st?.outing || st.tournament || st.tourParent || st.retired || gr.hadFinal) return;
+  const s: DurableObjectStorage = gr.ctx.storage;
+  if (await s.get(HAD_FINAL)) { gr.hadFinal = true; return; }
+  if (!outingFinal(st, !!(await s.get("posEnded"))) || gr.retiredNow) return;
+  await s.put(HAD_FINAL, { at: Date.now() }); gr.hadFinal = true;
+}
 /** Finish what the tombstone lists: this object's own records, a tournament's later rounds, then the golfers' lists. */
 async function finishEvent(gr: any, code: string, crash = ""): Promise<Tomb> {
-  const s: DurableObjectStorage = gr.ctx.storage, drop = async (k: "purge" | "children", v?: any) => { const t: any = { ...(await s.get<Tomb>(TOMB)) }; if (v === undefined) delete t[k]; else t[k] = v; await s.put(TOMB, t); return t as Tomb; };
+  const s: DurableObjectStorage = gr.ctx.storage;
   let t = (await s.get<Tomb>(TOMB))!; gr.retiredNow = true;
-  if (t.purge) { await clearEventRound(gr); t = await drop("purge"); }
-  if (t.children?.length) {
-    const left: string[] = [];
-    for (const c of t.children) if (crash === "child" || !(await childDelete(gr, String(t.code || code), c))) left.push(c);
-    t = await drop("children", left.length ? left : undefined);
+  if (t.purge) { await clearEventRound(gr, crash); if (crash === "purge") throw new Error("test crash"); t = await doneWith(s, { purge: true }); }
+  for (const [i, c] of (t.children || []).entries()) { // each one is marked done as soon as it is
+    if (crash === "child" || (crash === "child2" && i > 0)) continue;
+    if (await childDelete(gr, String(t.code || code), c)) t = await doneWith(s, { children: [c] });
   }
   if (t.accts?.length) gr.ctx.waitUntil(finishAccts(s, gr.env).catch(() => null));
   return t;
@@ -151,12 +186,27 @@ export async function eventAlarm(gr: any): Promise<number | null> {
   return unfinished(await s.get<Tomb>(TOMB)) ? 60000 : null;
 }
 export async function deleteEventRound(gr: any, b: any): Promise<Response> {
-  const s: DurableObjectStorage = gr.ctx.storage, kind = b.kind === "tournament" ? "tournament" as const : "outing" as const, code = String(b.code || "").toUpperCase();
-  const done = await s.get<Tomb>(TOMB);
-  if (done) {
+  const kind = b.kind === "tournament" ? "tournament" as const : "outing" as const, code = String(b.code || "").toUpperCase();
+  const deleted = async (done: Tomb): Promise<Response> => {
     if (b.parent) { if (done.parent !== String(b.parent).toUpperCase()) return J({ ok: false, error: "forbidden" }, 403); if (unfinished(done)) await finishEvent(gr, code); return J({ ok: true, owners: done.owners || {} }); }
     return done.parent || done.kind !== kind ? J({ ok: false, error: "not-found" }, 404) : repeatDelete(gr.env, done, b, () => finishEvent(gr, code, crashAt(gr.env, b)));
-  }
+  };
+  const done = await gr.ctx.storage.get(TOMB) as Tomb | undefined; if (done) return deleted(done);
+  // Everything that changes something is decided and written in ONE turn with scoring and with other deletions: rights,
+  // tombstone and final results are read there, not before it. `settle`: a question that waits for that turn.
+  const r: Response | { had: Tomb } | { tomb: Tomb } = b.confirm === true || "archive" in b || b.settle ? await gr.withWriteLock(() => decideEvent(gr, b, kind, code)) : await decideEvent(gr, b, kind, code);
+  if (r instanceof Response) return r;
+  if ("had" in r) return deleted(r.had);
+  const t = r.tomb, crash = crashAt(gr.env, b);
+  if (crash === "tomb") throw new Error("test crash");
+  const left = await finishEvent(gr, code, crash);
+  if (crash === "ack") throw new Error("test crash"); // done, but the answer is lost
+  if (b.parent) return J({ ok: true, owners: t.owners || {} });
+  if (left.children?.length) return roundsPending();
+  return J({ ok: true, deleted: true, name: t.name, env: t.env, facilityId: t.facilityId, counts: t.counts });
+}
+async function decideEvent(gr: any, b: any, kind: "outing" | "tournament", code: string): Promise<Response | { had: Tomb } | { tomb: Tomb }> {
+  const s: DurableObjectStorage = gr.ctx.storage, had = await s.get<Tomb>(TOMB); if (had) return { had };
   const st0: any = await s.get("state");
   if (!st0 || st0.retired || !st0.outing) return J({ ok: false, error: "not-found", message: `No ${NOUN[kind]} uses this code.` }, 404);
   let by: Tomb["by"], facilityId: string | null = null, repeat: Pick<Tomb, "may" | "key"> = {};
@@ -176,46 +226,42 @@ export async function deleteEventRound(gr: any, b: any): Promise<Response> {
       by = await organizerBy(acct); repeat = await mayAgain(mine ? [acct] : [host], byKey ? tok : "");
     }
   }
-  const tourNow = async (): Promise<any> => (kind === "tournament" && !b.parent ? await s.get("tour") : null), holes = (x: any) => Object.values(x?.scores || {}).filter((v: any) => v && Object.values(v).some((n) => Number(n) > 0)).length;
+  const tourNow = async (): Promise<any> => (kind === "tournament" && !b.parent ? await s.get("tour") : null);
   const tour0 = await tourNow(), name = String(tour0?.cfg?.name || st0.name || (kind === "tournament" ? "Tournament" : "Outing")).slice(0, 80);
-  const final = async (st: any, tour: any) => !b.parent && eventFinal(kind, st, tour, !!(await s.get("posEnded")));
+  const final = async (st: any, tour: any) => !b.parent && (kind === "tournament" ? tourFinal(tour) : !!(await s.get(HAD_FINAL)) || outingFinal(st, !!(await s.get("posEnded"))));
   if ("archive" in b) {
     if (b.archive === true && !(await final(st0, tour0))) return notFinalRes(kind);
     if (b.archive === true) await s.put("archived", { at: Date.now(), by }); else await s.delete("archived");
+    if (["ack", "lost"].includes(crashAt(gr.env, b))) throw new Error("test crash");
     return J({ ok: true, archived: b.archive === true, name, env, facilityId });
   }
-  const count = (st: any, tour: any) => ({ golfers: tour ? Object.values(tour.entries || {}).filter((e: any) => e?.status !== "withdrawn").length : (st.players || []).length, cards: holes(st), ...(tour ? { rounds: (tour.rounds || []).length || 1, status: String(tour.status || "") } : {}) });
+  const count = (st: any, tour: any) => ({ golfers: tour ? Object.values(tour.entries || {}).filter((e: any) => e?.status !== "withdrawn").length : (st.players || []).length, cards: cardsIn(st).length, ...(tour ? { rounds: (tour.rounds || []).length || 1, status: String(tour.status || "") } : {}) });
   if (b.confirm !== true) return J({ ok: true, preview: true, name, counts: count(st0, tour0), official: await final(st0, tour0), archived: !!(await s.get("archived")) });
-  // One turn with scoring: whatever was being saved finishes first, whatever comes after is refused.
-  const res: Tomb | Response = await gr.withWriteLock(async () => {
-    const st: any = (await s.get("state")) || st0, tour = await tourNow(), owners: Record<string, string> = {};
-    if (await final(st, tour)) return finalRes(kind, name); // decided here, not when the question was asked
-    gr.retiredNow = true;
-    try { const reg = new RegStore(s); reg.init(); for (const r of (s as any).sql.exec("SELECT id, account_id FROM golfer WHERE own_state='claimed' AND account_id IS NOT NULL").toArray()) owners[String(r.account_id)] = String(r.id); } catch { /* no register */ }
-    for (const [a, g] of Object.entries(((await s.get<any>("tourChild"))?.owners || {}) as Record<string, string>)) owners[a] = String(g);
-    const kids = (tour?.rounds || []).slice(1).map((r: any) => String(r?.code || "")).filter(Boolean), accts = b.parent ? [] : Object.keys(owners);
-    const t: Tomb = { at: Date.now(), kind, code: String(st.code || code).toUpperCase(), name, env, facilityId, by, counts: count(st, tour), ...reasonOf(b), ...repeat, ...(b.parent ? { parent: String(b.parent).toUpperCase() } : {}), ...(Object.keys(owners).length ? { owners } : {}), purge: 1, ...(kids.length ? { children: kids } : {}), ...(accts.length ? { accts } : {}) };
-    // `retired` is what every release since the test-club reset already honours, so an older one refuses this event too.
-    try {
-      await s.put({ [TOMB]: t, state: { code: st.code, env: st.env, orgId: st.orgId || null, outing: true, ...(st.tournament ? { tournament: true } : {}), ...(st.owner ? { owner: st.owner } : {}), retired: true, deleted: true, players: [], scores: {}, formats: { net: true } } });
-    } catch (e) { gr.retiredNow = false; throw e; } // not deleted: the event goes on
-    await s.setAlarm(Date.now() + alarmIn(gr.env, b));
-    return t;
-  });
-  if (res instanceof Response) return res;
-  if (crashAt(gr.env, b) === "tomb") throw new Error("test crash");
-  const left = await finishEvent(gr, code, crashAt(gr.env, b));
-  if (crashAt(gr.env, b) === "ack") throw new Error("test crash"); // done, but the answer is lost
-  if (b.parent) return J({ ok: true, owners: res.owners || {} });
-  if (left.children?.length) return roundsPending();
-  return J({ ok: true, deleted: true, name, env, facilityId, counts: res.counts });
+  const owners: Record<string, string> = {}; // whatever was being saved has finished; whatever comes after is refused
+  try { const reg = new RegStore(s); reg.init(); for (const r of (s as any).sql.exec("SELECT id, account_id FROM golfer WHERE own_state='claimed' AND account_id IS NOT NULL").toArray()) owners[String(r.account_id)] = String(r.id); } catch { /* no register */ }
+  for (const [a, g] of Object.entries(((await s.get<any>("tourChild"))?.owners || {}) as Record<string, string>)) owners[a] = String(g);
+  const reason = reasonOf(b);
+  try {
+    const r = await bury(s, alarmIn(gr.env, b), async () => {
+      const st: any = (await s.get("state")) || st0, tour = await tourNow(); if (await final(st, tour)) return finalRes(kind, name); // decided here, not when the question was asked
+      gr.retiredNow = true;
+      const kids = (tour?.rounds || []).slice(1).map((x: any) => String(x?.code || "")).filter(Boolean), accts = b.parent ? [] : Object.keys(owners);
+      return { at: Date.now(), kind, code: String(st.code || code).toUpperCase(), name, env, facilityId, by, counts: count(st, tour), ...reason, ...repeat, ...(b.parent ? { parent: String(b.parent).toUpperCase() } : {}), ...(Object.keys(owners).length ? { owners } : {}), purge: 1, ...(kids.length ? { children: kids } : {}), ...(accts.length ? { accts } : {}) };
+    }, async (t) => {
+      // `retired` is what every release since the test-club reset already honours, so an older one refuses this event too.
+      const st = st0; await t.put("state", { code: st.code, env: st.env, orgId: st.orgId || null, outing: true, ...(st.tournament ? { tournament: true } : {}), ...(st.owner ? { owner: st.owner } : {}), retired: true, deleted: true, players: [], scores: {}, formats: { net: true } });
+      if (crashAt(gr.env, b) === "before") throw new Error("test crash"); // nothing of it is stored
+    });
+    return "no" in r ? r.no : r;
+  } catch (e) { gr.retiredNow = false; throw e; } // not deleted: the event goes on
 }
 /** Registration, scoring credentials, positions, invitations and open screens of a deleted event. Repeatable. */
-async function clearEventRound(gr: any): Promise<void> {
+async function clearEventRound(gr: any, crash = ""): Promise<void> {
   const s: DurableObjectStorage = gr.ctx.storage;
   for (const ws of gr.ctx.getWebSockets()) { try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ } try { ws.close(1000, "retired"); } catch { /* */ } }
   const reg = new RegStore(s); reg.init(); reg.disableSignup(); reg.purgeAll(); // a failure here leaves `purge` set, so it is done again
   for (const t of ["walkup_request", "reg_audit", "tour_audit"]) try { (s as any).sql.exec("DELETE FROM " + t); } catch { /* not created here */ }
+  if (crash === "clear") throw new Error("test crash");
   const keys = [...(await s.list()).keys()].filter((k) => !KEEP.test(k));
   for (let i = 0; i < keys.length; i += 128) await s.delete(keys.slice(i, i + 128));
   gr.lastStore = {}; gr.clearedAt = {};
@@ -252,11 +298,13 @@ export async function handleCompDelete(request: Request, env: Env, ctx: Executio
   const send = async (more: any): Promise<{ s: number; d: any } | null> => {
     try { const r = await post(compStub(E, kind, code), "/__delete", { ...body, ...more }, club ? {} : { "x-league-acct": a.id, "x-league-admin": String(b?.token || "").slice(0, 80), "x-gs-ctx": "golfer" }); const d: any = await r.json().catch(() => null); return d && typeof d === "object" && "ok" in d ? { s: r.status, d } : r.status === 404 ? { s: 404, d: { ok: false, error: "not-found", message: `No ${NOUN[kind]} uses this code.` } } : null; } catch { return null; }
   };
-  const r = await send(archive !== null ? { archive } : { confirm });
+  let r = await send(archive !== null ? { archive } : { confirm });
+  if (!r && archive !== null) r = await send({ archive, ...(b?.crash === "ack" ? { crash: "" } : {}) }); // its answer was lost: archiving twice is archiving once
   if (!r) {
-    if (archive !== null || !confirm) return J({ ok: false, error: "unavailable", retryable: true, message: "Couldn't reach it just now. Nothing was changed. Try again in a moment." }, 503);
-    // The deletion may or may not have happened: ask, and say which.
-    const q = await send({ confirm: false, crash: "" });
+    if (archive !== null) return J({ ok: false, error: "unknown", retryable: true, message: `GS2 couldn't confirm whether it was ${archive ? "archived" : "restored"}. Try again in a moment: repeating it is safe.` }, 503);
+    if (!confirm) return J({ ok: false, error: "unavailable", retryable: true, message: "Couldn't reach it just now. Nothing was changed. Try again in a moment." }, 503);
+    // The deletion may or may not have happened: ask, after whatever is still running, and say which.
+    const q = await send({ confirm: false, crash: "", settle: true });
     if (q?.d?.deleted) return J({ ok: false, error: "finishing", retryable: true, deleted: true, message: "It was deleted. Clearing what it held is still finishing; GS2 keeps going by itself." }, 503);
     if (q?.d?.ok) return J({ ok: false, error: "not-deleted", retryable: true, message: "It was not deleted. Try again in a moment." }, 503);
     return J({ ok: false, error: "unknown", retryable: true, message: "GS2 couldn't confirm whether it was deleted. Press Delete again in a moment: repeating it is safe." }, 503);
@@ -270,9 +318,9 @@ export async function handleCompDelete(request: Request, env: Env, ctx: Executio
     for (let i = 0; i < 3 && !listed; i++) {
       try { const l = await post(E.ORG.get(E.ORG.idFromName(orgId)), archive !== null ? "/event-archive" : "/event-delete", { type: kind, code, name: d.name, ...(archive !== null ? { on: archive } : { counts: d.counts }) }, { "x-actor": a.id }); const j: any = await l.json().catch(() => null); listed = !!j?.ok; if (l.status === 403) break; } catch { /* again */ }
     }
-    if (!listed) return archive !== null ? J({ ok: false, error: "list-pending", retryable: true, message: "Your club's list didn't update. Nothing was lost. Try again in a moment." }, 503)
+    if (!listed) return archive !== null ? J({ ok: false, error: "list-pending", retryable: true, archived: archive, message: `It was ${archive ? "archived" : "restored"}, but your club's list has not caught up. Press ${archive ? "Archive" : "Restore"} again to finish.` }, 503)
       : J({ ok: false, error: "list-pending", retryable: true, deleted: true, message: "It was deleted, but your club's list has not caught up. Press Delete again to finish." }, 503);
-  } else if (archive !== null) { const l = await post(a.stub, "/comp-archive", { kind, code, on: archive }).catch(() => null); if (!l?.ok) return J({ ok: false, error: "list-pending", retryable: true, message: "Your list didn't update. Nothing was lost. Try again in a moment." }, 503); }
+  } else if (archive !== null) { const l = await post(a.stub, "/comp-archive", { kind, code, on: archive }).catch(() => null); if (!l?.ok) return J({ ok: false, error: "list-pending", retryable: true, archived: archive, message: `It was ${archive ? "archived" : "restored"}, but your list has not caught up. Press ${archive ? "Archive" : "Restore"} again to finish.` }, 503); }
   if (confirm && !d.already) ctx.waitUntil(post(a.stub, "/acctlog", { op: "competition-deleted", detail: { kind, code, name: d.name, ...(orgId ? { club: orgId } : {}) } }).then(() => null, () => null));
   return J(out);
 }

@@ -9,7 +9,7 @@ import { computeStandings, computeTeams, fmtToPar } from "../lib/golf";
 import { getOutingDetail, setOutingSchedule } from "../lib/org";
 import { getAccount, authHeaders } from "../lib/account";
 import { toDatetimeLocalInTz, datetimeLocalToUtc, formatInTz, validTz, wallClockExists, deviceTz } from "../lib/tz";
-import DeleteComp from "../components/ui/DeleteComp"; // P15-E
+import DeleteComp from "../components/ui/DeleteComp"; import { outingFinal } from "../lib/outingFinal"; // P15-E
 import RegistrationManager from "./RegistrationManager";
 import ScoringAssignment from "./ScoringAssignment";
 
@@ -296,7 +296,7 @@ function OutingDetailBody(p: any) {
       <div className="cm-panel" id="od-groups"><div className="sh"><Flag size={15} /> Groups</div>
         <ScoringAssignment orgId={p.orgId} code={p.code} />
       </div>
-      {p.d.canManageEvents && <DeleteComp className="cm-btn ghost sm p15-del-out" name={o.name || "Outing"} comp={{ kind: "outing", code: o.code, orgId: p.orgId }} onDeleted={p.onBack} />}
+      {p.d.canManageEvents && <DeleteComp final={outingFinal({ ...o, course: o.holes }, false)} className="cm-btn ghost sm p15-del-out danger" name={o.name || "Outing"} comp={{ kind: "outing", code: o.code, orgId: p.orgId }} onDeleted={p.onBack} />}
     </>
   );
 }

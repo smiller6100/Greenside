@@ -183,14 +183,18 @@ async function run() {
   const evEmpty = (await adm(L, "event.save", { event: { seasonId: sid, date: addDays(today, 7), holes: 18, name: "Empty" } })).events.find((e) => e.name === "Empty");
   ok((await adm(L, "event.delete", { eventId: evEmpty.id, ifRev: evEmpty.rev }, V2)).ok, "an empty week deletes without a reason");
   ok(!(await get(`/api/league/${L.code}/state`, bo.H)).leagueHistory, "the league history is admin-only");
-  // P15-E — a season that holds cards: no reason typed; recorded with its name, its weeks and the cards
-  const evCard = (await adm(L, "event.save", { event: { seasonId: sid, date: today, holes: 18, name: "Held" } })).events.find((e) => e.name === "Held");
+  // P15 — a week that had final results keeps its season, reopened or not
+  r = await adm(L, "season.delete", { seasonId: sid }, V2); S = await st(L); E = await evOf(L, ev.id);
+  ok(r.code === "finalized" && S.seasons.some((x) => x.id === sid) && E && !E.finalizedAt && (await adm(L, "event.delete", { eventId: ev.id, ifRev: E.rev }, V2)).code === "finalized" && await evOf(L, ev.id), "a reopened week that had final results is not deletable, and neither is its season");
+  // P15-E — a season that holds cards but never had a final week: no reason typed; recorded with its name, its weeks and the cards
+  const sid2 = (await adm(L, "season.save", { season: { name: "Practice season", start: addDays(today, -30), end: addDays(today, 60), format: "net" } })).seasons.find((x) => x.name === "Practice season").id;
+  const evCard = (await adm(L, "event.save", { event: { seasonId: sid2, date: today, holes: 18, name: "Held" } })).events.find((e) => e.name === "Held");
   const R4 = await makeRound([{ id: "c4", name: "Cy Park" }], [["c4", flat(4)]]);
   await post(`/api/league/${L.code}/submit`, { roundCode: R4.code, eventId: evCard.id, ifRev: evCard.rev, assign: { c4: "m:" + cy.memberId }, reason: "Fixture card" }, { ...L.A, ...V2 });
-  const held = (await st(L)).events.filter((e) => e.seasonId === sid && Object.keys(e.results || {}).length).length;
-  r = await adm(L, "season.delete", { seasonId: sid }); S = await st(L);
+  const held = (await st(L)).events.filter((e) => e.seasonId === sid2 && Object.keys(e.results || {}).length).length;
+  r = await adm(L, "season.delete", { seasonId: sid2 }); S = await st(L);
   const sd = (S.leagueHistory || []).filter((a) => a.op === "season.delete").pop();
-  ok(held > 0 && r.ok && !S.seasons.some((x) => x.id === sid) && !S.events.some((e) => e.seasonId === sid) && !!sd?.by && sd.at > 0 && /week\(s\)/.test(sd.detail || "") && /1 card\(s\)/.test(sd.detail || ""), "a season with cards is deleted without a reason, and the league history keeps who, when and what it held: " + (sd?.detail || "").slice(0, 120));
+  ok(held > 0 && r.ok && !S.seasons.some((x) => x.id === sid2) && !S.events.some((e) => e.seasonId === sid2) && !!sd?.by && sd.at > 0 && /week\(s\)/.test(sd.detail || "") && /1 card\(s\)/.test(sd.detail || ""), "a season with cards is deleted without a reason, and the league history keeps who, when and what it held: " + (sd?.detail || "").slice(0, 120));
 }
 try { await run(); } catch (e) { FAIL++; console.log("  FAIL: exception", e?.stack || e); }
 await mf.dispose();

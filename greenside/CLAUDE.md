@@ -100,11 +100,13 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
 - **A club sees only what was shared with it.** Choosing a course for a private round gives the club nothing. Do not add
   names, scores or positions to a club screen without the existing two-sided consent.
   Either side ends it: the golfer or host stops sharing, or the club stops accepting, and it leaves every view at once.
-- **Final results are archived, never deleted** (`worker/compDelete.ts`). Unused or cancelled competitions are deleted. Every
+- **Final results are archived, never deleted** (`worker/compDelete.ts`), in every format (`src/lib/outingFinal.ts`), and once final always:
+  reopening, correcting or clearing scores changes nothing about that. Unused or cancelled competitions are deleted. Every
   request, repeats included, is authorized before it says or does anything; a preview changes nothing; and the app never
   says "nothing was deleted" when it does not know.
 - **A doubt about course data goes to a person** (a Mapping Center task), on any course. Never guess or auto-correct a value.
-- **The handicap is a GS2 estimate, never called an official index.** Doubtful or part rounds stay in History and Stats.
+- **The handicap is a GS2 estimate, never called an official index.** It takes exactly nine or eighteen holes on the golfer's own
+  tee card with every par known. Everything else stays in History and Stats. A card that looks right is not a verified card.
 
 ## Development efficiency protocol (permanent — owner/ChatGPT directive 2026-12-19)
 Goal: the most verified, production-quality development per dollar. Savings come only from removing wasted

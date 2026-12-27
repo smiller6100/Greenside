@@ -2,7 +2,7 @@
 import {
   cleanSeason, cleanHcp, cleanCourse, normName, DATE_RE, resultFromRound, assignFlights,
   eventLeaderboard, eventMatches, seasonStandings, takeLock, lockedMember, rescoreResult, seedFlights, reflightAll, weekBasis, seasonIndexes, flightBasisOf,
-  lifecycleCheck, revCheck, checkEligibility, associate, rulesOf, eventRulesOf, seasonForEvent, validTz, proofEstablishes, storedCardEligible, isCorrection,
+  lifecycleCheck, everFinal, revCheck, checkEligibility, associate, rulesOf, eventRulesOf, seasonForEvent, validTz, proofEstablishes, storedCardEligible, isCorrection,
   type Season, type Member, type LeagueEvent, type EventSub, type EventResult, type PendingResult, type EventOp, type EligOverride, type AuditEntry,
 } from "../src/lib/leagueCore.ts";
 import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.ts";
@@ -12,7 +12,7 @@ import { accountsGovern, isCommissioner as isCommishAcct, listOf, seedLead } fro
 import { leagueCommishAction, leagueCommishRecover, leagueCommishView } from "./leagueCommish"; // [COMMISH]
 import { normOwner, ownerOf, publicOwner, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { useGrant, verifyStaff, issueGrant, dropGrants, staffAudit, staffMsg, staffStatus, isGrantToken, type StaffActor } from "./facsec8"; // FACSEC8
-import { TOMB, alarmIn, clubOnly, crashAt, deletionAlarm, finalRes, finishComp, goneRes, mayAgain, notFinalRes, notYours, organizerBy, reasonOf, repeatDelete, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
+import { TOMB, alarmIn, bury, clubOnly, crashAt, deletionAlarm, finalRes, finishComp, goneRes, keepResult, mayAgain, notFinalRes, notYours, organizerBy, reasonOf, repeatDelete, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
 import { leagueStartDO, leagueStartView } from "./leagueStart"; // LGDASH9 — Start My Round (league week <-> round)
 import { leagueSchedOp, carrySeasonFields, freezePlayedRules, lockRules, applyEventSched, withholdView, creditedElsewhere, leagueToday } from "./leagueSched"; // LGSCHED9
 import { playedWithAdvice } from "../src/lib/adviceRule.ts";
@@ -219,19 +219,21 @@ export class League implements DurableObject {
       if (!(await this.role(request, meta)).admin) return notYours("league");
       by = await organizerBy(String(b.acct || ""));
     }
-    const members = await this.members(), evs = await this.events(), commish = listOf(await this.ctx.storage.get<any>("commish")), official = evs.some((e) => !!e.finalizedAt);
+    const members = await this.members(), evs = await this.events(), commish = listOf(await this.ctx.storage.get<any>("commish")), official = evs.some(everFinal);
     if (!b.staff) repeat = await mayAgain(commish.length ? commish.map((c) => c.acct) : [b.acct], commish.length ? "" : b.token);
     if ("archive" in b) { // out of the lists, nothing lost; only what has final results
       if (b.archive === true && !official) return notFinalRes("league");
       const { archivedAt: _a, ...m } = meta; await this.ctx.storage.put("meta", b.archive === true ? { ...m, archivedAt: Date.now() } : m);
       await this.leagueAudit({ at: Date.now(), by: by.ref, op: b.archive === true ? "league.archive" : "league.restore", detail: String(meta.name || "") });
+      if (["ack", "lost"].includes(crashAt(this.env, b))) throw new Error("test crash");
       return J({ ok: true, archived: b.archive === true, name: meta.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null });
     }
     const counts = { members: members.filter((m) => !m.removedAt).length, seasons: (await this.seasons()).length, weeks: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, cards: evs.reduce((n, e) => n + Object.keys(e.results || {}).length + Object.keys(e.pending || {}).length, 0) };
     if (b.confirm !== true) return J({ ok: true, preview: true, name: meta.name, counts, official, archived: !!meta.archivedAt });
     if (official) return finalRes("league", String(meta.name || ""));
     const tomb: Tomb = { at: Date.now(), kind: "league", code: String(meta.code || b.code || "").toUpperCase(), name: String(meta.name || ""), env, facilityId: owner.kind === "facility" ? owner.facilityId : null, by, counts, ...reasonOf(b), ...repeat, purge: 1, accts: [...new Set([...members.map((m) => m.accountId), ...commish.map((c) => c.acct)].filter(Boolean) as string[])] };
-    await this.ctx.storage.transaction(async (t) => { await t.put(TOMB, tomb); await t.delete("meta"); await t.setAlarm(Date.now() + alarmIn(this.env, b)); });
+    const was = await bury(this.ctx.storage, alarmIn(this.env, b), async () => tomb, async (t) => { await t.delete("meta"); if (crashAt(this.env, b) === "before") throw new Error("test crash"); });
+    if ("had" in was) return repeatDelete(this.env, was.had, b, () => finishComp(this.ctx, this.env)); // `serial` already rules it out
     if (crashAt(this.env, b) === "tomb") throw new Error("test crash");
     await finishComp(this.ctx, this.env, { crash: crashAt(this.env, b) });
     return J({ ok: true, deleted: true, name: tomb.name, env, facilityId: tomb.facilityId, counts });
@@ -545,7 +547,7 @@ export class League implements DurableObject {
         await this.ctx.storage.put("seasons", seasons);
       } else if (op === "season.delete") {
         const evs = (await this.events()).filter((e) => e.seasonId === b.seasonId);
-        if (evs.some((e) => e.finalizedAt)) return J({ ok: false, error: "This season has finalized weeks. Reopen them before deleting the season.", code: "finalized" }, 409);
+        if (evs.some(everFinal)) return J({ ok: false, error: "This season has had final results, so it is kept.", code: "finalized" }, 409);
         const cards = evs.flatMap(cardsOf);
         const all = await this.seasons(), was = all.find((s) => s.id === b.seasonId);
         const seasons = all.filter((s) => s.id !== b.seasonId);
@@ -582,6 +584,7 @@ export class League implements DurableObject {
         await this.ctx.storage.put("ev:" + ev.id, ev);
       } else if (op === "event.delete") {
         const ev = await loadEv("event.delete"); if (ev instanceof Response) return ev;
+        if (everFinal(ev)) return J({ ok: false, error: "This week has had final results, so it is kept.", code: "finalized" }, 409);
         const cards = cardsOf(ev);
         await this.ctx.storage.delete("ev:" + ev.id);
         // The week's own history goes with it, so the deletion (and what it held) is kept in the league's history.
@@ -648,12 +651,13 @@ export class League implements DurableObject {
           const n = Object.keys(ev.pending || {}).length;
           if (n) return J({ ok: false, error: `Confirm or reject the ${n} card${n === 1 ? "" : "s"} awaiting confirmation before finalizing.`, code: "pending" }, 409);
           if (!ev.lock) ev.lock = takeLock(pub, season, "admin", Date.now(), events, ev);
-          ev.finalizedAt = Date.now();
+          ev.finalizedAt = Date.now(); if (cardsOf(ev).length) ev.officialAt ||= ev.finalizedAt; // stays when the week is reopened
           ev.final = { at: ev.finalizedAt, by: ADM, rules: eventRulesOf(ev, season) }; // LGSCHED9: the event's own (locked) rules
           this.touch(ev, { by: ADM, op });
         } else {
           const reason = String(b.reason || "").trim().slice(0, 200);
           if (reason.length < 3) return err("Give a reason for reopening this week (it is kept in the week's history).");
+          if (cardsOf(ev).length) { ev.officialAt ||= ev.finalizedAt!; const { audit: _a, ...was } = ev; await keepResult(this.ctx.storage, ev.id, ev.finalizedAt!, was, ADM, reason); }
           ev.finalizedAt = null; ev.final = null;
           this.touch(ev, { by: ADM, op, reason });
         }

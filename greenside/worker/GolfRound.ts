@@ -3,7 +3,7 @@
 import { sanitizeSponsors } from "./sponsorSanitize.ts"; // Workstream G
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
-import { deleteEventRound, eventAlarm, TOMB, type Tomb } from "./compDelete.ts"; // P15-E
+import { deleteEventRound, eventAlarm, noteFinal, TOMB, type Tomb } from "./compDelete.ts"; // P15-E
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { shotgunSlots } from "../src/lib/shotgun.ts"; // P11
 import { outingGroupLimit } from "../src/lib/outingGroups.ts";
@@ -1988,6 +1988,7 @@ export class GolfRound implements DurableObject {
     // instead of throwing on `state.players.length` (found by the P5 pace test seed).
     if (!Array.isArray(state.players)) state.players = [];
     if (!state.scores || typeof state.scores !== "object") state.scores = {};
+    if (state.outing && !this.hadFinal && data.type !== "op" && data.type !== "chat") await noteFinal(this, state); // P15: a result it has now is remembered
     // Coordinator authorization, resolved once. Org-owned rounds fail CLOSED — a valid coordinator
     // token is REQUIRED (and org outings never distribute one to staff, so client coordinator actions
     // on an org outing are refused; management stays on the org-permission layer). Independent/casual
@@ -2397,11 +2398,13 @@ export class GolfRound implements DurableObject {
   // roster mutation can NEVER overwrite a concurrent score with a stale snapshot, and two roster ops can
   // never interleave. The callback may be async (autofill awaits SQL + hashing). Returns the fresh state
   // (and the callback's value) for broadcasting AFTER the block. If there is no state, returns null.
+  hadFinal = false; // P15: this outing has had a result, so it is kept (compDelete.ts)
   async mutateState<T = void>(fn: (state: any) => Promise<T> | T): Promise<{ state: any; result: T; persisted: boolean } | null> {
     const run = async () => {
       const state = await this.ctx.storage.get<any>("state");
       if (!state) return null;
       state.players = state.players || [];
+      if (state.outing && !this.hadFinal) await noteFinal(this, state); // P15
       const result = await fn(state);
       // TEST-ONLY fault injection (R2-F2/A2e-3 evidence): env-gated — never active in production (TEST_MODE
       // unset). Simulates a LOST KV write AFTER the SQL claim(s) committed inside fn, and reports
@@ -2640,6 +2643,7 @@ export class GolfRound implements DurableObject {
       const svRej = kind === "score" ? svScoreCheck(st, playerId, hole, Number.isFinite(Number(op.value)) ? Number(op.value) : null)
         : kind === "stat" && String(op.key) === "putts" && op.value != null && Number.isInteger(Number(op.value)) ? svPuttsCheck(st, playerId, hole, Number(op.value)) : null;
       if (svRej) { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, error: svRej.error, detail: { strokes: svRej.strokes, putts: svRej.putts } })); } catch { /* */ } return; }
+      if (st.outing && (kind === "clear" || op.value === null)) await noteFinal(this, st); // P15
       const err = this.writeCell(st, kind, playerId, hole, op);
       if (err) { ackBad(err); return; }
       if (kind === "stat") svStampStat(st, playerId, hole, String(op.key || ""), svRole);
@@ -3018,6 +3022,7 @@ export class GolfRound implements DurableObject {
       const state = st0.tournament ? await this.ctx.storage.get<any>("state") : st0;   // fresh under the lock — no lost update
       if (!state || state.retired || this.retiredNow) return null;
       if (authz && !(await authz(state))) return null;
+      if (state.outing && !this.hadFinal) await noteFinal(this, state); // P15
       if (mutate(state) === false) return null;   // WS-SV — the mutation refused the write (validity/permission)
       const shardKey = this.cmShardKey(cellKey);
       let shard: any;
