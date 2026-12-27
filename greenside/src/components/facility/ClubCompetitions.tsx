@@ -146,7 +146,7 @@ export function ClubLeagues({ orgId, canEvents }: { orgId: string; canEvents: bo
       )}
       {err && <p className="cc-err">{err}</p>}
       <CompList orgId={orgId} kind="league" list={list} canManage={canManage && canEvents}
-        empty={{ title: "No club leagues yet.", sub: canEvents ? "Create one to run a season with weekly events and standings." : "Your event managers create club leagues here." }} />
+        empty={{ title: "No club leagues yet.", sub: canEvents ? "" : "Your event managers create club leagues here." }} />
     </div>
   );
 }
@@ -159,7 +159,7 @@ export function ClubCups({ orgId, canEvents }: { orgId: string; canEvents: boole
         {canEvents && <a className="cm-btn primary sm" href={`#/cup-club/${orgId}`} style={{ textDecoration: "none" }}><Plus size={15} /> New Ryder Cup</a>}</div>
       {err && <p className="cc-err">{err}</p>}
       <CompList orgId={orgId} kind="cup" list={list} canManage={canManage && canEvents}
-        empty={{ title: "No club Ryder Cups yet.", sub: canEvents ? "Create one for a member-guest, a club match or a junior vs senior day." : "Your event managers create club Ryder Cups here." }} />
+        empty={{ title: "No club Ryder Cups yet.", sub: canEvents ? "" : "Your event managers create club Ryder Cups here." }} />
     </div>
   );
 }

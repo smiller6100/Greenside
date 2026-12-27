@@ -540,12 +540,11 @@ export default function CourseMgmt() {
   const Outings = () => (
     <>
       <div style={{ display: "flex", alignItems: "center", marginBottom: 14 }}>
-        <div className="cm-help" style={{ marginTop: 0 }}>Events owned by this club</div>
         {canEvents && <a className="cm-btn primary sm" href="#/org/new-outing" style={{ marginLeft: "auto", textDecoration: "none" }}><Plus size={15} /> Create outing</a>}{/* [INTEL-NAV] builder inside Course Management */}
       </div>
       <div className="cm-panel"><h3>Outings</h3>
         {(view?.events || []).filter((e) => e.type === "outing").length === 0
-          ? <Empty icon={Flag} title="No outings yet." sub2="Create one to generate a live scorecard and a public leaderboard your golfers can follow." />
+          ? <Empty icon={Flag} title="No outings yet." />
           : (view?.events || []).filter((e) => e.type === "outing").map((e) => {
             const b = board.groups.filter((g) => g.eventCode === e.code);
             const liveN = b.length; // groups on the course now
@@ -658,8 +657,6 @@ export default function CourseMgmt() {
           <input className="cm-input" value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Display name shown to golfers" />
           </div>
         <button className="cm-btn primary sm" onClick={doBrand}>Save branding</button></div>}
-      {role === "owner" && <div className="cm-sec"><div className="sh">Ownership</div>
-        <p className="cm-help" style={{ marginTop: 0 }}>Ownership moves from the Staff section, after the other person accepts and you confirm.</p></div>}
       {canEvents && paceForm && <div className="cm-sec pz-settings"><div className="sh">Pace of play</div>
         <div className="pz-form">
           {([
@@ -705,7 +702,7 @@ export default function CourseMgmt() {
       {!isDesktop && myOrgs.length > 1 && <label className="cm-clubpick"><span>Club</span><select aria-label="Club" value={orgId} onChange={(e) => { setDrawer(false); openOrg(e.target.value); }}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select></label>}
       <CmNavItems section={section} admin={canStaff || !orgId} counts={navCounts} go={go} />
       <div className="cm-side-foot">
-        <div className="cm-whoami"><div className="av">{(acct.name || "You")[0].toUpperCase()}</div><div><div className="nm">{acct.name || "You"}</div><div className="rl">{role ? roleLabel[role] : "—"}</div></div></div>
+        <div className="cm-whoami"><div className="av">{(acct.name || "You")[0].toUpperCase()}</div><div className="who"><div className="nm">{acct.name || "You"}</div><div className="rl">{role ? roleLabel[role] : "—"}</div></div></div>
         {isDesktop && <button className="cm-backgolf" onClick={goGolf}><ChevronLeft size={16} /> Back to GS2 Golf</button>}{/* [DESK8] one exit per layout: desktop sidebar */}
       </div>
     </>

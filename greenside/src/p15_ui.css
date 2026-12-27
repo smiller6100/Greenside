@@ -7,11 +7,32 @@
 .dash-head > .fr-gear, .s9-stats .dash-head .s9-info-btn { margin-top: 0; margin-bottom: 0; }
 .panel { padding-top: 14px; }
 
-/* Segmented control: one track, one raised choice. A strip with a single choice is not a choice. */
+/* Segmented control: one track, one raised choice. A strip with a single choice is a label, not a button. */
 .fr-tabs, .sch-seg { border-color: transparent; background: var(--seg-track); border-radius: 12px; padding: 3px; gap: 2px; }
 .fr-tabs a, .sch-seg button { color: var(--seg-ink); border-radius: 9px; }
 .fr-tabs a[aria-current], .sch-seg button.on { background: var(--seg-on); color: var(--seg-on-ink); box-shadow: var(--seg-on-shadow); }
-.seg.wrap:has(> .seg-btn:only-child) { display: none; }
+.seg.wrap:has(> .seg-btn:only-child) { padding: 0; margin: 0 0 6px; background: none; }
+.seg.wrap > .seg-btn:only-child { flex: none; min-height: 0; padding: 2px 0; background: none; box-shadow: none; color: var(--mut); font-size: 13px; pointer-events: none; }
 
 /* Primary action: one navy. */
 :root:not([data-appearance^="apex"]) .tn-btn.primary { background: var(--primary); color: var(--on-primary); }
+
+/* Course Management: the golfer's name never runs under the edge; list titles leave room for the one action. */
+.cm-whoami { min-width: 0; }
+.cm-whoami .av { flex: none; }
+.cm-whoami .who { min-width: 0; }
+.cm-whoami .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.od-acts { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (max-width: 479px) {
+  .cc-head { flex-wrap: nowrap; }
+  .cc-head h3 { font-size: 15px !important; min-width: 0; }
+  .cc-head h3 svg { display: none; }
+  .cc-head .cm-btn { flex: none; width: auto; padding-left: 12px; padding-right: 12px; white-space: nowrap; }
+  .od-head { flex-wrap: wrap; }
+  .od-acts { flex: 1 0 100%; flex-wrap: nowrap; justify-content: stretch; gap: 6px; margin: 0; }
+  .od-acts .cm-btn { flex: 1 1 auto; min-width: 0; padding: 0 6px; font-size: 13px; justify-content: center; white-space: nowrap; }
+  .od-acts .cm-btn svg { display: none; }
+  .od-nav { flex-wrap: nowrap; gap: 4px; }
+  .od-nav .od-navbtn { flex: 1 1 auto; min-width: 0; padding-left: 4px; padding-right: 4px; font-size: 12.5px; white-space: nowrap; }
+}
+@media (max-width: 479px) { .cm-content .cc-row .nm, .cm-content .cm-evrow .nm { -webkit-line-clamp: 4; } }

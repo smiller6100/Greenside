@@ -97,9 +97,10 @@ export default function LiveCourse(p: Props) {
   const active = (event !== "all" ? 1 : 0) + (locOn !== "all" ? 1 : 0) + (showPeople ? 1 : 0);
   const sum = [plural(c.groups, "group"), plural(c.golfers, "golfer"), ...(c.events ? [plural(c.events, "event")] : [])];
 
+  const many = b.events.length > 1 || b.groups.some((x) => x.src === "everyday"); // one event out: its name on every row says nothing
   const row = (x: any) => (
     <button type="button" className={"lc-row" + (sel === x.key ? " on" : "")} data-group={x.key} data-src={x.src} aria-pressed={sel === x.key} onClick={() => setSel(sel === x.key ? null : x.key)}>
-      <Badge g={x} /><span className="lc-row-m"><b>{titleOf(x)}</b>{subOf(x) && <small>{subOf(x)}</small>}
+      <Badge g={x} /><span className="lc-row-m"><b>{titleOf(x)}</b>{many && subOf(x) && <small>{subOf(x)}</small>}
         <small><span>{x.curHole ? `Hole ${x.curHole}` : "Not started"} · thru {x.thru}</span>{x.pace.elapsedMin != null ? ` · ${fmtDuration(x.pace.elapsedMin)}` : ""}</small></span>
       <span className="lc-row-r"><Pace g={x} /><small>{x.pace.isCause && x.pace.waitingBehind ? `${plural(x.pace.waitingBehind, "group")} waiting` : where(x)}</small></span>
     </button>);

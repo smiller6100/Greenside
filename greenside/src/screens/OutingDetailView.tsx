@@ -216,7 +216,7 @@ function OutingDetailBody(p: any) {
   return (
     <>
       <div className="od-head">{p.back}{o.env === "test" && <span className="cm-chip">Sandbox · test</span>}
-        <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+        <span className="od-acts">
           {/* A club outing's title banner and leaderboard sponsor: the same sheet a tournament uses. A club outing had no
               way to set them (the sponsor tools in the scorecard need the organiser key of a golfer-made outing). */}
           {p.d.canManageEvents && <button className="cm-btn ghost sm" data-testid="od-brand" onClick={() => setBrandOpen(true)}><ImageIcon size={14} /> Sponsor and banner</button>}

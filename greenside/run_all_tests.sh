@@ -499,6 +499,7 @@ run "P13 privacy across upgrade, the prepared rollback and forward recovery" "no
 run "P14 Ryder Cup golfers without a handicap" "node" worker/p14_cuphcp_test.mjs
 run "P15 the standing in the hole selector: every game, segment, side and tone" "node" worker/hole_standing_test.mjs
 run "P14 upgrade, rollback to the live release and forward recovery" "node" worker/p14_rollback_test.mjs
+run "P15 upgrade, rollback to the live release and forward recovery" "node" worker/p15_rollback_test.mjs
 run "P13 competitive rounds, league weeks and club suggestions" "node" worker/p13_compete_test.mjs
 run "P13 Ryder Cup changes made while a course is being checked" "node" worker/p13_cuprace_test.mjs
 run "QA4: par order alone never establishes course identity (76,250 re-ordered wrong pairings shown: zero)" "node" worker/qa4_parorder_test.mjs

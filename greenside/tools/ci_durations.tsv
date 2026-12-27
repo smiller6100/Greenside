@@ -401,3 +401,4 @@ gate	ux/b2_group_shots.mjs	19	10
 suite	worker/p13_cuprace_test.mjs	3	8
 gate	ux/p15_refresh_app_test.mjs	26	34
 suite	worker/hole_standing_test.mjs	1	126
+suite	worker/p15_rollback_test.mjs	7	21
