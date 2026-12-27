@@ -2,7 +2,9 @@
 // golfer's own date, each with the one thing to do next. On any other day there is nothing here at all.
 import { CalendarDays, ChevronRight, Flag, Mail, Medal, Play as PlayIcon, Swords, Trophy, X } from "lucide-react";
 import { startPlay, isPast, bySoonest, todayIso, type Play, type WaitingInvite } from "../../lib/plays";
-import { useGolfFeed, refreshGolf, type EventRow } from "../../lib/golfFeed";
+import { useEffect, useState } from "react";
+import { getAccount } from "../../lib/account";
+import { useGolfFeed, refreshGolf, keptFeed, type EventRow } from "../../lib/golfFeed";
 import { dismissInvite } from "../../lib/invites";
 import { whenText, dateText, timeText } from "../../lib/playPlan";
 
@@ -42,7 +44,10 @@ const ended = (code: string) => { try { return !!localStorage.getItem(`gs:ended:
 
 /** `resuming` = rounds Home already offers to resume, so one round is never offered twice. */
 export function TodayGolf({ resuming = [] }: { resuming?: string[] }) {
-  const { feed } = useGolfFeed(), day = todayIso(); if (!feed) return null;
+  const { feed: live, failed } = useGolfFeed(), day = todayIso(), [late, setLate] = useState(false), feed = live || keptFeed();
+  useEffect(() => { const t = setTimeout(() => setLate(true), 350); return () => clearTimeout(t); }, []);
+  // A phone that never asked before: Home waits for the first answer, at most 350 ms, rather than jump when it lands.
+  if (!feed) return getAccount() && !failed && !late ? <i className="td-wait" aria-hidden="true" /> : null;
   const plans = feed.plans.filter((p) => p.date === day && !isPast(p) && p.people.find((x) => x.pid === p.me)?.reply !== "out" && !(p.code && (resuming.includes(p.code) || ended(p.code))));
   const events = feed.events.filter((e) => e.date === day && !e.until && e.status !== "Cancelled");
   // A guest has no Friends screen: the rounds this phone answered stay findable here.

@@ -15,6 +15,12 @@ let st: State = { feed: null, failed: false }, at = 0, going: Promise<void> | nu
 const subs = new Set<() => void>();
 const set = (n: State) => { st = n; subs.forEach((f) => f()); };
 const me = () => getAccount()?.id || "";
+// What was ahead of this account when it was last asked, so Today's Golf is on Home from the first moment instead of
+// arriving late and pushing the page down. Only that card reads it, only for the account it belongs to; never the bell.
+const KEPT = "gs:golfday";
+type Kept = Pick<Feed, "who" | "plans" | "events">;
+export function keptFeed(): Kept | null { try { const k = JSON.parse(localStorage.getItem(KEPT) || "null"); return k && k.who && k.who === me() && Array.isArray(k.plans) && Array.isArray(k.events) ? k : null; } catch { return null; } }
+const keep = (f: Feed | null) => { try { if (f?.who) localStorage.setItem(KEPT, JSON.stringify({ who: f.who, plans: f.plans, events: f.events })); else localStorage.removeItem(KEPT); } catch { /* full storage: it is only a head start */ } };
 const countOf = (n: Notice[]) => n.filter((x) => x.needs || !x.seen).length;
 
 // A tournament opened on this phone before Schedule existed: the server adds it only if this account is entered in it.
@@ -32,7 +38,7 @@ async function read(): Promise<void> {
   else try { const r = await fetch("/api/golf?day=" + day, { headers: authHeaders() }); const d: any = r.ok ? await r.json() : null; if (d?.ok) f = { who, day, plans: d.plans, invites: d.invites, events: d.events, notices: d.notices, count: d.count }; } catch { /* offline: what is on screen stays */ }
   if (me() !== who) { again = true; return; } // the account changed while this was on its way: not theirs to see
   if (!f) { set({ feed: st.feed && st.feed.who === who ? st.feed : null, failed: true }); return; }
-  set({ feed: f, failed: false });
+  set({ feed: f, failed: false }); if (who) keep(f);
   if (who) { announceRequests(f.notices.filter((n) => n.kind === "request").length); void tellTours(who).then((n) => { if (n) void refreshGolf(true); }); }
 }
 /** Ask again. Without `force` an answer less than 15 seconds old is good enough. */
@@ -59,5 +65,5 @@ if (typeof window !== "undefined") {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && subs.size) void refreshGolf(); });
   window.addEventListener(PLAYS_EVENT, () => { at = 0; if (subs.size) void refreshGolf(true); });
   window.addEventListener("online", () => { if (subs.size && st.failed) void refreshGolf(true); });
-  window.addEventListener("gs-account", () => { if (st.feed && st.feed.who !== me()) { set({ feed: null, failed: false }); if (subs.size) void refreshGolf(true); } });
+  window.addEventListener("gs-account", () => { if (!keptFeed()) keep(null); if (st.feed && st.feed.who !== me()) { set({ feed: null, failed: false }); if (subs.size) void refreshGolf(true); } });
 }

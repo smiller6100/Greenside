@@ -7,6 +7,7 @@
 .dk-bell { color: var(--drawer-ink); }
 .dk-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,.1); }
 .dk-head .dk-brand { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0 10px; border: 0; }
+.td-wait { display: none; } .td-wait ~ * { visibility: hidden; }
 .nt-list { list-style: none; margin: 0; padding: 0; }
 .nt-row { display: flex; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .nt-row:last-child { border-bottom: 0; }

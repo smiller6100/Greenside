@@ -25,6 +25,8 @@ const get = (p, a) => mf.dispatchFetch(`${base}${p}`, { headers: { ...(a ? auth(
 const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/api/account/create`, { method: "POST", body: JSON.stringify({ name: n }) })); return { id: d.accountId, secret: d.secret }; };
 const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 5000) => { const t = Date.now(); for (;;) { const v = f(); if (v) return v; if (Date.now() - t > ms) return v; await sleep(5); } }; // a reply is waited for, never guessed at
+const has = (w, f) => until(() => w.inbox.some((m) => m.type === "state" && f(m.state)));
 async function openWS(code) {
   const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
   const ws = res.webSocket; const inbox = []; ws.accept();
@@ -47,8 +49,8 @@ async function run() {
   const asB = await J(await post(`/api/org/${org}/outing/${code}/scoring/assign`, A, { golferId: gB, group: "1" }));
   const redA = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gA, secret: asA.secret, recovery: "dev-a-aaaaaaaaaaaa" }));
   // A scores a hole (persisted acknowledged score)
-  let ws = await openWS(code); ws.send({ type: "identify", pid: asA.pid, sk: redA.sk }); await sleep(20);
-  ws.send({ type: "score", playerId: asA.pid, hole: 1, strokes: 4 }); await sleep(30); ws.close();
+  let ws = await openWS(code); ws.send({ type: "identify", pid: asA.pid, sk: redA.sk }); await has(ws, () => true);
+  ws.send({ type: "score", playerId: asA.pid, hole: 1, strokes: 4 }); await has(ws, (s) => s?.scores?.[asA.pid]?.["1"] === 4); ws.close();
   // a casual (personal/independent) round to prove non-registration play is unaffected
   const casual = await J(await post("/api/round", null, { name: "Casual" }));
 
@@ -63,20 +65,20 @@ async function run() {
 
   // (2) managed-outing scoring AUTHORIZATION is still enforced: an UNVERIFIED socket cannot score, and a
   // self-join is refused (guards are DO-level, independent of the containment flag).
-  const wsX = await openWS(code); wsX.send({ type: "addPlayer", id: "intruder", name: "X", hcp: 0, group: "1" }); await sleep(20);
+  const wsX = await openWS(code); wsX.send({ type: "addPlayer", id: "intruder", name: "X", hcp: 0, group: "1" }); await sleep(150);
   ok(!wsX.inbox.some((m) => m.type === "session"), "F3: self-join on a managed outing is still refused under containment");
   wsX.send({ type: "identify", pid: asB.pid }); await sleep(15); // no sk → unverified
-  wsX.inbox.length = 0; wsX.send({ type: "score", playerId: asB.pid, hole: 2, strokes: 2 }); await sleep(20);
+  wsX.inbox.length = 0; wsX.send({ type: "score", playerId: asB.pid, hole: 2, strokes: 2 }); await sleep(150);
   const leaked = wsX.inbox.filter((m) => m.type === "state").pop();
   ok(!(leaked?.state?.scores?.[asB.pid]?.["2"]), "F3: an unverified socket still cannot score a managed slot under containment");
   wsX.close();
 
   // (3) an EXISTING verified credential still scores (persisted data + acknowledged scores preserved) and
   // the earlier acknowledged score is intact.
-  const wsA = await openWS(code); wsA.send({ type: "identify", pid: asA.pid, sk: redA.sk }); await sleep(20);
+  const wsA = await openWS(code); wsA.send({ type: "identify", pid: asA.pid, sk: redA.sk }); await has(wsA, () => true);
   const st0 = wsA.inbox.filter((m) => m.type === "state").pop();
   ok(st0?.state?.scores?.[asA.pid]?.["1"] === 4, "F3: a previously acknowledged score is preserved under containment");
-  wsA.inbox.length = 0; wsA.send({ type: "score", playerId: asA.pid, hole: 3, strokes: 5 }); await sleep(25);
+  wsA.inbox.length = 0; wsA.send({ type: "score", playerId: asA.pid, hole: 3, strokes: 5 }); await has(wsA, (s) => s?.scores?.[asA.pid]?.["3"] === 5);
   const st1 = wsA.inbox.filter((m) => m.type === "state").pop();
   ok(st1?.state?.scores?.[asA.pid]?.["3"] === 5, "F3: an existing verified credential continues scoring an in-progress event under containment");
   wsA.close();
@@ -86,7 +88,7 @@ async function run() {
   const re = await J(await post(`/api/org/${org}/outing/${code}/scoring/reissue`, A, { golferId: gA, confirm: true }));
   ok(re.ok && re.rotated, "F3: staff can still rotate a compromised credential under containment");
   const wsOld = await openWS(code); wsOld.send({ type: "identify", pid: asA.pid, sk: redA.sk }); await sleep(20);
-  wsOld.inbox.length = 0; wsOld.send({ type: "score", playerId: asA.pid, hole: 4, strokes: 9 }); await sleep(25);
+  wsOld.inbox.length = 0; wsOld.send({ type: "score", playerId: asA.pid, hole: 4, strokes: 9 }); await sleep(150);
   const leak2 = wsOld.inbox.filter((m) => m.type === "state").pop();
   ok(!(leak2?.state?.scores?.[asA.pid]?.["4"] === 9), "F3: a revoked/rotated device cannot score under containment (revoked-device denial preserved)");
   wsOld.close();
@@ -97,11 +99,11 @@ async function run() {
   // and serves live state, a Ryder Cup is created, and the account endpoint works — all under containment.
   const casual2 = await J(await post("/api/round", null, { name: "Casual Under Containment" }));
   ok(casual2.s === 200 && casual2.code, "F3: a casual/independent round is still created under containment");
-  const wsCas = await openWS(casual2.code); await sleep(20);
+  const wsCas = await openWS(casual2.code); await has(wsCas, () => true);
   ok(wsCas.inbox.some((m) => m.type === "state"), "F3: a casual round serves live scoring state under containment (personal play unaffected)");
   wsCas.close();
   // the ORIGINAL casual round's state is intact and still reachable
-  const wsCas0 = await openWS(casual.code); await sleep(20);
+  const wsCas0 = await openWS(casual.code); await has(wsCas0, () => true);
   ok(wsCas0.inbox.some((m) => m.type === "state"), "F3: the pre-containment casual round is still reachable (data preserved)");
   wsCas0.close();
   const cup = await J(await post("/api/cup/create", A, { name: "Ryder" }));
