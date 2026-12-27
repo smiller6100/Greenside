@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { CalendarPlus, ChevronLeft, ChevronRight, MessageSquare, QrCode, Search, Settings, UserPlus, Users, X } from "lucide-react";
-import { getAccount, syncDown, removeFriend } from "../lib/account";
+import { getAccount } from "../lib/account";
 import { fmtToPar, fmtIndex } from "../lib/golf";
 import Scorecard from "../components/Scorecard";
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
@@ -16,8 +16,9 @@ import { friendList, friendRequest, friendRespond, friendCancel, friendRemove, f
 
 // Friends (My golf in the menu). A friend is someone who ACCEPTED your request, or whose request you accepted. What a
 // friend can see of your golf, and whether anyone can find you, is yours to decide (the gear). Package 14 (B): the page is
-// for playing golf with people, so it opens on Plan a Round, then the people; Schedule is the other half of it. Saved
-// partners are names this golfer keeps for the Add Golfers picker: never shown as friends, never linked by name.
+// for playing golf with people, so it opens on Plan a Round, then the people; Schedule is the other half of it. Package 15 (B):
+// only accepted friends and requests are here, each golfer once, by account id. Golfers someone has only played with (saved
+// and recent partners) belong to the Add Golfers picker.
 const EMPTY: FriendList = { friends: [], incoming: [], outgoing: [], blocked: [], privacy: { ...ALL_PRIVATE, find: true, chosen: true } };
 const sub = (f: { username?: string | null }) => (f.username ? "@" + f.username : "GS2 golfer");
 const Avatar = ({ name }: { name: string }) => <span className="pf-fav" aria-hidden="true">{(name || "?").slice(0, 1).toUpperCase()}</span>;
@@ -66,7 +67,7 @@ function AddByCode({ code }: { code: string }) {
 
 function Hub({ sched }: { sched: boolean }) {
   const acc = getAccount()!;
-  const [data, setData] = useState<FriendList>(EMPTY), [partners, setPartners] = useState<any[]>([]), [loaded, setLoaded] = useState(false);
+  const [data, setData] = useState<FriendList>(EMPTY), [loaded, setLoaded] = useState(false);
   // The list could not be read (offline, or the server failed): say so and offer to try again, never "No friends yet".
   const [loadFail, setLoadFail] = useState<"" | "offline" | "failed">("");
   const [q, setQ] = useState(""), [found, setFound] = useState<{ q: string; list: Found[]; err?: string } | null>(null);
@@ -81,7 +82,6 @@ function Hub({ sched }: { sched: boolean }) {
     const r = await friendList(); if (!live.current) return;
     if (r.ok) { setLoadFail(""); announceRequests((r.incoming || []).length); setData({ friends: r.friends || [], incoming: r.incoming || [], outgoing: r.outgoing || [], blocked: r.blocked || [], privacy: { ...EMPTY.privacy, ...(r.privacy || {}) } }); }
     else { setLoadFail(r.error === "offline" ? "offline" : "failed"); if (r.error !== "offline") setMsg({ text: friendErr(r.error), err: true }); }
-    const d = await syncDown(); if (!live.current) return; if (d) setPartners(d.friends || []);
     setLoaded(true); return r.ok;
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -133,28 +133,23 @@ function Hub({ sched }: { sched: boolean }) {
     const r = await friendPrivacy(p);
     if (r.ok) setData((d) => ({ ...d, privacy: { ...d.privacy, ...r.privacy } })); else { setMsg({ text: friendErr(r.error), err: true }); void load(); }
   };
-  const dropPartner = async (id: string) => { setPartners(await removeFriend(id)); };
 
   const friends = [...data.friends].sort((a, b) => a.name.localeCompare(b.name)), friendIds = new Set(friends.map((f) => f.id));
-  const saved = partners.filter((p) => p && p.id && !friendIds.has(p.id));
-  const stateOf = (id: string): Found["state"] => (friendIds.has(id) ? "friends" : data.incoming.some((x) => x.id === id) ? "incoming" : data.outgoing.some((x) => x.id === id) ? "sent" : "none");
-  const priv = data.privacy, v = card?.view;
+  const incoming = data.incoming.filter((f) => !friendIds.has(f.id)), inIds = new Set(incoming.map((f) => f.id)), outgoing = data.outgoing.filter((f) => !friendIds.has(f.id) && !inIds.has(f.id));
+  const stateOf = (id: string): Found["state"] => (friendIds.has(id) ? "friends" : inIds.has(id) ? "incoming" : outgoing.some((x) => x.id === id) ? "sent" : "none");
+  const v = card?.view;
   const nothing = !!v && !v.shares.rounds && !v.shares.stats && !v.shares.hcp && !v.shares.friends;
-  const sFriends = term ? friends.filter((f) => hits(f, term)) : [], sSaved = term ? saved.filter((f) => hits(f, term)) : [];
-  const others = found && found.q === term ? found.list.filter((g) => !friendIds.has(g.id)) : [], otherIds = new Set(others.map((g) => g.id));
+  const sFriends = term ? friends.filter((f) => hits(f, term)) : [], waiting = term ? incoming.filter((f) => hits(f, term)) : [], waitIds = new Set(waiting.map((f) => f.id));
+  const others: FriendRef[] = [...waiting, ...(found && found.q === term ? found.list.filter((g) => !friendIds.has(g.id) && !waitIds.has(g.id)) : [])];
   const smsHref = `sms:?&body=${encodeURIComponent(`${inviteMsg}\n${myLink(acc.id)}`)}`;
 
   const addBtn = (g: { id: string; name: string }) => { const s = stateOf(g.id); return s === "none" ? <button className="fr-btn go" disabled={!!busy} onClick={() => add(g)} aria-label={`Add ${g.name}`}><UserPlus size={16} aria-hidden="true" /> Add</button>
     : s === "incoming" ? <button className="fr-btn go" disabled={!!busy} onClick={() => run("acc:" + g.id, () => friendRespond(g.id, true), `You and ${g.name} are now friends.`)}>Accept</button> : <em className="fr-tag">{s === "sent" ? "Requested" : "Friends"}</em>; };
   const friendCardOf = (f: FriendRef) => (
-    <div className="fc" key={f.id} data-fr={f.id}>
-      <button className="fc-who" onClick={() => open(f)} aria-label={`${f.name}: view profile`}><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span><ChevronRight size={18} aria-hidden="true" /></button>
-      <div className="fc-acts"><button className="fr-btn" onClick={() => open(f)}>View profile</button><button className="fr-btn go" onClick={() => invitePlay({ people: [{ name: f.name, friend: f.id }] })} aria-label={`Invite ${f.name} to play`}>Invite to play</button></div>
+    <div className="fc fc-friend" key={f.id} data-fr={f.id}>{/* anywhere on the card opens the profile */}
+      <button className="fc-who" onClick={() => open(f)} aria-label={`${f.name}: view profile`}><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></button>
+      <button className="fr-btn go" onClick={() => invitePlay({ people: [{ name: f.name, friend: f.id }] })} aria-label={`Invite to play: ${f.name}`}>Invite to play</button>
     </div>
-  );
-  const savedRow = (f: any) => (
-    <div className="fr-row" key={f.id} data-partner={f.id}><div className="fr-who"><Avatar name={f.name} /><span><b>{f.name || "Golfer"}</b></span></div>
-      <div className="fr-acts">{addBtn({ id: f.id, name: f.name || "Golfer" })}<button className="rm" onClick={() => dropPartner(f.id)} aria-label={`Remove ${f.name || "partner"}`}><X size={16} /></button></div></div>
   );
   const tab = (to: string) => (e: React.MouseEvent) => { e.preventDefault(); location.replace(to); };
   return (
@@ -162,7 +157,7 @@ function Hub({ sched }: { sched: boolean }) {
       <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><button className="backbtn fr-gear" aria-label="Friend settings" onClick={() => setGear(true)} disabled={!loaded || !!loadFail} data-testid="fr-gear"><Settings size={20} /></button></header>
       <div className="fr-hub" data-testid="friends">
         <button className="fr-plan" onClick={() => invitePlay()} data-testid="fr-plan"><CalendarPlus size={22} aria-hidden="true" /><span><b>Plan a Round</b><small>Pick a day and invite your group</small></span><ChevronRight size={20} aria-hidden="true" /></button>
-        <nav className="fr-tabs" aria-label="Friends"><a href="#/friends" aria-current={sched ? undefined : "page"} onClick={tab("#/friends")}>Friends{data.incoming.length > 0 && <i>{data.incoming.length}</i>}</a><a href="#/friends/schedule" aria-current={sched ? "page" : undefined} onClick={tab("#/friends/schedule")} data-testid="fr-tab-schedule">Schedule</a></nav>
+        <nav className="fr-tabs" aria-label="Friends"><a href="#/friends" aria-current={sched ? undefined : "page"} onClick={tab("#/friends")}>Friends{incoming.length > 0 && <i>{incoming.length}</i>}</a><a href="#/friends/schedule" aria-current={sched ? "page" : undefined} onClick={tab("#/friends/schedule")} data-testid="fr-tab-schedule">Schedule</a></nav>
         {sched ? <Schedule /> : (<>
           <label className="fr-search"><Search size={18} aria-hidden="true" /><input type="search" value={q} onChange={(e) => { setQ(e.target.value); setMsg(null); }} placeholder="Name, username or friend code" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} maxLength={60} aria-label="Search golfers" data-testid="fr-search" />{q && <button type="button" aria-label="Clear search" onClick={() => setQ("")}><X size={17} /></button>}</label>
           <div className="fr-inv"><a className="fr-btn" href={smsHref} data-testid="fr-text"><MessageSquare size={17} aria-hidden="true" /> Text an invite</a><button className="fr-btn" onClick={() => setQr(true)} data-testid="fr-qr"><QrCode size={17} aria-hidden="true" /> My QR code</button></div>
@@ -172,22 +167,18 @@ function Hub({ sched }: { sched: boolean }) {
             <div data-testid="fr-results">
               {sFriends.length > 0 && <section className="fr-sec"><h3>Friends</h3>{sFriends.map(friendCardOf)}</section>}
               {others.length > 0 && <section className="fr-sec" data-testid="fr-golfers"><h3>GS2 golfers</h3><div className="fc fc-list">{others.map((g) => <div className="fr-row" key={g.id} data-fr={g.id}><div className="fr-who"><Avatar name={g.name} /><span><b>{g.name}</b>{g.username && <small>@{g.username}</small>}</span></div><div className="fr-acts">{addBtn(g)}</div></div>)}</div></section>}
-              {sSaved.some((p) => !otherIds.has(p.id)) && <section className="fr-sec"><h3>Saved partners</h3><div className="fc fc-list">{sSaved.filter((p) => !otherIds.has(p.id)).map(savedRow)}</div></section>}
               {found?.err && found.q === term ? <p className="fr-msg err" role="alert">{found.err}</p>
                 : wide && (!found || found.q !== term) ? <p className="fr-empty" role="status">Searching…</p>
-                : !sFriends.length && !others.length && !sSaved.length ? <p className="fr-empty" data-testid="fr-none">{wide ? "No golfer found. They may have name search off: ask for their username, or text them an invite." : "Keep typing."}</p> : null}
+                : !sFriends.length && !others.length ? <p className="fr-empty" data-testid="fr-none">{wide ? "No golfer found. They may have name search off: ask for their username, or text them an invite." : "Keep typing."}</p> : null}
             </div>
           ) : (<>
-            {data.incoming.length > 0 && <section className="fr-sec" data-testid="fr-incoming"><h3>Requests</h3>{data.incoming.map((f) => (
+            {incoming.length > 0 && <section className="fr-sec" data-testid="fr-incoming"><h3>Requests</h3>{incoming.map((f) => (
               <div className="fc fc-req" key={f.id} data-fr={f.id}><div className="fc-who"><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></div>
                 <div className="fc-acts three"><button className="fr-btn go" disabled={!!busy} onClick={() => run("acc:" + f.id, () => friendRespond(f.id, true), `You and ${f.name} are now friends.`)}>Accept</button><button className="fr-btn" disabled={!!busy} onClick={() => run("dec:" + f.id, () => friendRespond(f.id, false))}>Decline</button><button className="fr-btn" disabled={!!busy} onClick={() => block(f)} aria-label={`Block ${f.name}`}>Block</button></div></div>))}</section>}
-            {!loadFail && !priv.chosen && <section className="fc fr-ask" data-testid="fr-ask"><b>Let golfers find you by name?</b><p>Right now only your complete username or code finds you. You still accept every request.</p>
-              <div className="fc-acts"><button className="fr-btn" onClick={() => setPriv({ name: false })}>Not now</button><button className="fr-btn go" onClick={() => setPriv({ name: true })}>Turn on</button></div></section>}
             <section className="fr-sec" data-testid="fr-friends">{(friends.length > 0 || loadFail) && <h3>Your friends{friends.length > 0 && <i>{friends.length}</i>}</h3>}
               {loadFail && !friends.length ? <div className="fr-fail" role="alert" data-testid="fr-load-failed"><p>{loadFail === "offline" ? "You're offline, so your friends could not be loaded." : "Your friends could not be loaded just now."}</p><button className="fr-btn" disabled={!!busy} onClick={() => run("reload", async () => ({ ok: true }))}>Try again</button></div>
                 : !friends.length ? <div className="fr-blank"><Users size={26} aria-hidden="true" /><p>No friends yet. Search above, or text someone an invite.</p></div> : friends.map(friendCardOf)}</section>
-            {data.outgoing.length > 0 && <section className="fr-sec" data-testid="fr-outgoing"><h3>Sent, waiting</h3><div className="fc fc-list">{data.outgoing.map((f) => <div className="fr-row" key={f.id} data-fr={f.id}><div className="fr-who"><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></div><div className="fr-acts"><button className="fr-btn" disabled={!!busy} onClick={() => run("can:" + f.id, () => friendCancel(f.id))}>Withdraw</button></div></div>)}</div></section>}
-            {saved.length > 0 && <section className="fr-sec" data-testid="fr-partners"><h3>Saved partners</h3><div className="fc fc-list">{saved.map(savedRow)}</div><p className="hint left">Quick picks for a round. They can't see your golf.</p></section>}
+            {outgoing.length > 0 && <section className="fr-sec" data-testid="fr-outgoing"><h3>Sent, waiting</h3><div className="fc fc-list">{outgoing.map((f) => <div className="fr-row" key={f.id} data-fr={f.id}><div className="fr-who"><Avatar name={f.name} /><span><b>{f.name}</b><small>{sub(f)}</small></span></div><div className="fr-acts"><button className="fr-btn" disabled={!!busy} onClick={() => run("can:" + f.id, () => friendCancel(f.id))}>Withdraw</button></div></div>)}</div></section>}
           </>)}
         </>)}
       </div>

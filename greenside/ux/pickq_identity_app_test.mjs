@@ -59,8 +59,13 @@ const gotoHole = async (pg, h) => { for (let i = 0; i < 20; i++) { const c = awa
 const open = async (P, code, hole) => { await P.pg.goto(`${A.base}/#/r/${code}`, { waitUntil: "domcontentloaded" }); await toPlay(P.pg); await until(async () => await pill(P.pg) === "LIVE", 8000); if (hole) await gotoHole(P.pg, hole); };
 const wolfOn = async (pg) => (await pg.locator(".wolfbar .wolf-picks button.on").allInnerTexts()).join(",");
 const bbbOn = async (pg) => (await pg.locator(".bbbbar .bbbrow .wolf-picks button.on").allInnerTexts()).join(",");
-const pressTxt = async (pg) => (await pg.locator(".pressbar").first().innerText().catch(() => "")).replace(/\s+/g, " ").trim();
-const startPress = (pg) => pg.locator(".pressbar .pressbtn:not(.on)").first().click();
+// P15: the presses are in the Standings list, which the standing in the hole selector opens.
+const sheet = (pg) => pg.locator('[data-testid="standings-sheet"]');
+const openSheet = async (pg) => { if (!(await sheet(pg).count())) { await pg.locator(".hstd-tap:visible").click(); await sheet(pg).waitFor(); } return sheet(pg); };
+const shutSheet = async (pg) => { if (await sheet(pg).count()) { await pg.locator('.gp-sheet button[aria-label="Close"]').click(); await sheet(pg).waitFor({ state: "detached" }); } };
+const pressTxt = async (pg) => { const t = (await (await openSheet(pg)).innerText()).replace(/\s+/g, " ").trim(); await shutSheet(pg); return t; };
+const lineTxt = async (pg) => (await pg.locator('[data-testid="hole-standing"]:visible .hstd-l').innerText()).replace(/\s+/g, " ").trim();
+const startPress = async (pg) => { await (await openSheet(pg)).locator(".pressbtn:not(.on)").click(); await shutSheet(pg); };
 const barTxt = async (pg) => (await pg.locator('[data-testid="pickbar"]').first().innerText().catch(() => "")).replace(/\s+/g, " ").trim();
 const srv = (code) => A.get(`/api/round/${code}`);
 const nassau = async (code) => JSON.stringify((await srv(code)).presses?.nassau || []);
@@ -74,7 +79,7 @@ try {
   const r = await newRound(); const code = r.code; await frontDown(code);
   const P1 = await phone(seat(r, "p1", true)), P2 = await phone(seat(r, "p2"));
   await open(P1, code, 2); await open(P2, code, 2);
-  ok(/Front 9: Cy Bogey\/Di Double 1 up/.test(await pressTxt(P1.pg)) && await P1.pg.locator(".pressbar .pressbtn:not(.on)").count() === 1, `setup: Sam's side is one down on the front nine and may press (${await pressTxt(P1.pg)})`);
+  ok(await lineTxt(P1.pg) === "Nassau · Front 9 · Sam/Bo 1 down Press" && /Nassau · Front 9 Sam\/Bo 1 down Press from hole 2/.test(await pressTxt(P1.pg)) && await (await openSheet(P1.pg)).locator(".pressbtn:not(.on)").count() === 1, `setup: Sam's side is one down on the front nine and may press (${await lineTxt(P1.pg)}; ${await pressTxt(P1.pg)})`);
   P1.L.mute = true;                                   // from here Sam's phone hears nothing from the round
   await startPress(P1.pg);
   ok(await until(async () => await nassau(code) === "[2]"), `1: the press reaches the round (${await nassau(code)})`);
@@ -88,9 +93,9 @@ try {
   await shot(P1.pg, "pickq_press_after_lost_answer_390");
 
   // rapid undo / press / undo on one phone, online: the round ends on the last tap and both phones agree
-  await P1.pg.locator(".pressbar .pressbtn.on").click(); await startPress(P1.pg).catch(() => {}); await P1.pg.locator(".pressbar .pressbtn.on").click().catch(() => {});
+  { const s = await openSheet(P1.pg); await s.locator(".pressbtn.on").click(); await s.locator(".pressbtn:not(.on)").click(); await s.locator(".pressbtn.on").click(); await shutSheet(P1.pg); }
   ok(await until(async () => await pill(P1.pg) === "LIVE" && await nassau(code) === "[]", 8000), `1: undo, press, undo in quick succession ends with no press (${await nassau(code)}, ${await pill(P1.pg)})`);
-  ok(await until(async () => !/Press from/.test(await pressTxt(P1.pg)) && !/Press from/.test(await pressTxt(P2.pg))), "1: and both phones show none");
+  ok(await until(async () => !/Press from \d/.test(await pressTxt(P1.pg)) && !/Press from \d/.test(await pressTxt(P2.pg))), "1: and both phones show none");
 
   // ================= 2. two golfers press the same hole with no signal =================
   await P1.L.goDown(); await P2.L.goDown();

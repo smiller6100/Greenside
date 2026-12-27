@@ -309,6 +309,7 @@ gate	ux/sim_app_test.mjs	19	123
 gate	ux/sim_live_app_test.mjs	40	120
 gate	ux/p13_play_app_test.mjs	15	55
 gate	ux/p14_golfers_app_test.mjs	26	60
+gate	ux/p15_golf_app_test.mjs	26	74
 gate	ux/privx_signup_app_test.mjs	65	12
 gate	ux/gap1_holeview_app_test.mjs	18	71
 gate	ux/gap1_mapdiag_app_test.mjs	49	78
@@ -399,3 +400,4 @@ gate	ux/a2d_browser_test.mjs	25	13
 gate	ux/b2_group_shots.mjs	19	10
 suite	worker/p13_cuprace_test.mjs	3	8
 gate	ux/p15_refresh_app_test.mjs	26	34
+suite	worker/hole_standing_test.mjs	1	126

@@ -43,6 +43,8 @@ import { gameDef } from "../lib/games/catalog"; // GAMES9
 import { recordCourse } from "../lib/courses";
 import { parseGs2Link } from "../lib/gs2Link";
 import { TodayGolf } from "../components/play/PlayUpcoming"; // P13-K, P14-C
+import LateGolf from "../components/home/LateGolf"; // P15
+import { useHomeArrivals } from "../lib/homeArrivals"; // P15
 import GolfBell from "../components/play/GolfBell"; // P14-D
 import { takeStart } from "../lib/plays";
 import { fetchCourse } from "../components/CoursePicker";
@@ -95,15 +97,16 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const [last] = useState(() => ({ code: localStorage.getItem("gs:lastRound") || "", name: localStorage.getItem("gs:lastRoundName") || "" }));
   const [confirmNew, setConfirmNew] = useState(false);
   const [roundsOpen, setRoundsOpen] = useState(false);
-  const [myRounds, setMyRounds] = useState<any[]>([]);
+  const readMyRounds = (): any[] => { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } };
+  const [myRounds, setMyRounds] = useState<any[]>(readMyRounds);
   const [viewRound, setViewRound] = useState<any | null>(null);
   const [delCode, setDelCode] = useState<string>("");
-  const loadMyRounds = () => { try { setMyRounds(JSON.parse(localStorage.getItem("gs:rounds") || "[]")); } catch { setMyRounds([]); } };
-  useEffect(() => { loadMyRounds(); }, []);
+  const loadMyRounds = () => setMyRounds(readMyRounds());
   // ROUND8 (#27) — every round in progress (this device's AND the account's synced history), not only gs:lastRound.
   const resumeItems = useMemo(() => resumableRounds(readResumeInputs(getLeagues().length > 0)), [myRounds]);
   const simWaiting = resumeItems.some((x) => x.sim);
   useEffect(() => { if (simWaiting) import("./SimRound").catch(() => { /* fetched again when it opens */ }); }, [simWaiting]); // here before the signal goes
+  const [synced, setSynced] = useState(() => !getAccount()), top = useHomeArrivals(resumeItems, synced); // P15
 
   // --- Device profile ("remember me") + GPS course awareness (Quick round + Start suggestions) ---
   const pendingPayload = useRef<any>(null); // a built Quick payload waiting on the "replace old round?" prompt
@@ -167,7 +170,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     }
     if (prof.hcpMode) setHcpMode(prof.hcpMode);
     if (prof.games9 && prof.games9.main && prof.games9.main.gameId) { try { setGsel(gamesFromRound(payloadFromGames(prof.games9))); } catch { /* GAMES9: ignore a stale selection */ } }
-    if (getAccount()) syncDown().then((d) => { if (d) { loadMyRounds(); setFriends(Array.isArray(d.friends) ? d.friends : []); } }); // pull cloud rounds + friends if signed in
+    if (getAccount()) syncDown().then((d) => { if (d) { loadMyRounds(); setFriends(Array.isArray(d.friends) ? d.friends : []); } }).catch(() => { /* offline */ }).finally(() => setSynced(true)); // pull cloud rounds + friends if signed in
   }, []);
   const [friends, setFriends] = useState<{ id: string; name: string; hcp?: any }[]>([]); // B3 — account friends for one-tap adds
   useRefresh(async () => { const d = await rereadAccount(); if (d) { loadMyRounds(); setFriends(Array.isArray(d.friends) ? d.friends : []); } return !!d; }, !!getAccount()); // golfers and settings already chosen for a round stay
@@ -621,8 +624,10 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
         )}
 
         {/* ROUND8 (#27) — Resume round: one prominent action, plus a chooser when several rounds are in progress. */}
-        <HomeResume items={resumeItems} editCode={last.code} />
-        <TodayGolf resuming={resumeItems.map((x) => x.code)} />{/* P14-C: only on the day itself; everything else ahead is in Friends, Schedule */}
+        {top.hold && <i className="td-wait" aria-hidden="true" />}
+        <LateGolf rounds={top.lateRounds} plans={top.latePlans} events={top.lateEvents} onShow={top.reveal} />
+        <HomeResume items={top.resume} editCode={last.code} />
+        <TodayGolf rows={top.today} />{/* P14-C: only on the day itself; everything else ahead is in Friends, Schedule */}
 
         {/* A link or QR for a round ended on this phone does not reopen it silently, and does not fail silently either. */}
         {endedLink && (

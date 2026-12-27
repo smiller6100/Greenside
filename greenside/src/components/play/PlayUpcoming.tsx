@@ -2,9 +2,8 @@
 // golfer's own date, each with the one thing to do next. On any other day there is nothing here at all.
 import { CalendarDays, ChevronRight, Flag, Mail, Medal, Play as PlayIcon, Swords, Trophy, X } from "lucide-react";
 import { startPlay, isPast, bySoonest, todayIso, type Play, type WaitingInvite } from "../../lib/plays";
-import { useEffect, useState } from "react";
-import { getAccount } from "../../lib/account";
-import { useGolfFeed, refreshGolf, keptFeed, type EventRow } from "../../lib/golfFeed";
+import { useGolfFeed, refreshGolf, type EventRow } from "../../lib/golfFeed";
+import type { TodayRows } from "../../lib/homeArrivals";
 import { dismissInvite } from "../../lib/invites";
 import { whenText, dateText, timeText } from "../../lib/playPlan";
 
@@ -40,18 +39,9 @@ export function InviteRow({ x, onGone }: { x: WaitingInvite; onGone: () => void 
 }
 /** Start a plan's round in the ordinary setup: its course, holes and everyone who said yes are filled in there. */
 export const beginPlay = (p: Play) => startPlay({ id: p.id, title: p.title, named: p.named, course: p.course, holes: p.holes, players: p.people.filter((x) => x.reply === "in" && !x.org).map((x) => x.name) });
-const ended = (code: string) => { try { return !!localStorage.getItem(`gs:ended:${code}`); } catch { return false; } };
-
-/** `resuming` = rounds Home already offers to resume, so one round is never offered twice. */
-export function TodayGolf({ resuming = [] }: { resuming?: string[] }) {
-  const { feed: live, failed } = useGolfFeed(), day = todayIso(), [late, setLate] = useState(false), feed = live || keptFeed();
-  useEffect(() => { const t = setTimeout(() => setLate(true), 350); return () => clearTimeout(t); }, []);
-  // A phone that never asked before: Home waits for the first answer, at most 350 ms, rather than jump when it lands.
-  if (!feed) return getAccount() && !failed && !late ? <i className="td-wait" aria-hidden="true" /> : null;
-  const plans = feed.plans.filter((p) => p.date === day && !isPast(p) && p.people.find((x) => x.pid === p.me)?.reply !== "out" && !(p.code && (resuming.includes(p.code) || ended(p.code))));
-  const events = feed.events.filter((e) => e.date === day && !e.until && e.status !== "Cancelled");
-  // A guest has no Friends screen: the rounds this phone answered stay findable here.
-  const later = feed.who ? [] : feed.plans.filter((p) => !isPast(p) && p.date !== day).sort(bySoonest);
+/** What is on today; which rows, and when they may appear, is src/lib/homeArrivals.ts. */
+export function TodayGolf({ rows }: { rows: TodayRows }) {
+  const { plans, events } = rows, later = [...rows.later].sort(bySoonest);
   if (!plans.length && !events.length && !later.length) return null;
   return (<>
     {later.length > 0 && <section className="td" data-testid="home-upcoming" aria-label="Upcoming rounds"><h2>Upcoming</h2>{later.slice(0, 2).map((p) => <PlayRow key={p.id} p={p} />)}{later.length > 2 && <a className="td-all" href="#/play">See all</a>}</section>}

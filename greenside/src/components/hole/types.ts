@@ -6,6 +6,7 @@
 // units, map attribution and offline geometry. A format differs ONLY in the rules and permissions below — it
 // never re-implements the hole view. Everyday golf, outings and leagues (Round.tsx), the Ryder Cup
 // (Cup.tsx MatchView) and tournaments (which reuse Round.tsx) all render through the same component.
+import type { HoleStandingProps } from "./HoleStandingLine";
 import type { ReactNode } from "react";
 import type { FairwayVal } from "../../lib/fairway";
 
@@ -55,8 +56,7 @@ export interface HoleFormatAdapter {
   // --- Advice restrictions ------------------------------------------------------------------------------
   adviceRestricted: boolean;             // a competition rule disables club advice (distances stay)
   // --- Format chrome -------------------------------------------------------------------------------------
-  // T6 — a format's live line at the top of the OWNER-4 top-right totals card (tournament match play: "2 UP" · "thru 7")
-  totalsHead?: { label: string; value: string; detail?: string; tone?: "up" | "down" | "even" | "won" | "lost" };
+  standing?: HoleStandingProps;                  // P15-A — the side game / match standing, one line inside the hole selector
   statusSlot?: ReactNode;                // compact competition header (Cup: match status + Cup standing) — never below the map
   menuExtras?: ReactNode;                // extra gear-menu items (e.g. everyday "Share my spot")
   diagramExtras?: ReactNode;             // extra controls under the vector diagram (nomap view)
