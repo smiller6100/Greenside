@@ -59,7 +59,7 @@ export function CompSwitch({ cur, go, counts }: { cur: EventSection; go: (s: Eve
 
 // Said once per competition section: what belongs here and what never does.
 export function ScopeNote() {
-  return <p className="cc-scope"><Lock size={13} /> Only competitions your club creates appear here. A golfer's private league, tournament or Ryder Cup played at your course stays private: choosing your course gives the club no access.</p>;
+  return <p className="cc-scope"><Lock size={13} /> Your club's own events. Golfers' private events stay private.</p>;
 }
 
 const fmtDay = (d: string) => { try { return new Date(d + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); } catch { return d; } };
@@ -135,12 +135,10 @@ export function ClubLeagues({ orgId, canEvents }: { orgId: string; canEvents: bo
     <div className="cm-panel cc-panel">
       <div className="cc-head"><h3><Trophy size={15} /> Club leagues</h3>
         {canEvents && !creating && <button className="cm-btn primary sm" onClick={() => { setCreating(true); setCerr(""); }}><Plus size={15} /> New league</button>}</div>
-      <p className="cc-lede">Season-long play: seasons, weekly events, flights, substitutes, weekly leaderboards and season standings. Golfers join with the league code or your invite link.</p>
       {creating && (
         <div className="cc-create" role="group" aria-label="New league">
           <label className="cm-field"><span className="cc-lab">League name</span>
             <input className="cm-input" value={name} autoFocus maxLength={60} placeholder="e.g. Tuesday Men's League" onChange={(e) => { setName(e.target.value); setCerr(""); }} onKeyDown={(e) => e.key === "Enter" && create()} /></label>
-          <p className="cm-help">Next you set up the season (dates, scoring, flights), the weekly events and the roster.</p>
           {cerr && <p className="cc-err" role="alert"><AlertTriangle size={14} /> {cerr}</p>}
           <div className="cc-acts"><button className="cm-btn ghost sm" onClick={() => { setCreating(false); setName(""); setCerr(""); }} disabled={busy}>Cancel</button>
             <button className="cm-btn primary sm" onClick={create} disabled={busy}>{busy ? "Creating…" : "Create and set up"}</button></div>
@@ -159,7 +157,6 @@ export function ClubCups({ orgId, canEvents }: { orgId: string; canEvents: boole
     <div className="cm-panel cc-panel">
       <div className="cc-head"><h3><Swords size={15} /> Club Ryder Cups</h3>
         {canEvents && <a className="cm-btn primary sm" href={`#/cup-club/${orgId}`} style={{ textDecoration: "none" }}><Plus size={15} /> New Ryder Cup</a>}</div>
-      <p className="cc-lede">Two teams, match play sessions (four-ball, foursomes, singles), live match status and a running Cup score. Your staff run teams, pairings, scoring corrections and the final result.</p>
       {err && <p className="cc-err">{err}</p>}
       <CompList orgId={orgId} kind="cup" list={list} canManage={canManage && canEvents}
         empty={{ title: "No club Ryder Cups yet.", sub: canEvents ? "Create one for a member-guest, a club match or a junior vs senior day." : "Your event managers create club Ryder Cups here." }} />

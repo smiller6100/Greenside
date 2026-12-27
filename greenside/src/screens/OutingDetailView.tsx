@@ -248,7 +248,6 @@ function OutingDetailBody(p: any) {
               <input className="cm-input" type="datetime-local" value={p.schedLocal} onChange={(e) => p.setSchedLocal(e.target.value)} />
               <label style={{ marginTop: 8 }}>Event time zone (IANA)</label>
               <input className="cm-input" value={p.schedTz} onChange={(e) => p.setSchedTz(e.target.value)} placeholder="e.g. America/Chicago" />
-              <p className="cm-help" style={{ marginTop: 6 }}>The time is saved in this event's zone, so it stays correct for everyone regardless of device.</p>
               {p.saveErr && <div className="cm-msg" style={{ color: "var(--over)" }}>{p.saveErr}</div>}
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                 <button className="cm-btn primary sm" disabled={p.saving} onClick={() => p.saveSchedule(false)}>{p.saving ? "Saving…" : "Save schedule"}</button>
@@ -277,7 +276,7 @@ function OutingDetailBody(p: any) {
       <div className="od-grid">
         <div className="cm-panel"><div className="od-lbhead"><div className="sh">Leaderboard</div>
           {p.enabledFormats.length > 1 && <select className="cm-input" aria-label="Leaderboard format" style={{ width: "auto", padding: "5px 8px", fontSize: 12 }} value={p.fmt} onChange={(e) => p.setFmtSel(e.target.value)}>{p.enabledFormats.map((f: string) => <option key={f} value={f}>{f[0].toUpperCase() + f.slice(1)}</option>)}</select>}</div>
-          {p.standings.length === 0 ? <p className="cm-help">No scores yet — the leaderboard fills in as groups score.</p> : (
+          {p.standings.length === 0 ? <p className="cm-help">No scores yet.</p> : (
             <table className="od-lb"><tbody>
               {p.standings.map((s: any, i: number) => (
                 <tr key={s.id}><td className="pos">{p.rankLabel[i]}</td><td className="nm">{s.name}</td><td className="sc">{p.dispOf(s)}</td><td className="th">thru {s.thru}</td></tr>
@@ -292,7 +291,6 @@ function OutingDetailBody(p: any) {
       </div>
 
       <div className="cm-panel" id="od-groups"><div className="sh"><Flag size={15} /> Groups</div>
-        <p className="cm-help" style={{ marginTop: 0 }}>This is where you build the groups golfers walk and score in: pick the format, auto-fill groups, set starting holes, name or rename a group, and move people. Golfers who sign up together are kept in one group. Each group gets a check-in QR — golfers scan it to check in and open their group's shared scorecard.</p>
         <ScoringAssignment orgId={p.orgId} code={p.code} />
       </div>
     </>

@@ -51,17 +51,9 @@ const roleLabel: Record<OrgRole, string> = { owner: "Owner", admin: "Administrat
 // COURSE-COMP / P13-NAV — the sections and their menu live in components/facility/CmNav (shared with the desktop rail).
 type Section = CmSection;
 const COMP_SECTIONS: Section[] = ["tournaments", "leagues", "cups"];
-const titleOf: Record<Section, [string, string]> = {
-  overview: ["Overview", "Your club at a glance"],
-  outings: ["Outings", "Live-scored club events"],
-  tournaments: ["Tournaments", "Club tournaments: entries, groups, live boards, official results"],
-  leagues: ["Leagues", "Club leagues: seasons, weekly events and standings"],
-  cups: ["Ryder Cup", "Club team match play: teams, sessions, pairings and the Cup score"],
-  live: ["Live Course", "Live GPS, groups & pace across the course"],
-  clubhouse: ["Clubhouse", "Pace-of-play board for the clubhouse TV"],
-  reports: ["Reports", "Pace of play history, bottlenecks and ranger impact"],
-  staff: ["Staff", "Who can run this club"],
-  settings: ["Settings", "Branding, ownership & security"],
+const titleOf: Record<Section, string> = {
+  overview: "Overview", outings: "Outings", tournaments: "Tournaments", leagues: "Leagues", cups: "Ryder Cup", live: "Live Course",
+  clubhouse: "Clubhouse", reports: "Reports", staff: "Staff", settings: "Settings",
 };
 const fmtAge = (ms?: number) => {
   if (ms == null || !isFinite(ms)) return "—";
@@ -92,7 +84,7 @@ function TestActivity() {
   return (
     <div className="cm-panel" data-testid="cm-testactivity" style={{ marginBottom: 12 }}>
       <h3>Test activity</h3>
-      <p className="cm-help" style={{ marginTop: 0 }}>Rounds played on the test course. They are kept apart from real golf: not in History, Stats, handicap estimates or any course's live board.</p>
+      <p className="cm-help" style={{ marginTop: 0 }}>Kept apart from real golf.</p>
       {!rounds ? <p className="cm-help"><span className="spin xs" /> Loading…</p> : !rounds.length ? <p className="cm-help">No test rounds yet. Search "GS2 Test" when starting a round.</p> : (
         <div data-testid="cm-testrounds">{rounds.map((r) => (
           <div className="cm-roster" key={r.code}><div style={{ flex: 1, minWidth: 0 }}>
@@ -392,7 +384,7 @@ export default function CourseMgmt() {
     return (
       <div className="cm-panel" data-testid="cm-sim" style={{ marginBottom: 12 }}>
         <h3>Simulated course activity</h3>
-        <p className="cm-help" style={{ marginTop: 0 }}>Puts made-up groups on this test club's Live board, clubhouse display and pace report so they can be tried without golfers on a course. Every group is labelled "Simulated". Nothing is saved as a round, and no real course, golfer or statistic is affected.</p>
+        <p className="cm-help" style={{ marginTop: 0 }}>Made-up groups, always labelled "Simulated". Nothing is saved.</p>
         <div className="cm-dl" data-testid="cm-sim-status"><span className="k">Status</span><span className="v">{on ? `Running · ${sim!.groups} simulated groups · ${speedLabel(sim!.speed)} · started ${whenTest(sim!.startedAt)} by ${whoTest(sim!.by)}` : sim && sim.stoppedAt ? `Off · last stopped ${whenTest(sim.stoppedAt)} by ${whoTest(sim.stoppedBy || "")}` : "Off"}</span></div>
         {canBoard && !on && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 }}>
           <label className="cm-help" style={{ display: "grid", gap: 4 }}>Groups
@@ -422,7 +414,7 @@ export default function CourseMgmt() {
     return (
       <div className="cm-panel" data-testid="cm-testlog">
         <h3>Reset and simulation log</h3>
-        {!log.length ? <p className="cm-help" style={{ marginTop: 0 }}>Nothing yet. Resets and simulation starts and stops are recorded here.</p> : log.slice(0, 12).map((e, i) => (
+        {!log.length ? <p className="cm-help" style={{ marginTop: 0 }}>Nothing yet.</p> : log.slice(0, 12).map((e, i) => (
           <div className="cm-roster" key={`${e.at}-${i}`} data-testid="cm-testlog-row"><div style={{ flex: 1, minWidth: 0 }}>
             <div className="nm" style={{ whiteSpace: "normal" }}>{what(e)}</div>
             <div className="sub">{whenTest(e.at)} · by {whoTest(e.by)}</div></div></div>
@@ -468,7 +460,7 @@ export default function CourseMgmt() {
   const counts = compCounts(comps.list, (view?.events || []).filter((e) => e.type === "tournament").length);
   const navCounts = { ...counts, outings: (view?.events || []).filter((e) => e.type === "outing").length };
   const eventsHome: Section = lastEvents || (EVENT_SECTIONS.find((x) => (navCounts as any)[x] > 0) ?? "outings"); // the phone's Events tab: where this person was, else the first format this club uses
-  const [t, sub] = detail ? ["Outing", "Event detail & management"] : builder ? ["New outing", "A live-scored event owned by this club"] : titleOf[section]; // [INTEL-NAV]
+  const t = detail ? "Outing" : builder ? "New outing" : titleOf[section]; // [INTEL-NAV]
 
   // The sandbox tools of the test club. Administrators find them in Settings; test-club staff below administrator
   // have no Settings entry, so the same block is on their Overview (their own test rounds and the shared test
@@ -477,14 +469,14 @@ export default function CourseMgmt() {
     <div className="cm-sec" data-testid="cm-sandbox"><div className="sh">Sandbox</div>
         <div className="cm-panel" data-testid="cm-testcourse" style={{ marginBottom: 12 }}>
           <h3>Test course</h3>
-          <p className="cm-help" style={{ marginTop: 0 }}><strong>GS2 Test Golf Club</strong> · 18 holes · par 72 · Blue, White and Red tees. A made-up course with a full hole map, so every format, the hole view and distances can be tried without being at a course. Staff of this club find it by searching "GS2 Test" when choosing a course; other golfers never see it. Rounds played on it are test rounds and never count in anyone's stats or handicap estimate.</p>
+          <p className="cm-help" style={{ marginTop: 0 }}><strong>GS2 Test Golf Club</strong> · 18 holes · par 72 · Blue, White and Red tees. Staff of this club find it by searching "GS2 Test" when choosing a course; other golfers never see it. Rounds played on it are test rounds and never count in anyone's stats or handicap estimate.</p>
           {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 10 }} onClick={doResetCourse}>Reset test course</button>}
         </div>
         {canBoard && SimPanel()}
         <TestActivity key={sbxTick} />
         {canEvents && <div className="cm-panel" data-testid="cm-testreset" style={{ marginBottom: 12, borderColor: "rgba(216,63,47,.3)" }}>
           <h3>Reset test activity</h3>
-          <p className="cm-help" style={{ marginTop: 0 }}>Removes this test club's events (outings, tournaments, leagues and Ryder Cups), clears the test activity list and stops the simulation. Only test data is removed. Each reset is recorded below with who did it, when, and what was removed.</p>
+          <p className="cm-help" style={{ marginTop: 0 }}>Removes this test club's events (outings, tournaments, leagues and Ryder Cups), clears the activity list and stops the simulation. Only test data is removed.</p>
           <button className="cm-btn ghost sm" data-testid="cm-testreset-btn" style={{ marginTop: 10, minHeight: 44, color: "var(--over)", borderColor: "rgba(216,63,47,.35)" }} onClick={doReset}>Reset test activity</button>
         </div>}
         {canBoard && TestLog()}
@@ -521,12 +513,11 @@ export default function CourseMgmt() {
             <button className="cm-btn ghost sm" style={{ marginTop: 9 }} onClick={doJoin}>Join</button></div>
           {/* GAP-4i — a representative of a real course asks GS2 to confirm them. Recorded for review; grants nothing. */}
           <div className="cm-panel" data-testid="cm-claim"><h3>Represent a course?</h3>
-            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Ask GS2 to confirm you speak for a course. A person reviews every claim; sending one does not change your access.</p>
             {claims.length > 0 && <ul className="clm-mine" data-testid="cm-claim-list">{claims.map((c) => <li key={c.id} data-status={c.status}><b>{c.course}</b><span>{CLAIM_STATUS[c.status] || c.status}</span></li>)}</ul>}
             <button className="cm-btn ghost sm" data-testid="cm-claim-open" onClick={() => setClaimOpen(true)}>Claim this course</button></div>
           {/* Offered to the platform owner only: everyone else was shown a button whose only answer was a refusal. */}
           {platformOwner && <div className="cm-panel" data-testid="cm-open-testclub-first"><h3>Platform owner</h3>
-            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GS2 Test Golf Club: a sandbox that uses the real system but never live data.</p>
+            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>GS2 Test Golf Club: never live data.</p>
             <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>}
         </>
       ) : (
@@ -539,7 +530,7 @@ export default function CourseMgmt() {
           {isTest && !canStaff && SandboxBlock()}
           {/* A platform owner who already belongs to a club had no way to reach the test club for the first time. */}
           {platformOwner && !myOrgs.some((o) => o.orgId === "gss-test-club") && <div className="cm-panel" data-testid="cm-open-testclub" style={{ marginTop: 14 }}><h3>Platform owner</h3>
-            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GS2 Test Golf Club: a sandbox that uses the real system but never live data. It is added to your clubs.</p>
+            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Never uses live data.</p>
             <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>}
         </>
       )}
@@ -598,10 +589,9 @@ export default function CourseMgmt() {
               <div style={{ flex: 1, minWidth: 150 }}><label style={{ fontSize: 12, fontWeight: 700, display: "block", marginBottom: 6 }}>Role</label>
                 <select className="cm-input" aria-label="Role" /* STATS-CI a11y */ value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRole)}>{ROLES.map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select></div>
               <button className="cm-btn primary" onClick={doInvite}>Create invite code</button></div>
-            {inviteOut && <div style={{ marginTop: 10 }}><p className="cm-help" style={{ marginTop: 0 }}>Share this one-time invite code (expires in 7 days). They sign in, open Course management and paste it under "Join with an invite".</p>
+            {inviteOut && <div style={{ marginTop: 10 }}><p className="cm-help" style={{ marginTop: 0 }}>Share this one-time invite code (expires in 7 days). They paste it under Course management, "Join with an invite".</p>
               <code style={{ wordBreak: "break-all", fontSize: 12 }}>{inviteOut}</code>
               <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(inviteOut, "inv")}>{copied === "inv" ? <Check size={13} /> : <Copy size={13} />} Copy invite code</button></div>}
-            <p className="cm-help">Revoking a member instantly removes their access.</p>
           </div>
         </>
       )}
@@ -629,8 +619,8 @@ export default function CourseMgmt() {
       {!tvFull && courseDisp.data && <div className="cm-panel dsp-coursepanel" data-testid="dsp-coursepanel">
         <h3><MapPin size={15} /> Course on your displays</h3>
         <p className="cm-help" style={{ marginTop: 0 }}>{courseDisp.data.course
-          ? <><b>{courseDisp.data.course.name}{courseDisp.data.course.layout ? ` (${courseDisp.data.course.layout})` : ""}</b>{courseDisp.data.course.test ? " (test geometry: a synthetic course, not a real golf course)" : courseDisp.data.course.auto ? " (taken from your latest event)" : ""}. {courseDisp.data.state === "mapped" ? "It stays on Live Course and your clubhouse screens whether or not groups are out." : "Its map is not available yet, so screens show the leaderboard and pace list."}</>
-          : "No course is set yet. Choose it once and it stays on Live Course and your clubhouse screens."}</p>
+          ? <><b>{courseDisp.data.course.name}{courseDisp.data.course.layout ? ` (${courseDisp.data.course.layout})` : ""}</b>{courseDisp.data.course.test ? " (made-up test course)" : courseDisp.data.course.auto ? " (taken from your latest event)" : ""}. {courseDisp.data.state === "mapped" ? "" : "No map yet: screens show the leaderboard and pace list."}</>
+          : "No course is set yet."}</p>
         {/* GAP3 — more than one course, or a facility played as two of its nines: each display shows the one chosen for it */}
         {(courseDisp.data.courses || []).length > 1 && <ul className="dsp-courselist" data-testid="dsp-courselist" aria-label="Courses your displays can show">
           {(courseDisp.data.courses || []).map((c, i) => (
@@ -649,7 +639,7 @@ export default function CourseMgmt() {
       </div>}
       {canBoard && !tvFull && <div className="cm-panel pz-tvlink">
         <h3><Tv size={15} /> Clubhouse display link</h3>
-        <p className="cm-help" style={{ marginTop: 0 }}>Open this board on a clubhouse TV without signing in as staff. The link shows exactly what you see above and nothing else, and opens in the layout you last chose in TV mode (the screen can change it).{tvDisplay.enabled ? ` A link is active${tvDisplay.at ? ` (created ${new Date(tvDisplay.at).toLocaleDateString([], { month: "short", day: "numeric" })})` : ""}.` : " No link is active."}</p>
+        <p className="cm-help" style={{ marginTop: 0 }}>Opens on a clubhouse TV without signing in. It shows only this board.{tvDisplay.enabled ? ` A link is active${tvDisplay.at ? ` (created ${new Date(tvDisplay.at).toLocaleDateString([], { month: "short", day: "numeric" })})` : ""}.` : " No link is active."}</p>
         {tvLink && <div className="pz-tvlink-out"><code>{tvLink}</code><button className="cm-btn ghost sm" onClick={() => copy(tvLink, "tv")}>{copied === "tv" ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}</button></div>}
         {tvLink && <p className="cm-help">Copy it now; for security it is not shown again. Creating a new link turns off the old one.</p>}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -666,12 +656,11 @@ export default function CourseMgmt() {
       {canStaff && <div className="cm-sec"><div className="sh">Branding</div>
         <div className="cm-field"><label>Display name shown to golfers</label>
           <input className="cm-input" value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Display name shown to golfers" />
-          <p className="cm-help">This is the name on your clubhouse page and leaderboards.</p></div>
+          </div>
         <button className="cm-btn primary sm" onClick={doBrand}>Save branding</button></div>}
       {role === "owner" && <div className="cm-sec"><div className="sh">Ownership</div>
-        <p className="cm-help" style={{ marginTop: 0 }}>Transfer ownership from the Staff section — it only applies after the other person accepts and you confirm (a two-step handoff).</p></div>}
+        <p className="cm-help" style={{ marginTop: 0 }}>Ownership moves from the Staff section, after the other person accepts and you confirm.</p></div>}
       {canEvents && paceForm && <div className="cm-sec pz-settings"><div className="sh">Pace of play</div>
-        <p className="cm-help" style={{ marginTop: 0 }}>Used by Live Course, the ranger list and the clubhouse board. Expected time per hole is the round target spread by par (9 holes = half).</p>
         <div className="pz-form">
           {([
             ["targetMin18", "Target round time, 18 holes (minutes)", 150, 360],
@@ -696,7 +685,7 @@ export default function CourseMgmt() {
       </div>}
       <div className="cm-sec"><div className="sh">Account security</div>
         <div className="cm-roster"><span className="av"><KeyRound size={15} /></span><div style={{ flex: 1 }}><div className="nm">Recovery codes</div><div className="sub">One-time codes to recover your account</div></div><button className="cm-btn ghost sm" onClick={doRecovery}>Generate</button></div>
-        {recovery && <div style={{ margin: "8px 0" }}><p className="cm-help" style={{ marginTop: 0 }}>Save these — shown once. Each works a single time; generating a new set replaces them.</p>
+        {recovery && <div style={{ margin: "8px 0" }}><p className="cm-help" style={{ marginTop: 0 }}>Shown once. Each works one time. A new set replaces these.</p>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>{recovery.map((c) => <code key={c} style={{ fontSize: 12 }}>{c}</code>)}</div>
           <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(recovery.join("\n"), "rec")}>{copied === "rec" ? <Check size={13} /> : <Copy size={13} />} Copy all</button></div>}
         <div className="cm-roster"><span className="av"><LogOut size={15} /></span><div style={{ flex: 1 }}><div className="nm">Sign out other devices</div><div className="sub">Keeps this device signed in</div></div><button className="cm-btn ghost sm" onClick={doSignout}>Sign out others</button></div>
@@ -732,7 +721,7 @@ export default function CourseMgmt() {
         <div className="cm-main">
           <div className="cm-top">
             <button className="cm-hamb" onClick={() => setDrawer(true)} aria-label="Open course management menu" /* STATS-CI a11y */><Menu size={22} aria-hidden="true" /></button>
-            <div><div className="cm-titlerow"><h1>{t}</h1>{isTest && <span className="cm-testchip" data-testid="cm-testclub">Test Club</span>}</div><div className="sub">{sub}</div></div>{/* P13-NAV: said once, on every section; what the test club is and its tools are in Settings */}
+            <div><div className="cm-titlerow"><h1>{t}</h1>{isTest && <span className="cm-testchip" data-testid="cm-testclub">Test Club</span>}</div></div>{/* P13-NAV: said once, on every section; what the test club is and its tools are in Settings */}
             <div className="right">{isDesktop && myOrgs.length > 1 && <select className="cm-input" aria-label="Club" /* STATS-CI a11y */ style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}
               {!isDesktop && <button className="cm-btn ghost sm cm-exit" onClick={goGolf} aria-label="Back to GS2 Golf" style={{ whiteSpace: "nowrap" }}><ChevronLeft size={14} /> GS2 Golf</button>}</div>{/* [DESK8] one exit per layout: mobile top bar (the desktop sidebar has its own) */}
           </div>

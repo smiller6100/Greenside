@@ -149,7 +149,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
         <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button><h2>Outing dashboard</h2><span /></header>
         <div className="panel">
           <div className="dash-lock"><Shield size={22} /></div>
-          <p className="hint" style={{ textAlign: "center" }}>Sign in with your GS2 account to run an outing. Organizing for a course? Create or join its organization under Course management.</p>
+          <p className="hint" style={{ textAlign: "center" }}>Sign in to run an outing.</p>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button>
         </div>
       </div></div>
@@ -217,7 +217,6 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                     <option value="">Private outing (no club)</option>
                     {myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}
                   </select>
-                  <p className="hint" style={{ margin: "6px 0 0" }}>{orgId ? "This outing is owned by the organization and appears on its board." : "A one-off outing you run yourself — no organization needed."}</p>
                 </div>}
 
                 <div className="field"><span>Course</span>
@@ -291,7 +290,6 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                   {inviting && <InviteSheet to={`#/r/${codeRef.current}`} code={false} title={state.name || "Outing"} text={`You're invited to ${state.name || "our golf outing"}. Pick your foursome here:`} onClose={() => setInviting(false)} />}{/* P13-H */}
                 </div>
               </div>
-              <p className="hint" style={{ margin: "10px 0 0" }}>Share this one link or QR. Players scan it, pick their foursome, add their name — and they're on the live scorecard.</p>
               <button className="linkbtn" style={{ marginTop: 9 }} onClick={() => setShowPairings((s) => !s)}>{showPairings ? "Hide" : "Pre-assigning pairings? Per-foursome codes"}</button>
               {showPairings && (
                 <div className="joingrid" style={{ marginTop: 11 }}>
@@ -312,7 +310,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
 
             <div className="field"><span>Roster</span>
               {registered === 0 ? (
-                <p className="hint" style={{ margin: 0 }}>No one's registered yet. Share the sign-up link above to fill the field.</p>
+                <p className="hint" style={{ margin: 0 }}>No one has registered yet.</p>
               ) : (
                 <div className="dash-groups">
                   {groupKeys.map((g) => {
@@ -345,7 +343,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                 </div>
               </div>
             )}
-            {!standings.length && <p className="hint">No players have joined yet. Share the foursome QRs above to fill the field.</p>}
+            {!standings.length && <p className="hint">No players yet.</p>}
           </>
         )}
       </div>
