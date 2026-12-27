@@ -451,6 +451,9 @@ run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 run "PREMIUM ops staff roster names" "node" worker/prem_ops_staffnames_test.mjs
 run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
 run "P15-E delete a competition + staff authority is not participation" "node" worker/p15_delete_test.mjs
+run "P15 review: repeated, final and interrupted deletions" "node" worker/p15_review_test.mjs
+run "P15 review: sharing with a club needs both sides" "node" worker/p15_consent_test.mjs
+run "P15 review: course questions for a person, trustworthy handicap inputs" "node" worker/p15_data_test.mjs
 run "P13 personal and Course Management addresses, dashboard figures, golfer view of a club event" "node" worker/p13_cmdash_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
 run "MODAL9 popup dismissal contract (static)" "node" worker/modal9_static_test.mjs

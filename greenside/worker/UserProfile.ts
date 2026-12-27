@@ -102,6 +102,13 @@ export class UserProfile implements DurableObject {
       else if (b.kind === "tournament" && (await this.ctx.storage.get("evt:t:" + code))) await this.ctx.storage.delete("evt:t:" + code);
       return Response.json({ ok: true });
     }
+    // P15-E — this account archived (or restored) a finished competition of its own: only where its own list shows it.
+    if (url.hostname === "do" && path === "/comp-archive" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({})), code = String(b.code || "").toUpperCase(), key = b.kind === "league" ? "leagues" : b.kind === "cup" ? "cups" : "";
+      const l = key ? await this.ctx.storage.get<any[]>(key) : null;
+      if (l?.some((c) => String(c.code).toUpperCase() === code)) await this.ctx.storage.put(key, l.map((c) => { if (String(c.code).toUpperCase() !== code) return c; const { archived: _a, ...rest } = c; return b.on === true ? { ...rest, archived: true } : rest; }));
+      return Response.json({ ok: true });
+    }
     if (url.hostname === "do" && path === "/lifecycle" && request.method === "GET") {
       if (!(await this.ctx.storage.get<string>("secret"))) return Response.json({ ok: false, error: "no-account" }, { status: 404 });
       let rounds = 0, shared = 0, testRounds = 0, friends = 0, reqIn = 0, reqOut = 0, blocked = 0, deleted = 0;
@@ -283,8 +290,8 @@ export class UserProfile implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const code = String(b?.code || "").toUpperCase();
       if (!/^[A-Z0-9]{4,8}$/.test(code)) return Response.json({ ok: false, error: "bad-code" }, { status: 400 });
-      const list = ((await this.ctx.storage.get<any[]>("leagues")) || []).filter((c) => c.code !== code);
-      list.unshift({ code, name: String(b.name || "League").slice(0, 60), ts: Date.now() });
+      const all = (await this.ctx.storage.get<any[]>("leagues")) || [], list = all.filter((c) => c.code !== code);
+      list.unshift({ code, name: String(b.name || "League").slice(0, 60), ts: Date.now(), ...(all.some((c) => c.code === code && c.archived) ? { archived: true } : {}) }); // P15: a sync does not un-archive
       await this.ctx.storage.put("leagues", list.slice(0, 60));
       return Response.json({ ok: true });
     }
@@ -304,8 +311,8 @@ export class UserProfile implements DurableObject {
     if (path.endsWith("/cup") && request.method === "PUT") {
       const b = await request.json<any>().catch(() => ({}));
       if (!b || !b.code) return Response.json({ ok: false });
-      const list = ((await this.ctx.storage.get<any[]>("cups")) || []).filter((c) => c.code !== b.code);
-      list.unshift({ code: String(b.code), name: String(b.name || "Ryder Cup").slice(0, 60), ts: Date.now() });
+      const all = (await this.ctx.storage.get<any[]>("cups")) || [], list = all.filter((c) => c.code !== b.code);
+      list.unshift({ code: String(b.code), name: String(b.name || "Ryder Cup").slice(0, 60), ts: Date.now(), ...(all.some((c) => c.code === b.code && c.archived) ? { archived: true } : {}) });
       await this.ctx.storage.put("cups", list.slice(0, 60));
       return Response.json({ ok: true });
     }

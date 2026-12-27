@@ -261,7 +261,7 @@ export default function Profile() {
               <div className="field"><span>Estimated handicap index</span>
                 {/* PREMIUM — the index is the figure this screen exists for; it was 14 px text in a greyed field. */}
                 <div className="pf-est" data-testid="pf-est">{estIndex != null && hcpReady && hcpStatus !== "unavailable" ? <b>{fmtIndex(estIndex)}</b> : <span>{hcpStatus === "unavailable" ? "Unavailable — retrying" : !hcpReady ? "Calculating…" : "Not enough rounds yet"}</span>}</div>
-                <p className="hint" style={{ margin: "6px 0 0" }}>Unofficial estimate from your finished rounds.</p>
+                <p className="hint" style={{ margin: "6px 0 0" }}>A GS2 estimate from your finished rounds, not an official index.</p>
               </div>
               <div className="field"><span>Starting index <em className="opt">optional</em></span>
                 <div className="pf-signedin" style={{ marginBottom: 8 }}>

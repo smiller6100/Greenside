@@ -1,4 +1,5 @@
 import { getAccount, authHeaders } from "./account";
+import { learnArchived } from "./archive";
 import { compFetch, isSbxRefusal, sbxCompKnown } from "./sandboxPass"; // GAP-4a
 import { currentAcct, isGrant, keepStaffGrant } from "./compContext"; // CTX9
 
@@ -61,6 +62,7 @@ export function syncAccountLeagues(): Promise<boolean> {
     let cloud: { code: string; name: string }[] = [];
     try { const r = await fetch("/api/account/leagues", { headers: authHeaders(), cache: "no-store" }); if (!r.ok) return false; cloud = ((await r.json()) as any).leagues || []; } catch { return false; }
     if (getAccount()?.id !== a.id) return false; // the account changed while we asked
+    learnArchived("league", cloud);
     const mine = getLeagues();
     for (const l of mine) if (l.acct === a.id && !sbxCompKnown(l.code) && !cloud.some((c) => c.code === l.code)) acctLeague("PUT", l.code, l.name); // leagues joined before this build
     let changed = false;

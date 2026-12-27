@@ -5,6 +5,8 @@
 //
 // See docs/GSS_HISTORY_ARCHITECTURE.md for the full contract.
 
+import { holesFor } from "./teeCat";
+import { competitionParGate } from "./scorecardTrust";
 import { unresolvedCells, validHoleStat, type UnresolvedCell } from "./statValidity";
 import { isSimOpen, isSimulator, mergeSim } from "./simRecord"; // simulator rounds: listed, never counted with outdoor golf
 
@@ -140,8 +142,34 @@ export function isCompleteRound(r: RoundRecord): boolean {
 // posts a differential (conceded holes/putts, no "most likely score" capture): a record marked
 // `handicapExcluded`, and every source "cup" record (fail closed), counts toward Stats but never the handicap.
 export function isHandicapExcluded(r: RoundRecord): boolean { return r.handicapExcluded === true || sourceOf(r) === "cup" || isSimulator(r); }
+/** P15 — every hole of what was played: the whole card, or a whole nine of it. A round stopped on 13 stays in History and
+ *  Stats; stretching its 13 holes to 18 is not a handicap round. A record without its card is judged by the count. */
+export function isWholeRound(r: RoundRecord): boolean {
+  const sc: any = (r.scores || {})[String(r.me)] || {}, on = (n: any) => sc[n] != null && sc[n] !== "", nums: any[] = holesFor<any>(r as any, r.me).map((h: any) => h?.num).filter((n: any) => n != null);
+  const played = Object.keys(sc).filter(on).length; if (nums.length < 9) return played === 9 || played === 18;
+  if (nums.every(on)) return true;
+  return nums.length === 18 && played === 9 && [nums.slice(0, 9), nums.slice(9)].some((l) => l.every(on));
+}
+/** P15 — the round's own card contradicts itself (a par its yardage rules out): the same rule that keeps a competition
+ *  from publishing official results on it (scorecardTrust). The holes in doubt; empty when none. */
+export function parDoubtHoles(r: RoundRecord): number[] {
+  const rows = holesFor<any>(r as any, r.me).filter((h: any) => Number(h?.num) > 0 && Number(h?.par) >= 3); if (!rows.length) return [];
+  try { return competitionParGate(rows).suspectHoles; } catch { return []; }
+}
+/** Why a finished round is not in the handicap estimate, in the golfer's words; null when it is, or while it is not finished. */
+export function whyNotInHandicap(r: RoundRecord): string | null {
+  if (!isFinalized(r) || !isActive(r) || eligibleForHandicap(r)) return null;
+  if (isSimulator(r)) return "simulator rounds are kept apart";
+  if (sourceOf(r) === "cup" || isHandicapExcluded(r)) return "match play is not used";
+  if (!isIndividualEligible(r)) return "it was a team score";
+  if (isProvisional(r)) return "its result is not confirmed yet";
+  if (!hasUsablePar(r)) return "the par of a hole is not known";
+  if (!isCompleteRound(r) || !isWholeRound(r)) return "it needs a full nine or eighteen holes";
+  const d = parDoubtHoles(r); if (!d.length) return null;
+  return d.length > 3 ? "the scorecard's par looks wrong" : d.length === 1 ? `the par of hole ${d[0]} looks wrong` : `the par of holes ${d.slice(0, -1).join(", ")} and ${d[d.length - 1]} looks wrong`;
+}
 export function eligibleForHandicap(r: RoundRecord): boolean {
-  return !isHandicapExcluded(r) && !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && hasUsablePar(r);
+  return !isHandicapExcluded(r) && !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && isWholeRound(r) && hasUsablePar(r) && !parDoubtHoles(r).length;
 }
 
 // Finalization. A MANAGED round (outing/league/cup) is finalized ONLY by its authoritative lifecycle

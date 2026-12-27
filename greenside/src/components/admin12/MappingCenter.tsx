@@ -17,16 +17,16 @@ import { askConfirm } from "../ui/ask9";
 import { measureHole } from "../../lib/holeAssoc";
 
 export const MC_LABEL: Record<string, string> = {
-  "map-missing": "No map: nothing drawn in OpenStreetMap", "provider-outage": "Map provider could not be reached", "card-absent": "No scorecard", "card-incomplete": "Scorecard incomplete", "card-par-doubt": "Scorecard par looks wrong",
+  "map-missing": "No map: nothing drawn in OpenStreetMap", "provider-outage": "Map provider could not be reached", "card-absent": "No scorecard", "card-incomplete": "Scorecard incomplete", "card-par-doubt": "Check the scorecard's par",
   "hole-missing": "Hole not mapped", "hole-unnumbered": "Mapped holes without numbers", "tee-missing": "Tee not mapped", "green-missing": "Green not mapped", "hole-fails-card": "Hole does not fit the scorecard",
   "duplicate-number": "Hole number mapped twice", "ambiguous-build": "Several courses or nines blended", "course-mismatch": "Map does not match the scorecard", "map-unvalidated": "Map not confirmed yet: golfers get no distances", "numbering-suggestion": "Hole numbers look wrong",
   "verified-conflict": "Verified map and scorecard disagree", "routing-break": "Routing break", "hole-outside": "Hole outside the course boundary", "reversed-suspect": "Hole may be drawn backwards",
   "swap-suspect": "Hole numbers may be swapped", "shift-suspect": "Numbering may be shifted",
-  "loop-unassigned": "Nine not assigned to its mapped loop", "pin-suggestion": "Golfer pin waiting for review", "location-missing": "No saved location: golfers get no map",
+  "loop-unassigned": "Nine not assigned to its mapped loop", "pin-suggestion": "Golfer pin waiting for review", "location-missing": "No saved location: golfers get no map", "location-state": "Saved position is in another state",
   "edit-check": "Look at this hole once: drawn while the editor had a fault", "card-conflict": "Scorecards disagree", "identity-duplicate": "Duplicate or ambiguous course record", "provider-failing": "Map provider keeps failing for this course" };
 /** Tasks that are not corrected in the mapping editor: the course page (location, scorecard) is where they are fixed. */
-const COURSE_PAGE = new Set(["location-missing", "card-conflict", "identity-duplicate", "card-par-doubt", "card-incomplete", "card-absent"]);
-const COURSE_ACT: Record<string, string> = { "location-missing": "Open the course to set its location", "card-conflict": "Open the course to review its scorecards", "identity-duplicate": "Open the course to reconcile its records", "card-par-doubt": "Open the scorecard", "card-incomplete": "Open the scorecard", "card-absent": "Open the scorecard" };
+const COURSE_PAGE = new Set(["location-missing", "location-state", "card-conflict", "identity-duplicate", "card-par-doubt", "card-incomplete", "card-absent"]);
+const COURSE_ACT: Record<string, string> = { "location-missing": "Open the course to set its location", "location-state": "Open the course to correct its location", "card-conflict": "Open the course to review its scorecards", "identity-duplicate": "Open the course to reconcile its records", "card-par-doubt": "Open the scorecard", "card-incomplete": "Open the scorecard", "card-absent": "Open the scorecard" };
 const SEV: Record<string, [string, string]> = { block: ["Distances withheld", "bad"], review: ["Needs review", "warn"], info: ["For information", ""] };
 const HIST: Record<string, string> = { detected: "Detected", reopened: "Met again: reopened", "auto-resolved": "Resolved automatically", assigned: "Assigned", unassigned: "Assignment removed", started: "Work started", stopped: "Work paused", resolved: "Marked resolved", dismissed: "Dismissed", retry: "Checked again" };
 const VIEWS: [string, string][] = [["active", "Outstanding"], ["in-progress", "In progress"], ["resolved", "Completed"], ["dismissed", "Dismissed"], ["outage", "Provider outages"], ["missing", "Not in the catalog"], ["audit", "Stored maps check"]];

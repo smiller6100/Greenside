@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { catLabel } from "../lib/teeCat";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
-import DeleteComp from "../components/ui/DeleteComp"; import { forgetDeleted } from "../lib/compDelete"; // P15-E
+import DeleteComp from "../components/ui/DeleteComp"; import { forgetDeleted } from "../lib/compDelete"; import { isArchived } from "../lib/archive"; import ArchivedFold from "../components/ui/ArchivedFold"; // P15-E
 import { askConfirm } from "../components/ui/ask9"; // WSF: removing a golfer asks first
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode, Play, Lock, Shield, Smartphone } from "lucide-react";
@@ -214,7 +214,7 @@ function CupHome() {
         ) : (
           <div className="cuphome-list">
             <div className="cup-sub" style={{ marginTop: 18 }}><Trophy size={14} /> My cups</div>
-            {cups.map((c) => (
+            {(() => { const Row = (c: any) => (
               <button key={c.code} className="cuphome-item" onClick={() => { location.hash = "#/cup/" + c.code; }}>
                 <div className="chi-main">
                   <b>{c.name}</b>
@@ -230,7 +230,7 @@ function CupHome() {
                 )}
                 {c.gone && <span className="chi-x" onClick={(e) => { e.stopPropagation(); forgetMyCup(c.code); setCups((cs) => (cs || []).filter((x) => x.code !== c.code)); }}><X size={14} /></span>}
               </button>
-            ))}
+            ); return <>{cups.filter((c) => !isArchived("cup", c.code)).map(Row)}<ArchivedFold n={cups.filter((c) => isArchived("cup", c.code)).length}>{cups.filter((c) => isArchived("cup", c.code)).map(Row)}</ArchivedFold></>; })()}
           </div>
         )}
       </div>
@@ -1042,7 +1042,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
           {open === it.key && <div className="cuc-body">{section(it.key)}</div>}
         </div>
       ))}
-      {del && <DeleteComp comp={del} name={state.name} onDeleted={() => { if (!backToCourseMgmt()) location.hash = "#/cup"; }} />}
+      {del && <DeleteComp comp={del} final={final} name={state.name} onDeleted={() => { if (!backToCourseMgmt()) location.hash = "#/cup"; }} />}
     </div>
   );
 }

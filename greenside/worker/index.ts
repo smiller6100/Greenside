@@ -94,6 +94,11 @@ const clientIp = (request: Request): string => clientAddr(request);
 //    is 127.0.0.1, all callers would fall into one shared bucket, so no address limit is applied.
 const ipKnown = (request: Request): boolean => { const ip = request.headers.get("cf-connecting-ip") || ""; return !!ip && !/^(127\.|::1$|::ffff:127\.)/.test(ip); };
 const softLimited = async (env: Env, buckets: { key: string; windowMs: number; max: number }[]): Promise<boolean> => buckets.length ? (await rateLimited(env, buckets, { required: false })).limited : false;
+/** The round's (or Cup's) own record of sharing with THIS club ends too; one shared with another club is untouched. Tried twice. */
+const paceDetach = async (env: Env, type: string, code: string, orgId: string): Promise<void> => {
+  const ns: any = type === "cup" ? env.CUP_EVENT : env.GOLF_ROUND;
+  for (let i = 0; i < 2; i++) { const r = await ns.get(ns.idFromName(code)).fetch("https://do/pace-detach-org", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId }) }).catch(() => null); if (r?.ok) return; }
+};
 const RL_TOO_MANY = (what: string) => Response.json({ ok: false, error: "rate-limited", retryable: true, message: `Too many ${what} from here in the last hour. Try again in a few minutes.` }, { status: 429, headers: { "cache-control": "no-store" } });
 // Outside-provider lookups (course search, geocode, weather, live hole-map build) on a CACHE MISS only: 1,200 per ten
 // minutes per address. Over it, the caller still gets everything already cached or in the catalog; only the new
@@ -3410,9 +3415,12 @@ const app = {
     // was building its payload). TEST_MODE seam `x-test-midflight-withdraw: CODE` withdraws CODE mid-read.
     const consentRecheck = async (orgId: string, epoch0: number, rounds: any[], req: Request): Promise<any[]> => {
       const mid = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-withdraw") || "").toUpperCase() : "";
+      const shut = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-close") || "") : ""; // the same seam: the club stops accepting mid-read
+      if (shut) await orgFwd(orgId, "/pace-settings", shut, { acceptShared: false }).catch(() => null);
       if (mid) await orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: mid }) }).catch(() => null);
       try {
         const d: any = await (await orgStub(orgId).fetch(`https://do/pace-wd-since?epoch=${Number(epoch0) || 0}`)).json();
+        if (!d?.ok) throw new Error("recheck"); // an answer that is not one is no permission
         const gone = new Set<string>((d?.codes || []).map((c: any) => String(c).toUpperCase()));
         return gone.size ? rounds.filter((r: any) => r._club || (!gone.has(String(r.code || "").toUpperCase()) && !gone.has(String(r._parent || "").toUpperCase()))) : rounds; // CUP9: a private tournament's child rounds leave with it // [INTEL-NAV] a club-owned Cup needs no share
       } catch { return rounds.filter((r: any) => !r.paceOnly || r._club); } // re-check unavailable: fail closed for shared rounds
@@ -3430,7 +3438,7 @@ const app = {
         const mem = ea ? await facilityMember(env, em[1], ea.id) : null;
         if (mem && mem.role && !(await entitled(env, "org:" + em[1], "course.management")).granted) return notEntitled("course.management");
       } }
-    { const del = await handleCompDelete(request, env, ctx, path, { accountAuth, fileResults: syncTournamentHistory }); if (del) return del; } // P15-E
+    { const del = await handleCompDelete(request, env, ctx, path, { accountAuth }); if (del) return del; } // P15-E
     { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); // COURSE-COMP — club leagues/Cups, private tournaments
       // [INTEL-NAV] the staff alias scrub covers the facility routes too: any golfer-shared code that ever reached a
       // facility response leaves as the club's alias (the club's own indexed codes are kept: the console needs them).
@@ -4107,9 +4115,11 @@ const app = {
       if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const orgEnv = String(view.org?.env || "prod");
       const rounds0 = await loadOrgRounds(orgId, orgEnv, view.events || [], { positions: true, progress: true, links: view.paceLinks || [], since: Date.now() - TV_KEEP_MS, sim: view.sim });
-      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent]
       // F-D — server-side tracking numbers (stable while the group is active) for the staff "TV #".
-      const tv = await tvAssign(orgId, rounds);
+      // P15: everything that has to be waited for comes first, then the consent re-check, then only arithmetic: a
+      // withdrawal can no longer land between the re-check and the answer.
+      const tv = await tvAssign(orgId, rounds0), amap = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV] shared projections reach staff under an alias, never their code
+      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent]
       // [INTEL-NAV] the format-agnostic operational summary (de-duplicated counts, measured / reported / score-entry /
       // estimate evidence per group) computed server-side from the same field the TV uses.
       const settingsB = normPaceSettings(view.pace);
@@ -4118,8 +4128,6 @@ const app = {
       const fieldB = computeLiveField(rounds, settingsB, Date.now(), view.rangerSeen || null);
       const intel = { ...intelSummary(rounds as IntelRound[], [...fieldB.groups, ...fieldB.waiting], fieldB.bottlenecks, tv, (rounds0 as any)._dedup || { objects: 0, groups: 0, merged: [] }),
         live: { keys: fieldB.groups.map((g) => g.key), waiting: fieldB.waiting.map((g) => g.key), quiet: fieldB.quiet } };
-      // [INTEL-NAV] shared projections reach staff under an alias, never their code (the code opens the event).
-      const amap = await aliasMap(orgId, view.paceLinks || [], view.events);
       // F3 — never cache or retain a GPS board response across org/account changes.
       return Response.json(scrubCodes({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, seen: view.rangerSeen || {}, tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: view.paceLinks || [], rounds: clientRounds(rounds), intel }, amap), { headers: { "cache-control": "no-store" } });
     }
@@ -4133,11 +4141,11 @@ const app = {
     // labelled on the display itself through its existing notes line. `info` comes from the display key or the member.
     const publicBoard = async (orgId: string, info: any) => {
       const rounds0 = await loadOrgRounds(orgId, String(info.env || "prod"), info.events || [], { positions: true, progress: true, links: info.links, since: Date.now() - TV_KEEP_MS, sim: info.sim });
-      const rounds = await consentRecheck(orgId, info.wdEpoch || 0, rounds0, request); // [WS-CID consent]
+      const tv = await tvAssign(orgId, rounds0);
+      const rounds = await consentRecheck(orgId, info.wdEpoch || 0, rounds0, request); // [WS-CID consent] last wait before the answer (P15)
       const settings = normPaceSettings(info.pace);
       const now = Date.now();
       const field = computeLiveField(rounds, settings, now, info.seen || null); // [P15-LIVE] the same groups staff see
-      const tv = await tvAssign(orgId, rounds);
       const pay: any = tvPayload([...field.groups, ...field.waiting], field.bottlenecks, tv, info.club || "", settings, now);
       if ((rounds as any[]).some((r) => r && r.simulated === true)) { pay.simulated = true; pay.notes = ["Simulated groups are shown for testing. They are not real golfers.", ...pay.notes]; }
       return { pay, field, tv, rounds };
@@ -4235,8 +4243,8 @@ const app = {
       const orgId = odisp[1];
       const au = await displayAuth(orgId, "tv"); if ("deny" in au) return au.deny;
       const info = au.info;
-      const { pay, field, tv, rounds } = await publicBoard(orgId, info);
       const { dc } = await chosenCourse(orgId, info, url.searchParams.get("c"));
+      const { pay, field, tv, rounds } = await publicBoard(orgId, info);
       // GAP3 — each marker carries the hole it is drawn on ON THIS DISPLAY'S layout (composed nines: translated through
       // the nine the group is playing). Still a tracking number and a hole number: nothing else.
       const mh = displayMarkerHoles(field.groups, tv, rounds, dc);
@@ -4464,7 +4472,7 @@ const app = {
         })()) }) });
       const d: any = await att.json().catch(() => ({}));
       if (!d.ok) return Response.json({ ok: false, error: d.error || "refused" }, { status: att.status === 200 ? 400 : att.status });
-      if (on) { const r: any = await (await orgStub(orgId).fetch("https://do/pace-link-add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: kind, code, epoch: Number.isFinite(Number(d.epoch)) ? Number(d.epoch) : null }) })).json().catch(() => ({})); if (!r.ok) return Response.json({ ok: false, error: r.error || "refused" }, { status: 403 }); }
+      if (on) { const r: any = await (await orgStub(orgId).fetch("https://do/pace-link-add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: kind, code, epoch: Number.isFinite(Number(d.epoch)) ? Number(d.epoch) : null }) })).json().catch(() => ({})); if (!r.ok) { await paceDetach(env, kind, code, orgId); return Response.json({ ok: false, error: r.error || "refused", ...(r.error === "not-accepting" ? { message: "This club is not accepting shared rounds." } : {}) }, { status: 403 }); } } // P15: the club refused at the last step, so the round keeps nothing for it
       else await orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => null);
       return Response.json({ ok: true, shared: on, club: info.club || null }, { headers: { "cache-control": "no-store" } });
     }
@@ -4491,8 +4499,7 @@ const app = {
       // WS-F — staff removal also ends recording at the round / Cup: its attachment to THIS club and every
       // stamp it recorded for the club are deleted (a round attached to another club is untouched).
       if (d?.ok && d.removed && /^[A-Z0-9]{3,12}$/.test(String(d.removed.code || ""))) {
-        const ns = d.removed.type === "cup" ? env.CUP_EVENT : env.GOLF_ROUND;
-        await ns.get(ns.idFromName(d.removed.code)).fetch("https://do/pace-detach-org", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId: plinks[1] }) }).catch(() => null);
+        await paceDetach(env, d.removed.type, d.removed.code, plinks[1]);
       }
       return Response.json(scrubCodes(d, await aliasMap(plinks[1], [...(pv?.paceLinks || []), ...(d?.removed ? [d.removed] : [])], pv?.events)), { status: r.status, headers: { "cache-control": "no-store" } }); // [INTEL-NAV]
     }
@@ -4517,13 +4524,13 @@ const app = {
       const links = (view.paceLinks || []).filter((l: any) => (l.type === "cup" ? srcs.has("cup") : (srcs.has("everyday") || srcs.has("league"))) && (Number(l.at) || 0) <= to);
       const roundsAll = await loadOrgRounds(orgId, String(view.org?.env || "prod"), owned, { positions: false, progress: true, links, since: from, sim: view.sim });
       const rounds0: any = roundsAll.filter((r: any) => srcs.has(r.src)); rounds0._dedup = (roundsAll as any)._dedup; // [INTEL-NAV]
-      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent]
       const au: any = await (await orgStub(orgId).fetch("https://do/ranger-audit", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
+      const amapR = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV]
+      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent] last wait before the answer (P15)
       const report = buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to });
       // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
       // no card, name or single golfer's score is returned.
       const scoring = buildScoringStats(rounds);
-      const amapR = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV]
       return Response.json(scrubCodes({ ok: true, days, sources: [...srcs], report, scoring, dedup: (rounds0 as any)._dedup || null }, amapR), { headers: { "cache-control": "no-store" } });
     }
 
@@ -4723,6 +4730,11 @@ const app = {
         return Response.json(scrubCodes(rd, await aliasMap(orgId, rv?.paceLinks || [], rv?.events)), { status: rr.status });
       }
       const r0 = await orgFwd(orgId, "/" + action, a.id, b);
+      if (action === "pace-settings") { // P15: the club stopped accepting: every round it had also stops recording for it
+        const pd: any = await r0.json().catch(() => ({ ok: false })), ended: any[] = Array.isArray(pd.ended) ? pd.ended : [];
+        for (let i = 0; i < ended.length; i += 20) await Promise.all(ended.slice(i, i + 20).map((x) => paceDetach(env, x.type, String(x.code), orgId)));
+        return Response.json({ ...pd, ...(pd.ok ? { ended: ended.length } : {}) }, { status: r0.status, headers: { "cache-control": "no-store" } });
+      }
       if (action === "revoke" || action === "setrole" || action === "transfer-initiate" || action === "transfer-apply") { // GAP-4f
         const rc = r0.clone();
         ctx.waitUntil(rc.json().then((dj: any) => (dj && dj.ok ? adminAuthCall(env, { op: "audit", auditOp: "staff-" + action, key: "org:" + orgId, by: "acct:" + a.id, detail: { target: String(b?.accountId || b?.toAccountId || "").slice(0, 80), ...(action === "setrole" ? { role: String(b?.newRole || ""), was: String(priorRole || "") } : action === "revoke" ? { was: String(priorRole || "") } : {}) } }) : null), () => null));

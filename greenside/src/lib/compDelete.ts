@@ -1,6 +1,7 @@
 // P15-E — client side of deleting a whole competition (worker/compDelete.ts decides everything). A deleted competition
 // answers "deleted" for good, so any screen or list that hears it drops what this device kept.
 import { authHeaders, removeAccountCup } from "./account";
+import { setArchived } from "./archive";
 import { dropStaffGrant, leaveMgmt } from "./compContext";
 import { staleClubComps } from "./facilityComp";
 import { dropLeagueHere } from "./leagues";
@@ -9,18 +10,23 @@ import * as outbox from "./outbox";
 
 export type CompKind = "league" | "cup" | "outing" | "tournament";
 export type CompRef = { kind: CompKind; code: string; /** the club that runs it; absent = a golfer's own */ orgId?: string; /** the device's own organizer key, where one exists */ token?: string };
-export type DeleteAnswer = { ok: boolean; preview?: boolean; deleted?: boolean; name?: string; counts?: Record<string, any>; error?: string; message?: string };
+export type DeleteAnswer = { ok: boolean; preview?: boolean; deleted?: boolean; name?: string; counts?: Record<string, any>; /** it has final results: archive, never delete */ official?: boolean; archived?: boolean; /** nobody knows yet whether it happened */ unsure?: boolean; error?: string; message?: string };
 
-const NO_ANSWER = "Couldn't reach GS2. Nothing was deleted. Check your connection and try again.";
-export async function askDelete(c: CompRef, confirm: boolean): Promise<DeleteAnswer> {
+const LOST = "GS2 couldn't confirm whether it was deleted. Check your connection, then press Delete again: repeating it is safe.";
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** `do`: ask what would happen (changes nothing), delete, archive or restore. Every one of them may be repeated. */
+export async function askDelete(c: CompRef, act: "ask" | "delete" | "archive" | "restore"): Promise<DeleteAnswer> {
   const path = c.orgId ? `/api/org/${encodeURIComponent(c.orgId)}/${c.kind}/${encodeURIComponent(c.code)}/delete` : `/api/comp/${c.kind}/${encodeURIComponent(c.code)}/delete`;
+  const body = JSON.stringify({ ...(act === "delete" ? { confirm: true } : act === "ask" ? {} : { archive: act === "archive" }), ...(c.token ? { token: c.token } : {}) });
+  const lost: DeleteAnswer = act === "delete" ? { ok: false, error: "unknown", unsure: true, message: LOST } : { ok: false, error: "offline", message: "Couldn't reach GS2. Nothing was changed. Check your connection and try again." };
   for (let i = 0; ; i++) {
     let r: Response, d: any;
-    try { r = await fetch(path, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ ...(confirm ? { confirm: true } : {}), ...(c.token ? { token: c.token } : {}) }) }); d = await r.json().catch(() => null); }
-    catch { return { ok: false, error: "offline", message: NO_ANSWER }; }
+    try { r = await fetch(path, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body }); d = await r.json().catch(() => null); }
+    catch { if (act !== "ask" && i < 2) { await wait(700); continue; } return lost; } // the answer may have been lost on the way back
     if (d?.ok) return d;
-    if (d?.deleted && d.retryable && i < 2) continue; // it is gone; a list or a later round still has to follow
-    if (!d || !d.message) return { ok: false, error: d?.error || "unsupported", message: d?.error === "rate-limited" ? "Too many requests. Try again in a few minutes." : "GS2 can't delete this right now. Try again in a few minutes." }; // an older server has no such route
+    if (d?.retryable && (d.deleted || d.error === "unknown" || d.error === "list-pending") && i < 2) { await wait(300); continue; } // a list or a later round still has to follow
+    if (d?.error === "unknown" || (!d && r.status >= 500)) return lost;
+    if (!d || !d.message) return { ok: false, error: d?.error || "unsupported", message: d?.error === "rate-limited" ? "Too many requests. Try again in a few minutes." : "GS2 can't do that right now. Try again in a few minutes." }; // an older server has no such route
     return d;
   }
 }
@@ -40,11 +46,13 @@ export function forgetDeleted(c: CompRef): void {
   if (c.kind === "league" || c.kind === "cup") { dropStaffGrant(c.kind, C); leaveMgmt(c.kind, C); }
   if (c.kind === "league") dropLeagueHere(C); else if (c.kind === "cup") dropCupHere(C); else if (c.kind === "tournament") forgetTournament(C);
   else try { localStorage.removeItem("gs:admin:" + C); } catch { /* */ }
-  staleClubComps();
+  setArchived(c.kind, C, false); staleClubComps();
 }
 
 const n = (x: any, one: string, many = one + "s") => (Number(x) > 0 ? `${Number(x)} ${Number(x) === 1 ? one : many}` : "");
 const and = (l: string[]) => l.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
+const WHAT = { league: "standings", cup: "result", outing: "leaderboard", tournament: "official results" };
+export const archiveText = (kind: CompKind): string => `It moves out of your list. Its ${WHAT[kind]}, scorecards and golfers' histories stay as they are. You can restore it any time.`;
 /** One short paragraph: what goes, what stops working, what stays. */
 export function deleteText(kind: CompKind, c: Record<string, any> = {}): string {
   const holds = kind === "league" ? and([n(c.members, "golfer"), n(c.seasons, "season"), n(c.weeks, "week")]) + (c.finalized ? ` (${Number(c.finalized)} final)` : "")

@@ -7,8 +7,8 @@ import { cmBackOf, cmOrgOf, eventHash } from "./navRoutes"; // P13-NAV
 
 export type CompSummaryLeague = { members: number; seasons: number; season: { name: string; start: string; end: string; format: string } | null; events: number; finalized: number; next: { date: string; name: string | null } | null };
 export type CompSummaryCup = { teams: { A: { name: string; color: string | null }; B: { name: string; color: string | null } }; roster: number; sessions: number; matches: number; live: number; points: { A: number; B: number; total: number }; winner: "A" | "B" | "tie" | null; phase: "setup" | "roster" | "ready" | "live" | "final" };
-export type ClubComp = { type: "league"; code: string; name: string; env: string; createdAt: number; summary: CompSummaryLeague | null }
-  | { type: "cup"; code: string; name: string; env: string; createdAt: number; summary: CompSummaryCup | null };
+export type ClubComp = { type: "league"; code: string; name: string; env: string; createdAt: number; archivedAt?: number; summary: CompSummaryLeague | null }
+  | { type: "cup"; code: string; name: string; env: string; createdAt: number; archivedAt?: number; summary: CompSummaryCup | null };
 
 const json = { "content-type": "application/json", "x-gs-ctx": "9" }; // CTX9: this client proves its account on every grant use
 

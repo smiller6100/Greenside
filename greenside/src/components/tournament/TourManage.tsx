@@ -253,7 +253,7 @@ export default function TourManage({ v, reload, onDeleted }: { v: TourView; relo
         </div>
       )}
 
-      {can && <DeleteComp className="tn-link danger" name={v.cfg.name} comp={{ kind: "tournament", code: v.code, orgId: v.orgId || undefined }} onDeleted={onDeleted} />}
+      {can && <DeleteComp final={!!official} className="tn-link danger" name={v.cfg.name} comp={{ kind: "tournament", code: v.code, orgId: v.orgId || undefined }} onDeleted={onDeleted} />}
 
       {sheet?.kind === "suspend" && <ReasonSheet title="Suspend play" intro="Scoring pauses for every group until you resume. Golfers see the reason." confirm="Suspend play" onClose={() => setSheet(null)} onSubmit={(reason) => act({ action: "suspend", reason })} />}
       {sheet?.kind === "cancel" && <ReasonSheet title="Cancel tournament" danger intro="Registrations and any scores are kept, but no results will be published." confirm="Cancel tournament" onClose={() => setSheet(null)} onSubmit={(reason) => act({ action: "cancel", reason })} />}

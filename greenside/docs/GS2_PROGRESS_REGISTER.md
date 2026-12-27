@@ -3,6 +3,29 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
+## Package 15: independent review corrections (development only; NOT deployed)
+
+Reviewed candidate `16ea5ee`. Production stays `0e5f7df` (Package 14), which is also the rollback. "Before" is the same test on `16ea5ee`.
+
+| # | Finding, root cause | Correction | Before / after |
+|---|---|---|---|
+| 1 | A repeated delete of something already deleted was answered before anyone's rights were checked, so any account learned its name and counts | Every request on a deleted competition is authorized again: staff by their role now, a golfer by the account or host key that owned it. Everyone else gets the plain refusal. Rights are checked before a tournament's rounds are touched. A preview never changes anything | `worker/p15_review_test.mjs` (four kinds, club and golfer): 185 failed / 0 failed, 277 checks |
+| 2 | A competition with final results could be deleted for good; if handing a result to a golfer's history failed, that result was lost | Final results are archived, never deleted: a league with a final week, a finalized Cup, an official tournament, an outing that was ended or has a finished card. Archive moves it to a closed "Archived" section and changes nothing in it; Restore is one tap. Unused or cancelled ones are deleted | same test, `ux/p15_archive_app_test.mjs` |
+| 3 | A deletion cut short after its first write stayed half done: Delete again answered "already deleted" and did nothing (tournament rounds and golfers' names stayed), and the app could say "Nothing was deleted" when it was | The deletion record carries what is left to do. Delete again finishes it, and so does the server by itself within about 15 seconds, also after a restart. A lost answer is asked again; if it still cannot be known the app says it could not confirm and that trying again is safe | same tests, with the server stopped at each step |
+| 4 | Turning "Accept shared rounds" off refused new rounds only; rounds already shared stayed on the staff board, TV, displays and reports | It ends every share at once, in all four, after one question. Turning it on again brings nothing back; each golfer shares again. A club that had already switched it off is cleaned on its next read. The consent check is the last thing each view does, so a golfer who stops while a board is being built is not in it | `worker/p15_consent_test.mjs` 17 failed / 0 failed, 34 checks |
+| 5 | A par the map contradicts was used against the map but never shown to anyone; a course could hold the position of a namesake in another state unnoticed | Both become Course Data Admin questions for any course (Mapping Center: "Check the scorecard's par", "Saved position is in another state"). Nothing is changed automatically; they close when the record is corrected. Existing courses are asked at their next map check or audit | `worker/p15_data_test.mjs`, `worker/p12f_mapaudit_test.mjs` section K |
+| 6 | The estimate stretched a round stopped at 10 to 17 holes to eighteen, and used a card whose par its own yardage rules out | The estimate takes a full nine or eighteen, every par known and none in doubt. The round stays in History and statistics, and History says in one line why it is not in the estimate. Wording says GS2 estimate, not an official index | `worker/p15_data_test.mjs` 9 failed / 0 failed, 27 checks |
+
+**Rollback:** `worker/p15_rollback_test.mjs` also proves that the live release does not reopen deleted competitions, reads archived ones as ordinary ones with every score, and that ended shares stay ended.
+
+**Course evidence (nothing in production was changed).**
+- Merrill Hills 17: stored par 4. The club's 2026 card (`worker/fixtures/corpus/legend_merrillhills_2026.json`: par 5 men and ladies, 537 from Black, stroke index 2, total 72), OpenStreetMap (par 5, read 2026-12-27) and the owner agree on par 5. Several stored yardages and stroke indexes also differ from that card. Ready for the owner to correct from the card.
+- Ironwood, The Meath: stored par 4 3 4 4 5 3 5 4 4. The owner's photo of the card: 4 3 4 4 4 5 3 5 4 (holes 5 to 8 differ). GS2 already questions 6 and 7, where yardage rules the par out. The stored position is in Ohio; the club is in Sussex, Wisconsin. The Callow and Birr yardages differ between sources and stay unresolved.
+
+**Test expectations changed:** the "Pace targets saved" message is "Pace settings saved" (the same button now also stops sharing). None was relaxed.
+
+**Limits.** Reopening a final week or Cup withdraws its final status, so it can then be deleted; a reopening is recorded. A long but possible par 4 on a course with no map par is not questioned. Position is checked for US addresses only. Physical iPhone: not tested.
+
 ## Package 15: Site-Wide Refinement and Live Course Operations (development only; NOT deployed; for ChatGPT's review and the owner's authorization)
 
 Start: production `0e5f7df` (= dev `2f1f235`), development `03a0f4f`. Rollback of a Package 15 release = production `0e5f7df`, proven both ways on one storage (`worker/p15_rollback_test.mjs`).

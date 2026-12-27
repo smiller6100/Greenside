@@ -1,29 +1,41 @@
-// P15-E — the one Delete control for a whole league, Ryder Cup, outing or tournament: it asks the server what would go,
-// confirms by name, deletes, and clears this device's copies.
+// P15-E — the one control that removes a whole league, Ryder Cup, outing or tournament from its lists. It asks the server
+// first: something unused or unfinished is deleted; something with final results is archived, and can be restored.
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { askConfirm, askNotice } from "./ask9";
-import { askDelete, deleteText, forgetDeleted, type CompRef } from "../../lib/compDelete";
+import { archiveText, askDelete, deleteText, forgetDeleted, type CompRef } from "../../lib/compDelete";
+import { isArchived, setArchived } from "../../lib/archive";
+import { staleClubComps } from "../../lib/facilityComp";
 
-const LABEL = { league: "Delete league", cup: "Delete Ryder Cup", outing: "Delete outing", tournament: "Delete tournament" };
-export async function deleteComp(c: CompRef, name: string, onStart?: () => void): Promise<boolean> {
-  const p = await askDelete(c, false);
-  if (!p.ok && !p.deleted) { void askNotice(p.message || "GS2 can't delete this right now.", { title: "Not deleted" }); return false; }
+const NOUN = { league: "league", cup: "Ryder Cup", outing: "outing", tournament: "tournament" };
+type Done = "deleted" | "archived" | "restored" | null;
+export async function deleteComp(c: CompRef, name: string, onStart?: (what: string) => void): Promise<Done> {
+  const p = await askDelete(c, "ask"), no = (m: string | undefined, title: string): null => { void askNotice(m || "GS2 can't do that right now.", { title }); return null; };
+  if (!p.ok && !p.deleted) return no(p.message, isArchived(c.kind, c.code) ? "Not restored" : "Not deleted");
+  const nm = p.name || name;
+  if (p.preview && !p.deleted && (p.official || p.archived)) {
+    if (!p.archived && !(await askConfirm(archiveText(c.kind), { title: `Archive ${nm}?`, confirmLabel: "Archive" }))) return null;
+    onStart?.(p.archived ? "Restoring…" : "Archiving…");
+    const d = await askDelete(c, p.archived ? "restore" : "archive"); if (!d.ok) return no(d.message, p.archived ? "Not restored" : "Not archived");
+    setArchived(c.kind, c.code, !p.archived); staleClubComps(); return p.archived ? "restored" : "archived";
+  }
   if (p.preview) {
-    if (!(await askConfirm(deleteText(c.kind, p.counts), { title: `Delete ${p.name || name}?`, confirmLabel: "Delete", danger: true }))) return false;
-    onStart?.();
-    const d = await askDelete(c, true);
-    if (!d.ok && !d.deleted) { void askNotice(d.message || "GS2 can't delete this right now.", { title: "Not deleted" }); return false; }
+    if (!p.deleted && !(await askConfirm(deleteText(c.kind, p.counts), { title: `Delete ${nm}?`, confirmLabel: "Delete", danger: true }))) return null; // already deleted: this only finishes it
+    onStart?.("Deleting…");
+    const d = await askDelete(c, "delete");
+    if (d.official) return no(d.message, "Not deleted"); // it became final while the question was open
+    if (!d.ok && !d.deleted) return no(d.message, d.unsure ? "Not confirmed" : "Not deleted");
   }
   forgetDeleted(c);
-  return true;
+  return "deleted";
 }
-export default function DeleteComp({ comp, name, onDeleted, className = "lgx-link danger" }: { comp: CompRef; name: string; onDeleted: () => void; className?: string }) {
-  const [busy, setBusy] = useState<"" | "asking" | "deleting">("");
+/** `final`: this screen already knows that it has final results. */
+export default function DeleteComp({ comp, name, onDeleted, final, className = "lgx-link danger" }: { comp: CompRef; name: string; onDeleted: () => void; final?: boolean; className?: string }) {
+  const [busy, setBusy] = useState(""), put = isArchived(comp.kind, comp.code), keep = put || !!final, Icon = put ? ArchiveRestore : keep ? Archive : Trash2;
   return (
-    <button type="button" className={"p15-del " + className} data-testid={"delete-" + comp.kind} disabled={!!busy}
-      onClick={async () => { setBusy("asking"); const gone = await deleteComp(comp, name, () => setBusy("deleting")); setBusy(""); if (gone) onDeleted(); }}>
-      <Trash2 size={15} aria-hidden="true" /> {busy === "deleting" ? "Deleting…" : LABEL[comp.kind]}
+    <button type="button" className={"p15-del " + (keep ? className.replace(/ ?\bdanger\b/, "") : className)} data-testid={"delete-" + comp.kind} disabled={!!busy}
+      onClick={async () => { setBusy(" "); const done = await deleteComp(comp, name, setBusy); setBusy(""); if (done === "deleted" || done === "archived") onDeleted(); }}>
+      <Icon size={15} aria-hidden="true" /> {busy.trim() || `${put ? "Restore" : keep ? "Archive" : "Delete"} ${NOUN[comp.kind]}`}
     </button>
   );
 }

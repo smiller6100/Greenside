@@ -2,6 +2,7 @@
 // authenticate every call. Rounds sync both ways. Entry stays account-free — nothing here runs unless
 // the golfer chooses to create or link an account.
 
+import { learnArchived } from "./archive";
 import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual, isFinalized } from "./history";
 import { applyRemoteCourses, setCoursePusher } from "./courses";
 import { applyRemoteBag, setBagPusher, notifyBagChange } from "./bag";
@@ -584,6 +585,7 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
     const cupStash = (() => { try { return JSON.parse(localStorage.getItem(cupStashKey(myId)) || "[]"); } catch { return []; } })();
     const localCupsIso = isolateCupsForAccount(loadLocalCups(), myId);
     const cloudCups = (d.cups || []).map((c: any) => ({ ...c, acct: myId }));
+    learnArchived("cup", cloudCups);
     saveLocalCups(mergeCups(mergeCups(localCupsIso, cupStash), cloudCups));
     try { localStorage.removeItem(cupStashKey(myId)); } catch { /* */ }
     // B-05/integrity — seed reconciliation. A pending DELETION tombstone is honored FIRST: the deleted seed is

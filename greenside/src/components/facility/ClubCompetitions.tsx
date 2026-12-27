@@ -8,6 +8,7 @@ import { Trophy, Swords, Medal, Flag, Plus, Lock, AlertTriangle } from "lucide-r
 import { listClubCompetitions, clubCompsVersion, createClubLeague, openClubConsole, consoleErr, type ClubComp, type CompSummaryLeague, type CompSummaryCup } from "../../lib/facilityComp";
 import { eventHash } from "../../lib/navRoutes"; // P13-NAV
 import type { EventSection } from "./CmNav";
+import ArchivedFold from "../ui/ArchivedFold"; import { learnArchived } from "../../lib/archive"; // P15
 import { EventRow, type EventChipTone } from "../desk8/EventRow"; // [DESK8] one event row
 
 export type CompSection = "tournaments" | "leagues" | "cups";
@@ -25,14 +26,14 @@ export function useClubComps(orgId: string, tick = 0) {
     const ver = clubCompsVersion();
     listClubCompetitions(orgId).then((d) => {
       if (!live) return;
-      if (d.ok) { CACHE.set(orgId, { at: Date.now(), ver, v: d.competitions || [], canManage: !!d.canManage }); setState({ list: d.competitions || [], canManage: !!d.canManage, err: "", known: true }); }
+      if (d.ok) { learnArchived(null, d.competitions || []); CACHE.set(orgId, { at: Date.now(), ver, v: d.competitions || [], canManage: !!d.canManage }); setState({ list: d.competitions || [], canManage: !!d.canManage, err: "", known: true }); }
       else setState((s) => ({ ...s, list: s.list || [], err: d.error === "offline" ? "You're offline. Showing the last list." : "Couldn't load the club's competitions." }));
     });
     return () => { live = false; };
   }, [orgId, tick]);
   useRefresh(async () => {
     const ver = clubCompsVersion(), d = await rereadComps(orgId);
-    if (d.ok) { CACHE.set(orgId, { at: Date.now(), ver, v: d.competitions || [], canManage: !!d.canManage }); setState({ list: d.competitions || [], canManage: !!d.canManage, err: "", known: true }); } return !!d.ok;
+    if (d.ok) { learnArchived(null, d.competitions || []); CACHE.set(orgId, { at: Date.now(), ver, v: d.competitions || [], canManage: !!d.canManage }); setState({ list: d.competitions || [], canManage: !!d.canManage, err: "", known: true }); } return !!d.ok;
   }, !!orgId);
   return state;
 }
@@ -97,7 +98,7 @@ function CompRow({ c, orgId, canManage, onErr }: { c: ClubComp; orgId: string; c
   };
   const Icon = c.type === "league" ? Trophy : Swords;
   // [DESK8] the shared Course Management event row (same component as club tournaments and outings)
-  return <EventRow icon={<Icon size={15} />} name={c.name || c.code} line={d.line} next={d.next} chip={{ t: d.chip.t, k: d.chip.k as EventChipTone }}
+  return <EventRow icon={<Icon size={15} />} name={c.name || c.code} line={d.line} next={c.archivedAt ? null : d.next} chip={c.archivedAt && d.chip.k !== "final" ? null : { t: d.chip.t, k: d.chip.k as EventChipTone }}
     readOnly={!canManage} busy={busy} onOpen={open} />;
 }
 
@@ -110,7 +111,9 @@ function CompList({ orgId, kind, list, canManage, empty }: { orgId: string; kind
       {err && <p className="cc-err" role="alert"><AlertTriangle size={14} /> {err}</p>}
       {rows.length === 0
         ? <div className="cm-empty cc-empty"><div className="eic">{kind === "league" ? <Trophy size={22} /> : <Swords size={22} />}</div><p>{empty.title}</p><p className="s">{empty.sub}</p></div>
-        : rows.map((c) => <CompRow key={c.code} c={c} orgId={orgId} canManage={canManage} onErr={setErr} />)}
+        
+        : rows.filter((c) => !c.archivedAt).map((c) => <CompRow key={c.code} c={c} orgId={orgId} canManage={canManage} onErr={setErr} />)}
+      <ArchivedFold n={rows.filter((c) => c.archivedAt).length}>{rows.filter((c) => c.archivedAt).map((c) => <CompRow key={c.code} c={c} orgId={orgId} canManage={canManage} onErr={setErr} />)}</ArchivedFold>
       {!canManage && rows.length > 0 && <p className="cm-help">Event managers, administrators and the owner run club competitions. Your role can see their status.</p>}
     </>
   );
@@ -166,6 +169,6 @@ export function ClubCups({ orgId, canEvents }: { orgId: string; canEvents: boole
 
 // The counts for the switch + overview, from the same list.
 export function compCounts(list: ClubComp[] | null, tournaments: number): Partial<Record<CompSection, number>> {
-  const l = list || [];
+  const l = (list || []).filter((c) => !c.archivedAt);
   return { tournaments, leagues: l.filter((c) => c.type === "league").length, cups: l.filter((c) => c.type === "cup").length };
 }

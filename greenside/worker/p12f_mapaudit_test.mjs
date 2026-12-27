@@ -16,6 +16,7 @@
 //   I. a persistent provider failure (the whole automatic retry budget spent) becomes a working-queue task and closes
 //      when the provider answers
 //   J. authorization
+//   K. P15: a par OpenStreetMap contradicts, and a saved position in another state than the address
 // Build: npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { readFileSync } from "node:fs";
@@ -198,6 +199,26 @@ console.log("I. persistent provider failure");
   down = false; await golfer(P, at);
   const closed = await until(async () => (await tasksOf(P, "resolved")).find((t) => t.code === "provider-failing"));
   ok(closed && closed.resolvedBy === "system" && !(await tasksOf(P)).some((t) => t.code === "provider-failing"), "the provider answers: the persistent-failure task closes itself"); }
+
+// ------------------------------------------------------------------------------------------------ K
+console.log("K. P15: a par the map source itself contradicts, and a position in another state");
+{ // a 509-yard par 5 printed as a par 4 in every tee: its yardage allows both, OpenStreetMap's own tag says 5
+  const n = 7, as4 = (hs) => hs.map((h) => (h.num === n ? { ...h, par: 4 } : h)), Y = HOLES.find((h) => h.num === n);
+  const C = await up("Quiet Mistake Golf Club", { holes: as4(HOLES), tees: TEES.map((t) => ({ ...t, holes: as4(t.holes) })) }); await seed(C, copy()); const c0 = (await raw()).courses.find((x) => x.id === C.id);
+  await fullAudit({ limit: 25 }); const t = (await tasksOf(C)).filter((x) => x.code === "card-par-doubt");
+  ok(Y.par === 5 && t.length === 1 && t[0].hole === n && /scorecard says par 4, OpenStreetMap says par 5/.test(t[0].detail) && t[0].severity === "review", `a par the map source contradicts becomes ONE question on that hole (${sig(await tasksOf(C))}; ${t[0]?.detail})`);
+  const c1 = (await raw()).courses.find((x) => x.id === C.id); ok(c1.holes === c0.holes && c1.version === c0.version, "the scorecard itself is untouched");
+  ok(!(await tasksOf(HEALTHY)).some((x) => x.code === "card-par-doubt"), "the same map with the right card asks nothing");
+  await cat("upsert", { name: "Quiet Mistake Golf Club", where: "Hartland, WI", courseId: C.id, holes: HOLES, tees: TEES, defaultTee: "Blue", source: "admin", force: true, ...AT }); const fixed = JSON.parse((await raw()).courses.find((x) => x.id === C.id).holes).find((h) => h.num === n).par;
+  await fullAudit({ limit: 25 }); ok(fixed === 5 && !(await tasksOf(C)).some((x) => x.code === "card-par-doubt"), `once a person corrects the card the question closes itself (par now ${fixed}; ${sig(await tasksOf(C))})`); }
+{ const S = await up("Namesake Golf Club", { where: "Sussex WI", lat: 41.543, lng: -84.164 }), R = await up("Rightplace Golf Club", { where: "Sussex WI", lat: 43.1317, lng: -88.2792 }); await recAudit();
+  const t = (await tasksOf(S)).filter((x) => x.code === "location-state");
+  ok(t.length === 1 && t[0].severity === "block" && /address says WI/.test(t[0].detail), `a Wisconsin course saved in Ohio is put in front of an administrator (${sig(await tasksOf(S))})`);
+  ok(!(await tasksOf(R)).some((x) => x.code === "location-state"), "a course in its own state is not");
+  await recAudit(); ok((await tasksOf(S)).filter((x) => x.code === "location-state").length === 1, "asked once, not once per audit");
+  const c = (await raw()).courses.find((x) => x.id === S.id); ok(Math.abs(Number(c.lat) - 41.543) < 1e-6, "the position is never moved automatically");
+  await call("/api/admin/courses/location", { body: { id: S.id, lat: 43.1317, lng: -88.2792, expect: { lat: 41.543, lng: -84.164 }, reason: "right place" } }); await recAudit();
+  const c2 = (await raw()).courses.find((x) => x.id === S.id); ok(Math.abs(Number(c2.lat) - 43.1317) < 1e-3 && !(await tasksOf(S)).some((x) => x.code === "location-state"), `an administrator's corrected location closes it (${c2.lat})`); }
 
 // ------------------------------------------------------------------------------------------------ J
 console.log("J. authorization");

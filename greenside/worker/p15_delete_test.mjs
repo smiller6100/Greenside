@@ -3,7 +3,7 @@
 //   A  the owner's case: a club league whose only season was deleted (0 members, no season) can be deleted; nothing brings
 //      it back; the same name can be used again; season deletion asks for no reason and is recorded
 //   B  who may delete: member, pro shop, revoked staff, another club, a stranger, the club route on a private event
-//   C  a golfer's own league: finalized weeks, members' lists and schedule, invitations and claim codes, late writes
+//   C  a golfer's own league: scored weeks, members' lists and schedule, invitations and claim codes, late writes
 //   D  Ryder Cups: personal and club; a socket that was already open; late offline writes; invite; finished-Cup export
 //   E  outings: sign-up link, late scores, the golfer's own round; a private outing by its host
 //   F  tournaments: club (3 rounds: the later rounds go too) and private; a late personal copy is still filed

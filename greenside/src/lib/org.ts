@@ -2,6 +2,7 @@
 // delegates to the authoritative Organization DO, which enforces the acting account's role. There is
 // no client-side authority here — the UI only hides controls the server would refuse anyway.
 
+import { learnArchived } from "./archive";
 import { authHeaders } from "./account";
 
 const hj = () => ({ ...authHeaders(), "content-type": "application/json" });
@@ -10,7 +11,7 @@ export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "viewer";
 export type OrgView = {
   org: { orgId: string; name: string; env: "test" | "prod"; plan: string; branding: any };
   members: Record<string, OrgRole>;
-  events: { type: string; code: string; name: string; env: string; createdAt: number }[];
+  events: { type: string; code: string; name: string; env: string; createdAt: number; archivedAt?: number }[];
   role: OrgRole;
   pace?: any;                                            // P5 — org pace targets (normalized server-side)
   ranger?: Record<string, { at: number; by: string }>;   // P5 — ranger contact marks
@@ -44,7 +45,7 @@ export async function createOrg(name: string): Promise<{ ok: boolean; orgId?: st
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 export async function getOrg(orgId: string): Promise<OrgView | null> {
-  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/get`, { headers: authHeaders() }); if (!r.ok) return null; const d: any = await r.json(); return d.ok ? d : null; }
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/get`, { headers: authHeaders() }); if (!r.ok) return null; const d: any = await r.json(); if (d.ok) learnArchived(null, d.events || []); return d.ok ? d : null; }
   catch { return null; }
 }
 export async function inviteStaff(orgId: string, role: OrgRole): Promise<{ ok: boolean; code?: string; error?: string }> {

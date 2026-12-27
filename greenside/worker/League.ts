@@ -12,7 +12,7 @@ import { accountsGovern, isCommissioner as isCommishAcct, listOf, seedLead } fro
 import { leagueCommishAction, leagueCommishRecover, leagueCommishView } from "./leagueCommish"; // [COMMISH]
 import { normOwner, ownerOf, publicOwner, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { useGrant, verifyStaff, issueGrant, dropGrants, staffAudit, staffMsg, staffStatus, isGrantToken, type StaffActor } from "./facsec8"; // FACSEC8
-import { TOMB, againRes, clubOnly, goneRes, notYours, organizerBy, purgeAllBut, reasonOf, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
+import { TOMB, alarmIn, clubOnly, crashAt, deletionAlarm, finalRes, finishComp, goneRes, mayAgain, notFinalRes, notYours, organizerBy, reasonOf, repeatDelete, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
 import { leagueStartDO, leagueStartView } from "./leagueStart"; // LGDASH9 — Start My Round (league week <-> round)
 import { leagueSchedOp, carrySeasonFields, freezePlayedRules, lockRules, applyEventSched, withholdView, creditedElsewhere, leagueToday } from "./leagueSched"; // LGSCHED9
 import { playedWithAdvice } from "../src/lib/adviceRule.ts";
@@ -212,22 +212,32 @@ export class League implements DurableObject {
   // here and are not touched. `meta` goes with the tombstone's write, so an older release finds no league either.
   async deleteLeague(request: Request, meta: any): Promise<Response> {
     const b = await request.json<any>().catch(() => ({})), owner = ownerOf("league", meta), env = meta.env === "test" ? "test" : "prod";
-    let by: Tomb["by"];
+    let by: Tomb["by"], repeat: Pick<Tomb, "may" | "key"> = {};
     if (b.staff) { const s = await staffMayDelete(this.env, owner, env, b.staff); if (!s.ok) return s.res; by = s.by; }
     else {
       if (owner.kind === "facility") return clubOnly("league");
       if (!(await this.role(request, meta)).admin) return notYours("league");
       by = await organizerBy(String(b.acct || ""));
     }
-    const members = await this.members(), evs = await this.events(), commish = listOf(await this.ctx.storage.get<any>("commish"));
+    const members = await this.members(), evs = await this.events(), commish = listOf(await this.ctx.storage.get<any>("commish")), official = evs.some((e) => !!e.finalizedAt);
+    if (!b.staff) repeat = await mayAgain(commish.length ? commish.map((c) => c.acct) : [b.acct], commish.length ? "" : b.token);
+    if ("archive" in b) { // out of the lists, nothing lost; only what has final results
+      if (b.archive === true && !official) return notFinalRes("league");
+      const { archivedAt: _a, ...m } = meta; await this.ctx.storage.put("meta", b.archive === true ? { ...m, archivedAt: Date.now() } : m);
+      await this.leagueAudit({ at: Date.now(), by: by.ref, op: b.archive === true ? "league.archive" : "league.restore", detail: String(meta.name || "") });
+      return J({ ok: true, archived: b.archive === true, name: meta.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null });
+    }
     const counts = { members: members.filter((m) => !m.removedAt).length, seasons: (await this.seasons()).length, weeks: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, cards: evs.reduce((n, e) => n + Object.keys(e.results || {}).length + Object.keys(e.pending || {}).length, 0) };
-    if (b.confirm !== true) return J({ ok: true, preview: true, name: meta.name, counts });
-    const tomb: Tomb = { at: Date.now(), kind: "league", name: String(meta.name || ""), env, facilityId: owner.kind === "facility" ? owner.facilityId : null, by, counts, ...reasonOf(b), purge: 1 };
-    await this.ctx.storage.transaction(async (t) => { await t.put(TOMB, tomb); await t.delete("meta"); });
-    await purgeAllBut(this.ctx.storage, [TOMB]);
-    const { purge: _p, ...done } = tomb; await this.ctx.storage.put(TOMB, done);
-    return J({ ok: true, deleted: true, name: tomb.name, env, facilityId: tomb.facilityId, counts, accts: [...members.map((m) => m.accountId), ...commish.map((c) => c.acct)].filter(Boolean) });
+    if (b.confirm !== true) return J({ ok: true, preview: true, name: meta.name, counts, official, archived: !!meta.archivedAt });
+    if (official) return finalRes("league", String(meta.name || ""));
+    const tomb: Tomb = { at: Date.now(), kind: "league", code: String(meta.code || b.code || "").toUpperCase(), name: String(meta.name || ""), env, facilityId: owner.kind === "facility" ? owner.facilityId : null, by, counts, ...reasonOf(b), ...repeat, purge: 1, accts: [...new Set([...members.map((m) => m.accountId), ...commish.map((c) => c.acct)].filter(Boolean) as string[])] };
+    await this.ctx.storage.transaction(async (t) => { await t.put(TOMB, tomb); await t.delete("meta"); await t.setAlarm(Date.now() + alarmIn(this.env, b)); });
+    if (crashAt(this.env, b) === "tomb") throw new Error("test crash");
+    await finishComp(this.ctx, this.env, { crash: crashAt(this.env, b) });
+    return J({ ok: true, deleted: true, name: tomb.name, env, facilityId: tomb.facilityId, counts });
   }
+  /** Only a deletion that was interrupted sets one. */
+  async alarm(): Promise<void> { await this.serial(() => deletionAlarm(this.ctx, this.env)); }
 
   // G: every state-changing request runs strictly one at a time. DO input gates alone don't serialise two requests
   // whose bodies arrive together (each awaits its body read before touching storage), which let two official
@@ -250,8 +260,7 @@ export class League implements DurableObject {
     // P15-E — a deleted league: its code answers "deleted" for good, whatever arrives late.
     const tomb = await this.ctx.storage.get<Tomb>(TOMB);
     if (tomb) {
-      if (tomb.purge) { await purgeAllBut(this.ctx.storage, [TOMB]); const { purge: _p, ...t } = tomb; await this.ctx.storage.put(TOMB, t); }
-      if (url.hostname === "do" && path === "/__delete") return againRes(tomb, await request.json<any>().catch(() => ({})));
+      if (url.hostname === "do" && path === "/__delete") return repeatDelete(this.env, tomb, await request.json<any>().catch(() => ({})), () => finishComp(this.ctx, this.env));
       if (url.hostname === "do" && (path === "/__staff-revoke" || path === "/__sbx-purge")) return J({ ok: true, gone: true, dropped: 0 });
       return goneRes("league");
     }
@@ -314,7 +323,7 @@ export class League implements DurableObject {
       const cur = seasons.slice().sort((a, b) => b.start.localeCompare(a.start)).find((s) => s.start <= today && s.end >= today) || seasons.slice().sort((a, b) => b.start.localeCompare(a.start))[0] || null;
       const next = evs.filter((e) => !e.finalizedAt && e.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0] || null;
       const summary = { members: members.length, seasons: seasons.length, season: cur ? { name: cur.name, start: cur.start, end: cur.end, format: cur.format } : null,
-        events: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, next: next ? { date: next.date, name: next.name || null } : null };
+        ...(meta.archivedAt ? { archived: true } : {}), events: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, next: next ? { date: next.date, name: next.name || null } : null };
       return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name, code: meta.code, adminSecret: "", summary }); // FACSEC8: the shared secret never leaves
     }
     // [P15-LIVE] Worker-internal: the rounds started from this league's weeks since `since` (codes only, for the club that
@@ -406,6 +415,7 @@ export class League implements DurableObject {
       // WSF — "attach only" (a signed-in account opening its league on another device): it never creates a position.
       if (b.attachOnly === true) return J({ ok: false, error: "not_member" }, 404);
       if (asStaff) return staffNo();
+      if (meta.archivedAt) return J({ ok: false, error: "archived" }, 409); // P15: finished and put away; its golfers still open it
       // 3) Otherwise joining creates a NEW position. A name already on the roster is never taken over by name.
       const name = String(b.name || "").trim().replace(/\s+/g, " ").slice(0, 40); if (!name) return J({ ok: false, error: "name_required" }, 400);
       const same = active.find((m) => normName(m.name) === normName(name));

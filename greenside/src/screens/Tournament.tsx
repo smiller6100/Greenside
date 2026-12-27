@@ -15,6 +15,7 @@ import { isPreStart, isOfficial, isLive, fmtRelPar, fmtHcp, parseIndex, HCP_SOUR
 import { fmtToPar } from "../lib/golf";
 import { CompetitionHeader } from "../components/competition";
 import { forgetDeleted } from "../lib/compDelete"; // P15-E
+import { isArchived } from "../lib/archive"; import ArchivedFold from "../components/ui/ArchivedFold"; // P15
 import { getTournament, registerTournament, playTournament, tourSelf, createTournament, tourAdmin, rememberTournament, knownTournaments, errText, fmtWhen, staffOnlyView, forgetTournament, personalView, type TourView, type KnownTour } from "../lib/tournamentApi";
 import { StatusChip, TnSheet, Seg } from "../components/tournament/TourPrimitives";
 import TourLeaderboard, { useMyRow } from "../components/tournament/TourLeaderboard";
@@ -90,7 +91,7 @@ function Hub() {
         </section>
         {mine.length > 0 && (
           <section className="tn-card"><h3>My tournaments</h3>
-            <ul className="tn-list">{mine.map((t) => <TourLink key={t.code} code={t.code} name={t.name} startsAt={t.startsAt} status={t.status} />)}</ul>
+            {(() => { const row = (t: KnownTour) => <TourLink key={t.code} code={t.code} name={t.name} startsAt={t.startsAt} status={t.status} />, old = mine.filter((t) => isArchived("tournament", t.code)); return <><ul className="tn-list">{mine.filter((t) => !old.includes(t)).map(row)}</ul><ArchivedFold n={old.length}><ul className="tn-list">{old.map(row)}</ul></ArchivedFold></>; })()}
           </section>
         )}
         {signedIn && privOk && (

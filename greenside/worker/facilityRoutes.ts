@@ -84,14 +84,14 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       if (!v.ok || !v.role) return J({ ok: false, error: "not-a-member" }, 403);
       const orgEnv = String(v.org?.env || "prod");
       const out: any[] = [];
-      const evs = ((v.events || []) as any[]).filter((e) => e.type === "league" || e.type === "cup").slice(0, 60);
+      const evs = ((v.events || []) as any[]).filter((e) => e.type === "league" || e.type === "cup").sort((x, y) => Number(!!x.archivedAt) - Number(!!y.archivedAt)).slice(0, 60);
       await Promise.all(evs.map(async (e) => {
         const o = await readOwner(env, e.type, String(e.code).toUpperCase());
         // Listed only when the record itself says this club owns it, in this club's environment (defence in depth:
         // the index is written only by the create routes below).
         if (o?.deleted) { ctx.waitUntil(healIndex(env, orgId, e.type, String(e.code))); return; } // P15-E
         if (!o || o.owner.kind !== "facility" || o.owner.facilityId !== orgId || o.env !== orgEnv) return;
-        out.push({ type: e.type, code: o.code, name: o.name || e.name, env: o.env, createdAt: e.createdAt, summary: o.summary });
+        out.push({ type: e.type, code: o.code, name: o.name || e.name, env: o.env, createdAt: e.createdAt, summary: o.summary, ...(e.archivedAt ? { archivedAt: e.archivedAt } : {}) });
       }));
       out.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
       return J({ ok: true, role: v.role, canManage: can(v.role, "manageEvents"), competitions: out });

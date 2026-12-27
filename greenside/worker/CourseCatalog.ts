@@ -16,6 +16,7 @@ import { adminAuthDO } from "./adminAuth"; // P12R3
 import { entitlementDO } from "./entitlements"; // P12 final (H)
 import { platformReqDO } from "./platformReq"; // GAP-4
 import { opsFlushDO, opsHealthDO } from "./opsHealth"; // P12 final (H)
+import { outsideItsState } from "../src/lib/usStates"; // P15
 import { mcInit, mapCenterDO, mcApply, mcDirect, mcLog, buildReport, mcMetaSet, type McHost } from "./mapCenter"; // P12R3 — Mapping Center
 
 // Great-circle distance in meters between two lat/lng points.
@@ -848,6 +849,7 @@ export class CourseCatalog implements DurableObject {
     const sql = this.ctx.storage.sql, host = this.mcHost(), c = host.course(cidIn); if (!c || !c.ok) return null;
     const r: any = sql.exec("SELECT id,name,where_txt,lat,lng,scan_issues,audit,candidates,corrlog,holes,tees,default_tee FROM courses WHERE id = ?", c.id).toArray()[0]; if (!r) return null;
     const out: any = {};
+    try { const st = outsideItsState(r.where_txt, r.lat, r.lng); out.place = mcDirect(sql as any, host, c.id, "location-state", st ? [{ layout: null, hole: 0, severity: "block", detail: `the address says ${st} but the saved position (${Number(r.lat).toFixed(3)}, ${Number(r.lng).toFixed(3)}) is not in ${st}: it may be another course of the same name. Nothing is changed automatically` }] : [], "the saved position is now in the state the address names", now); } catch { /* */ }
     try {
       let scan: any[] = [], cands: any[] = [], audit: any = null; try { scan = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { scan = []; } try { cands = r.candidates ? JSON.parse(r.candidates) : []; } catch { cands = []; } try { audit = r.audit ? JSON.parse(r.audit) : null; } catch { audit = null; }
       const why: string[] = [];
@@ -955,8 +957,8 @@ export class CourseCatalog implements DurableObject {
       const peers = dry ? [] : sql.exec("SELECT id,name,where_txt FROM courses WHERE merged_into IS NULL AND COALESCE(archived,0) = 0 AND COALESCE(sandbox,0) = 0").toArray() as any[]; // one read for the page
       for (const r of rows) {
         const id = String(r.id); const nMaps = Number((sql.exec("SELECT COUNT(*) AS c FROM holemaps WHERE coordkey = ? OR coordkey LIKE ?", `cid:${id}`, `cid:${id}/%`).toArray()[0] as any).c) || 0;
-        const d = dry ? null : this.mcCourseDirect(id, now, peers); if (d) { add(d.card); add(d.identity); add(d.edits); }
-        const open = (sql.exec("SELECT code FROM mc_task WHERE cid = ? AND status IN ('open','in-progress') AND code IN ('card-conflict','identity-duplicate','location-missing')", id).toArray() as any[]).map((x) => String(x.code));
+        const d = dry ? null : this.mcCourseDirect(id, now, peers); if (d) { add(d.card); add(d.identity); add(d.place); add(d.edits); }
+        const open = (sql.exec("SELECT code FROM mc_task WHERE cid = ? AND status IN ('open','in-progress') AND code IN ('card-conflict','identity-duplicate','location-missing','location-state')", id).toArray() as any[]).map((x) => String(x.code));
         results.push({ kind: "record", cid: id, name: String(r.name || ""), maps: nMaps, located: r.lat != null && r.lng != null, authoritative: CourseCatalog.authoritative(r), codes: open });
       }
       next = rows.length === limit ? `c:${String(rows[rows.length - 1].id)}` : null;

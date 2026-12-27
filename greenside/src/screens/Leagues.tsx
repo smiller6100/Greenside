@@ -33,7 +33,7 @@ import { cachedSeats, openRound } from "../lib/leagueStart"; // LGDASH9
 import SeasonSetup from "../components/league/SeasonSetup"; // LGSCHED9
 import EventEditor from "../components/league/EventEditor"; // LGSCHED9
 import { EventPlayLine, TimingTag, eventWhen, eventBadges } from "../components/league/EventMeta"; // LGSCHED9
-import { askConfirm, askText, askNotice } from "../components/ui/ask9"; import DeleteComp from "../components/ui/DeleteComp"; import { forgetDeleted } from "../lib/compDelete"; // P15-E
+import { askConfirm, askText, askNotice } from "../components/ui/ask9"; import DeleteComp from "../components/ui/DeleteComp"; import { forgetDeleted } from "../lib/compDelete"; import { isArchived } from "../lib/archive"; import ArchivedFold from "../components/ui/ArchivedFold"; // P15-E
 
 // P4 leagues — one screen for the whole league journey: list/create/join, then a league home with season
 // standings, the weekly schedule (event leaderboards per flight + each member's read-only card), and the roster.
@@ -60,6 +60,7 @@ const joinError = (e: string, name: string) => e === "claim_required" ? `${name}
   : e === "claim_invalid" ? "That invite link has expired or was already used. Ask the league admin for a new one."
   : e === "removed" ? "You were removed from this league. Ask the league admin to restore you."
   : e === "deleted" ? "This league was deleted."
+  : e === "archived" ? "This league has finished and takes no new golfers."
   : e === "staff-context" ? "Course Management runs this league but doesn't play in it. Join from your own Leagues page."
   : e === "account_in_use" ? "Your account is already linked to another spot in this league." : "Couldn't join. Try again.";
 function seasonSummary(s: Season): string {
@@ -186,11 +187,14 @@ export default function Leagues() {
           <section className="lgx-sec">
             <div className="lgx-lbl">My leagues</div>
             <div className="lg-list">
-              {leagues.map((l) => (
+              {leagues.filter((l) => !isArchived("league", l.code)).map((l) => (
                 <button className="lg-item" key={l.code} onClick={() => open(l)}>
                   <Trophy size={16} /><span className="lg-item-nm">{l.name}<em>{l.code}{l.adminSecret ? " · Admin" : ""}</em></span><ChevronRight size={16} />
                 </button>
               ))}
+              <ArchivedFold n={leagues.filter((l) => isArchived("league", l.code)).length}>{leagues.filter((l) => isArchived("league", l.code)).map((l) => (
+                <button className="lg-item" key={l.code} onClick={() => open(l)}><Trophy size={16} /><span className="lg-item-nm">{l.name}<em>{l.code}</em></span><ChevronRight size={16} /></button>
+              ))}</ArchivedFold>
             </div>
           </section>
         )}
@@ -210,7 +214,7 @@ export default function Leagues() {
             <input id="lgx-join" className="lgx-in code" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="League code" maxLength={5} autoCapitalize="characters" />
             <button className="lgx-go" disabled={busy || joinCode.length < 4} onClick={doJoin} aria-label="Join league"><LogIn size={18} /></button>
           </div>
-          <p className="lgx-help">You join as <b>{myName()}</b>{myIndex != null ? <> with your GS2 index <b>{fmtIndex(myIndex)}</b></> : null}. Have an invite link? Open it instead.</p>
+          <p className="lgx-help">You join as <b>{myName()}</b>{myIndex != null ? <> with {hcp ? "your GS2 handicap estimate" : "the index you entered"}, <b>{fmtIndex(myIndex)}</b></> : null}. Have an invite link? Open it instead.</p>
         </section>
         </>)}
         {msg && <p className="err" role="alert">{msg}</p>}
@@ -355,7 +359,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   // P15-E — Course Management runs the league; it never plays in it. A manager's own roster spot, if they have one, is
   // used from My leagues only.
   const mine = l._mgmt ? { ...data, me: null, myStarts: {}, managing: true } : data;
-  const delLeague = admin ? <DeleteComp name={data.league.name} onDeleted={onBack} comp={l._mgmt ? { kind: "league", code: l.code, orgId: cmOrgOf(location.hash) || staffRec("league", l.code)?.orgId } : { kind: "league", code: l.code, token: me.adminSecret }} /> : null;
+  const delLeague = admin ? <DeleteComp final={data.events.some((e: any) => !!e.finalizedAt)} name={data.league.name} onDeleted={onBack} comp={l._mgmt ? { kind: "league", code: l.code, orgId: cmOrgOf(location.hash) || staffRec("league", l.code)?.orgId } : { kind: "league", code: l.code, token: me.adminSecret }} /> : null;
   const seasons: Season[] = data.seasons || [];
   const allMembers: any[] = data.members || [];
   const members: any[] = allMembers.filter((m) => !m.removedAt);

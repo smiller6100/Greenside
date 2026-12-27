@@ -3,7 +3,7 @@
 import { sanitizeSponsors } from "./sponsorSanitize.ts"; // Workstream G
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
-import { deleteEventRound, TOMB, type Tomb } from "./compDelete.ts"; // P15-E
+import { deleteEventRound, eventAlarm, TOMB, type Tomb } from "./compDelete.ts"; // P15-E
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { shotgunSlots } from "../src/lib/shotgun.ts"; // P11
 import { outingGroupLimit } from "../src/lib/outingGroups.ts";
@@ -2265,6 +2265,7 @@ export class GolfRound implements DurableObject {
         if (delay != null) next = next == null ? Date.now() + delay : Math.min(next, Date.now() + delay);
       } catch { next = next == null ? Date.now() + 30000 : Math.min(next, Date.now() + 30000); }
     }
+    { const d = await eventAlarm(this); if (d != null) next = next == null ? Date.now() + d : Math.min(next, Date.now() + d); } // P15-E: an interrupted deletion finishes by itself
     if (next != null) await this.ctx.storage.setAlarm(next);
   }
 

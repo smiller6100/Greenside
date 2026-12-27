@@ -62,7 +62,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
       else {
         setState(d); setUpdated(Date.now()); setMine(null);
         // P15-E — a golfer's own outing: only whoever made it is offered "Delete" (the server says who that is).
-        if (d.outing && !d.orgId && !d.tournament) { const c: CompRef = { kind: "outing", code: cc, token: localStorage.getItem("gs:admin:" + cc) || undefined }; askDelete(c, false).then((x) => { if (x.preview && codeRef.current === cc) setMine(c); }); }
+        if (d.outing && !d.orgId && !d.tournament) { const c: CompRef = { kind: "outing", code: cc, token: localStorage.getItem("gs:admin:" + cc) || undefined }; askDelete(c, "ask").then((x) => { if (x.preview && codeRef.current === cc) setMine(c); }); }
       }
     } catch { setErr("Couldn't load that outing."); }
     setLoading(false);
@@ -352,7 +352,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
               </div>
             )}
             {!standings.length && <p className="hint">No players yet.</p>}
-            {mine && <DeleteComp comp={mine} name={state.name || "Outing"} onDeleted={() => { setMine(null); setState(null); codeRef.current = ""; setMode("new"); }} />}
+            {mine && <DeleteComp comp={mine} final={standings.some((s: any) => state?.course?.length > 0 && s.thru >= state.course.length)} name={state.name || "Outing"} onDeleted={() => { setMine(null); setState(null); codeRef.current = ""; setMode("new"); }} />}
           </>
         )}
       </div>

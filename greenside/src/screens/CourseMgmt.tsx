@@ -1,4 +1,5 @@
 import { testRoundState } from "../lib/testRound";
+import ArchivedFold from "../components/ui/ArchivedFold"; import { learnArchived } from "../lib/archive"; // P15
 import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useState, useEffect, useRef } from "react";
 import { useMediaQuery } from "../lib/useScrollLock";
@@ -435,8 +436,9 @@ export default function CourseMgmt() {
   };
   const doPaceSave = async () => {
     if (!orgId || !paceForm) return;
+    if (!paceOpen && paceLinks.length > 0 && !(await askConfirm(`${paceLinks.length === 1 ? "1 shared round leaves" : `${paceLinks.length} shared rounds leave`} your board, displays and reports now. Golfers can share again if you turn this back on.`, { title: "Stop accepting shared rounds?", confirmLabel: "Stop accepting" }))) return;
     const r: any = await savePaceSettings(orgId, { ...paceForm, acceptShared: paceOpen });
-    if (r.ok && r.pace) { setPaceCfg(normPaceSettings(r.pace)); setPaceForm(normPaceSettings(r.pace)); setPaceOpen(!!r.paceOpen); setMsg("Pace targets saved."); }
+    if (r.ok && r.pace) { setPaceCfg(normPaceSettings(r.pace)); setPaceForm(normPaceSettings(r.pace)); setPaceOpen(!!r.paceOpen); if (!r.paceOpen) { setPaceLinks([]); poll(); } setMsg("Pace settings saved."); }
     else setMsg(r.error === "forbidden" ? "Only owners, admins and event managers can change pace targets." : (r.error || "Couldn't save pace targets."));
   };
   const doUnlink = async (code: string) => {
@@ -457,8 +459,8 @@ export default function CourseMgmt() {
   const go = (s: Section) => { setSection(s); setDrawer(false); setMsg(""); if (EVENT_SECTIONS.includes(s)) { try { sessionStorage.setItem("gs:cm:comp", s); } catch { /* */ } } closeBuilder(); location.hash = "#/org/" + s; }; // [INTEL-NAV] closeBuilder · P13-NAV: the address follows
   const lastEvents: Section | null = (() => { try { const v = sessionStorage.getItem("gs:cm:comp"); return v && EVENT_SECTIONS.includes(v as Section) ? v as Section : null; } catch { return null; } })();
   // COURSE-COMP — counts for the competition switch, the nav and the overview.
-  const counts = compCounts(comps.list, (view?.events || []).filter((e) => e.type === "tournament").length);
-  const navCounts = { ...counts, outings: (view?.events || []).filter((e) => e.type === "outing").length };
+  const counts = compCounts(comps.list, (view?.events || []).filter((e) => e.type === "tournament" && !e.archivedAt).length);
+  const navCounts = { ...counts, outings: (view?.events || []).filter((e) => e.type === "outing" && !e.archivedAt).length };
   const eventsHome: Section = lastEvents || (EVENT_SECTIONS.find((x) => (navCounts as any)[x] > 0) ?? "outings"); // the phone's Events tab: where this person was, else the first format this club uses
   const t = detail ? "Outing" : builder ? "New outing" : titleOf[section]; // [INTEL-NAV]
 
@@ -491,7 +493,7 @@ export default function CourseMgmt() {
 
   // P13-NAV — the dashboard: every course on the board, not only the one Live Course is showing.
   const Dashboard = () => {
-    const evs = view?.events || [], list = comps.list || [], known = comps.list !== null && comps.known;
+    const evs = (view?.events || []).filter((e) => !e.archivedAt), list = (comps.list || []).filter((c) => !c.archivedAt), known = comps.list !== null && comps.known;
     const live = updated && intel ? (connErr ? "stale" : "ok") : connErr || updated ? "unavailable" : "loading";
     return <CmOverview orgId={orgId} go={go} openOuting={openOutingDetail}
       now={courseNow(intel, board.groups, board.paceGroups, paceCfg.targetMin18)} live={live} updatedAt={updated} retry={poll}
@@ -545,14 +547,14 @@ export default function CourseMgmt() {
       <div className="cm-panel"><h3>Outings</h3>
         {(view?.events || []).filter((e) => e.type === "outing").length === 0
           ? <Empty icon={Flag} title="No outings yet." />
-          : (view?.events || []).filter((e) => e.type === "outing").map((e) => {
+          : (() => { const row = (e: NonNullable<typeof view>["events"][number]) => {
             const b = board.groups.filter((g) => g.eventCode === e.code);
             const liveN = b.length; // groups on the course now
             // [DESK8] the shared event row (same component as tournaments, leagues and Cups); Live Course is a separate button
             return <EventRow key={e.code} rowClass="od-row" icon={<Flag size={15} />} name={e.name || e.code} onOpen={() => openOutingDetail(e.code)}
               line={[(e as any).startsAt ? whenText({ at: (e as any).startsAt, day: null, tz: (e as any).tz }, nowB) : "Date to be set", `Code ${e.code}`].join(" · ")} chip={liveN ? { t: `${liveN} live`, k: "live" } : null}
-              secondary={{ label: "Live Course", onClick: () => openOutingLive(e.code) }} />;
-          })}
+              secondary={e.archivedAt ? null : { label: "Live Course", onClick: () => openOutingLive(e.code) }} />;
+          }; const l = (view?.events || []).filter((e) => e.type === "outing"), old = l.filter((e) => e.archivedAt); return <>{l.filter((e) => !e.archivedAt).map(row)}<ArchivedFold n={old.length}>{old.map(row)}</ArchivedFold></>; })()}
       </div>
     </>
   );

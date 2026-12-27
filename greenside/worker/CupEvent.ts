@@ -29,7 +29,7 @@ import {
 } from "./competition";
 import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
 import { accountsGovern, tokenOwner, seedLead, entryOf, listOf as commishOf } from "./commissioners"; // [COMMISH]
-import { TOMB, againRes, clubOnly, goneRes, notYours, organizerBy, purgeAllBut, reasonOf, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
+import { TOMB, alarmIn, clubOnly, crashAt, deletionAlarm, finalRes, finishComp, goneRes, mayAgain, notFinalRes, notYours, organizerBy, reasonOf, repeatDelete, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
 import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
 import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck, type GrantPresenter } from "./facsec8"; // FACSEC8 (+ CTX9 presenter)
@@ -232,7 +232,7 @@ const SBX_RECHECK_MS = 60_000; // GAP-4a
 export class CupEvent implements DurableObject {
   ctx: DurableObjectState;
   env: Env;
-  constructor(ctx: DurableObjectState, env: Env) { this.ctx = ctx; this.env = env; }
+  constructor(ctx: DurableObjectState, env: Env) { this.ctx = ctx; this.env = env; void ctx.blockConcurrencyWhile(async () => { this.gone = !!(await ctx.storage.get(TOMB)); }); } // P15-E: a restart in the middle of a deletion
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -241,8 +241,7 @@ export class CupEvent implements DurableObject {
     const tomb = await this.ctx.storage.get<Tomb>(TOMB);
     if (tomb) {
       this.gone = true; const p = url.hostname === "do" ? url.pathname : "";
-      if (tomb.purge) { await purgeAllBut(this.ctx.storage, [TOMB]); const { purge: _p, ...t } = tomb; await this.ctx.storage.put(TOMB, t); }
-      if (p === "/__delete") return againRes(tomb, await request.json<any>().catch(() => ({})));
+      if (p === "/__delete") return repeatDelete(this.env, tomb, await request.json<any>().catch(() => ({})), () => { this.closeAll(); return finishComp(this.ctx, this.env); });
       if (p === "/__staff-revoke" || p === "/__sbx-purge") return Response.json({ ok: true, gone: true, dropped: 0 });
       return goneRes("cup", request.method === "GET" ? 404 : 410); // 404 on a read: every app version already stops there
     }
@@ -602,18 +601,27 @@ export class CupEvent implements DurableObject {
       const may = accountsGovern(st) ? !!acct && commishOf(st).some((c) => c.acct === acct) : isCommissioner(await this.ctx.storage.get("adminToken"), b.token);
       if (!may) return notYours("cup");
     }
+    if ("archive" in b) { // out of the lists, nothing lost; only what has final results
+      if (b.archive === true && !st.finalizedAt) return notFinalRes("cup");
+      if (b.archive === true) await this.ctx.storage.put("archivedAt", Date.now()); else await this.ctx.storage.delete("archivedAt");
+      return Response.json({ ok: true, archived: b.archive === true, name: st.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null });
+    }
     const board = cupBoardSummary(st);
     const counts = { golfers: st.roster.length, sessions: st.sessions.length, matches: st.matches.length, live: board.live, final: !!st.finalizedAt };
-    if (b.confirm !== true) return Response.json({ ok: true, preview: true, name: st.name, counts });
-    const tomb: Tomb = { at: Date.now(), kind: "cup", name: st.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null, by, counts, ...reasonOf(b), purge: 1 };
+    if (b.confirm !== true) return Response.json({ ok: true, preview: true, name: st.name, counts, official: !!st.finalizedAt, archived: !!(await this.ctx.storage.get("archivedAt")) });
+    if (st.finalizedAt) return finalRes("cup", st.name);
+    const accts = [...new Set([...st.roster.map((r: any) => (String(r.id).startsWith("acct_") ? String(r.id).slice(5) : "")), ...commishOf(st).map((c) => c.acct)].filter(Boolean) as string[])];
+    const tomb: Tomb = { at: Date.now(), kind: "cup", code: String(st.code || b.code || "").toUpperCase(), name: st.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null, by, counts, ...reasonOf(b), ...(club ? {} : await mayAgain(accountsGovern(st) ? commishOf(st).map((c) => c.acct) : [acct], accountsGovern(st) ? "" : b.token)), purge: 1, ...(accts.length ? { accts } : {}) };
     this.gone = true;
-    await this.ctx.storage.transaction(async (t) => { await t.put(TOMB, tomb); await t.delete("state"); });
-    for (const ws of this.ctx.getWebSockets()) { try { ws.send(JSON.stringify({ type: "deleted" })); ws.close(4410, "deleted"); } catch { /* */ } }
-    await purgeAllBut(this.ctx.storage, [TOMB]); this._sbx = null;
-    const { purge: _p, ...done } = tomb; await this.ctx.storage.put(TOMB, done);
-    const accts = [...st.roster.map((r: any) => (String(r.id).startsWith("acct_") ? String(r.id).slice(5) : "")), ...commishOf(st).map((c) => c.acct)].filter(Boolean);
-    return Response.json({ ok: true, deleted: true, name: tomb.name, env, facilityId: tomb.facilityId, counts, accts });
+    await this.ctx.storage.transaction(async (t) => { await t.put(TOMB, tomb); await t.delete("state"); await t.setAlarm(Date.now() + alarmIn(this.env, b)); });
+    if (crashAt(this.env, b) === "tomb") throw new Error("test crash");
+    this.closeAll();
+    await finishComp(this.ctx, this.env, { crash: crashAt(this.env, b) }); this._sbx = null;
+    return Response.json({ ok: true, deleted: true, name: tomb.name, env, facilityId: tomb.facilityId, counts });
   }
+  closeAll(): void { for (const ws of this.ctx.getWebSockets()) { try { ws.send(JSON.stringify({ type: "deleted" })); ws.close(4410, "deleted"); } catch { /* */ } } }
+  /** Only a deletion that was interrupted sets one. */
+  async alarm(): Promise<void> { this.closeAll(); await deletionAlarm(this.ctx, this.env); }
 
   async save(state: CupState) { if (!state.finalizedAt) lockDecided(state, (sid) => sessionCourse(state, sid)); await this.keep({ state }); this.broadcast({ type: "state", state }); }
   // P15-E — a change that was already running when the Cup was deleted must not write it back.

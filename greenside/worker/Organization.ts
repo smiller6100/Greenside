@@ -30,7 +30,7 @@ type OrgMeta = {
 };
 // startsAt/tz are OPTIONAL additive scheduling fields (A.1). Absent ⇒ the event is "Not scheduled";
 // createdAt is never substituted for a schedule. tz is an IANA zone name for display.
-type EventRef = { type: "outing" | "league" | "cup" | "tournament"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number };
+type EventRef = { type: "outing" | "league" | "cup" | "tournament"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number; /** P15: finished and put away by staff; still the club's, still in its reports */ archivedAt?: number };
 type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 // P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
 // every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
@@ -136,8 +136,22 @@ async function withdrawCode(storage: DurableObjectStorage, codeIn: string, o: { 
   if (t2[code]) { t2[code] = { ...t2[code], pending: false }; await storage.put("paceWd", t2); }
   return { removed: gone || (prev ? { type: prev.type || "round", code, at: prev.at } as PaceLink : null), purged, tomb: t2[code] || null };
 }
+// P15 — a shared round needs BOTH sides: the golfer who shares it and the club that accepts. A club that stops accepting
+// withdraws its side for every round at once: each link and its tombstone change in one write (so a board, TV, display or
+// report read already under way drops them too), then the purge runs as for a single withdrawal. Accepting again later
+// brings nothing back; each golfer shares again. Answers what ended, for the rounds' own records.
+async function endSharing(storage: DurableObjectStorage, close = false): Promise<{ type: string; code: string }[]> {
+  const links = (await storage.get<PaceLink[]>("paceLinks")) || [];
+  if (!close && (!links.length || (await storage.get<boolean>("paceOpen")))) return [];
+  const now = Date.now(), tombs = pruneTombs(await storage.get<WdMap>("paceWd"), now); let epoch = (await storage.get<number>("paceWdEpoch")) || 0;
+  for (const l of links) tombs[l.code] = { epoch: ++epoch, at: now, pending: true, type: l.type };
+  await storage.put({ paceOpen: false, ...(links.length ? { paceLinks: [], paceWd: tombs, paceWdEpoch: epoch } : {}) } as any);
+  for (const l of links) await withdrawCode(storage, l.code, { force: true });
+  return links.map((l) => ({ type: l.type, code: l.code }));
+}
 // WS-CID consent — complete any purge left pending by an interruption (called on board / TV reads).
 async function finishPending(storage: DurableObjectStorage): Promise<number> {
+  await endSharing(storage); // P15: links left behind by a club that had already stopped accepting
   const tombs = (await storage.get<WdMap>("paceWd")) || {};
   let n = 0;
   for (const [code, t] of Object.entries(tombs)) if (t && t.pending) { await withdrawCode(storage, code, { force: true }); n++; }
@@ -536,8 +550,10 @@ export class Organization implements DurableObject {
       const pace = normPaceSettings(b);
       await this.ctx.storage.put("pace", pace);
       // F2 — whether golfers / Cup commissioners may share rounds with this club (off by default).
-      if (typeof b?.acceptShared === "boolean") await this.ctx.storage.put("paceOpen", b.acceptShared);
-      return Response.json({ ok: true, pace, paceOpen: !!(await this.ctx.storage.get<boolean>("paceOpen")) });
+      let ended: { type: string; code: string }[] = [];
+      if (b?.acceptShared === true && !(await this.ctx.storage.get<boolean>("paceOpen"))) { await endSharing(this.ctx.storage); await this.ctx.storage.put("paceOpen", true); }
+      else if (b?.acceptShared === false) ended = await endSharing(this.ctx.storage, true);
+      return Response.json({ ok: true, pace, paceOpen: !!(await this.ctx.storage.get<boolean>("paceOpen")), ended });
     }
 
     // P5 — ranger action: mark an on-course group as contacted (or clear the mark). WS-F: or record a sighting
@@ -743,6 +759,20 @@ export class Organization implements DurableObject {
       const was = await this.dropEvent(type, code);
       if (was) await this.eventAudit({ by: this.actor(request), role: String(actorRole), action: "delete", type, code, name: String(b.name || was).slice(0, 80), counts: b.counts && typeof b.counts === "object" ? b.counts : undefined });
       return Response.json({ ok: true, removed: was ? 1 : 0 });
+    }
+
+    // P15 — a finished competition is put away (or taken out again). It stays the club's: reports and its code still work.
+    if (path === "/event-archive" && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({})), type = String(b?.type || ""), code = String(b?.code || "").toUpperCase(), on = b?.on === true;
+      const evs = (await this.ctx.storage.get<EventRef[]>("events")) || [], ev = evs.find((e) => e.type === type && String(e.code).toUpperCase() === code);
+      if (!ev) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (!!ev.archivedAt !== on) {
+        if (on) ev.archivedAt = Date.now(); else delete ev.archivedAt;
+        await this.ctx.storage.put("events", evs);
+        await this.eventAudit({ by: this.actor(request), role: String(actorRole), action: on ? "archive" : "restore", type, code, name: ev.name });
+      }
+      return Response.json({ ok: true, archived: on });
     }
 
     // Set / edit an event's optional schedule (A.1). Authorized editing: requires manageEvents. Clears
