@@ -14,6 +14,7 @@ import {
   transferInitiate, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, testSim, type TestSim, type TestAudit, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
   type OrgView, type OrgRole,
 } from "../lib/org";
+import { QRCodeSVG } from "qrcode.react";
 import OutingDetailView from "./OutingDetailView";
 import LiveCourse, { type LiveTab } from "../components/live/LiveCourse"; import { buildLiveBoard } from "../lib/liveBoard"; // [P15-LIVE]
 import {
@@ -677,7 +678,7 @@ export default function CourseMgmt() {
         </div>
         <p className="cm-help">Currently {fmtDuration(normPaceSettings(paceForm).targetMin18)} per 18 holes.</p>
         <label className="pz-accept"><input type="checkbox" checked={paceOpen} onChange={(e) => setPaceOpen(e.target.checked)} /> <span><b>Accept shared rounds.</b> Golfers can share an everyday or league round, and a Ryder Cup commissioner can share a Cup, with this club from the share link below. You see their pace from score submission times only: no names, scores or locations.</span></label>
-        {paceOpen && orgId && <p className="cm-help">Share link for golfers: <code style={{ wordBreak: "break-all" }}>{`${location.origin}${location.pathname}#/pace-share/${orgId}`}</code></p>}
+        {paceOpen && orgId && (() => { const link = `${location.origin}${location.pathname}#/pace-share/${orgId}`; return <div className="lc-sharelink" data-testid="cm-sharelink"><span className="lc-qr"><QRCodeSVG value={link} size={132} marginSize={2} title="Golfers scan this to share their group's pace" /></span><div><b>For golfers</b><code>{link}</code><button type="button" className="cm-btn ghost sm" onClick={() => { navigator.clipboard?.writeText(link).then(() => setMsg("Link copied."), () => setMsg("Copy the link shown.")); }}><Copy size={14} /> Copy link</button></div></div>; })()}
         <button className="cm-btn primary sm" onClick={doPaceSave}>Save pace settings</button>
         {paceLinks.length > 0 && <div className="pz-links"><div className="sh" style={{ marginTop: 14 }}>Shared with this club ({paceLinks.length})</div>
           {paceLinks.slice().reverse().slice(0, 30).map((l) => (

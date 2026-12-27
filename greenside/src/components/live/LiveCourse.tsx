@@ -32,7 +32,8 @@ const age = (ms: number) => (ms < 60_000 ? "now" : `${Math.round(ms / 60_000)} m
 const badge = (g: any) => String(g.tvNo ?? (g.groupId === "\u2014" ? "\u2022" : g.groupId)).slice(0, 3);
 const titleOf = (g: any) => (g.src === "everyday" ? (g.simulated ? g.eventName : "Everyday group") : g.label);
 const subOf = (g: any) => (g.src === "everyday" ? "" : g.eventName);
-const gapText = (p: any) => (!p?.ahead ? "" : p.ahead.holes === 0 ? `same hole as ${p.ahead.label}` : `${plural(p.ahead.holes, "hole")} to ${p.ahead.label}`);
+const ahead = (p: any, by: Map<string, any>) => { const q = by.get(p.ahead.key); return q ? `${q.src === "everyday" ? "everyday group" : titleOf(q)}${q.tvNo ? ` ${q.tvNo}` : ""}` : "the next group"; };
+const gapText = (p: any, by: Map<string, any>) => (!p?.ahead ? "" : p.ahead.holes === 0 ? `Same hole as ${ahead(p, by)}` : `${plural(p.ahead.holes, "hole")} to ${ahead(p, by)}`);
 
 function Pace({ g }: { g: any }) {
   if (g.quietMin != null) return <span className="pz-chip pz-unknown">No update {g.quietMin} min</span>;
@@ -110,7 +111,7 @@ export default function LiveCourse(p: Props) {
         <div><dt>Pace</dt><dd><Pace g={g} /></dd></div>
         {g.pace.elapsedMin != null && <div><dt>Time</dt><dd>{fmtDuration(g.pace.elapsedMin)}</dd></div>}
         {g.pace.finishAt && <div><dt>Finish</dt><dd>~{clock(g.pace.finishAt)}</dd></div>}
-        {gapText(g.pace) && <div><dt>Gap</dt><dd>{gapText(g.pace)}</dd></div>}
+        {gapText(g.pace, byKey) && <div><dt>Gap</dt><dd>{gapText(g.pace, byKey)}</dd></div>}
         {!g.paceOnly && <div><dt>Sharing GPS</dt><dd>{g.sharingCount} of {g.total}{!g.live && g.ageMs != null ? <em>last {age(g.ageMs)}</em> : null}</dd></div>}
         {g.quietMin == null && g.pace.status !== "unknown" && <div><dt>Based on</dt><dd><ProvTag p={g.pace.prov.pace} /></dd></div>}</dl>
       {g.roster.length > 0 && <ul className="lc-people">{g.roster.map((m: any) => <li key={m.id}><span>{m.name}</span><b>{m.score || "\u2013"}</b></li>)}</ul>}
@@ -164,10 +165,10 @@ export default function LiveCourse(p: Props) {
 
       {tab === "groups" && <>
         {!b.groups.length ? (p.updated ? nobody() : null) : wide ? (
-          <div className="cm-panel lc-tablewrap"><table className="cm-gtable"><thead><tr><th>Group</th><th>Playing</th><th>Hole</th><th>Thru</th><th>Time</th><th>Pace</th><th>Gap ahead</th><th>Position</th></tr></thead>
+          <div className="cm-panel lc-tablewrap"><table className="cm-gtable"><thead><tr><th>Group</th><th className="c-play">Playing</th><th>Hole</th><th>Thru</th><th>Time</th><th>Pace</th><th className="c-gap">Gap ahead</th><th>Position</th></tr></thead>
             <tbody>{[...b.groups].sort(order).map((x) => <tr key={x.key} data-group={x.key} className={sel === x.key ? "on" : ""} onClick={() => setSel(sel === x.key ? null : x.key)}>
-              <td><button type="button" className="lc-namebtn" aria-pressed={sel === x.key}><Badge g={x} /> {titleOf(x)}</button></td><td><span className={"pz-src pz-src-" + x.src} data-src={x.src}>{x.srcLabel}</span> {subOf(x)}</td><td>{x.curHole || "\u2013"}</td><td>{x.thru} of {x.holes}</td><td>{x.pace.elapsedMin != null ? fmtDuration(x.pace.elapsedMin) : "\u2013"}</td>
-              <td><Pace g={x} />{x.pace.isCause && x.pace.waitingBehind ? <span className="pz-cause">{plural(x.pace.waitingBehind, "group")} waiting</span> : null}</td><td>{gapText(x.pace) || "\u2013"}</td><td>{where(x)}</td></tr>)}</tbody></table></div>
+              <td><button type="button" className="lc-namebtn" aria-pressed={sel === x.key}><Badge g={x} /> <span>{titleOf(x)}<small className="c-sub">{x.src === "everyday" ? "" : subOf(x) || x.srcLabel}</small></span></button></td><td className="c-play"><span className={"pz-src pz-src-" + x.src} data-src={x.src}>{x.srcLabel}</span> {subOf(x)}</td><td>{x.curHole || "\u2013"}</td><td>{x.thru} of {x.holes}</td><td>{x.pace.elapsedMin != null ? fmtDuration(x.pace.elapsedMin) : "\u2013"}</td>
+              <td><Pace g={x} />{x.pace.isCause && x.pace.waitingBehind ? <span className="pz-cause">{plural(x.pace.waitingBehind, "group")} waiting</span> : null}</td><td className="c-gap">{gapText(x.pace, byKey) || "\u2013"}</td><td>{where(x)}</td></tr>)}</tbody></table></div>
         ) : <div className="lc-list">{[...b.groups].sort(order).map((x) => <div key={x.key}>{row(x)}{sel === x.key && detail()}</div>)}</div>}
         {wide && g && detail()}
         {waiting()}

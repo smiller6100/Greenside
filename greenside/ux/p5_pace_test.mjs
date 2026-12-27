@@ -173,7 +173,7 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-tvlink .cm-help",
   ok(/On pace/.test(row(1)[5] || ""), `Group 1 on pace (${row(1)[5]})`);
   ok(/min behind/.test(row(2)[5] || "") && /1 group waiting/.test(row(2)[5] || ""), `Group 2 behind, with one group waiting (${row(2)[5]})`);
   ok(/3 holes/.test(row(2)[6] || ""), `Group 2 gap ahead = 3 holes (${row(2)[6]})`);
-  ok(/same hole as Group 2/.test(row(3)[6] || ""), `Group 3 shares hole 7 with Group 2 (${row(3)[6]})`);
+  ok(/Same hole as Group 2/.test(row(3)[6] || ""), `Group 3 shares hole 7 with Group 2 (${row(3)[6]})`);
   ok(row(3)[2] === "7" && row(4)[2] === "6", `current holes: G3 7 (GPS), G4 6 (${row(3)[2]}, ${row(4)[2]})`);
   const waitRef = (await pg.locator('[data-testid="lc-waiting"] .lc-badge').first().innerText().catch(() => "")).trim();
   { const w = (await pg.locator('[data-testid="lc-waiting"]').innerText()).replace(/\s+/g, " "); ok(/Not started 1/.test(w) && /Group 5/.test(w) && !row(5).length, `Group 5 has not started: listed as not started, not among the groups on the course (${w})`); }
