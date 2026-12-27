@@ -91,8 +91,10 @@ await pg.locator(".drawer-nav button", { hasText: "Friends" }).first().waitFor()
 ok(await pg.locator(".drawer-nav button", { hasText: "Friends" }).count() === 1, "the menu has one Friends destination");
 await pg.locator(".drawer-nav button", { hasText: "Friends" }).first().click(); await pg.waitForTimeout(700);
 ok(/#\/friends/.test(pg.url()), `Friends opens its own route (${pg.url().split("#")[1] || ""})`);
-ok(await pg.getByText("Add a friend").first().isVisible().catch(() => false), "the Friends page lets you add a friend");
-ok(await pg.getByText("Your friend code").first().isVisible().catch(() => false), "the Friends page shows your friend code");
+// P14-B: the search box adds a friend; the code is behind the gear.
+ok(await pg.locator('[data-testid="fr-search"]').isVisible().catch(() => false), "the Friends page lets you add a friend: one search box");
+await pg.locator('[data-testid="fr-gear"]').click();
+ok(await pg.getByText("Your friend code").first().waitFor({ timeout: 5000 }).then(() => true, () => false), "Friend settings shows your friend code");
 await pg.screenshot({ path: join(SHOTS, "03_friends.png") }).catch(() => {});
 
 await browser.close();

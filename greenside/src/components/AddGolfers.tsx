@@ -87,7 +87,8 @@ export default function AddGolfers({ open, onClose, onConfirm, friends, recent, 
   const [picked, setPicked] = useState<string[]>([]);           // keys, in the order they were tapped
   const [extras, setExtras] = useState<Card[]>([]);             // golfers this list didn't have: typed in, or found by username
   const [accepted, setAccepted] = useState<{ id: string; name: string }[] | null>(null); // null = not known (offline)
-  const [found, setFound] = useState<FindResult | null>(null);
+  const [answer, setAnswer] = useState<{ q: string; res: FindResult } | null>(null);
+  const found = answer && answer.q === q.trim() ? answer.res : null;   // an answer counts only for the words it was asked for
   const [searching, setSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -99,7 +100,7 @@ export default function AddGolfers({ open, onClose, onConfirm, friends, recent, 
   useEffect(() => {
     if (open) {
       restoreRef.current = document.activeElement;      // for focus restoration on close
-      setQ(""); setPicked([]); setExtras([]); setFound(null); setSearching(false); setErr(null); setSaving(false);
+      setQ(""); setPicked([]); setExtras([]); setAnswer(null); setSearching(false); setErr(null); setSaving(false);
       setSide(defaultSide ?? sides?.[0]?.id);
       lookupSeq.current++;                               // invalidate any in-flight lookup from a prior open
       setTimeout(() => inputRef.current?.focus(), 60);
@@ -115,7 +116,7 @@ export default function AddGolfers({ open, onClose, onConfirm, friends, recent, 
     return () => { on = false; };
   }, [open, signedIn, lookup]);
   // A new query invalidates a previous lookup (and any in-flight response).
-  useEffect(() => { setFound(null); setSearching(false); lookupSeq.current++; }, [q]);
+  useEffect(() => { setAnswer(null); setSearching(false); lookupSeq.current++; }, [q]);
   // ...and is looked up once the typing pauses. Nothing to press.
   const ready = open && lookup && signedIn && q.trim().replace(/^@+/, "").length >= 3;
   useEffect(() => { if (!ready) return; const t = setTimeout(() => void lookRef.current(), 300); return () => clearTimeout(t); }, [q, ready]);
@@ -147,10 +148,10 @@ export default function AddGolfers({ open, onClose, onConfirm, friends, recent, 
 
   const runLookup = async () => {
     const seq = ++lookupSeq.current;
-    setSearching(true); setFound(null);
+    setSearching(true); setAnswer(null);
     const res = await lookupGolfers(q.trim());
     if (seq !== lookupSeq.current) return;               // a newer query/close superseded this — drop it
-    setSearching(false); setFound(res);
+    setSearching(false); setAnswer({ q: q.trim(), res });
   };
   lookRef.current = runLookup;
   if (!open) return null;

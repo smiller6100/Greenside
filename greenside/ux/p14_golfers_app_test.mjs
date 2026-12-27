@@ -115,6 +115,9 @@ let CODE = "", TOKEN = "";
   ok((await row(pg, "Gil Guest").count()) === 1 && (await row(pg, "Gil Guest").getAttribute("aria-pressed")) === "true" && (await row(pg, "Gil Guest").locator("em").innerText()) === "Guest", "a guest typed in is one selected card in the list");
   await type(pg, "@rae_golf"); await row(pg, "Rae Quinn").waitFor(); await row(pg, "Rae Quinn").tap(); await type(pg, "");
   ok((await row(pg, "Rae Quinn").count()) === 1 && (await pg.locator(".ag-row.on").count()) === 4, "a golfer found by username joins the same list once");
+  { let missed = 0; // the answer to the last search must never count as an answer to the next name, whenever it lands
+    for (let k = 0; k < 8; k++) { const nm = `Quick Guest${k}`; await type(pg, "@rae_golf"); await pg.waitForTimeout(290 + k * 25); await type(pg, ""); await type(pg, nm); await pg.keyboard.press("Enter"); if (await row(pg, nm).waitFor({ timeout: 1500 }).then(() => true, () => false)) await row(pg, nm).tap(); else { missed++; await type(pg, ""); } }
+    ok(missed === 0, `a name typed straight after a search is always added by Enter (${missed} of 8 missed)`); }
   await type(pg, "Walter Two-Names"); await pg.keyboard.press("Enter");
   ok((await row(pg, "Walter Two-Names").getAttribute("aria-pressed")) === "true", "a name and Enter adds a guest at once, without waiting for a search"); await row(pg, "Walter Two-Names").tap();
   await type(pg, "gil guest"); ok((await pg.locator(".ag-guest").count()) === 0, "the same guest cannot be added twice"); await type(pg, "");
