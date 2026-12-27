@@ -51,6 +51,7 @@ import { guestTag, validCoord, PIN_RATES } from "./pinSuggest"; // P12R3 — gol
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
+import { goneRes, handleCompDelete, healIndex, listRefusal } from "./compDelete"; // P15-E
 import { handleFacilityCompApi } from "./facilityRoutes"; // COURSE-COMP (FACSEC8: rotateFacilityKeys removed)
 import { ownerOf, golferOrganizer, organizerKey, normOwner, facilityMember } from "./facilityAuth.ts"; // [INTEL-NAV] club vs private competitions feed intelligence once
 import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
@@ -1474,6 +1475,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   if (cfg.orgId === SANDBOX_ORG_ID) sbxEvent = (await sandboxCourseStrict(env, { courseId: cfg.courseId, courseName: cfg.courseName, lat, lng })) !== false;
   const ir: any = await (await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...clean, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null, ...(fixed ? { lgTag: fixed.tag } : {}), ...(creatorAcct ? { creatorAcct } : {}), ...(sbxEvent ? { sbxRound: true } : {}) }) })).json().catch(() => ({}));
   if (fixed && ir?.existed && ir?.lgTag !== fixed.tag) throw new Error("code-collision");
+  if (!fixed && ir?.existed) return createRound(env, ctx, cfg, undefined, creatorAcct); // P15-E: a used (or deleted) code is never handed out again
   if (fixed && ir?.existed) return { code, adminToken, lat, lng, existed: true }; // a retry: counters + catalog already done
   // Usage counters (fire-and-forget) — skipped for test/sandbox activity so analytics stay clean.
   if (!isTest) {
@@ -1581,7 +1583,7 @@ const app = {
     // relays round data (card, geometry, history, spectator, registration, leaderboards) is covered without knowing them.
     let sbxCaller: Promise<boolean> | null = null;
     const sbxAsk = () => (sbxCaller ||= sandboxEligible(env0, request).then((x) => !!x, () => false));
-    const g4: Gap4Deps = { accountAuth: (rq) => accountAuth(env0, rq), catalog: () => catalog(env0), profile: (id) => env0.USER_PROFILE.get(env0.USER_PROFILE.idFromName(id)), limited: async (b, required) => (await rateLimited(env0, b, { required })).limited, ip: clientIp(request), later: (p) => ctx.waitUntil(p) };
+    const g4: Gap4Deps = { listRefusal: (acct, code) => listRefusal(env0, "league", code, acct), accountAuth: (rq) => accountAuth(env0, rq), catalog: () => catalog(env0), profile: (id) => env0.USER_PROFILE.get(env0.USER_PROFILE.idFromName(id)), limited: async (b, required) => (await rateLimited(env0, b, { required })).limited, ip: clientIp(request), later: (p) => ctx.waitUntil(p) };
     // GAP-4a: the same one-retry rule for test-club leagues and Cups (their objects refuse golfer-facing reads the same way).
     let env: Env = env0.GOLF_ROUND ? { ...env0, GOLF_ROUND: sbxScopedNs(env0.GOLF_ROUND, sbxAsk) as any, ...(env0.LEAGUE ? { LEAGUE: sbxScopedNs(env0.LEAGUE, sbxAsk) as any } : {}), ...(env0.CUP_EVENT ? { CUP_EVENT: sbxScopedNs(env0.CUP_EVENT, sbxAsk) as any } : {}) } : env0;
     // P12R3 (review) — internal marker headers are the Worker's own: one sent from outside is removed before any route
@@ -3040,7 +3042,9 @@ const app = {
     }
     if (path === "/api/account/cup" && (request.method === "PUT" || request.method === "DELETE")) {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
-      const r = await a.stub.fetch("https://do/cup", { method: request.method, headers: { "x-secret": a.secret, "content-type": "application/json" }, body: await request.text() });
+      const body = await request.text();
+      if (request.method === "PUT") { let c: unknown = ""; try { c = JSON.parse(body)?.code; } catch { /* the list itself answers */ } const no = await listRefusal(env, "cup", c, a.id); if (no) return no; } // P15-E
+      const r = await a.stub.fetch("https://do/cup", { method: request.method, headers: { "x-secret": a.secret, "content-type": "application/json" }, body });
       return new Response(r.body, { status: r.status });
     }
     if (path === "/api/account/name" && request.method === "POST") {
@@ -3404,6 +3408,7 @@ const app = {
         const mem = ea ? await facilityMember(env, em[1], ea.id) : null;
         if (mem && mem.role && !(await entitled(env, "org:" + em[1], "course.management")).granted) return notEntitled("course.management");
       } }
+    { const del = await handleCompDelete(request, env, ctx, path, { accountAuth }); if (del) return del; } // P15-E
     { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); // COURSE-COMP — club leagues/Cups, private tournaments
       // [INTEL-NAV] the staff alias scrub covers the facility routes too: any golfer-shared code that ever reached a
       // facility response leaves as the club's alias (the club's own indexed codes are kept: the console needs them).
@@ -4532,6 +4537,7 @@ const app = {
       if (!ev) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
       const rr = await stub.fetch("https://do/");
+      if (rr.status === 410 && (await rr.clone().json<any>().catch(() => null))?.deleted) { await healIndex(env, orgId, "outing", code); return goneRes("outing"); } // P15-E
       if (!rr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       const st: any = await rr.json();
       if (String(st.orgId || "") !== orgId) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // ownership
@@ -4728,10 +4734,15 @@ const app = {
       if (!ca) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to create a league." }, { status: 401, headers: { "cache-control": "no-store" } });
       if (!(await entitled(env, "acct:" + ca.id, "league.personal")).granted) return notEntitled("league.personal"); // P12 final (H)
       const b = await request.json<any>().catch(() => ({}));
-      const code = genCode(5), adminSecret = genCode(16);
+      let code = genCode(5); const adminSecret = genCode(16);
       // [COMMISH] the signed-in creator is the league's lead commissioner account from the start.
       const commish = { acct: ca.id, name: String(b.creatorName || "").slice(0, 40) };
-      await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64), commish }) }); // public path: never a test league
+      for (let i = 0; ; i++) { // P15-E: a used or deleted code is never handed out again
+        const r: any = await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64), commish }) }).then((x) => x.json()).catch(() => null); // public path: never a test league
+        if (r?.ok && !r.taken) break;
+        if (i === 3) return Response.json({ ok: false, error: "busy", message: "Couldn't create the league. Try again in a moment." }, { status: 503 });
+        code = genCode(5);
+      }
       return Response.json({ ok: true, code, adminSecret, commissioner: !!commish });
     }
     const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link|readiness|commish|start)$/); // LGDASH9: + start
@@ -4742,7 +4753,7 @@ const app = {
       // commissioner loses rights on the very next request) and forwarded as x-league-acct. A client-sent
       // x-league-acct is never forwarded.
       const lAcct = request.headers.get("x-account-id") && action !== "info" ? await accountAuth(env, request) : null;
-      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "", "x-league-client": request.headers.get("x-league-client") || "", "x-league-acct": lAcct?.id || "", "x-gs-ctx": request.headers.get("x-gs-ctx") === "golfer" ? "golfer" : "" }; // CTX9 context
+      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "", "x-league-client": request.headers.get("x-league-client") || "", "x-league-acct": lAcct?.id || "", "x-gs-ctx": ((c) => (c === "golfer" || c === "mgmt" ? c : ""))(request.headers.get("x-gs-ctx")) }; // CTX9 context
       if (action === "commish" && request.method === "POST") {
         if (!lAcct) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to do that." }, { status: 401, headers: { "cache-control": "no-store" } });
         const b = await request.json<any>().catch(() => ({}));
@@ -5064,13 +5075,17 @@ const app = {
       if (!ca) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to create a Ryder Cup." }, { status: 401, headers: { "cache-control": "no-store" } });
       if (await softLimited(env, [{ key: "cup-create:acct:" + ca.id, windowMs: 3600000, max: 20 }])) return RL_TOO_MANY("Ryder Cups were created"); // GAP-4f: 20 an hour per account, fail open
       const cfg = await request.json<any>().catch(() => ({}));
-      const code = genCode();
+      let code = genCode();
       const adminToken = genCode(20);
-      const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code));
       // [COMMISH] the signed-in creator becomes the lead commissioner ACCOUNT; `adminToken` is that account's own
       // commissioner credential. (Legacy signed-out Cups created before P10 keep their shared token.)
       const commish = { acct: ca.id, name: String(cfg?.creatorName || "").slice(0, 40) };
-      await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, commish, owner: null, env: "prod" }) }); // trusted fields last; COURSE-COMP: a public Cup is always golfer-organized
+      for (let i = 0; ; i++) { // P15-E: a used or deleted code is never handed out again
+        const r: any = await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, commish, owner: null, env: "prod" }) }).then((x) => x.json()).catch(() => null);
+        if (r?.ok && !r.taken) break;
+        if (i === 3) return Response.json({ ok: false, error: "busy", message: "Couldn't create the Ryder Cup. Try again in a moment." }, { status: 503 });
+        code = genCode();
+      } // trusted fields last; COURSE-COMP: a public Cup is always golfer-organized
       return Response.json({ code, adminToken, commissioner: !!commish });
     }
     // [COMMISH] commissioner management for a Cup — account-authenticated; the verified id is forwarded, never a client id.

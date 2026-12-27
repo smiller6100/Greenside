@@ -284,6 +284,14 @@ export class Organization implements DurableObject {
     if (path.endsWith("/__test_fail_meta") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._failMeta = Number(b.n) || 0; return Response.json({ ok: true }); }
     if (path.endsWith("/__test_rev_hold") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._revHold = !!b.on; return Response.json({ ok: true }); }
 
+    // P15-E — Worker-internal: a list read found an entry whose own object says the event was deleted. Nothing else calls it.
+    if (path === "/event-heal" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const n = await this.dropEvent(String(b.type || ""), String(b.code || ""));
+      if (n) await this.eventAudit({ by: "", action: "delete.finish", type: String(b.type || ""), code: String(b.code || ""), name: n });
+      return Response.json({ ok: true, removed: n ? 1 : 0 });
+    }
+
     // Read the dashboard view — any member may view.
     if (path.endsWith("/get")) {
       const role = members[this.actor(request)];
@@ -302,7 +310,7 @@ export class Organization implements DurableObject {
       const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
       const paceWdEpoch = (await this.ctx.storage.get<number>("paceWdEpoch")) || 0; // WS-CID — in-flight re-check baseline
       const displayCourse = (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null; // DISPLAY-B
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, displayCourses: await this.displayCourses(), staffRev: intentStatus(await this.staffRevIntents()), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P13: test club only
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, displayCourses: await this.displayCourses(), staffRev: intentStatus(await this.staffRevIntents()), ...(can(role, "manageEvents") ? { eventAudit: ((await this.ctx.storage.get<any[]>("evAudit")) || []).slice(0, 60) } : {}), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P15-E: who deleted which event; P13: test club only
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -716,6 +724,7 @@ export class Organization implements DurableObject {
       if (await this.ctx.storage.get<boolean>("resetting")) return Response.json({ ok: false, error: "reset-in-progress" }, { status: 409 });
       const b = await request.json<any>().catch(() => ({}));
       if (!b || !b.code || !b.type) return this.bad("missing");
+      if (((await this.ctx.storage.get<Record<string, number>>("evDel")) || {})[`${b.type}:${b.code}`]) return Response.json({ ok: false, error: "deleted" }, { status: 409 }); // P15-E: a deleted event never comes back
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
       if (!events.some((e) => e.code === String(b.code))) {
         // Child events inherit the org's env classification — a test org can only own test events.
@@ -723,6 +732,17 @@ export class Organization implements DurableObject {
         await this.ctx.storage.put("events", events.slice(0, 2000));
       }
       return Response.json({ ok: true, env: meta.env });
+    }
+
+    // P15-E — the event itself is deleted (its own object checked the permission and said so): take it off the club's
+    // list, with its registration links and ranger marks, and record who did it. Repeatable.
+    if (path === "/event-delete" && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({})), type = String(b?.type || ""), code = String(b?.code || "").toUpperCase();
+      if (!["league", "cup", "outing", "tournament"].includes(type) || !code) return this.bad("missing");
+      const was = await this.dropEvent(type, code);
+      if (was) await this.eventAudit({ by: this.actor(request), role: String(actorRole), action: "delete", type, code, name: String(b.name || was).slice(0, 80), counts: b.counts && typeof b.counts === "object" ? b.counts : undefined });
+      return Response.json({ ok: true, removed: was ? 1 : 0 });
     }
 
     // Set / edit an event's optional schedule (A.1). Authorized editing: requires manageEvents. Clears
@@ -850,6 +870,28 @@ export class Organization implements DurableObject {
     }
 
     return new Response("Not found", { status: 404 });
+  }
+
+  // ---- P15-E: deleted events ----
+  private async dropEvent(type: string, codeIn: string): Promise<string> {
+    const code = codeIn.toUpperCase(), s = this.ctx.storage;
+    const events = (await s.get<EventRef[]>("events")) || [], hit = (e: EventRef) => e.type === type && String(e.code).toUpperCase() === code;
+    const ev = events.find(hit), gone = (await s.get<Record<string, number>>("evDel")) || {};
+    const w: Record<string, unknown> = {}, id = `${type}:${code}`;
+    if (!gone[id]) { gone[id] = Date.now(); w.evDel = Object.fromEntries(Object.entries(gone).sort((a, b) => b[1] - a[1]).slice(0, 1500)); }
+    if (ev) w.events = events.filter((e) => !hit(e));
+    const links = (await s.get<Record<string, { code: string; nonce: number }>>("reglinks")) || {}, dead = Object.keys(links).filter((k) => links[k].code.toUpperCase() === code);
+    if (dead.length) { for (const k of dead) delete links[k]; w.reglinks = links; }
+    for (const key of ["ranger", "rangerSeen"]) {
+      const m = (await s.get<Record<string, any>>(key)) || {}, ks = Object.keys(m).filter((k) => k.startsWith(code + ":"));
+      if (ks.length) { for (const k of ks) delete m[k]; w[key] = m; }
+    }
+    if (Object.keys(w).length) await s.put(w); // one write: the list, its links and the refusal to list it again
+    return ev ? ev.name || code : "";
+  }
+  private async eventAudit(e: { by: string; role?: string; action: string; type: string; code: string; name: string; counts?: any }): Promise<void> {
+    const l = (await this.ctx.storage.get<any[]>("evAudit")) || []; l.unshift({ at: Date.now(), ...e });
+    await this.ctx.storage.put("evAudit", l.slice(0, 300));
   }
 
   // ---- GAP3: display courses + display push ----
