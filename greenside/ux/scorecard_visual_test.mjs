@@ -21,7 +21,7 @@ const bundle = join(ROOT, "ux", "_scard_bundle.js");
 await build({ entryPoints: [join(ROOT, "ux", "_scard_harness.tsx")], bundle: true, format: "iife", outfile: bundle, logLevel: "silent",
   loader: { ".tsx": "tsx" }, jsx: "automatic" });
 const js = readFileSync(bundle, "utf8");
-const css = readFileSync(join(ROOT, "src", "styles.css"), "utf8");
+const css = ["styles.css", "p14_score.css"].map((f) => readFileSync(join(ROOT, "src", f), "utf8")).join("\n"); // in main.tsx order
 const html = (appearance) => `<!doctype html><html data-appearance="${appearance}"><head><meta charset="utf8">
 <style>${css}</style><style>body{margin:0;padding:16px;background:var(--cream);} #root{max-width:430px;margin:0 auto;}</style></head>
 <body><div id="root"></div><script>${js}</script></body></html>`;
