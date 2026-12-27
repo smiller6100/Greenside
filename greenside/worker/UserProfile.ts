@@ -1,5 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 import { svNewlyInvalid } from "./svRecord.ts"; // WS-SV
+import { mergeSim } from "../src/lib/simRecord.ts";
 import { friendsPeer, friendsOwn } from "./friends.ts"; // Workstream G
 import { inviteObject, invitesOwn } from "./invites.ts"; // P13-H
 import { planObject, plansOwn } from "./plays.ts"; // P13-K
@@ -357,6 +358,13 @@ export class UserProfile implements DurableObject {
       if (request.headers.get("x-sv-validate") === "1") {
         const bad = svNewlyInvalid(snap, existing);
         if (bad.length) return Response.json({ ok: false, error: "stats-invalid", reason: "putts-exceed", cells: bad }, { status: 422 });
+      }
+      // A simulator round carried on by two phones: each hole's later entry is kept, whichever copy arrives last.
+      if (existing?.sim && snap.sim && !tomb) {
+        const later = shouldReplace(existing, snap), m: any = mergeSim(later ? snap : existing, later ? existing : snap);
+        if (m === existing) return Response.json({ ok: true, kept: true });
+        await this.ctx.storage.delete(other); await this.ctx.storage.put(ns, m);
+        return Response.json({ ok: true });
       }
       if (existing && !shouldReplace(existing, snap)) return Response.json({ ok: true, kept: true });
       // STATS9 — a finished self-scored round stays finished: a newer client snapshot taken before End round (another

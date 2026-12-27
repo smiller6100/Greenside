@@ -22,7 +22,7 @@ const PublicSignup = lazyScreen(() => import("./screens/PublicSignup"));
 const GroupCheckin = lazyScreen(() => import("./screens/GroupCheckin"));
 const JoinOuting = lazyScreen(() => import("./screens/JoinOuting"));
 const ImportRound = lazyScreen(() => import("./screens/ImportRound"));
-const SimRound = lazyScreen(() => import("./screens/SimRound")); // Package 13 M: simulator golf
+const SimRound = lazyScreen(() => import("./screens/SimRound")); // Package 13 M: a saved or running simulator round; "#/import/sim" alone is Add a past round, switched on
 const MyBag = lazyScreen(() => import("./components/MyBag"));
 const Friends = lazyScreen(() => import("./screens/Friends"));
 const Invite = lazyScreen(() => import("./screens/Invite")); // P13-H
@@ -108,7 +108,7 @@ export default function App() {
     if (hash.startsWith("#/tv/")) return <ClubTv key={hash} />; // F-D — public clubhouse display (display key, no sign-in)
     if (hash.startsWith("#/pace-share/")) return <PaceShare key={hash} />; // F2 — share a round's pace with a club
     if (hash.startsWith("#/admin")) return <CourseDataAdmin />; // P12 §3 — platform Course Data Admin (own full-screen shell)
-    if (imp && hash.startsWith("#/import/sim")) return <SimRound key={hash} />;
+    if (imp && hash.startsWith("#/import/sim/")) return <SimRound key={hash} />;
     if (hash.startsWith("#/i/")) return <Invite key={hash} />;
     if (hash.startsWith("#/play")) return <Play key={hash} />;
     if (imp) return <ImportRound key={hash} />;

@@ -305,6 +305,7 @@ gate	ux/p11_mapper_app_test.mjs	8	20
 gate	ux/wsg_brand_app_test.mjs	23	126
 gate	ux/wsg_friends_app_test.mjs	11	62
 gate	ux/sim_app_test.mjs	19	123
+gate	ux/sim_live_app_test.mjs	40	120
 gate	ux/p13_play_app_test.mjs	15	55
 gate	ux/privx_signup_app_test.mjs	65	12
 gate	ux/gap1_holeview_app_test.mjs	18	71

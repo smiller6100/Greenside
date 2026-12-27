@@ -10,6 +10,11 @@ export const SimIcon = ({ size = 14 }: { size?: number }) => <MonitorPlay size={
 const fmtPar = (n: number) => (n > 0 ? `+${Math.round(n)}` : n < 0 ? `${Math.round(n)}` : "E");
 const fmtDay = (t: number) => (t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
 
+/** The one switch that makes a round a simulator round: starting one (Home) and adding a past one (Add a past round). */
+export function SimSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return <label className="fr-toggle sim-switch"><SimIcon size={18} /><span>Simulator round<small>Kept out of your handicap</small></span><input type="checkbox" role="switch" className="gs-switch" data-testid="sim-switch" checked={on} onChange={(e) => onChange(e.target.checked)} /></label>;
+}
+
 /** A saved simulator round, opened from History. `snap` is the opened record (lib/simRecord openSim). */
 export function SimDetail({ snap }: { snap: any }) {
   const s = snap.sim, set = simSettings(s);
@@ -19,7 +24,6 @@ export function SimDetail({ snap }: { snap: any }) {
       {isSimTotalOnly(snap)
         ? <div className="sim-total" data-testid="sim-total-card"><b>{s.gross}</b>{s.par != null && <em>{fmtPar(s.gross - s.par)}</em>}<span>{s.holes} holes, total only</span></div>
         : <RoundSnapshot snap={snap} board={false} partialNote={<p className="scard-note">Blank holes were not recorded.</p>} />}
-      <p className="hint left">Not counted in your outdoor handicap or records.</p>
     </div>
   );
 }

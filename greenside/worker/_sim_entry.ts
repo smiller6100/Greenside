@@ -9,3 +9,4 @@ export { personalBests } from "../src/lib/highlights";
 export { roundDiffs, estimateHandicap } from "../src/lib/golf";
 export { intakeSim } from "./simIntake";
 export { scanSimCard, readSimReply, SIM_PROMPT } from "./simScan";
+export { resumableRounds } from "../src/lib/homeResume";

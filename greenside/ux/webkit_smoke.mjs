@@ -224,9 +224,9 @@ try {
   });
 
   await part("H", "a simulator round by hand", async () => {
-    await A.go("#/"); await A.tap(T("home-sim")); await A.has(T("sim-manual")); await A.screen("H ways to enter"); await A.tap(T("sim-manual")); await A.tap(T("sim-side-front"));
+    await A.go("#/import"); await A.tap(".sim-switch"); await A.has(T("sim-manual")); await A.screen("H ways to enter"); await A.tap(T("sim-manual")); await A.tap(T("sim-side-front"));
     await A.tap('input[aria-label^="Hole 1"]'); for (const c of "565454474") await A.keys(c); ok(await A.js(() => [...document.querySelectorAll('input[aria-label^="Hole "]')].map((e) => e.value).join("")) === "565454474", "H: typing moves from hole to hole");
-    await A.type(T("sim-course"), "Cedar Mesa"); await A.pick(T("sim-date"), day(-3)); await A.screen("H scores"); await A.tap(T("sim-save")); ok(await A.has(T("sim-detail")) && /Simulator/.test(await A.text(T("sim-detail"))) && /44/.test(await A.text(T("sim-detail"))), "H: the round is saved with its total, 44, and says Simulator"); await A.screen("H saved");
+    await A.tap(T("sim-course")); await A.type(".cp-sheet .ag-search input", "Cedar Mesa"); await A.tap(".cp-sheet .ag-guest"); await A.pick(T("sim-date"), day(-3)); await A.screen("H scores"); await A.tap(T("sim-save")); ok(await A.has(T("sim-detail")) && /Simulator/.test(await A.text(T("sim-detail"))) && /44/.test(await A.text(T("sim-detail"))), "H: the round is saved with its total, 44, and says Simulator"); await A.screen("H saved");
     await A.go("#/history"); ok(await A.says("body", /Cedar Mesa/), "H: it is in History"); await A.screen("H history"); await A.go("#/stats"); await sleep(600); await A.screen("H my stats");
   });
 
