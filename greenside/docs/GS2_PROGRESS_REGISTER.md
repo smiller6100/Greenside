@@ -19,6 +19,9 @@ Found on the way and repaired: after a golfer corrected their tee, the phone's H
 
 **Test expectations changed:** none was relaxed. `integrity3_league` deleted a season whose week had been final and reopened; it now proves that is refused, and deletes a season that was never final. `package_a_history` gives its rounds a scorecard and adds that one without a card is not used.
 
+**Results (2026-12-27, one full run on the final application code).** Regression under CPU load 15,178 / 0, 265 suites. Browser gates 153 of 154 in one run, 38,898 checks with the last repaired and run again; accessibility 205 / 0; premium 10,800 / 0; WebKitGTK 113 / 0 (Linux WebKit, not an iPhone); type check no new errors.
+The one that failed was a check that read the invitation card, which also names the tournament, before the tournament had opened (`ux/p13_play_app_test.mjs`). Reproduced; it now waits for the tournament itself and proves more than before. GitHub runs all of it again on the exact commit.
+
 **Limits.** The stored earlier result of a reopened week or Cup has no screen. Nothing automatic can show that Ironwood's Meath 5 and 8 are wrong. Physical iPhone: not tested.
 
 ## Package 15: independent review corrections (development only; NOT deployed)
