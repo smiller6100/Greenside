@@ -163,7 +163,6 @@ async function run() {
   ok(!(await adm(L, "event.reopen", { eventId: ev.id, ifRev: E.rev }, V2)).ok, "reopen without a reason is refused");
   ok((await adm(L, "event.reopen", { eventId: ev.id, ifRev: E.rev, reason: "Scorecard error found" }, V2)).ok, "reopen with a reason");
 
-  ok((await adm(L, "season.delete", { seasonId: sid })).code === "reason_required" && (await st(L)).seasons.some((x) => x.id === sid), "deleting a season with cards needs a reason (season kept)");
   // ---- mandatory revisions + concurrent mutations ----
   E = await evOf(L, ev.id);
   ok((await adm(L, "result.remove", { eventId: ev.id, memberId: ann.memberId, reason: "No revision sent" }, V2)).code === "rev_required", "current client: a recovery action without the week revision is refused");
@@ -176,15 +175,22 @@ async function run() {
 
   // ---- deleting weeks / seasons that hold cards ----
   E = await evOf(L, evPast.id);
-  r = await adm(L, "event.delete", { eventId: evPast.id, ifRev: E.rev }, V2);
-  ok(r.code === "reason_required" && await evOf(L, evPast.id), "deleting a week that holds cards needs a reason (week kept)");
-  r = await adm(L, "event.delete", { eventId: evPast.id, ifRev: E.rev, reason: "Duplicate week" }, V2);
+  ok((await adm(L, "event.delete", { eventId: evPast.id }, V2)).code === "rev_required" && await evOf(L, evPast.id), "deleting a week without its revision is refused (week kept)");
+  r = await adm(L, "event.delete", { eventId: evPast.id, ifRev: E.rev }, V2); // P15-E: routine deletion asks for no reason
   S = await st(L);
   const del = (S.leagueHistory || []).find((a) => a.op === "event.delete");
-  ok(r.ok && !S.events.some((e) => e.id === evPast.id) && del?.reason === "Duplicate week" && /Cy Park/.test(del.detail || ""), "with a reason it is deleted, and the LEAGUE history keeps the reason and the cards it held");
+  ok(r.ok && !S.events.some((e) => e.id === evPast.id) && !del?.reason && !!del?.by && del.at > 0 && /Last week/.test(del.detail || "") && /Cy Park/.test(del.detail || ""), "it is deleted without typing a reason, and the LEAGUE history records who, when, which week and the cards it held");
   const evEmpty = (await adm(L, "event.save", { event: { seasonId: sid, date: addDays(today, 7), holes: 18, name: "Empty" } })).events.find((e) => e.name === "Empty");
   ok((await adm(L, "event.delete", { eventId: evEmpty.id, ifRev: evEmpty.rev }, V2)).ok, "an empty week deletes without a reason");
   ok(!(await get(`/api/league/${L.code}/state`, bo.H)).leagueHistory, "the league history is admin-only");
+  // P15-E — a season that holds cards: no reason typed; recorded with its name, its weeks and the cards
+  const evCard = (await adm(L, "event.save", { event: { seasonId: sid, date: today, holes: 18, name: "Held" } })).events.find((e) => e.name === "Held");
+  const R4 = await makeRound([{ id: "c4", name: "Cy Park" }], [["c4", flat(4)]]);
+  await post(`/api/league/${L.code}/submit`, { roundCode: R4.code, eventId: evCard.id, ifRev: evCard.rev, assign: { c4: "m:" + cy.memberId }, reason: "Fixture card" }, { ...L.A, ...V2 });
+  const held = (await st(L)).events.filter((e) => e.seasonId === sid && Object.keys(e.results || {}).length).length;
+  r = await adm(L, "season.delete", { seasonId: sid }); S = await st(L);
+  const sd = (S.leagueHistory || []).filter((a) => a.op === "season.delete").pop();
+  ok(held > 0 && r.ok && !S.seasons.some((x) => x.id === sid) && !S.events.some((e) => e.seasonId === sid) && !!sd?.by && sd.at > 0 && /week\(s\)/.test(sd.detail || "") && /1 card\(s\)/.test(sd.detail || ""), "a season with cards is deleted without a reason, and the league history keeps who, when and what it held: " + (sd?.detail || "").slice(0, 120));
 }
 try { await run(); } catch (e) { FAIL++; console.log("  FAIL: exception", e?.stack || e); }
 await mf.dispose();

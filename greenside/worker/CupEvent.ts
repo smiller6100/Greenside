@@ -28,7 +28,8 @@ import {
   type CourseSnapshot,
 } from "./competition";
 import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
-import { accountsGovern, tokenOwner, seedLead, entryOf } from "./commissioners"; // [COMMISH]
+import { accountsGovern, tokenOwner, seedLead, entryOf, listOf as commishOf } from "./commissioners"; // [COMMISH]
+import { TOMB, againRes, clubOnly, goneRes, notYours, organizerBy, purgeAllBut, reasonOf, staffMayDelete, type Tomb } from "./compDelete"; // P15-E
 import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
 import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck, type GrantPresenter } from "./facsec8"; // FACSEC8 (+ CTX9 presenter)
@@ -109,6 +110,7 @@ function pruneOps(l: OpLedger) {
 
 // R-SHARED-2 invites — clear, user-facing refusals (the client shows these verbatim).
 const INVITE_ONLY_MSG = "Joining this Cup is by invitation only. Ask the commissioner for an invite link.";
+const STAFF_NO_SEAT = "Course Management runs this Cup. To play in it, join with an invite from your own golfer account."; // P15-E
 const INVITE_BAD_MSG = "This invite link is no longer valid. Ask the commissioner for a new one.";
 const COMMISH_ONLY_MSG = "Only the commissioner can add or invite golfers.";
 type CupInvite = { token: string; createdAt: number };
@@ -235,12 +237,23 @@ export class CupEvent implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
+    // P15-E — a deleted Cup: its code answers "deleted" for good, whatever arrives late.
+    const tomb = await this.ctx.storage.get<Tomb>(TOMB);
+    if (tomb) {
+      this.gone = true; const p = url.hostname === "do" ? url.pathname : "";
+      if (tomb.purge) { await purgeAllBut(this.ctx.storage, [TOMB]); const { purge: _p, ...t } = tomb; await this.ctx.storage.put(TOMB, t); }
+      if (p === "/__delete") return againRes(tomb, await request.json<any>().catch(() => ({})));
+      if (p === "/__staff-revoke" || p === "/__sbx-purge") return Response.json({ ok: true, gone: true, dropped: 0 });
+      return goneRes("cup", request.method === "GET" ? 404 : 410); // 404 on a read: every app version already stops there
+    }
+    if (url.hostname === "do" && url.pathname === "/__delete" && request.method === "POST") return this.deleteCup(await request.json<any>().catch(() => ({})));
     // P14-C — Worker-internal: the day of this Cup, for an account that is on its roster or runs it.
     if (url.hostname === "do" && url.pathname === "/sched" && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({})), st = await this.ctx.storage.get<any>("state"), id = String(b.accountId || "");
       if (!st || !id) return Response.json({ ok: false }, { status: 404 });
-      const on = st.roster.some((r: any) => r.id === "acct_" + id) || (st.commissioners || []).some((c: any) => c.acct === id);
-      return Response.json(on ? { ok: true, on, name: st.name, date: st.finalizedAt ? null : st.date || null, course: st.course?.name || null } : { ok: true, on });
+      const on = st.roster.some((r: any) => r.id === "acct_" + id) || (!st.clubRun && (st.commissioners || []).some((c: any) => c.acct === id)); // P15-E: running a club's Cup is not taking part
+      const club = !!st.clubRun;
+      return Response.json(on ? { ok: true, on, club, name: st.name, date: st.finalizedAt ? null : st.date || null, course: st.course?.name || null } : { ok: true, on, club });
     }
     // Only the worker's own internal call (https://do/init from /api/cup/create) may initialise a Cup;
     // a forwarded public request (e.g. POST /api/cup/init) must not create one with a preset roster.
@@ -289,7 +302,7 @@ export class CupEvent implements DurableObject {
         }
         await this.ctx.storage.put("state", state);
       }
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, ...(existing ? { taken: true } : {}) });
     }
 
     // GAP-4a — a Cup of the GS2 Test Golf Club (test environment, owned by the test club) is tester-only. Golfer-facing
@@ -479,6 +492,8 @@ export class CupEvent implements DurableObject {
       if (state.finalizedAt) return Response.json({ ok: false, error: FINAL_MSG, reason: "finalized" }, { status: 409 });
       let changed = false;
       if (!existing) {
+        // P15-E — club staff access runs a Cup; it never seats its holder. They join from personal golf with an invite.
+        if (action === "join" && isGrantToken(b.token)) return Response.json({ ok: false, error: STAFF_NO_SEAT, reason: "staff-context" }, { status: 403 });
         if (action !== "join") return Response.json({ ok: false, error: "not-on-roster", message: "You're not on this Cup's roster yet. Ask the commissioner for an invite." }, { status: 404 });
         // A new account seat needs the Cup invite — or the commissioner's own admin token (the signed-in
         // commissioner adding themselves to play).
@@ -506,7 +521,7 @@ export class CupEvent implements DurableObject {
       const minted = !tokens[id];
       if (minted) tokens[id] = mintToken();
       // Persist roster + credential together (one atomic multi-key put) BEFORE acknowledging.
-      if (changed || minted) await this.ctx.storage.put(changed ? { state, playerTokens: tokens } : { playerTokens: tokens });
+      if (changed || minted) await this.keep(changed ? { state, playerTokens: tokens } : { playerTokens: tokens });
       if (changed) this.broadcast({ type: "state", state });
       else if (minted) this.broadcast({ type: "seatsChanged" });
       return Response.json({ ok: true, id, token: tokens[id], joined: !existing });
@@ -572,7 +587,38 @@ export class CupEvent implements DurableObject {
     await this.ctx.storage.put({ adminToken: "x" + [...b].map((x) => x.toString(16).padStart(2, "0")).join(""), fs8Retired: Date.now() });
   }
 
-  async save(state: CupState) { if (!state.finalizedAt) lockDecided(state, (sid) => sessionCourse(state, sid)); await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
+  // P15-E — delete the whole Cup: teams, sessions, matches, scores, chat, invitations and staff access. The tombstone and
+  // the removal of `state` are one write, so an older release finds no Cup here either.
+  async deleteCup(b: any): Promise<Response> {
+    const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") }), env = (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod";
+    const club = b.staff ? await staffMayDelete(this.env, owner, env, b.staff) : null; // asks another object: before the state is read
+    if (club && !club.ok) return club.res;
+    const by = club ? club.by : await organizerBy(String(b.acct || ""));
+    const raw = await this.ctx.storage.get<any>("state");
+    if (!raw) return Response.json({ ok: false, error: "not-found", message: "No Ryder Cup uses this code." }, { status: 404 });
+    const st: any = normalize(raw), acct = String(b.acct || "");
+    if (!club) {
+      if (owner.kind === "facility") return clubOnly("cup");
+      const may = accountsGovern(st) ? !!acct && commishOf(st).some((c) => c.acct === acct) : isCommissioner(await this.ctx.storage.get("adminToken"), b.token);
+      if (!may) return notYours("cup");
+    }
+    const board = cupBoardSummary(st);
+    const counts = { golfers: st.roster.length, sessions: st.sessions.length, matches: st.matches.length, live: board.live, final: !!st.finalizedAt };
+    if (b.confirm !== true) return Response.json({ ok: true, preview: true, name: st.name, counts });
+    const tomb: Tomb = { at: Date.now(), kind: "cup", name: st.name, env, facilityId: owner.kind === "facility" ? owner.facilityId : null, by, counts, ...reasonOf(b), purge: 1 };
+    this.gone = true;
+    await this.ctx.storage.transaction(async (t) => { await t.put(TOMB, tomb); await t.delete("state"); });
+    for (const ws of this.ctx.getWebSockets()) { try { ws.send(JSON.stringify({ type: "deleted" })); ws.close(4410, "deleted"); } catch { /* */ } }
+    await purgeAllBut(this.ctx.storage, [TOMB]); this._sbx = null;
+    const { purge: _p, ...done } = tomb; await this.ctx.storage.put(TOMB, done);
+    const accts = [...st.roster.map((r: any) => (String(r.id).startsWith("acct_") ? String(r.id).slice(5) : "")), ...commishOf(st).map((c) => c.acct)].filter(Boolean);
+    return Response.json({ ok: true, deleted: true, name: tomb.name, env, facilityId: tomb.facilityId, counts, accts });
+  }
+
+  async save(state: CupState) { if (!state.finalizedAt) lockDecided(state, (sid) => sessionCourse(state, sid)); await this.keep({ state }); this.broadcast({ type: "state", state }); }
+  // P15-E — a change that was already running when the Cup was deleted must not write it back.
+  gone = false;
+  async keep(w: Record<string, unknown>): Promise<void> { if (!this.gone) await this.ctx.storage.put(w); }
 
   // [F2 cup-pace] record a match's hole progression (server receipt time) when this Cup is attached to a club.
   _paceAttach: any = undefined;
@@ -855,7 +901,7 @@ export class CupEvent implements DurableObject {
         if (tokens[String(data.id)]) delete tokens[String(data.id)];
         const sc = await seatCodes(); delete sc[String(data.id)];
         const nn = await joinNonces(); delete nn[String(data.id)];
-        await this.ctx.storage.put({ state, playerTokens: tokens, seatCodes: sc, joinNonces: nn });
+        await this.keep({ state, playerTokens: tokens, seatCodes: sc, joinNonces: nn });
         this.broadcast({ type: "state", state });
         return;
       }
@@ -904,6 +950,7 @@ export class CupEvent implements DurableObject {
           if (state.roster.length >= 64) { res("full"); continue; }
           const acct = acctOf(raw);
           if (acct && !exists[acct]) { res("unknown-account"); continue; }
+          if (acct && fs8.staff?.acct === acct) { res("staff-self"); continue; } // P15-E: staff access never seats its holder
           const id = acct ? "acct_" + acct : rid(14);
           const dupName = !acct && state.roster.some((r) => !r.id.startsWith("acct_") && r.name.trim().toLowerCase() === name.toLowerCase());
           if (state.roster.some((r) => r.id === id) || dupName) { res("duplicate", state.roster.find((r) => r.id === id)?.id || null); continue; }
@@ -923,7 +970,7 @@ export class CupEvent implements DurableObject {
           const keys = Object.keys(reqLog); if (keys.length > 40) for (const k of keys.sort((x, y) => reqLog[x].ts - reqLog[y].ts).slice(0, keys.length - 40)) delete reqLog[k];
           writes.rosterReqs = reqLog;
         }
-        if (Object.keys(writes).length) await this.ctx.storage.put(writes);
+        if (Object.keys(writes).length) await this.keep(writes);
         try { ws.send(JSON.stringify({ type: "rosterAdded", reqId: reqId || null, ...outcome })); } catch { /* */ }
         if (added) this.broadcast({ type: "state", state });
         return;
@@ -1062,6 +1109,7 @@ export class CupEvent implements DurableObject {
         if (!existing && !isAdmin && ((state.matches || []).some((mt) => mt.sideA.includes(id) || mt.sideB.includes(id)) || state.captains.A === id || state.captains.B === id)) return jdeny(409, "That join request wasn't valid.", "seat-retired");
         // P10-A2: a golfer adds THEMSELVES only with a GS2 account (the authenticated /account route). The shared invite
         // no longer mints guest seats; the commissioner can still seat a golfer, and existing seats are untouched.
+        if (!existing && fs8.staff) return jdeny(403, STAFF_NO_SEAT, "staff-context"); // P15-E
         if (!existing && !isAdmin && !isAcctId(id)) return jdeny(401, "Sign in to your GS2 account to join this Cup.", "account-required");
         if (!existing && !isAdmin) {
           const inv = await this.ctx.storage.get<CupInvite>("invite");
@@ -1091,7 +1139,7 @@ export class CupEvent implements DurableObject {
         if (!isAcctId(id) && shouldIssueToken(tokens, id)) { tokens[id] = mintToken(); bound = true; }
         const writes: Record<string, unknown> = { state, playerTokens: tokens };
         if (bound && nonce) { const nn = await joinNonces(); nn[id] = nonce; writes.joinNonces = nn; }
-        await this.ctx.storage.put(writes);
+        await this.keep(writes);
         if (bound) youare(id);
         this.broadcast({ type: "state", state });
         return;
@@ -1347,7 +1395,7 @@ export class CupEvent implements DurableObject {
           if (val != null && !mt.lockedHcps) lockMatchHcps(state, mt, sessionCourse(state, mt.sessionId)); // CUP9: versioned WHS calc, frozen per match
           const writes: Record<string, unknown> = { state };
           recordOp(writes); bumpRev(writes);
-          await this.ctx.storage.put(writes);
+          await this.keep(writes);
           this.broadcast({ type: "state", state });
           okAck({ rev: mt.rev });
           if (val != null) await this.cupProg(mt, hole).catch(() => {}); // [F2 cup-pace]
@@ -1402,7 +1450,7 @@ export class CupEvent implements DurableObject {
         }
         const writes: Record<string, unknown> = { state };
         recordOp(writes); bumpRev(writes);
-        await this.ctx.storage.put(writes);
+        await this.keep(writes);
         this.broadcast({ type: "state", state });
         okAck({ rev: mt.rev });
         return;

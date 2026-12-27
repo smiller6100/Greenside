@@ -145,6 +145,10 @@ const refused = (x) => x.s === 403 && x.error === "sandbox-auth" && x.sandbox ==
 { const A = await acct("Ann");
   const none = await J(await get("/api/account/leagues", null)), empty = await J(await get("/api/account/leagues", A));
   ok(none.s === 401 && empty.s === 200 && Array.isArray(empty.leagues) && empty.leagues.length === 0, `B: the league list needs the account; a new account's list is empty (${none.s}/${empty.s})`);
+  // P15-E: a club's league enters a golfer's own list only once that golfer is in it
+  const early = await J(await put("/api/account/league", A, { code: OL.code, name: "Ordinary League" }));
+  ok(early.s === 409 && early.error === "not-a-participant" && !(await J(await get("/api/account/leagues", A))).leagues.length, `B: a club's league this golfer has not joined is refused (${early.s} ${early.error})`);
+  await post(`/api/league/${OL.code}/join`, A, { name: "Ann", hcp: 9 });
   const p1 = await J(await put("/api/account/league", A, { code: PL.code, name: "Private League" })), p2 = await J(await put("/api/account/league", A, { code: OL.code, name: "Ordinary League" })), p1b = await J(await put("/api/account/league", A, { code: PL.code, name: "Private League" }));
   const l = await J(await get("/api/account/leagues", A));
   ok(p1.ok && p2.ok && p1b.ok && l.leagues.length === 2 && l.leagues[0].code === PL.code && l.leagues[1].code === OL.code && JSON.stringify(Object.keys(l.leagues[0]).sort()) === JSON.stringify(["code", "name", "ts"]), `B: two leagues are kept once each, newest first, as code + name + time only — never a roster credential (${JSON.stringify(l.leagues.map((x) => x.code))})`);

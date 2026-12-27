@@ -3,6 +3,7 @@
 import { sanitizeSponsors } from "./sponsorSanitize.ts"; // Workstream G
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
+import { deleteEventRound, TOMB, type Tomb } from "./compDelete.ts"; // P15-E
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { shotgunSlots } from "../src/lib/shotgun.ts"; // P11
 import { outingGroupLimit } from "../src/lib/outingGroups.ts";
@@ -249,7 +250,13 @@ export class GolfRound implements DurableObject {
     // retired round returns 410 so the Worker refuses to resurrect it.
     if (url.pathname.endsWith("/acct-resolve") && request.method === "GET") {
       const st: any = await this.ctx.storage.get("state");
-      if (st?.retired) return Response.json({ ok: false, error: "retired" }, { status: 410, headers: { "cache-control": "no-store" } });
+      if (st?.retired) {
+        // P15-E — the event was deleted, but the round a golfer played in it is still theirs: a phone that had not sent
+        // its copy yet may file it in that golfer's own history, bound to the place they held.
+        const t = await this.ctx.storage.get<Tomb>(TOMB), slot = t?.owners?.[String(request.headers.get("x-account") || "")];
+        if (t && slot) return Response.json({ ok: true, env: t.env, managed: true, owns: true, owner: slot, eventId: null, tournament: t.kind === "tournament", exists: true, sbx: await this.sbxOn() }, { headers: { "cache-control": "no-store" } });
+        return Response.json({ ok: false, error: "retired" }, { status: 410, headers: { "cache-control": "no-store" } });
+      }
       const env = String(st?.env || "prod");
       const managed = !!st?.outing;
       const account = String(request.headers.get("x-account") || "");
@@ -268,6 +275,7 @@ export class GolfRound implements DurableObject {
       return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament, exists: !!st, sbx: await this.sbxOn() }, { headers: { "cache-control": "no-store" } });
     }
 
+    if (url.hostname === "do" && url.pathname === "/__delete" && request.method === "POST") return deleteEventRound(this, await request.json<any>().catch(() => ({}))); // P15-E
     // Tournaments (T0/T1) — worker-internal tournament record + operations (worker/tournament.ts). Never reached by
     // the public round forward. Lives in THIS object so lifecycle/entry checks are atomic with scoring.
     if (url.pathname.includes("/tour/")) {
@@ -1615,7 +1623,7 @@ export class GolfRound implements DurableObject {
       const state = await this.ctx.storage.get<any>("state");
       // A.2f-F1 (preflight #1) — a retired outing serves NO ordinary HTTP state (scores/roster/leaderboard)
       // through the old link; only the fact that it is retired, so clients can show an ended state.
-      if (state?.retired) return Response.json({ retired: true }, { status: 410, headers: { "cache-control": "no-store" } });
+      if (state?.retired) return Response.json({ retired: true, ...(state.deleted ? { ok: false, error: "deleted", deleted: true } : {}) }, { status: 410, headers: { "cache-control": "no-store" } });
       return state ? Response.json(state) : new Response("Not found", { status: 404 });
     }
 

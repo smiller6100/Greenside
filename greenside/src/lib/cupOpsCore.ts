@@ -241,6 +241,14 @@ export async function cupOpsOverview(): Promise<{ rows: CupOpsRow[]; other: numb
 
 // ---- background flush: send a Cup's queued ops from anywhere in the app ----
 function wsUrl(code: string) { return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/cup/" + code; }
+// P15-E — the Cup itself was deleted (the server says so, not merely "unreachable"): its queued changes have nowhere to go.
+async function dropIfDeleted(C: string, ocode: string): Promise<void> {
+  try {
+    const d: any = await (await fetch(`/api/cup/${C}`)).json(); if (d?.error !== "deleted") return;
+    for (const e of await outbox.entriesFor(ocode)) await outbox.deleteOp(e.opId);
+    notifyCupOps();
+  } catch { /* asked again at the next flush */ }
+}
 const inflight = new Set<string>();
 const lastTry = new Map<string, number>();
 export async function flushCup(code: string, timeoutMs = 15000, minGapMs = 8000): Promise<number> {
@@ -266,6 +274,7 @@ export async function flushCup(code: string, timeoutMs = 15000, minGapMs = 8000)
         // GAP-4a — a test-club Cup hears nothing from a socket that has not proved an eligible tester account: prove it
         // first and send the queue once the Cup answers with its state.
         let waitState = false;
+        let heard = false;
         ws.onopen = () => {
           if (sbxCompKnown(C)) { const a = getAccount(); if (a) { try { ws.send(JSON.stringify({ type: "sbxHello", acctId: a.id, acctSecret: a.secret })); waitState = true; return; } catch { /* */ } } }
           sendAll();
@@ -279,6 +288,7 @@ export async function flushCup(code: string, timeoutMs = 15000, minGapMs = 8000)
           if (!waiting.size) finish();
         };
         ws.onmessage = (ev) => {
+          heard = true;
           try {
             const d = JSON.parse(String(ev.data));
             if (waitState && d.type === "state") { waitState = false; sendAll(); return; }
@@ -290,7 +300,7 @@ export async function flushCup(code: string, timeoutMs = 15000, minGapMs = 8000)
           } catch { /* */ }
         };
         ws.onerror = () => finish();
-        ws.onclose = () => finish();
+        ws.onclose = () => { if (!heard) void dropIfDeleted(C, ocode); finish(); };
       });
     } finally { inflight.delete(C); notifyCupOps(); }
     return sent;

@@ -95,6 +95,13 @@ export class UserProfile implements DurableObject {
       await this.ctx.storage.put("acctlog", log.slice(0, 60));
       return Response.json({ ok: true });
     }
+    // P15-E — a competition this account had listed was deleted (Worker-internal, after the event itself said so).
+    if (url.hostname === "do" && path === "/comp-gone" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({})), code = String(b.code || "").toUpperCase(), key = b.kind === "league" ? "leagues" : b.kind === "cup" ? "cups" : "";
+      if (key) { const l = await this.ctx.storage.get<any[]>(key); if (l?.some((c) => String(c.code).toUpperCase() === code)) await this.ctx.storage.put(key, l.filter((c) => String(c.code).toUpperCase() !== code)); }
+      else if (b.kind === "tournament" && (await this.ctx.storage.get("evt:t:" + code))) await this.ctx.storage.delete("evt:t:" + code);
+      return Response.json({ ok: true });
+    }
     if (url.hostname === "do" && path === "/lifecycle" && request.method === "GET") {
       if (!(await this.ctx.storage.get<string>("secret"))) return Response.json({ ok: false, error: "no-account" }, { status: 404 });
       let rounds = 0, shared = 0, testRounds = 0, friends = 0, reqIn = 0, reqOut = 0, blocked = 0, deleted = 0;

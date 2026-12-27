@@ -158,7 +158,7 @@ export async function registerTournament(code: string, name: string, hcpIndex: n
     opId = "dev:" + token.slice(0, 24);
   }
   try {
-    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}/register`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ name, hcpIndex, hcpSource, guestToken: token || undefined, opId: opId || undefined }) });
+    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}/register`, { method: "POST", headers: { ...authHeaders(), ...json, "x-gs-ctx": "golfer" /* P15-E: entering is the golfer's own act */ }, body: JSON.stringify({ name, hcpIndex, hcpSource, guestToken: token || undefined, opId: opId || undefined }) });
     const d: any = await r.json().catch(() => ({}));
     if (d.ok && !signedIn && d.pid) { try { localStorage.setItem(guestKey(code), JSON.stringify({ pid: d.pid, token })); } catch { /* */ } }
     return d;
@@ -229,7 +229,7 @@ export async function fetchTvTour(orgId: string, key: string | null): Promise<{ 
 
 export const ERR_TEXT: Record<string, string> = {
   "not-organizer": "Only the organizer can do that.", "not-private": "This event is run by its club.", // COURSE-COMP
-  offline: "You're offline. Try again when you have signal.", "not-found": "We couldn't find that tournament.",
+  offline: "You're offline. Try again when you have signal.", "not-found": "We couldn't find that tournament.", deleted: "This tournament was deleted.", "staff-context": "Enter from your own Tournaments page.",
   "registration-closed": "Registration has closed.", full: "The field is full.", "identity-required": "Sign in or register as a guest.",
   "account-required": "This tournament needs a GS2 account to register.", "bad-name": "Enter your name (at least 2 letters).",
   "reason-required": "Add a short reason — it goes in the event history.", "rules-frozen": "The rules are locked once play has started.",

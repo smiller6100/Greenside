@@ -34,7 +34,8 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
 
   const w = playWindow(ev, tz, now, { season, exception: meId ? ev.exceptions?.[meId] || null : null }); // LGSCHED9 window + makeup / advance
   const card = cardStatus(ev, meId, start, prog);
-  const block = startBlock({ ev, season, tz, now, member: me ? { ...me, accountId: data.meAcctMismatch ? "spot" : null } : null, acct: data.meAcctMismatch ? "this-phone" : null, started: !!start });
+  const managing = !!data.managing; // P15-E: Course Management runs the week; only what the week itself still needs is said
+  const block = startBlock({ ev, season, tz, now, member: managing ? { id: "-" } : me ? { ...me, accountId: data.meAcctMismatch ? "spot" : null } : null, acct: data.meAcctMismatch ? "this-phone" : null, started: !!start });
   const fmt = eventFormatOf(ev, season); // eventRulesOf: the event's locked / own rules, else the season's
   const rules = (ev.rulesLock?.rules || ev.final?.rules || null) as any;
   const game = gameName(rules?.gameId || ev.gameId || null);
@@ -61,7 +62,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
     if (!start || !(await askConfirm("The round itself stays in your History; you can start this week's round again.", { title: "Release this round from the league week?", confirmLabel: "Release round" }))) return;
     const r = await releaseLeagueRound(l, ev.id); if (!r.ok) void askNotice(r.message || "Couldn't release it. Try again."); onReload();
   };
-  const offlineSeat = start ? null : cachedSeat(l, ev.id);
+  const offlineSeat = start || managing ? null : cachedSeat(l, ev.id);
 
   // ---- the one next action ----
   let action: React.ReactNode = null, note: React.ReactNode = null;
@@ -81,12 +82,12 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
     action = card.state === "playing"
       ? big("Resume My Round", <Play size={20} aria-hidden="true" />, go, "lg9-resume")
       : big(card.state === "ready" ? "Submit my card" : "Fix and submit again", <Send size={20} aria-hidden="true" />, () => openRound(start.roundCode, { submit: true }), "lg9-submit");
-  } else if (!block) {
+  } else if (!block && !managing) {
     action = big("Start My Round", <Play size={20} aria-hidden="true" />, go, "lg9-start");
   } else if (offlineSeat) {
     action = big("Resume My Round", <Play size={20} aria-hidden="true" />, () => openRound(offlineSeat.roundCode), "lg9-resume");
   }
-  if (block && !start && card.state === "none") {
+  if (block && !start && card.state === "none" && (!managing || ["no_course", "course_incomplete", "holes_mismatch"].includes(block.code))) {
     const fix = block.code === "not_member" && onJoin ? <button className="lgx-btn primary-ish" onClick={onJoin} data-testid="lg9-join">Add me to the roster</button>
       : (block.code === "no_course" || block.code === "course_incomplete" || block.code === "holes_mismatch") && admin && onEditWeek ? <button className="lgx-btn primary-ish" onClick={onEditWeek} data-testid="lg9-setcourse">Set the course</button>
       : block.code === "account_mismatch" ? <a className="lgx-btn" href="#/profile">Switch account</a>
@@ -100,7 +101,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
     ...group.partners.map((id) => (data.members || []).find((m: any) => m.id === id)?.name),
     ...group.subs.map((id) => (ev.subs || []).find((s) => s.memberId === id)?.name),
     ...group.guests.map((g) => g.name)].filter(Boolean) as string[];
-  const showGroup = !start && !block && card.state === "none";
+  const showGroup = !managing && !start && !block && card.state === "none";
 
   return (
     <section className={`lg9-week${compact ? " compact" : ""}`} aria-labelledby={`lg9-w-${ev.id}`} data-testid="lg9-week">
@@ -133,7 +134,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
       )}
       {start && card.state === "playing" && start.group && start.group.length > 0 && <p className="lg9-sub">Playing with {start.group.join(", ")}</p>}
       <div className="lg9-links">
-        {!start && card.state === "none" && !block && <button className="lgx-link muted-ish" onClick={() => setPlayed(true)}>Already played? Submit that round</button>}
+        {!managing && !start && card.state === "none" && !block && <button className="lgx-link muted-ish" onClick={() => setPlayed(true)}>Already played? Submit that round</button>}
         {start && card.state === "playing" && <button className="lgx-link muted-ish" onClick={release} data-testid="lg9-release">Not playing this round? Release it</button>}
       </div>
       {picker && <PartnersSheet ev={ev} data={data} startedIds={startedIds} value={group} onClose={() => setPicker(false)} onDone={(g) => { setGroup(g); setPicker(false); }} />}

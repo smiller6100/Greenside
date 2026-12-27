@@ -33,7 +33,7 @@ import { cachedSeats, openRound } from "../lib/leagueStart"; // LGDASH9
 import SeasonSetup from "../components/league/SeasonSetup"; // LGSCHED9
 import EventEditor from "../components/league/EventEditor"; // LGSCHED9
 import { EventPlayLine, TimingTag, eventWhen, eventBadges } from "../components/league/EventMeta"; // LGSCHED9
-import { askConfirm, askText, askNotice } from "../components/ui/ask9";
+import { askConfirm, askText, askNotice } from "../components/ui/ask9"; import DeleteComp from "../components/ui/DeleteComp"; import { forgetDeleted } from "../lib/compDelete"; // P15-E
 
 // P4 leagues — one screen for the whole league journey: list/create/join, then a league home with season
 // standings, the weekly schedule (event leaderboards per flight + each member's read-only card), and the roster.
@@ -59,6 +59,8 @@ const joinError = (e: string, name: string) => e === "claim_required" ? `${name}
   : e === "name_taken" ? `Someone named ${name} already joined this league. Ask the league admin for an invite link.`
   : e === "claim_invalid" ? "That invite link has expired or was already used. Ask the league admin for a new one."
   : e === "removed" ? "You were removed from this league. Ask the league admin to restore you."
+  : e === "deleted" ? "This league was deleted."
+  : e === "staff-context" ? "Course Management runs this league but doesn't play in it. Join from your own Leagues page."
   : e === "account_in_use" ? "Your account is already linked to another spot in this league." : "Couldn't join. Try again.";
 function seasonSummary(s: Season): string {
   const parts = [fmtLabel(s.format), fmtRange(s.start, s.end)];
@@ -269,10 +271,11 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     if (!d.ok && FACSEC8_ERRS.has(d.error)) { setLoadErr("staff:" + d.error); setStaffMsg(d.message || ""); return; } // FACSEC8
     if (!d.ok && d.error === "sandbox-auth") { setLoadErr("testonly"); return; } // GAP-4a
     if (!d.ok && d.error === "account_mismatch") { setLoadErr("account"); return; } // P10-D
+    if (!d.ok && d.error === "deleted") { setData(null); setLoadErr("deleted"); forgetDeleted({ kind: "league", code: l.code }); return; } // P15-E
     if (!d.ok) { setLoadErr("denied"); return; }
     setLoadErr(""); setData(d);
     // A: associate this device's signed-in account with the spot it holds (once; server-verified).
-    if (d.me && !d.meAccount && getAccount()) linkAccount(cred).catch(() => {});
+    if (d.me && !d.meAccount && !l._mgmt && getAccount()) linkAccount(cred).catch(() => {});
     // E: leagues created before time zones existed get the admin device's zone (dates are checked in it).
     if (d.role === "admin" && !d.league?.tz) { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz) leagueAdmin(cred, "league.settings", { tz }).then((r) => { if (r?.ok) setData(r); }); } catch { /* */ } }
   };
@@ -302,17 +305,6 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     if (!j.ok) { setLoadErr("denied"); void askNotice(j.error === "name_taken" || j.error === "claim_required" ? `${myName()} is already on this league's roster. Ask the league admin for your invite link.` : joinError(j.error, myName())); return; }
     const next = { ...me, memberId: j.memberId, memberToken: j.memberToken };
     rememberLeague(next); setMe(next); load(next); // CTX9: remember() keeps participation only (a grant is never written to the personal list)
-  };
-  // CTX9 — staff running a club league from Course Management take a roster spot explicitly (server join, linked to their
-  // account). The league then also appears in their personal list, as a golfer, without admin power there.
-  const [joining, setJoining] = useState(false);
-  const playToo = async () => {
-    setJoining(true);
-    const j = await joinLeague(l.code, myName());
-    setJoining(false);
-    if (!j.ok) { void askNotice(joinError(j.error, myName())); return; }
-    const next = { ...me, memberId: j.memberId, memberToken: j.memberToken };
-    rememberLeague({ code: l.code, name: data?.league?.name || l.name, memberId: j.memberId, memberToken: j.memberToken }); setMe(next); load(next);
   };
   const copyCode = () => { navigator.clipboard?.writeText(l.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); };
 
@@ -347,6 +339,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               <button className="lgx-link" onClick={onLeave}>{l._mgmt ? "Close" : "Remove this league from my list"}</button>
             </div>
           )}
+          {loadErr === "deleted" && <div className="lgx-card" role="status"><p className="lgx-empty">This league was deleted.</p><button className="lgx-btn" onClick={onBack}>{l._mgmt ? "Back to Course Management" : "Back to leagues"}</button></div>}
           {loadErr === "account" && <AccountRequired title="This spot belongs to another GS2 account" body={`Your spot in ${l.name} is linked to a different GS2 account than the one on this device. Sign in to that account to open it.`} testId="league-account-mismatch" action="Switch account" />}
           {loadErr === "denied" && (
             <div className="lgx-card">
@@ -360,13 +353,17 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     );
   }
 
+  // P15-E — Course Management runs the league; it never plays in it. A manager's own roster spot, if they have one, is
+  // used from My leagues only.
+  const mine = l._mgmt ? { ...data, me: null, myStarts: {}, managing: true } : data;
+  const delLeague = admin ? <DeleteComp name={data.league.name} onDeleted={onBack} comp={l._mgmt ? { kind: "league", code: l.code, orgId: cmOrgOf(location.hash) || staffRec("league", l.code)?.orgId } : { kind: "league", code: l.code, token: me.adminSecret }} /> : null;
   const seasons: Season[] = data.seasons || [];
   const allMembers: any[] = data.members || [];
   const members: any[] = allMembers.filter((m) => !m.removedAt);
   const formers: any[] = allMembers.filter((m) => m.removedAt && !m.former);
   const nameOf = (id: string) => allMembers.find((m) => m.id === id)?.name || "Former member";
   // C: cards filed for ME by a playing partner, waiting for my confirmation.
-  const myPending = data.me ? events.filter((e) => e.pending?.[data.me] && !e.pending[data.me].isSub && !["offdate", "assisted", "unverified", "name_differs"].includes(e.pending[data.me].reason)) : []; // only cards the golfer can confirm; the rest wait for the commissioner
+  const myPending = mine.me ? events.filter((e) => e.pending?.[mine.me] && !e.pending[mine.me].isSub && !["offdate", "assisted", "unverified", "name_differs"].includes(e.pending[mine.me].reason)) : []; // only cards the golfer can confirm; the rest wait for the commissioner
 
   const seasonBar = seasons.length > 0 && season ? (
     <div className="lgx-season">
@@ -389,6 +386,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     <div className="lgx-card">
       <p className="lgx-empty">{admin ? "Set up the season: dates, scoring format, flights and points." : "The league admin hasn't set up a season yet."}</p>
       {admin && <button className="lgx-btn primary-ish" onClick={() => setSheet({ kind: "season" })}><Plus size={15} /> Set up season</button>}
+      {delLeague}
     </div>
   );
 
@@ -404,7 +402,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       <button className="lgx-btn sm" onClick={() => setEventId(myPending[0].id)}>Review</button>
     </div>
   ) : null;
-  const standingsCol = season && comp ? <StandingsPanel season={season} comp={comp} events={events} meId={data.me} /> : null;
+  const standingsCol = season && comp ? <StandingsPanel season={season} comp={comp} events={events} meId={mine.me} /> : null;
   const scheduleCol = season ? <SchedulePanel season={season} events={events} comp={comp} admin={admin} onOpen={(id) => setEventId(id)} onAdd={() => setSheet({ kind: "event" })} /> : null;
   // [COMMISH] who runs the league (everyone sees it; commissioners manage it) + roster badges.
   const cmList: any[] = data.commissioners || [];
@@ -420,23 +418,23 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     </div>
   );
   // [CLEAN8] "Remove from my leagues" moved here, into the league's membership settings, from under every tab.
-  const leaveNote = admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : data.commishMode === "club" ? "You can reopen it from Course management." : "This device holds the league's admin key — removing it here loses admin access on this device.") : "Your results stay in the league. You can rejoin with the league code.";
-  const membershipCol = <LeagueMembership name={data.league.name} note={leaveNote} warn={admin && data.commishMode !== "accounts" && data.commishMode !== "club"} onLeave={onLeave} />;
+  const leaveNote = admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : "This device holds the league's admin key — removing it here loses admin access on this device.") : "Your results stay in the league. You can rejoin with the league code.";
+  const membershipCol = l._mgmt ? null : <LeagueMembership name={data.league.name} note={leaveNote} warn={admin && data.commishMode !== "accounts" && data.commishMode !== "club"} onLeave={onLeave} />;
   // LGDASH9 — the landing view: this week + the one next action, my season, nearby standings, results, what's next.
-  const overviewCol = season && comp ? <LeagueOverview l={me} data={data} season={season} comp={comp} events={events} wide={wide}
-    onOpenWeek={(id) => setEventId(id)} onTab={(t) => setTab(t === "schedule" && wide ? "standings" : t)} onReload={() => load()} onJoin={relink}
+  const overviewCol = season && comp ? <LeagueOverview l={me} data={mine} season={season} comp={comp} events={events} wide={wide}
+    onOpenWeek={(id) => setEventId(id)} onTab={(t) => setTab(t === "schedule" && wide ? "standings" : t)} onReload={() => load()} onJoin={l._mgmt ? undefined : relink}
     admin={admin ? { addEvent: () => setSheet({ kind: "event" }), editEvent: (e) => setSheet({ kind: "event", ev: e }), season: () => setSheet({ kind: "season", season }), invite: () => setSheet({ kind: "share" }), file: (e) => setSheet({ kind: "file", ev: e }) } : null} /> : null;
-  const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={data.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
-    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) void askNotice(e); }} />{commishCol}{membershipCol}</>;
+  const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={mine.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
+    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) void askNotice(e); }} />{commishCol}{membershipCol}{delLeague}</>;
 
   return (
     <div className="gs"><div className="frame home lgx">{head}
       <div className="panel lgx-panel">
         {ev && season ? (
-          <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={data.me} nameOf={nameOf}
-            head={<WeekCard compact l={me} ev={ev} season={season} data={data} board={(comp?.boards?.[ev.id] || []).flatMap((b: any) => b.rows)} onReload={() => load()} onJoin={relink} onEditWeek={admin ? () => setSheet({ kind: "event", ev }) : undefined} />}
+          <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={mine.me} nameOf={nameOf}
+            head={<WeekCard compact l={me} ev={ev} season={season} data={mine} board={(comp?.boards?.[ev.id] || []).flatMap((b: any) => b.rows)} onReload={() => load()} onJoin={l._mgmt ? undefined : relink} onEditWeek={admin ? () => setSheet({ kind: "event", ev }) : undefined} />}
             onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })} onPairings={() => setSheet({ kind: "pairings", ev })} onFile={() => setSheet({ kind: "file", ev })}
-            onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; let reason = ""; if (cards) { reason = ((await askText(`Its ${cards} card${cards === 1 ? "" : "s"} are deleted too. Give the reason (kept in the league's history).`, { required: true, danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm("This can't be undone.", { danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" }))) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (!e) setEventId(null); else void askNotice(e); }}
+            onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; if (!(await askConfirm(`${cards ? `Its ${cards} card${cards === 1 ? " is" : "s are"} deleted too and the season standings change.` : "It has no cards."} Golfers' own rounds are kept.`, { danger: true, title: `Delete ${ev.name || `the ${fmtDay(ev.date)} event`}?`, confirmLabel: "Delete" }))) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) void askNotice(e); else setEventId(null); }}
             onRemoveResult={async (mid) => { const reason = ((await askText("Give the reason (kept in the week's history).", { required: true, danger: true, title: `Remove ${nameOf(mid)}'s result?`, confirmLabel: "Remove result" })) || "").trim(); if (!reason) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0, reason }); if (e) void askNotice(e); }}
             onRelock={async () => { const msg = "Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored."; let reason = ""; if (Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length) { reason = ((await askText(msg + " Give the reason (kept in the week's history).", { required: true, title: "Re-lock this week?", confirmLabel: "Re-lock" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm(msg, { title: "Re-lock this week?", confirmLabel: "Re-lock" }))) return; const e = await act("event.relock", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (e) void askNotice(e); }}
             onFinalize={async (fin) => {
@@ -451,9 +449,8 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
           <>
             {seasonBar}
             {pendingBanner}
-            {l._mgmt && ( /* CTX9 — say which context this is; staff who also play join as a golfer explicitly */
+            {l._mgmt && ( /* CTX9 — say which context this is */
               <CmStrip>
-                {!data.me && <button className="lgx-link ctx9-play" disabled={joining} onClick={playToo}>{joining ? "Joining…" : "I'm playing too"}</button>}
                 {data.me && <span className="ctx9-note">You also play: it's in My leagues</span>}
               </CmStrip>
             )}
@@ -479,7 +476,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
         </Sheet>
       )}
       {/* LGSCHED9: progressive season setup + schedule; event editor with windows, per-event rules, exceptions */}
-      {sheet?.kind === "season" && <SeasonSetup key={(sheet.season?.id || "new") + (sheet.template?.id || "")} season={sheet.season} template={sheet.template} seasons={seasons} events={data.events || []} today={data.league?.today || localDateOf(Date.now())} hasLocked={!!sheet.season && (data.events || []).some((e: LeagueEvent) => e.seasonId === sheet.season!.id && e.lock)} onClose={() => setSheet(null)} actFull={actFull} onSaved={(id) => { setSheet(null); if (id) setSeasonId(id); }} onDuplicate={(s) => setSheet({ kind: "season", template: s })} />}
+      {sheet?.kind === "season" && <SeasonSetup wholeLeague={delLeague} key={(sheet.season?.id || "new") + (sheet.template?.id || "")} season={sheet.season} template={sheet.template} seasons={seasons} events={data.events || []} today={data.league?.today || localDateOf(Date.now())} hasLocked={!!sheet.season && (data.events || []).some((e: LeagueEvent) => e.seasonId === sheet.season!.id && e.lock)} onClose={() => setSheet(null)} actFull={actFull} onSaved={(id) => { setSheet(null); if (id) setSeasonId(id); }} onDuplicate={(s) => setSheet({ kind: "season", template: s })} />}
       {sheet?.kind === "event" && season && <EventEditor season={season} ev={sheet.ev ? events.find((e) => e.id === sheet.ev!.id) || sheet.ev : undefined} members={members} today={data.league?.today || localDateOf(Date.now())} eventIds={(data.events || []).map((e: LeagueEvent) => e.id)} onClose={() => setSheet(null)} actFull={actFull} />}
       {sheet?.kind === "subs" && season && <SubsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} onClose={() => setSheet(null)} act={act} nameOf={nameOf} />}
       {sheet?.kind === "member" && <MemberSheet m={members.find((x) => x.id === sheet.id)} code={l.code} season={season} curFlight={comp?.flights?.[sheet.id]} onClose={() => setSheet(null)} act={act} actFull={actFull} />}

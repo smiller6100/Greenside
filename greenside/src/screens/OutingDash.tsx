@@ -8,6 +8,7 @@ import { computeStandings, fmtToPar } from "../lib/golf";
 import { getAccount, authHeaders } from "../lib/account";
 import { EventGroup, useOpenGroups } from "../components/ui/EventGroup"; // P14-J
 import { hcpText, hcpUnset } from "../lib/hcp";
+import DeleteComp from "../components/ui/DeleteComp"; import { askDelete, type CompRef } from "../lib/compDelete"; // P15-E
 
 type Hole = { num: number; par: number; yards: number; si: number };
 type Tee = { name: string; total: number; holes: Hole[] };
@@ -32,6 +33,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
   const [updated, setUpdated] = useState(0);
   const openGroups = useOpenGroups();
   const codeRef = useRef("");
+  const [mine, setMine] = useState<CompRef | null>(null); // P15-E
 
   // New outing builder
   const [cQuery, setCQuery] = useState("");
@@ -55,8 +57,13 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
     setLoading(true); setErr("");
     try {
       const r = await fetch(`/api/round/${cc}`);
-      if (!r.ok) { setErr("No outing found for that code."); setState(null); }
-      else { setState(await r.json()); setUpdated(Date.now()); }
+      const d: any = await r.json().catch(() => null);
+      if (!r.ok || !d || d.deleted || d.retired) { setErr(d?.deleted ? "This outing was deleted." : "No outing found for that code."); setState(null); }
+      else {
+        setState(d); setUpdated(Date.now()); setMine(null);
+        // P15-E — a golfer's own outing: only whoever made it is offered "Delete" (the server says who that is).
+        if (d.outing && !d.orgId && !d.tournament) { const c: CompRef = { kind: "outing", code: cc, token: localStorage.getItem("gs:admin:" + cc) || undefined }; askDelete(c, false).then((x) => { if (x.preview && codeRef.current === cc) setMine(c); }); }
+      }
     } catch { setErr("Couldn't load that outing."); }
     setLoading(false);
   };
@@ -126,12 +133,13 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
     };
     try {
       const url = orgId ? `/api/org/${orgId}/outing` : "/api/round";
-      const headers = orgId ? { ...authHeaders(), "content-type": "application/json" } : { "content-type": "application/json" };
+      const headers = { ...authHeaders(), "content-type": "application/json" }; // P15-E: a one-off outing belongs to whoever made it
       const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(payload) });
       const d: any = await r.json();
       // [DESK8] one outing management dashboard: inside Course Management the new outing opens straight in its CM Outings
       // detail (registration, groups + check-in QRs, leaderboard, Live Course) instead of this older cockpit.
       if (d.code && embedded && orgId) { setCreating(false); location.hash = `#/org/outing/${orgId}/${d.code}`; return; }
+      if (d.code && !orgId && d.adminToken) try { localStorage.setItem("gs:admin:" + d.code, d.adminToken); } catch { /* */ }
       if (d.code) { codeRef.current = d.code; await load(d.code); setMode("watch"); }
       else setCMsg(d.error === "forbidden" ? "Your role can't create events for this organization." : d.message || "Couldn't create the outing.");
     } catch { setCMsg("Couldn't create the outing."); }
@@ -344,6 +352,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
               </div>
             )}
             {!standings.length && <p className="hint">No players yet.</p>}
+            {mine && <DeleteComp comp={mine} name={state.name || "Outing"} onDeleted={() => { setMine(null); setState(null); codeRef.current = ""; setMode("new"); }} />}
           </>
         )}
       </div>

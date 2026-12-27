@@ -987,7 +987,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                         <div className="roundrow" key={r.code}>
                           {delCode === r.code ? (
                             <div className="roundrow-del">
-                              <span>Delete this round?</span>
+                              <span>Delete {r.name || r.code}?</span>
                               <button className="delbtn" onClick={() => deleteMyRound(r.code)}>Delete</button>
                               <button className="ghostbtn sm" onClick={() => setDelCode("")}>Cancel</button>
                             </div>
