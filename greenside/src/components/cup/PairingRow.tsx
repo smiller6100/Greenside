@@ -8,6 +8,7 @@ import { X } from "lucide-react";
 import { matchResultFor, matchPointCapacity, isTeamBall } from "../../lib/cupState";
 import { matchStatus, formatPoints as fp } from "../../lib/matchStatus";
 import { markColor } from "../competition";
+import { hcpText } from "../../lib/hcp";
 
 export function sessionPairing(state: any, sessionId: string) {
   const ms = (state.matches || []).filter((m: any) => m.sessionId === sessionId);
@@ -33,7 +34,7 @@ export function PairingRow({ state, m, byId, onRemove }: { state: any; m: any; b
   const ms = matchStatus(matchResultFor(state, m, byId));
   const who = (ids: string[], side: "A" | "B") => (
     <span className="cupset-side"><i style={{ background: markColor(state.teams[side].color) }} aria-hidden="true" />
-      {ids.map((id, k) => <span key={id}>{k > 0 ? " & " : ""}{byId[id]?.name?.split(" ")[0] || "—"} <em>{m.lockedHcps?.[id] ?? byId[id]?.hcp ?? 0}</em></span>)}
+      {ids.map((id, k) => <span key={id}>{k > 0 ? " & " : ""}{byId[id]?.name?.split(" ")[0] || "—"} <em>{m.lockedHcps?.[id] ?? hcpText(byId[id], "–")}</em></span>)}
     </span>
   );
   const short = (x: "A" | "B") => teamPairLabels(String(state.teams.A.name || "A"), String(state.teams.B.name || "B"))[x];

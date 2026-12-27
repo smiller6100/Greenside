@@ -69,7 +69,10 @@ try {
   await firstRow.locator(".sa-grp").fill("3");
   await firstRow.locator("button[aria-label^='Add ']").evaluate((el) => el.click());
   await page.waitForTimeout(600);
-  const g3 = await page.$$eval(".sa-group", (n) => n.filter((x) => /Group 3/.test(x.querySelector(".sa-gtitle")?.textContent || "")).map((x) => x.textContent).join("|"));
+  // P14-J: groups start collapsed; open the new one to see who is in it
+  ok(await page.locator('.sa-group .eg-tog[aria-expanded="true"]').count() === 0, "groups start collapsed");
+  await page.locator(".sa-group", { hasText: "Group 3" }).locator(".eg-tog").evaluate((el) => el.click());
+  const g3 = await page.$$eval(".sa-group", (n) => n.filter((x) => /Group 3/.test(x.querySelector(".eg-head")?.textContent || "")).map((x) => x.textContent).join("|"));
   ok(who && g3.includes(who), `assigning a golfer creates a visible group with that golfer in it (${who})`);
   // auto-fill the rest
   await page.locator("button:has-text('Auto-fill unassigned')").evaluate((el) => el.click());
@@ -83,6 +86,7 @@ try {
   // handicaps are asked for only when the organizer turns them on; the controls are on a group's Details tab
   await page.locator(".sa-toggle", { hasText: "Handicaps" }).evaluate((el) => el.click());
   await page.locator(".sa-toggle.on", { hasText: "Handicaps on" }).waitFor({ timeout: 8000 });
+  await page.locator(".sa-group").first().locator(".eg-tog").evaluate((el) => el.click());
   await page.locator(".sa-group").first().locator(".sa-tab", { hasText: "Details" }).evaluate((el) => el.click());
   // F4 — handicaps unset after assignment: the panel flags how many need one
   ok(await page.$(".rm-count.warn"), "the panel flags golfers who still need a handicap");

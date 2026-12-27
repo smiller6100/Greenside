@@ -200,8 +200,12 @@ try {
   ok(await pg.locator(".tn-roster li").count() === 7, "Manage lists the 7-golfer field");
   ok((await pg.locator(".tn-wait").innerText()).includes("Gus Mora"), "waitlist shown in order");
   await pg.getByRole("button", { name: "Draw groups" }).click();
-  await pg.waitForFunction(() => [...document.querySelectorAll(".tn-ro-grp")].every((e) => /Grp/.test(e.textContent)));
-  ok(true, "groups drawn from Manage");
+  // P14-J: the drawn field is listed by group, collapsed; open them to check golfers in
+  await pg.waitForSelector(".tn-rgroups .eg");
+  ok(await pg.locator(".tn-rgroups .eg").count() === 2 && await pg.getByText("Not in a group").count() === 0, "groups drawn from Manage: two groups, nobody left out");
+  ok(await pg.locator('.tn-rgroups .eg-tog[aria-expanded="true"]').count() === 0, "the field's groups start collapsed");
+  for (const g of await pg.locator(".tn-rgroups .eg-tog").all()) await g.click();
+  ok(await pg.locator(".tn-rgroups .tn-roster li").count() === 7, "the seven golfers are inside the groups");
   await pg.getByRole("button", { name: "Check in Ava Reed" }).click();
   await pg.waitForSelector("button[aria-label='Checked in Ava Reed']");
   await pg.getByRole("button", { name: "Check in Ben Cole" }).click();
@@ -210,7 +214,7 @@ try {
   await shot(pg, "manage_390_signature_groups_drawn");
   await pg.getByRole("tab", { name: "Tee times" }).click();
   ok(await pg.locator(".tn-grp").count() === 2, "two groups (4 + 3) with tee times");
-  const t1 = await pg.locator(".tn-grp header span").nth(0).innerText(), t2 = await pg.locator(".tn-grp header span").nth(1).innerText();
+  const t1 = await pg.locator(".tn-grp .eg-note").nth(0).innerText(), t2 = await pg.locator(".tn-grp .eg-note").nth(1).innerText();
   ok(t1 !== t2 && /\d/.test(t1), `tee times follow the interval (${t1} / ${t2})`);
   await shot(pg, "groups_390_signature");
   await A.pg.reload({ waitUntil: "domcontentloaded" }); await A.pg.waitForSelector(".tn-me-facts");
@@ -329,7 +333,7 @@ try {
   for (const [nm, a] of field2) { const r = await api(`/api/tournament/${C2}/register`, a, { name: nm, hcpIndex: a.idx }); ok(r.ok && !r.wait, `${nm} entered the two-round event`); }
   await pg.reload({ waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-roster");
   await pg.getByRole("button", { name: "Draw groups" }).click();
-  await pg.waitForFunction(() => [...document.querySelectorAll(".tn-ro-grp")].every((e) => /Grp/.test(e.textContent)));
+  await pg.waitForSelector(".tn-rgroups .eg"); ok(await pg.getByText("Not in a group").count() === 0, "everyone in the two-round event is drawn into a group");
   await askThen("Start tournament", /Start the tournament\?[\s\S]*rules and handicaps are locked/);
   await pg.waitForSelector(".tn-chip-live");
   ok((await pg.locator(".tn-hero").innerText()).includes("Round 1 of 2"), "hero: Round 1 of 2");
@@ -428,7 +432,8 @@ try {
       const org = await ctxFor(SAM, { w, h: 900, ap });
       const q = org.pg;
       await q.goto(`${base}/#/t/${CODE}?cm=${ORG}`, { waitUntil: "domcontentloaded" }); await q.waitForSelector(".tn-lb"); // P13 G (737d2b7): the club's address opens the club's controls
-      await q.getByRole("tab", { name: "Manage" }).click(); await q.waitForSelector(".tn-roster");
+      await q.getByRole("tab", { name: "Manage" }).click(); await q.waitForSelector(".tn-rgroups .eg");
+      for (const g of await q.locator(".tn-rgroups .eg-tog").all()) await g.click(); await q.waitForSelector(".tn-roster"); // P14-J: open the groups so their rows are checked too
       const r = await q.evaluate(CONTRAST, ".tn-frame"); ok(r.n > 5 && r.bad.length === 0, `${ap} ${w} manage: small text ≥ 4.5:1 (${r.n}) ${r.bad.slice(0, 4).join(" | ")}`);
       if (w === 1280) await q.getByRole("button", { name: /Event history/ }).click();
       if (ap === "coastal" && w !== 390) await shot(q, `manage_${w}_${ap}`, w === 1280);

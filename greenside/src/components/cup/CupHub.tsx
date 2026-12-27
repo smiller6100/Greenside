@@ -15,6 +15,7 @@ import { matchStatus, fromSide, formatInfo, formatPoints as fp } from "../../lib
 import { cupStanding, sessionSummaries, currentSessionId, nextAction, setupSteps, matchResultFor, rosterIndex, namesOf, courseForSession, type SessionSummary } from "../../lib/cupState";
 import { holeStats, addTally, emptyTally, missSideLine, type StatTally } from "../../lib/golfStats";
 import type { MatchResult } from "../../lib/cup";
+import { hcpText } from "../../lib/hcp";
 
 type Props = {
   code: string; state: any; meId: string; isAdmin: boolean; captainTeam: "A" | "B" | null;
@@ -248,7 +249,7 @@ function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: a
                 {members.map((p: any) => (
                   <li key={p.id} className={p.id === meId ? "is-me" : ""}>
                     <span className="cuph-pn">{state.captains?.[side] === p.id && <Crown size={12} aria-label="Captain" />}<span className="cuph-pnm">{byId[p.id]?.name}</span>{isCm(p.id) && <ShieldCheck size={12} className="cmx-badge" aria-label="Commissioner" />}{p.id === meId && <em>you</em>}</span>
-                    <span className="cuph-ph">{p.hcp}</span>
+                    <span className="cuph-ph">{hcpText(p)}</span>
                     {isAdmin && onManageSeat && (
                       <button className="cuph-rec" onClick={() => onManageSeat(p.id)} aria-label={`Seat and device for ${p.name}`}><Smartphone size={13} aria-hidden="true" /></button>
                     )}

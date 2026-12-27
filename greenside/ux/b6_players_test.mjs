@@ -46,7 +46,7 @@ await pg.screenshot({ path: join(SHOTS, "01_home_guest_mobile.png") }).catch(() 
 await pg.locator(".addgolfers").first().click();
 await pg.waitForTimeout(400);
 ok(await pg.locator(".ag-sheet").first().isVisible().catch(() => false), "§2: tapping the control opens the shared Add Golfers sheet");
-ok(await pg.getByText("Recent partners").first().isVisible().catch(() => false), "§2: Recent partners section is shown");
+ok(await pg.locator('.ag-row[data-kind="partner"]').getByText("Saved partner").first().isVisible().catch(() => false), "§2: recent partners are listed and said to be saved partners");
 ok(await pg.locator(".ag-row", { hasText: "Jordan" }).first().isVisible().catch(() => false), "§2: a seeded recent partner (Jordan) is listed");
 await pg.screenshot({ path: join(SHOTS, "02_picker_mobile.png") }).catch(() => {});
 await pg.locator(".ag-search input").fill("jor"); await pg.waitForTimeout(250);
@@ -56,7 +56,7 @@ await pg.locator(".ag-search input").fill(""); await pg.waitForTimeout(250);
 // Multi-select Jordan + Casey, confirm, see two compact chips.
 await pg.locator(".ag-row", { hasText: "Jordan" }).first().click();
 await pg.locator(".ag-row", { hasText: "Casey" }).first().click(); await pg.waitForTimeout(150);
-ok((await pg.locator(".ag-staged .ag-chip").count()) === 2, "§2: multiple golfers can be selected at once");
+ok((await pg.locator('.ag-row[aria-pressed="true"]').count()) === 2 && (await pg.locator(".ag-done").textContent()) === "Add 2", "§2: multiple golfers can be selected at once");
 await pg.locator(".ag-done").click(); await pg.waitForTimeout(400);
 ok((await pg.locator(".selp").count()) === 2, "§2: confirmed golfers show as compact chips on the setup screen");
 
@@ -112,9 +112,7 @@ ok((await pg2.locator(".self-chip input").count()) === 0, "§2: no self handicap
 // Picker: username lookup accepts an "@" prefix and works even alongside local matches.
 await pg2.locator(".addgolfers").first().click(); await pg2.waitForTimeout(400);
 await pg2.locator(".ag-search input").fill("@birdiejane"); await pg2.waitForTimeout(250);
-const findBtn = pg2.locator(".ag-find").first();
-ok(await findBtn.isVisible().catch(() => false), "§4: a 'Find @username' action appears (accepts the @ prefix)");
-await findBtn.click(); await pg2.waitForTimeout(800);
+await pg2.locator(".ag-row", { hasText: "Jane" }).first().waitFor({ timeout: 8000 }).catch(() => {}); // P14: found while typing, nothing to press; the @ prefix is accepted
 ok(await pg2.locator(".ag-row", { hasText: "Jane" }).first().isVisible().catch(() => false), "§2: the registered golfer resolves to their display name (Jane)");
 await pg2.locator(".ag-row", { hasText: "Jane" }).first().click(); await pg2.waitForTimeout(150);
 await pg2.locator(".ag-done").click(); await pg2.waitForTimeout(400);

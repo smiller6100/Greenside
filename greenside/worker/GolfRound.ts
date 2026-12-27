@@ -70,7 +70,7 @@ const POS_CLEAR_GUARD_MS = 5000; // after a clear, drop delayed/replayed fixes f
 
 // One instance of this object exists per round code. Every phone in the
 // round connects to it over a WebSocket; it is the single source of truth.
-const TOUR_BLOCKED_WS = new Set(["contest", "wolfPick", "bbbPick", "press", "teamScore", "setTeamMode", "setRules", "deleteGroup", "removePlayer", "setMode"]);
+const TOUR_BLOCKED_WS = new Set(["contest", "wolfPick", "bbbPick", "press", "teamScore", "setTeamMode", "setRules", "setHcp", "deleteGroup", "removePlayer", "setMode"]);
 
 export class GolfRound implements DurableObject {
   ctx: DurableObjectState;
@@ -1078,14 +1078,14 @@ export class GolfRound implements DurableObject {
         if (!updates.length) return Response.json({ ok: false, error: "no-updates" }, { status: 400, headers: nos });
         // Resolve golferId→pid before the block (SQL read); apply inside the serialized block (R2-F2).
         // A golfer seated before their scoring pass was issued has no claim yet; their player id is still the fixed one.
-        const resolved = await Promise.all(updates.map(async (u) => ({ pid: u.pid != null ? String(u.pid) : u.golferId ? (store.claimInfo(String(u.golferId))?.pid || "gp_" + (await sha256Hex("pid:" + String(u.golferId))).slice(0, 18)) : "", hcp: Number(u.hcp) })));
+        const resolved = await Promise.all(updates.map(async (u) => ({ pid: u.pid != null ? String(u.pid) : u.golferId ? (store.claimInfo(String(u.golferId))?.pid || "gp_" + (await sha256Hex("pid:" + String(u.golferId))).slice(0, 18)) : "", clear: u.hcp === null, hcp: u.hcp == null || u.hcp === "" ? NaN : Number(u.hcp) }))); // null takes it back to "not set", never to 0
         let set = 0;
         const res = await this.mutateState((state) => {
           for (const u of resolved) {
-            if (!u.pid || !Number.isFinite(u.hcp) || u.hcp < 0 || u.hcp > 54) continue; // valid course handicap range
+            if (!u.pid || (!u.clear && (!Number.isFinite(u.hcp) || u.hcp < 0 || u.hcp > 54))) continue; // valid course handicap range
             const i = state.players.findIndex((p: any) => p.id === u.pid);
             if (i < 0) continue;
-            state.players[i] = { ...state.players[i], hcp: Math.round(u.hcp * 10) / 10, hcpSet: true };
+            state.players[i] = { ...state.players[i], hcp: u.clear ? 0 : Math.round(u.hcp * 10) / 10, hcpSet: !u.clear };
             set++;
           }
         });
@@ -2021,8 +2021,9 @@ export class GolfRound implements DurableObject {
       // group beyond them. The organizer still can (and such a group is then open to join).
       { const gN = grp != null && /^\d+$/.test(grp) ? parseInt(grp, 10) : NaN; if (state.outing && !coordOK && Number.isInteger(gN) && gN > outingGroupLimit(state)) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "no-such-group", groups: outingGroupLimit(state) })); } catch { /* */ } return; } }
       const hcp = Math.max(0, Math.min(54, parseInt(data.hcp) || 0));
+      const unset = data.hcpSet === false || !Number.isFinite(parseInt(data.hcp)); // none given: say so, never a silent 0
       if (!state.players.some((p: any) => p.id === id)) {
-        state.players.push({ id, name, hcp, ...(grp ? { group: grp } : {}) });
+        state.players.push({ id, name, hcp: unset ? 0 : hcp, ...(unset ? { hcpSet: false } : {}), ...(grp ? { group: grp } : {}) });
         await this.ctx.storage.put("state", state);
         // F1 — atomic credential issuance bound to player CREATION: mint this player's GPS session key
         // once, here, and hand it ONLY to the connection that created them (self-join device, or the
@@ -2167,6 +2168,17 @@ export class GolfRound implements DurableObject {
       }
       if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
+    } else if (data.type === "setHcp") {
+      // A handicap set or corrected during the round: the organizer for anyone, a golfer for themselves. null = not set.
+      const id = String(data.id || ""), h = data.hcp == null ? null : Number(data.hcp);
+      if (h != null && !(h >= 0 && h <= 54)) return;
+      if (!coordOK) { const who = await this.identLive(ws); if (who.pid !== id || (state.outing && (!who.verified || state.regManaged || state.orgId))) return; }
+      await this.withWriteLock(async () => { // read again under the lock: a score saved meanwhile must not be written over
+        const st = await this.ctx.storage.get<any>("state"), i = (st?.players || []).findIndex((p: any) => p.id === id);
+        if (i < 0 || this.retiredNow) return;
+        st.players[i] = { ...st.players[i], hcp: h == null ? 0 : Math.round(h * 10) / 10, hcpSet: h != null };
+        await this.ctx.storage.put("state", st); this.broadcast({ type: "state", state: st });
+      });
     } else if (data.type === "deleteGroup") {
       if (!coordOK) return;
       const g = String(data.group || "");

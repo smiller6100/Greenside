@@ -1,6 +1,6 @@
 // Package 13 (K) — planned rounds: #/play (what is ahead), #/play/new (invite to play), #/play/<id> (one plan).
 // A plan is a proposed time between golfers. It never books a tee time, and the screen says so.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CalendarPlus, Check, ChevronLeft, CloudSun, Download, Flag, MapPin, Pencil, Play as PlayIcon, Plus, RotateCcw, Search, Send, UserMinus, X } from "lucide-react";
 import { getAccount, golfName } from "../lib/account";
 import { AccountRequired } from "../components/AccountRequired";
@@ -46,7 +46,7 @@ function AllPlans() {
 }
 
 // ---- propose a round ----
-const seedOf = (p: PickedGolfer, friends: Set<string>): Seed => (p.acctId && friends.has(p.acctId) ? { name: p.name, friend: p.acctId } : { name: p.name });
+const seedOf = (p: PickedGolfer): Seed => (p.acctId ? { name: p.name, friend: p.acctId } : { name: p.name }); // the server ties a golfer to their account only while they are an accepted friend
 function NewPlan() {
   const [draft] = useState(takeDraft);
   const [v, setV] = useState<PlayFields>({ course: draft.course || null, date: "", time: "", holes: draft.holes || 18 });
@@ -54,7 +54,6 @@ function NewPlan() {
   const [more, setMore] = useState(false), [title, setTitle] = useState(""), [note, setNote] = useState(""), [booked, setBooked] = useState(false);
   const [pick, setPick] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const src = useGolferSources(!!getAccount());
-  const ids = useMemo(() => new Set(src.friends.map((f) => f.id)), [src.friends]);
   const keys = new Set([nameKey(golfName() || ""), ...people.map((p) => (p.friend ? acctKey(p.friend) : nameKey(p.name)))]);
   if (!getAccount()) return <Frame title="Plan a Round" back={goBack}><div className="panel"><AccountRequired title="Sign in to plan a round" body="Your friends can answer without an account." returnTo="#/play/new" /></div></Frame>;
   const go = async () => {
@@ -83,7 +82,7 @@ function NewPlan() {
       <button className="primary" disabled={busy} onClick={go} data-testid="pl-create">{busy ? "Creating…" : "Create and invite"}</button>
       <p className="hint">This proposes a time. It doesn't book a tee time.</p>
       <AddGolfers open={pick} onClose={() => setPick(false)} friends={src.friends} recent={src.recent} signedIn={src.signedIn} existingKeys={keys} maxAdd={Math.max(0, 23 - people.length)} fullNote="That's the most for one plan."
-        onConfirm={(ps) => setPeople([...people, ...ps.map((p) => seedOf(p, ids))])} />
+        onConfirm={(ps) => setPeople([...people, ...ps.map((p) => seedOf(p))])} />
     </div></Frame>
   );
 }
@@ -199,10 +198,9 @@ function InviteHint() { const [c] = useState(() => { try { return sessionStorage
 
 function PeopleSheet({ open, p, src, busy, onClose, run }: { open: boolean; p: Plan; src: ReturnType<typeof useGolferSources>; busy: boolean; onClose: () => void; run: (k: string, q: Promise<any>) => Promise<boolean> }) {
   const [pick, setPick] = useState(false);
-  const ids = new Set(src.friends.map((f) => f.id));
   if (!open) return null;
   const add = async (ps: PickedGolfer[]) => {
-    const seeds = ps.map((x) => seedOf(x, ids)); if (!(await run("people", playPeople(p.id, { add: seeds })))) return "That didn't go through. Try again.";
+    const seeds = ps.map((x) => seedOf(x)); if (!(await run("people", playPeople(p.id, { add: seeds })))) return "That didn't go through. Try again.";
     const fr = seeds.flatMap((s) => (s.friend ? [s.friend] : [])); if (fr.length) { const t = await mintInvite(`#/play/${p.id}`); if (t) await sendInvite(t.token, fr); }
     return true;
   };

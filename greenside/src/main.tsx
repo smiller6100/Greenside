@@ -3,6 +3,7 @@ import App from "./App";
 import "./styles.css";
 import "./p14_friends.css"; // P14 A-E
 import "./p14_sim.css";
+import "./p14_golfers.css"; // P14 I/J: choosing golfers, handicaps not set, group cards
 import { getAppearance, applyAppearance, installAppearanceNormalizer } from "./lib/prefs";
 import { loadRound } from "./lib/roundChunk";
 import { preconnectImagery } from "./lib/mapWarm"; // LOAD9 — DNS + TLS to the imagery CDN while the round boots

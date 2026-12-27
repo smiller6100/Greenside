@@ -151,7 +151,7 @@ export interface RoundPlan {
   course: { num: number; par: number; si: number; yards: number }[]; tees: { name: string; total: number; holes: { num: number; par: number; si: number; yards: number }[] }[];
   rating: number | null; slope: number | null; holesPlayed: number; teeCategory?: string | null;
   formats: Record<string, boolean>; handicapMode: "perHole"; roundType: "league"; outing: false;
-  players: { id: string; name: string; hcp: number }[];
+  players: { id: string; name: string; hcp: number; hcpSet?: false }[];
   seats: { playerId: string; memberId: string | null; subFor: string | null; name: string }[];
 }
 const FORMATS: Record<ScoringFormat, Record<string, boolean>> = {
@@ -161,7 +161,7 @@ const FORMATS: Record<ScoringFormat, Record<string, boolean>> = {
 export function roundPlan(ev: LeagueEvent, season: Season, leagueName: string, golfers: PlanGolfer[], rows: { num: number; par: number; si: number; yards: number }[]): RoundPlan {
   const c = ev.course!;
   const pars = rows.map((r) => r.par);
-  const players = golfers.slice(0, 8).map((g, i) => ({ id: `p${i + 1}`, name: g.name.trim().replace(/\s+/g, " ").slice(0, 40), hcp: Math.max(0, Math.min(54, courseHandicap(g.hcpIndex, c, pars))) }));
+  const players = golfers.slice(0, 8).map((g, i) => ({ id: `p${i + 1}`, name: g.name.trim().replace(/\s+/g, " ").slice(0, 40), hcp: Math.max(0, Math.min(54, courseHandicap(g.hcpIndex, c, pars))), ...(g.hcpIndex == null ? { hcpSet: false as const } : {}) }));
   const tee = c.teeName || "";
   const nine = c.layout === "front9" ? " · Front 9" : c.layout === "back9" ? " · Back 9" : "";
   const rated = rows.length === 18 || (rows.length === 9 && c.rating != null && c.rating < 50);

@@ -341,6 +341,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
     const { ctx, pg, errs } = await page({ acct: { id: OWN.accountId, secret: OWN.secret, name: "Sam Owner", username: "sv2own" }, width });
     await pg.goto(`${base}/#/t/${CODE}?cm=${org}`, { waitUntil: "domcontentloaded", timeout: 20000 });
     await pg.getByRole("tab", { name: "Manage" }).click(); await pg.waitForTimeout(600);
+    await pg.locator(".tn-rgroups .eg-tog").first().click(); // P14-J: the field is listed by group, collapsed
     await pg.locator(".tn-ro-main", { hasText: "Ava Reed" }).click(); await pg.waitForTimeout(300);
     await pg.locator(".tn-menu button", { hasText: "Correct a score" }).click(); await pg.waitForTimeout(300);
     ok(await pg.locator("select[aria-label='Putts']").count() === 1, `T ${width}: the correction form has a Putts field`);

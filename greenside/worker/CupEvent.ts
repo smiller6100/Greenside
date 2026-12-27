@@ -34,7 +34,7 @@ import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // 
 import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck, type GrantPresenter } from "./facsec8"; // FACSEC8 (+ CTX9 presenter)
 import { cupBoardSummary } from "./facilitySummary.ts"; // COURSE-COMP
 import { lockMatchHcps } from "../src/lib/cupWhs.ts"; // CUP9 — versioned WHS handicaps, locked per match
-import { cupConcede, cupStopPolicy, setIndex } from "./cup9.ts"; // CUP9 — concessions, stopped-match policy, exact index
+import { cupConcede, cupStopPolicy, noHcp, setIndex } from "./cup9.ts"; // CUP9 — concessions, stopped-match policy, exact index
 import { publicCup } from "./publicSchemas.ts"; // CUP9 — PRIV8-style allowlist for every non-staff Cup payload
 import { cupCourseCorrect } from "./courseCorrect"; // PAR9
 
@@ -60,7 +60,7 @@ type CupState = {
   statsOn?: boolean;                           // commissioner opt-in: track putts & fairways
   statEntryMode?: "personal" | "group";        // who may record a player's stats (default personal)
   teams: { A: { name: string; color: string }; B: { name: string; color: string } };
-  roster: { id: string; name: string; hcp: number; team: Side | null }[];
+  roster: { id: string; name: string; hcp: number; hcpSet?: false; hx?: number; team: Side | null }[]; // hcpSet false: nobody has given one (hcp is then 0)
   captains: { A: string | null; B: string | null }; // roster ids
   teamMode: "assign" | "draft"; // how players reach a team
   draft: { first: Side; turn: Side | null; started: boolean };
@@ -490,7 +490,7 @@ export class CupEvent implements DurableObject {
         const name = String(b.name || "").trim().slice(0, 40);
         if (!name) return Response.json({ ok: false, error: "Add your name to join." }, { status: 400 });
         const h = Number(b.hcp);
-        state.roster.push({ id, name, hcp: Number.isFinite(h) ? Math.max(-10, Math.min(54, Math.round(h))) : 0, team: null });
+        state.roster.push({ id, name, hcp: Number.isFinite(h) ? Math.max(-10, Math.min(54, Math.round(h))) : 0, ...noHcp(b.hcp), team: null });
         setIndex(state.roster[state.roster.length - 1], b.hcp); // CUP9
         changed = true;
       } else if (action === "join") {
@@ -825,6 +825,7 @@ export class CupEvent implements DurableObject {
         const p = state.roster.find((r) => r.id === data.id); if (!p) return;
         if (typeof data.name === "string") p.name = data.name.slice(0, 40);
         if (Number.isFinite(data.hcp)) { p.hcp = Math.round(data.hcp); setIndex(p, data.hcp); } // CUP9 exact index
+        else if (data.hcp === null) { p.hcp = 0; p.hcpSet = false; delete p.hx; }
         if (data.team === "A" || data.team === "B" || data.team === null) {
           if (data.team !== p.team) {
             if (state.teamMode === "draft" && state.draft.turn) return deny("rosterUpdate", "The draft is on the clock — captains are picking teams.");
@@ -898,10 +899,10 @@ export class CupEvent implements DurableObject {
           const id = acct ? "acct_" + acct : rid(14);
           const dupName = !acct && state.roster.some((r) => !r.id.startsWith("acct_") && r.name.trim().toLowerCase() === name.toLowerCase());
           if (state.roster.some((r) => r.id === id) || dupName) { res("duplicate", state.roster.find((r) => r.id === id)?.id || null); continue; }
-          const h = Number(raw.hcp);
+          const h = raw.hcp == null || raw.hcp === "" ? NaN : Number(raw.hcp);
           const hcp = Number.isFinite(h) ? Math.max(0, Math.min(54, Math.round(h))) : 0;
           const team: Side | null = draftLive ? null : raw.team === "A" || raw.team === "B" ? raw.team : null;
-          state.roster.push({ id, name, hcp, team });
+          state.roster.push({ id, name, hcp, ...noHcp(raw.hcp), team });
           if (Number.isFinite(h) && h >= 0) setIndex(state.roster[state.roster.length - 1], h); // CUP9
           res("added", id);
         }
@@ -1075,7 +1076,7 @@ export class CupEvent implements DurableObject {
           }
           return;
         }
-        state.roster.push({ id, name, hcp: Number.isFinite(data.hcp) ? Math.round(data.hcp) : 0, team: null });
+        state.roster.push({ id, name, hcp: Number.isFinite(data.hcp) ? Math.round(data.hcp) : 0, ...noHcp(data.hcp), team: null });
         setIndex(state.roster[state.roster.length - 1], data.hcp); // CUP9
         // Persist the seat, its credential and the retry nonce together, THEN acknowledge (youare).
         let bound = false;

@@ -31,7 +31,7 @@ const AVA = await A.acct("Ava Reed"), CAL = await A.acct("Cal Diaz");
 const browser = await chromium.launch();
 const until = async (fn, ms = 9000) => { const t = Date.now(); let v; while (Date.now() - t < ms) { v = await fn(); if (v) return v; await sleep(120); } return v; };
 // Group cards exactly as laid out on screen: sorted by rendered row then column, each with its header line.
-const cardsInReadingOrder = (pg, sel) => pg.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { y: Math.round(r.top + window.scrollY), x: Math.round(r.left), head: (e.querySelector("header")?.textContent || "").replace(/\s+/g, " ").trim() }; }).sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x)).map((c) => c.head), sel);
+const cardsInReadingOrder = (pg, sel) => pg.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { y: Math.round(r.top + window.scrollY), x: Math.round(r.left), head: (e.querySelector(".eg-head")?.innerText || "").replace(/\s+/g, " ").trim() }; }).sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x)).map((c) => c.head), sel);
 const holeOf = (head) => { const m = head.match(/Hole (\d+)(?: \(([AB])\))?/); return m ? m[1] + (m[2] || "") : null; };
 const holeNow = (pg) => pg.evaluate(() => { const t = document.querySelector(".hnum")?.textContent || ""; const m = t.match(/\d+/); return m ? Number(m[0]) : null; });
 

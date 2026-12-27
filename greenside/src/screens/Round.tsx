@@ -56,6 +56,8 @@ import GamesField from "../components/games/GamesField"; // GAMES9
 import { roundBoards, gamesFromRound, payloadFromGames, type RoundGames } from "../lib/games/round"; // GAMES9
 import { estimateHandicap, roundDiffs, computeStandings, computeGames, computeTeams, computeFieldSkins, popsOn, playerHole, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 import { playerCardLabel } from "../lib/teeCat";
+import RoundHandicaps, { HcpRows, hcpChanges, hcpDraft } from "../components/RoundHandicaps";
+import { hcpFields, hcpUnset } from "../lib/hcp";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
 
@@ -74,7 +76,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, testOnly, dismissNotStored, discardHeld, joinRefused, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, dismissPick, retryPick, dismissPickStoreError, liveBlocked, clearLiveBlocked, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
+  const { state, connected, missing, testOnly, dismissNotStored, discardHeld, joinRefused, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendSetHcps, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, dismissPick, retryPick, dismissPickStoreError, liveBlocked, clearLiveBlocked, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
   // A refused self-join: the seat taken on this screen is given back and the join sheet returns with the reason.
   const [joinErr, setJoinErr] = useState("");
   useEffect(() => {
@@ -258,6 +260,8 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   const [edFormats, setEdFormats] = useState<Record<string, boolean>>({});
   const [edGames, setEdGames] = useState<Record<string, boolean>>({});
   const [edHcp, setEdHcp] = useState("perHole");
+  const [edPh, setEdPh] = useState<Record<string, string>>({}); // each golfer's handicap in Edit round
+  const [hcpOpen, setHcpOpen] = useState(false);
   const [edStakes, setEdStakes] = useState<Record<string, string>>({});
   const [edTeams, setEdTeams] = useState<string[]>([]);
   const [edG, setEdG] = useState<RoundGames | null>(null); // GAMES9 — Edit round's format + side games
@@ -265,7 +269,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     if (!state) return;
     setEdFormats({ ...(state.formats as any) });
     setEdGames({ ...((state.games as any) || {}) });
-    setEdHcp(state.handicapMode || "perHole");
+    setEdHcp(state.handicapMode || "perHole"); setEdPh(hcpDraft(state.players));
     const st = (state.stakes as any) || {};
     setEdStakes(Object.fromEntries(Object.entries(st).map(([k, v]) => [k, String(v)])));
     const t = (state.teams as string[]) || [];
@@ -289,6 +293,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     // No connection: nothing is sent and the sheet stays open with the golfer's changes (the notice says why).
     if (!sendSetRules(adminToken, { handicapMode: edHcp, formats: g9 ? g9.formats : edFormats, games: state?.outing ? undefined : (g9 ? g9.games : edGames), stakes, teams: edTeams.length === 2 ? edTeams : [],
       ...(g9 ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}) } as any)) return;
+    if (state && !state.outing) { const c = hcpChanges(state.players, edPh).filter(([, h]) => h == null || (h >= 0 && h <= 54)); if (c.length) sendSetHcps(adminToken, c); }
     setEditing(false);
   };
   const editFlag = useRef(false);
@@ -317,7 +322,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   // self-join (outings)
   // The join sheet starts from what is known about THIS golfer and invents nothing: the signed-in name (a guest's
   // remembered name), and their own handicap (history estimate, else the index they entered). No handicap known =
-  // blank, which plays as scratch: never a made-up figure that would decide a Net result unnoticed.
+  // blank, which is stored as not set: never a made-up figure that would decide a Net result unnoticed.
   const [joinSeed] = useState(() => {
     let name = "", hcp = "";
     try { name = String(getAccount()?.name || localStorage.getItem("gs:selfName") || "").trim().slice(0, 24); } catch { /* */ }
@@ -630,6 +635,8 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   const holeFallback = holeFallbackFor(hole?.num);
   holeNumRef.current = hole?.num || holeIdx + 1;
   const useHcp = state.handicapMode !== "gross";
+  const flightHcp = (p: any) => (hcpUnset(p) ? 99 : p.hcp || 0); // no handicap: the last flight, not the first
+  const hcpMine = (state as any).tournament ? [] : isAdmin ? state.players : (state as any).orgId || (state as any).regManaged ? [] : state.players.filter((p) => p.id === me); // whose handicap this phone may set
   // OWNER-3 — client mirror of the server's canEditWho (GolfRound): casual rounds = anyone; managed/outing/
   // tournament = the coordinator, or a golfer in the SAME group. The server stays authoritative.
   const groupOfP = (pid: string | null) => (pid ? (state.players.find((p) => p.id === pid)?.group || "1") : null);
@@ -678,7 +685,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
       return { txt: fmtToPar(tp), unit: "", cls: toParClass(tp) };
     };
     const nF = Math.max(2, Math.min(4, Math.ceil(field / 8)));
-    const byHcp = [...state.players].sort((a, b) => (a.hcp || 0) - (b.hcp || 0));
+    const byHcp = [...state.players].sort((a, b) => flightHcp(a) - flightHcp(b));
     const size = Math.ceil(field / nF);
     const flights: any[][] = [];
     for (let i = 0; i < nF; i++) { const m = byHcp.slice(i * size, (i + 1) * size); if (m.length) flights.push(m); }
@@ -688,15 +695,15 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         {flights.map((members, fi) => {
           const ids = new Set(members.map((p) => p.id));
           const rows = fstand.filter((s: any) => ids.has(s.id));
-          const hcps = members.map((p) => p.hcp || 0);
+          const hcps = members.filter((p) => !hcpUnset(p)).map((p) => p.hcp || 0);
           return (
             <div className="flight" key={fi}>
-              <div className="flight-h">{label(fi)} Flight <span>hcp {Math.min(...hcps)}–{Math.max(...hcps)}</span></div>
+              <div className="flight-h">{label(fi)} Flight <span>{hcps.length ? `hcp ${Math.min(...hcps)}–${Math.max(...hcps)}` : "no handicaps"}</span></div>
               <div className="board">
                 {rows.map((r: any, i: number) => { const v = valOf(r); return (
                   <div key={r.id} className={`row ${i === 0 && r.thru > 0 ? "lead" : ""} ${r.id === me ? "self" : ""}`}>
                     <div className="pos">{i === 0 && r.thru > 0 ? <Crown size={16} strokeWidth={2.2} /> : i + 1}</div>
-                    <div className="who"><div className="nm">{r.name}{r.id === me && <em>You</em>}</div><div className="mt">Hcp {r.hcp} · Thru {r.thru === 18 ? "F" : r.thru}</div></div>
+                    <div className="who"><div className="nm">{r.name}{r.id === me && <em>You</em>}</div><div className="mt">Hcp {r.hcpSet ? r.hcp : "—"} · Thru {r.thru === 18 ? "F" : r.thru}</div></div>
                     <div className={`val ${v.cls}`}>{r.thru === 0 ? "–" : v.txt}{r.thru > 0 && v.unit && <span className="unit">{v.unit}</span>}</div>
                   </div>
                 ); })}
@@ -720,7 +727,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     const flightWinners: { label: string; name: string; val: string }[] = [];
     if (field >= 6) {
       const nF = Math.max(2, Math.min(4, Math.ceil(field / 8)));
-      const byHcp = [...state.players].sort((a, b) => (a.hcp || 0) - (b.hcp || 0));
+      const byHcp = [...state.players].sort((a, b) => flightHcp(a) - flightHcp(b));
       const size = Math.ceil(field / nF);
       for (let i = 0; i < nF; i++) { const m = byHcp.slice(i * size, (i + 1) * size); if (!m.length) continue; const ids = new Set(m.map((p) => p.id)); const w = stand.filter((s: any) => ids.has(s.id) && s.thru > 0)[0]; if (w) flightWinners.push({ label: String.fromCharCode(65 + i), name: w.name, val: valOf(w) }); }
     }
@@ -926,7 +933,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
     if (dup) { if (state.outing && joinGroup) setGrp(String(joinGroup)); claim(dup.id); return; }
     const id = "u" + Math.random().toString(36).slice(2, 9);
     const g = state.outing ? String(joinGroup || pickG) : undefined;
-    if (!sendAddPlayer({ id, name: nm, hcp: Math.max(0, Math.min(54, parseInt(joinHcp) || 0)), group: g })) return;   // no connection: not joined, nothing claimed
+    if (!sendAddPlayer({ id, name: nm, ...hcpFields(joinHcp), group: g })) return;   // no connection: not joined, nothing claimed
     if (g) setGrp(g);
     claim(id);
   };
@@ -1024,7 +1031,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
           showNet={useHcp}
           players={state.players.map((p) => ({
             key: p.id, name: p.name, isMe: p.id === me,
-            sub: [useHcp && p.hcp != null ? `Handicap ${p.hcp}` : null, playerCardLabel(state, p.id)].filter(Boolean).join(" \u00b7 ") || undefined,
+            sub: [useHcp ? (hcpUnset(p) ? "No handicap" : `Handicap ${p.hcp}`) : null, playerCardLabel(state, p.id)].filter(Boolean).join(" \u00b7 ") || undefined,
             scores: course.map((h) => sp(p.id, h.num) ?? null),
             pops: course.map((h) => popsOn(state, p, h)),
             cardLabel: playerCardLabel(state, p.id) || undefined,
@@ -1349,7 +1356,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         )}
 
         {editing && (
-          <Sheet title="Edit round" backdropClassName="editwrap" className="editcard" onClose={() => setEditing(false)} dirty={JSON.stringify([edFormats, edGames, edHcp, edStakes, edTeams, edG]) !== edBase.current} dirtyMessage="Discard your changes to this round?">
+          <Sheet title="Edit round" backdropClassName="editwrap" className="editcard" onClose={() => setEditing(false)} dirty={JSON.stringify([edFormats, edGames, edHcp, edStakes, edTeams, edG]) !== edBase.current || (!state.outing && hcpChanges(state.players, edPh).length > 0)} dirtyMessage="Discard your changes to this round?">
               <p className="hint left">Changes apply to everyone in this round, live. The course can't be changed here.</p>
 
               {edG && !state.outing ? (
@@ -1373,6 +1380,8 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                   <button key={h.id} className={`seg-btn ${edHcp === h.id ? "on" : ""}`} onClick={() => setEdHcp(h.id)}>{h.label}</button>
                 ))}
               </div>
+              {!state.outing && edHcp !== "gross" && <HcpRows players={state.players} value={edPh} onChange={setEdPh} />}
+              {state.outing && hcpMine.length > 0 && <button className="linkbtn rhcp-open" data-testid="set-hcps-edit" onClick={() => setHcpOpen(true)}>Golfers’ handicaps</button>}
 
               {!state.outing && state.players.length === 4 && (edGames.nassau || edGames.vegas || edGames.bestball) && (
                 <>
@@ -1484,7 +1493,8 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                 </div>
                 <p className="foot">{totalThru === 0 ? (me ? "No scores yet. Tap Play to start scoring." : "No scores yet.") : standings.length > 0 && standings.every((r) => r.thru >= (state.course?.length || 18)) ? "Final: every hole is scored" : "Updates the instant anyone logs a score"}</p>
                 {view !== "gross" && state.handicapMode !== "gross" && standings.some((r) => !r.hcpSet) && (
-                  <p className="foot prov-note">Net is provisional for players marked PROVISIONAL — their handicap isn't set yet.</p>
+                  <p className="foot prov-note">Net is provisional without a handicap.
+                    {hcpMine.some(hcpUnset) && <button className="linkbtn" data-testid="set-hcps" onClick={() => setHcpOpen(true)}>Set {hcpMine.length > 1 ? "handicaps" : "my handicap"}</button>}</p>
                 )}
               </>
             )}
@@ -1609,7 +1619,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                           {fmtToPar(toPar)}
                         </span>
                       )}</div>
-                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? (p.hcp ? "no stroke here" : "scratch") : "gross") /* OWNER5B (PREMIUM #38) — "scratch" only for a 0 handicap */}</span>
+                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? (hcpUnset(p) ? "no handicap" : p.hcp ? "no stroke here" : "scratch") : "gross") /* OWNER5B (PREMIUM #38) — "scratch" only for a 0 handicap */}</span>
                         {(() => { const oh = playerHole(state, p.id, hole); if (oh === hole || (oh.par === hole.par && oh.si === hole.si)) return null; // tee categories: say why this golfer's par / strokes differ here
                           return <span className="ph" data-testid={`own-row-${p.id}`}>{` \u00b7 ${playerCardLabel(state, p.id) || "Own card"}: par ${oh.par}, SI ${oh.si}`}</span>; })()}</div></div>
                     <ScorePad
@@ -1865,6 +1875,8 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
           <button className={tab === "score" ? "on" : ""} onClick={() => setTab("score")}><R8Flag size={17} /><span>Play</span></button>
         </nav>
 
+        {hcpOpen && <RoundHandicaps players={hcpMine} onSave={(c) => sendSetHcps(adminToken, c)} onClose={() => setHcpOpen(false)} />}
+
         {!claimed && (state as any).tournament && (
           <TourJoinSheet code={code} state={state} onWatch={() => claim(null)} onEntered={() => { // OWNER5B (TOUR7)
             const pid = localStorage.getItem(`gs:me:${code}`);
@@ -1906,7 +1918,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
               <>
                 <p>Pick your name, or add yourself.</p>
                 {state.players.length > 0 && (
-                  <div className="claimlist">{state.players.map((p) => (<button key={p.id} onClick={() => claim(p.id)}>{p.name}<span>Hcp {p.hcp}</span></button>))}</div>
+                  <div className="claimlist">{state.players.map((p) => (<button key={p.id} onClick={() => claim(p.id)}>{p.name}<span>{hcpUnset(p) ? "No handicap" : `Hcp ${p.hcp}`}</span></button>))}</div>
                 )}
                 <div className="joinadd">
                   <input className="admin-pw" placeholder="Your name" value={joinName} onChange={(e) => setJoinName(e.target.value)} />

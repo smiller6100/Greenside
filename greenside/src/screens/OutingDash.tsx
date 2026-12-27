@@ -5,6 +5,8 @@ import { QRCodeSVG } from "qrcode.react";
 import InviteSheet from "../components/invite/InvitePanel"; // P13-H
 import { computeStandings, fmtToPar } from "../lib/golf";
 import { getAccount, authHeaders } from "../lib/account";
+import { EventGroup, useOpenGroups } from "../components/ui/EventGroup"; // P14-J
+import { hcpText, hcpUnset } from "../lib/hcp";
 
 type Hole = { num: number; par: number; yards: number; si: number };
 type Tee = { name: string; total: number; holes: Hole[] };
@@ -27,6 +29,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(false);
   const [updated, setUpdated] = useState(0);
+  const openGroups = useOpenGroups();
   const codeRef = useRef("");
 
   // New outing builder
@@ -310,10 +313,10 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                   {groupKeys.map((g) => {
                     const thru = groupThru(g); const pace = paceOf(thru);
                     return (
-                      <div className="grpcard" key={g}>
-                        <div className="grpcard-top"><b>Group {g}</b>{anyScores ? <span className={`pacebadge ${pace.cls}`}>{pace.label}</span> : null}<span className="grpthru">{anyScores ? `thru ${thru} · ` : ""}{groups[g].length}/4</span></div>
-                        <div className="grpmem">{groups[g].map((p) => { const s = byId[p.id]; return (<div className="grpm" key={p.id}><span>{p.name}</span><em>{s && s.thru ? val(s) : `${p.hcp ?? 0} hcp`}</em></div>); })}</div>
-                      </div>
+                      <EventGroup key={g} id={g} name={state.groupNames?.[g] || `Group ${g}`} note={anyScores ? `Thru ${thru}` : undefined} start={state.groupStarts?.[g]} count={groups[g].length} of={4}
+                        tags={anyScores ? <span className={`pacebadge ${pace.cls}`}>{pace.label}</span> : undefined} open={openGroups.isOpen(g)} onToggle={() => openGroups.toggle(g)}>
+                        <div className="grpmem">{groups[g].map((p) => { const s = byId[p.id]; return (<div className="grpm" key={p.id}><span>{p.name}</span><em>{s && s.thru ? val(s) : hcpUnset(p) ? hcpText(p) : `${p.hcp} hcp`}</em></div>); })}</div>
+                      </EventGroup>
                     );
                   })}
                 </div>
