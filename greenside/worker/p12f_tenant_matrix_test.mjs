@@ -44,7 +44,7 @@ const send = async (method, p, a, body, h = {}) => {
 const acct = async (n) => { const d = (await send("POST", "/api/account/create", null, { name: n })).j; return { id: d.accountId, secret: d.secret, name: n }; };
 
 // ---------------------------------------------------------------- 1. enumerate the route patterns from the source
-const SRC = ["worker/index.ts", "worker/facilityRoutes.ts", "worker/tournamentRoutes.ts", "worker/tourShareRoutes.ts", "worker/spectRoutes.ts", "worker/tourT6Routes.ts", "worker/tourLive.ts", "worker/registration.ts", "worker/storeRelease.ts"];
+const SRC = ["worker/index.ts", "worker/facilityRoutes.ts", "worker/tournamentRoutes.ts", "worker/tourShareRoutes.ts", "worker/spectRoutes.ts", "worker/tourT6Routes.ts", "worker/tourLive.ts", "worker/registration.ts", "worker/storeRelease.ts", "worker/compDelete.ts"];
 const found = new Map(); // pattern source -> [files]
 for (const f of SRC) {
   let txt = ""; try { txt = readFileSync(process.cwd() + "/" + f, "utf8"); } catch { continue; }
@@ -68,6 +68,7 @@ const OM_ACTIONS = ["get", "branding", "invite", "accept", "revoke", "setrole", 
 const SCORING_OPS = null; // read from the source pattern below (the list is long and grows)
 // pattern source -> the matrix row ids that cover it ("" = not a tenant route, with the reason)
 const COVER = {
+  [`^${E("/api/org/")}([A-Za-z0-9_-]{1,64})${E("/")}(league|cup|outing|tournament)${E("/")}${TC}${E("/delete")}$`]: ["delete-outing", "delete-tournament", "delete-league", "delete-cup"], // P15
   [`^${E("/api/org/")}${ORG}${E("/")}(outing|tournament|league|cup)$`]: ["outing-create", "tournament-create", "league-create", "cup-create"], // the entitlement pre-check on the same create routes
   [`^${E("/api/org/")}${ORG}${E("/")}(league|cup|competitions)(${E("/")}|$)`]: ["league-create", "cup-create", "league-console", "cup-console", "competitions"], // response scrub + module prefix
   [`^${E("/api/org/")}${ORGN}${E("/")}(league|cup|competitions)(${E("/")}|$)`]: ["league-create", "cup-create", "league-console", "cup-console", "competitions"],
@@ -151,6 +152,8 @@ const ROWS = [
   { id: "cup-create", m: "POST", p: (o) => `/api/org/${o}/cup`, body: { cfg: { name: "Injected Cup", course: CUPCOURSE } } },
   { id: "league-console", m: "POST", p: (o, c) => `/api/org/${o}/league/${c.l}/console`, swap: true },
   { id: "cup-console", m: "POST", p: (o, c) => `/api/org/${o}/cup/${c.k}/console`, swap: true },
+  // P15: deleting an event. The outsider sends the CONFIRMED request, so a hole here would empty Alpha.
+  ...[["outing", "o"], ["tournament", "t"], ["league", "l"], ["cup", "k"]].map(([kind, k]) => ({ id: "delete-" + kind, m: "POST", p: (o, c) => `/api/org/${o}/${kind}/${c[k]}/delete`, body: { confirm: true }, swap: true, ownerSkip: "would delete Alpha's event; the owner path is covered by p15_delete_test" })),
   { id: "competitions", m: "GET", p: (o) => `/api/org/${o}/competitions` },
   { id: "registration-get", m: "GET", p: (o, c) => `/api/org/${o}/outing/${c.o}/registration`, swap: true },
   { id: "registration-post", m: "POST", p: (o, c) => `/api/org/${o}/outing/${c.o}/registration`, body: { action: "open" }, swap: true },

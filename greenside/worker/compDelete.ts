@@ -12,7 +12,6 @@
 // old invitation or a re-registration is answered "deleted" and can never bring it back. If a later step fails the
 // club still lists the entry and the same Delete finishes the job; lists also drop an entry whose object says deleted.
 import type { Env } from "./GolfRound";
-import { syncTournamentHistory } from "./tournamentRoutes";
 import { rateLimited } from "./ratelimit.ts";
 import { staffMsg, staffRef, staffStatus, verifyStaff, type StaffCheck } from "./facsec8.ts";
 import { golferOrganizer, normOwner, organizerKey, ownerOf, type CompOwner } from "./facilityAuth.ts";
@@ -121,7 +120,8 @@ async function clearEventRound(gr: any): Promise<void> {
 
 // ---- the Worker side ----
 type Acct = { id: string; secret: string; stub: { fetch(input: string, init?: any): Promise<Response> } };
-type Deps = { accountAuth: (env: Env, request: Request) => Promise<Acct | null> };
+/** Handed in by index.ts: the round object imports this file, so it must not pull the route modules in. */
+type Deps = { accountAuth: (env: Env, request: Request) => Promise<Acct | null>; fileResults: (env: Env, code: string) => Promise<unknown> };
 export const compStub = (env: any, kind: DelKind, code: string) => { const ns = kind === "league" ? env.LEAGUE : kind === "cup" ? env.CUP_EVENT : env.GOLF_ROUND; return ns.get(ns.idFromName(code)); };
 const post = (stub: any, path: string, body: any, headers: Record<string, string> = {}) => stub.fetch("https://do" + path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
@@ -154,7 +154,7 @@ export async function handleCompDelete(request: Request, env: Env, ctx: Executio
   try {
     if (confirm && kind === "tournament") { // official results reach each golfer's own history before the event goes
       const p = await send(false), j: any = await p.json().catch(() => null);
-      if (j?.ok && j.preview && ["finalized", "corrected"].includes(String(j.counts?.status))) await syncTournamentHistory(env, code).catch(() => 0);
+      if (j?.ok && j.preview && ["finalized", "corrected"].includes(String(j.counts?.status))) await deps.fileResults(env, code).catch(() => 0);
     }
     const r = await send(confirm);
     s = r.status; d = await r.json().catch(() => null);

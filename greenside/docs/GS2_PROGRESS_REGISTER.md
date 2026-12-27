@@ -3,6 +3,39 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
+## Package 15: Site-Wide Refinement and Live Course Operations (development only; NOT deployed; for ChatGPT's review and the owner's authorization)
+
+Start: production `0e5f7df` (= dev `2f1f235`), development `03a0f4f`. Rollback of a Package 15 release = production `0e5f7df`, proven both ways on one storage (`worker/p15_rollback_test.mjs`).
+Design rules that last: "Design standards" in `greenside/CLAUDE.md`. Checklist: `docs/review/p15/IPHONE_CHECKLIST.md`.
+
+| Item | Request | State, root cause | Proof |
+|---|---|---|---|
+| A1 | Side-game standing: one line in the hole selector, no banner | done. The banner was its own block above the map. One line for every game, match, Cup and tournament; tap it for all standings and presses. No scoring rule changed | `worker/hole_standing_test.mjs`, `ux/p15_golf_app_test.mjs`, `ux/hole_parity_test.mjs` |
+| B2 | Friends privacy only behind the gear | done. "Let golfers find you by name?" card removed; every saved choice unchanged, off stays off | `ux/p14_friends_app_test.mjs` |
+| B3 | No saved partners in Friends; one person once; pending, then accepted | done. Saved partners are names, not accounts, so the same person could show twice, once as a "partner" and once as a request. They stay in Add golfers | `ux/p15_golf_app_test.mjs` |
+| B4 | Tap a card to open the profile; Invite to Play first | done. View profile button removed | `ux/p14_friends_app_test.mjs` |
+| C5, C6 | No simulator or competitive switch at Start | done. Package 14 had put both on Home. Simulator golf starts from Add a past round | `ux/sim_live_app_test.mjs`, `ux/p13_compete_app_test.mjs` |
+| C7 | One screen, one scorecard and one simulator switch for past rounds | done. There were two screens with two scorecards | `ux/hist_entry_app_test.mjs`, `worker/past_card_test.mjs` |
+| D8 | Page descriptions removed across the app | done. Kept: errors, empty states, warnings before something final, consent, privacy facts | walk of every audited screen |
+| D9 | Pull to refresh everywhere, no Refresh buttons | done. One reader per screen (`src/lib/refresh.ts`), one gesture (`src/lib/pullGesture.ts`), one request at a time. Never on Hole View, a round being scored, a map, a field or a dialog. A keyboard and screen-reader button does the same | `ux/p15_refresh_app_test.mjs`, `ux/p15_live_app_test.mjs` |
+| E10 | No typed reason for routine deletion | done. Who, what and when are recorded by the server. Reasons stay for corrections to official results, reopening, overrides and member account changes | `worker/p15_delete_test.mjs`, `ux/p15_delete_app_test.mjs` |
+| E11 | Running events apart from playing in them | done. "I'm playing too" removed; the server refuses a join made with staff access | `worker/ctx9_test.mjs`, `ux/ctx9_app_test.mjs` |
+| E12 | A league stays after its season is deleted | done. Cause: only the season could be deleted; no screen or route deleted a league, outing, tournament or Cup. Now each can be, once, and nothing brings it back. The owner's real league was not touched | `worker/p15_delete_test.mjs`, `worker/p15_rollback_test.mjs` |
+| D13 | Same headers, cards, buttons and selectors | done. `src/p15_ui.css`: one 50 px title bar, one selector, one navy button; club screens tidied | premium audits |
+| F14 | Live Course: who is on the course now | done. Cause: the board returned every event the club owned. Rule: `src/lib/liveNow.ts` (finished, future and inactive events never show). Owned Cups and leagues added | `worker/p15_live_test.mjs`, `ux/p15_live_app_test.mjs` |
+| F15 | Simulation of a full course | done, test club only. Mixed events, real speed or faster, pace that means something; Stop removes every simulated group, mark and time | `worker/p13_sandbox_test.mjs`, `ux/p13_sandbox_app_test.mjs` |
+| F16 | The map comes first | done. It fills the screen on a phone; full screen, tablet, desktop, landscape. "No saved hole map" at a mapped course was an old test outing choosing the map | `ux/p15_live_app_test.mjs` |
+| Home | Rounds arriving late pushed Start down (the known fault below) | done. Home holds that space for up to 0.35 s; anything later is offered in one line instead of moving the page | `ux/p15_golf_app_test.mjs` |
+
+Found and repaired on the way: a round with a hole whose par is unknown counted that par as 0 in the handicap estimate, and Home and the join sheet skipped the outdoor-only rule (`worker/b3_handicap_test.mjs`).
+
+**Privacy on Live Course, for review.** Choosing a course for a private round gives the club nothing: no names, scores, positions, not even that a group is out. An everyday, golfer-run league or Cup round appears only after its golfer shares pace AND the club accepts shared rounds;
+then the club sees a group number, size and pace from score times. Groups without GPS are drawn at the hole they last scored, marked Estimated, to staff only; public displays draw GPS only. Proposed, not built: (a) offering the club by itself in the round's menu (a look-alike club could collect rounds; the share link has a QR code in club Settings instead);
+(b) each golfer choosing to let a club see their name, score or position, one switch per round, off by default.
+
+**Open, for the owner.** Merrill Hills hole 17 is a par 5 (stored as 4). Ironwood: The Meath par row, holes 5 to 8; Callow Blue 4 and 5 and Birr Blue 1 yardages; some hole handicaps; the map position (see "Ironwood" below, which replaces the earlier "yardages swapped" finding). No course data was changed. Confirm the cards are current, then correct them on the scorecard screen or authorise it.
+**Limits.** An installed older app can still show "I'm playing too" until it updates. An outing a golfer made from the club dashboard before this package has no recorded organizer, so only club staff can delete it. The record of deletions is kept by the server and has no screen yet. Physical iPhone: not tested.
+
 ## Package 14: DEPLOYED 2026-12-27 14:40 UTC as `0e5f7df` (tree = dev `2f1f235`), owner: "I authorize production deployment of this exact candidate."
 
 Deploy run 52122220806: every gate and the deploy passed on the first attempt; `verify_live.sh` 13/0; the live tree is the tree of `2f1f235`; `/api/golf`, `/api/friends`, `/api/friends/find` and

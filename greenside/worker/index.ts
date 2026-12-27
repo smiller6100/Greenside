@@ -50,7 +50,7 @@ import { projectDisplayMap, displayStateOf, displayMarkerHoles, displayCourseKey
 import { guestTag, validCoord, PIN_RATES } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
-import { handleTournamentApi } from "./tournamentRoutes";
+import { handleTournamentApi, syncTournamentHistory } from "./tournamentRoutes";
 import { goneRes, handleCompDelete, healIndex, listRefusal } from "./compDelete"; // P15-E
 import { handleFacilityCompApi } from "./facilityRoutes"; // COURSE-COMP (FACSEC8: rotateFacilityKeys removed)
 import { ownerOf, golferOrganizer, organizerKey, normOwner, facilityMember } from "./facilityAuth.ts"; // [INTEL-NAV] club vs private competitions feed intelligence once
@@ -3430,7 +3430,7 @@ const app = {
         const mem = ea ? await facilityMember(env, em[1], ea.id) : null;
         if (mem && mem.role && !(await entitled(env, "org:" + em[1], "course.management")).granted) return notEntitled("course.management");
       } }
-    { const del = await handleCompDelete(request, env, ctx, path, { accountAuth }); if (del) return del; } // P15-E
+    { const del = await handleCompDelete(request, env, ctx, path, { accountAuth, fileResults: syncTournamentHistory }); if (del) return del; } // P15-E
     { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); // COURSE-COMP — club leagues/Cups, private tournaments
       // [INTEL-NAV] the staff alias scrub covers the facility routes too: any golfer-shared code that ever reached a
       // facility response leaves as the club's alias (the club's own indexed codes are kept: the console needs them).

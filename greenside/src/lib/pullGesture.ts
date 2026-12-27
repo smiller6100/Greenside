@@ -5,7 +5,7 @@ export const PULL_START = 8, PULL_FIRE = 64, PULL_MAX = 92;
 export const NO_PULL = [
   "[data-no-pull]", ".maplibregl-map", ".dsp-map", ".cm-mapwrap", "canvas",
   "input", "textarea", "select", "[contenteditable='true']", "[role='slider']", "[draggable='true']",
-  "[role='dialog']", "[aria-modal='true']", ".drawer-wrap",
+  "[role='dialog']", "[role='alertdialog']", ".drawer-wrap",
 ].join(",");
 export type Scroller = { scrollTop: number };
 /** The gesture may begin here only if nothing under the finger can still scroll up and nothing there owns the drag. */

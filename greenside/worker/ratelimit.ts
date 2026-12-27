@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 
-import { rlCheck, type RlState } from "./security";
+import { rlCheck, type RlState } from "./security.ts";
 import type { Env } from "./GolfRound";
 
 // One Durable Object per rate-limit bucket (addressed by idFromName(bucketKey), e.g.

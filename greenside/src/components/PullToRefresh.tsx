@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RotateCw, CloudOff, Check } from "lucide-react";
 import { canRefresh, onReaders, refreshNow, type RefreshResult } from "../lib/refresh";
+import { overlayShown } from "../lib/overlay9";
 import { decide, mayPull, pulled, PULL_FIRE } from "../lib/pullGesture";
 
 export default function PullToRefresh() {
@@ -39,7 +40,7 @@ export default function PullToRefresh() {
     };
     const start = (e: TouchEvent) => {
       if (on) return; y = 0;
-      if (e.touches.length !== 1 || !canRefresh() || !mayPull(e.target as Element, page(), busy.current || !!document.querySelector("[aria-modal='true']"))) { on = false; return; }
+      if (e.touches.length !== 1 || !canRefresh() || !mayPull(e.target as Element, page(), busy.current || overlayShown())) { on = false; return; }
       x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; on = null;
       document.addEventListener("touchmove", mv, { passive: false }); // only while a pull is possible, so scrolling stays smooth
     };
