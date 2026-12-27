@@ -164,6 +164,8 @@ const wholeCourse = (d, tag) => {
 {
   const { ctx, pg } = await ctxFor(1920, 1080);
   await pg.goto(`${base}/#/tv/${org}/${key}`, { waitUntil: "load" }); await pg.waitForSelector('.pz-tv.dsp[data-course-state="unset"]', { timeout: 15000 });
+  // the course answer and the pace list are two requests: wait until the list has answered as well
+  await pg.waitForFunction(() => { const t = document.querySelector(".pz-tv-empty")?.textContent || ""; return t && !/Loading/.test(t); }, null, { timeout: 15000 });
   const d = await drawn(pg);
   ok(d.layout === "board" && /No course is set for this display yet/.test(d.why) && /No groups on the course right now/.test(d.empty) && !d.svg, `no course chosen: explained, pace list shown, nothing drawn (${d.why.slice(0, 60)})`);
   await ctx.close();
