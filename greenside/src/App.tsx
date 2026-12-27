@@ -1,3 +1,4 @@
+import PullToRefresh from "./components/PullToRefresh"; // [P15-REFRESH]
 import { useState, useEffect } from "react";
 // PERF8 — route-level code splitting. Home stays in the entry chunk (it is the launch screen); every other
 // screen is its own chunk, fetched when its route opens, so a golfer never downloads Course Management,
@@ -139,5 +140,5 @@ export default function App() {
   const golferScreen = !hash.startsWith("#/admin") && !hash.startsWith("#/watch/") && !hash.startsWith("#/tv/") && !hash.startsWith("#/pace-share/") && !hash.startsWith("#/i/") && !join && !gci && !signup && !org && !(route && !stats && !profile && !leagues && !cup && !tour && !hist && !imp && !bag && !friends);
   // PERF8 — one Suspense/chunk-error boundary for the routed screen (keyed by route so a failed chunk can retry). [P8-INTEG] It sits
   // INSIDE the DESK8 rail so the rail stays put while a lazy screen chunk loads.
-  return <><DesktopShell hash={hash} enabled={golferScreen}><RouteBoundary routeKey={hash + (route?.code || "")}>{screen}</RouteBoundary></DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /><UpdatePrompt routeCode={route?.code || null} /></>;
+  return <><PullToRefresh /><DesktopShell hash={hash} enabled={golferScreen}><RouteBoundary routeKey={hash + (route?.code || "")}>{screen}</RouteBoundary></DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /><UpdatePrompt routeCode={route?.code || null} /></>;
 }

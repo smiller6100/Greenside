@@ -2,8 +2,8 @@
 // the WHOLE stored catalog (GET /api/admin/courses/audit) and lists every card whose par / yardage / layout is in doubt,
 // worst first, each with its first reason. "Review" opens the existing course QA panel for that course, where the
 // admin checks the published scorecard and records a correction. Golfers are never asked to fix course data mid-round.
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
 
 export default function CourseReviewQueue({ adminKey, onReview }: { adminKey: string; onReview: (id: string) => void }) {
   const [d, setD] = useState<any>(null);
@@ -15,12 +15,12 @@ export default function CourseReviewQueue({ adminKey, onReview }: { adminKey: st
     catch { setErr("Couldn't check the scorecards. Check the connection."); } finally { setBusy(false); }
   };
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useRefresh(load);
   const queue = (d?.courses || []).filter((c: any) => c.status === "review" || c.status === "invalid").sort((a: any, b: any) => b.parErrors - a.parErrors);
   return (
     <div className="crq" data-testid="course-review-queue">
       <div className="crq-h">
         <h3>Scorecards to check{d ? ` · ${queue.length}` : ""}</h3>
-        <button className="cqa-re" onClick={load} aria-label="Re-run catalog audit" disabled={busy}><RefreshCw size={14} /></button>
       </div>
       {busy && !d && <p className="hint left"><span className="spin xs" /> Checking every scorecard…</p>}
       {err && <p className="err">{err}</p>}

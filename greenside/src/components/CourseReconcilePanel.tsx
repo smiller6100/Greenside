@@ -5,8 +5,8 @@
 //   Merge history        who, when and why; any merge can be undone.
 //   Identity conflicts   provider ids that point at two records, or listings that disagree; resolved with one tap, a note is optional.
 // Nothing here deletes a record: a merged record keeps resolving to its survivor.
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
 import { askConfirm } from "./ui/ask9";
 
 type Tab = "dupes" | "history" | "conflicts";
@@ -16,7 +16,7 @@ export default function CourseReconcilePanel({ adminKey, onOpen }: { adminKey: s
   const [pairs, setPairs] = useState<any[] | null>(null);
   const [merges, setMerges] = useState<any[] | null>(null);
   const [conflicts, setConflicts] = useState<any[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<string>("");       // pair key under review
   const [plan, setPlan] = useState<any>(null);         // preview answer (plan + token)
@@ -32,6 +32,7 @@ export default function CourseReconcilePanel({ adminKey, onOpen }: { adminKey: s
     } catch { setErr("Couldn't load the reconciliation queues — check the connection."); } finally { setBusy(false); }
   };
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useRefresh(load);
   const key = (p: any) => `${p.a.id}>${p.b.id}`;
   const review = async (p: any, survivor: string, absorbed: string) => {
     setMsg(""); setPlan(null); setOpen(key(p));
@@ -66,7 +67,6 @@ export default function CourseReconcilePanel({ adminKey, onOpen }: { adminKey: s
     <div className="crq crc" data-testid="course-reconcile">
       <div className="crq-h">
         <h3>Course identity</h3>
-        <button className="cqa-re" onClick={load} aria-label="Reload reconciliation queues" disabled={busy}><RefreshCw size={14} /></button>
       </div>
       <div className="crc-tabs" role="tablist">
         <button role="tab" aria-selected={tab === "dupes"} className={tab === "dupes" ? "on" : ""} onClick={() => setTab("dupes")}>Possible duplicates{pairs ? ` · ${pairs.filter((p) => p.verdict !== "distinct").length}` : ""}</button>

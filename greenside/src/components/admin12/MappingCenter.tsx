@@ -10,6 +10,7 @@
 //   - (P12F) "Not in the catalog": courses golfers typed that the catalog does not hold, one row per course, by demand;
 //   - (P12F) "Stored maps check": an administrator re-judges every stored map against the current rules and the
 //     scorecard on record. It reads only: it files tasks here and never changes a stored map.
+import { useRefresh } from "../../lib/refresh"; // [P15-REFRESH]
 import { useEffect, useState } from "react";
 import { RefreshCw, ChevronRight, ChevronDown, AlertTriangle, MapPinned, UserCheck, Play, Check, X, RotateCcw, ScanSearch } from "lucide-react";
 import { askConfirm } from "../ui/ask9";
@@ -60,6 +61,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
     catch { setErr("Couldn't load the Mapping Center — check the connection."); }
   };
   useEffect(() => { setD(null); setOpen(null); void load(view); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [view, adminKey]);
+  useRefresh(() => load(view));
   const openTask = async (t: any) => {
     if (open === t.id) { setOpen(null); return; }
     setOpen(t.id); setDetail(null); setNote("");
@@ -131,7 +133,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
 
   return (
     <div data-testid="mapping-center" className="mc">
-      <div className="cda-h"><h1>Mapping Center</h1><button className="cda-icon" onClick={() => void load(view)} aria-label="Refresh"><RefreshCw size={18} /></button></div>
+      <div className="cda-h"><h1>Mapping Center</h1></div>
       <p className="hint left mc-lead">Course map and scorecard problems, found while golfers play. Open one, fix it, publish. It closes by itself.</p>
       {err && <p className="err" role="alert">{err}</p>}
       {c && (

@@ -10,8 +10,9 @@
 //   #/admin/imports              OpenStreetMap import (dry run first)
 //   #/admin/activity             the audit trail
 // Nothing here deletes data: a course is archived (hidden from golfer search, restorable), merged or corrected.
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useEffect, useMemo, useState } from "react";
-import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, RefreshCw, Archive, ArchiveRestore, Pencil, MapPinned } from "lucide-react";
+import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, Archive, ArchiveRestore, Pencil, MapPinned } from "lucide-react";
 import { LogoMark } from "../components/Logo";
 import CourseQAPanel from "../components/CourseQAPanel";
 import CourseReviewQueue from "../components/CourseReviewQueue";
@@ -126,6 +127,7 @@ export default function CourseDataAdmin() {
   };
   const exit = () => { adminSessionEnd(adminKeyGet()); adminKeyClear(); adminWhoClear(); setWho(null); setKey(""); location.hash = "#/"; };
   const sec = route.seg[0] || "";
+  useRefresh(reload, !!key && sec !== "course"); // never under a course being edited
   const navOn = sec === "course" ? (route.from ? "mapping" : "courses") : sec;
 
   if (!key && !access) return <div className="cda cda-auth"><div className="cda-authscroll"><div className="cda-authcard"><div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div><h1>Course Data Admin</h1><p className="hint left"><span className="spin xs" /> Checking your access…</p></div></div></div>;
@@ -158,7 +160,7 @@ export default function CourseDataAdmin() {
       </nav>
       <main className={`cda-main ${sec === "course" && (route.seg[2] || "scorecard") === "map" ? "wide" : ""}`}>
         {err && <p className="err" role="alert">{err} <button className="ghostbtn sm" onClick={() => void reload()}>Try again</button></p>}
-        {sec === "" && <Dashboard dash={dash} adminKey={key} onRefresh={reload} />}
+        {sec === "" && <Dashboard dash={dash} adminKey={key} />}
         {sec === "" && access && access.accounts && (!who || who.role === "owner") && <Administrators adminKey={key} me={who ? who.account : ""} />}
         {sec === "" && dash && <SystemPanel adminKey={key} />}{/* GAP-4h: read-only readiness + health, owner review lists */}
         {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
@@ -178,7 +180,7 @@ function Tile({ n, label, to, tone }: { n: number | string; label: string; to?: 
   return to != null ? <button className={`cda-tile ${tone || ""}`} onClick={() => go(to)}>{body}<ChevronRight size={16} className="cda-tile-go" /></button> : <div className={`cda-tile ${tone || ""}`}>{body}</div>;
 }
 
-function Dashboard({ dash, adminKey, onRefresh }: { dash: any; adminKey: string; onRefresh: () => void }) {
+function Dashboard({ dash, adminKey }: { dash: any; adminKey: string }) {
   const [imp, setImp] = useState<any>(null);
   useEffect(() => { fetch("/api/admin/osm-import", { headers: { "x-admin-key": adminKey } }).then((r) => r.json()).then(setImp).catch(() => {}); }, [adminKey]);
   if (!dash) return <p className="hint left"><span className="spin xs" /> Loading the dashboard…</p>;
@@ -186,7 +188,7 @@ function Dashboard({ dash, adminKey, onRefresh }: { dash: any; adminKey: string;
   const resetUsage = async () => { if (!(await askConfirm("Reset all usage counts? This clears the rounds and scans totals (used before launch to clear test data).", { confirmLabel: "Reset counts" }))) return; await fetch("/api/admin/stats/reset", { method: "POST", headers: { "x-admin-key": adminKey } }).catch(() => {}); onRefresh(); };
   return (
     <div data-testid="cda-dashboard">
-      <div className="cda-h"><h1>Dashboard</h1><button className="cda-icon" onClick={onRefresh} aria-label="Refresh"><RefreshCw size={18} /></button></div>
+      <div className="cda-h"><h1>Dashboard</h1></div>
       <h2>Needs attention</h2>
       <div className="cda-tiles">
         <Tile n={c.needsReview} label="Courses needing attention" to="courses?f=review" tone={c.needsReview ? "warn" : ""} />
@@ -360,6 +362,7 @@ function Imports({ adminKey }: { adminKey: string }) {
   const [running, setRunning] = useState(false);
   const hdr = { "x-admin-key": adminKey };
   const load = async () => { try { setJob(await (await fetch("/api/admin/osm-import", { headers: hdr })).json()); } catch { /* */ } };
+  useRefresh(load);
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const start = async () => {
     if (!dry && !(await askConfirm("Run a real import? Maps found in OpenStreetMap are saved for courses that have none. Existing maps are never replaced.", { confirmLabel: "Run import" }))) return;
@@ -374,7 +377,7 @@ function Imports({ adminKey }: { adminKey: string }) {
   const c = job?.counts;
   return (
     <div data-testid="cda-imports">
-      <div className="cda-h"><h1>Imports</h1><button className="cda-icon" onClick={() => void load()} aria-label="Refresh"><RefreshCw size={18} /></button></div>
+      <div className="cda-h"><h1>Imports</h1></div>
       <div className="cda-panel">
         <h2>OpenStreetMap course maps · Wisconsin pilot region</h2>
         <p className="hint left">Finds course maps in OpenStreetMap and saves them for courses that have none. A dry run shows what would be imported and saves nothing. Existing, hand-drawn and verified maps are never replaced.</p>

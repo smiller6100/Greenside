@@ -7553,3 +7553,14 @@ button.fr-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 @media (min-width:1100px), (max-height:499px) and (min-width:640px) { .lc { flex-flow:row wrap; } .lc > * { flex:1 1 100%; } .lc > .lc-tabs { order:-1; flex:0 0 auto; } .lc > .lc-top { order:-1; flex:1 1 300px; } }
 @media (min-width:1100px) { .lc-mapgrid { grid-template-columns:minmax(0,1fr) 340px; align-items:start; } .lc-mapgrid > aside { max-height:clamp(360px, 72vh, 1100px); overflow:auto; } }
 @media (max-height:499px) { .cm-mapwrap.lc-map { height:max(240px, calc(100dvh - 120px)); } .cm-simnote { min-height:44px; } }
+
+/* ---------- [P15-REFRESH] pull to refresh: one small indicator over the page, which itself never moves ---------- */
+html { overscroll-behavior-y:contain; } /* no browser reload under the app's own gesture, or in the hole view, which has none */
+.ptr { position:fixed; z-index:70; top:calc(env(safe-area-inset-top, 0px) - 44px); left:50%; min-width:38px; height:38px; margin-left:-19px; display:flex; align-items:center; justify-content:center; gap:6px; border-radius:19px; background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:0 3px 12px rgba(0,0,0,.18); pointer-events:none; visibility:hidden; transform:translateY(var(--pull, 0px)); transition:transform .2s ease, visibility 0s .2s; }
+.ptr[data-on="1"] { visibility:visible; transition:transform .2s ease; } .ptr svg { opacity:.45; transform:rotate(calc(var(--pull, 0px) / 1px * 3deg)); } .ptr[data-ready="1"] svg, .ptr[data-state="done"] svg { opacity:1; }
+.ptr[data-state="busy"] svg { animation:ptr-spin .8s linear infinite; } .ptr[data-state="offline"], .ptr[data-state="failed"] { margin-left:0; translate:-50% 0; padding:0 14px; font-size:13px; font-weight:700; white-space:nowrap; } .ptr[data-state="done"] svg, .ptr[data-state="offline"] svg, .ptr[data-state="failed"] svg { transform:none; }
+@keyframes ptr-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .ptr, .ptr[data-on="1"] { transition:none; } .ptr[data-state="busy"] svg { animation:none; opacity:1; } }
+.ptr-say { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.ptr-key { position:fixed; z-index:71; top:calc(env(safe-area-inset-top, 0px) + 8px); left:50%; min-height:44px; padding:0 18px; border-radius:22px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; font-size:14px; font-weight:700; box-shadow:0 3px 12px rgba(0,0,0,.2); transform:translateX(-50%); }
+.ptr-key:not(:focus-visible) { top:0; left:0; width:1px; height:1px; min-height:0; padding:0; border:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; transform:none; }
