@@ -1,5 +1,6 @@
 // Package 13 (K) — planned rounds: #/play (what is ahead), #/play/new (invite to play), #/play/<id> (one plan).
 // A plan is a proposed time between golfers. It never books a tee time, and the screen says so.
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useCallback, useEffect, useState } from "react";
 import { CalendarPlus, Check, ChevronLeft, CloudSun, Download, Flag, MapPin, Pencil, Play as PlayIcon, Plus, RotateCcw, Search, Send, UserMinus, X } from "lucide-react";
 import { getAccount, golfName } from "../lib/account";
@@ -31,6 +32,7 @@ function AllPlans() {
   const [d, setD] = useState<{ plans: Plan[]; invites: WaitingInvite[]; failed?: boolean } | null>(null);
   const load = useCallback(() => { setD(null); void upcoming().then(setD); }, []);
   useEffect(load, [load]);
+  useRefresh(async () => { const r = await upcoming(); if (!r.failed) setD(r); return !r.failed; }); // a failed refresh keeps the list
   const next = (d?.plans || []).filter((p) => !isPast(p)).sort(bySoonest), past = (d?.plans || []).filter(isPast).sort((a, b) => bySoonest(b, a));
   return (
     <Frame title="Upcoming rounds" back={goBack}><div className="panel">
@@ -98,6 +100,7 @@ function OnePlan({ id }: { id: string }) {
   const [wx, setWx] = useState<{ lowF: number; highF: number; rainPct: number | null; windMph: number; by?: string } | null>(null);
   const src = useGolferSources(sheet === "people");
   const load = useCallback(async () => { const r = await playGet(id); if (r.ok) { setP(r.plan); setGone(""); } else setGone(r.error); }, [id]);
+  useRefresh(async () => { const r = await playGet(id); if (r.ok) { setP(r.plan); setGone(""); } else if (r.error === "gone" || r.error === "cancelled") setGone(r.error); return !!r.ok; });
   useEffect(() => { void load(); }, [load]);
   // Someone else's answer shows up when the golfer comes back to the page.
   useEffect(() => { const on = () => { if (document.visibilityState === "visible") void load(); }; document.addEventListener("visibilitychange", on); return () => document.removeEventListener("visibilitychange", on); }, [load]);

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { QRCodeSVG } from "qrcode.react";
 import { askConfirm } from "../components/ui/ask9"; // WSF: no native confirm()
 import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, X, Search, Ban, RefreshCw, MapPin, Phone, Mail, SlidersHorizontal, Target, QrCode } from "lucide-react";
@@ -75,10 +76,10 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
         fetch(`/api/org/${orgId}/outing/${code}/registrations?status=registered&limit=100000`, { headers: authHeaders() }),
       ]);
       if (seq !== seqRef.current || !mountedRef.current || key !== ctxKey()) return;
-      if (sr.status === 401 || sr.status === 403 || rr.status === 401 || rr.status === 403) { clearPrivileged(); setLoadState("denied"); return; }
+      if (sr.status === 401 || sr.status === 403 || rr.status === 401 || rr.status === 403) { clearPrivileged(); setLoadState("denied"); return false; }
       const sd: any = await sr.json().catch(() => ({})); const rd: any = await rr.json().catch(() => ({}));
       if (seq !== seqRef.current || !mountedRef.current || key !== ctxKey()) return;
-      if (!sd.ok) { setLoadState((s) => (s === "ok" ? s : "error")); return; } // a missed refresh keeps what is on screen
+      if (!sd.ok) { setLoadState((s) => (s === "ok" ? s : "error")); return false; } // a missed refresh keeps what is on screen
       setMembers(sd.members || []);
       setPool(sd.pool || []);
       setGroupNames(sd.groupNames || {});
@@ -98,10 +99,11 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       setCanBoard(!!rd.canBoard); setCanContact(!!rd.canContact);
       if (rd.counts) setCounts({ registered: rd.counts.registered || 0, checkedIn: rd.counts.checkedIn || 0 });
       setLoadState("ok");
-    } catch { if (mountedRef.current) setLoadState((s) => (s === "ok" ? s : "error")); }
+    } catch { if (mountedRef.current) setLoadState((s) => (s === "ok" ? s : "error")); return false; }
   }, [orgId, code, clearPrivileged]);
 
   useEffect(() => { load(); }, [load]);
+  useRefresh(load);
   useEffect(() => { const t = setInterval(() => { if (mountedRef.current) load(); }, 20000); return () => clearInterval(t); }, [load]);
   useEffect(() => { const id = getAccount()?.id || ""; if (id !== acctRef.current) { acctRef.current = id; seqRef.current++; clearPrivileged(); } });
   useEffect(() => { clearPrivileged(); setLoadState("loading"); }, [orgId, code, clearPrivileged]);

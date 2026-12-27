@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { BarChart3, Info } from "lucide-react";
 import { fetchPaceReport } from "../lib/org";
 import { fmtDuration, PACE_SOURCES, SOURCE_LABEL, type PaceSource, type Prov } from "../lib/pace";
@@ -29,11 +30,16 @@ export default function PaceReports({ orgId }: { orgId: string }) {
   const [src, setSrc] = useState<PaceSource[]>([]); // empty = every source
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const want = useRef(""); want.current = [orgId, days, src.join(",")].join("|"); // what the screen is showing now
   useEffect(() => {
     let live = true; setBusy(true); setErr("");
     fetchPaceReport(orgId, days, src).then((r) => { if (!live) return; setBusy(false); if (r.ok) { setRep(r.report); setSc(r.scoring || null); } else { setRep(null); setSc(null); setErr(r.error === "forbidden" ? "Your role cannot view reports for this club." : "Couldn't load the report."); } });
     return () => { live = false; };
   }, [orgId, days, src.join(",")]);
+  useRefresh(async () => { // the period and sources chosen stay; a missed read keeps the report on screen
+    const at = want.current; const r = await fetchPaceReport(orgId, days, src);
+    if (r.ok && want.current === at) { setRep(r.report); setSc(r.scoring || null); setErr(""); } return !!r.ok;
+  });
   const toggleSrc = (x: PaceSource) => setSrc((cur) => cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x]);
   const multiFac = (rep?.facilities?.length || 0) > 1;
   const facName = (f: string) => sc?.facilities.find((x) => x.facility === f)?.course || rep?.events.find((e: any) => e.facility === f)?.name || f;

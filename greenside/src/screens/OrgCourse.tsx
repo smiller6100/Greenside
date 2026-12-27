@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { ChevronLeft, Copy, Check, Shield, Users, RotateCcw, KeyRound, LogOut } from "lucide-react";
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
 import {
@@ -31,10 +32,11 @@ export default function OrgCourse() {
   const copy = async (text: string, key: string) => { try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(""), 1400); } catch { /* */ } };
 
   const loadMine = async () => {
-    try { const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []); } catch { /* */ }
+    try { const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []); return !!r.ok; } catch { return false; }
   };
   const open = async (orgId: string) => { setSelected(orgId); setView(null); setMsg(""); setInviteOut(""); const v = await getOrg(orgId); setView(v); if (v) setBrandName(v.org.branding?.displayName || ""); if (!v) setMsg("Couldn't open that organization."); };
 
+  useRefresh(loadMine, !!acct);
   useEffect(() => { if (acct) loadMine(); /* eslint-disable-next-line */ }, []);
 
   if (!acct) {

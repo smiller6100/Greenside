@@ -5,6 +5,7 @@
 // carries the key as a subprotocol: updates arrive only when the board changes, nothing is sent while the page is
 // hidden, and rotating or revoking the link closes the socket at once. Finished events make no requests at all.
 // When sockets are unavailable it falls back to the previous 30 s refresh (served from a short public cache).
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import HomeLink from "../components/ui/HomeLink";
 import { useCallback, useEffect, useState } from "react";
 import { EyeOff } from "lucide-react";
@@ -24,13 +25,15 @@ export default function TourWatch() {
   const [err, setErr] = useState("");
   const [revoked, setRevoked] = useState(false);
   const load = useCallback(async () => {
-    if (!orgId || !key) return;
+    if (!orgId || !key) return false;
     const r = await fetchWatch(orgId, key);
     if (r.ok) { setD(r.data); setErr(""); }
     else if (r.status === 403) { setD(null); setRevoked(true); setErr(GONE); }
     else if (r.status === 429) setErr("Too many requests. The board will refresh shortly.");
     else setErr("Can't reach the server right now. The board will refresh automatically.");
+    return r.ok;
   }, [orgId, key]);
+  useRefresh(load, !!orgId && !!key && !revoked);
   useEffect(() => { if (!orgId || !key) { setErr("This leaderboard link is incomplete. Ask the organizer for the full link."); return; } void load(); }, [orgId, key, load]);
   // GAP3 — the event's branding and its course (the same drawing the clubhouse displays use; no golfer is placed on
   // it: this page holds nobody's location consent). Read once with the board; the layout is remembered on this device.
