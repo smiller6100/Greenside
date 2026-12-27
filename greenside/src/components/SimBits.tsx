@@ -12,7 +12,7 @@ const fmtDay = (t: number) => (t ? new Date(t).toLocaleDateString(undefined, { m
 
 /** The one switch that makes a round a simulator round: starting one (Home) and adding a past one (Add a past round). */
 export function SimSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
-  return <label className="fr-toggle sim-switch"><SimIcon size={18} /><span>Simulator round<small>Kept out of your handicap</small></span><input type="checkbox" role="switch" className="gs-switch" data-testid="sim-switch" checked={on} onChange={(e) => onChange(e.target.checked)} /></label>;
+  return <label className="fr-toggle sim-switch"><SimIcon size={18} /><span>Simulator round<small>Kept out of handicaps</small></span><input type="checkbox" role="switch" className="gs-switch" data-testid="sim-switch" checked={on} onChange={(e) => onChange(e.target.checked)} /></label>;
 }
 
 /** A saved simulator round, opened from History. `snap` is the opened record (lib/simRecord openSim). */
