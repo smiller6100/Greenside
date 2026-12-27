@@ -24,7 +24,7 @@ export default function FriendSettings({ data, busy, setPriv, unblock, onClose }
     <Sheet title="Friend settings" onClose={onClose} testId="fr-settings">
       <div className="fr-set" data-testid="fr-privacy">
         <h3 className="fr-sub">Who can find you</h3>
-        {Toggle({ k: "name", label: "Find me by name", on: priv.name, set: (v) => setPriv({ name: v }) })}
+        {Toggle({ k: "name", label: "Find me by name", note: "Off: only your username or friend code finds you", on: priv.name, set: (v) => setPriv({ name: v }) })}
         {Toggle({ k: "find", label: "Find me by username", note: acc?.username ? "@" + acc.username : undefined, on: priv.find, set: (v) => setPriv(v ? { find: true } : { find: false, list: false }) })}
         {Toggle({ k: "list", label: "Show me while a username is typed", note: "Off: only your complete username finds you", on: priv.list, off: !priv.find, set: (v) => setPriv({ list: v }) })}
         <p className="hint left">Being found only lets someone send you a request.</p>
