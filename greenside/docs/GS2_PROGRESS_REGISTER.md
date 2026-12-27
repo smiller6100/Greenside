@@ -31,6 +31,8 @@ data in both directions (`worker/p14_rollback_test.mjs`, 26/0, with a simulator 
 | Ryder Cup: unknown handicap became 0 at the first score | the lock copied the stored 0 | every score is kept, but the match has no strokes, result or points until the commissioner sets the handicap or chooses "Play at 0" (`hcp0`, in the audit trail, still "not set"). The Cup cannot be made final around it. Gross matches and matches already locked are unaffected | `worker/p14_cuphcp_test.mjs`, `ux/p14_golfers_app_test.mjs` |
 | Rollback with a simulator round in progress | not covered | live release, Package 14, live release, Package 14 on one storage: no hole lost, nothing counted outdoors, late copies change nothing | `worker/p14_rollback_test.mjs` |
 
+The full regression also caught the release privacy guard accepting a file that merely mentions the friendship check. It now requires the refusal right after it, and refuses a build where a blocked golfer can look an account up (`tools/privacy_deploy_guard.sh`, two new cases in `worker/release_guard_test.mjs`).
+
 Known limits: the older release does not know the Cup rule, so after a rollback a waiting match would lock at 0 at its next score, as it does today. Two phones whose clocks disagree settle a hole by their own clocks.
 
 ## Package 13: DEPLOYED 2026-12-26 22:31 UTC as `6aa6d73` (tree = dev `9c35dfa`), owner: "I want to deploy"

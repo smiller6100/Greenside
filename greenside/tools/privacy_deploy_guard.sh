@@ -34,10 +34,15 @@ has worker/index.ts 'https://do/card["`?]' && say "worker/index.ts fetches the a
 refuses() { [ -f "$DIR/worker/friends.ts" ] && grep -F -A4 "path.endsWith(\"$1\")" "$DIR/worker/friends.ts" | grep -qE '!\(await s\.get\("fr2:" \+ viewer\)\)\) return J\(.*, 403\)'; }
 # 2. one of the two closed builds, with its test registered
 consent() {
-  has worker/friendRoutes.ts '/fr/has\?id=' || say "worker/friendRoutes.ts: the viewer-side friendship check (/fr/has) is missing"
+  # other routes ask /fr/has too, so it counts only where its refusal follows it: in the friend view
+  [ -f "$DIR/worker/friendRoutes.ts" ] && grep -F -A1 '/fr/has?id=' "$DIR/worker/friendRoutes.ts" | grep -qE 'friend !== true\) return refuse\(\)' || say "worker/friendRoutes.ts: the viewer-side friendship check (/fr/has) is missing"
   has worker/friendRoutes.ts '/fr-peer/view\?viewer=' || say "worker/friendRoutes.ts: the owner-side consent read (/fr-peer/view) is missing"
   refuses /fr-peer/view || say "worker/friends.ts: the owner's object no longer refuses a viewer it holds no friendship with"
   if has worker/friends.ts 'endsWith\("/fr-peer/list"\)'; then refuses /fr-peer/list || say "worker/friends.ts: the shared friends list no longer refuses a viewer who is not a friend"; fi
+  # builds with the one lookup question (Package 14 closeout on): it refuses a golfer who was blocked, whichever way they look
+  if has worker/friendRoutes.ts 'function lookUp\('; then
+    grep -F -A2 'path.endsWith("/fr-peer/findable")' "$DIR/worker/friends.ts" | grep -qE '\(await s\.get\("blk:" \+ viewer\)\)\) return J\(\{ ok: false \}\)' || say "worker/friends.ts: a golfer who was blocked can look the account up again"
+  fi
 }
 if registered worker/privx_matrix_test.mjs; then
   kind="consent build"
