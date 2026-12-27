@@ -31,11 +31,11 @@ export default function ClaimCourse({ onClose, onSent }: { onClose: () => void; 
     finally { setBusy(false); }
   };
   return (
-    <Sheet title="Claim this course" subtitle="Tell GS2 you represent a course" onClose={onClose} dirty={dirty} testId="claim-course">
+    <Sheet title="Claim this course" subtitle="GS2 reviews every claim. This does not change your access." onClose={onClose} dirty={dirty} testId="claim-course">
       {done ? (
         <div className="clm" data-testid="claim-sent">
           <p className="clm-ok">Your claim is recorded.</p>
-          <p className="clm-note">A person at GS2 will review it and contact you. </p>
+          <p className="clm-note">A person at GS2 will review it and contact you.</p>
           <button className="primary" onClick={onClose}>Done</button>
         </div>
       ) : (

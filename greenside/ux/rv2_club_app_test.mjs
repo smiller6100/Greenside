@@ -56,7 +56,7 @@ await sect("invite code wording", async () => {
   const code = invite.locator("code"); await code.waitFor();
   const val = (await code.innerText()).trim();
   ok(/^gss-test-club~[A-Za-z0-9]+$/.test(val), `what it makes is a code (${val.replace(/~.*/, "~…")})`);
-  ok((await invite.innerText()).replace(/\s+/g, " ").includes('Share this one-time invite code (expires in 7 days). They sign in, open Course management and paste it under "Join with an invite".'), "and the text says where the invited person pastes it");
+  ok((await invite.innerText()).replace(/\s+/g, " ").includes('Share this one-time invite code (expires in 7 days). They paste it under Course management, "Join with an invite".'), "and the text says where the invited person pastes it");
   const acc = await app.api("/api/org/gss-test-club/accept", TESTER, { code: val.split("~")[1] });
   ok(acc.ok === true, `setup: the tester accepts it and is a Viewer of the test club (${acc.status})`);
 });

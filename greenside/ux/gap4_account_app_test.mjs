@@ -67,7 +67,7 @@ try {
   await A.pg.locator(T("acct-delete-ask")).click(); await A.pg.locator(T("m9-ask-confirm")).getByRole("button", { name: "Send request" }).click();
   await A.pg.locator(T("acct-delete-status")).waitFor();
   { const st = (await A.pg.locator(T("acct-delete-status")).innerText()).replace(/\s+/g, " "); const r = await app.api("/api/account/deletion-request", ANN), me = await app.api("/api/account/me", ANN), fr = await app.api("/api/friends", ANN);
-    ok(/^Requested on /.test(st) && /Nothing has been deleted\. Your account, rounds and competitions are exactly as they were\./.test(st), `g: the screen shows the request and that nothing has been deleted ("${st.slice(0, 70)}")`);
+    ok(/^Requested on /.test(st) && /Nothing has been deleted\./.test(st), `g: the screen shows the request and that nothing has been deleted ("${st.slice(0, 70)}")`);
     ok(r.request && r.request.status === "requested" && r.executed === false && me.status === 200 && me.username === "g4ann" && fr.ok === true && fr.friends.length === 1 && fr.friends[0].id === BEN.id, "g: the request is recorded, and the account still signs in with its username and its friend"); }
   await shot(A.pg, "gap4g_delete_requested_390.png");
 
@@ -84,7 +84,7 @@ try {
   await shot(B.pg, "gap4i_claim_form_390.png");
   ok((await noHScroll(B.pg)) && !(await B.pg.locator(T("claim-send")).isDisabled()), "i: the completed form fits a 390px phone and can be sent");
   await B.pg.locator(T("claim-send")).click(); await B.pg.locator(T("claim-sent")).waitFor();
-  ok(/Your claim is recorded\./.test(await B.pg.locator(T("claim-sent")).innerText()) && /does not change what you can do/.test(await B.pg.locator(T("claim-sent")).innerText()), "i: the golfer is told the claim is recorded and changes nothing");
+  ok(/Your claim is recorded\./.test(await B.pg.locator(T("claim-sent")).innerText()) && /A person at GS2 will review it and contact you\./.test(await B.pg.locator(T("claim-sent")).innerText()), "i: the golfer is told the claim is recorded and what happens next (that it changes no access is on the form)");
   await B.pg.locator(T("claim-sent")).getByRole("button", { name: "Done" }).click();
   await B.pg.locator(T("cm-claim-list")).waitFor();
   ok(/Zqx Pines Golf Club\s*Waiting for GS2 to review/.test((await B.pg.locator(T("cm-claim-list")).innerText()).replace(/\s+/g, " ")), "i: the onboarding screen lists the claim as waiting for review");

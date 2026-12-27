@@ -46,6 +46,7 @@ import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitRoundToLeague, fetchReadiness } from "../lib/leagues";
 import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
 import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; // T6
+import ViewStrip from "../components/ui/ViewStrip"; // P15 D13
 import HoleStandingLine, { type HoleStandingProps } from "../components/hole/HoleStandingLine"; // P15-A
 import { roundStandings, tourStanding } from "../lib/holeStanding";
 import { resumeHoleIdx } from "../lib/resumeHole"; // OWNER5B (PREMIUM #10)
@@ -1463,7 +1464,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                 <Wallet size={16} /> Settle up<span className="settlebtn-sub">{settle.tx.length} payment{settle.tx.length === 1 ? "" : "s"}</span>
               </button>
             )}
-            <div className="seg wrap">
+            <ViewStrip>
               {boards.filter((b) => b.gameId === (state as any).gameId).map((b) => <button key={b.key} className={`seg-btn ${view === b.key ? "on" : ""}`} onClick={() => setView(b.key)}>{b.name}</button>)}{/* GAMES9 */}
               {enabledFormats.map((f) => (
                 <button key={f} className={`seg-btn ${view === f ? "on" : ""}`} onClick={() => setView(f)}>{FORMAT_LABELS[f]}</button>
@@ -1474,7 +1475,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
               {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "flights" ? "on" : ""}`} onClick={() => setView("flights")}>Flights</button>}
               {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "results" ? "on" : ""}`} onClick={() => setView("results")}>Results</button>}
               {boards.filter((b) => b.gameId !== (state as any).gameId).map((b) => <button key={b.key} className={`seg-btn ${view === b.key ? "on" : ""}`} onClick={() => setView(b.key)}>{b.name}</button>)}{/* GAMES9 side games */}
-            </div>
+            </ViewStrip>
 
             {canFileLeague && totalThru > 0 && (
               <button className="leaguesubmit" onClick={openLeagueSheet}><Trophy size={15} /> Submit to league</button>

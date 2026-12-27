@@ -276,14 +276,14 @@ const multiInit = (extra = {}) => ({
   const init = { "gs:rounds": JSON.stringify([local(R.full.code, "Pinecrest GC", "Pinecrest GC", 18), local(R.ended.code, "Old Mill", "Old Mill", 2, { endedAt: now })]) };
   const { ctx, pg } = await home({ init, expect: false });
   ok(await pg.locator(".r8-resume").count() === 0, "#27 none: finished / ended rounds give no Resume");
-  ok(await pg.evaluate(() => /leave it blank for a standard par 72/.test(document.body.innerText)), "§8 guest: the blank-course hint names a standard par 72 (no 'demo')");
+  ok(await pg.evaluate(() => !/\bdemo\b|Course not listed\?/i.test(document.body.innerText)) && await pg.getByRole("button", { name: /Scan course scorecard/ }).count() === 1, "§8 guest: no 'demo' and no explaining line under the course search; the scan button says it (P15)");
   await ctx.close();
 }
 // 6. History keeps the one import entry point, worded as a completed round
 {
   const { ctx, pg } = await ctxFor({});
   await pg.goto(`${base}/#/history`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".hist-import", { timeout: 8000 }).catch(() => {});
-  ok(/Add a past round — scan your finished card or enter it/.test(await pg.locator(".hist-import").textContent().catch(() => "")), "§8 History: 'Add a past round — scan your finished card or enter it'");
+  ok((await pg.locator(".hist-import").textContent().catch(() => "")).trim() === "Add a past round", "§8 History: one button, 'Add a past round' (P15: no explanation on it)");
   await pg.locator(".hist-import").click(); await pg.waitForTimeout(500);
   ok(await pg.getByText("Scan your finished card").count() === 1, "§8 Import: the scan option reads 'Scan your finished card' (not the course scan)");
   await ctx.close();

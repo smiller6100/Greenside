@@ -7509,7 +7509,7 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 @media (prefers-reduced-motion:reduce) { .ptr, .ptr[data-on="1"] { transition:none; } .ptr[data-state="busy"] svg { animation:none; opacity:1; } }
 .ptr-say { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .ptr-key { position:fixed; z-index:71; top:calc(env(safe-area-inset-top, 0px) + 8px); left:50%; min-height:44px; padding:0 18px; border-radius:22px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; font-size:14px; font-weight:700; box-shadow:0 3px 12px rgba(0,0,0,.2); transform:translateX(-50%); }
-.ptr-key:not(:focus-visible) { top:0; left:0; width:1px; height:1px; min-height:0; padding:0; border:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; transform:none; }
+.ptr-key:not(:focus-visible) { transform:translate(-50%, -160px); opacity:0; pointer-events:none; } /* whole, just above the screen, until the keyboard reaches it */
 
 /* P15-E — "Delete outing" on a club outing (the other three use their screen's own danger link) */
 .cm-btn.p15-del-out { color: var(--over-text); margin-top: 4px; min-height: 44px; }

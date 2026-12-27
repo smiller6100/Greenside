@@ -15,5 +15,5 @@ export default function LateGolf({ rounds, plans, events, onShow }: { rounds: Re
     if (performance.now() - since.current < 500) return; // a tap already on its way to what was here
     if (one) openResume(one); else { onShow(); window.scrollTo({ top: 0 }); }
   };
-  return <div className="hl-late" role="status"><button type="button" data-testid="late-golf" onClick={go}><Play size={18} aria-hidden="true" /><span><b>{one ? (one.kind === "submit" ? "Submit to league" : "Resume round") : rounds.length === n ? "In progress" : "Today's Golf"}</b><small>{title}</small></span><ChevronRight size={18} aria-hidden="true" /></button></div>;
+  return <div className="hl-late" role="status"><button type="button" data-testid="late-golf" onClick={go}><Play size={18} aria-hidden="true" /><span><b>{one ? (one.kind === "submit" ? "Submit to league" : "Resume round") : rounds.length === n ? "In progress" : "Today's Golf"}</b><small>{one?.sim ? `${title} · Simulator` : title}</small></span><ChevronRight size={18} aria-hidden="true" /></button></div>;
 }

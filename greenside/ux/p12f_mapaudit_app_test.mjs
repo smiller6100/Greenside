@@ -84,7 +84,7 @@ async function run(W, Hh, PORT, dark) {
 
   await ap.locator(".cda-filters button", { hasText: "Stored maps check" }).click(); await ap.locator('[data-testid="mc-audit"]').waitFor({ timeout: 8000 });
   ok((await ap.evaluate(() => location.hash)) === "#/admin/mapping?view=audit" && (await ap.locator('[data-testid="mc-audit-result"]').count()) === 0, `${tag}: the Stored maps check view has its own address, and nothing runs until it is asked for`);
-  ok(/It only reads: no stored map is changed, verified or not\./.test(await ap.locator('[data-testid="mc-audit"]').innerText()), `${tag}: the view says what the check does and that it only reads`);
+  ok(/Checks every stored map against its scorecard\. No map is changed\./.test(await ap.locator('[data-testid="mc-audit"]').innerText()), `${tag}: the view says what the check does and that it only reads`);
   await ap.getByRole("button", { name: "Check stored maps" }).click();
   await ap.locator('[data-testid="mc-audit-result"][data-done="1"]').waitFor({ timeout: 20000 });
   const sum = (await ap.locator(".mc-audit-sum").innerText()).replace(/\s+/g, " ").trim();

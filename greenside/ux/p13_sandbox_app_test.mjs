@@ -69,7 +69,7 @@ try {
   const { ctx, pg, net } = await open(OWNER, "#/org/settings");
   const simP = pg.locator(T("cm-sim")); await simP.waitFor({ timeout: 15000 }); await simP.scrollIntoViewIfNeeded();
   ok(/Status\s*Off/.test((await pg.locator(T("cm-sim-status")).innerText()).replace(/\s+/g, " ")) && (await pg.locator(T("cm-sim-start")).isVisible()) && !(await pg.locator(T("cm-sim-stop")).count()), "1: the Sandbox section shows Simulated course activity, off, with a Start control");
-  ok(/labelled "Simulated"/.test(await simP.innerText()) && /no real course, golfer or statistic is affected/.test(await simP.innerText()), "1: it says in plain words what it does and what it never touches");
+  ok(/labelled "Simulated"/.test(await simP.innerText()) && /Nothing is saved/.test(await simP.innerText()), "1: it says in one line that the groups are made up, labelled, and never saved");
   { const b1 = await box(pg.locator(T("cm-sim-start"))), b2 = await box(pg.locator(T("cm-sim-groups"))), b3 = await box(pg.locator(T("cm-sim-speed")));
     ok(b1.height >= 44 && b2.height >= 44 && b3.height >= 44 && b1.x >= 0 && b1.x + b1.width <= 390 && (await noHScroll(pg)), `1: the controls are at least 44px tall and fit a 390px phone with no sideways scroll (${Math.round(b1.height)}/${Math.round(b2.height)}/${Math.round(b3.height)})`); }
   await shot(pg, "d_sim_off_390.png");

@@ -11,8 +11,7 @@
 .fr-tabs, .sch-seg { border-color: transparent; background: var(--seg-track); border-radius: 12px; padding: 3px; gap: 2px; }
 .fr-tabs a, .sch-seg button { color: var(--seg-ink); border-radius: 9px; }
 .fr-tabs a[aria-current], .sch-seg button.on { background: var(--seg-on); color: var(--seg-on-ink); box-shadow: var(--seg-on-shadow); }
-.seg.wrap:has(> .seg-btn:only-child) { padding: 0; margin: 0 0 6px; background: none; }
-.seg.wrap > .seg-btn:only-child { flex: none; min-height: 0; padding: 2px 0; background: none; box-shadow: none; color: var(--mut); font-size: 13px; pointer-events: none; }
+.seg-one { margin: 0 0 6px; color: var(--mut); font-size: 13px; font-weight: 700; }
 
 /* Primary action: one navy. */
 :root:not([data-appearance^="apex"]) .tn-btn.primary { background: var(--primary); color: var(--on-primary); }
@@ -36,3 +35,4 @@
   .od-nav .od-navbtn { flex: 1 1 auto; min-width: 0; padding-left: 4px; padding-right: 4px; font-size: 12.5px; white-space: nowrap; }
 }
 @media (max-width: 479px) { .cm-content .cc-row .nm, .cm-content .cm-evrow .nm { -webkit-line-clamp: 4; } }
+@media (max-width: 359px) { .cc-head { flex-wrap: wrap; } }

@@ -71,6 +71,7 @@ function NewPlan() {
       <label className="field"><span>Name</span><input className="pl-in" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} placeholder="Golf" data-testid="pl-name-in" /></label>
       <PlayForm v={v} set={setV} />
       <div className="field"><span>Golfers</span>
+        {draft.again && <p className="hint left" data-testid="pl-again">Everyone from last time is invited.</p>}
         {people.map((p, i) => <div className="selp" key={(p.friend || "") + p.name}><span className="ag-av sm" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span><span className="selp-nm">{p.name}</span><button className="rm" aria-label={`Remove ${p.name}`} onClick={() => setPeople(people.filter((_, k) => k !== i))}><X size={15} /></button></div>)}
         <button className="addgolfers" onClick={() => setPick(true)}><Search size={16} /> Add golfers</button>
       </div>

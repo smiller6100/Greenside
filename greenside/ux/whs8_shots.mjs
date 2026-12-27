@@ -147,7 +147,7 @@ try {
       await timed(`new tournament setup (${sfx})`, async () => { await pg.goto(`${base}/#/tournaments/new/${ORG}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".whs8-tag"); });
       await settle(pg, 300);
       let body = await pg.locator(".tn-setup").innerText();
-      ok(/Net stroke play at 95% of course handicap/.test(body) && /The WHS allowance for organized net stroke play; everyday rounds stay at 100%/.test(body), `95% default with the one-line explanation (${sfx})`);
+      ok(/Net stroke play at 95% of course handicap/.test(body) && !/The WHS allowance for organized/.test(body), `95% default, stated in one line with no lesson after it (P15) (${sfx})`);
       ok(await pg.locator('.whs8-tag[data-allowance="whs"]').count() === 1, `individual net stroke play labelled "WHS recommended" (${sfx}: ${await tagText(pg)})`);
       const tagBox = await pg.locator(".whs8-tag").first().boundingBox();
       ok(tagBox && tagBox.x >= 0 && tagBox.x + tagBox.width <= w + 0.5, `label fits the width (${sfx})`);

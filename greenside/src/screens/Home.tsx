@@ -625,7 +625,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
 
         {/* ROUND8 (#27) — Resume round: one prominent action, plus a chooser when several rounds are in progress. */}
         {top.hold && <i className="td-wait" aria-hidden="true" />}
-        <LateGolf rounds={top.lateRounds} plans={top.latePlans} events={top.lateEvents} onShow={top.reveal} />
+        {!plan && <LateGolf rounds={top.lateRounds} plans={top.latePlans} events={top.lateEvents} onShow={top.reveal} />}
         <HomeResume items={top.resume} editCode={last.code} />
         <TodayGolf rows={top.today} />{/* P14-C: only on the day itself; everything else ahead is in Friends, Schedule */}
 
