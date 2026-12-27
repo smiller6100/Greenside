@@ -141,7 +141,7 @@ const leaks = (r) => /Zqx Links|WSGA1|WSGA2|Secretpartner/.test(r._text);
   const priv = (a, b) => put("/api/friends/privacy", a, b);
   const NONE = { find: false, friends: false, hcp: false, stats: false, rounds: false, cards: false };
   const first = (await get("/api/friends", DEE)).privacy;
-  ok(JSON.stringify(first) === JSON.stringify({ rounds: false, stats: false, find: true, friends: false, hcp: false, cards: false }), `P13: a new golfer shares nothing; only being found by exact username is on (${JSON.stringify(first)})`);
+  ok(JSON.stringify(first) === JSON.stringify({ name: false, list: false, chosen: false, rounds: false, stats: false, find: true, friends: false, hcp: false, cards: false }), `P13: a new golfer shares nothing; only being found by exact username is on (${JSON.stringify(first)})`);
   // seventeen finished rounds (two at one course), one unfinished, one cut short, one simulator, one team round, one unofficial competition round
   for (let i = 0; i < 17; i++) { const r = await put("/api/account/round", DEE, { ...snap("P13R" + String(i).padStart(2, "0"), T + i * 86400000, 4 + (i % 2)), courseName: i >= 15 ? "Same Course" : "Course " + i }); if (!r.ok) ok(false, "P13 setup " + r._text); }
   const st = (await mf.getDurableObjectNamespace("USER_PROFILE")); const dd = st.get(st.idFromName(DEE.id));

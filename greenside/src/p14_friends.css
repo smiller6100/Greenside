@@ -101,3 +101,4 @@ button.fc-who { cursor: pointer; }
 .gs-bell:focus-visible, .fr-plan:focus-visible, .fr-tabs a:focus-visible, .fc-who:focus-visible, .td-go:focus-visible, .td-tx:focus-visible, .nt-tx:focus-visible, .cal-g button:focus-visible, .cal-nav:focus-visible, .sch-seg button:focus-visible, .pl-rename:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .fr-set .ghostbtn { min-height: 48px; }
 .nt-host { display: contents; }
+.td-all { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-size: 14px; font-weight: 700; }

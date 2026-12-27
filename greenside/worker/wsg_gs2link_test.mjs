@@ -15,6 +15,7 @@ const good = [
   // P13 — an invitation (link, or its 12-character code as people type it) and a planned round
   [`${O}/#/i/ABCDEFGHJKLM`, "#/i/ABCDEFGHJKLM", "invite"], ["ABCDEFGHJKLM", "#/i/ABCDEFGHJKLM", "invite"], ["abcd efgh jklm", "#/i/ABCDEFGHJKLM", "invite"], ["ABCD-EFGH-JKLM", "#/i/ABCDEFGHJKLM", "invite"],
   [`${O}/#/play/ABCDEFGHJK`, "#/play/ABCDEFGHJK", "play"],
+  [`${O}/#/friends/add/a_ABCDEFGH12345`, "#/friends/add/a_ABCDEFGH12345", "friend"], // P14: a personal code; the page asks before sending
 ];
 for (const [input, hash, kind] of good) { const r = parseGs2Link(input, O); ok(r.ok === true && r.hash === hash && r.kind === kind, `accepted: ${input} -> ${hash} (${JSON.stringify(r)})`); }
 const notGs2 = [

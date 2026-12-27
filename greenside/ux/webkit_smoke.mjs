@@ -170,14 +170,14 @@ try {
     await api("/api/friends/request", FRIEND, { username: "ana_golf" }); await A.go("#/friends");
     ok(await A.says(T("fr-incoming"), /Ben Ross ?@ben_golf.*Accept.*Decline/), "B: the request is shown by name, with Accept and Decline");
     await A.reload(); await A.has(T("fr-incoming")); await sleep(500);
-    const f = await api("/api/friends", ANA); ok((f.friends || []).length === 0 && await A.count(`${T("fr-friends")} .fr-row`) === 0 && await A.count(`${T("fr-incoming")} .fr-row`) === 1, "B: nothing is accepted by itself, also after a reload");
+    const f = await api("/api/friends", ANA); ok((f.friends || []).length === 0 && await A.count(`${T("fr-friends")} .fc`) === 0 && await A.count(`${T("fr-incoming")} .fc`) === 1, "B: nothing is accepted by itself, also after a reload");
     await A.screen("B friends");
-    await A.tap(`${T("fr-incoming")} button`, "Accept"); ok(await A.has(`${T("fr-friends")} .fr-row`, "Ben Ross"), "B: Accept makes them a friend");
+    await A.tap(`${T("fr-incoming")} button`, "Accept"); ok(await A.has(`${T("fr-friends")} .fc`, "Ben Ross"), "B: Accept makes them a friend"); await A.tap(T("fr-gear")); await A.has(T("fr-privacy"));
     const on = () => A.js(() => [...document.querySelectorAll('[data-testid^="fr-share-"]')].map((e) => `${e.dataset.testid.slice(9)}:${e.checked}`).join()); const was = await on();
     ok(/rounds:false/.test(was) && /stats:false/.test(was) && /find:true/.test(was), `B: sharing starts off (${was})`);
     await A.js(() => document.querySelector('[data-testid="fr-share-rounds"]').scrollIntoView({ block: "center" })); await A.tap(`label:has(${T("fr-share-rounds")})`);
     ok(await until(async () => (await api("/api/friends", ANA)).privacy?.rounds === true) && /rounds:true/.test(await on()), "B: a switch turns on and is stored on the account");
-    await A.reload(); await A.has(`${T("fr-friends")} .fr-row`); ok(await until(async () => /rounds:true/.test(await on())), "B: and is still on after a reload"); await A.screen("B privacy");
+    await A.reload(); await A.has(`${T("fr-friends")} .fc`); await A.tap(T("fr-gear")); await A.has(T("fr-privacy")); ok(await until(async () => /rounds:true/.test(await on())), "B: and is still on after a reload"); await A.screen("B privacy");
   });
 
   let code = "";
@@ -210,7 +210,7 @@ try {
   });
 
   await part("F", "plan a round; a guest answers the link", async () => {
-    await A.go("#/"); await A.tap(T("home-invite-play")); await A.has(T("pl-form")); await A.type(`${T("pl-form")} input[placeholder*="ourse"]`, "pine hollow", { clear: false }); await A.tap("button", "Pine Hollow Golf Course"); await A.has(T("pl-course"));
+    await A.go("#/friends"); await A.tap(T("fr-plan")); await A.has(T("pl-form")); await A.type(`${T("pl-form")} input[placeholder*="ourse"]`, "pine hollow", { clear: false }); await A.tap("button", "Pine Hollow Golf Course"); await A.has(T("pl-course"));
     const dv = await A.pick(T("pl-date"), day(5)), tv = await A.pick(T("pl-time"), "08:30"); ok(dv === day(5) && tv === "08:30", `F: the date and time fields take a date and a time (${dv} ${tv})`); await A.screen("F plan form");
     await A.tap(T("pl-create")); await A.has(`${T("invite-any")} ${T("iv-code")}`); planId = (await A.hash()).slice(-10); const sms = decodeURIComponent(await A.js(() => document.querySelector('[data-testid="invite-any"] .ci-sms').getAttribute("href")));
     link = sms.match(/https?:\/\/\S+$/)?.[0] || ""; ok(link.startsWith(base) && /at 8:30 AM/.test(sms), `F: the invitation text has the day, the time and the link (${JSON.stringify(sms)})`); await A.screen("F invite sheet");

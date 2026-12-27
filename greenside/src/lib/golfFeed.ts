@@ -4,7 +4,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { authHeaders, getAccount } from "./account";
 import { announceRequests } from "./friendsApi";
-import { upcoming, todayIso, type Play, type WaitingInvite } from "./plays";
+import { upcoming, todayIso, PLAYS_EVENT, type Play, type WaitingInvite } from "./plays";
 
 export type EventRow = { key: string; kind: "outing" | "tournament" | "league" | "cup"; title: string; sub?: string; date: string; until?: string; time?: string | null; course?: string | null; hash: string | null; status?: string };
 export type Notice = { id: string; kind: "request" | "accepted" | "invite" | "event" | "changed" | "cancelled" | "today"; at: number; needs: boolean; seen: boolean; who?: string; from?: string; username?: string | null; token?: string; event?: string; play?: string; title?: string; sub?: string; date?: string | null; time?: string | null; course?: string | null; mine?: boolean; started?: boolean; code?: string | null; hash?: string | null };
@@ -57,6 +57,7 @@ export function markNotices(ids: string[], gone = false): void {
 }
 if (typeof window !== "undefined") {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && subs.size) void refreshGolf(); });
+  window.addEventListener(PLAYS_EVENT, () => { at = 0; if (subs.size) void refreshGolf(true); });
   window.addEventListener("online", () => { if (subs.size && st.failed) void refreshGolf(true); });
   window.addEventListener("gs-account", () => { if (st.feed && st.feed.who !== me()) { set({ feed: null, failed: false }); if (subs.size) void refreshGolf(true); } });
 }

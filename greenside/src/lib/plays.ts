@@ -18,10 +18,12 @@ export function guestKey(): string {
 }
 export const guestPlays = (): string[] => { try { const l = JSON.parse(localStorage.getItem(MINE) || "[]"); return Array.isArray(l) ? l.filter((x) => typeof x === "string").slice(0, 12) : []; } catch { return []; } };
 export const keepGuestPlay = (id: string, on = true) => { try { localStorage.setItem(MINE, JSON.stringify([...(on ? [id] : []), ...guestPlays().filter((x) => x !== id)].slice(0, 12))); } catch { /* */ } };
+export const PLAYS_EVENT = "gs-plays";
 async function call<T>(path: string, body?: any): Promise<Res<T>> {
   try {
     const r = await fetch("/api/play" + path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", "x-play-guest": guestKey(), ...(getAccount() ? authHeaders() : {}) }, body: body ? JSON.stringify(body) : undefined });
     const d: any = await r.json().catch(() => null);
+    if (body && r.ok && d?.ok) window.dispatchEvent(new Event(PLAYS_EVENT)); // the bell, Schedule and Today's Golf ask again
     return r.ok && d?.ok ? d : { ok: false, error: r.status === 429 ? "rate" : d?.error || "failed", status: r.status };
   } catch { return { ok: false, error: "offline", status: 0 }; }
 }

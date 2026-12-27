@@ -102,7 +102,7 @@ function Hub({ sched }: { sched: boolean }) {
   };
   const add = async (g: { id: string; name: string; username?: string | null }) => {
     setBusy("add"); setMsg(null);
-    const r = await friendRequest({ code: g.id }); await load(); setBusy("");
+    const r = await friendRequest(g.username ? { username: g.username } : { code: g.id }); await load(); setBusy("");
     setMsg(r.ok ? { text: r.state === "sent" ? `Request sent to ${r.name}.` : r.state === "friends" ? `You and ${r.name} are already friends.` : `${r.name} already sent you a request.` } : { text: friendErr(r.error), err: true });
   };
   const open = async (f: FriendRef) => {

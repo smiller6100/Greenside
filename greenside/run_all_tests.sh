@@ -465,6 +465,7 @@ run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mj
 run "WSG friends with consent (security)" "node" worker/wsg_friends_test.mjs
 run "P13 invitations: one scheme, participation only" "node" worker/p13_invite_test.mjs
 run "P13 planned rounds: replies, privacy, one round" "node" worker/p13_play_test.mjs
+run "P14 golfer search, schedule, notifications, plan names" "node" worker/p14_friends_test.mjs
 run "Privacy closure: who can read another account (route matrix)" "node" worker/privx_matrix_test.mjs
 run "Privacy closure: live-build data, patched rollback, roll-forward" "node" worker/privx_recovery_test.mjs
 run "WSG event branding validation (sponsors)" "node" worker/wsg_sponsors_test.mjs

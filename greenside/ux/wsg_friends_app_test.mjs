@@ -31,55 +31,60 @@ const reload = async (pg) => { await pg.reload({ waitUntil: "load" }); await pg.
 const layout = async (pg, tag) => {
   await pg.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})))); // a sheet still sliding in measures 43.99
   const g = await pg.evaluate(() => { const vw = document.documentElement.clientWidth; const bad = [], small = [];
-    for (const e of document.querySelectorAll('[data-testid="friends"] button, [data-testid="friends"] input, [data-testid="fr-view"] button')) { const r = e.getBoundingClientRect(); if (!r.width || !r.height) continue;
+    for (const e of document.querySelectorAll('[data-testid="friends"] button, [data-testid="friends"] a, [data-testid="fr-settings"] button, [data-testid="fr-settings"] input, [data-testid="fr-view"] button')) { const r = e.getBoundingClientRect(); if (!r.width || !r.height) continue;
       if (r.right > vw + 0.5 || r.left < -0.5) bad.push(e.textContent || e.getAttribute("aria-label"));
-      const hit = e.matches('input[type="checkbox"]') ? e.closest("label").getBoundingClientRect() : r;
+      const hit = e.matches("input") ? e.closest("label").getBoundingClientRect() : r;
       if (hit.height < 44 || hit.width < 44) small.push((e.textContent || e.getAttribute("aria-label") || e.getAttribute("data-testid")) + " " + Math.round(hit.width) + "x" + Math.round(hit.height)); }
     return { bad, small, scrollX: document.documentElement.scrollWidth > vw + 1 }; });
   ok(g.bad.length === 0 && !g.scrollX, `${tag}: nothing runs off the side of the screen (${g.bad.join(", ")})`);
   ok(g.small.length === 0, `${tag}: every control is at least 44 x 44 (${g.small.join("; ")})`);
 };
+// P14: the switches, the code and blocked accounts are behind the gear.
+const gear = async (pg) => { if (!(await pg.locator('[data-testid="fr-settings"]').count())) await pg.locator('[data-testid="fr-gear"]').click(); await pg.locator('[data-testid="fr-privacy"]').waitFor(); };
+const ungear = async (pg) => { await pg.locator('[data-testid="fr-settings"] button[aria-label="Close"]').click(); await pg.locator('[data-testid="fr-settings"]').waitFor({ state: "detached" }); };
+const share = async (pg, k, on) => { await gear(pg); await pg.locator(`[data-testid="fr-share-${k}"]`)[on ? "check" : "uncheck"](); await until(async () => (await api("/api/friends", ANA)).privacy[k] === on); };
+const search = (pg, q) => pg.locator('[data-testid="fr-search"]').fill(q);
+const addFound = async (pg, q) => { await search(pg, q); await pg.locator('[data-testid="fr-golfers"] button', { hasText: "Add" }).click(); await until(async () => /Request sent/.test(await msg(pg).innerText().catch(() => ""))); };
 const msg = (pg) => pg.locator('[data-testid="fr-msg"]');
 
 const A = await device(ANA, 390, 844, "coastal"), B = await device(BEN, 1280, 900, "coastal");
 
 // ---- 1. request by username, acceptance ----
-ok((await B.pg.locator('[data-testid="fr-friends"] .fr-empty').innerText()) === "No friends yet. Send a request with their username above.", "1: Ben starts with no friends");
+ok((await B.pg.locator('[data-testid="fr-friends"] .fr-blank').innerText()) === "No friends yet. Search above, or text someone an invite.", "1: Ben starts with no friends");
+await gear(B.pg);
 { const on = await B.pg.locator('[data-testid^="fr-share-"]').evaluateAll((xs) => xs.map((x) => [x.dataset.testid.slice(9), x.checked]));
-  ok(JSON.stringify(on) === JSON.stringify([["rounds", false], ["cards", false], ["stats", false], ["hcp", false], ["friends", false], ["find", true]]), `1: six separate privacy switches; everything that shows golf starts off (${JSON.stringify(on)})`); }
-await B.pg.locator('[data-testid="fr-add-in"]').fill("ana"); await B.pg.locator('[data-testid="fr-add-go"]').click();
-await until(async () => /No golfer/.test(await msg(B.pg).innerText()));
-ok((await msg(B.pg).innerText()) === "No golfer has that exact username or code. Check the spelling and try again.", "1: part of a username finds nobody, and says so");
-await B.pg.locator('[data-testid="fr-add-in"]').fill("@ana_golf"); await B.pg.locator('[data-testid="fr-add-in"]').press("Enter");
-await until(async () => /Request sent/.test(await msg(B.pg).innerText()));
-ok((await msg(B.pg).innerText()) === "Request sent to Ana Ruiz. They will appear here once they accept.", "1: the exact username sends a request to Ana, by name");
-ok((await B.pg.locator('[data-testid="fr-outgoing"] .fr-row').count()) === 1 && /Ana Ruiz\s*@ana_golf/.test(await B.pg.locator('[data-testid="fr-outgoing"] .fr-row').innerText()) && (await B.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 0, "1: Ben sees the request as sent and waiting; Ana is not a friend yet");
+  ok(JSON.stringify(on) === JSON.stringify([["name", false], ["find", true], ["list", false], ["rounds", false], ["cards", false], ["stats", false], ["hcp", false], ["friends", false]]), `1: eight separate switches; everything that shows golf, and being found by name, starts off (${JSON.stringify(on)})`); }
+await layout(B.pg, "1 Ben 1280 (settings)"); await ungear(B.pg);
+await search(B.pg, "ana"); await B.pg.locator('[data-testid="fr-none"]').waitFor();
+ok(/^No golfer found\./.test(await B.pg.locator('[data-testid="fr-none"]').innerText()), "1: part of a username finds nobody who has not allowed it, and says what to do");
+await addFound(B.pg, "@ana_golf");
+ok((await msg(B.pg).innerText()) === "Request sent to Ana Ruiz.", "1: the exact username finds Ana; one tap sends a request, by name"); await search(B.pg, "");
+ok((await B.pg.locator('[data-testid="fr-outgoing"] .fr-row').count()) === 1 && /Ana Ruiz\s*@ana_golf/.test(await B.pg.locator('[data-testid="fr-outgoing"] .fr-row').innerText()) && (await B.pg.locator('[data-testid="fr-friends"] .fc').count()) === 0, "1: Ben sees the request as sent and waiting; Ana is not a friend yet");
 await layout(B.pg, "1 Ben 1280");
 await reload(A.pg);
-const inc = A.pg.locator('[data-testid="fr-incoming"] .fr-row');
+const inc = A.pg.locator('[data-testid="fr-incoming"] .fc');
 ok((await inc.count()) === 1 && /Ben Ross\s*@ben_golf/.test(await inc.innerText()), "1: Ana's phone shows Ben's request with his name and username");
 ok((await inc.locator("button").allInnerTexts()).join("|") === "Accept|Decline|Block", "1: she can Accept, Decline or Block");
 await layout(A.pg, "1 Ana 390 (request waiting)");
 await shot(A.pg, "wsg_friends_request_390.png");
 // P13, owner report: typing the username of someone whose request is waiting must not accept it.
-await A.pg.locator('[data-testid="fr-add-in"]').fill("@ben_golf"); await A.pg.locator('[data-testid="fr-add-in"]').press("Enter");
-await until(async () => /already sent you a request/.test(await msg(A.pg).innerText()));
-ok((await msg(A.pg).innerText()) === "Ben Ross has already sent you a request. Accept or decline it below." && (await inc.count()) === 1 && (await A.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 0, "1: Ana adds Ben while his request waits: she is not made his friend, and is told to accept or decline");
+await search(A.pg, "@ben_golf"); await A.pg.locator('[data-testid="fr-golfers"] .fr-row').waitFor();
+ok((await A.pg.locator('[data-testid="fr-golfers"] .fr-row button').allInnerTexts()).join() === "Accept" && (await api("/api/friends", ANA)).friends.length === 0, "1: Ana looks Ben up while his request waits: she is offered Accept, and nothing is accepted for her"); await search(A.pg, ""); await inc.waitFor();
 await inc.locator("button", { hasText: "Accept" }).click();
-await until(async () => (await A.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 1);
-ok((await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0 && /Ben Ross/.test(await A.pg.locator('[data-testid="fr-friends"] .fr-row').innerText()) && (await msg(A.pg).innerText()) === "You and Ben Ross are now friends.", "1: after Accept, Ben is in Ana's friends and the request is gone");
+await until(async () => (await A.pg.locator('[data-testid="fr-friends"] .fc').count()) === 1);
+ok((await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0 && /Ben Ross/.test(await A.pg.locator('[data-testid="fr-friends"] .fc').innerText()) && (await msg(A.pg).innerText()) === "You and Ben Ross are now friends.", "1: after Accept, Ben is in Ana's friends and the request is gone");
 await reload(B.pg);
-ok((await B.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 1 && (await B.pg.locator('[data-testid="fr-outgoing"]').count()) === 0, "1: Ana is now in Ben's friends; nothing is waiting");
+ok((await B.pg.locator('[data-testid="fr-friends"] .fc').count()) === 1 && (await B.pg.locator('[data-testid="fr-outgoing"]').count()) === 0, "1: Ana is now in Ben's friends; nothing is waiting");
 
 // ---- 2. privacy ----
-const openAna = async (pg) => { await pg.locator('[data-testid="fr-friends"] .fr-row button.fr-who').click(); const v = pg.locator('[data-testid="fr-view"]'); await v.waitFor(); await pg.waitForFunction(() => !/Loading…/.test(document.querySelector('[data-testid="fr-view"]').textContent), null, { timeout: 8000 }); return v; };
+const openAna = async (pg) => { await pg.locator('[data-testid="fr-friends"] button.fc-who').click(); const v = pg.locator('[data-testid="fr-view"]'); await v.waitFor(); await pg.waitForFunction(() => !/Loading…/.test(document.querySelector('[data-testid="fr-view"]').textContent), null, { timeout: 8000 }); return v; };
 const closeView = async (pg) => { await pg.locator('[data-testid="fr-view"] button[aria-label="Close"]').click(); await pg.locator('[data-testid="fr-view"]').waitFor({ state: "detached" }); };
 { const v = await openAna(B.pg);
   ok((await v.locator('button[aria-label="Close"]').count()) === 1, '2: the friend view has a visible X named "Close"');
   ok((await v.locator('[data-testid="fr-view-private"]').innerText()) === "Ana Ruiz has not shared rounds or statistics with friends." && (await v.locator('[data-testid="fr-view-rounds"]').count()) === 0 && (await v.locator('[data-testid="fr-view-stats"]').count()) === 0, "2: by default an accepted friend is told nothing is shared, and sees no golf");
   ok(!/Pebble Creek|78/.test(await v.innerText()), "2: none of Ana's round is on Ben's screen");
   await closeView(B.pg); }
-await A.pg.locator('[data-testid="fr-share-rounds"]').check();
+await share(A.pg, "rounds", true);
 ok(!!(await until(async () => (await api("/api/friends", ANA)).privacy.rounds === true)) && await A.pg.locator('[data-testid="fr-share-rounds"]').isChecked(), "2: Ana switches 'My rounds' on (stored on her account)");
 { const v = await openAna(B.pg);
   const row = v.locator('[data-testid="fr-view-rounds"] .pf-cr');
@@ -91,14 +96,13 @@ ok(!!(await until(async () => (await api("/api/friends", ANA)).privacy.rounds ==
   await layout(B.pg, "2 Ben 1280 (friend view)");
   await shot(B.pg, "wsg_friends_view_rounds_1280.png");
   await closeView(B.pg); }
-await A.pg.locator('[data-testid="fr-share-stats"]').check();
-await until(async () => (await api("/api/friends", ANA)).privacy.stats === true);
+await share(A.pg, "stats", true);
 { const v = await openAna(B.pg);
   const cells = (await v.locator('[data-testid="fr-view-stats"] .fr-stat').allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-  ok(cells.join("|") === "Rounds 1|Average (18 holes) 78.0|Best 18 78|Putts per hole 2.00|Greens in regulation 67%", `2: with statistics shared Ben sees her figures (${cells.join("|")})`);
+  ok(cells.join("|") === "Rounds 1|Putts per hole 2.00|Greens in regulation 67%", `2: with statistics shared Ben sees her figures (${cells.join("|")})`);
+  { const t = (await v.locator('[data-testid="fr-view-top"]').innerText()).replace(/\s+/g, " ").trim(); ok(t === "Average 78.0 18 holes Best round 78 18 holes", `2: average and best round come first (${t})`); }
   await closeView(B.pg); }
-await A.pg.locator('[data-testid="fr-share-rounds"]').uncheck();
-await until(async () => (await api("/api/friends", ANA)).privacy.rounds === false);
+await share(A.pg, "rounds", false);
 { const v = await openAna(B.pg);
   ok((await v.locator('[data-testid="fr-view-rounds"]').count()) === 0 && !/Pebble Creek/.test(await v.innerText()) && (await v.locator('[data-testid="fr-view-stats"]').count()) === 1, "2: Ana switches rounds off: the next time Ben opens her, the rounds are gone and statistics remain");
   await closeView(B.pg); }
@@ -106,12 +110,12 @@ await shot(A.pg, "wsg_friends_list_390.png");
 await layout(A.pg, "2 Ana 390 (friends + privacy)");
 
 // ---- P13. one scorecard, handicap, friends list, everything private ----
-for (const k of ["rounds", "cards", "hcp", "friends"]) { await A.pg.locator(`[data-testid="fr-share-${k}"]`).check(); await until(async () => (await api("/api/friends", ANA)).privacy[k] === true); }
+for (const k of ["rounds", "cards", "hcp", "friends"]) await share(A.pg, k, true);
 await api("/api/account/round", ANA, { code: "WSGF2", me: "p1", savedAt: T + 864e5, endedAt: T + 864e5, courseName: "Virtual Dunes", course: [], players: [{ id: "p1", name: "Ana" }], scores: {}, imported: true, handicapExcluded: true, eventId: "-", sim: { v: 1, holes: 18, course: holes, scores: Object.fromEntries(holes.map((h) => [h.num, 3])), stats: {} }, source: "casual" }, "PUT");
 { const v = await openAna(B.pg);
   const rows = v.locator('[data-testid="fr-view-rounds"] .pf-cr');
   ok((await rows.count()) === 2 && /^Virtual Dunes.*Simulator/.test((await rows.nth(0).innerText()).replace(/\n/g, " ")) && !/Simulator/.test(await rows.nth(1).innerText()), "P13: a simulator round carries a Simulator tag; the outdoor round does not");
-  ok(/^Handicap\s*–$/.test((await v.locator('[data-testid="fr-view-hcp"]').innerText()).trim()), "P13: with too few rounds for a handicap a dash is shown, not zero");
+  ok(/^Handicap\s*–$/i.test((await v.locator('[data-testid="fr-view-hcp"]').innerText()).trim()), "P13: with too few rounds for a handicap a dash is shown, not zero");
   await v.locator('[data-testid="fr-view-friends"]').waitFor();
   await layout(B.pg, "P13 Ben 1280 (friend view with everything shared)"); await shot(B.pg, "p13_friend_view_1280.png");
   await rows.nth(1).click(); const c = v.locator('[data-testid="fr-view-card"]'); await c.waitFor();
@@ -127,57 +131,56 @@ await api("/api/account/round", ANA, { code: "WSGF2", me: "p1", savedAt: T + 864
   ok(c[0] !== c[1], `P13: a switch that is on is coloured differently from one that is off (${c.join(" / ")})`); }
 await shot(A.pg, "p13_privacy_390.png");
 await A.pg.locator('[data-testid="fr-make-private"]').click(); await A.pg.locator('[data-testid="fr-all-private"]').waitFor();
-ok(!!(await until(async () => Object.values((await api("/api/friends", ANA)).privacy).every((x) => x === false))) && (await A.pg.locator('[data-testid^="fr-share-"]:checked').count()) === 0, "P13: one tap makes everything private, on her account");
+ok(!!(await until(async () => Object.entries((await api("/api/friends", ANA)).privacy).every(([k, x]) => k === "chosen" || x === false))) && (await A.pg.locator('[data-testid^="fr-share-"]:checked').count()) === 0, "P13: one tap makes everything private, on her account");
 { const v = await openAna(B.pg); ok((await v.locator('[data-testid="fr-view-private"]').count()) === 1 && !/Pebble Creek|Virtual/.test(await v.innerText()), "P13: and Ben sees nothing the next time he opens her"); await closeView(B.pg); }
-await A.pg.locator('[data-testid="fr-share-find"]').check(); await until(async () => (await api("/api/friends", ANA)).privacy.find === true);
+await share(A.pg, "find", true);
 
 // ---- 3. removal is immediate; a stranger sees nothing ----
 { const E = await device(EVE, 390, 844, "coastal");
   const res = await E.pg.evaluate(async (id) => { const a = JSON.parse(localStorage.getItem("gs:account")); const h = { "x-account-id": a.id, "x-account-secret": a.secret }; const v = await fetch("/api/friends/view/" + id, { headers: h }); const c = await fetch("/api/account/card/" + id, { headers: h }); return { v: v.status, vt: await v.text(), c: c.status, ct: await c.text() }; }, ANA.id);
   ok(res.v === 403 && res.c === 403 && !/Pebble|78/.test(res.vt + res.ct), `3: a signed-in stranger holding Ana's account id is refused her golf on both routes (${res.v}/${res.c})`);
   await E.ctx.close(); }
-await A.pg.locator('[data-testid="fr-share-rounds"]').check(); await until(async () => (await api("/api/friends", ANA)).privacy.rounds === true);
+await share(A.pg, "rounds", true); await ungear(A.pg);
 { // Ben leaves Ana's view open in another tab state: he has the list loaded
-  const v = await A.pg.locator('[data-testid="fr-friends"] .fr-row button.fr-who').click().then(() => A.pg.locator('[data-testid="fr-view"]')); await v.waitFor();
+  const v = await A.pg.locator('[data-testid="fr-friends"] button.fc-who').click().then(() => A.pg.locator('[data-testid="fr-view"]')); await v.waitFor();
   await v.locator('[data-testid="fr-remove"]').click();
   const dlg = A.pg.locator('[data-testid="m9-ask-confirm"]'); await dlg.waitFor();
   ok(/Remove Ben Ross\?/.test(await dlg.innerText()) && (await dlg.locator('button[aria-label="Close"]').count()) === 1 && dialogs.length === 0, "3: removing asks in the app's own dialog (with an X), not a browser prompt");
   await dlg.locator("button", { hasText: "Remove friend" }).click();
-  await until(async () => (await A.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 0);
-  ok((await A.pg.locator('[data-testid="fr-friends"] .fr-empty').count()) === 1 && (await msg(A.pg).innerText()) === "Ben Ross is no longer a friend.", "3: Ben is gone from Ana's friends");
+  await until(async () => (await A.pg.locator('[data-testid="fr-friends"] .fc').count()) === 0);
+  ok((await A.pg.locator('[data-testid="fr-friends"] .fr-blank').count()) === 1 && (await msg(A.pg).innerText()) === "Ben Ross is no longer a friend.", "3: Ben is gone from Ana's friends");
   // Ben's screen still lists Ana (not refreshed): opening her now is refused at once
   const bv = await openAna(B.pg);
   ok((await bv.locator(".fr-msg.err").innerText()) === "You can only view a friend's golf." && !/Pebble Creek|78/.test(await bv.innerText()), "3: on Ben's stale screen, opening Ana is refused immediately and shows none of her golf");
   await closeView(B.pg);
-  await until(async () => (await B.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 0);
-  ok((await B.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 0, "3: and his list then drops her"); }
+  await until(async () => (await B.pg.locator('[data-testid="fr-friends"] .fc').count()) === 0);
+  ok((await B.pg.locator('[data-testid="fr-friends"] .fc').count()) === 0, "3: and his list then drops her"); }
 
 // ---- 4. block / unblock; dark phone ----
 await B.ctx.close();
 const B2 = await device(BEN, 390, 844, "apex");
-await B2.pg.locator('[data-testid="fr-add-in"]').fill("ana_golf"); await B2.pg.locator('[data-testid="fr-add-go"]').click();
-await until(async () => /Request sent/.test(await msg(B2.pg).innerText()));
+await addFound(B2.pg, "ana_golf");
 await reload(A.pg);
-await A.pg.locator('[data-testid="fr-incoming"] .fr-row button', { hasText: "Block" }).click();
+await A.pg.locator('[data-testid="fr-incoming"] .fc button', { hasText: "Block" }).click();
 { const dlg = A.pg.locator('[data-testid="m9-ask-confirm"]'); await dlg.waitFor();
   ok(/Block Ben Ross\?/.test(await dlg.innerText()) && /They are not told\./.test(await dlg.innerText()), "4: blocking asks first and says the golfer is not told");
   await dlg.locator("button", { hasText: /^Block$/ }).click(); }
-await until(async () => (await A.pg.locator('[data-testid="fr-blocked"] .fr-row').count()) === 1);
+await A.pg.locator('[data-testid="fr-incoming"]').waitFor({ state: "detached" }); await gear(A.pg); await until(async () => (await A.pg.locator('[data-testid="fr-blocked"] .fr-row').count()) === 1);
 ok(/Ben Ross/.test(await A.pg.locator('[data-testid="fr-blocked"] .fr-row').innerText()) && (await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0, "4: Ben is under Blocked and his request is gone");
 await layout(A.pg, "4 Ana 390 (blocked)");
-await B2.pg.locator('[data-testid="fr-add-in"]').fill("ana_golf"); await B2.pg.locator('[data-testid="fr-add-go"]').click();
-await until(async () => /Request sent/.test(await msg(B2.pg).innerText()));
+// Blocked, and not told: on his phone the request still looks sent, and sending it again never reaches her.
+await search(B2.pg, ""); await search(B2.pg, "ana_golf"); await B2.pg.locator('[data-testid="fr-golfers"] .fr-tag', { hasText: "Requested" }).waitFor(); const r2 = await api("/api/friends/request", BEN, { username: "ana_golf" }); await search(B2.pg, "");
 await reload(A.pg);
-ok((await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0 && (await msg(B2.pg).innerText()) === "Request sent to Ana Ruiz. They will appear here once they accept.", "4: a blocked golfer's request looks sent on his phone and never reaches Ana");
+ok((await A.pg.locator('[data-testid="fr-incoming"]').count()) === 0 && r2.state === "sent", "4: to a blocked golfer his request still looks sent; it never reaches Ana"); await gear(A.pg);
 await layout(B2.pg, "4 Ben 390 dark");
 const dark = await B2.pg.evaluate(() => { const L = (c) => { const m = c.match(/[\d.]+/g).map(Number); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]); };
   const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; const m = c.match(/[\d.]+/g); if (m && (m[3] === undefined || Number(m[3]) > 0.5)) return c; } return "rgb(255,255,255)"; };
-  return [...document.querySelectorAll('[data-testid="friends"] .fr-sec h3, [data-testid="friends"] .fr-toggle span, [data-testid="fr-msg"], [data-testid="friends"] .fr-who b, [data-testid="friends"] .fr-btn')].map((e) => { const a = L(getComputedStyle(e).color), b = L(bgOf(e)); return { t: e.textContent.slice(0, 18), r: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }; }); });
+  return [...document.querySelectorAll('[data-testid="friends"] .fr-sec h3, [data-testid="friends"] .fr-tabs a, [data-testid="friends"] .fr-plan b, [data-testid="friends"] .fr-plan small, [data-testid="friends"] .fr-who b, [data-testid="friends"] .fr-btn')].map((e) => { const a = L(getComputedStyle(e).color), b = L(bgOf(e)); return { t: e.textContent.slice(0, 18), r: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }; }); });
 ok(dark.length >= 6 && dark.every((d) => d.r >= 4.5), `4: in the dark appearance every label and button on the Friends screen has at least 4.5:1 contrast (${dark.filter((d) => d.r < 4.5).map((d) => d.t + " " + d.r.toFixed(1)).join("; ") || "min " + Math.min(...dark.map((d) => d.r)).toFixed(1)})`);
 await shot(B2.pg, "wsg_friends_dark_390.png");
 await A.pg.locator('[data-testid="fr-blocked"] .fr-row button', { hasText: "Unblock" }).click();
 await until(async () => (await A.pg.locator('[data-testid="fr-blocked"]').count()) === 0);
-ok((await A.pg.locator('[data-testid="fr-blocked"]').count()) === 0 && (await A.pg.locator('[data-testid="fr-friends"] .fr-row').count()) === 0, "4: unblocking clears the list and does not restore the friendship");
+ok((await A.pg.locator('[data-testid="fr-blocked"]').count()) === 0 && (await A.pg.locator('[data-testid="fr-friends"] .fc').count()) === 0, "4: unblocking clears the list and does not restore the friendship");
 ok(dialogs.length === 0, "no browser prompt / confirm / alert appeared anywhere in the journey");
 ok(A.ctx._net.attempts().length === 0 && B2.ctx._net.attempts().length === 0, "nothing tried to reach production");
 // desktop evidence of the list

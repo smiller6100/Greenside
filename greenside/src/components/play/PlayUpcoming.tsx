@@ -1,7 +1,7 @@
 // Package 13 (K), 14 (C) — the rows for what is ahead, and Today's Golf on Everyday golf: only what is on today, on the
 // golfer's own date, each with the one thing to do next. On any other day there is nothing here at all.
 import { CalendarDays, ChevronRight, Flag, Mail, Medal, Play as PlayIcon, Swords, Trophy, X } from "lucide-react";
-import { startPlay, isPast, todayIso, type Play, type WaitingInvite } from "../../lib/plays";
+import { startPlay, isPast, bySoonest, todayIso, type Play, type WaitingInvite } from "../../lib/plays";
 import { useGolfFeed, refreshGolf, type EventRow } from "../../lib/golfFeed";
 import { dismissInvite } from "../../lib/invites";
 import { whenText, dateText, timeText } from "../../lib/playPlan";
@@ -45,9 +45,12 @@ export function TodayGolf({ resuming = [] }: { resuming?: string[] }) {
   const { feed } = useGolfFeed(), day = todayIso(); if (!feed) return null;
   const plans = feed.plans.filter((p) => p.date === day && !isPast(p) && p.people.find((x) => x.pid === p.me)?.reply !== "out" && !(p.code && (resuming.includes(p.code) || ended(p.code))));
   const events = feed.events.filter((e) => e.date === day && !e.until && e.status !== "Cancelled");
-  if (!plans.length && !events.length) return null;
-  return (
-    <section className="td" data-testid="today-golf" aria-label="Today's Golf"><h2>Today's Golf</h2>
+  // A guest has no Friends screen: the rounds this phone answered stay findable here.
+  const later = feed.who ? [] : feed.plans.filter((p) => !isPast(p) && p.date !== day).sort(bySoonest);
+  if (!plans.length && !events.length && !later.length) return null;
+  return (<>
+    {later.length > 0 && <section className="td" data-testid="home-upcoming" aria-label="Upcoming rounds"><h2>Upcoming</h2>{later.slice(0, 2).map((p) => <PlayRow key={p.id} p={p} />)}{later.length > 2 && <a className="td-all" href="#/play">See all</a>}</section>}
+    {plans.length + events.length > 0 && <section className="td" data-testid="today-golf" aria-label="Today's Golf"><h2>Today's Golf</h2>
       {plans.map((p) => { const me = p.people.find((x) => x.pid === p.me), n = p.people.filter((x) => x.reply === "in").length, ask = !p.organizer && (!me?.reply || me.old); return (
         <div className="td-card" key={p.id} data-play={p.id}>
           <a className="td-tx" href={`#/play/${p.id}`}><b>{p.title}</b><small>{dot(p.time && timeText(p.time), p.course?.name || "Course to be decided")}</small><small>{ask ? "Waiting for your answer" : p.started ? "Under way" : `${n} in`}</small></a>
@@ -60,6 +63,6 @@ export function TodayGolf({ resuming = [] }: { resuming?: string[] }) {
           <div className="td-tx"><b>{e.title}</b><small>{dot(e.time && timeText(e.time), e.sub, e.course) || EV[e.kind].label}</small></div>
           {e.hash && <a className="td-go" href={e.hash}>Open</a>}
         </div>))}
-    </section>
-  );
+    </section>}
+  </>);
 }

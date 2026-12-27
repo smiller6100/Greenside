@@ -120,7 +120,7 @@ ok((await post("/api/round", BEN, cfg)).s === 403 && (await post("/api/round", n
 
 // ---- H ----
 { const p = { id: "X", course: { name: "Pine Hollow", where: "Testville" }, date: "2027-05-08", time: "08:30", holes: 18 };
-  ok(inviteText(p) === "Golf Saturday?\nPine Hollow\nMay 8 at 8:30 AM\n18 holes\nLet me know if you're in.", `H: the message reads as the owner wrote it (${JSON.stringify(inviteText(p))})`);
+  ok(inviteText(p) === "Golf?\nPine Hollow\nSaturday, May 8 at 8:30 AM\n18 holes\nLet me know if you're in.", `H: the message reads as the owner wrote it (${JSON.stringify(inviteText(p))})`);
   ok(whenText({ date: null, time: null }) === "Date to be decided" && whenText({ date: "2027-05-08", time: null }) === "Sat, May 8, time to be decided" && whenText(p) === "Sat, May 8 at 8:30 AM", "H: what is undecided is said plainly");
   ok(titleOf({ ...p, title: "Birthday golf" }) === "Birthday golf" && validDate("2027-02-29") === null && validDate("2028-02-29") === "2028-02-29" && validTime("24:00") === null, "H: titles, leap days and times");
   const g = new URL(googleCalendarUrl(p, "https://x.test/#/play/X")); ok(g.hostname === "calendar.google.com" && g.searchParams.get("dates") === "20270508T083000/20270508T130000" && /No tee time has been booked/.test(g.searchParams.get("details")), "H: the Google Calendar link");

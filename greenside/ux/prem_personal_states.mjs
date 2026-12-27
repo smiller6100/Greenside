@@ -141,7 +141,7 @@ export function personalRoutes(add) {
   const t = (id) => `[data-testid="${id}"]`;
   add("pp_play_new", "Invite to play", "rich", "#/play/new", { ...o, ready: t("pl-form") });
   add("pp_play_new_out", "Invite to play", "out", "#/play/new", { ...o });
-  add("pp_play_list", "Invite to play", "rich", "#/play", { ...o });
+  add("pp_play_list", "Invite to play", "rich", "#/friends/schedule", { ...o, ready: t("schedule") });
   add("pp_play_mine", "Invite to play", "rich", "#/play/PPMINE", { ...o, ready: t("pl-invite") });
   add("pp_play_theirs", "Invite to play", "rich", "#/play/PPTHEIRS", { ...o, ready: t("pl-plan") });
   add("pp_play_guest", "Invite to play", "out", "#/play/PPTHEIRS", { ...o, ready: t("pl-plan") });
@@ -157,9 +157,11 @@ export function personalRoutes(add) {
   add("pp_caddie_why", "Smart Caddie", "rich", "#/r/PPCADDIE", { ...o, ready: t("caddie-sheet"), act: openCaddie(true) });
   // ---- friends ----
   add("pp_friends", "Friends", "rich", "#/friends", { ...o, ready: '[data-testid="fr-incoming"]' });
-  add("pp_friends_view", "Friends", "rich", "#/friends", { ...o, preReady: '[data-testid="fr-friends"] .fr-row', ready: '[data-testid="fr-view-stats"]', act: click('[data-testid="fr-friends"] button.fr-who') });
-  add("pp_friends_remove_ask", "Friends", "rich", "#/friends", { ...o, preReady: '[data-testid="fr-friends"] .fr-row', ready: '[data-testid="m9-ask-confirm"]', act: async (p) => { await p.locator('[data-testid="fr-friends"] button.fr-who').click(); await p.locator('[data-testid="fr-view-stats"]').waitFor(); await p.locator('[data-testid="fr-remove"]').click(); } });
-  add("pp_friends_add_error", "Friends", "rich", "#/friends", { ...o, expect4xx: true, preReady: '[data-testid="fr-incoming"]', ready: ".fr-msg.err", act: async (p) => { await p.getByPlaceholder("@username or friend code").fill("@nobody_by_this_name"); await p.locator('[data-testid="fr-add-go"]').click(); } });
+  add("pp_friends_view", "Friends", "rich", "#/friends", { ...o, preReady: '[data-testid="fr-friends"] .fc', ready: '[data-testid="fr-view-stats"]', act: click('[data-testid="fr-friends"] button.fc-who') });
+  add("pp_friends_remove_ask", "Friends", "rich", "#/friends", { ...o, preReady: '[data-testid="fr-friends"] .fc', ready: '[data-testid="m9-ask-confirm"]', act: async (p) => { await p.locator('[data-testid="fr-friends"] button.fc-who').click(); await p.locator('[data-testid="fr-view-stats"]').waitFor(); await p.locator('[data-testid="fr-remove"]').click(); } });
+  add("pp_friends_add_error", "Friends", "rich", "#/friends", { ...o, preReady: '[data-testid="fr-incoming"]', ready: '[data-testid="fr-none"]', act: async (p) => { await p.locator('[data-testid="fr-search"]').fill("@nobody_by_this_name"); } });
+  add("pp_friends_settings", "Friends", "rich", "#/friends", { ...o, preReady: '[data-testid="fr-incoming"]', ready: '[data-testid="fr-privacy"]', act: click('[data-testid="fr-gear"]') });
+  add("pp_bell", "Friends", "rich", "#/", { ...o, preReady: '[data-testid="bell-count"]', ready: '[data-notice="request"]', act: click('[data-testid="bell"]') });
   add("pp_friends_empty", "Friends", "new", "#/friends", { ...o });
   add("pp_friends_out", "Friends", "out", "#/friends", { ...o });
   add("pp_friends_offline", "Friends", "rich", "#/friends", { ...o, net: "offline", ready: '[data-testid="fr-load-failed"]' });

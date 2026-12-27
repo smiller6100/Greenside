@@ -44,8 +44,8 @@ const people = (pg, g) => pg.locator(`[data-group="${g}"] li`).evaluateAll((xs) 
 
 // ---- 1. Ana plans ----
 const A = await phone(ANA); await go(A.pg, "#/");
-ok((await A.pg.locator(T("home-upcoming")).count()) === 0, "1: nothing planned, nothing extra on Everyday golf");
-await A.pg.locator(T("home-invite-play")).click(); await A.pg.locator(T("pl-form")).waitFor();
+ok((await A.pg.locator(T("today-golf")).count()) === 0, "1: nothing planned, nothing extra on Everyday golf");
+await go(A.pg, "#/friends"); await A.pg.locator(T("fr-plan")).click(); await A.pg.locator(T("pl-form")).waitFor(); // P14: planning lives in Friends
 await layout(A.pg, "1 form 390", T("pl-form")); await shot(A.pg, "form_390");
 { const box = A.pg.locator(T("pl-form")).locator('input[type="search"], input[placeholder*="ourse"]').first(); await box.click(); await box.fill("pine hollow"); await A.pg.locator("button", { hasText: "Pine Hollow Golf Course" }).first().click(); await A.pg.locator(T("pl-course")).waitFor(); }
 await A.pg.locator(T("pl-date")).fill(day(5)); await A.pg.locator(T("pl-time")).fill("08:30");
@@ -61,7 +61,7 @@ ok(/#\/play\/[A-Z0-9]{10}$/.test(A.pg.url()), "1: the plan has its own page, and
 const planId = A.pg.url().slice(-10);
 const sms = decodeURIComponent(await sheet.locator(".ci-sms").getAttribute("href"));
 const d5 = new Date(day(5) + "T12:00:00Z"), wd = d5.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }), md = d5.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
-ok(sms.startsWith(`sms:?&body=Golf ${wd}?\nPine Hollow Golf Course\n${md} at 8:30 AM\n18 holes\nLet me know if you're in.\n${base}/#/i/`), `1: the text message reads like a text (${JSON.stringify(sms)})`);
+ok(sms.startsWith(`sms:?&body=Golf?\nPine Hollow Golf Course\n${wd}, ${md} at 8:30 AM\n18 holes\nLet me know if you're in.\n${base}/#/i/`), `1: the text message reads like a text (${JSON.stringify(sms)})`);
 const link = sms.match(/https?:\/\/\S+$/)[0], code = link.slice(-12);
 ok((await sheet.locator(T("iv-code")).innerText()).replace(/ /g, "") === code, "1: the code to type is the same invitation");
 await sheet.locator(".ci-copy").click(); ok(await until(async () => (await A.pg.evaluate(() => navigator.clipboard.readText())) === link), "1: Copy link copies it");
@@ -85,9 +85,9 @@ await go(C.pg, "#/"); await C.pg.locator(`[data-play="${planId}"]`).waitFor(); o
 await shot(C.pg, "home_upcoming_390_dark");
 
 // ---- 3. Ben, a friend ----
-const B = await phone(BEN, 1280, 900); await go(B.pg, "#/"); const wait = B.pg.locator(T("home-upcoming")); await wait.waitFor();
-ok(/Ana Ruiz invited you to play golf/.test(await wait.innerText()), "3: Ben's Everyday golf says who invited him");
-await shot(B.pg, "home_invited_1280");
+const B = await phone(BEN, 1280, 900); await go(B.pg, "#/friends/schedule"); const wait = B.pg.locator(T("schedule")); await wait.waitFor();
+ok(/Ana Ruiz invited you to play golf/.test(await wait.innerText()), "3: Ben's Schedule says who invited him");
+await shot(B.pg, "schedule_invited_1280");
 await wait.locator("[data-invite] a").click(); await plan(B.pg).waitFor(); ok((await B.pg.locator(T("pl-name")).count()) === 0, "3: signed in, Ben is not asked who he is");
 await B.pg.locator(T("pl-r-maybe")).click(); await until(async () => (await people(B.pg, "maybe")).includes("Ben Ross")); ok((await people(B.pg, "maybe")).join() === "Ben Ross" && (await people(B.pg, "none")).length === 0, "3: his answer lands on his own name");
 await layout(B.pg, "3 plan 1280", T("pl-plan")); await shot(B.pg, "plan_friend_1280");
@@ -139,19 +139,19 @@ ok((await E.pg.evaluate(() => sessionStorage.getItem("gs:returnTo") || JSON.stri
 { const F = await phone(DEE); await go(F.pg, `#/i/${iv.token}`); await F.pg.locator(T("invite-open")).click(); await until(async () => (await F.pg.locator("#lgx-join").inputValue().catch(() => "")) === lg.code); ok((await F.pg.locator("#lgx-join").inputValue()) === lg.code, "7: signed in, the league's code is already filled in"); }
 
 // ---- 8. the same group again ----
-await api(`/api/play/${planId}/cancel`, ANA, {}); await go(A.pg, "#/play"); await A.pg.locator(`[data-play="${planId}"]`).click(); await A.pg.locator(T("pl-again-btn")).click(); await A.pg.locator(T("pl-again")).waitFor();
+await api(`/api/play/${planId}/cancel`, ANA, {}); await go(A.pg, "#/friends/schedule"); await A.pg.locator(".disclose", { hasText: "Earlier" }).click(); await A.pg.locator(`[data-play="${planId}"]`).click(); await A.pg.locator(T("pl-again-btn")).click(); await A.pg.locator(T("pl-again")).waitFor();
 ok(/Pine Hollow/.test(await A.pg.locator(T("pl-course")).innerText()), "8: the same course is filled in"); await A.pg.locator(T("pl-create")).click(); await A.pg.locator(T("iv-code")).waitFor();
 ok((await people(A.pg, "none")).sort().join() === "Ben Ross,Cal" && !A.pg.url().endsWith(planId), "8: a new plan with everyone from last time, waiting for new answers");
-await go(B.pg, "#/"); await B.pg.locator("[data-invite]").waitFor(); ok(true, "8: and Ben is told again");
+await go(B.pg, "#/"); await B.pg.locator(`${T("bell")}:visible`).click(); await B.pg.locator('[data-notice="invite"]').waitFor(); ok(/Ana Ruiz invited you to play/.test(await B.pg.locator(T("bell-sheet")).innerText()), "8: and Ben is told again, by the bell"); await B.pg.locator(`${T("bell-sheet")} button[aria-label="Close"]`).click();
 await go(A.pg, "#/friends"); await A.pg.locator('[data-testid="fr-friends"] button').first().click(); await A.pg.locator(T("fr-invite")).click(); await A.pg.locator(".selp", { hasText: "Ben Ross" }).waitFor(); ok(true, "8: Invite to play from a friend starts a plan with that friend on it");
-{ const S = await phone(ANA, 320, 700, "apex"); await go(S.pg, "#/play"); await S.pg.locator(".pl-row").first().waitFor(); await layout(S.pg, "8 list 320 dark", "main.pl"); await shot(S.pg, "list_320_dark"); await S.pg.locator(".pl-row").first().click(); await plan(S.pg).waitFor(); await layout(S.pg, "8 plan 320 dark", T("pl-plan")); }
+{ const S = await phone(ANA, 320, 700, "apex"); await go(S.pg, "#/friends/schedule"); await S.pg.locator(".pl-row").first().waitFor(); await layout(S.pg, "8 list 320 dark", T("schedule")); await shot(S.pg, "list_320_dark"); await S.pg.locator(".pl-row").first().click(); await plan(S.pg).waitFor(); await layout(S.pg, "8 plan 320 dark", T("pl-plan")); }
 
 // ---- 9. a tournament's organizer invites a friend; the friend opens it from Everyday golf ----
 { const tn = await api("/api/tournaments/private", ANA, { cfg: { name: "Buddies Open", startsAt: Date.now() + 864e5, course: { customCard: { reason: "test scorecard" }, name: "Pine Hollow", holes: card }, checkin: "off" } }); await api(`/api/tournament/${tn.code}/organize`, ANA, { action: "publish" });
   await go(A.pg, `#/t/${tn.code}/manage`); await A.pg.locator(T("tn-invite")).click(); const ts = A.pg.locator(T("invite-any")); await ts.locator(T("iv-friends")).click(); await ts.locator(".iv-f", { hasText: "Ben Ross" }).click(); await layout(A.pg, "9 tournament invite 390", T("invite-any")); await shot(A.pg, "tournament_invite_390");
   await ts.locator(T("iv-send")).click(); await until(async () => /They'll see it when they open GS2/.test(await ts.innerText())); ok(/Sent\. They'll see it when they open GS2/.test(await ts.innerText()), "9: one friend is picked and told inside GS2, nowhere else");
   const tl = decodeURIComponent(await ts.locator(".ci-mail").getAttribute("href")); ok(/Buddies Open/.test(tl) && /#\/i\/[A-Z0-9]{12}$/.test(tl) && !/manage/.test(tl), "9: the email names the tournament and carries only the invitation");
-  await go(B.pg, "#/play"); await B.pg.reload({ waitUntil: "load" }); await B.pg.locator("[data-invite]", { hasText: "Buddies Open" }).locator("a").click(); await B.pg.locator(T("invite-open")).click(); await B.pg.waitForURL(new RegExp(`#/t/${tn.code}$`)); await until(async () => /Buddies Open/.test(await B.pg.locator("body").innerText()));
+  await go(B.pg, "#/friends/schedule"); await B.pg.reload({ waitUntil: "load" }); await B.pg.locator("[data-invite]", { hasText: "Buddies Open" }).locator("a").click(); await B.pg.locator(T("invite-open")).click(); await B.pg.waitForURL(new RegExp(`#/t/${tn.code}$`)); await until(async () => /Buddies Open/.test(await B.pg.locator("body").innerText()));
   ok(/Buddies Open/.test(await B.pg.locator("body").innerText()) && !(await B.pg.locator(T("tn-invite")).count()), "9: Ben lands on the tournament as a golfer, with none of the organizer's controls"); }
 // ---- 10. every other place that invites, walked to the end by the golfer who gets it ----
 const sheetLink = async (pg, scope) => decodeURIComponent(await pg.locator(scope).locator(".ci-sms, a[href^='sms:']").first().getAttribute("href")).match(/https?:\/\/\S+$/)[0];
