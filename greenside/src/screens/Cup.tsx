@@ -920,6 +920,7 @@ function CommissionerSetup({ code, state, send, meId, onInvite, lastAck, onOpenM
   const section = (key: string) => {
     if (key === "event") return (
       <>
+        <label className="field"><span>Date</span><input type="date" className="pl-in" value={state.date || ""} onChange={(e) => send({ type: "meta", date: e.target.value || null })} data-testid="cup-date" /></label>{/* P14-C: golfers in this Cup see it in Schedule */}
         <div className="cup-sub"><Trophy size={14} /> Scoring</div>
         <div className="cup-modeseg">
           {SCORINGS.map((s) => <button key={s.id} className={(state.scoring || "match") === s.id ? "on" : ""} onClick={() => send({ type: "meta", scoring: s.id })}>{s.label}</button>)}

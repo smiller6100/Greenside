@@ -112,7 +112,7 @@ async function live(d: InviteDeps, hash: string, kind: string): Promise<Live> {
 export function inviteTarget(to: unknown): { hash: string; kind: string } | null {
   if (typeof to !== "string" || !to.startsWith("#/")) return null;
   const l = parseGs2Link(to, "https://gs2.invalid");
-  if (!l.ok || l.kind === "watch" || l.kind === "invite" || /[?&]seat=/.test(l.hash) || l.hash.startsWith("#/gci/") || /^#\/cup\/\w+$/.test(l.hash)) return null;
+  if (!l.ok || l.kind === "watch" || l.kind === "friend" || l.kind === "invite" || /[?&]seat=/.test(l.hash) || l.hash.startsWith("#/gci/") || /^#\/cup\/\w+$/.test(l.hash)) return null;
   return { hash: l.hash, kind: l.kind };
 }
 

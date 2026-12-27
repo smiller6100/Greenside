@@ -200,8 +200,8 @@ export async function handlePlays(env: Env, request: Request, path: string, url:
       const got = await Promise.all(ids.map(async (id) => { try { const r = await call(env, id, "view", who); return r.status === 404 ? null : ((await r.json<any>()).plan ?? undefined); } catch { return undefined; } }));
       const dead = ids.filter((_, i) => got[i] === null); if (dead.length) await own(a, "/pli/drop", { ids: dead }).catch(() => null);
       const seen = (await receivedInvites(env, a)).filter((x) => !(x.kind === "play" && ids.includes(String(x.to).slice(7))));
-      const open = await Promise.all(seen.map(async (x) => { if (x.kind !== "play" || !PLAY_ID.test(String(x.to).slice(7))) return true; try { return (await call(env, String(x.to).slice(7), "view", who)).ok; } catch { return true; } })); // cancelled, or taken off it
-      const inv = seen.filter((_, i) => open[i]).map(({ to, ...x }) => (x.kind === "play" ? { ...x, play: String(to).slice(7) } : x)); // P14-D: answered where it is read
+      const open = await Promise.all(seen.map(async (x) => { if (x.kind !== "play" || !PLAY_ID.test(String(x.to).slice(7))) return {}; try { const v = await call(env, String(x.to).slice(7), "view", who), p = v.ok ? (await v.json<any>())?.plan : null; return v.ok ? (p ? { name: p.title, date: p.date, time: p.time, course: p.course?.name || null } : {}) : null; } catch { return {}; } })); // cancelled, or taken off it
+      const inv = seen.flatMap(({ to, ...x }, i) => (!open[i] ? [] : [x.kind === "play" ? { ...x, ...open[i], play: String(to).slice(7) } : x])); // P14-D: answered where it is read
       return J({ ok: true, plans: got.filter(Boolean), invites: inv });
     }
     if (request.method !== "POST") return J({ ok: false }, 405);

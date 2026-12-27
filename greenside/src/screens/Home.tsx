@@ -39,8 +39,9 @@ import { payloadFromGames, gamesFromRound, type RoundGames } from "../lib/games/
 import { gameDef } from "../lib/games/catalog"; // GAMES9
 import { recordCourse } from "../lib/courses";
 import { parseGs2Link } from "../lib/gs2Link";
-import PlayUpcoming from "../components/play/PlayUpcoming"; // P13-K
-import { takeStart, invitePlay } from "../lib/plays";
+import { TodayGolf } from "../components/play/PlayUpcoming"; // P13-K, P14-C
+import GolfBell from "../components/play/GolfBell"; // P14-D
+import { takeStart } from "../lib/plays";
 import { fetchCourse } from "../components/CoursePicker";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
 import { QrCode, Briefcase, Users, MonitorPlay } from "lucide-react";
@@ -261,14 +262,16 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   }
   // P13-K — "Start this round" on a plan: its course, holes and golfers are filled in here, in the ordinary setup. The
   // plan's id travels with the round, and the server gives a plan one round however often it is started.
-  const [plan, setPlan] = useState<{ id: string; title: string } | null>(null);
+  const [plan, setPlan] = useState<{ id: string; title: string; named: boolean } | null>(null);
   useEffect(() => {
-    const s = takeStart(); if (!s) return;
-    setPlan({ id: s.id, title: s.title }); setPlayers(s.players.slice(0, 7).map((name) => ({ name, hcp: "", group: "A" })));
+    const begin = () => { const s = takeStart(); if (!s) return;
+    setMode("create"); requestAnimationFrame(() => document.querySelector(".gs2home .seg-btn")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    setPlan({ id: s.id, title: s.title, named: !!s.named }); setPlayers(s.players.slice(0, 7).map((name) => ({ name, hcp: "", group: "A" })));
     const c = s.course; if (!c) return;
     const hit = { id: c.id || "", name: c.name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null };
     if (!c.id) { keepCourseIdentity(hit); setMsg("no-card"); return; }
     void fetchCourse(c.id).then((r) => { if (!r.ok || !r.data?.holes?.length) { keepCourseIdentity(hit); setMsg("no-card"); return; } applyCatalogCourse(r.data, hit); if (s.holes === 9 && r.data.holes.length === 18) setPlayNine("front"); });
+    }; begin(); window.addEventListener("gs-playstart", begin); return () => window.removeEventListener("gs-playstart", begin);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // No scorecard on file: keep the course identity + location, so a scan (or starting anyway) still gets a
   // satellite hole map instead of a dead end.
@@ -451,7 +454,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     const rc = outing && catOpts.length ? catOf(roundCat) : "";
     const rcCard = rc ? resolveTeeCard(playedTees || [], teeName, rc, playedCourse) : null;
     const payload = {
-      name: autoName, formats: g9 ? g9.formats : formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : (g9 ? g9.games : games),
+      name: plan?.named ? plan.title : autoName, /* P14-E: a plan's own name stays with the round */ formats: g9 ? g9.formats : formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : (g9 ? g9.games : games),
       ...(g9 && !outing ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}), // GAMES9
       outing, roundType, groupCount, handicapMode: hcpMode, noClubAssist: competitive,
       course: rcCard ? playedCourse.map((h, i) => ({ ...h, par: rcCard.holes[i].par, si: rcCard.holes[i].si })) : playedCourse, lat: loc.lat, lng: loc.lng,
@@ -597,7 +600,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
           <div className="gs-brand" role="img" aria-label="GS2 — Green Side Strokes">
             <img className="gs2mark gs2mark-coastal" src="/gs2-logo-coastal.png" width="720" height="257" alt="" aria-hidden="true" decoding="async" /><img className="gs2mark gs2mark-apex" src="/gs2-logo-apex.png" width="720" height="257" alt="" aria-hidden="true" decoding="async" />{/* DESIGN9: palette-matched wordmarks; CSS shows the one for the appearance */}
           </div>
-          <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button>
+          <div className="gs-topbar-end"><GolfBell />
+          <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button></div>
         </header>
 
         {menuOpen && (
@@ -611,7 +615,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
 
         {/* ROUND8 (#27) — Resume round: one prominent action, plus a chooser when several rounds are in progress. */}
         <HomeResume items={resumeItems} editCode={last.code} />
-        <PlayUpcoming />{/* P13-K: nothing at all unless something is planned */}
+        <TodayGolf resuming={resumeItems.map((x) => x.code)} />{/* P14-C: only on the day itself; everything else ahead is in Friends, Schedule */}
 
         {/* A link or QR for a round ended on this phone does not reopen it silently, and does not fail silently either. */}
         {endedLink && (
@@ -885,7 +889,6 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
             {err && <p className="err">{err}</p>}
             <button className="primary" disabled={busy} onClick={onCreatePress}>{busy ? "Creating…" : "Create round"}</button>
             <p className="hint">You'll get a short code to share with the group.</p>
-            <button className="ghostbtn pl-homebtn" data-testid="home-invite-play" onClick={() => invitePlay()}><CalendarPlus size={17} aria-hidden="true" /> Plan a round and invite friends</button>
           </div>
         ) : mode === "quick" ? (
           <div className="panel">

@@ -99,7 +99,7 @@ async function eventsOf(env: Env, a: Acct, me: any, day: string, d: Deps): Promi
 function noticesOf(me: any, plans: any[], invites: any[], events: EventRow[], day: string): any[] {
   const out: any[] = [], add = (n: any) => { const s = me.seen[n.id]; if (!s?.x || n.needs === "always") out.push({ ...n, needs: !!n.needs, seen: !!s }); };
   for (const r of me.requests) add({ id: "fr:" + r.id, kind: "request", at: r.ts || 0, needs: "always", who: r.name, from: r.id, username: r.username || null });
-  for (const x of invites) add(x.play ? { id: "iv:" + x.token, kind: "invite", at: x.at, needs: "always", who: x.from, token: x.token, play: x.play, title: x.name, sub: x.sub } : { id: "iv:" + x.token, kind: "event", at: x.at, who: x.from, token: x.token, event: x.kind, title: x.name, sub: x.sub });
+  for (const x of invites) add(x.play ? { id: "iv:" + x.token, kind: "invite", at: x.at, needs: "always", who: x.from, token: x.token, play: x.play, title: x.name, date: x.date ?? null, time: x.time ?? null, course: x.course ?? null } : { id: "iv:" + x.token, kind: "event", at: x.at, who: x.from, token: x.token, event: x.kind, title: x.name, sub: x.sub });
   for (const p of plans) {
     const mine = p.people.find((x: any) => x.pid === p.me), base = { play: p.id, title: p.title, who: p.by, date: p.date, time: p.time, course: p.course?.name || null };
     if (p.date && p.date < day) continue;

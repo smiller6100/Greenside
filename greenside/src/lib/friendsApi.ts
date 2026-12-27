@@ -4,8 +4,8 @@ import { authHeaders } from "./account";
 export type FriendRef = { id: string; name: string; username?: string | null; since?: number; ts?: number };
 export type FriendList = { friends: FriendRef[]; incoming: FriendRef[]; outgoing: FriendRef[]; blocked: FriendRef[]; privacy: Privacy };
 /** find: others can find me by username. The rest is what an accepted friend sees; all of it is off until switched on. */
-export type Privacy = { find: boolean; friends: boolean; hcp: boolean; stats: boolean; rounds: boolean; cards: boolean };
-export const ALL_PRIVATE: Privacy = { find: false, friends: false, hcp: false, stats: false, rounds: false, cards: false };
+export type Privacy = { find: boolean; friends: boolean; hcp: boolean; stats: boolean; rounds: boolean; cards: boolean; name: boolean; list: boolean; chosen?: boolean }; // P14-A: name/list = who may find you; chosen = this golfer has decided
+export const ALL_PRIVATE: Privacy = { find: false, friends: false, hcp: false, stats: false, rounds: false, cards: false, name: false, list: false };
 /** `key` is present when the scorecard may be opened. `gross` is null for a team round; `kind` "total" = a total with no holes. */
 export type FriendRound = { courseName: string; playedAt: number; gross: number | null; toPar: number | null; holesPlayed: number | null; kind: "full18" | "full9" | "partial" | "total"; key?: string; team?: boolean; sim?: boolean };
 export type FriendCard = FriendRound & { holes: { num: number; par: number | null; si: number | null; yards: number | null; score: number | null }[] };
@@ -25,6 +25,9 @@ async function call<T>(path: string, method = "GET", body?: any): Promise<Res<T>
   } catch { return { ok: false, error: "offline", status: 0 }; }
 }
 export const friendList = () => call<FriendList>("/api/friends");
+/** Golfers by exact friend code, exact username, or the parts of a name or username their owner lets others search (P14-A). */
+export type Found = { id: string; name: string; username: string | null; state: "none" | "friends" | "sent" | "incoming" };
+export const golferFind = (q: string) => call<{ golfers: Found[] }>("/api/friends/find?q=" + encodeURIComponent(q));
 export const friendRequest = (who: { username: string } | { code: string }) => call<{ state: "sent" | "friends" | "incoming"; id: string; name: string }>("/api/friends/request", "POST", who);
 export const friendRespond = (id: string, accept: boolean) => call<{ state: string }>("/api/friends/respond", "POST", { id, accept });
 export const friendCancel = (id: string) => call("/api/friends/cancel", "POST", { id });

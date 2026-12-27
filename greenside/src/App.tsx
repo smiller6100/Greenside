@@ -113,7 +113,7 @@ export default function App() {
     if (hash.startsWith("#/play")) return <Play key={hash} />;
     if (imp) return <ImportRound key={hash} />;
     if (bag) return <MyBag key={hash} />;
-    if (friends) return <Friends key={hash} />;
+    if (friends) return <Friends hash={hash} />;
     if (tour) return <Tournament />;
     if (hist) return <History key={hash} />;
     if (join) return <JoinOuting key={hash} />;

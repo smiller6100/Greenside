@@ -64,6 +64,7 @@ export interface MatchInput {
   gross: Record<string, (number | null)[]>;
   course: CupCourse;
   scoring?: Scoring; // default "match"
+  date?: string | null; // P14-C: the day it is played, when set
   calc?: string;     // CUP9: the handicap calculation this match locked under (absent = legacy)
   conceded?: Record<number | string, Side>; // CUP9: hole index -> the side that CONCEDED that hole
   concededBy?: Side | null;                 // CUP9: the side that conceded the match
