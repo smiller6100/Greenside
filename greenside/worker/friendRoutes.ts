@@ -88,8 +88,9 @@ export async function handleFriends(env: Env, request: Request, path: string, d:
   }
 
   if (path === "/api/friends" && request.method === "GET") {
-    const r = await own(a, "/fr/list");
-    return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    const r = await own(a, "/fr/list"), t = await r.text();
+    if (/"(name|list)":true/.test(t)) await dirSync(env, a); // P14-A: a search entry that fell behind puts itself right
+    return new Response(t, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   }
   if (path === "/api/friends/privacy" && request.method === "PUT") {
     const pb = await request.json<any>().catch(() => ({})), r = await own(a, "/fr/privacy", "PUT", pb);

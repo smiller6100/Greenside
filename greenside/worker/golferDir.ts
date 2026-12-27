@@ -30,6 +30,7 @@ export async function dirObject(ctx: DurableObjectState, request: Request, path:
     const u = b.username ? userPart(b.username) : "";
     // Endings of the username are stored, so a part from the middle is still found at the start of one of them.
     const rows = [...(b.name ? nameWords(b.name).map((t) => [t.slice(0, 40), "n"]) : []), ...(u ? Array.from({ length: Math.max(1, u.length - FIND_MIN + 1) }, (_, i) => [u.slice(i), "u"]) : [])];
+    const had = new Set(sql.exec("SELECT tok,kind FROM seek WHERE id=?1", id).toArray().map((x: any) => x.kind + x.tok)), want = new Set(rows.map(([t, k]) => k + t)); if (had.size === want.size && [...want].every((x) => had.has(x))) return J({ ok: true });
     ctx.storage.transactionSync(() => { sql.exec("DELETE FROM seek WHERE id=?1", id); for (const [t, k] of rows) sql.exec("INSERT OR IGNORE INTO seek (tok,id,kind) VALUES (?1,?2,?3)", t, id, k); });
     return J({ ok: true });
   }
