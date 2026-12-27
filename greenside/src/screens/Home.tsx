@@ -1,4 +1,5 @@
 import { HeldScoresIndicator } from "../components/HeldScores";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
 import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -26,7 +27,7 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
   }
   return out;
 }
-import { getAccount, syncDown, deleteRound, pushPrefs, golfName, authHeaders } from "../lib/account";
+import { getAccount, rereadAccount, syncDown, deleteRound, pushPrefs, golfName, authHeaders } from "../lib/account";
 import { sbxStore } from "../lib/sandboxPass";
 import AddGolfers, { acctKey, nameKey, type PickedGolfer, type SourcePartner } from "../components/AddGolfers";
 import { hcpFields, keepHcp, knownHcp } from "../lib/hcp";
@@ -169,6 +170,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     if (getAccount()) syncDown().then((d) => { if (d) { loadMyRounds(); setFriends(Array.isArray(d.friends) ? d.friends : []); } }); // pull cloud rounds + friends if signed in
   }, []);
   const [friends, setFriends] = useState<{ id: string; name: string; hcp?: any }[]>([]); // B3 — account friends for one-tap adds
+  useRefresh(async () => { const d = await rereadAccount(); if (d) { loadMyRounds(); setFriends(Array.isArray(d.friends) ? d.friends : []); } return !!d; }, !!getAccount()); // golfers and settings already chosen for a round stay
   const deleteMyRound = (code: string) => {
     deleteRound(code); // removes locally, tombstones it so sync can't resurrect it, deletes in cloud
     setMyRounds((rs) => rs.filter((r) => r.code !== code)); setDelCode(""); if (viewRound?.code === code) setViewRound(null);

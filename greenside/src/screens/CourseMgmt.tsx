@@ -1,4 +1,5 @@
 import { testRoundState } from "../lib/testRound";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useState, useEffect, useRef } from "react";
 import { useMediaQuery } from "../lib/useScrollLock";
 import { NavDrawer } from "../components/NavDrawer";
@@ -238,7 +239,14 @@ export default function CourseMgmt() {
     setViewFor(id);   // LOAD9
     setView(v); if (v) { noteClub(id, v.org.name || "", v.role || ""); setBrandName(v.org.branding?.displayName || ""); setPaceForm(normPaceSettings(v.pace)); setPaceCfg(normPaceSettings(v.pace)); setPaceOpen(!!v.paceOpen); setPaceLinks(v.paceLinks || []); }
   };
-  const poll = async () => {
+  // Pull to refresh: the live board (or the poll already on its way) and the club record, never a form being filled in.
+  const polling = useRef<Promise<unknown> | null>(null);
+  const poll = () => (polling.current = readBoard().finally(() => { polling.current = null; }));
+  useRefresh(async () => {
+    const id = orgRef.current, [, v] = await Promise.all([polling.current || poll(), getOrg(id).catch(() => null)]);
+    if (orgRef.current !== id) return true; if (v) { setView(v); setPaceLinks(v.paceLinks || []); } return !!v;
+  }, !!orgId && !builder);
+  const readBoard = async () => {
     const forOrg = orgRef.current; if (!forOrg) return;
     // Request ordering: each poll takes a monotonic sequence number. A result is applied only if no
     // newer-STARTED poll has already applied (seq >= appliedSeq). This guarantees an older successful

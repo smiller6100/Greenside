@@ -5,6 +5,7 @@
 //                                 leaderboard (live provisional / official) and groups; Manage for a private event's organizer.
 //   #/t/<CODE>?cm=<club>          the same event run from Course Management (P13-NAV): Manage for the club's staff.
 // Play happens in the everyday Round screen (#/r/<CODE>) — the tournament round IS a GolfRound round.
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, Trophy, Plus, ChevronRight, Flag, Clock, Users, MapPin, Play, RotateCcw, CheckCircle2, AlertTriangle, LogIn, Hash, Building2, PauseCircle, CircleSlash, ShieldCheck, UserCheck, Lock } from "lucide-react";
@@ -150,8 +151,8 @@ function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the cl
   const load = useCallback(async (fresh?: boolean) => {
     const my = ++seq.current;
     const d = await getTournament(code, { fresh: !!fresh }); // SPECT: repeat reads are conditional (304)
-    if (my !== seq.current) return;
-    if (!d.ok) { setErr(errText((d as any).error)); return; }
+    if (my !== seq.current) return true;
+    if (!d.ok) { setErr(errText((d as any).error)); return false; }
     const tv = ctx(d as TourView);
     // A round code (e.g. CODER2 from the Round screen) resolves server-side to its parent: show the parent's URL.
     if (tv.code && tv.code !== code) { location.replace(eventHash("tournament", tv.code, cm)); return; }
@@ -161,6 +162,7 @@ function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the cl
     if (staffOnlyView(tv)) forgetTournament(code); else rememberTournament({ code, name: tv.cfg.name, startsAt: tv.cfg.startsAt, status: tv.status }); // CTX9
   }, [code, cm, ctx]);
   useEffect(() => { load(); }, [load]);
+  useRefresh(() => load(true));
   // SPECT — live refresh while play is on or registration is open: one socket pushes the board when it changes
   // (paused while the page is hidden; nothing at all for finished or not-yet-open events). Without a ticket (an older
   // server) it falls back to the previous light polling, now conditional (304 when unchanged).
@@ -219,7 +221,7 @@ function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the cl
 
         <div className={"tn-cols" + (v.me || !(v.status === "cancelled" || isOfficial(v.status) || (staffView && !v.regOpen)) ? "" : " solo")}>
           <aside className="tn-aside">
-            <MyEntry v={v} reload={load} />
+            <MyEntry v={v} reload={async () => { await load(); }} />
           </aside>
           <main className="tn-main">
             <div className="tn-tabs" role="tablist" aria-label="Tournament sections">
@@ -231,7 +233,7 @@ function EventScreen({ code, cm }: { code: string; cm: string }) { // cm: the cl
             {cur === "board" && !v.match && v.team && !isPreStart(v.status) && <TeamOrSolo v={v} myPid={myPid} />}
             {cur === "board" && !v.match && !(v.team && !isPreStart(v.status)) && (isPreStart(v.status) && !v.boards.some((b) => b.rows.some((r) => r.thru)) ? <p className="tn-empty">The leaderboard goes live when play starts{v.cfg.startsAt ? ` (${fmtWhen(v.cfg.startsAt)})` : ""}.</p> : <BoardSwitch v={v}><TourLeaderboard v={v} myPid={myPid} /></BoardSwitch>)}
             {cur === "groups" && <>{v.multi && <Rounds v={v} />}<Groups v={v} myPid={myPid} /></>}
-            {cur === "manage" && staffView && <Suspense fallback={<p className="tn-empty">Loading…</p>}><TourManage v={v} reload={load} /></Suspense>}
+            {cur === "manage" && staffView && <Suspense fallback={<p className="tn-empty">Loading…</p>}><TourManage v={v} reload={async () => { await load(); }} /></Suspense>}
           </main>
         </div>
       </div>

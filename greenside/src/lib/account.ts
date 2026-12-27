@@ -491,6 +491,9 @@ function mergeCups(local: any[], cloud: any[]): any[] {
 // (2) NO AUTO-ASSOCIATION — push up only rounds already associated with THIS account; untagged guest rounds
 // are never auto-uploaded (that is an explicit, confirmed choice via associateGuestRounds);
 // (3) STALE-RESPONSE GUARD — if the account changed while the request was in flight, discard the response.
+/** Pull to refresh: several parts of one screen may want the account again; they share one read. */
+let rereading: ReturnType<typeof syncDown> | null = null;
+export function rereadAccount(): ReturnType<typeof syncDown> { return (rereading ||= syncDown().finally(() => { rereading = null; })); }
 export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?: any } | null> {
   const ctx = opCtx(); if (!ctx) return null;
   const myId = ctx.id;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { Sheet as M9Sheet } from "../components/ui/Sheet"; // MODAL9
 import GsLoading from "../components/GsLoading"; // LOAD9
@@ -276,6 +277,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     if (d.role === "admin" && !d.league?.tz) { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz) leagueAdmin(cred, "league.settings", { tz }).then((r) => { if (r?.ok) setData(r); }); } catch { /* */ } }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [l.code]);
+  useRefresh(async () => { const d = await leagueState(me); if (d === null) return false; if (d.ok) { setLoadErr(""); setData(d); } else await load(); return !!d.ok; });
   useEffect(() => {
     if (!data) return;
     const ss: Season[] = data.seasons || [];

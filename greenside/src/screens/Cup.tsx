@@ -1,4 +1,5 @@
 import { teamPairLabels } from "../lib/teamLabels";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useState, useEffect, useRef, useMemo } from "react";
 import { catLabel } from "../lib/teeCat";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
@@ -174,21 +175,23 @@ function CupHome() {
   const [cups, setCups] = useState<any[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [joinCode, setJoinCode] = useState("");
+  const [turn, setTurn] = useState(0), told = useRef<() => void>(() => {});
+  useRefresh(() => new Promise<void>((z) => { told.current(); told.current = z; setTurn((n) => n + 1); }));
   useEffect(() => {
     let alive = true;
     (async () => {
       if (getAccount()) { try { await syncDown(); } catch { /* */ } } // pull cups saved to the account on other devices
       const mine = getMyCups();
       if (!alive) return;
-      if (!mine.length) { setCups([]); return; }
+      if (!mine.length) { setCups([]); told.current(); return; }
       const loaded = await Promise.all(mine.map(async (c) => {
         try { const r = await compFetch("/api/cup/" + c.code); if (!r.ok) return { code: c.code, name: c.name, gone: true }; const s = await r.json(); if (migrateClubCup(c.code, s)) return null; return { code: c.code, name: s.name, teams: s.teams, score: scoreCup(s) }; }
         catch { return { code: c.code, name: c.name, offline: true }; }
       }));
-      if (alive) setCups(loaded.filter(Boolean));
+      if (alive) { setCups(loaded.filter(Boolean)); told.current(); }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [turn]);
 
   if (creating) return <CupCreate onBack={() => setCreating(false)} />;
 
@@ -464,6 +467,8 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
 
   // CTX9 — a staff socket proves WHICH account presents the grant (the server honours a grant only from its own account).
   // Sent on connect and again after an account switch in this or another tab; signed out = an empty proof.
+  // Pull to refresh: the board is pushed over the socket, so a dropped socket is opened again and the server is asked once.
+  useRefresh(async () => { if (wsRef.current?.readyState !== WebSocket.OPEN) setRetryKey((k) => k + 1); return (await compFetch("/api/cup/" + code)).ok; }, !!state);
   const staffHello = (ws: WebSocket) => { const a = getAccount(); try { ws.send(JSON.stringify({ type: "staffHello", token: token.current || undefined, acctId: a?.id || "", acctSecret: a?.secret || "" })); } catch { /* */ } };
   useEffect(() => { const ws = wsRef.current; if (ws && ws.readyState === WebSocket.OPEN && (isGrant(token.current) || stateRef.current?.clubRun)) staffHello(ws); /* eslint-disable-next-line */ }, [acctKey]);
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { ChevronLeft, Flag, Calendar, QrCode, MapPin, Copy, Check, Users, Building2, Image as ImageIcon, Send } from "lucide-react";
 import { EventBrandSheet } from "../components/EventBrand";
 import { QRCodeSVG } from "qrcode.react";
@@ -44,12 +45,13 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
     if (res.status === 404) { setD(null); setStatus("notfound"); setEditing(false); return; }
     if (!res.ok) { // transient refresh failure — keep data but EXPIRE GPS to unavailable
       if (d) setD((prev: any) => (prev ? { ...prev, gps: { available: false } } : prev)); else setStatus("error");
-      return;
+      return false;
     }
     if (editingRef.current) return; // authorization revalidated above; don't clobber the open editor
     setD(res); setStatus("ok");
   };
 
+  useRefresh(load);
   // Mount/param change: bind to this exact orgId+code+account. Invalidate in-flight requests on change.
   useEffect(() => {
     mountedRef.current = true; seqRef.current++; acctRef.current = getAccount()?.id || "";

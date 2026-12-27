@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { CalendarPlus, ChevronLeft, ChevronRight, MessageSquare, QrCode, Search, Settings, UserPlus, Users, X } from "lucide-react";
 import { getAccount, syncDown, removeFriend } from "../lib/account";
 import { fmtToPar, fmtIndex } from "../lib/golf";
@@ -81,9 +82,10 @@ function Hub({ sched }: { sched: boolean }) {
     if (r.ok) { setLoadFail(""); announceRequests((r.incoming || []).length); setData({ friends: r.friends || [], incoming: r.incoming || [], outgoing: r.outgoing || [], blocked: r.blocked || [], privacy: { ...EMPTY.privacy, ...(r.privacy || {}) } }); }
     else { setLoadFail(r.error === "offline" ? "offline" : "failed"); if (r.error !== "offline") setMsg({ text: friendErr(r.error), err: true }); }
     const d = await syncDown(); if (!live.current) return; if (d) setPartners(d.friends || []);
-    setLoaded(true);
+    setLoaded(true); return r.ok;
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useRefresh(load);
 
   // Results follow the typing: this golfer's own people at once, then golfers who chose to be found.
   const term = q.trim(), wide = /^a_/.test(term) ? term.length >= 8 : term.replace(/^@/, "").length >= 3;

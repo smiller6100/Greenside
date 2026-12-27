@@ -1,7 +1,8 @@
 import { holesFor } from "../lib/teeCat";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, Flag, Users, Trophy, ChevronRight, Pencil, Trash2, RotateCcw, Play, Share2, Plus, MapPin, ChevronDown, CalendarPlus } from "lucide-react";
-import { getAccount, syncDown, deleteRound, restoreRound, listDeletedRounds, setRoundPlayedDate, roundCardInfo, correctRoundCard, type CardInfo } from "../lib/account";
+import { getAccount, rereadAccount, syncDown, deleteRound, restoreRound, listDeletedRounds, setRoundPlayedDate, roundCardInfo, correctRoundCard, type CardInfo } from "../lib/account";
 import CoursePicker, { type CoursePick } from "../components/CoursePicker";
 import { askConfirm } from "../components/ui/ask9";
 import { Sheet } from "../components/ui/Sheet";
@@ -131,6 +132,7 @@ export default function History() {
     let done = false;
     syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setRev((v) => v + 1); });
   }, []);
+  useRefresh(async () => { const d = await rereadAccount(); if (d && mounted.current) setRev((v) => v + 1); return !!d; }, !!getAccount());
   // WS-CUPSTATS — the golfer's Ryder Cup matches (seat or account), merged through the same record pipeline.
   // PERF8 (CLS) — the first time this device fetches its Ryder Cup records (it knows a Cup but has none cached yet),
   // the newest card can arrive just after first paint and push every round down (CLS 0.101). Keep the list laid out

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette, Users } from "lucide-react";
-import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, peekReturnTo, takeReturnTo } from "../lib/account";
+import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, rereadAccount, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, peekReturnTo, takeReturnTo } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
 import { undeliveredCount } from "../lib/heldScores";
 import { askConfirm } from "../components/ui/ask9";
@@ -91,7 +91,7 @@ export default function Profile() {
   useEffect(() => { if (getAccount()) syncDown().then((d) => { if (d) { setName(d.name || ""); setAcc(getAccount()); } }); }, []);
 
   // Reads the account again; a name being typed is left alone.
-  useRefresh(async () => { const d = await syncDown(); if (d) setAcc(getAccount()); return !!d; }, !!acc);
+  useRefresh(async () => { const d = await rereadAccount(); if (d) setAcc(getAccount()); return !!d; }, !!acc);
 
   // Live username availability while creating an account.
   const uTimer = useRef<any>(null);

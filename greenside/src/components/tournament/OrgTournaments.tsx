@@ -2,6 +2,7 @@
 // club's staff. Each row shows status (live / registration / official), the field and whether a spectator link or
 // the clubhouse display is on; it opens the tournament page (Manage tab for organizers). Read access follows the
 // server: the tournament view re-checks the staff role on every load; Create is offered only to event managers.
+import { useRefresh } from "../../lib/refresh"; // [P15-REFRESH]
 import { useEffect, useState } from "react";
 import { Trophy, Plus, Tv, Eye } from "lucide-react";
 import { getTournament, fmtWhen, type TourView } from "../../lib/tournamentApi";
@@ -43,6 +44,11 @@ export default function OrgTournaments({ orgId, events, canEvents, isTest, open 
     })();
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useRefresh(async () => {
+    const got = await Promise.all(list.map(async (e) => [e.code, await getTournament(e.code)] as const)), good = got.filter(([, v]) => v.ok);
+    for (const [c, v] of good) CACHE.set(c, { at: Date.now(), v: v as TourView });
+    setViews((o) => ({ ...o, ...Object.fromEntries(good) as Record<string, TourView> })); return good.length === got.length;
+  }, !!list.length);
   // COURSE-COMP — Tournaments is its own Course Management section now (no longer under Outings), so it always renders.
   return (
     <div className="cm-panel t5-orgtour cc-panel">

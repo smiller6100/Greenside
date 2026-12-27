@@ -2,6 +2,7 @@
 // the same engines golfers use (League, CupEvent, tournament). One console: a shared switch across the three, one row
 // pattern, one create pattern, one boundary note. Lists come from the server, which lists only events whose record
 // carries this club's facility owner marker — a golfer's private event at this course never appears here.
+import { useRefresh } from "../../lib/refresh"; // [P15-REFRESH]
 import { useEffect, useState, type ReactNode } from "react";
 import { Trophy, Swords, Medal, Flag, Plus, Lock, AlertTriangle } from "lucide-react";
 import { listClubCompetitions, clubCompsVersion, createClubLeague, openClubConsole, consoleErr, type ClubComp, type CompSummaryLeague, type CompSummaryCup } from "../../lib/facilityComp";
@@ -29,8 +30,14 @@ export function useClubComps(orgId: string, tick = 0) {
     });
     return () => { live = false; };
   }, [orgId, tick]);
+  useRefresh(async () => {
+    const ver = clubCompsVersion(), d = await rereadComps(orgId);
+    if (d.ok) { CACHE.set(orgId, { at: Date.now(), ver, v: d.competitions || [], canManage: !!d.canManage }); setState({ list: d.competitions || [], canManage: !!d.canManage, err: "", known: true }); } return !!d.ok;
+  }, !!orgId);
   return state;
 }
+let asking: { id: string; p: ReturnType<typeof listClubCompetitions> } | null = null; // two parts of one screen share the read
+const rereadComps = (id: string) => { if (asking?.id !== id) { const p = listClubCompetitions(id).finally(() => { asking = null; }); asking = { id, p }; } return asking!.p; };
 export function forgetClubComps(orgId: string) { CACHE.delete(orgId); }
 
 // The switch shared by the event sections (same place, same look in each).

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
 import { ChevronLeft, RotateCcw, Shield, Search, Copy, Check, Send } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -59,6 +60,10 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
     } catch { setErr("Couldn't load that outing."); }
     setLoading(false);
   };
+  useRefresh(async () => { // a missed read keeps the outing on screen
+    const cc = codeRef.current, r = await fetch(`/api/round/${cc}`); if (!r.ok) return false;
+    const d = await r.json(); if (codeRef.current === cc) { setState(d); setUpdated(Date.now()); } return true;
+  }, !!state);
   const start = () => { codeRef.current = code.trim().toUpperCase(); load(codeRef.current); };
 
   useEffect(() => {
