@@ -551,6 +551,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     const q = (s: string) => root.querySelector(s) as HTMLElement | null;
     const set = () => {
       const top = q(".glmap-top"), panel = q(".glmap-panel"), tot = q(".glmap-tot"), dock = q(".glmap-dock") || q(".glmap-attrib");
+      // The two edges first: the panel and the imagery chip are placed from them, and are measured just below.
+      if (top) root.style.setProperty("--gm-top-b", `${Math.round(top.offsetTop + top.offsetHeight + 8)}px`);
+      if (dock) root.style.setProperty("--gm-dock-t", `${Math.round(dock.offsetTop)}px`);   // LOAD9 — the imagery chip sits just above the dock
       // A short map (small phone, larger text, landscape) makes the panel shorter rather than letting it run into what is
       // below it: first the captions step aside and the caddie keeps its plays-like and club ("tight"); only when that
       // still does not fit does the caddie go too ("tightest"). Each size is measured before anything is painted.
@@ -560,10 +563,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         root.classList.remove("gm-tight", "gm-tightest");
         if (!fits()) { root.classList.add("gm-tight"); if (!fits()) root.classList.add("gm-tightest"); }
       }
-      if (top) root.style.setProperty("--gm-top-b", `${Math.round(top.offsetTop + top.offsetHeight + 8)}px`);
       if (panel && panel.offsetWidth) root.style.setProperty("--gm-panel-r", `${Math.round(panel.offsetLeft + panel.offsetWidth)}px`);
       if (tot) root.style.setProperty("--gm-tot-w", `${Math.round(tot.offsetWidth)}px`);
-      if (dock) root.style.setProperty("--gm-dock-t", `${Math.round(dock.offsetTop)}px`);   // LOAD9 — the imagery chip sits just above the dock
     };
     set();
     const ro = new ResizeObserver(set);

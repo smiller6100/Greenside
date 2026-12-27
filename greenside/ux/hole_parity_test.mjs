@@ -471,7 +471,9 @@ const geom = {};
   ok((await pg.locator(".hx-mstat").count()) === 0, "everyday: no match-status header (stroke-play adapter supplies none)");
   // OWNER-4: tapping the (empty) dock number RECORDS the shown par suggestion — it never opens the editor
   ok((await pg.locator(".gdk-num b.ghost").innerText().catch(() => "")).trim() === "4", "everyday: empty dock shows the par suggestion (4) greyed");
-  ok(/Tap the number to record par/.test(await pg.locator(".gdk-cap").innerText().catch(() => "")), "everyday: dock hint says tap the number to record par");
+  // P14 F: no instruction under the bar. The dashed number is the suggestion, and says what a tap does to a screen reader.
+  ok((await pg.locator(".gdk-cap").count()) === 0 && !/tap the number|to change/i.test(await pg.locator(".glmap-dock").innerText()), "everyday: the score bar carries no instruction text");
+  ok((await pg.locator(".glmap-dock .gdk-num").getAttribute("aria-label")) === "record par 4" && (await pg.locator(".glmap-dock .gdk-num").evaluate((e) => getComputedStyle(e, "::before").borderTopStyle)) === "dashed", "everyday: the suggested par is dashed and named 'record par 4'");
   await pg.click(".glmap-dock .gdk-num"); await pg.waitForTimeout(900);
   ok((await pg.locator(".score-editor").count()) === 0, "everyday: tapping the dock number does NOT open the score editor");
   { const r0 = await get(`/api/round/${code}`); const s0 = r0.state || r0;
