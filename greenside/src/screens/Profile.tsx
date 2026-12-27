@@ -250,7 +250,6 @@ export default function Profile() {
             {section === "personal" && (<>
               <div className="field"><span>Golf display name</span>
                 <div className="pf-coderow"><input className="dash-pw" style={{ margin: 0 }} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" /><button className="primary pf-codebtn" onClick={saveName}>Save</button></div>
-                <p className="hint" style={{ margin: "6px 0 0" }}>Shown on scorecards, leaderboards and events{acc.username ? <> — your login stays <b>@{acc.username}</b></> : ""}. Changing it won’t affect your login, history, handicap or friends.</p>
                 {msg && <p className="hint" style={{ margin: "4px 0 0" }}>{msg}</p>}
               </div>
               <div className="field"><span>Username (login)</span><div className="pf-signedin"><ShieldCheck size={16} /> {acc.username ? "@" + acc.username : "No username yet — add one under Security & devices."}</div></div>
@@ -260,7 +259,7 @@ export default function Profile() {
               <div className="field"><span>Estimated handicap index</span>
                 {/* PREMIUM — the index is the figure this screen exists for; it was 14 px text in a greyed field. */}
                 <div className="pf-est" data-testid="pf-est">{estIndex != null && hcpReady && hcpStatus !== "unavailable" ? <b>{fmtIndex(estIndex)}</b> : <span>{hcpStatus === "unavailable" ? "Unavailable — retrying" : !hcpReady ? "Calculating…" : "Not enough rounds yet"}</span>}</div>
-                <p className="hint" style={{ margin: "6px 0 0" }}>Estimated from your finished rounds that have full par. Plays unofficially — not a certified WHS index.</p>
+                <p className="hint" style={{ margin: "6px 0 0" }}>Unofficial estimate from your finished rounds.</p>
               </div>
               <div className="field"><span>Starting index <em className="opt">optional</em></span>
                 <div className="pf-signedin" style={{ marginBottom: 8 }}>
@@ -284,7 +283,6 @@ export default function Profile() {
                     {seed && <button className="pf-codebtn" onClick={() => { setSeedErr(""); setConfirmRemoveSeed(true); }}>Remove</button>}
                   </div>
                 )}
-                <p className="hint" style={{ margin: "6px 0 0" }}>Seeds net scoring until you’ve logged enough rounds. Supports plus handicaps (e.g. +2.1).</p>
                 {seedErr && <p className="hint pf-seed-err" role="alert" style={{ margin: "4px 0 0" }}>{seedErr}</p>}
               </div>
             </>)}
@@ -292,14 +290,12 @@ export default function Profile() {
             {section === "prefs" && (
               <div className="field"><span>Distance units</span>
                 <div className="pf-seg"><button className={unit === "yd" ? "on" : ""} onClick={() => saveUnit("yd")}>Yards</button><button className={unit === "m" ? "on" : ""} onClick={() => saveUnit("m")}>Meters</button></div>
-                <p className="hint" style={{ margin: "6px 0 0" }}>Used for your My Bag club distances.</p>
               </div>
             )}
 
             {section === "appearance" && (
               <div className="field"><span>Appearance</span>
                 {apprPicker}
-                <p className="hint" style={{ margin: "8px 0 0" }}>Low power changes appearance only — never GPS or scoring.</p>
               </div>
             )}
 
@@ -307,7 +303,7 @@ export default function Profile() {
               {acc.username
                 ? <div className="field"><span>Sign-in</span><div className="pf-signedin"><ShieldCheck size={16} /> Signed in as <b>@{acc.username}</b></div></div>
                 : <div className="field"><span>Secure your account</span>
-                    <p className="hint" style={{ margin: "0 0 8px" }}>Add a username and password so you can sign in on any device.</p>
+                    <p className="hint" style={{ margin: "0 0 8px" }}>Sign in on any device with a username and password.</p>
                     <input className="dash-pw" style={{ margin: "0 0 8px" }} value={secU} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setSecU(e.target.value.replace(/[^A-Za-z0-9_]/g, "").slice(0, 20))} placeholder="username" />
                     <input className="dash-pw" style={{ margin: "0 0 8px" }} type="password" value={secPw} onChange={(e) => setSecPw(e.target.value)} placeholder="password (6+ characters)" />
                     {secErr && <p className="err" style={{ margin: "0 0 8px" }}>{secErr}</p>}
@@ -324,7 +320,7 @@ export default function Profile() {
             {section === "data" && (<>
               {migCount > 0
                 ? <div className="field"><span>Device rounds</span>
-                    <p className="hint" style={{ margin: "0 0 8px" }}>Rounds played on this device before signing in — choose which to add to your account.</p>
+                    <p className="hint" style={{ margin: "0 0 8px" }}>Played on this device before you signed in.</p>
                     <ul className="pf-mig-list">{migCands.map((r) => (<li key={r.code}><label className="pf-mig-row"><input type="checkbox" checked={!!migSel[r.code]} onChange={(e) => setMigSel((s) => ({ ...s, [r.code]: e.target.checked }))} /><span className="pf-mig-name">{r.courseName || r.name || "Round"}</span><span className="pf-mig-date">{fmtPlayedDate(r, "short")}</span></label></li>))}</ul>
                     <div className="pf-mig-acts"><button className="primary" disabled={busy || selCount === 0} onClick={doMigrate}>Add {selCount} selected</button><button className="linkbtn pa-tap" onClick={() => { setMigCands([]); setMigSel({}); }}>Not now</button></div>
                     {migMsg && <p className="hint" style={{ margin: "6px 0 0" }}>{migMsg}</p>}
@@ -332,7 +328,6 @@ export default function Profile() {
                 : <div className="field"><span>Device rounds</span><div className="pf-signedin"><Check size={16} /> No unassociated device rounds.</div></div>}
               <AccountData />{/* GAP-4g */}
               <div className="field"><span>Privacy</span>
-                <p className="hint" style={{ margin: "0 0 8px" }}>Your rounds and data stay private to your account.</p>
                 {/* PREMIUM — was a 17 px word inside a sentence ("lives on the Friends page"); now the row itself. */}
                 <button className="pf-link" data-testid="pf-privacy-friends" onClick={() => { location.hash = "#/friends"; }}><Users size={18} /><span>What friends can see</span><ChevronRight size={16} /></button>
               </div>

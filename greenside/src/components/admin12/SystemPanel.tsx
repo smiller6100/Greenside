@@ -76,7 +76,7 @@ export default function SystemPanel({ adminKey }: { adminKey: string }) {
           <h3>Account deletion requests</h3>
           {d.del.ok ? ((d.del.requests as any[]).length === 0 ? <p className="hint left" data-testid="sys-del-none">No requests.</p> : (
             <div className="sys-reqs" data-testid="sys-deletions">
-              <p className="hint left">Nothing is deleted from here. Acknowledging or declining is recorded; the account is untouched.</p>
+              <p className="hint left">Nothing is deleted from here.</p>
               {(d.del.requests as any[]).map((q) => (
                 <div className="sys-req" key={q.id} data-req={q.id} data-status={q.status}>
                   <div className="sys-req-h"><b>{q.account ? (q.account.username ? "@" + q.account.username : q.account.name || "Golfer") : "Account " + String(q.by).slice(0, 8)}</b><span className={`cda-chip ${STATUS[q.status]?.[1] || ""}`}>{STATUS[q.status]?.[0] || q.status}</span></div>
@@ -100,7 +100,7 @@ export default function SystemPanel({ adminKey }: { adminKey: string }) {
           <h3>Course claims</h3>
           {d.claims.ok ? ((d.claims.requests as any[]).length === 0 ? <p className="hint left" data-testid="sys-claims-none">No claims.</p> : (
             <div className="sys-reqs" data-testid="sys-claims">
-              <p className="hint left">Approving records your decision only. Give the club access separately, in the usual way.</p>
+              <p className="hint left">Approving gives no access by itself.</p>
               {(d.claims.requests as any[]).map((q) => (
                 <div className="sys-req" key={q.id} data-req={q.id} data-status={q.status}>
                   <div className="sys-req-h"><b>{q.body.courseName}{q.body.where ? `, ${q.body.where}` : ""}</b><span className={`cda-chip ${STATUS[q.status]?.[1] || ""}`}>{STATUS[q.status]?.[0] || q.status}</span></div>

@@ -223,7 +223,7 @@ export default function Stats() {
                 </div>
               </section>
             ) : (
-              <p className="hint s9-hint">Track fairways &amp; putts during a round (Play tab, or the score editor) to add greens, putting and off-the-tee stats.</p>
+              <p className="hint s9-hint">Track fairways and putts to see more here.</p>
             )}
 
             <section className="st-section s9-card" aria-labelledby="s9-score-h">

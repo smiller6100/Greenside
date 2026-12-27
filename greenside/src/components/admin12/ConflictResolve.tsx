@@ -30,7 +30,7 @@ export default function ConflictResolve({ adminKey, courseId, layout, view, onCh
   return (
     <div className="cfr" data-testid="mw-conflict">
       <h3>The scorecard and the map disagree on {conflict.length === 1 ? `hole ${conflict[0]}` : `${conflict.length} holes`}</h3>
-      <p className="hint left">Golfers get no distances on these holes. Correct the map or the scorecard, or, if the map is right, tick the holes and say so.</p>
+      <p className="hint left">Golfers get no distances on these holes until this is settled.</p>
       <div className="cfr-rows">{conflict.map((n) => { const c = card.find((x) => x.num === n) || null, h = holes.find((x) => Number(x?.ref) === n) || null; const r = c ? cardRange(c) : { min: null, max: null }; const m = h ? measureHole(h) : null; const isRes = resolved.includes(n);
         return (
           <div key={n} className={`cfr-row${isRes ? " res" : ""}`} data-testid={`mw-conflict-${n}`}>

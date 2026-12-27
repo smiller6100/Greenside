@@ -135,7 +135,7 @@ function ClubForm({ mode, unit, position, total, onSave, onCancel, onRemove, onM
                 {err("total")}
               </label>
             </div>
-            <p className="bagf-hint">Only the name is required. Carry is the number club suggestions use — leave distances blank if unsure.</p>
+            <p className="bagf-hint">Only the name is required.</p>
             <div className="bagf-actions">
               <button type="submit" className="primary bagf-save">{club ? "Save changes" : "Add club"}</button>
               <button type="button" className="ghostbtn bagf-cancel" onClick={onCancel}>Cancel</button>
@@ -431,7 +431,7 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
       </div>
       {/* PREMIUM — the how-to is for an empty bag. Once there are clubs the handle and the Edit button are the
           instructions, and the sentence was three lines of grey above every bag. */}
-      {bag.length === 0 && <p className="mybag-sub">Add your clubs and typical carry distances. Optional: you can play without a bag.</p>}
+      {bag.length === 0 && <p className="mybag-sub">No clubs yet.</p>}
       <p id="bag-handle-help" className="sr-only">Press Space or Enter to pick up the club, the up and down arrow keys to move it, Space or Enter to drop, and Escape to cancel.</p>
       <div className="sr-only" aria-live="assertive" aria-atomic="true" data-testid="bag-live">{live}</div>
 

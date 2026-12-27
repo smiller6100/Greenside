@@ -24,7 +24,6 @@ export default function CourseReviewQueue({ adminKey, onReview }: { adminKey: st
       </div>
       {busy && !d && <p className="hint left"><span className="spin xs" /> Checking every scorecard…</p>}
       {err && <p className="err">{err}</p>}
-      {d && queue.length > 0 && <p className="hint left">Open one, correct the hole, save.</p>}
       {queue.map((c: any) => (
         <div className="crq-row" key={c.id}>
           <div><b>{c.name}</b><em>{c.suspect.length ? `Holes ${c.suspect.slice(0, 6).map((h: any) => h.num).join(", ")} · ` : ""}{(c.issues.find((i: any) => i.severity === "error") || c.issues[0])?.msg || ""}</em></div>

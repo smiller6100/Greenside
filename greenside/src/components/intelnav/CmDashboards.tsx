@@ -56,7 +56,7 @@ export function CmOutingBuilder({ orgId, canEvents, onBack }: { orgId: string; c
       </Suspense>
     </div>
   );
-  if (!effCan) return <div className="cm-empty"><div className="eic"><Flag size={22} /></div><p>Your role can't create outings.</p><p className="s">Ask an owner, administrator or event manager.</p></div>;
+  if (!effCan) return <div className="cm-empty"><div className="eic"><Flag size={22} /></div><p>Your role can't create outings.</p></div>;
   return (
     <div className="inav-builder">
       <button className="cm-btn ghost sm inav-back" onClick={onBack}><ChevronLeft size={15} /> Outings</button>

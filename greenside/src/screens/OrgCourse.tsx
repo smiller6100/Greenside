@@ -43,7 +43,7 @@ export default function OrgCourse() {
         <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
         <div className="panel">
           <div className="dash-lock"><Shield size={22} /></div>
-          <p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your GS2 account. Sign in or create one first, then come back here.</p>
+          <p className="hint" style={{ textAlign: "center" }}>Sign in to continue.</p>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button>
         </div>
       </div></div>
@@ -120,7 +120,6 @@ export default function OrgCourse() {
             </div>
 
             <div className="field"><span>Platform owner</span>
-              <p className="hint" style={{ margin: "0 0 8px" }}>Set up or open the permanent GS2 Test Golf Club — a sandbox that uses the real system but never touches live data.</p>
               <button className="ghostbtn" onClick={setupTestClub}><Shield size={15} style={{ marginRight: 6 }} />Set up / open the test club</button>
             </div>
 
@@ -129,7 +128,7 @@ export default function OrgCourse() {
               <button className="ghostbtn" onClick={genCodes}><KeyRound size={15} style={{ marginRight: 6 }} />Generate recovery codes</button>
               {recovery && (
                 <div className="adminrules" style={{ marginTop: 8 }}>
-                  <p className="hint">Save these somewhere safe — they're shown only once. Each works a single time to recover your account, and generating a new set replaces these.</p>
+                  <p className="hint">Shown only once. Each works one time. A new set replaces these.</p>
                   <div className="cards">{recovery.map((c) => <code key={c} style={{ display: "block", padding: "4px 0" }}>{c}</code>)}</div>
                   <button className="linkbtn" onClick={() => copy(recovery.join("\n"), "rec")}>{copied === "rec" ? <Check size={14} /> : <Copy size={14} />} Copy all</button>
                 </div>
@@ -188,14 +187,13 @@ export default function OrgCourse() {
             )}
 
             <div className="field"><span>Events</span>
-              {view.events.length === 0 ? <p className="hint">No events yet. Outings and leagues created for this organization will appear here.</p>
+              {view.events.length === 0 ? <p className="hint">No events yet.</p>
                 : <div className="cards">{view.events.map((e) => <div key={e.code} className="adminrow"><div className="adminrow-info"><strong>{e.name || e.code}</strong> <span className="badge">{e.type}</span>{e.env === "test" ? <span className="badge">test</span> : null}</div></div>)}</div>}
-              {!canManageEvents && <p className="hint">Your role can view events but not create them.</p>}
             </div>
 
             {isTest && canManageEvents && (
               <div className="field"><span>Sandbox</span>
-                <p className="hint">Reset clears this test club's events. It only ever touches test data and never real customer or golfer data.</p>
+                <p className="hint">Removes this test club's events only.</p>
                 <button className="ag-del" onClick={doReset}>Reset sandbox</button>
               </div>
             )}

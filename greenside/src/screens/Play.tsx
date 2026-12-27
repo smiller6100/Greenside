@@ -69,7 +69,6 @@ function NewPlan() {
       <label className="field"><span>Name</span><input className="pl-in" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} placeholder="Golf" data-testid="pl-name-in" /></label>
       <PlayForm v={v} set={setV} />
       <div className="field"><span>Golfers</span>
-        {draft.again && <p className="hint left" data-testid="pl-again">Everyone from last time is invited again.</p>}
         {people.map((p, i) => <div className="selp" key={(p.friend || "") + p.name}><span className="ag-av sm" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span><span className="selp-nm">{p.name}</span><button className="rm" aria-label={`Remove ${p.name}`} onClick={() => setPeople(people.filter((_, k) => k !== i))}><X size={15} /></button></div>)}
         <button className="addgolfers" onClick={() => setPick(true)}><Search size={16} /> Add golfers</button>
       </div>
@@ -80,7 +79,7 @@ function NewPlan() {
       </div>}
       {err && <p className="err" role="alert">{err}</p>}
       <button className="primary" disabled={busy} onClick={go} data-testid="pl-create">{busy ? "Creating…" : "Create and invite"}</button>
-      <p className="hint">This proposes a time. It doesn't book a tee time.</p>
+      <p className="hint">Doesn't book a tee time.</p>
       <AddGolfers open={pick} onClose={() => setPick(false)} friends={src.friends} recent={src.recent} signedIn={src.signedIn} existingKeys={keys} maxAdd={Math.max(0, 23 - people.length)} fullNote="That's the most for one plan."
         onConfirm={(ps) => setPeople([...people, ...ps.map((p) => seedOf(p))])} />
     </div></Frame>
@@ -168,7 +167,7 @@ function OnePlan({ id }: { id: string }) {
         {p.date && <><h3 className="pl-h">Add to your calendar</h3><div className="pl-acts" data-testid="pl-cal">
           <a className="fr-btn" href={`/api/play/${id}?format=ics`} download={`golf-${p.date}.ics`} data-testid="pl-ics"><Download size={16} aria-hidden="true" /> Phone calendar</a>
           <a className="fr-btn" href={gcal!} target="_blank" rel="noreferrer" data-testid="pl-gcal"><CalendarPlus size={16} aria-hidden="true" /> Google Calendar</a></div>
-          <p className="hint left">Phone calendar includes a reminder. If the plan changes, add it again.</p></>}
+          <p className="hint left">If the plan changes, add it again.</p></>}
         {org && (<>
           {p.date && p.course && <label className="fr-toggle"><span><b>This is the final plan</b></span><input type="checkbox" className="gs-switch" checked={p.final} disabled={!!busy} onChange={(e) => run("final", playEdit(id, { final: e.target.checked }))} data-testid="pl-final" /></label>}
           <label className="fr-toggle"><span><b>I have booked this tee time</b></span><input type="checkbox" className="gs-switch" checked={!!p.booked} disabled={!!busy} onChange={(e) => run("booked", playEdit(id, { booked: e.target.checked }))} data-testid="pl-booked" /></label>

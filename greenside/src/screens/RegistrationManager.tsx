@@ -377,7 +377,7 @@ function ImportModal({ data, busy, onClose, onCommit, onTemplate }: { data: any;
   const n = included.size;
   return (
     <Sheet title="Import preview" backdropClassName="rm-modal-bg" className="rm-modal rm-modal-wide" onClose={() => onClose()}>{/* MODAL9 — closing imports nothing */}
-      <p className="rm-muted">{data.groups} entr{data.groups === 1 ? "y" : "ies"} · {data.duplicates} duplicate-name warning{data.duplicates === 1 ? "" : "s"} · {data.preview.length - data.valid} invalid row{data.preview.length - data.valid === 1 ? "" : "s"}. Duplicate names are warnings — tick to include them anyway.</p>
+      <p className="rm-muted">{data.groups} entr{data.groups === 1 ? "y" : "ies"} · {data.duplicates} duplicate-name warning{data.duplicates === 1 ? "" : "s"} · {data.preview.length - data.valid} invalid row{data.preview.length - data.valid === 1 ? "" : "s"}. Tick a duplicate to include it.</p>
       <div className="rm-preview">
         {data.preview.map((p: any) => (
           <label className={"rm-prow" + (!p.ok ? " bad" : p.duplicate ? " dup" : "")} key={p.row}>

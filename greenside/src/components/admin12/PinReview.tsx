@@ -92,7 +92,7 @@ export default function PinReview({ adminKey, onChanged, cid, go }: { adminKey: 
   return (
     <div className="cda-panel" data-testid="cda-suggestions">
       <h2>Golfer pins to review{rows ? ` · ${rows.length}${!cid && total > rows.length ? ` of ${total}` : ""}` : ""}</h2>
-      <p className="hint left">When a golfer marks a tee or green, it is kept on their own phone and listed here. The shared map changes only when you accept a pin.</p>
+      <p className="hint left">The shared map changes only when you accept a pin.</p>
       {note && <p className="hint left" role="status" data-testid="pinrev-note">{note}</p>}
       {!rows ? <p className="hint left"><span className="spin xs" /> Loading…</p> : !rows.length ? <p className="hint left">No pins are waiting.</p> : (
         <div className="cda-list">{rows.map((sg) => { const m = sg.measures || {}, c = sg.card || null;

@@ -294,7 +294,6 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
           <div className="sa-confirm-row"><button className="rm-primary" disabled={busy} onClick={doAutofill}>Place them</button><button className="rm-ghost sm" onClick={() => setConfirmFill(false)}>Cancel</button></div></div>
       )}
       {oversized.length > 0 && <div className="sa-warn"><AlertTriangle size={14} /> {oversized.map(groupLabel).join(", ")} {oversized.length === 1 ? "has" : "have"} more than {groupSize} golfers.</div>}
-      {!canManage && <p className="cm-help" style={{ marginTop: 4 }}>You can view the roster. Managing groups and passes needs manager access.</p>}
 
       {/* ---------- GROUPS VIEW ---------- */}
       {view === "groups" && (<>

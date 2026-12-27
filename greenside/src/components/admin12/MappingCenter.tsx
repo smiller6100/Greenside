@@ -134,7 +134,6 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
   return (
     <div data-testid="mapping-center" className="mc">
       <div className="cda-h"><h1>Mapping Center</h1></div>
-      <p className="hint left mc-lead">Course map and scorecard problems, found while golfers play. Open one, fix it, publish. It closes by itself.</p>
       {err && <p className="err" role="alert">{err}</p>}
       {c && (
         <div className="cda-tiles mc-tiles" data-testid="mc-counts">
@@ -154,7 +153,6 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
       {!d && !err && <p className="hint left"><span className="spin xs" /> Loading tasks…</p>}
       {d && view === "missing" && (
         <section className="mc-course mc-extra" data-testid="mc-missing">
-          <p className="hint left">Courses golfers played that the catalog does not hold as an official record. Golfers are not asked for anything: their round runs on the card they entered. One row per course, most played first; a row leaves by itself once the course has an official record.</p>
           {!(d.missing || []).length ? <p className="hint left" data-testid="mc-missing-empty">No golfer has played a course the catalog does not hold.</p> : (
             <ul className="mc-rows">
               {(d.missing || []).map((m: any, i: number) => (
@@ -167,7 +165,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
         </section>)}
       {d && view === "audit" && (
         <section className="mc-course mc-extra" data-testid="mc-audit">
-          <p className="hint left">Judges every stored map again against the current rules and the scorecard on record, and files what it finds as tasks here. It only reads: no stored map is changed, verified or not. Nothing is asked of a map provider.</p>
+          <p className="hint left">Checks every stored map against its scorecard. No map is changed.</p>
           <div className="mc-acts">
             {!aud?.running ? <button className="primary" onClick={() => void runAudit()}><ScanSearch size={15} /> {aud ? "Check again" : "Check stored maps"}</button> : <button className="ghostbtn" onClick={() => setStop(true)}>Stop</button>}
           </div>
@@ -189,7 +187,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
               {aud.rows.length > 200 && <p className="hint left">Showing the first 200 of {aud.rows.length}. Every problem is filed under Outstanding.</p>}
             </div>)}
         </section>)}
-      {d && !LOCAL.has(view) && !d.courses.length && <p className="hint left" data-testid="mc-empty">{view === "active" ? "Nothing is outstanding. New problems appear here by themselves when golfers meet them." : view === "outage" ? "No provider outage is open." : "No tasks in this view."}</p>}
+      {d && !LOCAL.has(view) && !d.courses.length && <p className="hint left" data-testid="mc-empty">{view === "active" ? "Nothing is outstanding." : view === "outage" ? "No provider outage is open." : "No tasks in this view."}</p>}
       {d && !LOCAL.has(view) && d.total > d.shown && <p className="hint left">Showing the {d.shown} highest-priority tasks of {d.total}.</p>}
       <div className="mc-list">
         {(LOCAL.has(view) ? [] : d?.courses || []).map((co: any) => (

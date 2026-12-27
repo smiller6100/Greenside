@@ -332,7 +332,6 @@ function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: s
       <div className="cda-h"><h1>Review</h1></div>
       <div className="cda-panel">
         <div className="cda-h"><h2>Maps to check{list ? ` · ${maps.length}` : ""}</h2><button className="ghostbtn" disabled={!!run} onClick={() => void check()}>{run ? `Checking… ${run.done}/${run.total}` : "Check all maps"}</button></div>
-        <p className="hint left">Maps that do not fit their scorecard. Open one to fix the map or the scorecard.</p>
         {note && <p className="hint left" role="status">{note}</p>}
         <div className="cda-list">{maps.map((c) => (
           <button key={c.id} className="cda-row" onClick={() => go(`course/${c.id}/map`)}>
@@ -346,7 +345,6 @@ function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: s
       {noloc.length > 0 && (
         <div className="cda-panel">
           <h2>No location · {noloc.length}</h2>
-          <p className="hint left">These courses cannot be mapped or found by GPS until a location is set on their Scorecard tab.</p>
           <div className="cda-list">{noloc.slice(0, 40).map((c) => <button key={c.id} className="cda-row" onClick={() => go(`course/${c.id}`)}><span className="cda-row-main"><b>{c.name}</b><span className="cda-row-sub">{[c.where, c.layout].filter(Boolean).join(" · ")}</span></span><ChevronRight size={18} className="cda-row-go" aria-hidden /></button>)}</div>
         </div>
       )}
@@ -380,11 +378,10 @@ function Imports({ adminKey }: { adminKey: string }) {
       <div className="cda-h"><h1>Imports</h1></div>
       <div className="cda-panel">
         <h2>OpenStreetMap course maps · Wisconsin pilot region</h2>
-        <p className="hint left">Finds course maps in OpenStreetMap and saves them for courses that have none. A dry run shows what would be imported and saves nothing. Existing, hand-drawn and verified maps are never replaced.</p>
+        <p className="hint left">A dry run saves nothing. Existing maps are never replaced.</p>
         <label className="cda-check"><input type="checkbox" checked={dry} onChange={(e) => setDry(e.target.checked)} disabled={running || job?.status === "running"} /> Dry run (save nothing)</label>
         {c && <div className="cda-tiles"><Tile n={c.discovered || 0} label="Found" /><Tile n={c.complete || 0} label="Complete" /><Tile n={c.partial || 0} label="Partial" /><Tile n={c.boundary || 0} label="Boundary only" /><Tile n={c.saved || 0} label="Saved" /><Tile n={(c.failed || 0) + (c.skipped || 0)} label="Failed or skipped" tone={(c.failed || 0) ? "warn" : ""} /></div>}
         {job?.cells && <p className="hint left">{job.status}{job.dryRun ? " · dry run" : ""} · area {Math.min(job.cursor || 0, job.cells.length)} of {job.cells.length}{job.lastMessage ? ` · ${job.lastMessage}` : ""}</p>}
-        {job?.build && <p className="hint left">Import engine build {job.build}</p>}
         {running || job?.status === "running" ? <button className="ghostbtn" onClick={() => void stop()}>Stop</button> : <button className="primary" onClick={() => void start()}>{dry ? "Start dry run" : "Run import"}</button>}
       </div>
     </div>
@@ -449,7 +446,7 @@ function Administrators({ adminKey, me }: { adminKey: string; me: string }) {
         <button className="ghostbtn" disabled={busy || !uname.trim()} onClick={() => void add()}>Add</button>
       </div>
       {note && <p className="hint left" role="status">{note}</p>}
-      {d.keyMode === "recovery" && <p className="hint left">The platform admin password is kept for recovery only. Its use is recorded.</p>}
+      {d.keyMode === "recovery" && <p className="hint left">Password kept for recovery. Its use is recorded.</p>}
       {d.audit.length > 0 && <details className="cda-adminlog"><summary>Changes ({d.audit.length})</summary>
         <ul className="cda-activity">{(d.audit as any[]).map((x, i) => <li key={i}><div><b>{OP_LABEL[x.op] || x.op}</b></div><p>{x.label || `Account ${String(x.account).slice(0, 8)}`}{x.role ? ` · ${x.role === "owner" ? "Owner" : "Data admin"}` : ""} · {x.reason}</p><span>{when(x.at)} · {byLabel(x.by, d.admins, me)}</span></li>)}</ul>
       </details>}
