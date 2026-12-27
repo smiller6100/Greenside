@@ -1,0 +1,19 @@
+/* Package 14 H — simulator rounds: the switch, and the card of a round being played. */
+.fr-toggle.sim-switch { min-height: 56px; margin: 0 0 18px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.sim-switch > svg { flex: none; color: var(--mut); }
+.sim-switch > span { flex: 1; min-width: 0; }
+.fr-toggle.sim-switch:has(input:checked) { border-color: color-mix(in srgb, var(--primary) 55%, var(--line)); }
+.sim-switch:has(input:checked) > svg { color: var(--primary); }
+.imp-choose > .fr-toggle.sim-switch, .imp-review > .fr-toggle.sim-switch, .sim-form > .fr-toggle.sim-switch { margin: 0; }
+.sim-form .imp-field { gap: 6px; }
+.sim-now { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sim-now-s { display: flex; align-items: baseline; gap: 10px; }
+.sim-now-s b { font-size: var(--fs-display); line-height: 1; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sim-now-s em { font-style: normal; font-size: 18px; font-weight: 700; color: var(--mut); }
+.sim-now-m { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 14px; font-weight: 600; color: var(--mut); }
+.sim-form > .primary, .sim-form > .ghostbtn { margin: 0; min-height: 48px; }
+.sim-form [data-testid="sim-finish"] { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.sim .scard-note:empty { display: none; }
+.sim-form > .ghostbtn { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); }
+.imp-opt { font: inherit; }
+.imp-save { min-height: 48px; font: inherit; font-weight: 700; border-radius: 14px; background: var(--primary); color: var(--on-primary); }

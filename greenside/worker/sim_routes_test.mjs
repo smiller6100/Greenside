@@ -79,5 +79,24 @@ const t1 = Date.parse("2026-12-14T17:00:00Z"); const a = mk("Harbor Links (Virtu
   await put("/api/friends/privacy", ANA, { rounds: true, stats: true }); v = await view(); T("a listed simulator round is always marked as one, and the settings are not shown", (v.rounds || []).filter((r) => names.test(r.courseName)).every((r) => r.sim === true) && !/Studio 9/.test(v.text) && !v.text.includes(a.code), v);
   T("a stranger sees nothing", (await get(`/api/friends/view/${ANA.id}`, EVE)).s === 403);
 }
+// ---- a round being played, started with the switch on Home (Package 14 H)
+{
+  const t2 = Date.now(), view = async () => (await get(`/api/friends/view/${ANA.id}?v=2`, BEN)), figs = (v) => JSON.stringify([v.stats, v.rounds?.map((r) => r.courseName), v.handicap, v.hcp]);
+  const v0 = await view(), mine = async (c) => (await rounds(ANA)).find((x) => x.code === c);
+  const S = M.recordFromDraft({ ...M.emptyDraft("18"), course: "Glacier Hall (Virtual)", par: by(PAR) }, { whenTs: t2, name: "Ana Ruiz", acct: ANA.id, open: true }, t2);
+  const enter = (rec, holes, now, open = true) => { const d = M.draftFromRecord(rec); return M.recordFromDraft({ ...d, scores: { ...d.scores, ...holes } }, { whenTs: rec.playedAt, name: "", orig: rec, open }, now); };
+  T("playing: stored before the first score", (await put("/api/account/round", ANA, S)).ok === true && (await mine(S.code))?.sim.open === true && eq((await mine(S.code)).scores, {}));
+  const no = await put("/api/account/round", ANA, { ...S, code: "sim_empty00001", sim: { ...S.sim, open: undefined } }); T("playing: an empty round that is not being played is still refused", no.s === 422 && no.error === "bad-sim", no);
+  T("playing: there is no live round behind it", (await get(`/api/round/${S.code}`)).s !== 200);
+  let v = await view(); T("playing: a friend sees the same rounds and figures as before", figs(v) === figs(v0) && !/Glacier/.test(v.text), v);
+  const one = enter(S, { 1: 5, 2: 4 }, t2 + 1000), two = enter(S, { 3: 6 }, t2 + 5000);
+  await put("/api/account/round", ANA, two); await put("/api/account/round", ANA, one); T("playing: two phones, the older save last: every hole is kept", eq((await mine(S.code)).sim.scores, { 1: 5, 2: 4, 3: 6 }), (await mine(S.code)).sim);
+  await put("/api/account/round", ANA, one); T("playing: the same copy again changes nothing", eq((await mine(S.code)).sim.scores, { 1: 5, 2: 4, 3: 6 }));
+  const all = enter(await mine(S.code), by(AVA), t2 + 9000), fin = enter(all, {}, t2 + 10000, false);
+  await put("/api/account/round", ANA, all); v = await view(); T("playing: every hole in, still nothing for a friend to see", figs(v) === figs(v0) && !/Glacier/.test(v.text), v);
+  await put("/api/account/round", ANA, fin); await put("/api/account/round", ANA, enter(two, { 4: 9 }, t2 + 11000)); T("finished: a phone still playing it does not reopen it", (await mine(S.code)).sim.open === undefined && eq((await mine(S.code)).scores, {}));
+  v = await view(); T("finished: the friend's statistics and handicap are unchanged", JSON.stringify(v.stats) === JSON.stringify(v0.stats) && v.handicap === v0.handicap && v.hcp === v0.hcp && (v.rounds || []).filter((r) => /Glacier/.test(r.courseName)).every((r) => r.sim === true), v);
+  await del("/api/account/round", ANA, { code: S.code }); await put("/api/account/round", ANA, enter(two, { 5: 4 }, t2 + 12000)); T("discarded: a late copy does not bring it back", !(await mine(S.code)));
+}
 T("a virtual course never reached the course catalog, and no map or address service was asked", (await catalog()) === before && outside === outsideStart, { outside, outsideStart });
 console.log(`sim routes: ${pass} passed, ${fail} failed`); await mf.dispose(); process.exit(fail ? 1 : 0);

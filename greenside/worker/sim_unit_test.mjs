@@ -164,4 +164,53 @@ const outdoor = [1, 2, 3].map((i) => ({ code: `out${i}`, me: "p1", acct: "a1", n
   T("refused: more putts than strokes", eq(await bad({ ...rec.sim, stats: { 1: { putts: 9 } } }), [422, "stats-invalid"]));
   T("cleaning twice changes nothing", eq(M.cleanSim(k.sim), k.sim) && eq(M.intakeSim(k, true).snap, k));
 }
+
+// ---- 8. a round being played, started with the switch on Home (Package 14 H) -------------------------------------------------------
+{
+  const T0 = Date.now(), day0 = { ...M.emptyDraft("18"), course: "Alder Creek", courseId: "c1", par: by(PAR) };
+  const start = M.recordFromDraft(day0, { whenTs: T0, name: "Ana", acct: "A", open: true }, T0);
+  T("it can be started with nothing entered", !!start && start.sim.open === true && eq(start.sim.scores, {}) && !start.sim.at);
+  T("the same card, not being played, is still refused", M.recordFromDraft(day0, { whenTs: T0, name: "Ana", acct: "A" }, T0) === null && M.cleanSim({ ...start.sim, open: undefined }) === null && M.cleanSim({ ...start.sim, open: "yes" }) === null);
+  T("sealed from its first moment", eq(start.scores, {}) && eq(start.course, []) && eq(start.stats, {}) && start.handicapExcluded === true && start.me === "ip1");
+  const enter = (rec, holes, now, open = true) => M.recordFromDraft({ ...M.draftFromRecord(rec), scores: { ...M.draftFromRecord(rec).scores, ...holes } }, { whenTs: rec.playedAt, name: "", orig: rec, open }, now);
+  const h1 = enter(start, { 1: 5 }, T0 + 1000), done18 = enter(start, by(AVA), T0 + 2000), fin = enter(done18, {}, T0 + 3000, false);
+  T("a hole keeps the time it was entered, the others none", eq(h1.sim.at, { 1: T0 + 1000 }), h1.sim.at);
+  T("it stays the same round", h1.code === start.code && fin.code === start.code && fin.playedAt === T0);
+  T("being played is not finished, finishing is", !M.H.isFinalized(start) && !M.H.isFinalized(done18) && M.H.isFinalized(fin) && fin.sim.open === undefined);
+  const figures = (rs) => JSON.stringify([M.H.eligibleForIndividualStats(rs), M.H.eligibleForGrossStats(rs), M.H.eligibleForHandicapInput(rs), M.roundDiffs(rs), M.estimateHandicap(M.roundDiffs(rs)), M.personalBests(rs)]), plain = ({ sim, ...r }) => r;
+  const old = (r) => M.H.eligibleForHandicapInput([...outdoor, r]).length === 3 && M.roundDiffs([r]).length === 0 && eq(M.personalBests([...outdoor, r]), M.personalBests(outdoor));
+  const nothing = (r) => [r, M.openSim(r)].every((x) => figures([...outdoor, x]) === figures(outdoor)) && old(plain(r)) && !M.H.eligibleForHandicap(r) && M.roundMetrics(plain(r)) === null;   // as stored, opened, and what a build without `sim` can work out of it
+  for (const [n, r] of [["just started", start], ["one hole in", h1], ["every hole in, not finished", done18]]) {
+    T(`${n}: in no simulator statistic yet`, M.simEntries([r]).length === 0);
+    T(`${n}: changes no outdoor statistic, handicap or record, on this build or an older one`, nothing(r));
+  }
+  T("finished: one simulator round, still nothing outdoors", M.simEntries([fin]).length === 1 && nothing(fin));
+  const resume = (rounds, now = T0 + 5000) => M.resumableRounds({ rounds, now, lastCode: "", ended: () => false, filed: () => false, inLeague: true });
+  T("Home offers it, marked as what it is", eq(resume([h1]).map((x) => [x.code, x.kind, x.format, x.thru, x.sim]), [[start.code, "resume", "Simulator", 1, true]]), resume([h1]));
+  T("also with every hole in: it is never sent to a league", eq(resume([done18]).map((x) => x.kind), ["resume"]));
+  T("not once finished, and never a simulator round entered later", resume([fin]).length === 0 && resume([mk()]).length === 0);
+
+  // two phones
+  const one = enter(h1, { 2: 4, 3: 6 }, T0 + 5000), two = enter(h1, { 4: 3, 5: 5 }, T0 + 9000);
+  const want = { 1: 5, 2: 4, 3: 6, 4: 3, 5: 5 };
+  T("two phones: every hole from both is kept, in either order", eq(M.mergeSim(two, one).sim.scores, want) && eq(M.mergeSim(one, two).sim.scores, want), M.mergeSim(one, two).sim.scores);
+  T("the mixed copy is newer than both, and mixing again changes nothing", M.mergeSim(two, one).savedAt > two.savedAt && M.mergeSim(M.mergeSim(two, one), one).savedAt === M.mergeSim(two, one).savedAt);
+  T("history mixes them the same way", eq(M.H.mergeRecords([one], [two])[0].sim.scores, want) && M.H.mergeRecords([one], [two]).length === 1);
+  const fix = enter(one, { 2: 7 }, T0 + 20000); T("the later entry of one hole stands, whichever copy was saved last", M.mergeSim({ ...one, savedAt: T0 + 90000 }, fix).sim.scores[2] === 7 && M.mergeSim(fix, one).sim.scores[2] === 7);
+  { const d = M.draftFromRecord(one); delete d.scores[3]; const cleared = M.recordFromDraft(d, { whenTs: T0, name: "", orig: one, open: true }, T0 + 30000); T("a hole cleared later stays cleared", M.mergeSim(two, cleared).sim.scores[3] === undefined && M.mergeSim(cleared, two).sim.scores[3] === undefined && M.mergeSim(cleared, two).sim.scores[4] === 3); }
+  T("a finished round is not reopened by a phone still playing it", M.mergeSim(enter(one, { 9: 4 }, T0 + 99000), fin).sim.open === undefined && M.mergeSim(fin, one).sim.open === undefined);
+  T("mixing keeps it sealed and clean", eq(M.cleanSim(M.mergeSim(two, one).sim), M.mergeSim(two, one).sim) && eq(M.mergeSim(two, one).scores, {}));
+  const a1 = mk(), a2 = { ...a1, savedAt: a1.savedAt + 10, sim: { ...a1.sim, scores: { ...a1.sim.scores, 1: 9 } } }; T("rounds entered afterwards: the later save stands, untouched", M.mergeSim(a2, a1) === a2 && a1.sim.at === undefined);
+}
+// ---- 9. the switch on Add a past round carries what was entered, both ways ---------------------------------------------------------
+{
+  const cells = PAR.slice(0, 9).map((_, i) => ({ hole: i + 1, value: i < 3 ? AVA[i] : null, uncertain: i === 4 }));
+  const rv = { course: "Alder Creek", holes: 9, anyUncertain: true, players: [{ name: "Cal", cells: cells.map((c) => ({ ...c, value: 8 })) }, { name: "Ana", cells }] };
+  const pick = { id: "c1", version: 2, name: "Alder Creek", holeNums: [1, 2, 3, 4, 5, 6, 7, 8, 9], pars: PAR.slice(0, 9), si: SI.slice(0, 9), yards: null, teeName: "White" };
+  const d = M.draftFromReview(rv, 1, pick, { 1: { putts: 2, fir: true } }, null);
+  T("on: course, tee, holes, scores, statistics and doubts come along; nobody else's scores", d.side === "front" && d.courseId === "c1" && d.teeName === "White" && eq(d.scores, by(AVA.slice(0, 3))) && d.unsure[5] === true && eq(d.stats, { 1: { putts: 2, fir: true } }) && eq(d.par, by(PAR.slice(0, 9))), d);
+  const b = M.reviewFromDraft(d, "Ana"); T("off: the same scores, blanks, doubts and course are back", eq(b.review.players, [{ name: "Ana", cells }]) && eq(b.pick.pars, pick.pars) && b.pick.id === "c1" && b.pick.teeName === "White" && eq(b.stats, { 1: { putts: 2, fir: true } }), b);
+  const kept = { ...d, platform: "Studio 9", mulligans: true }; const again = M.draftFromReview(b.review, 0, b.pick, b.stats, kept); T("on again: the simulator settings are still there", again.platform === "Studio 9" && again.mulligans === true && eq(again.scores, d.scores));
+  T("a blank hole is never filled", M.simOf(d) && Object.keys(M.simOf(d).scores).length === 3);
+}
 console.log(`sim unit: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

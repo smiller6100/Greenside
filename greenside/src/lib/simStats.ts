@@ -6,13 +6,13 @@
 //     by hole, fairways, greens). Putting joins them only when every putt was played: no gimmies, no automatic putting.
 import { dedupeRecords, envOf, hasUsablePar, playedAtOf, type Env, type RoundRecord } from "./history";
 import { roundMetrics, type RM } from "./personalStats";
-import { isSimulator, openSim, simSettings, type SimInfo } from "./simRecord";
+import { isSimOpen, isSimulator, openSim, simSettings, type SimInfo } from "./simRecord";
 
 export type SimEntry = { code: string; date: number; course: string; holes: 9 | 18; full: boolean; totalOnly: boolean; gross: number; toPar: number | null; played: number; sim: SimInfo; settings: string[]; round: any };
 
-/** Every simulator round in the golfer's history, once each, opened for reading. */
+/** Every finished simulator round in the golfer's history, once each, opened for reading. */
 export function simEntries(rounds: RoundRecord[], env: Env = "prod"): SimEntry[] {
-  return dedupeRecords(rounds || []).filter((r) => isSimulator(r) && !r.hidden && envOf(r) === env).map((r: any) => {
+  return dedupeRecords(rounds || []).filter((r) => isSimulator(r) && !isSimOpen(r) && !r.hidden && envOf(r) === env).map((r: any) => {
     const sim = r.sim as SimInfo; const scores = Object.values(sim.scores || {}); const totalOnly = sim.totalOnly === true;
     const gross = totalOnly ? Number(sim.gross) : scores.reduce((a, b) => a + b, 0);
     const parDone = !totalOnly && sim.course.every((h) => sim.scores[h.num] == null || h.par != null);

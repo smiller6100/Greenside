@@ -73,6 +73,7 @@ ux/p11_mapper_app_test.mjs
 ux/wsg_brand_app_test.mjs
 ux/wsg_friends_app_test.mjs
 ux/sim_app_test.mjs
+ux/sim_live_app_test.mjs
 ux/p13_play_app_test.mjs
 ux/p14_friends_app_test.mjs
 ux/privx_signup_app_test.mjs

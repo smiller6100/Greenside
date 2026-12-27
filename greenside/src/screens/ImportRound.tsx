@@ -8,6 +8,9 @@ import Scorecard from "../components/Scorecard";
 import ScoreEditor from "../components/ScoreEditor";
 import { fairwayOf, applyFirWire, firWire } from "../lib/fairway";
 import { statIssueOf } from "../lib/statValidity";   // WS-SV
+import { SimSwitch } from "../components/SimBits";
+import { draftFromReview, reviewFromDraft, sideHoles, type SimDraft } from "../lib/simDraft";
+import SimRound, { type SimCarry } from "./SimRound"; // Package 14 H — the same flow with the Simulator round switch on
 
 // The golfer's LOCAL calendar date (not the UTC date from toISOString, which can roll a late-evening round
 // to the next day). Returns YYYY-MM-DD in the device's own timezone.
@@ -118,6 +121,22 @@ export default function ImportRound() {
     if (when) { const d = new Date(when); setWhenISO(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Package 14 H — "Simulator round": the same flow, saved apart. What was entered goes along when the switch is turned.
+  // "#/import/sim" (older links and buttons) opens it switched on.
+  const [sim, setSim] = useState<SimCarry | null>(() => (/^#\/import\/sim\/?$/.test(location.hash) ? { draft: null, dateISO: localDateISO(), holes: 18, pick: null } : null));
+  const simKept = useRef<SimDraft | null>(null);              // a total or simulator settings an outdoor round has no place for
+  const simOn = () => setSim({ draft: review && stage === "review" && meIdx != null ? draftFromReview(review, meIdx, coursePick, hstats[meIdx] || {}, simKept.current) : null, dateISO: whenISO, holes: review && stage === "review" ? (review.holes === 9 ? 9 : 18) : holes, pick: coursePick });
+  const simOff = (c: SimCarry) => {
+    setSim(null); setWhenISO(c.dateISO); setHoles(c.holes); simKept.current = c.draft;
+    if (!c.draft) { setStage("choose"); return; }
+    const back = reviewFromDraft(c.draft, getAccount() ? golfName() : "You"), nums = sideHoles(c.draft.side);
+    const same = (p: CoursePick | null) => !!p && (p.id ?? null) === (c.draft!.courseId ?? null) && p.name === c.draft!.course && p.holeNums.length === nums.length && p.holeNums.every((n, i) => n === nums[i]);
+    if (review && meIdx != null && review.players.length > 1 && review.players[meIdx].cells.every((x, i) => x.hole === nums[i]) && review.players[meIdx].cells.length === nums.length) {   // the others on a scanned card stay
+      const players = review.players.map((p, i) => (i === meIdx ? { ...p, cells: back.review.players[0].cells } : p));
+      setReview({ ...review, course: c.draft.course, players, anyUncertain: players.some((p) => p.cells.some((x) => x.uncertain)) }); setHstats((h) => ({ ...h, [meIdx]: back.stats }));
+    } else { setManual(true); setReview(back.review); setMeIdx(0); setHstats({ 0: back.stats }); }
+    setCoursePick(same(c.pick) ? c.pick : same(coursePick) ? coursePick : back.pick); setDupChoice(""); setStage("review");
+  };
   const openPicker = (pre: { hit: CourseHit; tee?: string | null; layout?: any } | null) => { setPreselect(pre); setPickerOpen(true); };
   const identify = async (raw: any, n: number) => {
     const sig = raw?.printed || (raw?.course ? { name: raw.course } : null);
@@ -266,6 +285,7 @@ export default function ImportRound() {
     setTimeout(() => { location.hash = "#/history"; }, 900);
   };
 
+  if (sim) return <SimRound start={sim} onOff={simOff} />;
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
@@ -275,18 +295,19 @@ export default function ImportRound() {
       <div className="panel">
         {stage === "choose" && (
           <div className="imp-choose">
+            <SimSwitch on={false} onChange={simOn} />
             <div className="imp-holes">
               <span>Holes</span>
               <button className={holes === 18 ? "on" : ""} onClick={() => setHoles(18)}>18</button>
               <button className={holes === 9 ? "on" : ""} onClick={() => setHoles(9)}>9</button>
             </div>
+            <button className="imp-opt" onClick={startManual}>
+              <PenLine size={20} /><div><b>Enter it by hand</b><span>Type the scores from a past round</span></div>
+            </button>
             <button className="imp-opt" onClick={() => fileRef.current?.click()}>
               <Camera size={20} /><div><b>Scan your finished card</b><span>Take or upload a photo of the card you played</span></div>
             </button>
             <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
-            <button className="imp-opt" onClick={startManual}>
-              <PenLine size={20} /><div><b>Enter it by hand</b><span>Type the scores from a past round</span></div>
-            </button>
             {err && <div className="imp-err"><AlertTriangle size={15} /> {err}</div>}
             <p className="imp-note" data-testid="photo-trial">{PHOTO_TRIAL} Nothing is saved until you do.</p>
           </div>
@@ -296,6 +317,7 @@ export default function ImportRound() {
 
         {stage === "review" && review && (
           <div className="imp-review">
+            {!editCode && !attachCode && meIdx != null && <SimSwitch on={false} onChange={simOn} />}
             {!coursePick && (identBusy || ident) && (
               <div className="imp-ident" role="status">
                 <div className="imp-ident-h"><ScanSearch size={15} /> {identBusy ? "Matching the printed card to a course…"

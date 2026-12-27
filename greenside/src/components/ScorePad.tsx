@@ -148,7 +148,7 @@ export default function ScorePad({ cellId, label, value, par, rel, status, rev, 
         {quick.map((v) => (
           <button key={v} className={`sp-q ${value === v ? "on" : ""}`} onClick={() => doSet(v)} aria-label={`set score ${v}`}>{v}</button>
         ))}
-        {allowType && <button className="sp-q sp-other" onClick={() => setTyping(true)} aria-label="type another score">Other</button>}
+        {allowType && <button className="sp-q sp-other" onClick={() => setTyping(true)} aria-label="Other score">Other</button>}
       </div>
       )}
     </div>

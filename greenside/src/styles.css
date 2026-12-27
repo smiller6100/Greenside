@@ -7180,10 +7180,7 @@ textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-hei
 .imp-holes button { min-height: 44px; }
 .imp-cancel { min-height: 44px; width: 100%; font: inherit; font-size: 14px; font-weight: 600; }
 /* Package 13 M: simulator golf (screens/SimRound.tsx, components/SimBits.tsx). Tokens only. */
-.sim-entry { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 44px; margin: 4px 0 0; color: var(--mut); font-weight: 600; }
-.sim-entry:hover { color: var(--ink); }
 .sim .imp-choose { gap: 10px; }
-.sim .imp-opt { font: inherit; }
 .sim-course .ghostbtn, .sim-acts .ghostbtn, .sim-warn .ghostbtn { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
 .sim-form { display: flex; flex-direction: column; gap: 14px; }
 .sim-form .field, .sim-form .seg { margin: 0; }
