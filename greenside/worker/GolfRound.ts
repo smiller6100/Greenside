@@ -536,6 +536,11 @@ export class GolfRound implements DurableObject {
       // scored returns scoring:false (the owner is recognized but must open their personal invitation to begin
       // scoring). When a credential exists, it is rotated (fresh sk) and the old device is invalidated
       // (last-writer-wins), and the claim is re-bound to this device so a later reload here recovers.
+      // P14-C — Worker-internal: does this account still have a place here (its own slot, or the group it signed up)?
+      if (seg === "mine" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({})), st = await this.ctx.storage.get<any>("state"), own = store.holds(String(b.accountId || ""), null);
+        return Response.json({ ok: true, own, on: own || (!!b.regId && store.holds("", String(b.regId))), course: st?.courseName || null });
+      }
       if (seg === "account-resume" && request.method === "POST") {
         const ncs = { "cache-control": "no-store" } as const;
         const b = await request.json<any>().catch(() => ({}));

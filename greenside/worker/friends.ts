@@ -35,11 +35,13 @@ export const FR_LIST_SHOWN = 60;         // names shown of a friend's own friend
 
 /** find: others can find me by my exact username. The rest: what an accepted friend sees. Only `find` starts on (being
  *  found by an exact username only lets someone SEND a request); everything that shows golf starts off. */
-export type Privacy = { find: boolean; friends: boolean; hcp: boolean; stats: boolean; rounds: boolean; cards: boolean };
-const PRIV_KEYS = ["find", "friends", "hcp", "stats", "rounds", "cards"] as const;
+// Package 14: `name` (others can find me by name) and `list` (I appear while part of my username is typed) start OFF and
+// are kept in `privacy3`, which an earlier build neither reads nor overwrites. `chosen`: the golfer has decided.
+export type Privacy = { find: boolean; friends: boolean; hcp: boolean; stats: boolean; rounds: boolean; cards: boolean; name: boolean; list: boolean; chosen: boolean };
+const PRIV_KEYS = ["find", "friends", "hcp", "stats", "rounds", "cards", "name", "list", "chosen"] as const;
 async function privacyOf(s: DurableObjectStorage): Promise<Privacy> {
-  const m = await s.get<any>(["privacy", "privacy2"]); const p = m.get("privacy"), q = m.get("privacy2");
-  return { rounds: p?.rounds === true, stats: p?.stats === true, find: q?.find !== false, friends: q?.friends === true, hcp: q?.hcp === true, cards: q?.cards === true };
+  const m = await s.get<any>(["privacy", "privacy2", "privacy3"]); const p = m.get("privacy"), q = m.get("privacy2"), t = m.get("privacy3");
+  return { name: t?.name === true, list: t?.list === true && q?.find !== false, chosen: t?.chosen === true, rounds: p?.rounds === true, stats: p?.stats === true, find: q?.find !== false, friends: q?.friends === true, hcp: q?.hcp === true, cards: q?.cards === true };
 }
 
 type S = DurableObjectStorage;
@@ -115,7 +117,7 @@ const hasHoles = (r: Row) => !r.row.team && r.row.kind !== "total";
 
 /** What a permitted friend may see. Round codes and other golfers are never included. */
 async function viewPayload(s: S, privacy: Privacy) {
-  const { find: _f, ...shares } = privacy;
+  const { find: _f, name: _n, list: _l, chosen: _c, ...shares } = privacy;
   const out: any = { ok: true, name: cleanName(await s.get<string>("name")), shares };
   if (!privacy.rounds && !privacy.stats && !privacy.hcp) return out;
   const recs = await visibleRounds(s);
@@ -196,6 +198,12 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
     const known = friendIdOk(viewer) && ((await s.get("fr2:" + viewer)) || (await s.get("frq:out:" + viewer)));
     return J({ ok: exists && (!!known || (await privacyOf(s)).find) });
   }
+  // P14-A: what this account shows a golfer who is searching: nothing unless it chose to be found that way.
+  if (path.endsWith("/fr-peer/found") && request.method === "GET") {
+    const viewer = url.searchParams.get("viewer") || "", priv = await privacyOf(s);
+    if (!exists || !friendIdOk(viewer) || (await s.get("blk:" + viewer)) || (!priv.name && !priv.list)) return J({ ok: false });
+    const mine = await me(s); return J({ ok: true, name: mine.name || mine.username || "Golfer", username: mine.username, byName: priv.name, byUser: priv.list });
+  }
   if (request.method !== "POST") return J({ ok: false }, 405);
   const b = await request.json<any>().catch(() => ({}));
   const from = b && b.from;
@@ -232,7 +240,7 @@ export async function friendsPeer(s: S, request: Request, path: string, url: URL
     if (!out && !(await s.get("fr2:" + from))) return J({ ok: false, error: "no-request" }, 409);
     if (out) {
       const name = cleanName(b.name) || cleanName(out.name) || "Golfer";
-      await s.put("fr2:" + from, { id: from, name, username: cleanUser(b.username) || out.username || null, since: Date.now() });
+      await s.put("fr2:" + from, { id: from, name, username: cleanUser(b.username) || out.username || null, since: Date.now(), asked: true });
       await s.delete(["frq:out:" + from, "frq:in:" + from]); await partnerAdd(s, from, name);
     }
     return J({ ok: true });
@@ -250,6 +258,10 @@ export async function friendsOwn(s: S, request: Request, path: string): Promise<
     return J({ ok: true, friends: (await listPrefix(s, "fr2:")).sort(byName), incoming: (await listPrefix(s, "frq:in:")).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
       outgoing: (await listPrefix(s, "frq:out:")).sort(byName), blocked: (await listPrefix(s, "blk:")).sort(byName), privacy: await privacyOf(s) });
   }
+  // P14-A: what the golfer list may hold of me right now.
+  if (path.endsWith("/fr/listing") && request.method === "GET") {
+    const p = await privacyOf(s), mine = await me(s); return J({ ok: true, chosen: p.chosen, name: p.name ? mine.name : null, username: p.list ? mine.username : null });
+  }
   if (path.endsWith("/fr/has") && request.method === "GET") {
     const id = new URL(request.url).searchParams.get("id") || "";
     return J({ ok: true, friend: friendIdOk(id) && !!(await s.get("fr2:" + id)) });
@@ -258,8 +270,10 @@ export async function friendsOwn(s: S, request: Request, path: string): Promise<
     const b = await request.json<any>().catch(() => ({}));
     const next = await privacyOf(s);
     for (const k of PRIV_KEYS) if (typeof b?.[k] === "boolean") next[k] = b[k];       // only what was sent changes
-    const { rounds, stats, ...rest } = next;
-    await s.put({ privacy: { rounds, stats }, privacy2: rest });
+    if (typeof b?.name === "boolean" || typeof b?.list === "boolean") next.chosen = true;
+    if (!next.find) next.list = false;                                                 // not found by username at all: not while typing either
+    const { rounds, stats, name, list, chosen, ...rest } = next;
+    await s.put({ privacy: { rounds, stats }, privacy2: rest, privacy3: { name, list, chosen } });
     return J({ ok: true, privacy: next });
   }
   if (request.method !== "POST") return null;

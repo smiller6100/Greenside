@@ -55,7 +55,7 @@ export function shortNames(names: string[]): string[] {
 function view(p: Plan, w: Who) {
   const org = !!w.acct && w.acct === p.by.acct, me = meIn(p, w);
   const on = p.start?.done === true, sees = org || (me?.reply === "in" && me.rev === p.rev && !me.late && !p.cancelled), short = org ? null : shortNames(p.people.map((x) => x.name));
-  return { id: p.id, title: titleOf(p), named: !!p.title, course: p.course, date: p.date, time: p.time, holes: p.holes, note: p.note || "", booked: !!p.booked, final: p.final, cancelled: !!p.cancelled, rev: p.rev, by: org ? p.by.name : p.by.name.split(" ")[0], exp: linkUntil(p),
+  return { id: p.id, title: titleOf(p), named: !!p.title, course: p.course, date: p.date, time: p.time, holes: p.holes, note: p.note || "", booked: !!p.booked, final: p.final, cancelled: !!p.cancelled, rev: p.rev, by: org ? p.by.name : p.by.name.split(" ")[0], exp: linkUntil(p), upd: p.upd,
     organizer: org, me: me?.pid || null, started: on, ...(on && sees ? { code: p.start!.code } : {}), ...(on && me?.late ? { late: true } : {}),
     people: p.people.map((x, i) => ({ pid: x.pid, name: short && x !== me ? short[i] : x.name, reply: x.reply, ...(x.reply && x.rev < p.rev ? { old: true } : {}), ...(x.sug ? { sug: x.sug } : {}), ...(x.acct || x.gk ? {} : { open: true }), ...(x.acct === p.by.acct ? { org: true } : {}) })) };
 }
@@ -201,7 +201,7 @@ export async function handlePlays(env: Env, request: Request, path: string, url:
       const dead = ids.filter((_, i) => got[i] === null); if (dead.length) await own(a, "/pli/drop", { ids: dead }).catch(() => null);
       const seen = (await receivedInvites(env, a)).filter((x) => !(x.kind === "play" && ids.includes(String(x.to).slice(7))));
       const open = await Promise.all(seen.map(async (x) => { if (x.kind !== "play" || !PLAY_ID.test(String(x.to).slice(7))) return true; try { return (await call(env, String(x.to).slice(7), "view", who)).ok; } catch { return true; } })); // cancelled, or taken off it
-      const inv = seen.filter((_, i) => open[i]).map(({ to: _t, ...x }) => x);
+      const inv = seen.filter((_, i) => open[i]).map(({ to, ...x }) => (x.kind === "play" ? { ...x, play: String(to).slice(7) } : x)); // P14-D: answered where it is read
       return J({ ok: true, plans: got.filter(Boolean), invites: inv });
     }
     if (request.method !== "POST") return J({ ok: false }, 405);

@@ -1,3 +1,4 @@
+import { validDate } from "../src/lib/playPlan";
 import { courseGate } from "./compGate.ts"; // P11 (review 3)
 import { SANDBOX_ORG_ID } from "./sandboxCourse.ts"; // P13
 import { sandboxEligibleId } from "./sandboxAccess.ts"; // GAP-4a
@@ -51,6 +52,7 @@ type CupState = {
   method: "low" | "full" | "gross";
   scoring: "match" | "nassau"; // 1 point per match, or 3 (front 9 / back 9 / total 18)
   createdAt: number;
+  date?: string | null;                        // P14-C: the day it is played, when the organizer sets one
   schemaVersion?: number;
   course: any | null;                          // legacy mirror of the default course (old clients read this)
   courses?: Record<string, CupCourseSnapshot>; // per-Cup course registry (immutable snapshots)
@@ -231,6 +233,13 @@ export class CupEvent implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
+    // P14-C — Worker-internal: the day of this Cup, for an account that is on its roster or runs it.
+    if (url.hostname === "do" && url.pathname === "/sched" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({})), st = await this.ctx.storage.get<any>("state"), id = String(b.accountId || "");
+      if (!st || !id) return Response.json({ ok: false }, { status: 404 });
+      const on = st.roster.some((r: any) => r.id === "acct_" + id) || (st.commissioners || []).some((c: any) => c.acct === id);
+      return Response.json(on ? { ok: true, on, name: st.name, date: st.finalizedAt ? null : st.date || null, course: st.course?.name || null } : { ok: true, on });
+    }
     // Only the worker's own internal call (https://do/init from /api/cup/create) may initialise a Cup;
     // a forwarded public request (e.g. POST /api/cup/init) must not create one with a preset roster.
     if (url.pathname.endsWith("/init") && request.method === "POST" && url.hostname === "do") {
@@ -733,6 +742,7 @@ export class CupEvent implements DurableObject {
       case "meta": {
         if (!isAdmin) return;
         if (typeof data.name === "string") state.name = data.name.slice(0, 60);
+        if ("date" in data) { const d = validDate(data.date); if (d) state.date = d; else delete state.date; }
         if (["low", "full", "gross"].includes(data.method)) state.method = data.method;
         if (data.scoring === "match" || data.scoring === "nassau") state.scoring = data.scoring;
         if (typeof data.statsOn === "boolean") state.statsOn = data.statsOn;

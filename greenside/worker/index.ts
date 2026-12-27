@@ -15,6 +15,8 @@ import { courseGate, sandboxGate, namesSandbox } from "./compGate"; // P11-4 (re
 import { handleFriends, endFriendship, findable } from "./friendRoutes"; // Workstream G
 import { handleInvites } from "./invites"; // P13-H
 import { handlePlays, reserveStart, commitStart } from "./plays"; // P13-K
+import { handleGolfFeed, noteEvent } from "./golfFeed"; // P14-C/D
+import { dirSync } from "./golferDir"; // P14-A
 import { readOutlook, outlookRange } from "./outlook"; // P13-K
 import { friendIdOk } from "./friends";
 import { GolfRound } from "./GolfRound";
@@ -2931,6 +2933,7 @@ const app = {
       if (!cr.ok) return Response.json({ ok: false, error: "That username was just taken — try another." });
       // Record the username on the profile so credential rotation can refresh this credential copy.
       await a.stub.fetch("https://do/setusername", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ username: uname }) });
+      await dirSync(env, a); // P14-A
       acctLog(g4, a.id, "credentials-set", {});
       return Response.json({ ok: true, username: uname });
     }
@@ -3043,6 +3046,7 @@ const app = {
     if (path === "/api/account/name" && request.method === "POST") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const r = await a.stub.fetch("https://do/name", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: await request.text() });
+      if (r.ok) await dirSync(env, a); // P14-A
       return new Response(r.body, { status: r.status });
     }
     if (path === "/api/account/friends" && request.method === "POST") {
@@ -3084,7 +3088,7 @@ const app = {
     }
 
     // P13-H / P13-K — invitations and planned rounds. `ask` is this app's own public API as a signed-out visitor sees it.
-    if (path === "/api/invite" || path.startsWith("/api/invite/") || path === "/api/play" || path.startsWith("/api/play/")) {
+    if (path === "/api/invite" || path.startsWith("/api/invite/") || path === "/api/play" || path.startsWith("/api/play/") || path === "/api/golf" || path.startsWith("/api/golf/")) {
       const ask = (p: string, body?: any) => app.fetch(new Request(url.origin + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": request.headers.get("cf-connecting-ip") || "" }, body: body ? JSON.stringify(body) : undefined }), env, ctx);
       const deps = { accountAuth, rateLimited, rlReject, clientIp, ask };
       const outlook = async (lat: number, lng: number, date: string, time: string | null) => {
@@ -3093,7 +3097,8 @@ const app = {
         if (await provOver(env, request)) return (await cachedOnly(key)) || Response.json({ ok: false }, { headers: { "cache-control": "no-store" } });
         return cachedJson(key, 10800, async () => { try { const o = await readOutlook(wd, lat, lng, date, time); return Response.json(o, o.ok ? undefined : { status: 502 }); } catch { return Response.json({ ok: false }, { status: 502 }); } });
       };
-      const pr = (await handleInvites(env, request, path, deps)) || (await handlePlays(env, request, path, url, { ...deps, outlook }));
+      const pr = (await handleInvites(env, request, path, deps)) || (await handlePlays(env, request, path, url, { ...deps, outlook }))
+        || (await handleGolfFeed(env, request, path, url, { ...deps, envOk: (e) => e === "test" || env.COURSE_MGMT === "ga", plays: (r) => handlePlays(env, r, "/api/play", url, { ...deps, outlook }) }));
       if (pr) return pr;
     }
 
@@ -3505,6 +3510,7 @@ const app = {
         const status = out.error === "idem_conflict" ? 409 : out.error === "closed" || out.error === "rotated" ? 404 : 400; // 409 for conflicting idem reuse (F4)
         return Response.json({ ok: false, error: out.error || "failed", field: out.field, reason: out.reason }, { status, headers: nostore });
       }
+      await noteEvent(await accountAuth(env, request).catch(() => null), { key: "o:" + String(res.pub).slice(0, 80), kind: "outing", orgId: parsed.orgId, pub: res.pub, regId: out.regId }); // P14-C: a signed-in golfer sees it in Schedule
       return Response.json({ ok: true, regId: out.regId, status: out.status, replay: out.replay, locator: { orgId: parsed.orgId, pub: res.pub } }, { headers: nostore });
     }
 
@@ -3569,7 +3575,7 @@ const app = {
         const acct = await accountAuth(env, request);
         if (acct) {
           const lr: any = await (await grStub.fetch("https://do/reg/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "confirm-invite", golferId, accountId: acct.id, inviteOk: true }) })).json();
-          out.linked = !!lr.ok;
+          out.linked = !!lr.ok; if (lr.ok) await noteEvent(acct, { key: "o:" + pub, kind: "outing", orgId, pub }); // P14-C
           if (!lr.ok) out.linkError = lr.error;
         } else if (recovery) {
           // A.3 Phase A — Contract D: an anonymous redeemer becomes a recoverable GUEST. The device recovery

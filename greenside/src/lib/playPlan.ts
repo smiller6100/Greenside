@@ -17,7 +17,7 @@ export function whenText(p: Pick<PlayCore, "date" | "time">): string {
   if (!p.date) return p.time ? `Date to be decided, ${timeText(p.time)}` : "Date to be decided";
   return p.time ? `${dateText(p.date)} at ${timeText(p.time)}` : `${dateText(p.date)}, time to be decided`;
 }
-export const titleOf = (p: PlayCore): string => p.title || (p.date ? `Golf ${fmt(p.date, { weekday: "long" })}` : "Golf");
+export const titleOf = (p: PlayCore): string => p.title || "Golf"; // P14-E: the date says the day; the name is the organizer's
 /** The text a golfer sends. Short, and readable without opening the link. */
 export function inviteText(p: PlayCore): string {
   const day = p.date ? fmt(p.date, { month: "long", day: "numeric" }) : "Date to be decided";

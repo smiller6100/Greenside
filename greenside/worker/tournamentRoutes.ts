@@ -21,6 +21,7 @@ import { handleTourShareApi } from "./tourShareRoutes"; // WS-T5 — spectator l
 import { maskSeries, ownSeriesKey } from "./tourT6Routes"; // T6
 import { spectFront, mintTicket } from "./spectRoutes"; // SPECT — spectator sockets, ETag/304, public caches
 import { ownerOf, golferOrganizer, organizerKey, publicOwner } from "./facilityAuth.ts"; // COURSE-COMP
+import { noteEvent } from "./golfFeed.ts"; // P14-C
 import { publicEvent, publicSeries } from "./publicSchemas.ts"; // PRIV8 — explicit public allowlists
 
 type Deps = {
@@ -167,8 +168,9 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
       if (!viewer) body.guestToken = String(b.guestToken || "").slice(0, 128);
     }
     if (op === "self") body.action = String(b.action || "");
-    const r = await tour(code, op, body);
-    return J(await r.json(), r.status);
+    const r = await tour(code, op, body), rb: any = await r.json();
+    if (op === "register" && rb?.ok && viewer) await noteEvent(viewer as any, { key: "t:" + code, kind: "tournament", code }); // P14-C
+    return J(rb, r.status);
   }
   return J({ ok: false, error: "bad-request" }, 400);
 }
