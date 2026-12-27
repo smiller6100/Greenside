@@ -36,6 +36,23 @@ then the club sees a group number, size and pace from score times. Groups withou
 **Open, for the owner.** Merrill Hills hole 17 is a par 5 (stored as 4). Ironwood: The Meath par row, holes 5 to 8; Callow Blue 4 and 5 and Birr Blue 1 yardages; some hole handicaps; the map position (see "Ironwood" below, which replaces the earlier "yardages swapped" finding). No course data was changed. Confirm the cards are current, then correct them on the scorecard screen or authorise it.
 **Limits.** An installed older app can still show "I'm playing too" until it updates. An outing a golfer made from the club dashboard before this package has no recorded organizer, so only club staff can delete it. The record of deletions is kept by the server and has no screen yet. Physical iPhone: not tested.
 
+**Results on the finished code (2026-12-27).** Full regression under CPU load: 14,575 passed, 0 failed, 261 suites. Browser gates: 153 of 153 green; the first full run had 14 failing, each repaired and run again, so the one complete pass on a single
+commit is GitHub's. Premium audit 10,800 / 0; club and event screens 5,186 / 0; accessibility 205 / 0, no violations; WebKitGTK 113 / 0 (Linux WebKit, not an iPhone); production, Package 15, production, Package 15 on one storage 21 / 0. No new audit exception. Pictures: `docs/review/p15/`.
+The full browser run found three real faults: the late-golf line covered "Create round" while a planned round was being started; a single view was drawn as a 22 px button; and the line "Everyone from last time is invited" had been cut by mistake.
+
+**Test expectations changed, and why.** Nothing was relaxed to pass.
+
+| Tests | Change | Reason |
+|---|---|---|
+| `intelnav_unit`, `intelnav_routes`, `p13_sandbox`, `p13_cmdash_app`, `p5_pace` | everyday groups are not an event; yesterday's round is not live; the new simulator | F14, F15 |
+| `sim_live_app`, `sim_app`, `p13_compete_app`, `hist_entry_app`, `p12_history_app`, `prem_personal_states`, `a2f_a11y` | no switches at Start; one past-round screen; late golf offered in one line | C5 to C7, Home |
+| `ctx9`, `ctx9_app`, `desk8_app`, `integrity3_league`, `p12f_integration` | staff access cannot join an event (now refused with 409) | E11 |
+| `pickq_identity`, `tournament_t6`, `hole_parity`, `test_site_app`, `test_site_own_app` | the standing is in the hole selector; `hole_parity` subtracts that line's measured height, same tolerance | A1 |
+| `p14_friends_app`, `p14_golfers_app` | card opens the profile; no saved partners or name card in Friends | B2 to B4 |
+| `round8_round_home`, `p12f_mapaudit_app`, `wsf_shotgun_app`, `gap4_account_app`, `rv2_club_app`, `whs8_shots`, `coursecomp_app` | shorter wording; the facts that matter are still checked | D8 |
+| `webkit_smoke` | Home is shorter and scrolls 89 px, so "scrolled past the heading" is measured by the heading's own height, not a fixed 100 px | D8 |
+| `privx_matrix`, `p12f_tenant_matrix` | the new deletion routes added to the access checks | E12 |
+
 ## Package 14: DEPLOYED 2026-12-27 14:40 UTC as `0e5f7df` (tree = dev `2f1f235`), owner: "I authorize production deployment of this exact candidate."
 
 Deploy run 52122220806: every gate and the deploy passed on the first attempt; `verify_live.sh` 13/0; the live tree is the tree of `2f1f235`; `/api/golf`, `/api/friends`, `/api/friends/find` and
