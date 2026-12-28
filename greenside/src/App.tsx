@@ -28,6 +28,7 @@ const MyBag = lazyScreen(() => import("./components/MyBag"));
 const Friends = lazyScreen(() => import("./screens/Friends"));
 const Invite = lazyScreen(() => import("./screens/Invite")); // P13-H
 const Play = lazyScreen(() => import("./screens/Play")); // P13-K
+import ReportIssue from "./components/ReportIssue"; // P16
 import PendingReconciler from "./components/PendingReconciler";
 import { CupOpsFlusher } from "./components/cup/CupOpsIndicator"; // P0-CUP
 const ClubTv = lazyScreen(() => import("./screens/ClubTv"));
@@ -140,5 +141,5 @@ export default function App() {
   const golferScreen = !hash.startsWith("#/admin") && !hash.startsWith("#/watch/") && !hash.startsWith("#/tv/") && !hash.startsWith("#/pace-share/") && !hash.startsWith("#/i/") && !join && !gci && !signup && !org && !(route && !stats && !profile && !leagues && !cup && !tour && !hist && !imp && !bag && !friends);
   // PERF8 — one Suspense/chunk-error boundary for the routed screen (keyed by route so a failed chunk can retry). [P8-INTEG] It sits
   // INSIDE the DESK8 rail so the rail stays put while a lazy screen chunk loads.
-  return <><PullToRefresh /><DesktopShell hash={hash} enabled={golferScreen}><RouteBoundary routeKey={(hist ? "#/history" : hash) + (route?.code || "")}>{screen}</RouteBoundary></DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /><UpdatePrompt routeCode={route?.code || null} /></>;
+  return <><PullToRefresh /><DesktopShell hash={hash} enabled={golferScreen}><RouteBoundary routeKey={(hist ? "#/history" : hash) + (route?.code || "")}>{screen}</RouteBoundary></DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /><ReportIssue /><UpdatePrompt routeCode={route?.code || null} /></>;
 }

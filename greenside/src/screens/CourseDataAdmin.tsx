@@ -8,17 +8,19 @@
 //   #/admin/review               what needs a person: map mismatches, scorecards in doubt; the geometry check
 //   #/admin/duplicates           duplicate / identity reconciliation
 //   #/admin/imports              OpenStreetMap import (dry run first)
+//   #/admin/issues[/<id>]       reported issues and repeated app errors (platform owners)
 //   #/admin/activity             the audit trail
 // Nothing here deletes data: a course is archived (hidden from golfer search, restorable), merged or corrected.
 import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useEffect, useMemo, useState } from "react";
-import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, Archive, ArchiveRestore, Pencil, MapPinned } from "lucide-react";
+import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, Archive, ArchiveRestore, Pencil, MapPinned, MessageSquareWarning } from "lucide-react";
 import { LogoMark } from "../components/Logo";
 import CourseQAPanel from "../components/CourseQAPanel";
 import CourseReviewQueue from "../components/CourseReviewQueue";
 import CourseReconcilePanel from "../components/CourseReconcilePanel";
 import MapWorkspace, { type MapLink } from "../components/admin12/MapWorkspace";
 import MappingCenter from "../components/admin12/MappingCenter";
+import Issues from "../components/admin12/Issues"; // P16
 import SystemPanel from "../components/admin12/SystemPanel"; // GAP-4h
 import PinReview from "../components/admin12/PinReview"; // P12R3 — golfer pin review
 import { askConfirm } from "../components/ui/ask9";
@@ -27,7 +29,7 @@ import { adminSessionEnd, adminKeyGet, adminKeySet, adminKeyClear, adminAccess, 
 type Row = any;
 // [route, label, icon, short label]: on a phone every section is visible at once, icon over the short label
 // (exactly one of the two labels is rendered at any width, so the accessible name is always the words on screen)
-const NAV: [string, string, any, string][] = [["", "Dashboard", LayoutDashboard, "Home"], ["courses", "Courses", Database, "Courses"], ["mapping", "Mapping Center", MapPinned, "Mapping"], ["review", "Review", ClipboardCheck, "Review"], ["duplicates", "Duplicates", GitMerge, "Dupes"], ["imports", "Imports", DownloadCloud, "Imports"], ["activity", "Activity", HistoryIcon, "Activity"]];
+const NAV: [string, string, any, string][] = [["", "Dashboard", LayoutDashboard, "Home"], ["courses", "Courses", Database, "Courses"], ["mapping", "Mapping Center", MapPinned, "Mapping"], ["review", "Review", ClipboardCheck, "Review"], ["duplicates", "Duplicates", GitMerge, "Dupes"], ["imports", "Imports", DownloadCloud, "Imports"], ["activity", "Activity", HistoryIcon, "Activity"], ["issues", "Issues", MessageSquareWarning, "Issues"]]; // Issues: platform owners (the server decides)
 const FILTERS: [string, string, (c: Row) => boolean][] = [
   ["all", "All", (c) => !c.archived],
   ["review", "Needs attention", (c) => !c.archived && c.review.length > 0],
@@ -128,6 +130,7 @@ export default function CourseDataAdmin() {
   const exit = () => { adminSessionEnd(adminKeyGet()); adminKeyClear(); adminWhoClear(); setWho(null); setKey(""); location.hash = "#/"; };
   const sec = route.seg[0] || "";
   useRefresh(reload, !!key && sec !== "course"); // never under a course being edited
+  const owner = !who || who.role === "owner", nav = NAV.filter(([p]) => p !== "issues" || owner);
   const navOn = sec === "course" ? (route.from ? "mapping" : "courses") : sec;
 
   if (!key && !access) return <div className="cda cda-auth"><div className="cda-authscroll"><div className="cda-authcard"><div className="cda-brand"><LogoMark size={26} /><span>GS2</span></div><h1>Course Data Admin</h1><p className="hint left"><span className="spin xs" /> Checking your access…</p></div></div></div>;
@@ -155,12 +158,12 @@ export default function CourseDataAdmin() {
         <span className="cda-who" data-testid="cda-who">{who ? `${who.name || "Signed in"} · ${who.role === "owner" ? "Owner" : "Data admin"}` : "Admin password"}</span>
         <button className="cda-icon" onClick={exit} aria-label="Exit Course Data Admin"><X size={20} /></button>
       </header>
-      <nav className="cda-nav" aria-label="Course Data Admin sections">
-        {NAV.map(([p, label, Icon, short]) => <button key={p} className={navOn === p ? "on" : ""} aria-current={navOn === p ? "page" : undefined} title={label} onClick={() => go(p)}><Icon size={18} aria-hidden /><span className="cda-nav-l">{label}</span><span className="cda-nav-s">{short}</span></button>)}
+      <nav className={`cda-nav ${owner ? "n8" : ""}`} aria-label="Course Data Admin sections">
+        {nav.map(([p, label, Icon, short]) => <button key={p} className={navOn === p ? "on" : ""} aria-current={navOn === p ? "page" : undefined} title={label} onClick={() => go(p)}><Icon size={18} aria-hidden /><span className="cda-nav-l">{label}</span><span className="cda-nav-s">{short}</span></button>)}
       </nav>
       <main className={`cda-main ${sec === "course" && (route.seg[2] || "scorecard") === "map" ? "wide" : ""}`}>
         {err && <p className="err" role="alert">{err} <button className="ghostbtn sm" onClick={() => void reload()}>Try again</button></p>}
-        {sec === "" && <Dashboard dash={dash} adminKey={key} onReset={reload} />}
+        {sec === "" && <Dashboard owner={owner} dash={dash} adminKey={key} onReset={reload} />}
         {sec === "" && access && access.accounts && (!who || who.role === "owner") && <Administrators adminKey={key} me={who ? who.account : ""} />}
         {sec === "" && dash && <SystemPanel adminKey={key} />}{/* GAP-4h: read-only readiness + health, owner review lists */}
         {sec === "courses" && <CourseDb list={list} f={route.f} q={q} setQ={setQ} />}
@@ -169,6 +172,7 @@ export default function CourseDataAdmin() {
         {sec === "review" && <Review list={list} adminKey={key} onChanged={reload} />}
         {sec === "duplicates" && <div className="cda-panel"><CourseReconcilePanel adminKey={key} onOpen={(id) => go(`course/${id}`)} /></div>}
         {sec === "imports" && <Imports adminKey={key} />}
+        {sec === "issues" && <Issues adminKey={key} go={go} id={route.seg[1]} cards={dash?.counts?.cardAttention ?? null} />}
         {sec === "activity" && <Activity adminKey={key} />}
       </main>
     </div>
@@ -180,7 +184,7 @@ function Tile({ n, label, to, tone }: { n: number | string; label: string; to?: 
   return to != null ? <button className={`cda-tile ${tone || ""}`} onClick={() => go(to)}>{body}<ChevronRight size={16} className="cda-tile-go" /></button> : <div className={`cda-tile ${tone || ""}`}>{body}</div>;
 }
 
-function Dashboard({ dash, adminKey, onReset }: { dash: any; adminKey: string; onReset: () => void }) {
+function Dashboard({ dash, adminKey, onReset, owner }: { owner: boolean; dash: any; adminKey: string; onReset: () => void }) {
   const [imp, setImp] = useState<any>(null);
   useEffect(() => { fetch("/api/admin/osm-import", { headers: { "x-admin-key": adminKey } }).then((r) => r.json()).then(setImp).catch(() => {}); }, [adminKey]);
   if (!dash) return <p className="hint left"><span className="spin xs" /> Loading the dashboard…</p>;
@@ -195,6 +199,7 @@ function Dashboard({ dash, adminKey, onReset }: { dash: any; adminKey: string; o
         <Tile n={c.mapMismatch} label="Maps that do not match the scorecard" to="courses?f=mismatch" tone={c.mapMismatch ? "bad" : ""} />
         <Tile n={c.cardAttention} label="Scorecards needing attention" to="courses?f=cardreview" tone={c.cardAttention ? "warn" : ""} />
         <Tile n={c.conflicts} label="Possible duplicates" to="duplicates" tone={c.conflicts ? "warn" : ""} />
+        {owner && c.issues != null && <Tile n={c.issues} label="Reported issues" to="issues" tone={c.issues ? "warn" : ""} />}
       </div>
       <h2>Catalog</h2>
       <div className="cda-tiles">

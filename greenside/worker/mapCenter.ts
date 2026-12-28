@@ -47,12 +47,12 @@ export type McReport = { cid: string; layout: string | null; src: "golfer" | "wa
 /** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
  *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make
  *  in the mapping workspace, and the last one would file a task for every golfer-created course. */
-export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "card-par-doubt", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "map-unvalidated", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing", "edit-check", "location-state"]);
+export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "card-par-doubt", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "map-unvalidated", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing", "edit-check", "location-state", "report-map", "report-card"]);
 /** Codes whose tasks are kept from the catalog's own records (mcDirect), not from a map report: a report neither files
  *  nor resolves them. `pin-suggestion`: a golfer's pin waiting for review is an outstanding correction.
  *  `location-missing`: golfers start rounds at a catalog course that has no saved location, so no map can be asked for
  *  (filed from round creation, op `nolocation`; closed when the catalog record has a location). */
-export const MC_DIRECT = new Set(["pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing", "edit-check", "location-state"]);
+export const MC_DIRECT = new Set(["pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing", "edit-check", "location-state", "report-map", "report-card"]); // report-*: golfers and staff said so (worker/issues.ts)
 // P12F — three more catalog-held codes (same rule: kept equal to what the catalog holds, closed only when it no longer holds it):
 //   card-conflict       the scorecard on record is flagged (a scan / import disagreed with it, or it is structurally
 //                       broken): conflicting scorecards. Closed when the record carries no flag.

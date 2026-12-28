@@ -35,23 +35,26 @@ const Mix = ({ d }: { d: NonNullable<Hole["dist"]> }) => {
 };
 const share = (f: Fig) => (f.value == null ? "—" : pc(f.value)), paceOf = (h: Hole) => (h.pace?.min == null ? "—" : `${h.pace.min.toFixed(1)} min`);
 
+const Key = () => <div className="coi-key" aria-hidden="true"><span className="birdie">Birdie or better</span><span className="par">Par</span><span className="bogey">Bogey</span><span className="double">Double or worse</span></div>;
+
 function Holes({ d }: { d: Intel }) {
-  const wide = useMediaQuery("(min-width: 900px)"), [hard, setHard] = useState(false), [open, setOpen] = useState("");
+  const wide = useMediaQuery("(min-width: 900px)"), [hard, setHard] = useState(false), [open, setOpen] = useState(""), [all, setAll] = useState(false);
   const list = hard ? [...d.holes].sort((a, b) => (b.vsPar ?? -99) - (a.vsPar ?? -99) || a.num - b.num) : d.holes, top = Math.max(0.1, ...d.holes.map((h) => Math.abs(h.vsPar ?? 0)));
   const bar = (h: Hole) => <span className="coi-track" aria-hidden="true">{h.vsPar != null && <i className={h.vsPar < 0 ? "under" : ""} style={{ width: `${Math.max(2, (Math.abs(h.vsPar) / top) * 100)}%` }} />}</span>;
   const few = (h: Hole) => need(d.min, h.cards, h.golfers);
   return <section className="cm-panel" data-testid="coi-holes">
     <div className="coi-h"><h3>Hole by hole</h3><div className="coi-seg" role="group" aria-label="Order"><button aria-pressed={!hard} className={hard ? "" : "on"} onClick={() => setHard(false)}>Course order</button><button aria-pressed={hard} className={hard ? "on" : ""} onClick={() => setHard(true)}>Hardest first</button></div></div>
-    {(wide || open) && <div className="coi-key" aria-hidden="true"><span className="birdie">Birdie or better</span><span className="par">Par</span><span className="bogey">Bogey</span><span className="double">Double or worse</span></div>}
+    {d.hardest.length > 0 && <dl className="coi-ends" data-testid="coi-extremes">{([["Hardest", d.hardest], ["Easiest", d.easiest]] as const).map(([t, l]) => <div key={t}><dt>{t}</dt>{l.map((h) => <dd key={h.pid}><b>{holeName(h)}</b> {signed(h.vsPar!)}</dd>)}</div>)}</dl>}
+    {wide && <Key />}
     {wide ? <table className="cm-gtable coi-table"><caption className="sr-only">Scoring, statistics and pace of each hole</caption>
       <thead><tr><th>Hole</th><th>Par</th><th>Average</th><th colSpan={2}>Over par</th><th>Scores</th><th>Fairways</th><th>Greens</th><th>Putts</th><th>Time</th><th>Rounds</th></tr></thead>
       <tbody>{list.map((h) => <tr key={h.pid} data-hole={h.num}><th scope="row">{holeName(h)}</th><td>{h.par}</td>
         {h.enough ? <><td>{h.avg!.toFixed(2)}</td><td className="coi-num">{signed(h.vsPar!)}</td><td className="coi-wbar">{bar(h)}</td><td><Mix d={h.dist!} /></td></> : <td colSpan={4} className="coi-few">{few(h)}</td>}
         <td>{h.par === "3" ? "" : share(h.fairways)}</td><td>{share(h.greens)}</td><td>{h.putts.value == null ? "—" : h.putts.value.toFixed(1)}</td><td>{paceOf(h)}</td><td>{h.cards}</td></tr>)}</tbody></table>
-    : <ul className="coi-holes">{list.map((h) => { const on = open === h.pid; return <li key={h.pid} data-hole={h.num}>
+    : <><ul className="coi-holes">{(all || list.length <= 9 ? list : list.slice(0, 6)).map((h) => { const on = open === h.pid; return <li key={h.pid} data-hole={h.num}>
       <button aria-expanded={on} onClick={() => setOpen(on ? "" : h.pid)}><span className="coi-no">{holeName(h)}</span><span className="coi-par">Par {h.par}</span>{h.enough ? <>{bar(h)}<b>{signed(h.vsPar!)}</b></> : <span className="coi-few">{few(h)}</span>}<ChevronDown size={16} aria-hidden="true" /></button>
-      {on && <div className="coi-more">{h.dist && <Mix d={h.dist} />}<dl>
-        {([["Average", h.avg == null ? "—" : h.avg.toFixed(2)], ["Birdie or better", h.dist ? pc(h.dist.birdie) : "—"], ["Double or worse", h.dist ? pc(h.dist.double) : "—"], ...(h.par === "3" ? [] : [["Fairways", share(h.fairways)]]), ["Greens", share(h.greens)], ["Putts", h.putts.value == null ? "—" : h.putts.value.toFixed(1)], ["Three-putts", share(h.threePutts)], ["Time to play", paceOf(h)], ["Rounds", String(h.cards)]] as [string, string][]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>}</li>; })}</ul>}
+      {on && <div className="coi-more">{h.dist && <><Key /><Mix d={h.dist} /></>}<dl>
+        {([["Average", h.avg == null ? "—" : h.avg.toFixed(2)], ["Birdie or better", h.dist ? pc(h.dist.birdie) : "—"], ["Double or worse", h.dist ? pc(h.dist.double) : "—"], ...(h.par === "3" ? [] : [["Fairways", share(h.fairways)]]), ["Greens", share(h.greens)], ["Putts", h.putts.value == null ? "—" : h.putts.value.toFixed(1)], ["Three-putts", share(h.threePutts)], ["Time to play", paceOf(h)], ["Rounds", String(h.cards)]] as [string, string][]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>}</li>; })}</ul>{!all && list.length > 9 && <button className="cm-btn ghost coi-all" onClick={() => setAll(true)}>All {list.length} holes</button>}</>}
   </section>;
 }
 
@@ -63,8 +66,8 @@ export default function CourseIntel({ orgId }: { orgId: string }) {
   useRefresh(read);
   const d = res?.intel, set = (x: IntelAsk) => setAsk((c) => ({ ...c, ...x })), isoOf = (t: number) => { const x = new Date(t); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
   const pick = (v: string) => { if (v !== "dates") { setDates(false); setAsk(({ from: _f, to: _t, ...c }) => ({ ...c, days: Number(v) })); return; } setDates(true); setAsk(({ days: _d, ...c }) => ({ ...c, from: isoOf(res?.from || Date.now() - 90 * 86400000), to: isoOf(Date.now()) })); };
-  const Pick = ({ id, label, value, all, list, on }: { id: string; label: string; value: string; all?: string; list: { key: string; label: string }[]; on: (v: string) => void }) => (list.length < (all ? 1 : 2) ? null
-    : <label>{label}<select className="cm-input" data-testid={"coi-f-" + id} value={value} onChange={(e) => on(e.target.value)}>{all && <option value="">{all}</option>}{list.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select></label>);
+  const Pick = ({ id, label, value, list, on }: { id: string; label: string; value: string; list: { key: string; label: string }[]; on: (v: string) => void }) => (list.length < 2 ? null
+    : <label>{label}<select className="cm-input" data-testid={"coi-f-" + id} value={value} onChange={(e) => on(e.target.value)}>{list.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select></label>);
   const s = d?.summary, ev = d?.events, none = !!d && !s!.cards;
   return (
     <div className="coi" aria-busy={busy} data-testid="course-intel">
@@ -73,8 +76,10 @@ export default function CourseIntel({ orgId }: { orgId: string }) {
         {dates && <><label>From<input type="date" className="cm-input" value={ask.from || ""} max={ask.to} onChange={(e) => e.target.value && set({ from: e.target.value })} /></label><label>To<input type="date" className="cm-input" value={ask.to || ""} min={ask.from} onChange={(e) => e.target.value && set({ to: e.target.value })} /></label></>}
         {d && Pick({ id: "course", label: "Course", value: d.chosen.course, list: d.options.courses, on: (v) => set({ course: v, layout: "", event: "" }) })}
         {d && Pick({ id: "layout", label: "Layout", value: d.chosen.layout, list: d.options.layouts, on: (v) => set({ layout: v, event: "" }) })}
-        {d && Pick({ id: "format", label: "Format", value: d.chosen.src, all: "All formats", list: d.options.sources, on: (v) => set({ src: v, event: "" }) })}
-        {d && Pick({ id: "event", label: "Event", value: d.chosen.event, all: "All events", list: d.options.events, on: (v) => set({ event: v }) })}
+        {/* One choice for "which rounds": everything, one kind of event, or one event. */}
+        {d && d.options.events.length > 1 && <label className="wide">Events<select className="cm-input" data-testid="coi-f-event" value={d.chosen.event || (d.chosen.src ? "src:" + d.chosen.src : "")} onChange={(e) => { const v = e.target.value; set(v.startsWith("src:") ? { src: v.slice(4), event: "" } : { src: "", event: v }); }}>
+          <option value="">All events</option>{d.options.sources.length > 1 && <optgroup label="One format">{d.options.sources.map((o) => <option key={o.key} value={"src:" + o.key}>{o.label}</option>)}</optgroup>}
+          <optgroup label="One event">{d.options.events.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</optgroup></select></label>}
       </div>
       {!res && <p className="cm-help">Loading</p>}
       {res && !res.ok && <div className="cm-panel" role="alert"><p className="cm-help">{res.error === "forbidden" ? "Your role cannot view reports for this club." : "Course intelligence is not available right now."}</p>{res.error !== "forbidden" && <button className="cm-btn ghost sm" onClick={() => { setRes(null); void read(); }}>Try again</button>}</div>}
@@ -86,22 +91,20 @@ export default function CourseIntel({ orgId }: { orgId: string }) {
           {!none && <><div className="cm-stat" data-testid="coi-rounds"><div className="lab">Rounds</div><div className="num">{s.cards.toLocaleString()}</div><div className="h">{plural(s.holes, "hole")} by {plural(s.golfers, "golfer")}</div></div>
           <Tile id="score" label="Average score" f={s.avgToPar} show={(v) => toParText(v, 1)} unit="round" min={d.min} sub={s.avgGross.value != null ? `${s.avgGross.value.toFixed(1)} strokes, ${plural(s.avgToPar.n, "complete round")}` : undefined} />
           <Tile id="fairways" label="Fairways hit" f={s.fairways} show={pc} unit="tee shot" min={d.min} /><Tile id="greens" label="Greens in regulation" f={s.greens} show={pc} unit="hole" min={d.min} />
-          <Tile id="putts" label="Putts a hole" f={s.putts} show={(v) => v.toFixed(2)} unit="hole" min={d.min} /><Tile id="threeputts" label="Three-putts" f={s.threePutts} show={pc} unit="hole" min={d.min} /></>}
+          <Tile id="putts" label="Putts a hole" f={s.putts} show={(v) => v.toFixed(2)} unit="hole" min={d.min} sub={s.threePutts.value != null ? `${pc(s.threePutts.value)} three-putts, from ${plural(s.putts.n, "hole")}` : undefined} /></>}
           <div className="cm-stat" data-testid="coi-pace"><div className="lab">Round time</div><div className="num">{d.pace.medianMin != null && d.pace.n >= 3 ? fmtDuration(d.pace.medianMin) : <><span aria-hidden="true">—</span><span className="sr-only">Not enough yet</span></>}</div><div className="h">{d.pace.n >= 3 ? `median of ${plural(d.pace.n, "group")}` : d.pace.n ? `${d.pace.n} of 3 groups needed` : "No timed rounds"}</div></div>
-          <div className="cm-stat" data-testid="coi-events"><div className="lab">Events</div><div className="num">{ev.total}</div><div className="h">{ev.entered ? `${ev.played} played of ${ev.entered} entered` : "None in this period"}</div></div>
         </div>
         {d.attention.length > 0 && <section className="cm-panel" data-testid="coi-attention"><h3><Eye size={16} aria-hidden="true" /> Holes to look at</h3><ul className="coi-look">{d.attention.map((a) => <li key={a.pid}><b>Hole {holeName(a)}</b><span>{a.why.join(". ")}</span></li>)}</ul></section>}
         {!none && <>
-          {d.hardest.length > 0 && <div className="coi-two" data-testid="coi-extremes">{([["Hardest holes", d.hardest], ["Easiest holes", d.easiest]] as const).map(([t, l]) => <section className="cm-panel" key={t}><h3>{t}</h3><ol className="coi-rank">{l.map((h) => <li key={h.pid}><b>{holeName(h)}</b><span>{signed(h.vsPar!)}</span></li>)}</ol></section>)}</div>}
           <Holes d={d} />
           <div className="coi-two">
-            {d.tees.some((t) => t.label !== "Tee not recorded") && <section className="cm-panel"><h3>By tee</h3><Bars rows={d.tees} min={d.min} id="coi-tees" /></section>}
-            <section className="cm-panel"><h3>By handicap</h3><Bars rows={d.bands} min={d.min} id="coi-bands" /></section>
+            {d.tees.length > 1 && <section className="cm-panel"><h3>By tee</h3><Bars rows={d.tees} min={d.min} id="coi-tees" /></section>}
+            {d.bands.length > 1 && <section className="cm-panel"><h3>By handicap</h3><Bars rows={d.bands} min={d.min} id="coi-bands" /></section>}
           </div>
           <section className="cm-panel"><div className="coi-h"><h3>Over time</h3><div className="coi-seg" role="group" aria-label="Group by">{BYS.map(([v, l]) => <button key={v} aria-pressed={d.by === v} className={d.by === v ? "on" : ""} onClick={() => set({ by: v })}>{l}</button>)}</div></div><Bars rows={d.trend} min={d.min} id="coi-trend" /></section>
         </>}
         {(ev.total > 0 || ev.shared > 0) && <section className="cm-panel" data-testid="coi-activity"><h3>Events and participation</h3>
-          <p className="coi-types">{ev.byType.map((t) => plural(t.n, t.key === "league" ? "league week" : t.label.toLowerCase().replace("ryder cup", "Ryder Cup"))).join(" · ")}{ev.shared ? `${ev.byType.length ? " · " : ""}${plural(ev.shared, "round")} shared for pace` : ""}</p>
+          <p className="coi-types" data-testid="coi-events">{ev.entered ? `${ev.played} of ${plural(ev.entered, "golfer")} played · ` : ""}{ev.byType.map((t) => plural(t.n, t.key === "league" ? "league week" : t.label.toLowerCase().replace("ryder cup", "Ryder Cup"))).join(" · ")}{ev.shared ? `${ev.byType.length ? " · " : ""}${plural(ev.shared, "round")} shared for pace` : ""}</p>
           <ul className="coi-evs">{ev.list.slice(0, 8).map((e, i) => <li key={i}><div><b>{e.name}</b><span>{new Date(e.at).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}{e.rounds > 1 && e.type === "tournament" ? ` · ${e.rounds} rounds` : ""}</span></div><em>{e.field ? `${e.played} of ${e.field} played` : ""}</em></li>)}</ul></section>}
         <details className="coi-how" data-testid="coi-how"><summary>How these are worked out</summary><dl>
           <dt>Whose rounds</dt><dd>Golfers playing their own ball in this club’s outings, tournaments and final league weeks, with at least half the holes scored. Scrambles, team balls, Ryder Cup matches and private rounds are left out. A round shared for pace adds pace only.</dd>

@@ -3,9 +3,14 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
+## Package 16 Phase A: premium golf and course intelligence (development only, NOT deployed)
+
+Report: `docs/review/p16/PACKAGE16_PHASE_A.md`. Live defects: `docs/GS2_STABILIZATION.md` (S1 is a privacy defect in production).
+Phase B and C are plans only: `docs/ROADMAP_FUTURE.md`.
+
 ## Package 15 is LIVE (2026-12-28, owner authorized `bb872ce`)
 
-Production `bb26492` = exactly the content of `bb872ce` (same tree `205caf0`). Release run 52191534575, second attempt, success. Now in stabilization: fixes only; Package 16 not started.
+Production `bb26492` = exactly the content of `bb872ce` (same tree `205caf0`). Release run 52191534575, second attempt, success. Now in stabilization: fixes only.
 
 - **The first attempt published nothing.** Two of 154 browser gates failed: the dashboard test's "90 minutes ago" event is yesterday between 00:00 and 01:30 UTC (reproduced; fixed on development, `42062f3`, not part of the release), and the browser process stopped on GitHub's machine during `prem_compete` (cause not found; 6,609 / 0 here and in every other run). Only those two jobs were run again, on the same commit.
 - **Checked live, read only, signed out:** `tools/verify_live.sh` 13 / 0; all 100 app files identical to a clean build of `bb26492`; eleven screens on phone and desktop open with no page or server error; account, friends, club and admin addresses refuse without a sign-in; six course searches answer exactly as before. Not done on production, because it would write data: signing in, creating a round, scoring.

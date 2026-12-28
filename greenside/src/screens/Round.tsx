@@ -1,3 +1,4 @@
+import { noteDiag, forgetDiag } from "../lib/diag"; // P16
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
 import { eligibleForHandicapInput } from "../lib/history"; // the same rounds My stats counts
 import { adviceRestricted } from "../lib/adviceRule";
@@ -516,6 +517,9 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   // ~0.08 on every round open. Now the map's frame is reserved instead (HoleExperience shows the branded loader in it).
   // Scoring is never held hostage: if the hole map is still not here after 2.5 s (a dead course network), the
   // fallback header + scoring cards appear exactly as before.
+  const holeNo = (state?.course as any)?.[holeIdx]?.num ?? null;
+  useEffect(() => { const w = syncInfo?.pending || 0, q = (syncInfo?.conflicts?.length || 0) + (syncInfo?.rejections?.length || 0); noteDiag({ hole: holeNo ?? null, sync: [q ? `${q} score${q === 1 ? "" : "s"} need a choice` : "", w ? `${w} not sent yet` : "", syncInfo?.storageError ? "cannot be saved on this device" : "", connected ? "" : "not connected"].filter(Boolean).join(", ") || "Up to date" }); }, [syncInfo, connected, holeNo]); // P16
+  useEffect(() => () => forgetDiag("hole", "sync"), []);
   const [hmLong, setHmLong] = useState(false);
   useEffect(() => { if (holeMap != null) { setHmLong(false); return; } const t = setTimeout(() => setHmLong(true), 2500); return () => clearTimeout(t); }, [holeMap == null]);
   // P12R3 — once the map HAS arrived, a hole it holds back (no on-map selector / scoring) or has no distances for shows

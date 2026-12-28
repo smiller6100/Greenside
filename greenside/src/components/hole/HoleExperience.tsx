@@ -8,7 +8,7 @@
 import { diagramCredit } from "../../lib/diagramCredit";
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useOverlay } from "../../lib/overlay9"; // MODAL9
-import { MapPin, Target, X, RefreshCw, Info } from "lucide-react";
+import { MessageSquareWarning, MapPin, Target, X, RefreshCw, Info } from "lucide-react";
 import HoleMap from "../HoleMap";
 import GsLoading from "../GsLoading"; // LOAD9
 import ShotTracker from "../ShotTracker";
@@ -22,6 +22,7 @@ import { useHoleShots } from "./useHoleShots";
 import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
 import type { HoleFormatAdapter, CardHole } from "./types";
 import { cardYards, type HoleGeometry } from "./useHoleGeometry";
+import { openReport } from "../../lib/diag"; // P16
 import type { HoleNavState } from "./useHoleNav";
 import type { HoleGps } from "./useHoleGps";
 
@@ -164,6 +165,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
       {a.adviceRestricted ? <p className="gm-note" data-testid="advice-off">{ADVICE_OFF_NOTE}</p>
         : <button className={clubRecOn ? "on" : ""} aria-pressed={clubRecOn} onClick={toggleClubRec}><Target size={16} />{clubRecOn ? "Turn off Smart Caddie" : "Turn on Smart Caddie"}</button>}
       {gps && <button className={shots.open ? "on" : ""} onClick={() => shots.setOpen((o) => !o)}><Target size={16} />{shots.open ? "Hide shot tracking" : "Track my shots"}{holeShots.length > 0 ? ` · ${holeShots.length}` : ""}</button>}
+      <button data-testid="hx-report" onClick={openReport}><MessageSquareWarning size={16} />Report an issue</button>
     </>
   );
   const fallback = <div className="gsl-holewait"><GsLoading inline label="Loading hole" timeoutMs={0} /></div>;   // LOAD9 — map code arriving

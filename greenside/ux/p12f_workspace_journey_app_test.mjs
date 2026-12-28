@@ -108,7 +108,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     ok(s.title === "Course Data Admin" && !s.titleClip, `${tag}: the header title is whole ("${s.title}")`);
     ok(s.whoShown && !s.whoClip && s.whoText === "Admin password", `${tag}: the signed-in line is whole, not cut with an ellipsis ("${s.whoText}")`);
     ok(s.exit[0] >= 44 && s.exit[1] >= 44 && s.exit[2] <= W, `${tag}: the exit control is a full touch target inside the screen`);
-    ok(s.nav.length === 7 && s.nav.every((n) => n.l >= 0 && n.rt <= W + 0.5 && n.h >= 44 && n.w >= 44 && !n.clip) && !s.navOver, `${tag}: all seven sections are visible at once, none clipped, no sideways scrolling (${s.nav.filter((n) => n.rt > W || n.clip).map((n) => n.name).join(",") || "all in view"})`);
+    ok(s.nav.length === 8 && s.nav.every((n) => n.l >= 0 && n.rt <= W + 0.5 && n.h >= 44 && n.w >= 44 && !n.clip) && !s.navOver, `${tag}: all eight sections are visible at once, none clipped, no sideways scrolling (${s.nav.filter((n) => n.rt > W || n.clip).map((n) => n.name).join(",") || "all in view"})`);
     ok(!s.docOver, `${tag}: the page does not scroll sideways`); }
 
   // ---- 2. search the database for the unmapped course

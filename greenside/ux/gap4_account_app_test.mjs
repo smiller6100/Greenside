@@ -46,7 +46,7 @@ try {
   await openMenu(A.pg);
   ok((await A.pg.locator(T("nav-friend-requests")).count()) === 0, "e: once answered, the count is gone");
   await fresh(A.pg, "#/profile"); await A.pg.locator(".acct-list .pf-link").first().waitFor();
-  ok((await A.pg.locator(".acct-list .pf-link").count()) === 6, `e: Settings has its six entries; Friends is not listed twice (${await A.pg.locator(".acct-list .pf-link").count()})`);
+  { const rows = (await A.pg.locator(".acct-list .pf-link").allInnerTexts()).map((x) => x.trim()).join("|"); ok(rows === "Personal information|Handicap|Golf preferences|Appearance|Security & devices|Privacy & data|Report an issue", `e: Settings has its six entries and Report an issue (Package 16); Friends is not listed twice (${rows})`); }
 
   // ================================================================ g. export + deletion request
   await A.pg.getByRole("button", { name: /Privacy & data/ }).click(); await A.pg.locator(T("acct-data")).waitFor();
@@ -99,7 +99,7 @@ try {
   await O.pg.getByLabel("Admin password").fill("K"); await O.pg.getByRole("button", { name: "Log in" }).click();
   await O.pg.locator(T("cda-dashboard")).waitFor(); await O.pg.locator(T("cda-system")).waitFor();
   { const nav = (await O.pg.locator(".cda-nav button").evaluateAll((els) => els.map((e) => e.getAttribute("title")))).join("|");
-    ok(nav === "Dashboard|Courses|Mapping Center|Review|Duplicates|Imports|Activity", `h: Course Data Admin keeps its seven sections; System is not a navigation entry (${nav})`);
+    ok(nav === "Dashboard|Courses|Mapping Center|Review|Duplicates|Imports|Activity|Issues", `h: Course Data Admin has its eight sections (Issues: Package 16); System is not a navigation entry (${nav})`);
     ok((await O.pg.locator(T("sys-toggle")).getAttribute("aria-expanded")) === "false" && (await O.pg.locator(T("sys-readiness")).count()) === 0 && (await settledBox(O.pg.locator(T("sys-toggle")))).height >= 44, "h: System sits on the dashboard, collapsed, behind one 44px row"); }
   await O.pg.locator(T("sys-toggle")).click(); await O.pg.locator(T("sys-readiness")).waitFor(); await O.pg.locator(T("sys-health")).waitFor();
   { const checks = await O.pg.locator(T("sys-readiness") + " li").evaluateAll((els) => els.map((e) => e.getAttribute("data-check") + "=" + e.getAttribute("data-pass")));

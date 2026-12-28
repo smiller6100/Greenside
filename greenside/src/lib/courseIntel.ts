@@ -121,7 +121,7 @@ export function buildCourseIntel(input: { rounds: IntelRoundIn[]; weeks: LeagueW
   const layout = layouts.find((l) => l.key === q.layout)?.key || layouts[0]?.key || "";
   const src = q.src || "", inSrc = (s: PaceSource) => !src || s === src;
   const names = new Map<string, string>([...rounds.filter((r) => !r.paceOnly).map((r) => [r.code, r.name || r.code] as [string, string]), ...weeks.map((w) => [w.event, w.name] as [string, string])]);
-  const events = opts(atC.filter((c) => c.layout === layout && inSrc(c.src)).map((c) => ({ k: c.event, label: names.get(c.event) || c.event, n: 1 })));
+  const events = opts(atC.filter((c) => c.layout === layout).map((c) => ({ k: c.event, label: names.get(c.event) || c.event, n: 1 })));
   const event = events.some((e) => e.key === q.event) ? q.event! : "";
   const cs = atC.filter((c) => c.layout === layout && inSrc(c.src) && (!event || c.event === event)), hs = flat(cs), done = cs.filter(full);
 

@@ -11,7 +11,9 @@ import { getAppearance, applyAppearance, installAppearanceNormalizer } from "./l
 import { loadRound } from "./lib/roundChunk";
 import { preconnectImagery } from "./lib/mapWarm"; // LOAD9 — DNS + TLS to the imagery CDN while the round boots
 import { initSwUpdates } from "./lib/swUpdate";
+import { installFaults } from "./lib/diag"; // P16: the app's own errors, counted (never who or where)
 
+installFaults();
 // Apply the saved GS2 appearance before first paint so there's no flash of the default theme.
 applyAppearance(getAppearance());
 installAppearanceNormalizer(); // DESIGN9: legacy data-appearance values (daylight/battery/signature) map to Coastal/Apex

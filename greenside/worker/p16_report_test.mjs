@@ -20,7 +20,8 @@ const past = [round(1, bogeys(12), { putts: 2 }), round(2, bogeys(10), { putts: 
   ok(r.recent.n === 4 && r.recent.avg === 12 && r.recent.diff === -4, `four earlier 18s average +12, so four better (${JSON.stringify(r.recent)})`);
   ok(r.course.n === 5 && r.course.place === 1 && r.course.best === 8 && Math.abs(r.course.avg - 56 / 5) < 1e-9, `course: best of five, average with this round (${JSON.stringify(r.course)})`);
   ok(r.records.map((x) => x.key).join() === "low,fewest" && r.records[0].detail === "80, was 82" && r.records[1].detail === "30, was 36", `records: lowest 18 and fewest putts (${JSON.stringify(r.records)})`);
-  const p = r.better.find((x) => x.key === "putts"); ok(p && p.title === "6 fewer putts than usual" && p.detail === "30 on 18 holes, usually 36", `better: putts (${JSON.stringify(r.better)})`);
+  ok(!r.better.some((x) => x.key === "putts"), `a putts record is said once, not again as an insight (${JSON.stringify(r.better)})`);
+  const r2 = R.buildRoundReport(me, [me, ...past, round(-60, bogeys(12), { putts: (h) => (h <= 7 ? 1 : 2) })]), p = r2.better.find((x) => x.key === "putts"); ok(!r2.records.some((x) => x.key === "fewest") && p && /^4\.6 fewer putts than usual$/.test(p.title) && /^30 on 18 holes, usually 3[45]/.test(p.detail), `no record: putting better than usual is said (${JSON.stringify(r2.better)})`);
   ok(r.putts.total === 30 && r.putts.usual === 36 && r.missing.join() === "Fairways", `putts and what was not recorded (${r.missing})`);
   ok(r.fairways === null && !r.work.some((x) => /airway/.test(x.title)), "fairways never recorded: no figure, no advice");
 }

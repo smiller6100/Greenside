@@ -4,6 +4,7 @@
 // so existing caches keep working), progressive two-point mapping (save a hole's tee/green to the shared
 // catalog) and per-hole "skip mapping". Extracted from Round.tsx (the reference experience); the Ryder Cup
 // previously had a thinner copy with no offline cache and no timeout.
+import { noteDiag, forgetDiag } from "../../lib/diag"; // P16
 import { useEffect, useMemo, useState } from "react";
 import type { CardHole } from "./types";
 import { mapScope } from "../../lib/teeAssoc";
@@ -103,6 +104,9 @@ export function useHoleGeometry(opts: {
   const [skipped, setSkipped] = useState<Set<number>>(() => new Set());
   const [pinning, setPinning] = useState<Set<number>>(() => new Set());
 
+  // P16 — what a report about this screen says of the map (nothing is stored or sent from here)
+  useEffect(() => { if (!enabled) return; noteDiag({ course: opts.courseName && opts.courseName !== "crowd" ? opts.courseName : null, courseId: opts.courseId || null, layout: opts.courseLayout || opts.nines?.join(" + ") || null, map: !holeMap ? "Loading" : holeMap.withheld ? "Hidden while it is checked" : holeMap.available ? `Loaded, ${(holeMap.holes || []).length} of ${n} holes${holeMap.offline ? ", saved copy" : ""}` : holeMap.noPlace ? "The course has no location" : holeMap.offline ? "Not available offline" : holeMap.retry ? "Could not be loaded" : "No map" }); }, [enabled, holeMap, opts.courseName, opts.courseId, opts.courseLayout, n]);
+  useEffect(() => () => forgetDiag("course", "courseId", "layout", "map"), []);
   useEffect(() => {
     if (!enabled) return;
     if (lat == null || lng == null) { setHoleMap({ available: false, counts: null, noPlace: true }); return; }

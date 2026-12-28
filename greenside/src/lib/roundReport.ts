@@ -111,7 +111,7 @@ export function buildRoundReport(raw: RoundRecord, all: RoundRecord[], canon: Re
   const reads = FACETS.map((f) => read(f, me, recent)).filter((x): x is Read => !!x), of = (k: string) => reads.find((x) => x.f.key === k) || null;
   // Fewer greens leave shorter first putts, and more greens longer ones: putting is then not what changed.
   const g = of("greens"), told = reads.filter((x) => Math.abs(x.val - x.usual) >= x.f.least && !(x.f.key === "putts" && g && (x.diff > 0 ? g.diff <= -2 : g.diff >= 2)));
-  const better = told.filter((x) => x.diff > 0).sort((a, b) => b.weight - a.weight).slice(0, 3).map(say);
+  const better = told.filter((x) => x.diff > 0 && !(x.f.key === "putts" && records.some((y) => y.key === "fewest"))).sort((a, b) => b.weight - a.weight).slice(0, 3).map(say);
   const work: (Insight & { w: number })[] = told.filter((x) => x.diff < 0).map((x) => ({ ...say(x), w: x.f.key.startsWith("par") || x.f.key === "big" || x.f.key === "putts" ? -x.diff : -x.diff / 2 }));
   const add = (i: Insight, w: number, covers: string[] = []) => { for (const k of [i.key, ...covers]) { const j = work.findIndex((x) => x.key === k); if (j >= 0) work.splice(j, 1); } work.push({ ...i, w }); };
   const card = holesFor<any>(r, String(r.me)), sc = (r.scores || {})[String(r.me)] || {};

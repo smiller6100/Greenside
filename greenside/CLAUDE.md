@@ -74,6 +74,17 @@ and ecosystem integration — these are QA/QC, not optional polish. Full directi
   not just source + passing tests. A passing suite doesn't establish completion; tests must assert the
   intended owner experience (e.g. require ZERO signed-in self-card, never require one to exist).
 
+## Standing product principle (owner directive, 2026-12-28; every package)
+Not the application with the most features: the most useful, reliable, professional and enjoyable one. Quality over quantity.
+- **Purpose first.** Before building: what problem, for whom, does it simplify, does GS2 already do it, is there a cleaner way?
+  If the value is not clear, simplify it or recommend deferring it.
+- **Golf first.** Nothing new between choosing a course, starting, scoring and finishing. Insights never interrupt play. Course
+  Management takes work away from golf professionals; it never adds any.
+- **Most important first,** the rest on request. One place for each fact, one control for each choice. No figure only because
+  it exists, no conclusion the data cannot carry.
+- **Judge it in the running app, inside the whole journey,** for function, speed, battery, data, scoring, privacy, offline,
+  navigation and accessibility. If an addition makes GS2 more complicated than it needs to be, refine it before calling it done.
+
 ## Design standards — every screen (owner directive, Package 15, 2026-12-27)
 GS2 must feel like a premium native golf app, not a website, an administrative form or an instruction manual.
 A screenshot the owner sends is an example of a problem, not its boundary: fix the pattern everywhere it occurs.

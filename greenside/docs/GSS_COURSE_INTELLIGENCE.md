@@ -1,7 +1,31 @@
 # GSS — Course Intelligence (pace-of-play + performance analytics) — committed requirement
 
-**Status: committed Course Management scope — DESIGN / ROADMAP ONLY. Not implemented.** Owner directive
-2026-12-14. Derive from the shared GSS ecosystem; do not build a separate scoring/stats system.
+**Status (2026-12-28):** A and B live since Package 15. C and D built in Package 16 Phase A, on development, NOT deployed.
+Derived from the shared scoring records; there is no separate stats system.
+
+## How every Course Intelligence figure is worked out (Package 16)
+
+Code: `src/lib/courseIntel.ts` (pure), `GET /api/org/:id/intel`. Screen: Course Management, Reports, Course intelligence.
+
+**Whose rounds count.** Only the club's own outings and tournaments, and league weeks once final. Never: a round shared for
+pace, everyday golf at the course, a Ryder Cup, a simulator round, the GS2 Test Golf Club, a scramble or other team ball.
+A club sees only its own events. One course (merged records count as one) and one layout at a time; the two are never mixed.
+
+| Figure | Rule | Shown when |
+|---|---|---|
+| Average score, to par | Complete cards only, each against the par of that golfer's own tee | 5 cards by 3 golfers |
+| Average by hole, hardest and easiest | Every scored hole of a finished event | 5 cards by 3 golfers on that hole |
+| Birdies, pars, bogeys | Share of scored holes | same |
+| Fairways | Hit, of tee shots recorded on par 4s and 5s | 5 cards by 3 golfers **who recorded it** |
+| Greens, putts | Of holes where putts were recorded | same |
+| By tee, by handicap range, by day, week or month | The same rules inside each group | same, in that group |
+| Pace | The pace report's own figures (`src/lib/paceReport.ts`) | its own rules |
+
+- Below the minimum the figure is **withheld**, with how many more are needed. Something nobody recorded has no figure; it is
+  never 0. Golfers are counted by account and by name, and the smaller count is used, so one person cannot count twice.
+- The answer holds totals only: no name, account, round code, single card or position. Club staff only; consent is checked
+  again on every read. At most 80 events and 400 days in one reading; the screen says when the limit was reached.
+- Nothing is stored for it. It is worked out when the screen is opened, so a corrected score is right at the next opening.
 
 ## A. Live course operations
 Active groups + current holes; GPS-based pace tracking **with consent**; time-on-hole; waiting time between
@@ -63,4 +87,4 @@ measurable acceptance; **no averaging away** weak capabilities.
 Phased within Course Management; live ops + historical pace + hole/course performance as separable slices.
 Permanent acceptance gates: consent + privacy + org isolation verified before any GPS pace feature ships;
 unknown-≠-zero and correct denominators verified before any performance stat ships; dedupe-across-competitions
-verified before aggregate stats ship. Implementation is **not authorized** by this document.
+verified before aggregate stats ship.

@@ -15,7 +15,8 @@ export async function kit({ bindings = {}, outbound = null, bundle = "worker_bun
   const signup = async (username, name) => { const d = await post("/api/account/signup", null, { username, password: "secret-pw-1", name }); if (!d.ok) throw new Error("signup " + username + " " + d._text); await post("/api/account/name", { id: d.accountId, secret: d.secret }, { name }); return { id: d.accountId, secret: d.secret, name, username }; };
   const befriend = async (a, b) => { await post("/api/friends/request", a, { username: b.username }); const r = await post("/api/friends/respond", b, { id: a.id, accept: true }); if (!r.ok) throw new Error("befriend " + r._text); };
   const stub = async (name) => { const ns = await mf.getDurableObjectNamespace("USER_PROFILE"); return ns.get(ns.idFromName(name)); };
+  const catalog = async (p, b) => { const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const r = await ns.get(ns.idFromName("global")).fetch("https://do/" + p, b ? { method: "POST", body: JSON.stringify(b) } : {}); return r.json(); };
   const ws = async (p) => { const r = await mf.dispatchFetch(base + p, { headers: { Upgrade: "websocket" } }); const w = r.webSocket; w.accept(); const got = []; w.addEventListener("message", (e) => { try { got.push(JSON.parse(e.data)); } catch { /* */ } });
     return { send: (o) => w.send(JSON.stringify(o)), until: async (f, ms = 4000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const x = got.find(f); if (x) return x; await new Promise((r2) => setTimeout(r2, 15)); } return null; }, close: () => { try { w.close(); } catch { /* */ } } }; };
-  return { get, post, put, signup, befriend, stub, ws, start, stop: async () => { await mf.dispose(); rmSync(dir, { recursive: true, force: true }); } };
+  return { get, post, put, signup, befriend, stub, catalog, ws, start, stop: async () => { await mf.dispose(); rmSync(dir, { recursive: true, force: true }); } };
 }

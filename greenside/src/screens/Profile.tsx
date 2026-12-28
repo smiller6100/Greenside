@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef } from "react";
 import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
-import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette, Users } from "lucide-react";
+import { MessageSquareWarning, ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette, Users } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, rereadAccount, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, peekReturnTo, takeReturnTo } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
 import { undeliveredCount } from "../lib/heldScores";
 import { askConfirm } from "../components/ui/ask9";
 import AccountData from "../components/AccountData"; // GAP-4g
 import { useHandicap } from "../lib/handicap";
+import { openReport } from "../lib/diag"; // P16
 import { APP_VERSION, buildId } from "../lib/appVersion"; // [CLEAN8]
 import { getDistUnit, setDistUnit, getAppearance, setAppearance, type Appearance } from "../lib/prefs";
 import { fmtPlayedDate } from "../lib/history";
@@ -241,6 +242,7 @@ export default function Profile() {
               <button className="pf-link" onClick={() => setSection("appearance")}><Palette size={18} /><span>Appearance</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("security")}><ShieldIcon size={18} /><span>Security &amp; devices</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("data")}><Database size={18} /><span>Privacy &amp; data</span>{/* [CLEAN8] no second count: the alert above already says how many device rounds to add */}<ChevronRight size={16} /></button>
+              <button className="pf-link" data-testid="report-issue" onClick={openReport}><MessageSquareWarning size={18} /><span>Report an issue</span><ChevronRight size={16} /></button>
             </div>
             <button className="linkbtn pa-tap" style={{ marginTop: 14 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>
           </>
@@ -341,6 +343,7 @@ export default function Profile() {
       {/* Account is for managing the account — navigation to My Bag / History / Stats lives in the main menu,
           not here (those links were redundant). */}
       {/* [CLEAN8] version info only here (Settings › About), on the landing — not on every subpage, not in the drawer */}
+      {!acc && <div className="acct-list"><button className="pf-link" data-testid="report-issue" onClick={openReport}><MessageSquareWarning size={18} /><span>Report an issue</span><ChevronRight size={16} /></button></div>}
       {(!acc || section === "") && <div className="pf-build pf-about" aria-label="About GS2">GS2 · Green Side Strokes {APP_VERSION} · build {buildId()}</div>}
     </div></div>
   );

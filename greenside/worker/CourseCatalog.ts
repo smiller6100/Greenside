@@ -14,6 +14,7 @@ import { geoMeters, assocReport, identityKey, identityFor, cardFromRecord, measu
 import { pinPlausibility, samePin, PIN_CAPS, farNewGeometry, validCoord, GEO_OVERRIDE_MIN, type FarGeo } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
 import { entitlementDO } from "./entitlements"; // P12 final (H)
+import { issuesDO, openIssues } from "./issues"; // P16
 import { platformReqDO } from "./platformReq"; // GAP-4
 import { opsFlushDO, opsHealthDO } from "./opsHealth"; // P12 final (H)
 import { outsideItsState } from "../src/lib/usStates"; // P15
@@ -1053,6 +1054,7 @@ export class CourseCatalog implements DurableObject {
     // P12R3 — platform administrator records, admin sessions and the generic admin write record (see adminAuth.ts).
     if (url.pathname === "/adminauth" && request.method === "POST") return adminAuthDO(sql, this.env, await request.json<any>().catch(() => ({})));
     // P12 final (workstream H) — feature entitlements (worker/entitlements.ts) and read-only operational health (worker/opsHealth.ts).
+    if (url.pathname === "/issues" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); if (typeof b.shot === "string" && b.op === "file") b.shot = Uint8Array.from(atob(b.shot), (c) => c.charCodeAt(0)); return issuesDO(sql, this.mcHost(), b); } // P16
     if (url.pathname === "/platformreq" && request.method === "POST") return platformReqDO(sql, await request.json<any>().catch(() => ({}))); // GAP-4g/i
     if (url.pathname === "/entitle" && request.method === "POST") return entitlementDO(sql, await request.json<any>().catch(() => ({})));
     if (url.pathname === "/opsflush" && request.method === "POST") return opsFlushDO(sql, await request.json<any>().catch(() => ({})));
@@ -2687,7 +2689,7 @@ export class CourseCatalog implements DurableObject {
       const conflicts = Number((sql.exec("SELECT COUNT(*) AS c FROM course_conflicts WHERE resolved = 0").toArray()[0] as any).c) || 0;
       const lastEdit: any = sql.exec("SELECT MAX(at) AS t FROM mapaudit").toArray()[0];
       return Response.json({ ok: true, at: Date.now(), counts: {
-        courses: live.length, archived: cs.length - live.length,
+        courses: live.length, archived: cs.length - live.length, issues: openIssues(sql), // P16
         cardComplete: n((c) => c.card.level === "complete" || c.card.level === "verified"), cardVerified: n((c) => c.card.level === "verified"), cardUsable: n((c) => c.card.level === "usable"), cardAttention: n((c) => c.card.level === "attention"), cardReview: n((c) => c.card.status === "review"), cardIncomplete: n((c) => c.card.status === "incomplete"),
         located: n((c) => c.located), noLocation: n((c) => !c.located),
         mapComplete: n((c) => c.map.status === "complete" || c.map.status === "verified"), mapVerified: n((c) => c.map.status === "verified"), mapPartial: n((c) => c.map.status === "partial"),

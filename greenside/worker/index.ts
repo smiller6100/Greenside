@@ -3,6 +3,7 @@ import { courseWeather, type WxDeps } from "./weather"; // P13 I
 import { resolveTeeCard } from "../src/lib/teeCat"; // P13 corrected card of a played round
 import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
 import { sandboxEligibleId, sbxScopedNs } from "./sandboxAccess"; // P12R3
+import { handleIssues, handleIssuesAdmin } from "./issues"; // P16
 import { handleGap4, handleGap4Admin, acctLog, type Gap4Deps } from "./gap4Routes"; // GAP STREAM 4
 import { SIGNIN_AUDIT_KEY } from "./platformReq"; // GAP STREAM 4
 import { simRounds, normSim } from "./sandboxSim"; // P13 (workstream D)
@@ -2199,6 +2200,7 @@ const app = {
       // write audit rows that read as a named administrator's.
       const clientBy = (raw: unknown, dflt: string, max: number) => { if (!adm.legacy || adminCfg(env).accounts) return adm.actor; const v = String(raw || "").trim().slice(0, max); return !v || /^(acct|admin-key|recovery-key|system)\b\s*:?/i.test(v) ? dflt : v; };
       { const r = await handleAdministrators(path, request, env, adm); if (r) return r; }
+      { const r = await handleIssuesAdmin(path, request, g4, adm.actor); if (r) return r; } // P16: issues (owner only)
       { const r = await handleGap4Admin(path, request, g4, adm.actor); if (r) return r; } // GAP-4g/i/f: deletion requests, course claims, security log (owner only)
       { const r = await handleStoreAdmin(path, request, env as any); if (r) return r; } // STORE2 — storage release registry / downgrade drain
       // P12 final (H) — read-only operational health: counts, queue sizes, provider outcomes, request/error counts.
@@ -2841,6 +2843,7 @@ const app = {
 
     // ---- Accounts: optional cross-device profile (passwordless id + secret) ----
     { const r = await handleGap4(path, request, g4); if (r) return r; } // GAP-4b/g/i
+    { const r = await handleIssues(path, request, { catalog: g4.catalog, account: (rq) => accountAuth(env0, rq), limited: g4.limited, ip: g4.ip, salt: String(env.ADMIN_KEY || "gs2") }); if (r) return r; } // P16: Report an issue
     if (path === "/api/account/create" && request.method === "POST") {
       // GAP-4f — 120 new device accounts an hour per address (an outing's worth of new phones on one network), fail open.
       // Everyday golf needs no account, so a refusal here never stops a round.

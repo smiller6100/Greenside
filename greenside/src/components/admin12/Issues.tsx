@@ -1,0 +1,75 @@
+// Package 16 — Issues (platform owners): what golfers and staff reported, and the app's own repeated errors. One row per
+// issue however many people report it. A map or scorecard issue at a known course is worked on in the Mapping Center: it is
+// listed here in that task's state, with the way to it, and has no second set of actions. Read when opened or pulled down.
+import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useRefresh } from "../../lib/refresh";
+import { askText } from "../ui/ask9";
+import { taskLink } from "./MappingCenter";
+import { diagText } from "../ReportIssue";
+import { catLabel, DIAG_LABEL } from "../../lib/issueShape";
+
+const VIEWS = [["open", "Reported"], ["sync", "Scoring and syncing"], ["faults", "App errors"], ["resolved", "Resolved"]] as const;
+const when = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
+const many = (n: number, one: string, more = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : more}`;
+const HIST: Record<string, string> = { opened: "First reported", returned: "Reported again after it was resolved", open: "Reopened", investigating: "Investigating", resolved: "Resolved", note: "Note" };
+const Chips = ({ i }: { i: any }) => <span className="cda-chips">{i.status === "investigating" && <span className="cda-chip warn">Investigating</span>}{i.status === "resolved" && <span className="cda-chip ok">Resolved</span>}{i.reopened > 0 && <span className="cda-chip bad">Came back{i.reopened > 1 ? ` ${i.reopened} times` : ""}</span>}{(i.people > 1 || i.days > 1) && <span className="cda-chip">Recurring</span>}{i.task && <span className="cda-chip">Mapping Center</span>}</span>;
+const where = (i: any) => [i.kind === "fault" ? "App error" : catLabel(i.cat), i.course && `${i.course}${i.hole ? `, hole ${i.hole}` : ""}`, i.kind === "fault" || !i.course ? i.screen : ""].filter(Boolean).join(" · ");
+
+export default function Issues({ adminKey, go, id, cards }: { adminKey: string; go: (to: string) => void; id?: string; cards: number | null }) {
+  const [view, setView] = useState<string>("open"), [d, setD] = useState<any>(null), [one, setOne] = useState<any>(null), [msg, setMsg] = useState(""), [pics, setPics] = useState<Record<string, string>>({});
+  const H = { "x-admin-key": adminKey, "content-type": "application/json" };
+  const load = async () => {
+    try { const r = await fetch(id ? `/api/admin/issues/one?id=${encodeURIComponent(id)}` : `/api/admin/issues?view=${view}`, { headers: H, cache: "no-store" }), j: any = await r.json(); if (!j.ok) { setMsg(r.status === 403 ? "Shown to platform owners." : j.error === "not-found" ? "This issue is no longer kept." : "The issues could not be loaded."); return false; } setMsg(""); if (id) setOne(j); else setD(j); return true; }
+    catch { setMsg("The issues could not be loaded. Check the connection."); return false; }
+  };
+  useEffect(() => { setOne(null); void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [view, id]);
+  useEffect(() => () => { Object.values(pics).forEach((u) => URL.revokeObjectURL(u)); }, [pics]);
+  useRefresh(load);
+  const set = async (status: string) => {
+    let note = ""; if (status === "resolved") { const t = await askText("", { title: "Resolve this issue", label: "What fixed it (optional)", confirmLabel: "Resolve" } as any); if (t == null) return; note = t; }
+    try { const r = await fetch("/api/admin/issues", { method: "POST", headers: H, body: JSON.stringify({ id: Number(id), status, note }) }), j: any = await r.json(); if (!j.ok) return setMsg(j.message || "That could not be saved."); } catch { return setMsg("That could not be saved. Check the connection."); }
+    void load();
+  };
+  const show = async (ref: string) => { try { const r = await fetch(`/api/admin/issues/picture?ref=${encodeURIComponent(ref)}`, { headers: { "x-admin-key": adminKey } }); if (!r.ok) throw 0; const u = URL.createObjectURL(await r.blob()); setPics({ [ref]: u }); } catch { setMsg("The screenshot is no longer kept."); } };
+  const err = msg && <p className="err" role="alert">{msg} <button className="ghostbtn sm" onClick={() => void load()}>Try again</button></p>;
+
+  if (id) {
+    const i = one?.issue; if (!i) return <>{err || <p className="hint left"><span className="spin xs" /> Loading…</p>}<button className="cda-link" onClick={() => go("issues")}>All issues</button></>;
+    return (
+      <div className="isu" data-testid="issue-one" data-status={i.status}>
+        <button className="cda-back" onClick={() => go("issues")}><ChevronLeft size={18} aria-hidden /> Issues</button>
+        <div className="cda-h"><h1>{i.title}</h1></div>
+        <p className="isu-sub">{where(i)}</p><Chips i={i} />
+        {err}
+        <div className="isu-acts">
+          {i.task ? <button className="primary" onClick={() => go(i.cat === "card" ? `course/${i.cid}` : taskLink({ cid: i.cid, layout: null, hole: i.hole || 0, code: "report-map", detail: i.title }, "active"))}>{i.cat === "card" ? "Open the course" : "Open the map"}</button>
+            : <>{i.status === "open" && <button className="ghostbtn" onClick={() => void set("investigating")}>Investigate</button>}{i.status !== "resolved" ? <button className="primary" onClick={() => void set("resolved")}>Resolve</button> : <button className="ghostbtn" onClick={() => void set("open")}>Reopen</button>}</>}
+        </div>
+        <dl className="isu-facts"><div><dt>{i.kind === "fault" ? "Times" : "Reports"}</dt><dd>{i.n.toLocaleString()}{i.kind !== "fault" && i.people > 1 ? ` from ${i.people} people` : ""}</dd></div><div><dt>Days seen</dt><dd>{i.days}</dd></div><div><dt>First</dt><dd>{when(i.firstAt)}</dd></div><div><dt>Last</dt><dd>{when(i.lastAt)}</dd></div>{i.builds.length > 0 && <div><dt>Versions</dt><dd>{i.builds.join(", ")}</dd></div>}</dl>
+        {one.reports.map((r: any) => (
+          <section className="cda-panel isu-rep" key={r.ref} data-testid="issue-report"><div className="isu-rep-h"><b>{when(r.at)}</b><span>{r.ref}</span></div><p>{r.text}</p>
+            {r.shot && (pics[r.ref] ? <img src={pics[r.ref]} alt="Screenshot sent with the report" /> : <button className="ghostbtn sm" onClick={() => void show(r.ref)}>Show screenshot</button>)}
+            <details className="ri-what"><summary>Details<ChevronRight size={16} aria-hidden /></summary><dl>{DIAG_LABEL.filter(([k]) => r.diag[k] != null).map(([k, l]) => <div key={k}><dt>{l}</dt><dd>{diagText(r.diag[k])}</dd></div>)}</dl></details>
+          </section>))}
+        {!i.task && one.log.length > 0 && <><h2>History</h2><ul className="cda-activity">{one.log.map((x: any, k: number) => <li key={k}><div><b>{HIST[x.op] || x.op}</b></div>{x.note && <p>{x.note}</p>}<span>{when(x.at)}{x.by !== "system" ? ` · ${x.by === "admin-key" ? "Admin password" : "Administrator"}` : ""}</span></li>)}</ul></>}
+      </div>
+    );
+  }
+  const c = d?.counts, N: Record<string, number> = c ? { open: c.open, sync: c.sync, faults: c.faults } : {};
+  return (
+    <div className="isu" data-testid="issues">
+      <div className="cda-h"><h1>Issues</h1></div>
+      {c && <div className="cda-tiles isu-tiles">{([["Mapping tasks", c.mapping, "mapping"], ["Scorecards needing attention", cards, "courses?f=cardreview"], ["Map provider problems", c.provider, "mapping"]] as const).filter(([, n]) => n != null).map(([l, n, to]) => <button key={l} className={`cda-tile ${n ? "warn" : ""}`} onClick={() => go(to)}><b>{n}</b><span>{l}</span><ChevronRight size={16} className="cda-tile-go" /></button>)}</div>}
+      <div className="cda-filters" role="group" aria-label="Show">{VIEWS.map(([k, l]) => <button key={k} className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => setView(k)}>{l}{N[k] != null && <i>{N[k]}</i>}</button>)}</div>
+      {err}
+      {!d ? !msg && <p className="hint left"><span className="spin xs" /> Loading…</p> : d.issues.length === 0 ? <p className="hint left" data-testid="issues-none">{d.view === "resolved" ? "Nothing resolved yet." : "Nothing open."}</p> : (
+        <div className="cda-list" role="list">{d.issues.map((i: any) => (
+          <button key={i.id} role="listitem" className="cda-row" data-issue={i.id} onClick={() => go(`issues/${i.id}`)}>
+            <span className="cda-row-main"><b>{i.title}</b><span className="cda-row-sub">{where(i)}</span><span className="cda-row-sub">{i.kind === "fault" ? many(i.n, "time") : many(i.n, "report")} · {when(i.lastAt)}</span></span>
+            <Chips i={i} /><ChevronRight size={18} className="cda-row-go" aria-hidden />
+          </button>))}</div>)}
+      {d && d.total > d.issues.length && <p className="hint left">The latest {d.issues.length} of {d.total}.</p>}
+    </div>
+  );
+}

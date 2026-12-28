@@ -437,6 +437,7 @@ run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_t
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs
 run "P16 round report" "node" worker/p16_report_test.mjs
 run "P16 course intelligence" "node" worker/p16_intel_test.mjs
+run "P16 issues" "node" worker/p16_issues_test.mjs
 run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
 run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
 run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs

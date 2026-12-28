@@ -1,10 +1,11 @@
+import { openReport } from "../lib/diag"; // P16
 import { testRoundState } from "../lib/testRound";
 import ArchivedFold from "../components/ui/ArchivedFold"; import { learnArchived } from "../lib/archive"; // P15
 import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
 import { useState, useEffect, useRef } from "react";
 import { useMediaQuery } from "../lib/useScrollLock";
 import { NavDrawer } from "../components/NavDrawer";
-import {
+import { MessageSquareWarning,
   LayoutGrid, Flag, Activity, Building2, BarChart3, Users, Settings as SettingsIcon,
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, RotateCcw,
   Tv, Medal, CalendarDays,
@@ -705,6 +706,7 @@ export default function CourseMgmt() {
       <CmNavItems section={section} admin={canStaff || !orgId} counts={navCounts} go={go} />
       <div className="cm-side-foot">
         <div className="cm-whoami"><div className="av">{(acct.name || "You")[0].toUpperCase()}</div><div className="who"><div className="nm">{acct.name || "You"}</div><div className="rl">{role ? roleLabel[role] : "—"}</div></div></div>
+        <button className="cm-report" data-testid="cm-report" onClick={() => { setDrawer(false); openReport(); }}><MessageSquareWarning size={16} aria-hidden /> Report an issue</button>
         {isDesktop && <button className="cm-backgolf" onClick={goGolf}><ChevronLeft size={16} /> Back to GS2 Golf</button>}{/* [DESK8] one exit per layout: desktop sidebar */}
       </div>
     </>
