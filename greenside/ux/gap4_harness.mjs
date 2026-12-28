@@ -66,8 +66,8 @@ export async function startApp(port, { bindings = {}, dist = null, fixedIp = nul
   });
   await new Promise((r) => server.listen(port, "127.0.0.1", r));
   /** A browser context for one device: production blocked, no outside fonts / tiles, optional signed-in account. */
-  const newCtx = async (browser, w, h, { acc = null, mode = "coastal", storage = {} } = {}) => {
-    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, acceptDownloads: true, hasTouch: w < 720 });
+  const newCtx = async (browser, w, h, { acc = null, mode = "coastal", storage = {}, extra = {} } = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, acceptDownloads: true, hasTouch: w < 720, ...extra });
     ctx._net = await blockProduction(ctx);
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
     await ctx.addInitScript((a) => { try {

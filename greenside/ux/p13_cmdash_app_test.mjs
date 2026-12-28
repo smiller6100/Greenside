@@ -36,7 +36,9 @@ ok(EV && TC && LG && CU && shared.ok, "set-up: a club with a field, an everyday 
 const intel = (await api(`/api/org/${ORG}/board`, OWN)).intel; console.log("  board says:", JSON.stringify(intel.counts));
 
 const br = await chromium.launch();
-const open = async (acc, w, h, { org = ORG, before = null, ...o } = {}) => { const c = await A.newCtx(br, w, h, { acc, storage: { [`gs:cm:lastOrg:${acc.id}`]: org }, ...o }); if (before) await before(c); const p = await c.newPage(); p.errs = []; p.on("pageerror", (e) => p.errs.push(String(e))); await p.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".cmd"); return { c, p }; };
+// The field went out 90 minutes ago and that is "today" on these phones: just after midnight they are a few time zones east.
+const ZONE = new Date().getUTCHours() < 2 ? { timezoneId: "Etc/GMT-6" } : {};
+const open = async (acc, w, h, { org = ORG, before = null, ...o } = {}) => { const c = await A.newCtx(br, w, h, { extra: ZONE, acc, storage: { [`gs:cm:lastOrg:${acc.id}`]: org }, ...o }); if (before) await before(c); const p = await c.newPage(); p.errs = []; p.on("pageerror", (e) => p.errs.push(String(e))); await p.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".cmd"); return { c, p }; };
 const shot = (p, n, full = true) => (OUT ? p.screenshot({ path: `${OUT}/${n}.png`, fullPage: full }) : null);
 const num = async (p, id) => (await p.locator(T("cmd-" + id) + " .cmd-v").innerText()).replace(/\s+/g, " ").trim();
 const settled = (p) => until(async () => (await p.locator(".cmd .wait, .cmd .cmd-wait, .cmd .cc-skel").count()) === 0);
