@@ -131,6 +131,8 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
   const code = made.code;
   const init = { [`gs:me:${code}`]: "p1", [`gs:claimed:${code}`]: "1", [`gs:creator:${code}`]: "1", [`gs:admin:${code}`]: made.adminToken };
   const { ctx, pg, errs } = await page({ init });
+  // A clock that moves once a second: two values saved by one tap always share their time, as they now and then do on a phone.
+  await ctx.addInitScript(() => { const n = Date.now.bind(Date); Date.now = () => Math.floor(n() / 1000) * 1000; });
   await openCard(pg, code);
   // E1 — raising putts above strokes: capped, explained inline, nothing sent
   await cellBtn(pg, 1, "Sam").click(); await pg.waitForTimeout(300);

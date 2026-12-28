@@ -156,14 +156,19 @@ async function putNewOp(s: KV, args: EnqueueArgs): Promise<OutboxEntry> {
   // "cell:" record) or still held: it is never put up for review against the same phone's own older one, and when an older one
   // from an earlier seat is sent later, it conflicts and the golfer is asked, instead of replacing the newer score.
   let top = ((await s.get(mk)) || { seq: 0 }).seq;
+  // Held changes are sent in the order they were made, and `savedAt` is that order. Two changes in one millisecond ("Set putts
+  // to 3" with the lower strokes), or a clock set back, must not lose it: `seq` counts one cell and says nothing between two,
+  // and strokes sent before their putts are refused. So a change is always later than every one still held for the round.
+  let at = Date.now();
   for (const r of await s.getAll()) {
     const e = r.val as OutboxEntry;
     if (r.key.startsWith(`cell:${args.code}:${args.env}:`) && r.key.endsWith(`:${args.scorer}:${ck}`)) top = Math.max(top, Number(r.val?.seq) || 0);
+    if (r.key.startsWith("op:") && e && e.code === args.code) at = Math.max(at, (Number(e.savedAt) || 0) + 1);
     if (r.key.startsWith("op:") && e && e.code === args.code && e.env === args.env && e.scorer === args.scorer && cellKeyFor(e.kind, e.player, e.hole, e.key, e.group) === ck) top = Math.max(top, Number(e.seq) || 0);
   }
   const seq = top + 1;
   const opId = `${args.code}:${args.env}:${args.authId}:${ck}:${args.scorer}:${seq}:${Math.random().toString(36).slice(2, 8)}`;
-  const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: Date.now(), across: true, ...(args.extra ? { extra: args.extra } : {}), ...(args.ctx ? { ctx: args.ctx } : {}) };
+  const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: at, across: true, ...(args.extra ? { extra: args.extra } : {}), ...(args.ctx ? { ctx: args.ctx } : {}) };
   s.put(opKey(opId), entry);
   s.put(mk, { seq });
   return entry;

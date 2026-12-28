@@ -185,6 +185,18 @@ async function run() {
     ok(await OB.markUnavailable(c, "", "round-gone") === 0 && await OB.discardOwn([b.opId], "") === 0, "11: no identity, no effect");
   }
 
+  { // 12. Held changes keep the order they were made in, whatever the clock says (GitHub run 52378018636: strokes went before putts)
+    OB.__setBackend(mkBackend()); const real = Date.now, t = real(), c = "ORDER", me = "acct:p1"; Date.now = () => t;
+    const put = (kind, value, key, player = "p1") => OB.enqueueOp({ code: c, env: "prod", scorer: "dev", authId: me, kind, player, hole: 2, value, key, basis: 0 });
+    try {
+      for (const v of [3, 4]) await OB.markAcked?.((await put("stat", v, "putts")).opId); await OB.markAcked?.((await put("score", 6)).opId);   // the putts cell is numbered higher
+      await put("stat", 3, "putts"); await put("score", 3); Date.now = () => t - 3600000; await put("score", 5, undefined, "p2");
+      const l = (await OB.toSend(c, me)).slice(-3).map((e) => `${e.kind}:${e.player}:${e.value}`).join(" "); ok(l === "stat:p1:3 score:p1:3 score:p2:5", `12: putts, their strokes, then the change made after the clock was set back (${l})`);
+      const at = (await OB.toSend(c, me)).map((e) => e.savedAt); ok(new Set(at).size === at.length, "12: no two held changes share a time");
+      const other = await OB.enqueueOp({ code: "OTHER", env: "prod", scorer: "dev", authId: me, kind: "score", player: "p1", hole: 1, value: 4, basis: 0 }); ok(other.savedAt === t - 3600000, "12: another round's changes do not move it");
+    } finally { Date.now = real; }
+  }
+
   console.log(`Package B B-1 outbox: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 }
