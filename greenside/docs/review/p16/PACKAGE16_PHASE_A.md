@@ -79,6 +79,24 @@ at a course with several named nines are listed as "Nines not recorded".
 0 failing; browser gates, 157 files, 39,060 checks, 0 failing (Chromium only); type check, no new error. Package 16's own: calculation 77, 57, 49 and 16;
 running app 57, 54 and 51. Picture: `compare/review_corrections.jpg`.
 
+## Final corrections (after `95e60a3`)
+
+The new and changed checks, run on `95e60a3`: **24 fail** (round report 14, course intelligence 6, issues 2, Stats 2). On this version all pass.
+
+| # | Root cause in `95e60a3` | Correction | Proof |
+|---|---|---|---|
+| 1 Incomplete rounds | A round was "nine holes" when it had nine scores, whichever holes they were | One rule for a complete round, the one the handicap has: whole nines of the card (`history.wholeHoles`). It decides Stats averages, all round records, the round report, simulator bests and what friends see. An incomplete round keeps its scores, its own report and its figures by hole; it is compared with nothing and holds no record. A first eagle is one hole and still counts | Report tests Z1 to Z3, X1; running app 4b |
+| 1b Same holes | Found on the way: on an eighteen-hole card the front and the back nine were "the same holes" at a course | The holes that were played are compared, not the card | Z4 |
+| 2 Unknown courses | Rounds with only a name shared one key per name. An unknown course or layout was held under its event, so the rounds of one tournament, or the groups of one league week, were added up | A name alone gives no key. Such a round is a course, or a layout, of its own, shown with its day. Records, merged records, and name with place join as before. All scores stay in the golfer's own averages and bests | Report tests Y1, Y2; course intelligence U18 to U20 |
+| 3 Issue titles | The first line of the first report was copied into the issue and stayed when that report expired and newer ones remained; so did a typed course name | Nothing a person wrote is stored on the issue. The title, and a course the catalog does not know, are read from the oldest report still kept, else "Map problem". Counts, dates, place, state and task stay | Issues test R14 |
+
+Older checks that asserted the old rules were changed, not removed: a bare name used to filter Stats, and a league week used to be one unknown layout.
+
+**Test evidence of the final candidate,** once, on this machine: worker and calculation suites under full processor load, 270 files, 15,461 checks,
+0 failing. Browser gates, 157 files (Chromium only): 156 passed and one failed, `stats_fairway_test`: its two Wanaki rounds had only a name
+and were expected to be one course, which is the behaviour removed above. They now carry their town; no check was changed, and it passes.
+Speed: club report at its limit 0.14 s, round report 5 ms and Stats 10 ms with 500 saved rounds.
+
 ## Test evidence of the first candidate, `6467819`
 
 - Worker and calculation suites under full processor load: 268 files. One failure: the new Course Intelligence address was
@@ -98,6 +116,10 @@ are the same one, once. Course Intelligence is read when opened or refreshed, ne
 tables in the existing course catalog object, swept when used.
 
 ## Remaining limits
+
+- A round that only has a course name can be chosen in Stats by its day, not together with others of that name. Picking the course from the list, or
+  adding its town, makes it a known course.
+- In a league week whose course has several nines and did not record which, no course figure can be shown; the week still counts as activity.
 
 - Not tried on a physical iPhone: `IPHONE_CHECKLIST.md`. All browser tests are Chromium on a computer.
 - A screenshot is not looked at by GS2 before it is sent; the golfer is told what it may show. Free text is cleaned of passwords, addresses,

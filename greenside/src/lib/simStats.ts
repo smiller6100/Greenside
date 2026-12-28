@@ -4,7 +4,7 @@
 //   - Putts a simulator made for the golfer are not the golfer's putting.
 //   - When outdoor and simulator rounds are shown together, only figures with one meaning in both are added up (scoring
 //     by hole, fairways, greens). Putting joins them only when every putt was played: no gimmies, no automatic putting.
-import { dedupeRecords, envOf, hasUsablePar, playedAtOf, type Env, type RoundRecord } from "./history";
+import { dedupeRecords, envOf, hasUsablePar, playedAtOf, wholeHoles, type Env, type RoundRecord } from "./history";
 import { roundMetrics, type RM } from "./personalStats";
 import { isSimOpen, isSimulator, openSim, simSettings, type SimInfo } from "./simRecord";
 
@@ -17,14 +17,14 @@ export function simEntries(rounds: RoundRecord[], env: Env = "prod"): SimEntry[]
     const gross = totalOnly ? Number(sim.gross) : scores.reduce((a, b) => a + b, 0);
     const parDone = !totalOnly && sim.course.every((h) => sim.scores[h.num] == null || h.par != null);
     const par = totalOnly ? sim.par ?? null : parDone ? sim.course.reduce((t, h) => t + (sim.scores[h.num] != null ? (h.par as number) : 0), 0) : null;
-    return { code: r.code, date: playedAtOf(r) || 0, course: String(r.courseName || ""), holes: sim.holes, full: totalOnly || scores.length === sim.holes, totalOnly, gross, toPar: par == null ? null : gross - par, played: totalOnly ? sim.holes : scores.length, sim, settings: simSettings(sim), round: openSim(r) };
+    return { code: r.code, date: playedAtOf(r) || 0, course: String(r.courseName || ""), holes: sim.holes, full: totalOnly || wholeHoles(sim.course.map((h) => Number(h.num)), sim.course.filter((h) => sim.scores[h.num] != null).map((h) => Number(h.num))) > 0, totalOnly, gross, toPar: par == null ? null : gross - par, played: totalOnly ? sim.holes : scores.length, sim, settings: simSettings(sim), round: openSim(r) };
   }).sort((a, b) => b.date - a.date);
 }
 export type SimGroup = { n: number; low: SimEntry | null; avg: number | null };
 export type SimBests = { rounds: number; h18: SimGroup; h9: SimGroup; mulligans: number; partial: number };
 export function simBests(entries: SimEntry[]): SimBests {
   const fair = entries.filter((e) => e.full && !e.sim.mulligans);
-  const group = (holes: number): SimGroup => { const a = fair.filter((e) => e.holes === holes); return { n: a.length, low: a.length ? a.reduce((b, e) => (e.gross < b.gross || (e.gross === b.gross && e.date < b.date) ? e : b), a[0]) : null, avg: a.length ? a.reduce((t, e) => t + e.gross, 0) / a.length : null }; };
+  const group = (holes: number): SimGroup => { const a = fair.filter((e) => e.played === holes); return { n: a.length, low: a.length ? a.reduce((b, e) => (e.gross < b.gross || (e.gross === b.gross && e.date < b.date) ? e : b), a[0]) : null, avg: a.length ? a.reduce((t, e) => t + e.gross, 0) / a.length : null }; };
   return { rounds: entries.length, h18: group(18), h9: group(9), mulligans: entries.filter((e) => e.sim.mulligans).length, partial: entries.filter((e) => !e.full).length };
 }
 const noPutting = (m: RM): RM => ({ ...m, putts: 0, puttsN: 0, putt1: 0, putt3: 0, scrTries: 0, scrMade: 0 });

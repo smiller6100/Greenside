@@ -67,10 +67,10 @@ ok(F({}) === "RX,RY,RZ", "no filter → all eligible");
 ok(F({ range: "30" }) === "RX,RZ", "last 30 days drops the 40-day-old import");
 ok(F({ kind: "import" }) === "RY", "format filter: imported");
 ok(F({ kind: "league" }) === "RX", "format filter: league (the league-linked everyday round)");
-ok(F({ kind: "tournament", course: "Wanaki" }) === "RZ", "format + course combine");
+const wan = rms.find((r) => r.code === "RZ").courseKey; ok(F({ kind: "tournament", course: wan }) === "RZ" && F({ kind: "league", course: wan }) === "" && F({ course: "Wanaki" }) === "", "format + course combine; a bare name is not a course (P16)");
 ok(F({ course: "Nowhere" }) === "", "unknown course → empty (UI shows a clear-filters state)");
 const o = S.filterOptions(rms);
-ok(o.kinds.join(",") === "import,league,tournament" && o.courses.map((c) => c.label).join(",") === "Blackwolf,Wanaki", "filter options only offer values that have data");
+ok(o.kinds.join(",") === "import,league,tournament" && o.courses.length === 3 && o.courses[0].label === "Blackwolf" && o.courses.slice(1).every((c) => /^Wanaki \(/.test(c.label) && c.rounds === 1) && o.courses[1].label !== o.courses[2].label, `filter options only offer values that have data; two rounds that only say "Wanaki" are two (P16) (${o.courses.map((c) => c.label)})`);
 // P11 — canonical course identity: catalog ids resolved through merges group as ONE course; two different courses
 // sharing a name stay apart; a round without an id joins the one catalog course played under its name AND its town (P16 review: never by name alone).
 { const mk = (code, courseId, courseName, courseWhere = "") => ({ ...rms[0], id: code, code, courseName, courseWhere, courseKey: S.courseKeyOf({ courseId, courseName, courseWhere }) });

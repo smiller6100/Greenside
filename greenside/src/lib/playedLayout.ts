@@ -2,7 +2,8 @@
 // My Stats, Course Intelligence and league cards. Pure; unit-tested in worker/p16_identity_test.mjs.
 //
 //   Course   the catalog id (merges resolved), else the name TOGETHER with its town, else the name with the place it was
-//            played at. A name alone is a label, never an identity: `known` is false and nothing may be compared on it.
+//            played at. A name alone is a label, never an identity: `known` is false, there is no key, and whoever groups
+//            rounds gives each such round a place of its own ("u:<round>").
 //   Layout   named nines by name and order ("n:red+white"), otherwise the hole numbers ("9h:10-18"). A hole is itself:
 //            "red:3" is hole 3 of the Red nine whatever number it had that day; "#12" is hole 12 of the course's own card.
 //   Unknown  a round at a course with named nines that does not say which it played stays `known: false`. Holes 1 to 9
@@ -18,7 +19,7 @@ export function courseIdent(o: { courseId?: unknown; courseName?: unknown; cours
   const n = norm(o?.courseName), w = norm(o?.courseWhere); if (!n) return { key: "", known: false };
   if (w) return { key: `n:${n}|${w}`, known: true };
   const la = num(o?.lat), ln = num(o?.lng); if (Number.isFinite(la) && Number.isFinite(ln) && (la || ln)) return { key: `n:${n}|@${la.toFixed(2)},${ln.toFixed(2)}`, known: true };
-  return { key: `n:${n}|`, known: false };
+  return { key: "", known: false };
 }
 /** Name and town of a course, for the one safe way a round without a catalog id joins a catalog course. "" = not both. */
 export const nameTown = (name: unknown, where: unknown) => { const n = norm(name), w = norm(where); return n && w ? `${n}|${w}` : ""; };

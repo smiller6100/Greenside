@@ -152,15 +152,22 @@ export function ownCard(r: RoundRecord): any[] | null {
   if ((p?.tee && p.tee !== pc.tee) || (p?.cat && p.cat !== pc.category)) return null;
   const own = holesFor<any>(r as any, r.me); return own === pc.holes ? own : null;
 }
+/** How many holes were played as WHOLE nines of the card: 9, 18, or 0 for everything else. Nine holes picked from an eighteen
+ *  are not a nine-hole round; the front nine, the back nine and each named nine of the card are. The one rule for what a
+ *  complete round is: Stats, records, the round report, simulator bests and the handicap. */
+export function wholeHoles(nums: number[], played: number[]): 0 | 9 | 18 {
+  const card = [...nums].sort((a, b) => a - b), on = new Set(played); if (!card.length || card.length % 9 || new Set(card).size !== card.length) return 0;
+  let n = 0; for (let i = 0; i < card.length; i += 9) { const got = card.slice(i, i + 9).filter((x) => on.has(x)).length; if (got === 9) n += 9; else if (got) return 0; }
+  return n === 9 || n === 18 ? n : 0;
+}
 /** P15 — a full nine or a full eighteen: a card of exactly nine or eighteen different holes, every one of them played (or
  *  one whole nine of the eighteen) and nothing scored outside it. A round stopped on 13, a 27-hole day or a card nobody
  *  kept stays in History and Stats; it is not a handicap round. */
 export function isWholeRound(r: RoundRecord): boolean {
   const sc: any = (r.scores || {})[String(r.me)] || {}, nums = (ownCard(r) || []).map((h: any) => Number(h?.num)), size = new Set(nums).size;
   if (size !== nums.length || (size !== 9 && size !== 18)) return false;
-  const played = Object.keys(sc).filter((k) => sc[k] != null && sc[k] !== "").map(Number), on = (l: number[]) => l.every((n) => played.includes(n));
-  if (played.some((n) => !nums.includes(n))) return false;
-  return played.length === size ? on(nums) : size === 18 && played.length === 9 && (on(nums.slice(0, 9)) || on(nums.slice(9)));
+  const played = Object.keys(sc).filter((k) => sc[k] != null && sc[k] !== "").map(Number);
+  return !played.some((n) => !nums.includes(n)) && wholeHoles(nums, played) > 0;
 }
 /** P15 — the round's own card contradicts itself (a par its yardage rules out): the same rule that keeps a competition
  *  from publishing official results on it (scorecardTrust). The holes in doubt; empty when none. Empty means that nothing

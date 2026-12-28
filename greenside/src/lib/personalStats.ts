@@ -20,7 +20,7 @@ import { fairwayOf } from "./fairway";
 import { holesFor } from "./teeCat.ts"; // tee categories: a golfer's own card
 import { validHoleStat } from "./statValidity";
 import { courseIdent, nameTown } from "./playedLayout";
-import { playedAsOf, playedAtOf, type RoundRecord, type PlayedAs } from "./history";
+import { playedAsOf, playedAtOf, wholeHoles, type RoundRecord, type PlayedAs } from "./history";
 
 // STATS-CI — `invalid` counts par 4/5 fairway entries that cannot be trusted and are left out of every figure:
 // a result on a hole with no recorded score (nothing to attach the tee shot to), an unrecognised stored value, or a
@@ -56,7 +56,7 @@ export function fairwayTally(course: any[], scores: Record<string, any>, stats: 
 
 export type RM = {
   id: string; date: number; name: string; code: string; courseName: string; source: PlayedAs;
-  courseKey: string; // P11 — canonical course identity: "c:<catalog id>" (merges resolved) or "n:<name|town>" when the round has no catalog id (lib/playedLayout)
+  courseKey: string; // P11 — canonical course identity: "c:<catalog id>" (merges resolved), "n:<name|town>" without a catalog id (lib/playedLayout), or "u:<round>" when neither is known
   courseWhere?: string; courseKnown?: boolean; // known: the key is an identity, not just a name
   hp: number; gross: number; par: number; toPar: number; toPar18: number;
   fw: FairwayTally; girC: number; girElig: number; putts: number; puttsN: number;
@@ -69,11 +69,11 @@ export type RM = {
   excl: Exclusion[];      // STATS9 — every left-out entry, named with its hole and reason (for the correction path)
 };
 
-// STATS9 — what a played round IS, from what was actually scored. A round with 18 holes scored is an 18-hole round; one
-// with exactly 9 is a 9-hole round (a nine played on an 18-hole course counts as a nine); anything else is PARTIAL.
+// STATS9 — what a played round IS, from the holes that were actually scored: a whole eighteen, a whole nine (a nine-hole card,
+// the front or the back nine, a named nine), or PARTIAL. Nine scores scattered over an eighteen are a partial round.
 // Partial rounds feed per-hole performance only: never "best round", never an average per round.
 export type RoundKind = "full18" | "full9" | "partial";
-export const roundKindOf = (holesScored: number): RoundKind => (holesScored === 18 ? "full18" : holesScored === 9 ? "full9" : "partial");
+export const roundKindOf = (card: number[], played: number[]): RoundKind => { const n = wholeHoles(card, played); return n === 18 ? "full18" : n === 9 ? "full9" : "partial"; };
 export type ExclusionReason = "putts-exceed" | "fairway-unscored" | "fairway-unreadable";
 export type Exclusion = { code: string; name: string; date: number; hole: number; reason: ExclusionReason; strokes: number | null; putts: number | null };
 export const EXCLUSION_TEXT: Record<ExclusionReason, string> = {
@@ -85,7 +85,7 @@ export const EXCLUSION_TEXT: Record<ExclusionReason, string> = {
 export function roundMetrics(r: RoundRecord): RM | null {
   const course: any[] = holesFor<any>(r as any, String(r.me)); const sc = ((r as any).scores || {})[String(r.me)] || {}; const st = ((r as any).stats || {})[String(r.me)] || {};
   let gross = 0, par = 0, hp = 0, girC = 0, girElig = 0, putts = 0, puttsN = 0;
-  let putt1 = 0, putt3 = 0, scrTries = 0, scrMade = 0, statExcluded = 0;
+  let putt1 = 0, putt3 = 0, scrTries = 0, scrMade = 0, statExcluded = 0; const on: number[] = [];
   const byPar: Record<number, { d: number; n: number }> = { 3: { d: 0, n: 0 }, 4: { d: 0, n: 0 }, 5: { d: 0, n: 0 } };
   const dist = { eagle: 0, birdie: 0, par: 0, bogey: 0, dbl: 0 };
   for (const h of course) {
@@ -94,7 +94,7 @@ export function roundMetrics(r: RoundRecord): RM | null {
     const vs = validHoleStat(raw, st[h.num]); if (vs.excluded) statExcluded++;
     const cl = vs.cell || {};
     if (s != null && Number.isFinite(s)) {
-      gross += s; par += h.par; hp++; const b = byPar[h.par]; if (b) { b.d += s - h.par; b.n++; }
+      gross += s; par += h.par; hp++; on.push(Number(h.num)); const b = byPar[h.par]; if (b) { b.d += s - h.par; b.n++; }
       const rel = s - h.par;
       if (rel <= -2) dist.eagle++; else if (rel === -1) dist.birdie++; else if (rel === 0) dist.par++; else if (rel === 1) dist.bogey++; else dist.dbl++;
     }
@@ -119,7 +119,7 @@ export function roundMetrics(r: RoundRecord): RM | null {
   }
   return { id: `${r.code}:${r.me}`, date: playedAtOf(r) || 0, name: (r as any).name || r.code, code: r.code, courseName: (r as any).courseName || "", source: playedAsOf(r), courseKey: courseKeyOf(r), courseWhere: String((r as any).courseWhere || ""), courseKnown: courseIdent(r as any).known,
     hp, gross, par, toPar: gross - par, toPar18: (gross - par) * norm, fw: fairwayTally(course, sc, st), girC, girElig, putts, puttsN, byPar, ended: !!r.endedAt,
-    dist, putt1, putt3, scrTries, scrMade, statExcluded, holes: course.length, kind: roundKindOf(hp), excl };
+    dist, putt1, putt3, scrTries, scrMade, statExcluded, holes: course.length, kind: roundKindOf(course.map((h: any) => Number(h.num)), on), excl };
 }
 
 // ---- STATS9: scoring that never extrapolates a partial round ---------------------------------------------
@@ -161,8 +161,9 @@ export const isFiltered = (f: StatsFilter) => f.range !== "all" || f.kind !== "a
 
 // P11 — course identity for statistics (lib/playedLayout courseIdent). A catalog id is the identity (two spellings of one
 // course are one course); a round without one is keyed by its name + town. Never by name alone across ids: two different
-// courses that share a name (a multi-course facility, two towns) stay apart.
-export const courseKeyOf = (r: any): string => courseIdent({ ...(r || {}), courseId: r?.courseId ?? r?.state?.courseId }).key;
+// courses that share a name (a multi-course facility, two towns) stay apart. A round with only a name is a course of its own
+// ("u:<round>"): its scores count everywhere, and nothing says it was played where another round of that name was.
+export const courseKeyOf = (r: any): string => { const c = courseIdent({ ...(r || {}), courseId: r?.courseId ?? r?.state?.courseId }); return c.known ? c.key : String(r?.courseName || "").trim() ? `u:${r.code || r.savedAt || ""}` : ""; };
 export const catalogIdsOf = (rms: RM[]) => [...new Set(rms.filter((r) => r.courseKey.startsWith("c:")).map((r) => r.courseKey.slice(2)))];
 /** Apply the catalog's merge resolution ({id: survivorId}). A round without an id joins the ONE catalog course played under
  *  exactly its name AND its town; a name alone proves nothing, and with two candidates it stays on its own. */
@@ -177,8 +178,9 @@ export function filterRounds(rms: RM[], f: StatsFilter, now: number): RM[] {
   const from = f.range === "all" ? 0 : now - Number(f.range) * 86400000;
   return rms.filter((r) => (f.range === "all" || (r.date && r.date >= from))
     && (f.kind === "all" || r.source === f.kind)
-    && (!f.course || r.courseKey === f.course || (!/^[cn]:/.test(f.course) && r.courseName === f.course))); // a plain name = that name (older saved filters)
+    && (!f.course || r.courseKey === f.course)); // the course itself, never a name
 }
+const dayOf = (t: number) => (t ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "date not recorded");
 // Options that actually have data (so a filter never offers an always-empty choice).
 export function filterOptions(rms: RM[]): { kinds: KindKey[]; courses: { key: string; label: string; rounds: number }[] } {
   const kinds = new Set<KindKey>(); const courses = new Map<string, { label: string; date: number; rounds: number; where: string }>();
@@ -190,9 +192,10 @@ export function filterOptions(rms: RM[]): { kinds: KindKey[]; courses: { key: st
   }
   const list = [...courses.entries()].map(([key, v]) => ({ key, label: v.label, rounds: v.rounds })), town = (k: string) => courses.get(k)!.where;
   const dup = new Set(list.map((c) => c.label).filter((l, i, a) => a.indexOf(l) !== i));
-  // Two courses of one name are told apart by their towns; without a town, by the record.
+  // Two courses of one name are told apart by their towns; without a town, by the record; a round that has neither, by its day.
   const towns = list.filter((c) => dup.has(c.label)).map((c) => c.label + "|" + town(c.key)), once = (c: { key: string; label: string }) => !!town(c.key) && towns.filter((t) => t === c.label + "|" + town(c.key)).length === 1;
-  for (const [c, own] of list.map((c) => [c, once(c)] as const)) if (dup.has(c.label)) c.label = `${c.label} (${own ? town(c.key) : c.key.startsWith("c:") ? "course " + c.key.slice(-4) : "place not recorded"})`;
+  for (const [c, own] of list.map((c) => [c, once(c)] as const)) if (dup.has(c.label)) c.label = `${c.label} (${own ? town(c.key) : c.key.startsWith("c:") ? "course " + c.key.slice(-4) : dayOf(courses.get(c.key)!.date)})`;
+  const same = new Map<string, number>(); for (const c of list) { const k = same.get(c.label) || 0; same.set(c.label, k + 1); if (k) c.label += `, round ${k + 1}`; } // two such rounds on one day
   return { kinds: (["casual", "import", "league", "outing", "tournament", "cup"] as KindKey[]).filter((k) => kinds.has(k)), courses: list.sort((a, b) => a.label.localeCompare(b.label)) };
 }
 

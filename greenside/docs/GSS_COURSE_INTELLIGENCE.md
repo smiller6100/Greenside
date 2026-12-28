@@ -14,7 +14,9 @@ A club sees only its own events.
 **Which course, which holes.** One course and one layout at a time. A course is its catalog record (merged records count as one), or
 its name together with its town or position; two courses of one name in two towns are two, and a name alone joins nothing. A
 layout is the nines that were played: 18 holes, front, back, or the named nines in order. At a course with several named nines a
-round that does not say which one it was is listed by itself ("Nines not recorded"), never added to one of them.
+round that does not say which one it was is listed by itself ("Nines not recorded"), never added to one of them, nor to another
+round of the same tournament or league week: sharing an event does not prove the same course or holes. One group's league round can
+never reach the minimum, so it is counted as activity and not offered as a choice.
 
 **Events.** The event list holds every event at that course: outings, tournaments (all rounds as one), final league weeks,
 scrambles and other team events, and Ryder Cups. Those without a golfer's own scorecard say so and show no average.

@@ -38,8 +38,9 @@ function sweep(sql: any, now: number) {
   // A finished Mapping Center task finishes its issue here too, so the answer stays when that task's record expires.
   sql.exec("UPDATE issue_group SET status = 'resolved', closed_at = ? WHERE status != 'resolved' AND cid IS NOT NULL AND EXISTS (SELECT 1 FROM mc_task t WHERE t.cid = issue_group.cid AND t.hole = issue_group.hole AND t.layout = issue_group.layout AND t.code = CASE issue_group.cat WHEN 'map' THEN 'report-map' ELSE 'report-card' END AND t.status IN ('resolved','dismissed'))", now);
   sql.exec("DELETE FROM issue_item WHERE at < ?", now - LIMIT.itemDays * DAY);
-  // An issue whose reports have all gone keeps its counts and its place, and none of their words; a year later it goes too.
-  for (const g of sql.exec("SELECT id, cat, cid FROM issue_group WHERE kind = 'report' AND title != ('Reported: ' || cat) AND NOT EXISTS (SELECT 1 FROM issue_item i WHERE i.grp = issue_group.id)").toArray()) sql.exec("UPDATE issue_group SET title = ?, course = CASE WHEN cid IS NULL THEN NULL ELSE course END WHERE id = ?", "Reported: " + g.cat, g.id);
+  // An issue holds nothing a person wrote or typed: its title, and a course or nine the catalog does not know, are read from a
+  // report that is still here (`words`). With none left it keeps its counts and its place, and a year later it goes too.
+  sql.exec("UPDATE issue_group SET title = '', course = CASE WHEN cid IS NULL THEN NULL ELSE course END, nine = CASE WHEN review IS NULL THEN nine ELSE NULL END WHERE kind = 'report' AND (title != '' OR (cid IS NULL AND course IS NOT NULL) OR (review IS NOT NULL AND nine IS NOT NULL))");
   drop("kind = 'report' AND last_at < ? AND NOT EXISTS (SELECT 1 FROM issue_item i WHERE i.grp = issue_group.id)", now - LIMIT.emptyDays * DAY);
   sql.exec("DELETE FROM issue_log WHERE at < ?", now - LIMIT.logDays * DAY);
   sql.exec("DELETE FROM issue_shot WHERE at < ? OR ref NOT IN (SELECT ref FROM issue_item) OR ref NOT IN (SELECT ref FROM issue_shot ORDER BY at DESC LIMIT ?)", now - LIMIT.shotDays * DAY, LIMIT.shots);
@@ -100,7 +101,7 @@ function file(sql: any, host: McHost, b: any, now: number): Response {
   // The same issue: the same kind of problem at the same physical hole; the same fault on the same screen; or the same screen and words.
   const k = fault ? `fault|${sig}|${diag.screen || ""}` : pl && (course || pl.name) ? `${cat}|${pl.key}` : `${cat}|${diag.screen || ""}|${digest(print(text))}`;
   let g = one(sql, "SELECT * FROM issue_group WHERE k = ?", k);
-  if (!g) { sql.exec("INSERT INTO issue_group (k, kind, cat, cid, course, layout, hole, nine, at_hole, review, screen, title, status, first_at, last_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?)", k, fault ? "fault" : "report", cat, course ? course.id : null, pl?.name || null, pl?.layout || "", pl?.hole || 0, pl?.nine || null, pl?.at || null, pl?.review || null, diag.screen || "", fault ? sig : text.split("\n")[0].slice(0, 120), now, now); g = one(sql, "SELECT * FROM issue_group WHERE k = ?", k); log(sql, g.id, now, "system", "opened"); }
+  if (!g) { sql.exec("INSERT INTO issue_group (k, kind, cat, cid, course, layout, hole, nine, at_hole, review, screen, title, status, first_at, last_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?)", k, fault ? "fault" : "report", cat, course ? course.id : null, course ? pl!.name : null, pl?.layout || "", pl?.hole || 0, pl?.review ? null : pl?.nine || null, pl?.at || null, pl?.review || null, diag.screen || "", fault ? sig : "", now, now); g = one(sql, "SELECT * FROM issue_group WHERE k = ?", k); log(sql, g.id, now, "system", "opened"); }
   const twin = !fault && who ? one(sql, "SELECT ref FROM issue_item WHERE grp = ? AND who = ? AND body = ? AND at > ?", g.id, who, text, now - DAY) : null; if (twin) return J({ ok: true, ref: twin.ref, existing: true });
   const builds = [...new Set([diag.version && diag.build ? `${diag.version} ${diag.build}` : diag.version || "", ...String(g.builds || "").split("\n")].filter(Boolean))].slice(0, 5).join("\n");
   if (bug?.spot) sql.exec("UPDATE issue_group SET spots = ? WHERE id = ?", [...new Set([`${diag.build || diag.version || "unknown build"}: ${bug.file} ${bug.spot}`, ...String(g.spots || "").split("\n")].filter(Boolean))].slice(0, 5).join("\n"), g.id);
@@ -109,7 +110,6 @@ function file(sql: any, host: McHost, b: any, now: number): Response {
   if (g.status === "resolved" && mapping) sql.exec("UPDATE issue_group SET status = 'open', closed_at = NULL WHERE id = ?", g.id); // its task reopens below, unless a person dismissed it
   let ref = "";
   if (!fault) {
-    if (String(g.title).startsWith("Reported: ")) sql.exec("UPDATE issue_group SET title = ?, course = COALESCE(course, ?) WHERE id = ?", text.split("\n")[0].slice(0, 120), pl?.name || null, g.id);
     const a = new Uint8Array(6); crypto.getRandomValues(a); ref = [...a].map((x) => "23456789ABCDEFGHJKMNPQRSTUVWXYZ"[x % 31]).join("");
     const shot = b.shot instanceof Uint8Array ? b.shot : null; if (shot) sql.exec("INSERT INTO issue_shot (ref, at, data) VALUES (?,?,?)", ref, now, shot);
     sql.exec("INSERT INTO issue_item (ref, grp, at, who, body, diag, shot) VALUES (?,?,?,?,?,?,?)", ref, g.id, now, who, text, JSON.stringify(diag), shot ? 1 : 0);
@@ -132,12 +132,18 @@ export function issuesDO(sql: any, host: McHost, b: any): Response {
   // A course issue is in the state of its Mapping Center task: the newest one of its kind on that hole.
   const code = "CASE g.cat WHEN 'map' THEN 'report-map' WHEN 'card' THEN 'report-card' ELSE '' END", T = `LEFT JOIN mc_task t ON t.cid = g.cid AND t.code = ${code} AND t.hole = g.hole AND t.layout = g.layout AND g.review IS NULL`;
   const ST = "CASE WHEN t.id IS NULL THEN g.status WHEN t.status = 'in-progress' THEN 'investigating' WHEN t.status = 'open' THEN 'open' ELSE 'resolved' END";
-  const out = (g: any) => ({ id: Number(g.id), kind: g.kind, cat: g.cat, title: String(g.title).startsWith("Reported: ") ? `${catLabel(g.cat)} problem` : g.title, course: g.course || null, cid: g.cid || null, layout: g.layout || null, hole: Number(g.hole) || null, place: !Number(g.hole) ? null : g.nine ? `${g.nine} ${g.at_hole}` : String(g.hole), review: g.review || null, screen: g.screen || "", status: g.st, n: Number(g.n), people: Number(g.people), days: Number(g.days), firstAt: Number(g.first_at), lastAt: Number(g.last_at), reopened: (Number(g.reopened) || 0) + (Number(g.t_re) || 0), builds: String(g.builds || "").split("\n").filter(Boolean), spots: String(g.spots || "").split("\n").filter(Boolean), sync: g.sync || null, task: g.tid ? Number(g.tid) : null });
+  // The words of an issue: those of its oldest report that is still kept, or none.
+  const words = (g: any): { title: string; course: string | null; nine: string | null } => {
+    const i = g.kind === "report" ? one(sql, "SELECT body, diag FROM issue_item WHERE grp = ? ORDER BY at, ref LIMIT 1", g.id) : null; if (!i) return { title: g.kind === "report" ? `${catLabel(g.cat)} problem` : g.title, course: g.course || null, nine: g.nine || null };
+    let d: IssueDiag = {}; try { d = JSON.parse(i.diag || "{}"); } catch { /* an unreadable detail is no detail */ }
+    return { title: String(i.body).split("\n")[0].slice(0, 120), course: g.course || (["map", "card"].includes(g.cat) ? d.course : null) || null, nine: g.nine || (g.review ? onNine(d)?.nine : null) || null };
+  };
+  const out = (g: any, w = words(g)) => ({ id: Number(g.id), kind: g.kind, cat: g.cat, title: w.title, course: w.course, cid: g.cid || null, layout: g.layout || null, hole: Number(g.hole) || null, place: !Number(g.hole) ? null : w.nine ? `${w.nine} ${g.at_hole}` : String(g.hole), review: g.review || null, screen: g.screen || "", status: g.st, n: Number(g.n), people: Number(g.people), days: Number(g.days), firstAt: Number(g.first_at), lastAt: Number(g.last_at), reopened: (Number(g.reopened) || 0) + (Number(g.t_re) || 0), builds: String(g.builds || "").split("\n").filter(Boolean), spots: String(g.spots || "").split("\n").filter(Boolean), sync: g.sync || null, task: g.tid ? Number(g.tid) : null });
   const pick = `SELECT g.*, t.id AS tid, t.reopened AS t_re, ${ST} AS st FROM issue_group g ${T}`;
   if (op === "list") {
     const view = ["open", "resolved", "faults", "sync"].includes(b.view) ? b.view : "open", count = (w: string) => n(sql, `SELECT COUNT(*) AS c FROM (${pick}) WHERE ${w}`);
     const SYNC = "st != 'resolved' AND (cat = 'scoring' OR sync IS NOT NULL)", where = view === "sync" ? SYNC : view === "faults" ? "kind = 'fault' AND st != 'resolved'" : view === "resolved" ? "st = 'resolved'" : "kind = 'report' AND st != 'resolved'";
-    const rows = sql.exec(`SELECT * FROM (${pick}) WHERE ${where} ORDER BY ${view === "resolved" ? "" : "(people > 1 OR days > 1) DESC, "}last_at DESC LIMIT 100`).toArray().map(out);
+    const rows = sql.exec(`SELECT * FROM (${pick}) WHERE ${where} ORDER BY ${view === "resolved" ? "" : "(people > 1 OR days > 1) DESC, "}last_at DESC LIMIT 100`).toArray().map((g: any) => out(g));
     const task = (codes: string) => n(sql, `SELECT COUNT(*) AS c FROM mc_task WHERE status IN ('open','in-progress') AND code IN (${codes})`);
     return J({ ok: true, view, issues: rows, total: count(where), keep: LIMIT, counts: { open: count("kind = 'report' AND st != 'resolved'"), faults: count("kind = 'fault' AND st != 'resolved'"), sync: count(SYNC), mapping: n(sql, "SELECT COUNT(*) AS c FROM mc_task WHERE status IN ('open','in-progress') AND code NOT IN ('provider-outage','provider-failing')"), provider: task("'provider-outage','provider-failing'") } });
   }

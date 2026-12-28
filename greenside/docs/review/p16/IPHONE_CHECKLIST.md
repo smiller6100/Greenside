@@ -9,6 +9,7 @@
 | 1 | Finish a round, or open one from History | The score is first, then what went well and what cost shots. Nothing is said twice |
 | 2 | Press Scorecard under the score | The card comes into view at once |
 | 3 | Open a nine-hole round, a round you stopped early and a simulator round | None of them is compared with your 18-hole rounds |
+| 3a | In My Stats, look at a round where you skipped some holes | It is named under "Partial round". It is not your "Lowest 9" and not in the averages; its holes still count in the figures below |
 | 4 | Press Round statistics | The figures open. What you did not record says so; it is not 0 |
 | 5 | In a round, open the hole tools, Report an issue. Choose Map, write a few words, open "Sent with it" | It shows the course and the hole you are on. Your name and location are not there |
 | 6 | Add a screenshot from your photos | One short text says what it can show, who can open it and for how long. The X removes it |

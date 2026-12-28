@@ -11,7 +11,7 @@
 // What is compared with what
 //   - One course and one layout at a time, by the shared identity rules (lib/playedLayout): the catalog id with merges
 //     resolved, else name AND town; named nines by name. A round whose course or nines cannot be established stays on its
-//     own under its event and is never added to another.
+//     own: not with another of that name, not with another round of its tournament, not with another group of its league week.
 //   - Own ball only (paceReport.eligibleCards): no scramble, no foursomes, no team card, at least half the holes.
 //   - Round averages come from complete cards only. Over or under par is always against the par of the golfer's own tee.
 //   - A card counts once it is complete or its event is a day old, and once however many events it was entered in.
@@ -46,10 +46,11 @@ export type IntelQuery = { from: number; to: number; tz?: string; course?: strin
 const DAY = 86400000, norm = (v: unknown) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const r1 = (x: number) => Math.round(x * 10) / 10, r2 = (x: number) => Math.round(x * 100) / 100;
 const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((t, x) => t + f(x), 0);
-/** Where a round belongs. What cannot be established belongs to its own event ("u:<event>"), never to a guess. */
-function placeOf(st: any, event: string, canon: Record<string, string>, nines: Record<string, number>): { course: string; label: string; where: string; layout: string; layoutLabel: string; L: PlayedLayout } {
+/** Where a round belongs. What cannot be established belongs to that one round ("u:<round>"): the rounds of one event may
+ *  well have been played on different courses or nines, so sharing an event proves nothing. */
+function placeOf(st: any, round: string, canon: Record<string, string>, nines: Record<string, number>): { course: string; label: string; where: string; layout: string; layoutLabel: string; L: PlayedLayout } {
   const c = courseIdent(st, canon), L = playedLayout(st, c.key.startsWith("c:") ? nines[c.key.slice(2)] || 0 : 0), none = L.key === "none";
-  return { course: c.known ? c.key : "u:" + event, label: String(st?.courseName || "Course"), where: String(st?.courseWhere || ""), layout: none ? "" : L.known ? L.key : "u:" + event, layoutLabel: L.label, L };
+  return { course: c.known ? c.key : "u:" + round, label: String(st?.courseName || "Course"), where: String(st?.courseWhere || ""), layout: none ? "" : L.known ? L.key : "u:" + round, layoutLabel: L.label, L };
 }
 const eventOf = (r: IntelRoundIn) => String(r.state?.tourParent || r.code); // a tournament's later rounds are the same event
 const whenOf = (r: IntelRoundIn) => Number(r.startsAt) || Number(r.createdAt) || Number(r.state?.createdAt) || 0;
@@ -60,7 +61,7 @@ export function cardsOf(rounds: IntelRoundIn[], canon: Record<string, string>, n
   for (const r of rounds) {
     const st: any = r.state || {}, src = normSource(r.src);
     if (r.paceOnly || r.simulated || r._club || (src !== "outing" && src !== "tournament")) continue;
-    const event = eventOf(r), at0 = placeOf(st, event, canon, nines), L = at0.L, at = whenOf(r), over = !!r.ended || at < now - DAY; if (!L.holes.length) continue;
+    const event = eventOf(r), at0 = placeOf(st, r.code, canon, nines), L = at0.L, at = whenOf(r), over = !!r.ended || at < now - DAY; if (!L.holes.length) continue;
     for (const c of eligibleCards(r)) {
       const p = (st.players || []).find((x: any) => x.id === c.pid) || {}, own = holesFor<any>(st, c.pid), stats = st.stats?.[c.pid] || {}, holes: HoleFact[] = [];
       L.holes.forEach((h, i) => {
@@ -84,7 +85,7 @@ export function leagueCards(weeks: LeagueWeek[], canon: Record<string, string>, 
   for (const w of weeks) for (const c of w.cards) {
     if (seen.has(c.ref)) continue; seen.add(c.ref);
     // The course and nines of the round itself; a card filed before those were kept has the week's.
-    const at = placeOf(weekPlace(w, c), w.event, canon, nines), L = at.L, holes: HoleFact[] = [];
+    const at = placeOf(weekPlace(w, c), `${w.event}:${c.ref.split(":")[0]}`, canon, nines), L = at.L, holes: HoleFact[] = [];
     L.holes.forEach((h, i) => { const s = Number(c.scores[i]); if (Number.isInteger(s) && s >= 1 && s <= 20 && h.par >= 3 && h.par <= 6) holes.push({ pid: h.pid, num: h.num, nine: h.nine, par: h.par, s, putts: null, gir: null, fw: null }); });
     if (holes.length * 2 < L.holes.length || !holes.length) continue;
     out.push({ src: "league", event: w.event, ref: c.ref, at: w.at, who: c.who || "n:" + norm(c.nm), nm: norm(c.nm) || c.ref, course: at.course, label: at.label, where: at.where, layout: at.layout, layoutLabel: at.layoutLabel, lay: L.holes, tee: c.tee, hcp: c.hcp, size: L.holes.length, holes });
@@ -128,7 +129,7 @@ export function buildCourseIntel(input: { rounds: IntelRoundIn[]; weeks: LeagueW
   const rounds = input.rounds.filter((r) => !r.simulated && inRange(whenOf(r))), weeks = input.weeks.filter((w) => inRange(w.at));
   const own = cardsOf(rounds, canon, input.now, nines), all0 = [...own, ...leagueCards(weeks, canon, own, nines)];
   const isOwn = (r: IntelRoundIn) => !r.paceOnly || (!!r._club && normSource(r.src) === "cup"); // a club league in play is counted by its final weeks
-  const rc0 = rounds.map((r) => { const { L, ...p } = placeOf(r.state, eventOf(r), canon, nines); return { r, ...p, lay: L.holes, src: normSource(r.src), event: eventOf(r), own: isOwn(r) }; }).filter((x) => x.own || !(x.course.startsWith("u:") || x.layout.startsWith("u:"))); // a shared round that cannot be placed is only counted
+  const rc0 = rounds.map((r) => { const { L, ...p } = placeOf(r.state, r.code, canon, nines); return { r, ...p, lay: L.holes, src: normSource(r.src), event: eventOf(r), own: isOwn(r) }; }).filter((x) => x.own || !(x.course.startsWith("u:") || x.layout.startsWith("u:"))); // a shared round that cannot be placed is only counted
   // A round without a catalog id joins the ONE course played under exactly its name and its town. A name alone never does.
   const ids = new Map<string, Set<string>>(); for (const c of [...all0, ...rc0]) if (c.course.startsWith("c:")) { const k = nameTown(c.label, c.where); if (k) (ids.get(k) || ids.set(k, new Set()).get(k)!).add(c.course); }
   const joined = <T extends { course: string; label: string; where: string }>(c: T): T => { const s = c.course.startsWith("n:") ? ids.get(nameTown(c.label, c.where)) : null; return s && s.size === 1 ? { ...c, course: [...s][0] } : c; };
@@ -143,13 +144,18 @@ export function buildCourseIntel(input: { rounds: IntelRoundIn[]; weeks: LeagueW
   const names = new Map<string, string>(), days = new Map<number, string>(), day = (t: number) => days.get(t) ?? days.set(t, bucketOf(t, "day", q.tz).label).get(t)!, whens = new Map<string, number>();
   for (const x of rc) if (x.own) { if (!names.has(x.event) || x.r.code === x.event) names.set(x.event, x.src === "cup" ? "Ryder Cup" : x.r.name || x.event); whens.set(x.event, Math.max(whens.get(x.event) || 0, whenOf(x.r))); }
   for (const w of weeks) { names.set(w.event, w.name); whens.set(w.event, w.at); }
-  const courses = opts([...all.map((c) => ({ k: c.course, label: c.label, n: 1, more: c.where || names.get(c.event) })), ...rc.map((x) => ({ k: x.course, label: x.label, n: 0, more: x.where || names.get(x.event) }))]);
+  // A round that stays on its own is told apart by its own name and day. One group's league round can never hold enough
+  // golfers for a figure: it is counted in the club's activity and is not offered here, unless there is nothing else.
+  const rn = new Map(rc.map((x) => [x.r.code, x.r.name || ""])), lone = (event: string, code: string, at: number) => [rn.get(code) || names.get(event), day(at)].filter(Boolean).join(", ");
+  const held = new Map<string, number>(); for (const c of all) for (const k of new Set([c.course, c.layout])) held.set(k, (held.get(k) || 0) + 1);
+  const thin = (c: Card, k: string) => c.src === "league" && k.startsWith("u:") && held.get(k)! < MIN.cards, orOne = <T,>(l: T[], few: T[]) => (l.length ? l : few.slice(0, 1));
+  const courses = opts([...orOne(all.filter((c) => !thin(c, c.course)), rc.length ? [] : all).map((c) => ({ k: c.course, label: c.label, n: 1, more: c.course.startsWith("u:") ? lone(c.event, c.ref.split(":")[0], c.at) : c.where })), ...rc.map((x) => ({ k: x.course, label: x.label, n: 0, more: x.course.startsWith("u:") ? lone(x.event, x.r.code, whenOf(x.r)) : x.where }))]);
   const course = keep(q.course, courses);
   const atC = all.filter((c) => c.course === course), rcC = rc.filter((x) => x.course === course);
-  const layouts = opts([...atC.map((c) => ({ k: c.layout, label: c.layoutLabel, n: 1, more: names.get(c.event) })), ...rcC.map((x) => ({ k: x.layout, label: x.layoutLabel, n: 0, more: names.get(x.event) }))]);
+  const layouts = opts([...orOne(atC.filter((c) => !thin(c, c.layout)), rcC.length ? [] : atC).map((c) => ({ k: c.layout, label: c.layoutLabel, n: 1, more: lone(c.event, c.ref.split(":")[0], c.at) })), ...rcC.map((x) => ({ k: x.layout, label: x.layoutLabel, n: 0, more: lone(x.event, x.r.code, whenOf(x.r)) }))]);
   const layout = keep(q.layout, layouts), src = q.src || "", inSrc = (s: PaceSource) => !src || s === src;
   const atL = atC.filter((c) => c.layout === layout), rcL = rcC.filter((x) => x.layout === layout), ev1 = (e: string) => ({ k: e, label: names.get(e) || e, more: whens.has(e) ? day(whens.get(e)!) : "" });
-  const events = opts([...atL.map((c) => ({ ...ev1(c.event), n: 1 })), ...rcL.filter((x) => x.own).map((x) => ({ ...ev1(x.event), n: 0 })), ...wk.filter((w) => w.course === course && !all.some((c) => c.event === w.event)).map((w) => ({ ...ev1(w.event), n: 0 }))]);
+  const events = opts([...atL.map((c) => ({ ...ev1(c.event), n: 1 })), ...rcL.filter((x) => x.own).map((x) => ({ ...ev1(x.event), n: 0 })), ...wk.filter((w) => w.course === course && !all.some((c) => c.event === w.event && !thin(c, c.layout))).map((w) => ({ ...ev1(w.event), n: 0 }))]);
   const event = q.event && (events.some((e) => e.key === q.event) || names.has(q.event)) ? q.event : "";
   const picked = (x: { src: PaceSource; event: string }) => inSrc(x.src) && (!event || x.event === event), cs = atL.filter(picked), hs = flat(cs), done = cs.filter(full), rcS = rcL.filter(picked);
 

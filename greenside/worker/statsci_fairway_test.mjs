@@ -112,7 +112,7 @@ const byKind = (k) => S.filterRounds(rms, { range: "all", kind: k, course: "" },
 ok(byKind("league").left === 1 && byKind("league").opps === 6, "C: Format=League → the league-linked round only");
 ok(byKind("import").left === 3 && byKind("tournament").right === 2 && byKind("casual").opps === 0, "C: Format=Imported / Tournament narrow correctly; no casual duplicate of the league round");
 ok(S.filterRounds(rms, { range: "30", kind: "all", course: "" }, now).length === 2, "C: Dates=Last 30 days drops the 40-day-old import");
-ok(S.filterRounds(rms, { range: "all", kind: "all", course: "Blackwolf Run" }, now).length === 1, "C: Course filter");
+ok(S.filterRounds(rms, { range: "all", kind: "all", course: rms.find((r) => r.courseName === "Blackwolf Run").courseKey }, now).length === 1, "C: Course filter");
 ok(S.historyForDisplay(stored, "prod").filter((r) => r.code === "EV1").length === 1 && S.historyForDisplay(stored, "prod").filter((r) => r.code === "TR1").length === 1,
   "C: History shows the everyday/league round once and the corrected tournament round once");
 

@@ -36,7 +36,7 @@ const sc = (arr) => Object.fromEntries(arr.map((v, i) => [i + 1, v]));
 const evStats = { 1: { fir: true, putts: 2 }, 2: { fir: true, putts: 2 }, 3: { fir: true, putts: 2 }, 4: { fir: false, fwMiss: "L", putts: 2 },
   5: { fir: false, fwMiss: "R", putts: 1 }, 6: { putts: 2 }, 7: { fir: false, putts: 3 }, 8: { putts: 2 }, 9: { fir: true, putts: 2 } };
 const evScores = sc([4, 5, 3, 5, 4, 3, 6, 5, 4]);
-const everydayLocal = { code: "R_EVERY", me: "p1", courseName: "Wanaki Golf Course", name: "Wanaki Golf Course", course, scores: { p1: evScores }, stats: { p1: evStats },
+const everydayLocal = { code: "R_EVERY", me: "p1", courseName: "Wanaki Golf Course", courseWhere: "Menomonee Falls, WI", name: "Wanaki Golf Course", course, scores: { p1: evScores }, stats: { p1: evStats },
   source: "casual", env: "prod", eventId: "-", endedAt: now - 5 * DAY, savedAt: now - 5 * DAY };
 // The SAME played round, league-linked: the authoritative server copy (rev + finalized lifecycle + league association).
 const everydayLeague = { ...everydayLocal, source: "league", eventId: "LG1", associations: ["LG1"], rev: now - 4 * DAY, lifecycle: "finalized" };
@@ -51,7 +51,7 @@ const tStats = { 1: { fir: true }, 2: { fir: true }, 4: { fir: true }, 5: { fir:
 const tour = { code: "R_TOUR", me: "p1", courseName: "Cedar Ridge Golf Club", name: "Riverside Club Championship", tournament: { name: "Riverside Club Championship", rounds: 1, round: 1 },
   course, scores: { p1: sc([4, 4, 3, 5, 4, 3, 5, 5, 4]) }, stats: { p1: tStats }, source: "tournament", env: "prod", eventId: "T1", rev: now - 2 * DAY, lifecycle: "finalized", endedAt: now - 2 * DAY };
 // Old everyday round (200 days ago) @ Wanaki: opps 2 (hit 1, right 1).
-const old = { code: "R_OLD", me: "p1", courseName: "Wanaki Golf Course", name: "Wanaki Golf Course", course, scores: { p1: sc([5, 5, 4, 6, 5, 4, 5, 6, 5]) },
+const old = { code: "R_OLD", me: "p1", courseName: "Wanaki Golf Course", courseWhere: "Menomonee Falls, WI", name: "Wanaki Golf Course", course, scores: { p1: sc([5, 5, 4, 6, 5, 4, 5, 6, 5]) },
   stats: { p1: { 1: { fir: true }, 2: { fir: false, fwMiss: "R" } } }, source: "casual", env: "prod", eventId: "-", endedAt: now - 200 * DAY, savedAt: now - 200 * DAY };
 // NEVER counted: scramble team ball (all fairways hit), provisional managed copy, test-env round.
 const allHit = Object.fromEntries(PARS.map((_, i) => [i + 1, { fir: true }]));

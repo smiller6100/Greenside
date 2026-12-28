@@ -14,7 +14,8 @@ GitHub's machine; both reproduced, both corrected on development. Checked live, 
 
 First candidate `6467819`; the independent review asked for five groups of corrections before release. All five are done on development;
 root causes, corrections and proof: `docs/review/p16/PACKAGE16_PHASE_A.md`, "Review corrections". It holds the released S1 and the
-fixes for S2 and S4 to S7. Phase B and C are plans only: `docs/ROADMAP_FUTURE.md`.
+fixes for S2 and S4 to S8. The second review (of `95e60a3`) asked for three more: incomplete rounds, courses and layouts nobody can identify,
+and issue titles; done, same document, "Final corrections". Phase B and C are plans only: `docs/ROADMAP_FUTURE.md`.
 **Waiting for the owner:** review of the corrected candidate, authorization to release it, and which of Phase B or C starts first.
 
 ## Package 15 is LIVE (2026-12-28, owner authorized `bb872ce`)

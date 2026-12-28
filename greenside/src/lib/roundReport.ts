@@ -7,7 +7,8 @@
 //
 //   - Compared with: the golfer's own rounds played BEFORE this one, in the same place (outdoor with outdoor, simulator
 //     with simulator), so a report never changes because of a later round. The most recent RECENT of them are "usual".
-//   - EVERY comparison, scores and statistics alike, is 18 with 18 and 9 with 9, own ball at stroke play. A partial round, a
+//   - EVERY comparison, scores and statistics alike, is 18 with 18 and 9 with 9, own ball at stroke play. A partial round (nine
+//     scattered holes are one: personalStats.roundKindOf), a
 //     match (holes are conceded) and an unconfirmed result have their own figures and no "usual"; matches are never part of it.
 //   - "Usual" needs MIN_ROUNDS such rounds that recorded that very thing, and enough chances in them (Facet.prior). A
 //     difference is only said when it is larger than this golfer's normal round to round change.
@@ -45,8 +46,12 @@ const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? o
 export const toParText = (n: number, d = 0) => { const v = Number(n.toFixed(d)); return v === 0 ? "E" : v > 0 ? `+${v.toFixed(d)}` : v.toFixed(d); };
 const num = (n: number) => String(Number(n.toFixed(1)));
 const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((t, x) => t + f(x), 0);
-/** The holes a round was played on, with their pars. "" when it is not known which holes they were. */
-const cardOf = (r: any, key: string, nines: Record<string, number>) => { const L = playedLayout({ ...r, course: holesFor<any>(r, String(r.me)) }, key.startsWith("c:") ? nines[key.slice(2)] || 0 : 0); return { sig: L.known ? `${L.key}|${L.holes.map((h) => `${h.pid}=${h.par}`).join()}` : "", label: L.label }; };
+/** The holes a round was PLAYED on, with their pars: the front nine of an eighteen is not its back nine. "" when it is not known
+ *  which holes they were. */
+const cardOf = (r: any, key: string, nines: Record<string, number>) => {
+  const L = playedLayout({ ...r, course: holesFor<any>(r, String(r.me)) }, key.startsWith("c:") ? nines[key.slice(2)] || 0 : 0), sc = (r.scores || {})[String(r.me)] || {}, on = L.holes.filter((h) => sc[h.num] != null && sc[h.num] !== "");
+  return { sig: L.known ? on.map((h) => `${h.pid}=${h.par}`).join() : "", label: on.length === L.holes.length ? L.label : playedLayout({ course: on.map((h) => ({ num: h.num, par: h.par, nine: h.nine || undefined })) }).label };
+};
 
 /** One thing that can be compared: what this round had, out of how many chances. min: chances needed in this round;
  *  prior: in the earlier ones together; least: the smallest difference worth a line. */
@@ -143,7 +148,7 @@ export function buildRoundReport(raw: RoundRecord, all: RoundRecord[], canon: Re
   const auto = sim && r.sim.putting === "auto", missing: string[] = [];
   if (!me.puttsN && !auto) missing.push("Putts"); else if (!auto && me.puttsN < me.hp) missing.push(`Putts on ${plural(me.hp - me.puttsN, "hole")}`);
   if (tees && !me.fw.opps) missing.push("Fairways"); else if (me.fw.unrecorded + me.fw.invalid > 0) missing.push(`Fairways on ${plural(me.fw.unrecorded + me.fw.invalid, "hole")}`);
-  if (me.hp < onCard) missing.push(`Scores on ${plural(onCard - me.hp, "hole")}`);
+  if (me.kind === "partial" && me.hp < onCard) missing.push(`Scores on ${plural(onCard - me.hp, "hole")}`);
   // Net is the round's own net (its handicap mode and the strokes it gave), and only when a handicap was really set.
   const p = (r.players || []).find((x: any) => x.id === r.me), st = !sim && !match && r.handicapMode !== "gross" && p && p.hcp != null && !hcpUnset(p) ? computeStandings(r, "net").find((x) => x.id === r.me) : null;
   return {

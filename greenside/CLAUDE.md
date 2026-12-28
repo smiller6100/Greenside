@@ -120,7 +120,8 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
   request, repeats included, is authorized before it says or does anything; a preview changes nothing; and the app never
   says "nothing was deleted" when it does not know.
 - **A course is its record, or its name together with its place; never its name alone.** A layout is the nines that were played
-  (`src/lib/playedLayout.ts`): White 3 is not Red 3. What cannot be told apart is kept apart, never guessed, for every course.
+  (`src/lib/playedLayout.ts`): White 3 is not Red 3. What cannot be told apart is kept apart, each round
+  by itself (sharing a name or an event proves nothing), never guessed, for every course. A complete round is whole nines of the card (`wholeHoles`).
 - **A figure needs its evidence:** five different rounds (and for a club three golfers) that recorded that very thing. Holes are the
   denominator, never the rounds. Below that nothing is shown as a figure, and unknown is never 0.
 - **Consent and staff access are read last,** after every other wait and right before the answer. A screen that is refused, or whose
