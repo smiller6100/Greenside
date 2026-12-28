@@ -5,7 +5,7 @@ import { APP_VERSION, buildId } from "./appVersion";
 import { cleanDiag, faultOf, screenOf, type IssueCat, type IssueDiag } from "./issueShape";
 import { authHeaders } from "./account";
 
-type Noted = Pick<IssueDiag, "course" | "courseId" | "layout" | "hole" | "map" | "sync">;
+type Noted = Pick<IssueDiag, "course" | "courseId" | "layout" | "nines" | "hole" | "map" | "sync">;
 let noted: Noted = {};
 export const noteDiag = (d: { [K in keyof Noted]: Noted[K] | null }) => { noted = { ...noted, ...(d as Noted) }; };
 /** A screen that closes takes its own facts with it. */
@@ -34,10 +34,11 @@ export async function sendReport(b: { cat: string; text: string; diag: IssueDiag
   } catch { return { ok: false, message: "You are offline. Send it when you have a signal." }; }
 }
 
-/** The app's own errors: the same one once per session, three at most, never while offline. The server only counts them. */
+/** The app's own errors: the same one once per session, three at most, never while offline. The error's own message stays
+ *  on the phone (issueShape faultOf); the server only counts what kind it was and where in the app. */
 export function installFaults() {
   const seen = new Set<string>();
-  const note = (e: any) => { try { const sig = faultOf(e); if (!sig || seen.has(sig) || seen.size >= 3 || !navigator.onLine) return; seen.add(sig); const { version, build, screen, device, browser } = readDiag(); void fetch("/api/issues/fault", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ sig, diag: { version, build, screen, device, browser } }) }).catch(() => {}); } catch { /* */ } };
+  const note = (e: any) => { try { const f = faultOf(e), sig = JSON.stringify(f); if (!f || seen.has(sig) || seen.size >= 3 || !navigator.onLine) return; seen.add(sig); const { version, build, screen, device, browser } = readDiag(); void fetch("/api/issues/fault", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ fault: f, diag: { version, build, screen, device, browser } }) }).catch(() => {}); } catch { /* */ } };
   window.addEventListener("error", (e) => { if (e.error) note(e.error); });
   window.addEventListener("unhandledrejection", (e) => { if (e.reason instanceof Error) note(e.reason); });
 }

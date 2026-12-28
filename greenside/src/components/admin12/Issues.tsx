@@ -5,16 +5,17 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRefresh } from "../../lib/refresh";
 import { askText } from "../ui/ask9";
-import { taskLink } from "./MappingCenter";
-import { diagText } from "../ReportIssue";
-import { catLabel, DIAG_LABEL } from "../../lib/issueShape";
+import { courseLink, taskLink } from "./MappingCenter";
+import { catLabel, diagRows } from "../../lib/issueShape";
 
 const VIEWS = [["open", "Reported"], ["sync", "Scoring and syncing"], ["faults", "App errors"], ["resolved", "Resolved"]] as const;
 const when = (t: number) => { try { return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
 const many = (n: number, one: string, more = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : more}`;
 const HIST: Record<string, string> = { opened: "First reported", returned: "Reported again after it was resolved", open: "Reopened", investigating: "Investigating", resolved: "Resolved", note: "Note" };
-const Chips = ({ i }: { i: any }) => <span className="cda-chips">{i.status === "investigating" && <span className="cda-chip warn">Investigating</span>}{i.status === "resolved" && <span className="cda-chip ok">Resolved</span>}{i.reopened > 0 && <span className="cda-chip bad">Came back{i.reopened > 1 ? ` ${i.reopened} times` : ""}</span>}{(i.people > 1 || i.days > 1) && <span className="cda-chip">Recurring</span>}{i.task && <span className="cda-chip">Mapping Center</span>}</span>;
-const where = (i: any) => [i.kind === "fault" ? "App error" : catLabel(i.cat), i.course && `${i.course}${i.hole ? `, hole ${i.hole}` : ""}`, i.kind === "fault" || !i.course ? i.screen : ""].filter(Boolean).join(" · ");
+const REVIEW: Record<string, [string, string]> = { course: ["Course not matched", "The course is not one the database knows, so no map task was made. If you can tell which course it is, correct it there."],
+  nine: ["Nine not known", "This course has named nines and the report does not say which one, so no map task was made for a guessed hole."], hole: ["Hole not on the card", "The scorecard has no such hole, so no map task was made."] };
+const Chips = ({ i }: { i: any }) => <span className="cda-chips">{i.status === "investigating" && <span className="cda-chip warn">Investigating</span>}{i.status === "resolved" && <span className="cda-chip ok">Resolved</span>}{i.reopened > 0 && <span className="cda-chip bad">Came back{i.reopened > 1 ? ` ${i.reopened} times` : ""}</span>}{(i.people > 1 || i.days > 1) && <span className="cda-chip">Recurring</span>}{i.task && <span className="cda-chip">Mapping Center</span>}{i.review && <span className="cda-chip warn">{REVIEW[i.review]?.[0]}</span>}</span>;
+const where = (i: any) => [i.kind === "fault" ? "App error" : catLabel(i.cat), i.course && `${i.course}${i.place ? `, ${/^\d/.test(i.place) ? "hole " : ""}${i.place}` : ""}`, i.kind === "fault" || !i.course ? i.screen : ""].filter(Boolean).join(" · ");
 
 export default function Issues({ adminKey, go, id, cards }: { adminKey: string; go: (to: string) => void; id?: string; cards: number | null }) {
   const [view, setView] = useState<string>("open"), [d, setD] = useState<any>(null), [one, setOne] = useState<any>(null), [msg, setMsg] = useState(""), [pics, setPics] = useState<Record<string, string>>({});
@@ -43,14 +44,16 @@ export default function Issues({ adminKey, go, id, cards }: { adminKey: string; 
         <p className="isu-sub">{where(i)}</p><Chips i={i} />
         {err}
         <div className="isu-acts">
-          {i.task ? <button className="primary" onClick={() => go(i.cat === "card" ? `course/${i.cid}` : taskLink({ cid: i.cid, layout: null, hole: i.hole || 0, code: "report-map", detail: i.title }, "active"))}>{i.cat === "card" ? "Open the course" : "Open the map"}</button>
+          {i.task ? <button className="primary" onClick={() => go(i.cat === "card" ? courseLink({ ...i, code: "report-card" }) : taskLink({ cid: i.cid, layout: i.layout, hole: i.hole || 0, code: "report-map", detail: i.title }, "active"))}>{i.cat === "card" ? "Open the course" : "Open the map"}</button>
             : <>{i.status === "open" && <button className="ghostbtn" onClick={() => void set("investigating")}>Investigate</button>}{i.status !== "resolved" ? <button className="primary" onClick={() => void set("resolved")}>Resolve</button> : <button className="ghostbtn" onClick={() => void set("open")}>Reopen</button>}</>}
         </div>
-        <dl className="isu-facts"><div><dt>{i.kind === "fault" ? "Times" : "Reports"}</dt><dd>{i.n.toLocaleString()}{i.kind !== "fault" && i.people > 1 ? ` from ${i.people} people` : ""}</dd></div><div><dt>Days seen</dt><dd>{i.days}</dd></div><div><dt>First</dt><dd>{when(i.firstAt)}</dd></div><div><dt>Last</dt><dd>{when(i.lastAt)}</dd></div>{i.builds.length > 0 && <div><dt>Versions</dt><dd>{i.builds.join(", ")}</dd></div>}</dl>
+        {i.review && <p className="hint left" data-testid="issue-review">{REVIEW[i.review]?.[1]}{i.cid && <> <button className="cda-link" onClick={() => go(`course/${i.cid}`)}>Open the course</button></>}</p>}
+        <dl className="isu-facts"><div><dt>{i.kind === "fault" ? "Times" : "Reports"}</dt><dd>{i.n.toLocaleString()}{i.kind !== "fault" && i.people > 1 ? ` from ${i.people} people` : ""}</dd></div><div><dt>Days seen</dt><dd>{i.days}</dd></div><div><dt>First</dt><dd>{when(i.firstAt)}</dd></div><div><dt>Last</dt><dd>{when(i.lastAt)}</dd></div>{i.builds.length > 0 && <div><dt>Versions</dt><dd>{i.builds.join(", ")}</dd></div>}{i.spots.length > 0 && <div><dt>Where in the app</dt><dd>{i.spots.join(", ")}</dd></div>}</dl>
+        {i.kind !== "fault" && !one.reports.length && <p className="hint left">The reports themselves are no longer kept.</p>}
         {one.reports.map((r: any) => (
           <section className="cda-panel isu-rep" key={r.ref} data-testid="issue-report"><div className="isu-rep-h"><b>{when(r.at)}</b><span>{r.ref}</span></div><p>{r.text}</p>
             {r.shot && (pics[r.ref] ? <img src={pics[r.ref]} alt="Screenshot sent with the report" /> : <button className="ghostbtn sm" onClick={() => void show(r.ref)}>Show screenshot</button>)}
-            <details className="ri-what"><summary>Details<ChevronRight size={16} aria-hidden /></summary><dl>{DIAG_LABEL.filter(([k]) => r.diag[k] != null).map(([k, l]) => <div key={k}><dt>{l}</dt><dd>{diagText(r.diag[k])}</dd></div>)}</dl></details>
+            <details className="ri-what"><summary>Details<ChevronRight size={16} aria-hidden /></summary><dl>{diagRows(r.diag).map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl></details>
           </section>))}
         {!i.task && one.log.length > 0 && <><h2>History</h2><ul className="cda-activity">{one.log.map((x: any, k: number) => <li key={k}><div><b>{HIST[x.op] || x.op}</b></div>{x.note && <p>{x.note}</p>}<span>{when(x.at)}{x.by !== "system" ? ` · ${x.by === "admin-key" ? "Admin password" : "Administrator"}` : ""}</span></li>)}</ul></>}
       </div>

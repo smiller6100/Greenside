@@ -30,6 +30,15 @@ service. The scorecard and GPS distances are never changed by it.
 | B9 | Elevation | Partial (the rule exists; no trusted source feeds it) | **Deferred** until a source is accepted, see below. Until then nothing is said about it |
 | B10 | Competition | Implemented (advice off where an event forbids it) | Extend the event's one switch to B4 and B8 |
 
+**Rules for B1, set by the Phase A review (not started)**
+
+- Shots are saved under the signed-in account from the first shot. Two golfers on one phone never share a distance.
+- **Shots already on a phone are never given to an account by themselves.** A round's shots are offered to the golfer only when
+  that account's own saved round has the same round and the same player; anything else stays on the phone, marked "not yours or
+  not known", counts in nobody's distances and can be deleted. No guess by name, phone or date.
+- It improves My Bag, the hole map and the caddie that exist. No new screen beside them. Camera Shot Tracker and Swing Sim stay
+  on this roadmap, not in Phase B.
+
 **Order:** B1, B2 with B3, B5, B8, then B4 with B7. B1 comes first because everything else learns from it, and because shots
 are being lost today. **Done when** the same golfer sees the same distances on two phones, a signed-out or shared phone shows
 nobody else's, and each suggestion can be repeated by hand from the rules on record.

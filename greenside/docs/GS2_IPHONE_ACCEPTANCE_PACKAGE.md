@@ -66,6 +66,9 @@ These items are live in production `921e9b8`. Use Journey O (O1–O12) in `docs/
 - [ ] **O11** Spectator link live, revocable.
 - [ ] **O12** Premium feel: note anything slow, cluttered, repeated or unpolished.
 
+## 7. Package 16, Phase A (NOT deployed yet; 15 min)
+After its release, use `docs/review/p16/IPHONE_CHECKLIST.md`. Package 15, live now: `docs/review/p15/IPHONE_CHECKLIST.md`.
+
 ## Not in this build (don't test)
 - **N12** Ryder Cup in personal Stats: built but switched off (`CUP_HISTORY`) until you ask for it.
 - Items in progress for review package 6 (Cup account-switch rebind, admin map claim screen, storage speed-ups).

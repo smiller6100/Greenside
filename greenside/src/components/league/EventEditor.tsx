@@ -35,7 +35,7 @@ export default function EventEditor({ season, ev, members, today, eventIds, onCl
   const [picker, setPicker] = useState(false);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [exM, setExM] = useState(""); const [exFrom, setExFrom] = useState(""); const [exTo, setExTo] = useState(""); const [exWhy, setExWhy] = useState("");
-  const onPick = (p: CoursePick) => { setCourse({ id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null, ...(p.teeCategory ? { teeCategory: p.teeCategory } : {}) }); setHoles(p.holes === 9 ? 9 : 18); };
+  const onPick = (p: CoursePick) => { setCourse({ id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null, ...(p.teeCategory ? { teeCategory: p.teeCategory } : {}), ...(p.nines?.length ? { nines: p.nines } : {}) }); setHoles(p.holes === 9 ? 9 : 18); };
   const locked = ev?.rulesLock?.rules; const final = !!ev?.finalizedAt;
   const rules = ev ? eventRulesOf(ev, season) : null;
   const rulesChanged = (gameId || null) !== (ev?.gameId || null) || JSON.stringify(special || null) !== JSON.stringify(ev?.special || null);

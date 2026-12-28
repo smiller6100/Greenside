@@ -9,22 +9,32 @@ Code: `src/lib/courseIntel.ts` (pure), `GET /api/org/:id/intel`. Screen: Course 
 
 **Whose rounds count.** Only the club's own outings and tournaments, and league weeks once final. Never: a round shared for
 pace, everyday golf at the course, a Ryder Cup, a simulator round, the GS2 Test Golf Club, a scramble or other team ball.
-A club sees only its own events. One course (merged records count as one) and one layout at a time; the two are never mixed.
+A club sees only its own events.
+
+**Which course, which holes.** One course and one layout at a time. A course is its catalog record (merged records count as one), or
+its name together with its town or position; two courses of one name in two towns are two, and a name alone joins nothing. A
+layout is the nines that were played: 18 holes, front, back, or the named nines in order. At a course with several named nines a
+round that does not say which one it was is listed by itself ("Nines not recorded"), never added to one of them.
+
+**Events.** The event list holds every event at that course: outings, tournaments (all rounds as one), final league weeks,
+scrambles and other team events, and Ryder Cups. Those without a golfer's own scorecard say so and show no average.
+"All club activity" covers every course and format in the period; the other filters do not change it, and the screen says so.
 
 | Figure | Rule | Shown when |
 |---|---|---|
-| Average score, to par | Complete cards only, each against the par of that golfer's own tee | 5 cards by 3 golfers |
-| Average by hole, hardest and easiest | Every scored hole of a finished event | 5 cards by 3 golfers on that hole |
+| Average score, to par | Complete cards only, each against the par of that golfer's own tee | 5 different rounds by 3 golfers |
+| Average by hole, hardest and easiest | Every scored hole of a finished event | 5 different rounds by 3 golfers on that hole |
 | Birdies, pars, bogeys | Share of scored holes | same |
-| Fairways | Hit, of tee shots recorded on par 4s and 5s | 5 cards by 3 golfers **who recorded it** |
+| Fairways | Hit, of tee shots recorded on par 4s and 5s | 5 different rounds by 3 golfers **who recorded it**; fourteen fairways in one round are one round |
 | Greens, putts | Of holes where putts were recorded | same |
 | By tee, by handicap range, by day, week or month | The same rules inside each group | same, in that group |
 | Pace | The pace report's own figures (`src/lib/paceReport.ts`) | its own rules |
 
 - Below the minimum the figure is **withheld**, with how many more are needed. Something nobody recorded has no figure; it is
   never 0. Golfers are counted by account and by name, and the smaller count is used, so one person cannot count twice.
-- The answer holds totals only: no name, account, round code, single card or position. Club staff only; consent is checked
-  again on every read. At most 80 events and 400 days in one reading; the screen says when the limit was reached.
+- The answer holds totals only: no name, account, round code, single card or position. Club staff only. Consent and staff access are
+  read again as the last thing before the answer leaves: withdrawn or removed while it was being read, it is not in it. The screen
+  forgets everything when access is refused or the account or club changes. At most 80 events and 400 days in one reading; the screen says when the limit was reached.
 - Nothing is stored for it. It is worked out when the screen is opened, so a corrected score is right at the next opening.
 
 ## A. Live course operations

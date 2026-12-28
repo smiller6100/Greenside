@@ -72,15 +72,16 @@ ok(F({ course: "Nowhere" }) === "", "unknown course → empty (UI shows a clear-
 const o = S.filterOptions(rms);
 ok(o.kinds.join(",") === "import,league,tournament" && o.courses.map((c) => c.label).join(",") === "Blackwolf,Wanaki", "filter options only offer values that have data");
 // P11 — canonical course identity: catalog ids resolved through merges group as ONE course; two different courses
-// sharing a name stay apart; a round without an id joins the one catalog course carrying its name.
-{ const mk = (code, courseId, courseName, courseWhere = "") => ({ ...rms[0], id: code, code, courseName, courseKey: S.courseKeyOf({ courseId, courseName, courseWhere }) });
-  const xs = [mk("A1", "c_aaaa1", "Legend at Brandybrook"), mk("A2", "c_bbbb2", "The Legends of Brandybrook"), mk("A3", null, "The Legends of Brandybrook", "Wales, WI"),
+// sharing a name stay apart; a round without an id joins the one catalog course played under its name AND its town (P16 review: never by name alone).
+{ const mk = (code, courseId, courseName, courseWhere = "") => ({ ...rms[0], id: code, code, courseName, courseWhere, courseKey: S.courseKeyOf({ courseId, courseName, courseWhere }) });
+  const xs = [mk("A1", "c_aaaa1", "Legend at Brandybrook"), mk("A2", "c_bbbb2", "The Legends of Brandybrook", "Wales, WI"), mk("A3", null, "The Legends of Brandybrook", "Wales, WI"),
+    mk("A4", null, "The Legends of Brandybrook"), mk("A5", null, "The Legends of Brandybrook", "Dover, OH"),
     mk("M1", "c_mmm01", "Merrill Hills"), mk("M2", "c_mmm02", "Merrill Hills")];
   ok(S.catalogIdsOf(xs).sort().join(",") === "c_aaaa1,c_bbbb2,c_mmm01,c_mmm02", "catalog ids of the rounds are collected for one canonical lookup");
   const cx = S.canonicalizeCourses(xs, { c_aaaa1: "c_bbbb2", c_bbbb2: "c_bbbb2", c_mmm01: "c_mmm01", c_mmm02: "c_mmm02" });
   const oc = S.filterOptions(cx).courses;
-  const bb = oc.find((c) => /Brandybrook/.test(c.label));
-  ok(oc.filter((c) => /Brandybrook/.test(c.label)).length === 1 && bb.rounds === 3, `a merged course is ONE course (both ids and the name-only round): ${JSON.stringify(oc.map((c) => [c.label, c.rounds]))}`);
+  const bb = oc.find((c) => c.key === "c:c_bbbb2");
+  ok(oc.filter((c) => /Brandybrook/.test(c.label)).length === 3 && new Set(oc.map((c) => c.label)).size === oc.length && bb.rounds === 3, `a merged course is ONE course (both ids and the round of its name and town); the name alone, or in another town, is not: ${JSON.stringify(oc.map((c) => [c.label, c.rounds]))}`);
   ok(S.filterRounds(cx, { ...S.DEFAULT_FILTER, course: bb.key }, now).map((r) => r.code).sort().join(",") === "A1,A2,A3", "filtering by that course returns all three rounds");
   ok(oc.filter((c) => /^Merrill Hills/.test(c.label)).length === 2 && new Set(oc.filter((c) => /^Merrill Hills/.test(c.label)).map((c) => c.label)).size === 2, "two different catalog courses with the same name stay apart, labelled distinctly");
   ok(S.courseKeyOf({ courseName: "Wanaki", courseWhere: "Menomonee Falls" }) !== S.courseKeyOf({ courseName: "Wanaki", courseWhere: "Elsewhere" }), "name-only identity includes the town"); }

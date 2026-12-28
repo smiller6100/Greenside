@@ -14,7 +14,7 @@ import { geoMeters, assocReport, identityKey, identityFor, cardFromRecord, measu
 import { pinPlausibility, samePin, PIN_CAPS, farNewGeometry, validCoord, GEO_OVERRIDE_MIN, type FarGeo } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
 import { entitlementDO } from "./entitlements"; // P12 final (H)
-import { issuesDO, openIssues } from "./issues"; // P16
+import { issuesDO, issuesNext, issuesSweep, openIssues } from "./issues"; // P16
 import { platformReqDO } from "./platformReq"; // GAP-4
 import { opsFlushDO, opsHealthDO } from "./opsHealth"; // P12 final (H)
 import { outsideItsState } from "../src/lib/usStates"; // P15
@@ -782,8 +782,16 @@ export class CourseCatalog implements DurableObject {
     try { const r: any = this.ctx.storage.sql.exec("SELECT map FROM holemaps WHERE coordkey = ?", `cid:${cid}${layout ? "/" + layout : ""}`).toArray()[0]; const m = r ? JSON.parse(r.map) : null; if (m && m.available !== false && Array.isArray(m.holes) && m.holes.length) geoSig = geoSigOf(m.holes); } catch { /* */ }
     return { cardRev, geoSig };
   }
+  /** P16 — reports, screenshots and error counts are deleted on time even when nobody opens Issues. */
+  async issuesArm(now = Date.now()) { const at = issuesNext(this.ctx.storage.sql), cur = await this.ctx.storage.getAlarm(); if (at != null && (cur == null || cur > at)) await this.ctx.storage.setAlarm(Math.max(at, now + 3600_000)); }
+  async alarm() { issuesSweep(this.ctx.storage.sql); await this.issuesArm(); }
+  /** P16 — the number of differently named nines on a course's scorecard (0: the holes carry no nine names). */
+  namedNines(id: string): number {
+    const r: any = this.ctx.storage.sql.exec("SELECT holes FROM courses WHERE id = ?", id).toArray()[0]; if (!r || !/"nine"/.test(String(r.holes || ""))) return 0;
+    try { return new Set((JSON.parse(r.holes) as any[]).map((h) => CourseCatalog.nineKey(h?.nine)).filter(Boolean)).size; } catch { return 0; }
+  }
   mcHost(): McHost {
-    return { env: this.env, rev: (cid: string, layout: string) => this.mcRev(cid, layout), authoritative: (cid: string) => { const r: any = this.ctx.storage.sql.exec("SELECT provenance,verified,holes,merged_into FROM courses WHERE id = ?", this.resolveId(String(cid || ""))).toArray()[0]; return !!r && !r.merged_into && CourseCatalog.authoritative(r) && String(r.holes || "[]").length > 2; },
+    return { env: this.env, card: (cid: string) => { const r: any = this.ctx.storage.sql.exec("SELECT holes FROM courses WHERE id = ?", this.resolveId(String(cid || ""))).toArray()[0]; try { return (JSON.parse(r?.holes || "[]") as any[]).map((h) => ({ num: Number(h?.num) || 0, nine: String(h?.nine || "").trim() })); } catch { return []; } }, rev: (cid: string, layout: string) => this.mcRev(cid, layout), authoritative: (cid: string) => { const r: any = this.ctx.storage.sql.exec("SELECT provenance,verified,holes,merged_into FROM courses WHERE id = ?", this.resolveId(String(cid || ""))).toArray()[0]; return !!r && !r.merged_into && CourseCatalog.authoritative(r) && String(r.holes || "[]").length > 2; },
       located: (cid: string) => { const r: any = this.ctx.storage.sql.exec("SELECT lat,lng FROM courses WHERE id = ?", cid).toArray()[0]; return !!r && r.lat != null && r.lng != null; }, course: (cid: string) => {
       const id = this.resolveId(String(cid || ""));
       const r: any = this.ctx.storage.sql.exec("SELECT id,name,where_txt,merged_into,COALESCE(archived,0) AS archived,COALESCE(sandbox,0) AS sandbox FROM courses WHERE id = ?", id).toArray()[0];
@@ -1054,7 +1062,7 @@ export class CourseCatalog implements DurableObject {
     // P12R3 — platform administrator records, admin sessions and the generic admin write record (see adminAuth.ts).
     if (url.pathname === "/adminauth" && request.method === "POST") return adminAuthDO(sql, this.env, await request.json<any>().catch(() => ({})));
     // P12 final (workstream H) — feature entitlements (worker/entitlements.ts) and read-only operational health (worker/opsHealth.ts).
-    if (url.pathname === "/issues" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); if (typeof b.shot === "string" && b.op === "file") b.shot = Uint8Array.from(atob(b.shot), (c) => c.charCodeAt(0)); return issuesDO(sql, this.mcHost(), b); } // P16
+    if (url.pathname === "/issues" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); if (typeof b.shot === "string" && b.op === "file") b.shot = Uint8Array.from(atob(b.shot), (c) => c.charCodeAt(0)); const out = issuesDO(sql, this.mcHost(), b); if (b.op === "file") await this.issuesArm(); return out; } // P16
     if (url.pathname === "/platformreq" && request.method === "POST") return platformReqDO(sql, await request.json<any>().catch(() => ({}))); // GAP-4g/i
     if (url.pathname === "/entitle" && request.method === "POST") return entitlementDO(sql, await request.json<any>().catch(() => ({})));
     if (url.pathname === "/opsflush" && request.method === "POST") return opsFlushDO(sql, await request.json<any>().catch(() => ({})));
@@ -2250,8 +2258,10 @@ export class CourseCatalog implements DurableObject {
     // P11 — canonical identity for clients (Stats / History grouping): each id -> the record it resolves to now.
     if (url.pathname.endsWith("/canon")) {
       const ids = (url.searchParams.get("ids") || "").split(",").map((x) => x.trim()).filter((x) => /^c_[a-z0-9~-]{4,48}$/i.test(x)).slice(0, 200);
-      const out: Record<string, string> = {}; for (const id of ids) out[id] = this.resolveId(id);
-      return Response.json({ ok: true, ids: out });
+      const out: Record<string, string> = {}, nines: Record<string, number> = {}; for (const id of ids) out[id] = this.resolveId(id);
+      // P16 — how many named nines a course has: a round there that does not name its nines is not guessed onto one.
+      for (const id of new Set(Object.values(out))) { const n = this.namedNines(id); if (n) nines[id] = n; }
+      return Response.json({ ok: true, ids: out, nines });
     }
     if (url.pathname.endsWith("/conflicts")) {
       const rows = (sql.exec("SELECT id, at, kind, detail, resolved, resolution FROM course_conflicts ORDER BY resolved, at DESC LIMIT 200").toArray() as any[]).map((r) => ({ ...r, detail: JSON.parse(r.detail || "{}") }));

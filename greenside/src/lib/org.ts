@@ -132,16 +132,16 @@ export async function setTvKey(orgId: string, action: "create" | "disable"): Pro
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 // F-E — historical pace report.
-export async function fetchPaceReport(orgId: string, days: number, src?: string[]): Promise<{ ok: boolean; report?: any; scoring?: any; sources?: string[]; error?: string }> {
-  try { const q = src && src.length ? `&src=${encodeURIComponent(src.join(","))}` : ""; const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/reports?days=${days}${q}`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok }; }
+export async function fetchPaceReport(orgId: string, days: number, src?: string[]): Promise<{ ok: boolean; report?: any; scoring?: any; sources?: string[]; error?: string; status?: number }> {
+  try { const q = src && src.length ? `&src=${encodeURIComponent(src.join(","))}` : ""; const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/reports?days=${days}${q}`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: r.ok && !!d.ok, status: r.status }; }
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 // P16 — Course Intelligence: totals about the club's own course (lib/courseIntel). Dates are the phone's own days.
 export type IntelAsk = { days?: number; from?: string; to?: string; course?: string; layout?: string; src?: string; event?: string; by?: string };
-export async function fetchCourseIntel(orgId: string, ask: IntelAsk): Promise<{ ok: boolean; intel?: CourseIntel; from?: number; to?: number; capped?: { shown: number; of: number } | null; error?: string }> {
+export async function fetchCourseIntel(orgId: string, ask: IntelAsk): Promise<{ ok: boolean; intel?: CourseIntel; from?: number; to?: number; capped?: { shown: number; of: number } | null; error?: string; status?: number }> {
   let tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { /* the server falls back to UTC */ }
   const q = new URLSearchParams({ tz, off: String(new Date().getTimezoneOffset()) }); for (const [k, v] of Object.entries(ask)) if (v) q.set(k, String(v));
-  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/intel?${q}`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok && !!d.intel }; }
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/intel?${q}`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: r.ok && !!d.ok && !!d.intel, status: r.status }; }
   catch { return { ok: false, error: "offline" }; }
 }
 // F2 — staff remove a shared round from the club's pace board (runBoard).

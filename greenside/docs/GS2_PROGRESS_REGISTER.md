@@ -8,13 +8,14 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 `fab7f60` = `bb26492` and S1 alone (`GS2_STABILIZATION.md`). Release run 52374813376, success on the third attempt; nothing was
 published before every test passed. The first two attempts each stopped at a different test that relied on the speed of
 GitHub's machine; both reproduced, both corrected on development. Checked live, read only, signed out: `tools/verify_live.sh`
-13 / 0, six screens on phone and desktop without an error. Rollback: `bb26492` (brings the privacy defect back).
+13 / 0, six screens on phone and desktop without an error. Rollback from here: `bb26492` (brings the privacy defect back). A later release rolls back to `fab7f60`.
 
 ## Package 16 Phase A: premium golf and course intelligence (development only, NOT deployed)
 
-Candidate `6467819`, pushed, GitHub regression green (run for that commit). Report: `docs/review/p16/PACKAGE16_PHASE_A.md`. It holds
-the released S1 and the fixes for S2 and S4. Phase B and C are plans only: `docs/ROADMAP_FUTURE.md`.
-**Waiting for the owner:** review of Phase A, authorization to release it, and which of Phase B or C starts first.
+First candidate `6467819`; the independent review asked for five groups of corrections before release. All five are done on development;
+root causes, corrections and proof: `docs/review/p16/PACKAGE16_PHASE_A.md`, "Review corrections". It holds the released S1 and the
+fixes for S2 and S4 to S7. Phase B and C are plans only: `docs/ROADMAP_FUTURE.md`.
+**Waiting for the owner:** review of the corrected candidate, authorization to release it, and which of Phase B or C starts first.
 
 ## Package 15 is LIVE (2026-12-28, owner authorized `bb872ce`)
 

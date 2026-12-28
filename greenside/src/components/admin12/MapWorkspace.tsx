@@ -162,7 +162,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     setBusy("load"); setMsg("");
     try {
       const d: any = await (await fetch(`/api/admin/courses/mapview?id=${encodeURIComponent(courseId)}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`, { headers: H8 })).json();
-      if (!d.ok) { if (d.error === "bad-layout" && lay) { setLayout(null); return; } setView(null); setMsg("Couldn't open that course."); return; }
+      if (!d.ok) { if (d.error === "bad-layout" && lay) { linkHole.current = null; setIssue((x) => x && { ...x, hole: null, msg: `${x.msg} (Those nines are not on this course now, so no hole is opened.)`.slice(0, 300) }); setLayout(null); return; } /* P16: never the same number on other nines */ setView(null); setMsg("Couldn't open that course."); return; }
       const hasDraft = !!(d.draft && Array.isArray(d.draft.holes));
       const dr = hasDraft ? toDraft(d.draft.holes, true) : toDraft(d.saved?.map?.holes || (!d.saved && d.live?.holes) || []);
       savedRef.current = hasDraft ? JSON.stringify(serDraft(dr)) + (d.draft.noRef ? NOREF : "") : ""; setStale(hasDraft && d.draft.stale ? { from: Number(d.draft.baseVersion) || 0 } : null); setDraftInfo(hasDraft ? { state: "saved", at: d.draft.updated } : { state: "" });

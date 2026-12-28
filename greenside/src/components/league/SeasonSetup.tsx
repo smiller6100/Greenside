@@ -115,7 +115,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
   const schedChanged = !season || !f.useSchedule ? f.useSchedule : JSON.stringify(cfg) !== JSON.stringify(season.schedule ? cleanSchedule(season.schedule, season) : null) || season.start !== f.start || season.end !== f.end;
 
   const toggleSkip = (key: string) => setS({ skip: (f.sch.skip || []).includes(key) ? (f.sch.skip || []).filter((k) => k !== key) : [...(f.sch.skip || []), key] });
-  const onPick = (p: CoursePick) => setS({ course: { id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null, ...(p.teeCategory ? { teeCategory: p.teeCategory } : {}) }, holes: p.holes === 9 ? 9 : 18 });
+  const onPick = (p: CoursePick) => setS({ course: { id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null, ...(p.teeCategory ? { teeCategory: p.teeCategory } : {}), ...(p.nines?.length ? { nines: p.nines } : {}) }, holes: p.holes === 9 ? 9 : 18 });
 
   const save = async () => {
     setErr("");

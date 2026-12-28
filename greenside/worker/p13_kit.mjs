@@ -18,5 +18,6 @@ export async function kit({ bindings = {}, outbound = null, bundle = "worker_bun
   const catalog = async (p, b) => { const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const r = await ns.get(ns.idFromName("global")).fetch("https://do/" + p, b ? { method: "POST", body: JSON.stringify(b) } : {}); return r.json(); };
   const ws = async (p) => { const r = await mf.dispatchFetch(base + p, { headers: { Upgrade: "websocket" } }); const w = r.webSocket; w.accept(); const got = []; w.addEventListener("message", (e) => { try { got.push(JSON.parse(e.data)); } catch { /* */ } });
     return { send: (o) => w.send(JSON.stringify(o)), until: async (f, ms = 4000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const x = got.find(f); if (x) return x; await new Promise((r2) => setTimeout(r2, 15)); } return null; }, close: () => { try { w.close(); } catch { /* */ } } }; };
-  return { get, post, put, signup, befriend, stub, catalog, ws, start, stop: async () => { await mf.dispose(); rmSync(dir, { recursive: true, force: true }); } };
+  const catalogRaw = async (p, b) => { const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); return ns.get(ns.idFromName("global")).fetch("https://do/" + p, { method: "POST", body: JSON.stringify(b) }); }; // the answer itself (status, bytes)
+  return { dir, get, post, put, signup, befriend, stub, catalog, catalogRaw, ws, start, stop: async () => { await mf.dispose(); rmSync(dir, { recursive: true, force: true }); } };
 }

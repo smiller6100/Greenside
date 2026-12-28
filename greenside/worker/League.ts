@@ -344,8 +344,8 @@ export class League implements DurableObject {
       const b = await request.json<any>().catch(() => ({})), since = String(b?.since || ""), until = String(b?.until || "9999");
       const acct = new Map((await this.members()).map((m: any) => [m.id, m.accountId || ""]));
       const weeks = (await this.events()).filter((e) => e.finalizedAt && e.date >= since && e.date <= until).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 60).map((e) => ({
-        event: `${meta.code}:${e.id}`, name: [meta.name || "League", e.name || e.date].filter(Boolean).join(" \u00b7 "), date: e.date, field: Object.keys(e.lock?.members || {}).length || acct.size, courseId: e.course?.id || null, courseName: e.course?.name || "",
-        cards: Object.values(e.results || {}).map((r) => ({ ref: `${r.roundCode}:${r.playerId || r.memberId}`, who: !r.isSub && acct.get(r.memberId) ? "a:" + acct.get(r.memberId) : "", nm: r.playedBy || r.memberId, tee: r.teeName || e.course?.teeName || "", hcp: r.hcpIndex ?? null, nums: r.holeNums, pars: r.pars, scores: r.scores, courseName: r.courseName })) }));
+        event: `${meta.code}:${e.id}`, name: [meta.name || "League", e.name || e.date].filter(Boolean).join(" \u00b7 "), date: e.date, field: Object.keys(e.lock?.members || {}).length || acct.size, courseId: e.course?.id || null, courseName: e.course?.name || "", courseWhere: e.course?.where || "", layout: e.course?.layout || null, nines: e.course?.nines || null,
+        cards: Object.values(e.results || {}).map((r) => ({ ref: `${r.roundCode}:${r.playerId || r.memberId}`, who: !r.isSub && acct.get(r.memberId) ? "a:" + acct.get(r.memberId) : "", nm: r.playedBy || r.memberId, tee: r.teeName || e.course?.teeName || "", hcp: r.hcpIndex ?? null, nums: r.holeNums, pars: r.pars, scores: r.scores, courseName: r.courseName, played: r.played || null })) }));
       return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", code: meta.code, weeks });
     }
     // FACSEC8 — Worker-internal: issue a per-staff grant (the Worker has just verified the live role + index), drop a

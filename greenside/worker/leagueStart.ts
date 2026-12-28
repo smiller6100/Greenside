@@ -267,7 +267,7 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
       course: plan.course, tees: plan.tees, defaultTee: plan.teeName, teeName: plan.teeName,
       courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, courseLayout: plan.courseLayout,
       lat: ll ? ll.lat : undefined, lng: ll ? ll.lng : undefined, // unknown: createRound geocodes the course by name (as for any round)
-      rating: plan.rating, slope: plan.slope, holesPlayed: plan.holesPlayed, ...(plan.teeCategory ? { teeCategory: plan.teeCategory } : {}),
+      rating: plan.rating, slope: plan.slope, holesPlayed: plan.holesPlayed, ...(plan.nines ? { nines: plan.nines } : {}), ...(plan.teeCategory ? { teeCategory: plan.teeCategory } : {}),
       players: plan.players, seatKeys: d.seatKeys, lgStart: d.lgStart, noClubAssist: d.lgStart?.clubAssist !== true, // the commissioner's setting when the round began
       ...stamp, ...(courseCheck ? { courseCheck } : {}), // P12F: what the course gate accepted (catalog id + revision, or the league's own card)
       env: prov.env === "test" ? "test" : "prod", orgId: prov.orgId || null, owner: prov.owner || null, // P10-B: the league's own provenance

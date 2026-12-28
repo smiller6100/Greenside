@@ -331,6 +331,9 @@ export default function History({ hash = "" }: { hash?: string }) {
   // The address keeps the round it names while that round is open (a refresh, or iOS restoring the page, shows it again);
   // choosing another round, or going back to the list, takes it out.
   const linked = useRef<string | null>(null);
+  // Going back to the list changes the address without the App hearing of it, so a link to the same round again is not a new `hash`.
+  const [went, setWent] = useState(0);
+  useEffect(() => { const f = () => setWent((n) => n + 1); window.addEventListener("hashchange", f); return () => window.removeEventListener("hashchange", f); }, []);
   const toList = () => { linked.current = null; try { if (/^#\/history\/./.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + "#/history"); } catch { /* */ } };
   const justEnded = !!detail && linked.current === detail.code && /\?done/.test(location.hash);  // End round lands on the report: Back and Done then go Home
   const show = (r: RoundRecord) => { lastOpened.current = r.code + ":" + r.me; setDetail(r); };
@@ -348,7 +351,7 @@ export default function History({ hash = "" }: { hash?: string }) {
     if (!m) { if (linked.current) { linked.current = null; setDetail(null); } return; }
     const code = decodeURIComponent(m[1]); if (linked.current === code) return;
     const r = all.find((x) => x.code === code); if (r) { linked.current = code; show(r); }
-  }, [all, hash]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, hash, went]); // eslint-disable-line react-hooks/exhaustive-deps
   const resume = (r: RoundRecord) => { if (isSimulator(r)) { location.hash = "#/import/sim/" + r.code; return; } try { localStorage.removeItem(`gs:ended:${r.code}`); } catch { /* */ } location.hash = `#/r/${r.code}`; };
   const openLive = (r: RoundRecord) => { reenter(r.code); location.hash = `#/r/${r.code}`; };
   const goHome = () => { location.hash = ""; };
@@ -358,6 +361,7 @@ export default function History({ hash = "" }: { hash?: string }) {
 
   // A-01 — offline scorecard review for one round, rendered from the stored snapshot.
   // [DESK8] the review body is shared by the phone (full screen) and desktop (beside the list) layouts.
+  const cardRef = useRef<HTMLDivElement>(null);
   const detailPanel = (detail: RoundRecord) => {
     const finished = isFinalized(detail);
     return (
@@ -365,8 +369,10 @@ export default function History({ hash = "" }: { hash?: string }) {
           {/* PREMIUM (PA-14) — titled like its History row (a synced round's internal name, e.g. "Finished Round",
               no longer replaces the course); the course is not repeated when it already is the title. */}
           <p className="hint left">{[rowTitle(detail) !== detail.courseName ? (detail.courseName || null) : null, (detail as any).teeName ? `${(detail as any).teeName} tees` : null, fmtPlayedDate(detail, "long") || null, finished ? null : "in progress", (detail as any).cardFix ? "course or tee corrected" : null].filter(Boolean).join(" · ")}</p>
-          <RoundReport round={rawOf(detail)} all={rawAll} />
+          <RoundReport round={rawOf(detail)} all={rawAll} onCard={() => { const c = cardRef.current; c?.scrollIntoView({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); c?.focus({ preventScroll: true }); }} />
+          <div ref={cardRef} tabIndex={-1} className="rd-card" aria-label="Scorecard" role="region">
           {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : isSimulator(detail) ? <SimDetail snap={detail} /> : isRoundTotal(detail) ? <div className="sim-detail" data-testid="total-detail"><TotalCard {...(detail as any).totalOnly} /><p className="hint left">Not counted in your handicap or statistics.</p></div> : <RoundSnapshot snap={withTypedPar(detail)} />}
+          </div>
           {!isCupRecord(detail) && !isSimulator(detail) && !isRoundTotal(detail) && whyNotInHandicap(detail) && <p className="hint left" data-testid="hist-nohcp">Not in your handicap estimate: {whyNotInHandicap(detail)}.</p>}
           {kindOf(detail) === "competition" && !isCupRecord(detail) && <p className="hint left">Scores in a competition are corrected by its organizer.</p>}
           <div className="hist-detail-acts">

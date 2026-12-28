@@ -75,7 +75,11 @@ and ecosystem integration — these are QA/QC, not optional polish. Full directi
   intended owner experience (e.g. require ZERO signed-in self-card, never require one to exist).
 
 ## Standing product principle (owner directive, 2026-12-28; every package)
+"GS2 is not competing to have the largest number of features. GS2 is competing to deliver the best overall golf experience."
 Not the application with the most features: the most useful, reliable, professional and enjoyable one. Quality over quantity.
+Every feature is purposeful, clear without instructions, clean and consistent, accurate, fast, respectful of privacy, part of
+the whole, and scales without unnecessary cost, in Everyday Golf, Ryder Cup, Leagues, Tournaments, Outings, Course Management
+and Platform Administration alike. If it adds clutter without meaningful value, simplify it.
 - **Purpose first.** Before building: what problem, for whom, does it simplify, does GS2 already do it, is there a cleaner way?
   If the value is not clear, simplify it or recommend deferring it.
 - **Golf first.** Nothing new between choosing a course, starting, scoring and finishing. Insights never interrupt play. Course
@@ -115,6 +119,12 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
   reopening, correcting or clearing scores changes nothing about that. Unused or cancelled competitions are deleted. Every
   request, repeats included, is authorized before it says or does anything; a preview changes nothing; and the app never
   says "nothing was deleted" when it does not know.
+- **A course is its record, or its name together with its place; never its name alone.** A layout is the nines that were played
+  (`src/lib/playedLayout.ts`): White 3 is not Red 3. What cannot be told apart is kept apart, never guessed, for every course.
+- **A figure needs its evidence:** five different rounds (and for a club three golfers) that recorded that very thing. Holes are the
+  denominator, never the rounds. Below that nothing is shown as a figure, and unknown is never 0.
+- **Consent and staff access are read last,** after every other wait and right before the answer. A screen that is refused, or whose
+  account or club changes, forgets what it showed (`src/lib/staffReport.ts`); only a passing fault keeps the last reading.
 - **A doubt about course data goes to a person** (a Mapping Center task), on any course. Never guess or auto-correct a value.
 - **The handicap is a GS2 estimate, never called an official index.** It takes exactly nine or eighteen holes on the golfer's own
   tee card with every par known. Everything else stays in History and Stats. A card that looks right is not a verified card.

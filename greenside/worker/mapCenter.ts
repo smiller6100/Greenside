@@ -152,6 +152,8 @@ export type McCourse = { id: string; name: string; where: string; ok: boolean };
 export type McHost = {
   /** the catalog record a report may file against: canonical, not merged, not archived, not the sandbox test course */
   course: (cid: string) => McCourse | null;
+  /** P16: the holes of its scorecard, in order, with the names of its nines (absent = not asked) */
+  card?: (cid: string) => { num: number; nine: string }[];
   /** whether the catalog record has a saved location (absent = not asked) */
   located?: (cid: string) => boolean;
   /** P12F — whether the catalog holds an AUTHORITATIVE scorecard record for this id (absent = not asked) */

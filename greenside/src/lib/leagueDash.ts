@@ -13,7 +13,7 @@
 // the same functions the league files a card with: classifyPlay (leagueSchedule) for "may a round played today
 // count for this event", and eventRulesOf (leagueCore) for the event's locked / own / season rules. So a round is
 // offered exactly when a card from it could be filed, scored by the rules it will be ranked under.
-import { courseHandicap, localDateIn, validTz, eventRulesOf, SCORING_FORMATS, type LeagueEvent, type Season, type Member, type ScoringFormat, type EventResult, type PendingResult } from "./leagueCore";
+import { cleanNines, courseHandicap, localDateIn, validTz, eventRulesOf, SCORING_FORMATS, type LeagueEvent, type Season, type Member, type ScoringFormat, type EventResult, type PendingResult } from "./leagueCore";
 import { classifyPlay, onTimeWindow, evWindow, advanceFrom, makeupDeadline, type PlayPolicy, type PlayException, type Timing } from "./leagueSchedule";
 
 export type WindowState = "open" | "before" | "after" | "final" | "cancelled";
@@ -148,8 +148,8 @@ export function startBlock(x: StartCtx): Block | null {
 export interface PlanGolfer { memberId?: string | null; subFor?: string | null; name: string; hcpIndex: number | null; guest?: boolean }
 export interface RoundPlan {
   name: string; courseName: string; courseWhere: string; courseId: string | null; courseLayout: string | null; teeName: string;
-  course: { num: number; par: number; si: number; yards: number }[]; tees: { name: string; total: number; holes: { num: number; par: number; si: number; yards: number }[] }[];
-  rating: number | null; slope: number | null; holesPlayed: number; teeCategory?: string | null;
+  course: { num: number; par: number; si: number; yards: number; nine?: string }[]; tees: { name: string; total: number; holes: { num: number; par: number; si: number; yards: number; nine?: string }[] }[];
+  rating: number | null; slope: number | null; holesPlayed: number; teeCategory?: string | null; nines?: string[];
   formats: Record<string, boolean>; handicapMode: "perHole"; roundType: "league"; outing: false;
   players: { id: string; name: string; hcp: number; hcpSet?: false }[];
   seats: { playerId: string; memberId: string | null; subFor: string | null; name: string }[];
@@ -160,7 +160,8 @@ const FORMATS: Record<ScoringFormat, Record<string, boolean>> = {
 /** The ordinary everyday round for this week: nothing league-specific in how it plays (Round.tsx unchanged). */
 export function roundPlan(ev: LeagueEvent, season: Season, leagueName: string, golfers: PlanGolfer[], rows: { num: number; par: number; si: number; yards: number }[]): RoundPlan {
   const c = ev.course!;
-  const pars = rows.map((r) => r.par);
+  const pars = rows.map((r) => r.par), nines = cleanNines(c.nines, rows.length); // P16: named nines keep their names on the round
+  if (nines) rows = rows.map((r, i) => ({ ...r, nine: nines[Math.floor(i / 9)] }));
   const players = golfers.slice(0, 8).map((g, i) => ({ id: `p${i + 1}`, name: g.name.trim().replace(/\s+/g, " ").slice(0, 40), hcp: Math.max(0, Math.min(54, courseHandicap(g.hcpIndex, c, pars))), ...(g.hcpIndex == null ? { hcpSet: false as const } : {}) }));
   const tee = c.teeName || "";
   const nine = c.layout === "front9" ? " · Front 9" : c.layout === "back9" ? " · Back 9" : "";
@@ -169,7 +170,7 @@ export function roundPlan(ev: LeagueEvent, season: Season, leagueName: string, g
     name: `${(ev.name || leagueName).slice(0, 40)} · ${c.name}${nine}`.slice(0, 80),
     courseName: c.name, courseWhere: c.where || "", courseId: c.id || null, courseLayout: c.layout || (rows.length === 9 ? "9" : "18"), teeName: tee,
     course: rows, tees: [{ name: tee || "Tees", total: rows.reduce((s, r) => s + r.yards, 0), holes: rows }],
-    rating: rated ? c.rating ?? null : null, slope: rated ? c.slope ?? null : null, holesPlayed: rows.length, ...(c.teeCategory ? { teeCategory: c.teeCategory } : {}),
+    rating: rated ? c.rating ?? null : null, slope: rated ? c.slope ?? null : null, holesPlayed: rows.length, ...(c.teeCategory ? { teeCategory: c.teeCategory } : {}), ...(nines ? { nines } : {}),
     // the event's locked / own / season rules (eventRulesOf)
     formats: FORMATS[eventFormatOf(ev, season)] || FORMATS.net, handicapMode: "perHole", roundType: "league", outing: false,
     players,

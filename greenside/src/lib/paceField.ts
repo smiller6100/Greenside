@@ -126,7 +126,7 @@ export function cupFieldRounds(cup: any, progress: Record<string, GroupProg> | n
     });
     if (!players.length) continue;
     out.push({ code, name: `${cup.name || "Ryder Cup"} · ${sess.name || "Session"}`, startsAt: null, src: "cup", paceOnly: true,
-      state: { course, players, scores, groupNames, courseName: snap?.name || "", lat: snap?.lat ?? undefined, lng: snap?.lng ?? undefined, cupTeamBall: teamBall, ...(snap?.catalogCourseId ? { courseId: String(snap.catalogCourseId) } : {}) }, // [INTEL8] courseId: physical course identity
+      state: { course, players, scores, groupNames, courseName: snap?.name || "", lat: snap?.lat ?? undefined, lng: snap?.lng ?? undefined, cupTeamBall: teamBall, courseWhere: snap?.where || "", courseLayout: snap?.layout ?? null, nines: snap?.nines ?? null, ...(snap?.catalogCourseId ? { courseId: String(snap.catalogCourseId) } : {}) }, // [INTEL8] courseId: physical course identity
       positions: {}, progress: prog, createdAt: cup.createdAt ?? null });
   }
   return out;

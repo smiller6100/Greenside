@@ -137,7 +137,7 @@ export function recordOf(c: PastCard, sim: boolean, o: SaveAs, now = Date.now())
   if (c.me == null) return null;
   if (sim) return recordFromDraft(draftOf(c), o, now);
   const nums = holesOf(c, false), vp = pickFor(c, nums), own = ownPar(c, nums), each = c.rows.map((r, i) => reviewFromDraft(draftOf(c, i), r.name, nums));
-  const at = { whenTs: o.whenTs, acct: o.acct, courseId: vp?.id ?? null, version: vp?.version ?? null, teeName: vp?.teeName ?? null, layout: vp?.layout ?? null };
+  const at = { whenTs: o.whenTs, acct: o.acct, courseId: vp?.id ?? null, version: vp?.version ?? null, teeName: vp?.teeName ?? null, layout: vp?.layout ?? null, where: vp?.where ?? null, nines: vp?.nines ?? null };
   if (c.mode === "total") {
     const n = sideCount(c.side), row = c.rows[c.me], gross = Number(row.gross), par = row.parTotal.trim() ? Number(row.parTotal) : null, [lo, hi] = grossRange(n), [pl, ph] = parRange(n);
     if (!Number.isInteger(gross) || gross < lo || gross > hi || (par != null && (par < pl || par > ph))) return null;

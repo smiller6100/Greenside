@@ -105,8 +105,8 @@ export function useHoleGeometry(opts: {
   const [pinning, setPinning] = useState<Set<number>>(() => new Set());
 
   // P16 — what a report about this screen says of the map (nothing is stored or sent from here)
-  useEffect(() => { if (!enabled) return; noteDiag({ course: opts.courseName && opts.courseName !== "crowd" ? opts.courseName : null, courseId: opts.courseId || null, layout: opts.courseLayout || opts.nines?.join(" + ") || null, map: !holeMap ? "Loading" : holeMap.withheld ? "Hidden while it is checked" : holeMap.available ? `Loaded, ${(holeMap.holes || []).length} of ${n} holes${holeMap.offline ? ", saved copy" : ""}` : holeMap.noPlace ? "The course has no location" : holeMap.offline ? "Not available offline" : holeMap.retry ? "Could not be loaded" : "No map" }); }, [enabled, holeMap, opts.courseName, opts.courseId, opts.courseLayout, n]);
-  useEffect(() => () => forgetDiag("course", "courseId", "layout", "map"), []);
+  useEffect(() => { if (!enabled) return; noteDiag({ course: opts.courseName && opts.courseName !== "crowd" ? opts.courseName : null, courseId: opts.courseId || null, layout: opts.courseLayout || (opts.nines?.length ? "nines" : null), nines: opts.nines?.length ? opts.nines : null, map: !holeMap ? "Loading" : holeMap.withheld ? "Hidden while it is checked" : holeMap.available ? `Loaded, ${(holeMap.holes || []).length} of ${n} holes${holeMap.offline ? ", saved copy" : ""}` : holeMap.noPlace ? "The course has no location" : holeMap.offline ? "Not available offline" : holeMap.retry ? "Could not be loaded" : "No map" }); }, [enabled, holeMap, opts.courseName, opts.courseId, opts.courseLayout, n]);
+  useEffect(() => () => forgetDiag("course", "courseId", "layout", "nines", "map"), []);
   useEffect(() => {
     if (!enabled) return;
     if (lat == null || lng == null) { setHoleMap({ available: false, counts: null, noPlace: true }); return; }

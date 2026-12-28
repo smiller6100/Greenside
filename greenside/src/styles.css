@@ -7308,6 +7308,7 @@ button.sim-cell { cursor: pointer; }
 .sce-tees button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; }
 .sce-tees button.on { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); font-weight: 700; }
 .sce-tbl { width: 100%; max-width: 520px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.sce-tbl tr.told th, .sce-tbl tr.told td { background: color-mix(in srgb, var(--gold, #c8a14a) 20%, transparent); }
 .sce-tbl caption { text-align: left; font-weight: 700; padding: 4px 0; }
 .sce-tbl thead th { text-align: center; font-size: 12px; font-weight: 650; color: var(--mut); padding: 4px 2px; }
 .sce-tbl tbody th { text-align: center; font-size: 15px; font-weight: 700; }
@@ -7531,6 +7532,8 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 .rr-side { flex: 1 1 150px; min-width: 0; }
 .rr-side p { margin: 0 0 3px; font-size: 13.5px; font-weight: 600; color: var(--mut); line-height: 1.35; }
 .rr-side p:first-child { color: var(--ink); font-size: 15px; font-weight: 700; }
+.rr-tocard { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.rd-card { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 12px); outline: none; }
 .rr-trend svg { vertical-align: -2px; margin-right: 2px; }
 .rr-records { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
 .rr-records li { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding: 12px 14px; border-radius: 13px; background: var(--sky-soft); color: var(--ink); }
@@ -7576,6 +7579,9 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 .coi-holes li > button { width: 100%; min-height: 46px; display: grid; grid-template-columns: minmax(24px, auto) 58px 1fr auto 16px; align-items: center; gap: 10px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); text-align: left; padding: 0; cursor: pointer; }
 .coi-holes button[aria-expanded="true"] svg { transform: rotate(180deg); } .coi-holes svg { color: var(--mut); }
 .coi-no { font-weight: 800; } .coi-par { color: var(--mut); font-size: 12.5px; } .coi-holes b, .coi-num { font-variant-numeric: tabular-nums; font-weight: 700; }
+.coi [data-testid="coi-refused"] .cm-btn { margin-top: 12px; }
+.coi [data-testid="coi-few"] { margin: 0 0 12px; }
+.coi-old { opacity: .5; } .coi-note { margin: -4px 0 8px; font-size: 12.5px; color: var(--mut); }
 .coi-few { color: var(--mut); font-size: 12.5px; } .coi-holes .coi-few { grid-column: 3 / 5; }
 .coi-more { padding: 2px 0 14px; } .coi-more dl { margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px 10px; } .coi-more dt { font-size: 12px; color: var(--mut); } .coi-more dd { margin: 1px 0 0; font-size: 16px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
 .coi-mix { display: flex; gap: 2px; height: 10px; min-width: 110px; } .coi-mix i { display: block; flex: 1 1 0; border-radius: 2px; }

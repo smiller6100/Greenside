@@ -19,13 +19,13 @@
 // the WS-G / legacy behaviour.
 
 import { mapScope, legacyAdoptable, sameCourseName } from "./teeAssoc";
+import { normNine } from "./playedLayout"; // one spelling of a nine's name everywhere
 
 export type MapIdent = { cid: string; layout: string | null };
 
 /** A catalog course id ("c_" + 8 hex today; tolerate a slightly wider shape, never free text). */
 export const validCourseId = (id: unknown): id is string => typeof id === "string" && /^c_[A-Za-z0-9-]{4,40}$/.test(id);
 
-const normNine = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16);
 const LAYOUT_RE = /^n:[a-z0-9]{1,16}(\+[a-z0-9]{1,16}){0,3}$/;
 export const validLayout = (l: unknown): l is string => typeof l === "string" && LAYOUT_RE.test(l);
 

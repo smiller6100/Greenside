@@ -24,6 +24,7 @@ import HoleExperience from "../components/hole/HoleExperience";
 import HoleStandingLine from "../components/hole/HoleStandingLine"; // P15-A
 import { cupStandings } from "../lib/holeStanding";
 import { useHoleGeometry } from "../components/hole/useHoleGeometry";
+import { noteDiag, forgetDiag } from "../lib/diag"; // P16
 import { useHoleNav } from "../components/hole/useHoleNav";
 import { useHoleGps } from "../components/hole/useHoleGps";
 import { cupMatchStatus, CupMatchStatus } from "../components/hole/cupAdapter";
@@ -1503,6 +1504,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // individual-ball entities, pops and permissions.
   const geo = useHoleGps({ mapVisible: tab === "map" });
   const hgeo = useHoleGeometry({ lat, lng, card: course.holes, courseName: course.name || "crowd", /* WS-CID */ courseId: (course as any).catalogCourseId ?? null, courseLayout: (course as any).layout ?? null, nines: (course as any).nines ?? null, gpsReliable: geo.reliable });
+  useEffect(() => { noteDiag({ hole: (course.holes as any)?.[h]?.num ?? null }); return () => forgetDiag("hole"); }, [h, course]); // P16: which hole a report is about
   const hnav = useHoleNav({ card: course.holes, idx: h, setIdx: setH, holeMap: hgeo.holeMap, gps: geo.gps, reliable: geo.reliable });
 
   const baseValAt = (slot: string, hh: number): number | null => valAt(slot, hh);

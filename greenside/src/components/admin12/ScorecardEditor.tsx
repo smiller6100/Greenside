@@ -6,9 +6,10 @@
 //   - A tee can be added by typing its yardages; a course with no scorecard starts from an empty 9 or 18.
 //   - Saving needs no explanation: who, when, the old and the new value are recorded by the server.
 //   - Golfers' scores are never touched. A round already played keeps the card it was played on.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, AlertTriangle, Plus, ShieldCheck } from "lucide-react";
 import { askText, askConfirm } from "../ui/ask9";
+import { holeOfLayout, normNine } from "../../lib/playedLayout";
 import { cardLevel, siState, CARD_LEVEL_LABEL, type CardLevel } from "../../lib/cardLevel";
 
 type H = { num: number; nine?: string | null; par?: number | null; si?: number | null; yards?: number | null };
@@ -19,7 +20,7 @@ const n0 = (v: any) => (Number(v) > 0 ? Number(v) : null);
 const TONE: Record<CardLevel, string> = { verified: "ok", complete: "ok", usable: "warn", attention: "bad" };
 const FIELD: Record<string, string> = { par: "par", si: "stroke index", yards: "yards", unit: "distances in" };
 
-export default function ScorecardEditor({ d, id, adminKey, onDone }: { d: any; id: string; adminKey: string; onDone: () => void }) {
+export default function ScorecardEditor({ d, id, adminKey, onDone, at }: { at?: { layout?: string | null; hole?: number | null } | null; d: any; id: string; adminKey: string; onDone: () => void }) {
   const src: Card = useMemo(() => ({ holes: d.cardFull?.holes || [], tees: d.cardFull?.tees || [], defaultTee: d.cardFull?.defaultTee || null }), [d]);
   const [c, setC] = useState<Card>(src);
   const [tee, setTee] = useState<string>(src.defaultTee && src.tees.some((t) => t.name === src.defaultTee) ? src.defaultTee! : src.tees[0]?.name || "");
@@ -67,6 +68,9 @@ export default function ScorecardEditor({ d, id, adminKey, onDone }: { d: any; i
     : "Couldn't save. Check the connection and try again.");
   const plain = (issues: any[]) => { const s = new Set((issues || []).map((i: any) => { const c0 = String(i.code || ""), at = i.hole ? ` on hole ${i.hole}` : i.tee ? ` (${i.tee})` : ""; return c0.startsWith("si") ? "Every hole needs its own stroke index." : c0.startsWith("par") ? `Check the par${at}.` : /yard|total/.test(c0) ? `A yardage is missing or does not add up${at}.` : /rating|slope/.test(c0) ? `Check the rating and slope${at}.` : `Something is missing${at}.`; })); return [...s].slice(0, 3).join(" "); };
   // Holes corrected since someone last compared the card with the real one. The rest of a verified card stays confirmed.
+  // P16 — opened from a reported hole: that row is marked and brought into view, on its own nine.
+  const want = holeOfLayout(at?.layout, at?.hole), told = !at?.hole ? "" : want ? k(c.holes.filter((h) => normNine(h.nine) === want.nine)[want.at - 1] || { num: 0 }) : k(c.holes.find((h) => h.num === at.hole) || { num: 0 }), row = useRef<HTMLTableRowElement>(null);
+  useEffect(() => { row.current?.scrollIntoView({ block: "center" }); }, [told]);
   const holeName = (key: string) => { const [nine, n] = key.split("#"); return nine ? `${nine} ${n}` : n; };
   const open: string[] = d.course?.verified && Array.isArray(d.checked?.open) ? d.checked.open : [];
   const listed = (l: string[]) => `hole${l.length === 1 ? "" : "s"} ${l.map(holeName).join(", ")}`;
@@ -109,7 +113,7 @@ export default function ScorecardEditor({ d, id, adminKey, onDone }: { d: any; i
             {nine && <caption>{nine}</caption>}
             <thead><tr><th scope="col">Hole</th><th scope="col">Par</th><th scope="col">Index</th><th scope="col">{d.cardUnit === "m" ? "Metres" : "Yards"}</th></tr></thead>
             <tbody>{c.holes.filter((h) => (h.nine || "") === nine).map((h) => { const r = rowOf(h), why = doubt.get(k(h)); const chP = (r.par ?? null) !== (old(h, "par") ?? null); const notes = ["par", "si", "yards"].map((f) => log.get(`${k(h)}|${f}`)).filter(Boolean); return (
-              <tr key={k(h)} data-hole={h.num} className={why && !chP ? "bad" : ""} title={notes.join("; ") || undefined}>
+              <tr key={k(h)} ref={k(h) === told ? row : undefined} data-hole={h.num} data-reported={k(h) === told || undefined} className={[why && !chP ? "bad" : "", k(h) === told ? "told" : ""].join(" ").trim()} title={notes.join("; ") || undefined}>
                 <th scope="row">{h.num}{notes.length ? <span className="sce-dot" aria-label={notes.join("; ")} role="img" /> : null}</th>
                 <td><select className={chP ? "ch" : ""} aria-label={`Hole ${h.num}${h.nine ? ` ${h.nine}` : ""} par`} value={r.par ?? ""} onChange={(e) => set(h, "par", Number(e.target.value) || null)}>{r.par == null && <option value="">—</option>}{[3, 4, 5, 6].map((p) => <option key={p} value={p}>{p}</option>)}</select></td>
                 <td>{field(h, "si", 18)}</td><td>{field(h, "yards", 900)}</td>

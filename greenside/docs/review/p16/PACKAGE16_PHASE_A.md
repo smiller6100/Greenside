@@ -30,28 +30,56 @@ three choices, six figures and six holes. On a desktop the six figures are one r
 ## Calculation rules
 
 - **Round report** (`src/lib/roundReport.ts`): fixed rules on the golfer's own finished rounds. "Usual" is the average of up to
-  ten earlier rounds of the same kind and length, and needs three. Simulator is compared only with simulator. A difference
-  is said only when it is big enough to mean something. At most three things better and three to work on. Nothing recorded
+  ten earlier rounds of the same length, stroke play, and needs five that recorded that very thing and enough chances in them.
+  Nine holes, eighteen, partial rounds, match play and simulator are never compared with each other. A difference is said only when it is
+  larger than that golfer's own ordinary swing. "Cost you the most" is only said of the par that lost the most strokes in all;
+  the highest average is "your toughest". The course comparison needs the same course and the same nines. At most three things better and three to work on. Nothing recorded
   is said as "Not recorded", never as zero. A scramble has no personal report.
-- **Course Intelligence:** `docs/GSS_COURSE_INTELLIGENCE.md`. No figure under five rounds by three golfers.
+- **Course Intelligence:** `docs/GSS_COURSE_INTELLIGENCE.md`. No figure under five different rounds by three golfers.
 
 ## Privacy rules
 
 - The round report is worked out on the golfer's phone and sent nowhere.
 - Course Intelligence gives totals only, and leaves out private rounds and rounds shared for pace.
-- **Report an issue** sends the words written, a screenshot only if one is added, and a fixed list shown before sending:
-  app version, screen, device and browser type, course and layout, map and scoring status. Never the position, round code,
-  names, messages or credentials. Passwords, e-mail, phone numbers and links typed into the text are removed by
+- **Report an issue** sends the words written, a screenshot only if one is added (the sheet says that it shows everything on the
+  screen, who can open it and for how long), and a fixed list shown line for line before sending: app version, screen, device and
+  browser type, course, layout and hole, map and scoring status. Anything that is not one of the app's own values is dropped.
+- **An app error** sends its kind, the app file and position, and the version. Its message is never sent: it can quote what was on
+  the screen.
+- Never sent by the app: position, round code, names, messages or credentials. Passwords, e-mail, phone numbers and links typed into the text are removed by
   the server before anything is stored. The reporter is kept only as a one-way code. The location data inside a photo is removed.
-- Kept: reports 180 days, app errors 60 days, screenshots 45 days, with a ceiling on each. The same person sending the same
-  words within a day counts once. 6 reports in 10 minutes and 20 a day each.
+- Kept: reports 180 days, app errors 60 days, screenshots 45 days, history of an issue 40 lines and a year, with a ceiling on each.
+  The limit holds on every read, also from a kept address, and a timer deletes when nobody looks. Titles, keys and map tasks
+  hold no golfer's words after that. The same person sending the same words within a day counts once. 6 reports in 10 minutes and 20 a day each.
 
 ## Defects found in the live version
 
 `docs/GS2_STABILIZATION.md`. S1, a privacy defect, was released alone on the owner's
 authorization.
 
-## Test evidence (this candidate, on this machine, once)
+## Review corrections (after `6467819`)
+
+The new tests, run on `6467819` with only a settable clock and a mid-request trigger added: **64 checks fail** (12, 29 and 23; a few of
+them only because an answer has a new shape). On this version all pass.
+
+| # | Root cause in `6467819` | Correction | Proof (before / after) |
+|---|---|---|---|
+| 1 Statistics | The minimum counted **holes** for fairways, greens and putts, so one or four rounds could show a figure. Scrambles and Ryder Cups were missing from the event list. "Events" looked filtered but was not | Every figure carries its number of different rounds and golfers, in every period, hole, tee, handicap range, layout and event. All events can be chosen; those without own scorecards say why there is no average. "All club activity" says what it covers. With too few rounds one line replaces a page of dashes | `worker/p16_intel_test.mjs` U4, U9, U15, U17 |
+| 2 Identity | Rounds joined a course by name; a layout was its hole numbers, so three nines numbered 1 to 9 were one | One rule for Stats, round report, club reports, leagues and issues (`src/lib/playedLayout.ts`): record, or name with place; nines by name and order; unknown stays by itself. Rounds, imported cards and league weeks now keep their place and nines | U7, U16, U18, R9; report test G; `worker/ws_h_stats_test.mjs` |
+| 3 Round report | "Usual" from three rounds, rates of nine and eighteen holes mixed, match play compared, the highest average called the biggest cost | See the rules above. A Scorecard button under the score. Strokes are not said twice | `worker/p16_report_test.mjs`, `ux/p16_report_app_test.mjs` |
+| 4 Privacy | Consent was read again, and then the server waited once more (aliases) before answering; staff access was read only at the start. The screen kept the last report after a refusal | Consent and staff access are the last read before the answer. The screen forgets on refusal, sign-out, another account or another club; only a lost connection or a server fault keeps the last reading, marked | R6, R7 (withdrawn and removed in mid-request), R8; `ux/p16_intel_app_test.mjs` |
+| 5 Issues | Old pictures and reports were deleted only when the list was opened. Error messages were sent as text. Holes were only numbers; the map task always opened the 18-hole layout | Limits on every read and by a timer. Errors send a kind, never a message. Issues, map tasks and links hold the physical hole (White 3) and open it, on the map or marked in the scorecard. A course or nine that is not known stays in Issues for a person; no task is guessed | `worker/p16_issues_test.mjs` U2 to U4, R7, R10 to R13; `ux/p16_issues_app_test.mjs` C, E |
+
+**Older data** (`worker/p16_rollback_test.mjs`): one storage, the live version `fab7f60`, this version, `fab7f60` again and this version
+again. Rounds, league weeks and courses are the same throughout. The new timer, due while the older version runs, does nothing there but one line
+in the server log. A round without a town or record now stands by itself in Stats; it is not lost. League weeks saved before this version
+at a course with several named nines are listed as "Nines not recorded".
+
+**Test evidence of the corrected candidate,** once, on this machine: worker and calculation suites under full processor load, 270 files, 15,430 checks,
+0 failing; browser gates, 157 files, 39,060 checks, 0 failing (Chromium only); type check, no new error. Package 16's own: calculation 77, 57, 49 and 16;
+running app 57, 54 and 51. Picture: `compare/review_corrections.jpg`.
+
+## Test evidence of the first candidate, `6467819`
 
 - Worker and calculation suites under full processor load: 268 files. One failure: the new Course Intelligence address was
   missing from the cross-tenant access table. Added; that suite is 693 / 0.
@@ -63,13 +91,18 @@ authorization.
 
 ## Performance and infrastructure
 
-No new service, object class, migration, paid interface or timer. The round report asks the server only which course records
+No new service, object class, migration or paid interface. One timer, in the existing course catalog object, only while reports are kept.
+Measured here: the round report takes 5 ms with 500 saved rounds; a club report at its limit (80 events, 5,760 cards) 0.22 s, was 0.65 s in
+`6467819`, and its answer is 20 kB. The round report asks the server only which course records
 are the same one, once. Course Intelligence is read when opened or refreshed, never repeated by itself. Issues use four small
 tables in the existing course catalog object, swept when used.
 
 ## Remaining limits
 
-- Not tried on a physical iPhone. Real clubs have few recorded fairways and putts, so many figures will say how many more
-  rounds are needed; that is intended.
+- Not tried on a physical iPhone: `IPHONE_CHECKLIST.md`. All browser tests are Chromium on a computer.
+- A screenshot is not looked at by GS2 before it is sent; the golfer is told what it may show. Free text is cleaned of passwords, addresses,
+  numbers and links, but a name someone types stays until the report expires.
+- Real clubs have few recorded fairways and putts, so many figures will not be shown yet; that is
+  intended.
 - Club distances from tracked shots stay on one phone and can mix golfers on a shared phone (S3). First step of Phase B.
 - League, Ryder Cup and outing boards are not on the clubhouse screen (Phase C).

@@ -6,7 +6,7 @@ import ScorecardEditor from "./admin12/ScorecardEditor"; // P13
 // The Scorecard tab of a course (administrators only). P13: the scorecard itself comes first, editable in place
 // (./admin12/ScorecardEditor); everything technical (sources, tee boxes, card against map, earlier maps, the change
 // log) is one tap away under "More". Reads /api/admin/courses/qa; it never touches a played round.
-export default function CourseQAPanel({ id, adminKey }: { id: string; adminKey: string }) {
+export default function CourseQAPanel({ id, adminKey, link }: { id: string; adminKey: string; link?: { layout?: string | null; hole?: number | null } | null }) {
   const [tee, setTee] = useState<string>("");
   const [live, setLive] = useState(false);
   const [d, setD] = useState<any>(null);
@@ -46,7 +46,7 @@ export default function CourseQAPanel({ id, adminKey }: { id: string; adminKey: 
   const geo = d.geometry;
   return (
     <div className="cqa" data-testid="course-qa">
-      <ScorecardEditor d={d} id={id} adminKey={adminKey} onDone={() => load()} />
+      <ScorecardEditor at={link} d={d} id={id} adminKey={adminKey} onDone={() => load()} />
       <details className="mc-extra-d" data-testid="course-advanced" open={adv} onToggle={(e) => setAdv((e.currentTarget as HTMLDetailsElement).open)}><summary>More: sources, tee boxes, card against map, changes</summary>
       {(d.trust?.notes || []).length > 0 && <><div className="cqa-h">Other copies that disagree</div>{d.trust.notes.map((n: string) => <div key={n} className="cqa-row" data-testid="card-note">{n} The scorecard in use is not changed by it.</div>)}</>}
       <div className="cqa-meta">

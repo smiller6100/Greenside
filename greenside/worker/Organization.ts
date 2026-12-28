@@ -461,8 +461,8 @@ export class Organization implements DurableObject {
     // WS-CID consent — in-flight re-check (worker-internal): codes withdrawn after `epoch`. A board / TV / report
     // read that started at `epoch` drops these before it responds.
     if (path.endsWith("/pace-wd-since") && request.method === "GET") {
-      const ep = Number(url.searchParams.get("epoch")) || 0;
-      return Response.json({ ok: true, epoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, codes: withdrawnSince(await this.ctx.storage.get<WdMap>("paceWd"), ep) });
+      const ep = Number(url.searchParams.get("epoch")) || 0, acct = url.searchParams.get("acct");
+      return Response.json({ ok: true, ...(acct ? { may: can(members[acct], "view") } : {}), epoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, codes: withdrawnSince(await this.ctx.storage.get<WdMap>("paceWd"), ep) });
     }
 
     // A.2b — signup-link ROUTING resolver (no actor; called only by the Worker's rate-limited public

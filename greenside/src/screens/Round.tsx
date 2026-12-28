@@ -417,6 +417,8 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         // showing what was played even if the course's catalog card or the golfer's defaults change later.
         teeName: (state as any).teeName || "", rating: (state as any).rating ?? null, slope: (state as any).slope ?? null,
         courseId: (state as any).courseId ?? null, courseLayout: (state as any).courseLayout ?? null,
+        // P16 — which "Lakeside", and which nines: what makes two rounds comparable when the course has no catalog id
+        ...((state as any).courseWhere ? { courseWhere: (state as any).courseWhere } : {}), ...((state as any).nines?.length ? { nines: (state as any).nines } : {}),
         ...((state as any).cardFix ? { cardFix: (state as any).cardFix } : {}),
         ...((state as any).playerCards ? { playerCards: (state as any).playerCards } : {}), ...((state as any).teeCategory ? { teeCategory: (state as any).teeCategory } : {}), // tee categories
         played: { games: (state as any).games ?? null, gameId: (state as any).gameId ?? null, gameConfig: (state as any).gameConfig ?? null, sideGames: (state as any).sideGames ?? null,

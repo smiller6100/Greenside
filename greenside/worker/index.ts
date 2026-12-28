@@ -3417,18 +3417,24 @@ const app = {
     // [WS-CID consent] in-flight re-check: a board / TV / report read captured the org's withdrawal epoch when it
     // started; right before responding it drops every round withdrawn since (a withdrawal that landed while the read
     // was building its payload). TEST_MODE seam `x-test-midflight-withdraw: CODE` withdraws CODE mid-read.
-    const consentRecheck = async (orgId: string, epoch0: number, rounds: any[], req: Request): Promise<any[]> => {
+    // P16 (review) — a staff report also gives the reader (`acct`): the same single read says whether they are still staff.
+    // `may` is null when that could not be learned; the report is then not sent. Nothing is awaited after this.
+    const consentRecheck = async (orgId: string, epoch0: number, rounds: any[], req: Request): Promise<any[]> => (await lastCheck(orgId, epoch0, rounds, req)).rounds;
+    const lastCheck = async (orgId: string, epoch0: number, rounds: any[], req: Request, acct?: string): Promise<{ rounds: any[]; may: boolean | null }> => {
       const mid = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-withdraw") || "").toUpperCase() : "";
       const shut = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-close") || "") : ""; // the same seam: the club stops accepting mid-read
       if (shut) await orgFwd(orgId, "/pace-settings", shut, { acceptShared: false }).catch(() => null);
       if (mid) await orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: mid }) }).catch(() => null);
+      const fire = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-revoke") || "") : ""; // "<owner>:<staff member>": the owner removes them mid-read
+      if (fire) await orgFwd(orgId, "/revoke", fire.split(":")[0], { accountId: fire.split(":")[1] }).catch(() => null);
       try {
-        const d: any = await (await orgStub(orgId).fetch(`https://do/pace-wd-since?epoch=${Number(epoch0) || 0}`)).json();
+        const d: any = await (await orgStub(orgId).fetch(`https://do/pace-wd-since?epoch=${Number(epoch0) || 0}${acct ? `&acct=${encodeURIComponent(acct)}` : ""}`)).json();
         if (!d?.ok) throw new Error("recheck"); // an answer that is not one is no permission
         const gone = new Set<string>((d?.codes || []).map((c: any) => String(c).toUpperCase()));
-        return gone.size ? rounds.filter((r: any) => r._club || (!gone.has(String(r.code || "").toUpperCase()) && !gone.has(String(r._parent || "").toUpperCase()))) : rounds; // CUP9: a private tournament's child rounds leave with it // [INTEL-NAV] a club-owned Cup needs no share
-      } catch { return rounds.filter((r: any) => !r.paceOnly || r._club); } // re-check unavailable: fail closed for shared rounds
+        return { may: typeof d.may === "boolean" ? d.may : null, rounds: gone.size ? rounds.filter((r: any) => r._club || (!gone.has(String(r.code || "").toUpperCase()) && !gone.has(String(r._parent || "").toUpperCase()))) : rounds }; // CUP9: a private tournament's child rounds leave with it // [INTEL-NAV] a club-owned Cup needs no share
+      } catch { return { may: null, rounds: rounds.filter((r: any) => !r.paceOnly || r._club) }; } // re-check unavailable: fail closed for shared rounds
     };
+    const notStaff = (may: boolean | null) => (may === true ? null : may === false ? Response.json({ ok: false, error: "forbidden" }, { status: 403, headers: { "cache-control": "no-store" } }) : Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } }));
     /** What was read or numbered before the re-check, without the rounds the re-check took out: a round that has left
      *  leaves no mark, sighting, tracking number or link in the same answer either. Keys are "<code>:<group>". */
     const leftOut = (before: any[], after: any[]) => { const left = new Set(after.map((r: any) => r?.code)), out = new Set<string>(before.map((r: any) => String(r?.code || "")).filter((c) => c && !left.has(c)));
@@ -4535,7 +4541,8 @@ const app = {
       const rounds0: any = roundsAll.filter((r: any) => srcs.has(r.src)); rounds0._dedup = (roundsAll as any)._dedup; // [INTEL-NAV]
       const au: any = await (await orgStub(orgId).fetch("https://do/ranger-audit", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       const amapR = await aliasMap(orgId, view.paceLinks || [], view.events); // [INTEL-NAV]
-      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent] last wait before the answer (P15)
+      const { rounds, may } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request, a.id); // [WS-CID consent] last wait before the answer (P15)
+      const no = notStaff(may); if (no) return no;
       const report = buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to });
       // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
       // no card, name or single golfer's score is returned.
@@ -4572,12 +4579,16 @@ const app = {
           } catch { return []; }
         })),
       ]);
-      const weeks = wk.flat(), ids = [...new Set<string>([...loaded.map((r: any) => r.state?.courseId), ...weeks.map((w: any) => w.courseId)].filter((x) => typeof x === "string" && x.startsWith("c_")))].slice(0, 200);
-      const canon: Record<string, string> = ids.length ? await catalog(env).fetch(`https://do/canon?ids=${encodeURIComponent(ids.join(","))}`).then((r: Response) => r.json()).then((d: any) => d.ids || {}).catch(() => ({})) : {};
-      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, loaded, request); // last wait before the answer
+      const weeks = wk.flat(), ids = [...new Set<string>([...loaded.map((r: any) => r.state?.courseId), ...weeks.flatMap((w: any) => [w.courseId, ...w.cards.map((c: any) => c.played?.courseId)])].filter((x) => typeof x === "string" && x.startsWith("c_")))].slice(0, 200);
+      // Without the catalog's word on merged courses and named nines, rounds could be put on the wrong course: no answer.
+      const known: any = ids.length ? await catalog(env).fetch(`https://do/canon?ids=${encodeURIComponent(ids.join(","))}`).then((r: Response) => r.json()).catch(() => null) : { ok: true };
+      if (!known?.ok) return Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
+      const amap = await aliasMap(orgId, view.paceLinks || [], view.events);
+      const { rounds, may } = await lastCheck(orgId, Number(view.paceWdEpoch) || 0, loaded, request, a.id); // consent and role: the last wait before the answer
+      const no = notStaff(may); if (no) return no;
       const by = String(q.get("by") || ""), src = String(q.get("src") || "");
-      const intel = buildCourseIntel({ rounds, weeks, canon, pace: normPaceSettings(view.pace), now }, { from, to, tz: String(q.get("tz") || "").slice(0, 64), course: q.get("course") || "", layout: q.get("layout") || "", event: q.get("event") || "", src: (PACE_SOURCES as string[]).includes(src) ? src as PaceSource : "", by: by === "day" || by === "month" || by === "season" ? by : "week" });
-      return Response.json(scrubCodes({ ok: true, from, to, capped: mine.length > CAP ? { shown: CAP, of: mine.length } : null, intel }, await aliasMap(orgId, view.paceLinks || [], view.events)), { headers: { "cache-control": "no-store" } });
+      const intel = buildCourseIntel({ rounds, weeks, canon: known.ids, nines: known.nines, pace: normPaceSettings(view.pace), now }, { from, to, tz: String(q.get("tz") || "").slice(0, 64), course: q.get("course") || "", layout: q.get("layout") || "", event: q.get("event") || "", src: (PACE_SOURCES as string[]).includes(src) ? src as PaceSource : "", by: by === "day" || by === "month" || by === "season" ? by : "week" });
+      return Response.json(scrubCodes({ ok: true, from, to, capped: mine.length > CAP ? { shown: CAP, of: mine.length } : null, intel }, amap), { headers: { "cache-control": "no-store" } });
     }
 
     // View one org-owned outing (read-only), with a resource-level ownership check.

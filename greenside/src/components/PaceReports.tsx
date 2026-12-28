@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
+import { useState } from "react";
+import { useStaffReport } from "../lib/staffReport";
 import { BarChart3, Info } from "lucide-react";
 import { fetchPaceReport } from "../lib/org";
 import { fmtDuration, PACE_SOURCES, SOURCE_LABEL, type PaceSource, type Prov } from "../lib/pace";
@@ -25,21 +25,10 @@ const Bar = ({ v, max, label }: { v: number; max: number; label: string }) => (
 
 export default function PaceReports({ orgId }: { orgId: string }) {
   const [days, setDays] = useState(30);
-  const [rep, setRep] = useState<PaceReport | null>(null);
-  const [sc, setSc] = useState<ScoringStats | null>(null);
   const [src, setSrc] = useState<PaceSource[]>([]); // empty = every source
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const want = useRef(""); want.current = [orgId, days, src.join(",")].join("|"); // what the screen is showing now
-  useEffect(() => {
-    let live = true; setBusy(true); setErr("");
-    fetchPaceReport(orgId, days, src).then((r) => { if (!live) return; setBusy(false); if (r.ok) { setRep(r.report); setSc(r.scoring || null); } else { setRep(null); setSc(null); setErr(r.error === "forbidden" ? "Your role cannot view reports for this club." : "Couldn't load the report."); } });
-    return () => { live = false; };
-  }, [orgId, days, src.join(",")]);
-  useRefresh(async () => { // the period and sources chosen stay; a missed read keeps the report on screen
-    const at = want.current; const r = await fetchPaceReport(orgId, days, src);
-    if (r.ok && want.current === at) { setRep(r.report); setSc(r.scoring || null); setErr(""); } return !!r.ok;
-  });
+  const { res, stale, busy } = useStaffReport(orgId, [days, src.join(",")].join("|"), () => fetchPaceReport(orgId, days, src)); // P16: who may still see it, and what a failed reading leaves on screen
+  const rep: PaceReport | null = (res?.ok && res.report) || null, sc: ScoringStats | null = (res?.ok && res.scoring) || null;
+  const err = !res || res.ok ? (stale ? "Not updated: the last reading is shown." : "") : res.status === 403 ? "Your role cannot view reports for this club." : res.status === 401 ? "Sign in again to view this club’s reports." : "Couldn't load the report.";
   const toggleSrc = (x: PaceSource) => setSrc((cur) => cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x]);
   const multiFac = (rep?.facilities?.length || 0) > 1;
   const facName = (f: string) => sc?.facilities.find((x) => x.facility === f)?.course || rep?.events.find((e: any) => e.facility === f)?.name || f;

@@ -311,7 +311,7 @@ function CoursePage({ id, tab, row, adminKey, onChanged, link, from }: { id: str
       {msg && <p className="hint left" role="status">{msg}</p>}
       {row?.map.assoc === "mismatch" && tab !== "map" && <div className="mw-suggest"><span>The map and the scorecard do not match{row.map.assocNote ? ` (${row.map.assocNote})` : ""}. Golfers get no distances until one of them is corrected.</span><button className="ghostbtn" onClick={() => go(`course/${id}/map`)}>Open the map</button></div>}
       <div className="cda-tabs" role="tablist">{tabs.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => go(`course/${id}${t === "scorecard" ? "" : "/" + t}`)}>{l}</button>)}</div>
-      {tab === "scorecard" && <div className="cda-panel"><CourseQAPanel id={id} adminKey={adminKey} /></div>}
+      {tab === "scorecard" && <div className="cda-panel"><CourseQAPanel key={link ? JSON.stringify(link) : ""} id={id} adminKey={adminKey} link={link} /></div>}
       {tab === "map" && <PinReview adminKey={adminKey} onChanged={onChanged} cid={id} go={go} />}
       {tab === "map" && <MapWorkspace key={`${id}|${link ? JSON.stringify(link) : ""}`} adminKey={adminKey} courseId={id} onChanged={onChanged} link={link} />}
       {tab === "history" && <div className="cda-panel">{!hist ? <p className="hint left"><span className="spin xs" /> Loading…</p> : <ActivityList rows={hist} showCourse={false} />}</div>}

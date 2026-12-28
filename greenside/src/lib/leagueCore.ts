@@ -67,6 +67,7 @@ export interface EventCourse {
   holeNums: number[]; pars: (number | null)[] | null; si: (number | null)[] | null; yards: (number | null)[] | null;
   rating?: number | null; slope?: number | null;
   teeCategory?: string | null;      // the scoring category of the tee's card (men / women / ...) when its rows differ
+  nines?: string[];                 // P16: a course with named nines: the nines played, in order (holeNums are play order there)
 }
 // A substitute plays for one member this week. `id` is the substitute's OWN golfer identity (separate from the
 // member who receives the points); absent on substitutes saved before identities existed.
@@ -93,6 +94,7 @@ export interface EventResult {
   thru: number; holes: number; complete: boolean;
   gross: number; net: number; toParGross: number; toParNet: number; stableford: number;
   roundCode: string; courseName: string; teeName?: string | null; submittedAt: number; submittedBy?: string;
+  played?: { courseId: string | null; where: string; layout: string | null; nines: string[] | null }; // P16: the course and nines of the round itself (absent on cards filed before)
   playerId?: string; subId?: string | null; assoc?: ResultAssoc; hcpStatus?: HcpStatus; chMethod?: "whs18" | "whs9" | "index" | "card";
   elig?: ("date" | "tee")[];            // eligibility checks the admin knowingly overrode for this card (audited)
   sync?: "confirmed" | "unverified" | "override"; // LGCID: sync status when filed (unverified = filed although a phone hadn't checked in)
@@ -190,6 +192,11 @@ export function cleanHcp(v: any): number | null {
   const n = Number(v); if (!Number.isFinite(n) || n < -10 || n > 54) return null;
   return Math.round(n * 10) / 10;
 }
+/** The names of the nines played, only when they account for every hole. */
+export function cleanNines(v: any, holes: number): string[] | null {
+  const n = (Array.isArray(v) ? v : []).map((x: any) => String(x ?? "").trim().slice(0, 30)).filter(Boolean);
+  return n.length && n.length * 9 === holes ? n : null;
+}
 export function cleanCourse(c: any): EventCourse | null {
   if (!c || typeof c !== "object") return null;
   const name = String(c.name || "").trim().slice(0, 80); if (!name) return null;
@@ -204,6 +211,7 @@ export function cleanCourse(c: any): EventCourse | null {
     rating: c.rating != null && Number.isFinite(Number(c.rating)) && Number(c.rating) >= 25 && Number(c.rating) <= 85 ? Number(c.rating) : null,
     slope: c.slope != null && Number.isFinite(Number(c.slope)) && Number(c.slope) >= 55 && Number(c.slope) <= 155 ? Number(c.slope) : null,
     ...(typeof c.teeCategory === "string" && c.teeCategory.trim() && c.teeName ? { teeCategory: c.teeCategory.trim().slice(0, 12) } : {}),
+    ...(cleanNines(c.nines, holeNums.length) ? { nines: cleanNines(c.nines, holeNums.length)! } : {}),
   };
 }
 
@@ -232,6 +240,10 @@ export function courseHandicap(index: number | null, course: EventCourse | null,
 // ---- results from an authoritative round ----
 // `state` is the GolfRound state served by the round's Durable Object; `playerId` is the round player whose
 // card becomes this member's result. Totals come from golf.ts computeStandings with the league's handicap.
+const playedOf = (st: any): NonNullable<EventResult["played"]> => {
+  const c: any[] = Array.isArray(st.course) ? st.course : [], names = [...new Set(c.map((h) => String(h?.nine || "").trim()).filter(Boolean))];
+  return { courseId: st.courseId ? String(st.courseId).slice(0, 64) : null, where: String(st.courseWhere || "").slice(0, 80), layout: st.courseLayout ? String(st.courseLayout).slice(0, 10) : null, nines: cleanNines(names.length ? names : st.nines, c.length) };
+};
 export function resultFromRound(state: RoundState & { courseName?: string; teeName?: string }, playerId: string, o: {
   memberId: string; playedBy: string; isSub: boolean; hcpIndex: number | null; eventHoles: number; event?: LeagueEvent | null; now?: number; submittedBy?: string;
   hcpSource?: "gs2" | "league" | null; assoc?: ResultAssoc; subId?: string | null;
@@ -258,7 +270,7 @@ export function resultFromRound(state: RoundState & { courseName?: string; teeNa
     gross: row.gross, net: row.net, toParGross: row.toParGross, toParNet: row.toParNet, stableford: row.points,
     roundCode: String(state.code || ""), courseName: String(state.courseName || ""), teeName: state.teeName || null,
     submittedAt: o.now ?? Date.now(), submittedBy: o.submittedBy,
-    playerId, hcpStatus, chMethod: chi.method,
+    playerId, hcpStatus, chMethod: chi.method, played: playedOf(state),
     ...(o.assoc ? { assoc: o.assoc } : {}), ...(o.subId ? { subId: o.subId } : {}),
   };
 }
@@ -391,7 +403,7 @@ export function rescoreResult(r: EventResult, hcpIndex: number | null, ev: Leagu
   const nr = resultFromRound(st, "x", { memberId: r.memberId, playedBy: r.playedBy, isSub: r.isSub, hcpIndex, eventHoles: ev.holes, event: ev, now: r.submittedAt, submittedBy: r.submittedBy });
   if (!nr) return null;
   // Keep identity + provenance; the handicap status only changes if the index went away.
-  return { ...r, ...nr, playerId: r.playerId, assoc: r.assoc, subId: r.subId ?? null, hcpStatus: hcpIndex == null ? "provisional" : (r.hcpStatus === "provisional" ? "estimated" : r.hcpStatus ?? "league") } as EventResult;
+  return { ...r, ...nr, played: r.played, playerId: r.playerId, assoc: r.assoc, subId: r.subId ?? null, hcpStatus: hcpIndex == null ? "provisional" : (r.hcpStatus === "provisional" ? "estimated" : r.hcpStatus ?? "league") } as EventResult;
 }
 
 // F (integrity): the rules a week is scored by. A finalized week carries the rules it was finalized under, so a
