@@ -2,6 +2,7 @@
 // delegates to the authoritative Organization DO, which enforces the acting account's role. There is
 // no client-side authority here — the UI only hides controls the server would refuse anyway.
 
+import type { CourseIntel } from "./courseIntel";
 import { learnArchived } from "./archive";
 import { authHeaders } from "./account";
 
@@ -134,6 +135,14 @@ export async function setTvKey(orgId: string, action: "create" | "disable"): Pro
 export async function fetchPaceReport(orgId: string, days: number, src?: string[]): Promise<{ ok: boolean; report?: any; scoring?: any; sources?: string[]; error?: string }> {
   try { const q = src && src.length ? `&src=${encodeURIComponent(src.join(","))}` : ""; const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/reports?days=${days}${q}`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok }; }
   catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+// P16 — Course Intelligence: totals about the club's own course (lib/courseIntel). Dates are the phone's own days.
+export type IntelAsk = { days?: number; from?: string; to?: string; course?: string; layout?: string; src?: string; event?: string; by?: string };
+export async function fetchCourseIntel(orgId: string, ask: IntelAsk): Promise<{ ok: boolean; intel?: CourseIntel; from?: number; to?: number; capped?: { shown: number; of: number } | null; error?: string }> {
+  let tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { /* the server falls back to UTC */ }
+  const q = new URLSearchParams({ tz, off: String(new Date().getTimezoneOffset()) }); for (const [k, v] of Object.entries(ask)) if (v) q.set(k, String(v));
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/intel?${q}`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok && !!d.intel }; }
+  catch { return { ok: false, error: "offline" }; }
 }
 // F2 — staff remove a shared round from the club's pace board (runBoard).
 export async function removePaceLink(orgId: string, code: string): Promise<{ ok: boolean; error?: string; status?: number; paceLinks?: any[] }> {

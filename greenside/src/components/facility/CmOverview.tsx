@@ -50,7 +50,7 @@ export function CmOverview(p: CmOverviewProps) {
     cardEvent("outing", "outings", "Outings"), cardEvent("tournament", "tournaments", "Tournaments"), cardEvent("league", "leagues", "Leagues"), cardEvent("cup", "cups", "Ryder Cup"),
     { id: "live", title: "Live Course", Icon: Activity, n: wait ? "wait" : n.groups, line: wait ? "" : n.groups == null ? "Not available" : n.groups === 0 ? "No groups out" : n.groups === 1 ? "group out now" : "groups out now" },
     p.canStaff ? { id: "staff", title: "Staff", Icon: Users, n: p.staff, line: p.staff == null ? "Not available" : p.staff === 1 ? "person runs this club" : "people run this club" }
-      : { id: "reports", title: "Reports", Icon: BarChart3, n: undefined, line: "Pace of play history" },
+      : { id: "reports", title: "Reports", Icon: BarChart3, n: undefined, line: "Scoring and pace" },
   ];
   const list = all ? p.coming : p.coming.slice(0, FEW);
   return (

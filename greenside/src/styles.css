@@ -7553,3 +7553,36 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 .rr-dir .rr-d-hit { background: var(--sky-soft); }
 .rr-course { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--ink); }
 .rr .st-par-sub, .rr .st-par-n { font-size: 12px; }
+
+/* Package 16 — Course intelligence (Course Management > Reports). */
+.coi-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--seg-track); max-width: 100%; }
+.coi-seg button { border: 0; background: transparent; color: var(--seg-ink); font: inherit; font-size: 13px; font-weight: 650; padding: 0 12px; min-height: 44px; border-radius: 9px; cursor: pointer; }
+.coi-seg button.on { background: var(--seg-on); color: var(--seg-on-ink); box-shadow: var(--seg-on-shadow); }
+.coi-tabs { display: flex; max-width: 420px; margin-bottom: 14px; } .coi-tabs button { flex: 1; font-size: 14px; }
+:root { --coi-bar: #3d6a9e; } :root[data-appearance^="apex"] { --coi-bar: #7fa8d6; }
+.coi-filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.coi-filters label { flex: 1 1 150px; max-width: 260px; min-width: 0; font-size: 12px; font-weight: 700; color: var(--mut); display: grid; gap: 4px; }
+.coi-filters .cm-input { width: 100%; min-width: 0; min-height: 44px; }
+.coi-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; } .coi-h h3 { margin: 0; }
+.coi .cm-panel { margin-bottom: 14px; } .coi .cm-panel h3 svg { vertical-align: -3px; margin-right: 4px; }
+.coi .cm-stat .h, .coi .cm-stat .lab { font-size: 12px; }
+.coi-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 14px; }
+.coi-bars, .coi-holes, .coi-look, .coi-rank, .coi-evs { list-style: none; margin: 0; padding: 0; }
+.coi-track { display: block; height: 10px; min-width: 0; } .coi-track i { display: block; height: 100%; background: var(--coi-bar); border-radius: 0 4px 4px 0; } .coi-track i.under { background: var(--under); }
+.coi-bars li { display: grid; grid-template-columns: minmax(84px, 26%) 1fr auto minmax(70px, auto); align-items: center; gap: 10px; min-height: 36px; font-size: 13.5px; color: var(--ink); }
+.coi-bars b { font-variant-numeric: tabular-nums; } .coi-bars em { font-style: normal; font-size: 12.5px; color: var(--mut); text-align: right; }
+.coi-n { overflow-wrap: anywhere; }
+.coi-holes li + li { border-top: 1px solid var(--line); }
+.coi-holes li > button { width: 100%; min-height: 46px; display: grid; grid-template-columns: minmax(24px, auto) 58px 1fr auto 16px; align-items: center; gap: 10px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); text-align: left; padding: 0; cursor: pointer; }
+.coi-holes button[aria-expanded="true"] svg { transform: rotate(180deg); } .coi-holes svg { color: var(--mut); }
+.coi-no { font-weight: 800; } .coi-par { color: var(--mut); font-size: 12.5px; } .coi-holes b, .coi-num { font-variant-numeric: tabular-nums; font-weight: 700; }
+.coi-few { color: var(--mut); font-size: 12.5px; } .coi-holes .coi-few { grid-column: 3 / 5; }
+.coi-more { padding: 2px 0 14px; } .coi-more dl { margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px 10px; } .coi-more dt { font-size: 12px; color: var(--mut); } .coi-more dd { margin: 1px 0 0; font-size: 16px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.coi-mix { display: flex; gap: 2px; height: 10px; min-width: 110px; } .coi-mix i { display: block; flex: 1 1 0; border-radius: 2px; }
+.coi-mix .birdie, .coi-key .birdie::before { background: var(--under); } .coi-mix .par, .coi-key .par::before { background: color-mix(in srgb, var(--mut) 38%, var(--card)); } .coi-mix .bogey, .coi-key .bogey::before { background: color-mix(in srgb, var(--over) 48%, var(--card)); } .coi-mix .double, .coi-key .double::before { background: var(--over); }
+.coi-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--mut); margin-bottom: 8px; } .coi-key span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.coi-table { font-size: 13.5px; font-variant-numeric: tabular-nums; } .coi-table thead th { font-size: 11px; } .coi-table tbody th { font-size: 14px; letter-spacing: 0; color: var(--ink); } .coi-table tbody tr:last-child th { border-bottom: 0; } .coi-table .coi-wbar { width: 16%; padding-left: 0; } .coi-table .coi-num { text-align: right; }
+.coi-look li, .coi-evs li { display: flex; gap: 12px; padding: 9px 0; font-size: 13.5px; color: var(--ink); } .coi-look li + li, .coi-evs li + li { border-top: 1px solid var(--line); } .coi-look b { flex: 0 0 auto; min-width: 64px; }
+.coi-evs li { justify-content: space-between; align-items: center; } .coi-evs div { min-width: 0; } .coi-evs b { display: block; overflow-wrap: anywhere; } .coi-evs span, .coi-evs em, .coi-types { font-size: 12.5px; font-style: normal; color: var(--mut); } .coi-evs em { flex: 0 0 auto; } .coi-types { margin: 0 0 4px; }
+.coi-rank { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .coi-rank li { background: var(--card-2); border-radius: 12px; padding: 10px 12px; } .coi-rank b { display: block; font-family: var(--font-display); font-size: 26px; line-height: 1.1; color: var(--ink); } .coi-rank span { font-size: 13px; font-weight: 700; color: var(--mut); font-variant-numeric: tabular-nums; }
+.coi-how { margin: 4px 2px 18px; font-size: 13px; color: var(--mut); } .coi-how summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; color: var(--ink); cursor: pointer; } .coi-how dt { font-weight: 700; color: var(--ink); margin-top: 8px; } .coi-how dd { margin: 1px 0 0; line-height: 1.45; }

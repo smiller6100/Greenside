@@ -408,3 +408,4 @@ suite	worker/p15_data_test.mjs	1	52
 gate	ux/p15_archive_app_test.mjs	32	32
 suite	worker/p15_release_test.mjs	28	197
 gate	ux/p16_report_app_test.mjs	32	32
+gate	ux/p16_intel_app_test.mjs	12	51

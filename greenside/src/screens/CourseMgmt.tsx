@@ -32,7 +32,7 @@ import { ClubLeagues, ClubCups, CompSwitch, ScopeNote, useClubComps, compCounts 
 import { privateToursAvailable } from "../lib/facilityComp"; // COURSE-COMP
 import { CmNavItems, EVENT_SECTIONS, noteClub, type CmSection, type EventSection } from "../components/facility/CmNav"; import { CmOverview } from "../components/facility/CmOverview"; // P13-NAV
 import { comingUp, courseNow, toDo, whenText } from "../lib/cmNow"; import { cmSectionOf } from "../lib/navRoutes"; // P13-NAV
-import PaceReports from "../components/PaceReports";
+import Reports from "../components/facility/CmReports";
 import { useCmDeepLink, CmOutingBuilder } from "../components/intelnav/CmDashboards"; // [INTEL-NAV] facility dashboards
 
 // Deep link for an outing detail page: #/org/outing/<orgId>/<code> — identifies both org and outing,
@@ -754,7 +754,7 @@ export default function CourseMgmt() {
             </>)}
             {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : live())}
             {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : PaceBoard())}
-            {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <PaceReports orgId={orgId} />)}
+            {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <Reports orgId={orgId} />)}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}
             {section === "settings" && (noOrg ? <Empty icon={SettingsIcon} title="Select or create a club first." sub2="Head to Overview." /> : SettingsSec())}
             </>}

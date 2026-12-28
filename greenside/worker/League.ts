@@ -337,6 +337,17 @@ export class League implements DurableObject {
       }
       return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name || "", code: meta.code, rounds: [...seen.values()].sort((a, b) => a.at - b.at || a.code.localeCompare(b.code)).slice(-60) });
     }
+    // P16 — Worker-internal: the cards of this league's FINAL weeks, for the owning club's course totals (lib/courseIntel). The
+    // Worker checks owner and environment, and only totals leave it. Pending cards, substitutes awaiting approval and
+    // weeks still open are never included.
+    if (url.hostname === "do" && path.endsWith("/__cards") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({})), since = String(b?.since || ""), until = String(b?.until || "9999");
+      const acct = new Map((await this.members()).map((m: any) => [m.id, m.accountId || ""]));
+      const weeks = (await this.events()).filter((e) => e.finalizedAt && e.date >= since && e.date <= until).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 60).map((e) => ({
+        event: `${meta.code}:${e.id}`, name: [meta.name || "League", e.name || e.date].filter(Boolean).join(" \u00b7 "), date: e.date, field: Object.keys(e.lock?.members || {}).length || acct.size, courseId: e.course?.id || null, courseName: e.course?.name || "",
+        cards: Object.values(e.results || {}).map((r) => ({ ref: `${r.roundCode}:${r.playerId || r.memberId}`, who: !r.isSub && acct.get(r.memberId) ? "a:" + acct.get(r.memberId) : "", nm: r.playedBy || r.memberId, tee: r.teeName || e.course?.teeName || "", hcp: r.hcpIndex ?? null, nums: r.holeNums, pars: r.pars, scores: r.scores, courseName: r.courseName })) }));
+      return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", code: meta.code, weeks });
+    }
     // FACSEC8 — Worker-internal: issue a per-staff grant (the Worker has just verified the live role + index), drop a
     // revoked account's grants (Org DO clean-up delivery; idempotent), read the actor-specific staff audit.
     if (path.endsWith("/__staff-grant") && request.method === "POST") {

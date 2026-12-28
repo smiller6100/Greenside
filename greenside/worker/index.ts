@@ -38,6 +38,7 @@ import { normEnv, can } from "./org";
 import { computeField, computeLiveField, groupKey, cupFieldRounds, leagueFieldRound, paceOnlyState, resolveFacilities, tvKeys } from "../src/lib/paceField";
 import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, type PaceSource } from "../src/lib/pace";
 import { buildPaceReport, buildScoringStats } from "../src/lib/paceReport";
+import { buildCourseIntel } from "../src/lib/courseIntel";
 import { validateCard, geometryVsCard } from "../src/lib/courseQA";
 import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } from "../src/lib/courseIdentify";
@@ -4535,8 +4536,45 @@ const app = {
       const report = buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to });
       // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
       // no card, name or single golfer's score is returned.
-      const scoring = buildScoringStats(rounds);
+      // P16 — only the club's own events. A shared round, a club league round still in play and a Ryder Cup are here for pace
+      // ("never names, scores or locations", PaceShare): their scores are not read, not even for an average.
+      const scoring = buildScoringStats(rounds.filter((r: any) => !r.paceOnly && !r._club));
       return Response.json(scrubCodes({ ok: true, days, sources: [...srcs], report, scoring, dedup: (rounds0 as any)._dedup || null }, amapR), { headers: { "cache-control": "no-store" } });
+    }
+
+    // P16 — Course Intelligence: totals about the club's own course from its own events (rules in lib/courseIntel). Read
+    // only when someone opens or filters it; nothing is stored and nothing is polled.
+    const ointel = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/intel$/);
+    if (ointel && request.method === "GET") {
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = ointel[1], q = url.searchParams;
+      const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
+      if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const orgEnv = String(view.org?.env || "prod"), now = Date.now(), DAYMS = 86400000, MAXDAYS = 400;
+      const day = (v: string | null, end: boolean) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? Date.parse(v + "T00:00:00Z") : NaN; return Number.isFinite(t) ? t + (end ? DAYMS - 1 : 0) + (Math.max(-840, Math.min(840, Number(q.get("off")) || 0))) * 60000 : null; };
+      const to = Math.min(day(q.get("to"), true) ?? now, now), from = Math.max(day(q.get("from"), false) ?? to - Math.max(1, Math.min(MAXDAYS, Number(q.get("days")) || 90)) * DAYMS, to - MAXDAYS * DAYMS);
+      const when = (e: any) => Number(e.startsAt ?? e.createdAt) || 0, inAt = (e: any) => when(e) >= from && when(e) <= to;
+      const CAP = 80, mine = (view.events || []).filter((e: any) => (e.type === "outing" || e.type === "tournament") && inAt(e)).sort((x: any, y: any) => when(y) - when(x)), others = (view.events || []).filter((e: any) => e.type === "cup" || e.type === "league");
+      const leagues = [...new Set<string>(others.filter((e: any) => e.type === "league").map((e: any) => String(e.code || "").toUpperCase()))].slice(0, 20);
+      const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+      const [loaded, wk] = await Promise.all([
+        loadOrgRounds(orgId, orgEnv, [...mine.slice(0, CAP), ...others], { positions: false, progress: true, links: view.paceLinks || [], since: from }),
+        Promise.all(leagues.map(async (code) => {
+          try {
+            const d: any = await (await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/__cards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ since: iso(from), until: iso(to) }) })).json().catch(() => null);
+            const o = d?.ok ? normOwner(d.owner) : null;
+            if (!o || o.kind !== "facility" || o.facilityId !== orgId || d.env !== (orgEnv === "test" ? "test" : "prod")) return [];
+            return (d.weeks || []).map((w: any) => ({ ...w, league: code, at: Math.min(now, Date.parse(w.date + "T17:00:00Z")) }));
+          } catch { return []; }
+        })),
+      ]);
+      const weeks = wk.flat(), ids = [...new Set<string>([...loaded.map((r: any) => r.state?.courseId), ...weeks.map((w: any) => w.courseId)].filter((x) => typeof x === "string" && x.startsWith("c_")))].slice(0, 200);
+      const canon: Record<string, string> = ids.length ? await catalog(env).fetch(`https://do/canon?ids=${encodeURIComponent(ids.join(","))}`).then((r: Response) => r.json()).then((d: any) => d.ids || {}).catch(() => ({})) : {};
+      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, loaded, request); // last wait before the answer
+      const by = String(q.get("by") || ""), src = String(q.get("src") || "");
+      const intel = buildCourseIntel({ rounds, weeks, canon, pace: normPaceSettings(view.pace), now }, { from, to, tz: String(q.get("tz") || "").slice(0, 64), course: q.get("course") || "", layout: q.get("layout") || "", event: q.get("event") || "", src: (PACE_SOURCES as string[]).includes(src) ? src as PaceSource : "", by: by === "day" || by === "month" || by === "season" ? by : "week" });
+      return Response.json(scrubCodes({ ok: true, from, to, capped: mine.length > CAP ? { shown: CAP, of: mine.length } : null, intel }, await aliasMap(orgId, view.paceLinks || [], view.events)), { headers: { "cache-control": "no-store" } });
     }
 
     // View one org-owned outing (read-only), with a resource-level ownership check.

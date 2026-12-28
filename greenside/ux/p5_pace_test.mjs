@@ -333,6 +333,7 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
   const pg = await ctx.newPage();
   await load(pg);
   await openSection(pg, "Reports");
+  await pg.locator('[data-testid="cmr-pace"]').click(); // P16: Reports opens on Course intelligence; pace is its second tab
   await pg.waitForSelector(".pr-conf", { timeout: 10000 });
   const conf = await pg.locator(".pr-conf").getAttribute("data-confidence");
   ok(conf === "good" || conf === "partial", `reports show a coverage/confidence banner (${conf})`);
@@ -355,6 +356,7 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
     const mp = await mctx.newPage();
     await load(mp);
     await openSection(mp, "Reports");
+    await mp.locator('[data-testid="cmr-pace"]').click();
     await mp.waitForSelector(".pr-conf", { timeout: 10000 });
     const ov = await mp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     ok(ov <= 1, `[${mode}/390] reports have no horizontal page overflow (${ov}px)`);

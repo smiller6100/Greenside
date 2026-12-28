@@ -10,7 +10,7 @@ import type { PaceReport, ScoringStats } from "../lib/paceReport";
 // server-recorded score submission times; waiting is an estimate from completion order and is labelled so.
 // The coverage block sits at the top so staff read each number with its confidence, and empty sections say
 // why they are empty instead of showing zeros. F2: source filter (outings / tournaments / leagues / Ryder Cup
-// / everyday groups) and per-course scoring statistics from eligible individual cards.
+// / everyday groups). Scoring by hole is in Course intelligence (P16); the course names still come from that part of the answer.
 const confText: Record<string, string> = {
   good: "Good coverage: most groups have recorded hole times.",
   partial: "Partial coverage: treat figures as indicative.",
@@ -129,35 +129,7 @@ export default function PaceReports({ orgId }: { orgId: string }) {
           )}
         </div>
 
-        <ScoringPanel sc={sc} multiFac={multiFac} facName={facName} />
       </>}
-    </div>
-  );
-}
-
-// F2 — historical scoring by hole per course, from eligible individual cards only (aggregates; holes with
-// fewer than the minimum number of cards are withheld so no single golfer's score can be read back).
-function ScoringPanel({ sc, multiFac, facName }: { sc: ScoringStats | null; multiFac: boolean; facName: (f: string) => string }) {
-  if (!sc) return null;
-  const sgn = (x: number | null) => (x == null ? "—" : `${x > 0 ? "+" : ""}${x.toFixed(2)}`);
-  const pctx = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
-  return (
-    <div className="cm-panel pr-scoring"><h3>Scoring by hole</h3>
-      {sc.facilities.length === 0 ? <p className="cm-help">No eligible individual scorecards in this period.</p> : sc.facilities.map((f) => (
-        <div key={f.facility} className="pr-fac-block" data-facility={f.facility}>
-          <div className="pr-fac-head"><b>{f.course || facName(f.facility)}</b> <ConfChip n={f.cards} conf={(f as any).conf} unit="eligible cards" /> · {f.cards} card{f.cards === 1 ? "" : "s"}{f.avgVsPar18 != null ? ` · average ${sgn(f.avgVsPar18)} to par per 18` : ""}{f.hardest.length ? ` · hardest: ${f.hardest.map((h) => `hole ${h.num} (${sgn(h.vsPar)})`).join(", ")}` : ""}</div>
-          <div style={{ overflowX: "auto" }}><table className="cm-gtable"><caption className="sr-only">Average score versus par by hole</caption>
-            <thead><tr><th>Hole</th><th>Par</th><th>Average</th><th>vs par</th><th>Birdie or better</th><th>Par</th><th>Bogey</th><th>Double+</th><th>Cards</th></tr></thead>
-            <tbody>{sc.holes.filter((h) => h.facility === f.facility).map((h) => (
-              <tr key={h.pid} data-hole={h.num}><td>{h.nine ? `${h.nine} ${h.pid.split(":")[1]}` : h.num}</td><td>{h.par}</td>
-                {h.suppressed ? <td colSpan={6} className="pr-supp">Fewer than {sc.minCards} cards</td> : <>
-                  <td>{h.avg!.toFixed(2)}</td><td className={(h.vsPar || 0) >= 0.5 ? "pr-over" : ""}>{sgn(h.vsPar)}</td>
-                  <td>{pctx(h.dist?.birdieOrBetter)}</td><td>{pctx(h.dist?.par)}</td><td>{pctx(h.dist?.bogey)}</td><td>{pctx(h.dist?.doublePlus)}</td></>}
-                <td>{h.n}</td></tr>
-            ))}</tbody></table></div>
-        </div>
-      ))}
-      <p className="cm-help">{sc.rule} Holes with fewer than {sc.minCards} cards are withheld.{multiFac ? " Each course is shown separately." : ""}</p>
     </div>
   );
 }
