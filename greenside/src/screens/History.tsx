@@ -8,6 +8,7 @@ import { askConfirm } from "../components/ui/ask9";
 import { Sheet } from "../components/ui/Sheet";
 import { whyNotInHandicap, historyForDisplay, sourceOf, playedAsOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, playedAtOf, revisionOf, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
+import RoundReport from "../components/RoundReport"; // Package 16
 import { invitePlay } from "../lib/plays"; // P13-K
 import CupRecordDetail, { CupRowMeta } from "../components/cup/CupRecordDetail"; // WS-CUPSTATS
 import { withCupRecords, hideCupRecord, refreshCupRecords } from "../lib/cupHistory";
@@ -119,7 +120,7 @@ const typeLabel = (s: string) => (s === "simulator" ? "Simulator" : s === "outdo
 
 // P13-K — a new plan for the same golfers at the same course. Names only: the round keeps no account ids.
 const playAgain = (r: any) => invitePlay({ people: (r.players || []).filter((p: any) => p.id !== r.me && String(p.name || "").trim()).slice(0, 23).map((p: any) => ({ name: String(p.name).trim() })), course: r.courseName ? { id: r.courseId || null, name: r.courseName, where: r.courseWhere || "", lat: r.lat ?? null, lng: r.lng ?? null } : null, holes: (r.course || []).length === 9 ? 9 : 18 });
-export default function History() {
+export default function History({ hash = "" }: { hash?: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [syncing, setSyncing] = useState(() => !!getAccount());
   const [rev, setRev] = useState(0);
@@ -148,6 +149,8 @@ export default function History() {
   // PREMIUM (PA-13) — the list showed PLAY dates but was ordered by sync revision, so a round synced later read
   // out of date order ("Dec 16" above "Dec 17"). Unfinished rounds stay on top (the natural next action is to
   // resume them); everything else is newest play date first. Ties fall back to the revision order.
+  const rawAll = useMemo(() => withCupRecords(loadRounds()), [rev]);   // as stored: the round report reads them through the Stats rules
+  const rawOf = (r: RoundRecord) => (isSimulator(r) ? rawAll.find((x) => x.code === r.code && String(x.me) === String(r.me)) || r : withTypedPar(r));
   const all = useMemo(() => {
     const base = historyForDisplay(withCupRecords(loadRounds()), "prod").map((r) => openSim(r));
     const key = (r: RoundRecord) => playedAtOf(r) ?? revisionOf(r);
@@ -179,7 +182,7 @@ export default function History() {
     const c = deleteCopy(r);
     if (!(await askConfirm(c.msg, { title: c.title, confirmLabel: c.confirm, danger: true }))) return;
     if (isCupRecord(r)) hideCupRecord(r); else deleteRound(r.code);
-    if (detail && detail.code === r.code) setDetail(null);
+    if (detail && detail.code === r.code) { toList(); setDetail(null); }
     setNote(isCupRecord(r) ? "Removed from your history." : `${rowTitle(r)} removed.`, isCupRecord(r) ? null : { code: r.code, title: rowTitle(r) });
     setRev((v) => v + 1);
   };
@@ -325,20 +328,27 @@ export default function History() {
   // WS-H — focus restoration: returning from a round's review puts focus back on that round's card (not the top
   // of the page), and opening a review moves focus to its heading.
   const lastOpened = useRef<string | null>(null);
-  const open = (r: RoundRecord) => { lastOpened.current = r.code + ":" + r.me; setDetail(r); };
-  const closeDetail = () => { setDetail(null); };
+  // The address keeps the round it names while that round is open (a refresh, or iOS restoring the page, shows it again);
+  // choosing another round, or going back to the list, takes it out.
+  const linked = useRef<string | null>(null);
+  const toList = () => { linked.current = null; try { if (/^#\/history\/./.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + "#/history"); } catch { /* */ } };
+  const justEnded = !!detail && linked.current === detail.code && /\?done/.test(location.hash);  // End round lands on the report: Back and Done then go Home
+  const show = (r: RoundRecord) => { lastOpened.current = r.code + ":" + r.me; setDetail(r); };
+  const open = (r: RoundRecord) => { toList(); show(r); };
+  const closeDetail = () => { if (justEnded) { goHome(); return; } toList(); setDetail(null); };
   useEffect(() => {
     if (detail) { setTimeout(() => (document.querySelector(".rd-title") as HTMLElement | null)?.focus(), 0); return; }
     const id = lastOpened.current; if (!id) return;
     setTimeout(() => (document.querySelector(`[data-rid="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus(), 0);
   }, [detail]);
-  // STATS9 — deep link #/history/<code>: Stats' "Open round" (the correction path for a left-out entry) opens that
-  // round's review directly. The hash is reset to #/history so Back from the review shows the list.
+  // STATS9 — deep link #/history/<code>: Stats' "Open round" (the correction path for a left-out entry) and End round open
+  // that round's review directly.
   useEffect(() => {
-    const m = /^#\/history\/([^/?]+)/.exec(location.hash); if (!m) return;
-    const code = decodeURIComponent(m[1]); const r = all.find((x) => x.code === code);
-    if (r) { open(r); try { history.replaceState(null, "", location.pathname + location.search + "#/history"); } catch { /* */ } }
-  }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
+    const m = /^#\/history\/([^/?]+)/.exec(location.hash);
+    if (!m) { if (linked.current) { linked.current = null; setDetail(null); } return; }
+    const code = decodeURIComponent(m[1]); if (linked.current === code) return;
+    const r = all.find((x) => x.code === code); if (r) { linked.current = code; show(r); }
+  }, [all, hash]); // eslint-disable-line react-hooks/exhaustive-deps
   const resume = (r: RoundRecord) => { if (isSimulator(r)) { location.hash = "#/import/sim/" + r.code; return; } try { localStorage.removeItem(`gs:ended:${r.code}`); } catch { /* */ } location.hash = `#/r/${r.code}`; };
   const openLive = (r: RoundRecord) => { reenter(r.code); location.hash = `#/r/${r.code}`; };
   const goHome = () => { location.hash = ""; };
@@ -355,10 +365,12 @@ export default function History() {
           {/* PREMIUM (PA-14) — titled like its History row (a synced round's internal name, e.g. "Finished Round",
               no longer replaces the course); the course is not repeated when it already is the title. */}
           <p className="hint left">{[rowTitle(detail) !== detail.courseName ? (detail.courseName || null) : null, (detail as any).teeName ? `${(detail as any).teeName} tees` : null, fmtPlayedDate(detail, "long") || null, finished ? null : "in progress", (detail as any).cardFix ? "course or tee corrected" : null].filter(Boolean).join(" · ")}</p>
+          <RoundReport round={rawOf(detail)} all={rawAll} />
           {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : isSimulator(detail) ? <SimDetail snap={detail} /> : isRoundTotal(detail) ? <div className="sim-detail" data-testid="total-detail"><TotalCard {...(detail as any).totalOnly} /><p className="hint left">Not counted in your handicap or statistics.</p></div> : <RoundSnapshot snap={withTypedPar(detail)} />}
           {!isCupRecord(detail) && !isSimulator(detail) && !isRoundTotal(detail) && whyNotInHandicap(detail) && <p className="hint left" data-testid="hist-nohcp">Not in your handicap estimate: {whyNotInHandicap(detail)}.</p>}
           {kindOf(detail) === "competition" && !isCupRecord(detail) && <p className="hint left">Scores in a competition are corrected by its organizer.</p>}
           <div className="hist-detail-acts">
+            {justEnded && <button className="primary" data-testid="hist-done" onClick={goHome}>Done</button>}
             {/* P3 — later catalog association for a round imported without a course (scores keep their hole numbers). */}
             {(detail as any).imported && !isSimulator(detail) && !isRoundTotal(detail) && !(detail as any).courseId && <button className="primary" onClick={() => { location.hash = "#/import/attach/" + detail.code; }}><MapPin size={15} /> Attach the course</button>}
             {isCupRecord(detail) ? <button className="ghostbtn" onClick={() => { location.hash = "#/cup/" + (detail as any).cup.code; }}><Trophy size={15} /> Open the Cup</button>
@@ -377,7 +389,7 @@ export default function History() {
     return (
       <div className="gs"><div className="frame home">
         <header className="dash-head">
-          <button className="backbtn" onClick={closeDetail} aria-label="Back to history"><ChevronLeft size={20} /></button>
+          <button className="backbtn" onClick={closeDetail} aria-label={justEnded ? "Back to home" : "Back to history"}><ChevronLeft size={20} /></button>
           <h2 className="rd-title" tabIndex={-1}>{rowTitle(detail)}</h2><span />
         </header>
         {detailPanel(detail)}

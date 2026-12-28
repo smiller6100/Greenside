@@ -114,6 +114,7 @@ ux/commish_app_test.mjs
 ux/p13_cmdash_app_test.mjs
 ux/p15_delete_app_test.mjs
 ux/p15_archive_app_test.mjs
+ux/p16_report_app_test.mjs
 ux/ctx9_app_test.mjs
 ux/b1_completion_test.mjs
 ux/b1_journey_test.mjs

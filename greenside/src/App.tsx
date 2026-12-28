@@ -116,7 +116,7 @@ export default function App() {
     if (bag) return <MyBag key={hash} />;
     if (friends) return <Friends hash={hash} />;
     if (tour) return <Tournament />;
-    if (hist) return <History key={hash} />;
+    if (hist) return <History key="history" hash={hash} />; // one screen for #/history and #/history/<code>: the start-up re-read of the address must not close the round it opened
     if (join) return <JoinOuting key={hash} />;
     if (gci) return <GroupCheckin key={hash} />;
     if (signup) return <PublicSignup key={hash} />;
@@ -140,5 +140,5 @@ export default function App() {
   const golferScreen = !hash.startsWith("#/admin") && !hash.startsWith("#/watch/") && !hash.startsWith("#/tv/") && !hash.startsWith("#/pace-share/") && !hash.startsWith("#/i/") && !join && !gci && !signup && !org && !(route && !stats && !profile && !leagues && !cup && !tour && !hist && !imp && !bag && !friends);
   // PERF8 — one Suspense/chunk-error boundary for the routed screen (keyed by route so a failed chunk can retry). [P8-INTEG] It sits
   // INSIDE the DESK8 rail so the rail stays put while a lazy screen chunk loads.
-  return <><PullToRefresh /><DesktopShell hash={hash} enabled={golferScreen}><RouteBoundary routeKey={hash + (route?.code || "")}>{screen}</RouteBoundary></DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /><UpdatePrompt routeCode={route?.code || null} /></>;
+  return <><PullToRefresh /><DesktopShell hash={hash} enabled={golferScreen}><RouteBoundary routeKey={(hist ? "#/history" : hash) + (route?.code || "")}>{screen}</RouteBoundary></DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /><UpdatePrompt routeCode={route?.code || null} /></>;
 }
