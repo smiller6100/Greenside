@@ -4535,7 +4535,9 @@ const app = {
       const report = buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to });
       // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
       // no card, name or single golfer's score is returned.
-      const scoring = buildScoringStats(rounds);
+      // Only the club's own events: a round shared for pace, a club league round still in play and a Ryder Cup are here for
+      // pace ("never names, scores or locations"), so their scores are not read, not even for an average.
+      const scoring = buildScoringStats(rounds.filter((r: any) => !r.paceOnly && !r._club));
       return Response.json(scrubCodes({ ok: true, days, sources: [...srcs], report, scoring, dedup: (rounds0 as any)._dedup || null }, amapR), { headers: { "cache-control": "no-store" } });
     }
 
