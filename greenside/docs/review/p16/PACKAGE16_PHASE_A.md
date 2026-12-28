@@ -58,6 +58,9 @@ authorization.
 - Browser gates: 157 files, 39,047 checks, 0 failing. Chromium only.
 - Package 16's own: calculation 37, 42 and 34; running app 49, 53 and 47. Type check: no new error.
 
+- After that run: the order of held changes (S4) was fixed and three tests corrected. Run again here: 8 queue suites and 25 scoring,
+  offline and Cup browser gates (1,835 checks), 0 failing. Then everything on GitHub for `6467819`: green.
+
 ## Performance and infrastructure
 
 No new service, object class, migration, paid interface or timer. The round report asks the server only which course records
