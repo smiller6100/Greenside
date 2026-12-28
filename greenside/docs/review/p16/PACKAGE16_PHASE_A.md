@@ -1,6 +1,7 @@
 # Package 16, Phase A: premium golf and course intelligence
 
-**Status:** built and tested on the development branch. **Not deployed.** Production is unchanged: `bb26492` (Package 15).
+**Status:** built and tested on the development branch. **Not deployed.** Production stays on
+Package 15 (`bb26492`), plus the small privacy fix `fab7f60` released alone.
 Phase B and C are plans only (`docs/ROADMAP_FUTURE.md`). Not tested on a physical iPhone.
 
 ## Every capability, checked against the product directive
@@ -47,4 +48,25 @@ three choices, six figures and six holes. On a desktop the six figures are one r
 
 ## Defects found in the live version
 
-`docs/GS2_STABILIZATION.md`. **S1 is a privacy defect that is live today** and can be released alone.
+`docs/GS2_STABILIZATION.md`. S1, a privacy defect, was released alone on the owner's
+authorization.
+
+## Test evidence (this candidate, on this machine, once)
+
+- Worker and calculation suites under full processor load: 268 files. One failure: the new Course Intelligence address was
+  missing from the cross-tenant access table. Added; that suite is 693 / 0.
+- Browser gates: 157 files, 39,047 checks, 0 failing. Chromium only.
+- Package 16's own: calculation 37, 42 and 34; running app 49, 53 and 47. Type check: no new error.
+
+## Performance and infrastructure
+
+No new service, object class, migration, paid interface or timer. The round report asks the server only which course records
+are the same one, once. Course Intelligence is read when opened or refreshed, never repeated by itself. Issues use four small
+tables in the existing course catalog object, swept when used.
+
+## Remaining limits
+
+- Not tried on a physical iPhone. Real clubs have few recorded fairways and putts, so many figures will say how many more
+  rounds are needed; that is intended.
+- Club distances from tracked shots stay on one phone and can mix golfers on a shared phone (S3). First step of Phase B.
+- League, Ryder Cup and outing boards are not on the clubhouse screen (Phase C).

@@ -458,6 +458,7 @@ run "P15-E delete a competition + staff authority is not participation" "node" w
 run "P15 review: repeated, final and interrupted deletions" "node" worker/p15_review_test.mjs
 run "P15 release: team results, reopened results, simultaneous deletions" "node" worker/p15_release_test.mjs
 run "P15 review: sharing with a club needs both sides" "node" worker/p15_consent_test.mjs
+run "Shared for pace, never scores" "node" worker/s1_pace_scores_test.mjs
 run "P15 review: course questions for a person, trustworthy handicap inputs" "node" worker/p15_data_test.mjs
 run "P13 personal and Course Management addresses, dashboard figures, golfer view of a club event" "node" worker/p13_cmdash_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
