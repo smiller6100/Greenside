@@ -1,8 +1,8 @@
 # Production corrections: Merrill Hills and Ironwood (prepared, NOT applied)
 
-Nothing here has been sent to production. Each part needs the owner's approval, and Package 15 live first. Until then both courses stay as
+Nothing here has been sent to production. Each part needs the owner's approval. Until then both courses stay as
 questions in Course Data Admin; only a corrected record closes them (`worker/p12f_mapaudit_test.mjs`, section L, on copies of the stored records).
-The live release (Package 14) does not ask about hole 17 or the position yet. After a Package 15 release they appear at the next course check or audit.
+Package 15 is live since 2026-12-28; the questions appear at the next course check or audit.
 
 | Part | Now | Correction | Evidence | Status |
 |---|---|---|---|---|

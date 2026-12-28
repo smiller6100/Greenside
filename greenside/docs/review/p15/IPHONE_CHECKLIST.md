@@ -1,6 +1,6 @@
 # iPhone checklist for Package 15
 
-Use it after Package 15 is released. About 20 minutes, from the GS2 icon. If a step fails, send Claude a screenshot and the step number.
+Package 15 is live (2026-12-28). About 20 minutes, from the GS2 icon. If a step fails, send Claude a screenshot and the step number.
 
 **First:** open GS2 with signal, wait 10 seconds, close it, and open it again. That loads the new version.
 

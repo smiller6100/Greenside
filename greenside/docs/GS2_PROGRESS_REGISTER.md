@@ -3,7 +3,17 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Package 15: final targeted release corrections (development only; NOT deployed)
+## Package 15 is LIVE (2026-12-28, owner authorized `bb872ce`)
+
+Production `bb26492` = exactly the content of `bb872ce` (same tree `205caf0`). Release run 52191534575, second attempt, success. Now in stabilization: fixes only; Package 16 not started.
+
+- **The first attempt published nothing.** Two of 154 browser gates failed: the dashboard test's "90 minutes ago" event is yesterday between 00:00 and 01:30 UTC (reproduced; fixed on development, `42062f3`, not part of the release), and the browser process stopped on GitHub's machine during `prem_compete` (cause not found; 6,609 / 0 here and in every other run). Only those two jobs were run again, on the same commit.
+- **Checked live, read only, signed out:** `tools/verify_live.sh` 13 / 0; all 100 app files identical to a clean build of `bb26492`; eleven screens on phone and desktop open with no page or server error; account, friends, club and admin addresses refuse without a sign-in; six course searches answer exactly as before. Not done on production, because it would write data: signing in, creating a round, scoring.
+- **Data:** no storage migration and no configuration change. Billing, `ADMIN_ACCOUNTS`, `STORE_JOURNAL`, `CUP_HISTORY` stay off. No course data was changed.
+- **Rollback:** `0e5f7df` (Package 14). Accounts, rounds, scores and events stay as they are (`worker/p15_rollback_test.mjs`). While rolled back: Package 14 lets staff delete a week that was reopened after being final; archived events show as ordinary ones; whole competitions cannot be deleted. Back on Package 15 the protection returns, also for weeks finalized and reopened meanwhile (measured on local copies). So during a rollback: do not reopen final weeks.
+- **Open:** the owner's iPhone checklist (`docs/review/p15/IPHONE_CHECKLIST.md`); approval for the Merrill Hills and Ironwood corrections (`docs/review/p15/PROD_CORRECTIONS.md`).
+
+## Package 15: final targeted release corrections (live since 2026-12-28)
 
 Reviewed candidate `f88082e`. Production stays `0e5f7df` (Package 14), which is also the rollback. "Before" is the same test on `f88082e`.
 
@@ -24,7 +34,7 @@ The one that failed was a check that read the invitation card, which also names 
 
 **Limits.** The stored earlier result of a reopened week or Cup has no screen. Nothing automatic can show that Ironwood's Meath 5 and 8 are wrong. Physical iPhone: not tested.
 
-## Package 15: independent review corrections (development only; NOT deployed)
+## Package 15: independent review corrections (live since 2026-12-28)
 
 Reviewed candidate `16ea5ee`. Production stays `0e5f7df` (Package 14), which is also the rollback. "Before" is the same test on `16ea5ee`.
 
@@ -53,7 +63,7 @@ Reviewed candidate `16ea5ee`. Production stays `0e5f7df` (Package 14), which is 
 
 **Limits.** A long but possible par 4 on a course with no map par is not questioned. The estimate treats a par 3 over 280 yards from a full-length tee as in doubt (the owner's existing limit); the few real ones are left out of it. Position is checked for US addresses only. Physical iPhone: not tested.
 
-## Package 15: Site-Wide Refinement and Live Course Operations (development only; NOT deployed; for ChatGPT's review and the owner's authorization)
+## Package 15: Site-Wide Refinement and Live Course Operations (live since 2026-12-28)
 
 Start: production `0e5f7df` (= dev `2f1f235`), development `03a0f4f`. Rollback of a Package 15 release = production `0e5f7df`, proven both ways on one storage (`worker/p15_rollback_test.mjs`).
 Design rules that last: "Design standards" in `greenside/CLAUDE.md`. Checklist: `docs/review/p15/IPHONE_CHECKLIST.md`.
