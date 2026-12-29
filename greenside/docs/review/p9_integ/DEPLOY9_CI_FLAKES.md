@@ -47,3 +47,10 @@ The three fixed suites passed on CI. Three *other* suites failed (7,986 / 4):
 
 **Systemic check.** The full suite was run with every core saturated by busy-loop processes. The suite
 took 1,116 s (local baseline about 830 s): **7,992 passed / 0 failed**.
+
+## 2026-12-29, run 52445509678 (review branch, `e49de1c`)
+
+- `ux/spect_app_test.mjs` S5.2 "holds no socket": the page closes its socket and then shows the words; the test's server hears of the closing over the
+  network and was asked in the same instant. Reproduced by delaying only that notice by 80 ms. The check now waits up to 3 s for it; a socket that
+  is never closed still fails it. No change to the app.
+- Premium audit: GitHub's checkout (`git fetch`) hung until the job's 30 minutes were up. Nothing of ours had started.

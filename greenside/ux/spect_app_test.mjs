@@ -260,6 +260,8 @@ console.log("S5 revoke and finish");
 await post(`/api/org/${org}/tournament/${CODE}/share`, OWN, { action: "revoke" });
 await W.pg.waitForFunction(() => /no longer active/.test(document.body.textContent || ""), null, { timeout: 4000 }).catch(() => null);
 ok((await W.pg.evaluate(() => document.body.textContent || "")).includes("no longer active"), "S5.1 an open watch page says the link is no longer active");
+// The page closes its socket before it shows the words (useSpectLive, "bye"); this server hears of the closing over the network, a moment later on a busy machine.
+for (const t = Date.now(); watchSockets() && Date.now() - t < 3000;) await sleep(20);
 ok(watchSockets() === 0, "S5.2 and holds no socket");
 const since5 = Date.now(); await sleep(2000);
 ok(reads(since5, /\/api\/tournament\/watch/) === 0, "S5.3 and makes no further requests");
