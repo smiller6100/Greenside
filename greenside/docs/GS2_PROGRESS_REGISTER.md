@@ -15,7 +15,9 @@ GitHub's machine; both reproduced, both corrected on development. Checked live, 
 Built 2026-12-29 on `claude/cool-gates-flb7v7` on top of `340eaa9`. Full-screen hole for all five ways to play, one navigation (Leave, Scorecard, Hole), one Scorecard
 with Net, Gross and Games where they mean something, hazard distances on request (B8), the golfer's own spread (B4) and margins from it (B7). Rules, decisions, limits and the
 changed test expectations: `docs/review/p16/PACKAGE16_PHASE_B.md`, "Second part". It also corrects S9 and S10 (`GS2_STABILIZATION.md`). No server migration, no new
-service, no new cost. **Rollback: `340eaa9`.** Waits for review and for the owner's authorization to release.
+service, no new cost. **Rollback: `340eaa9`.**
+The independent review of `e19d3f1` asked for four groups of corrections (every hazard weighed, the direction of a shot, the wording of the range, the overlay over the tee); the owner added
+optional distance arcs to the same package. All done; same document, "Independent review of `e19d3f1`" and "Distance arcs". Waits for the owner's authorization to release.
 
 ## Package 16 Phase B, first part: tracked shots, club distances and confidence, LIVE since 2026-12-29 11:53 UTC (`340eaa9`)
 

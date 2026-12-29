@@ -113,6 +113,7 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
   (`src/lib/roundSections.ts`). `ux/p16c_course_app_test.mjs` holds all of this.
 - **A hazard or a spread is shown only from what is mapped or recorded.** Say "approximate" unless GPS measured it. An aim is a target the golfer set at the ball, never the flag
   by default. A distance to clear is not a club's carry. Both follow the event's one advice switch (`src/lib/adviceRule.ts`).
+  A suggestion weighs every hazard, never the first one found. A point shown as a hazard's edge lies on its mapped outline. No share of shots ("8 of 10") is claimed. Distance arcs are optional, off by default, and give way to every control.
 - **Routine deletion asks once and never for a reason:** `deleteComp` (`src/components/ui/DeleteComp.tsx`) or `askConfirm`, with the item's name, what goes,
   Delete and Cancel. Who, what and when are recorded automatically. Typed reasons are only for security, money and
   corrections to official results.

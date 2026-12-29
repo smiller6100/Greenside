@@ -38,7 +38,7 @@
 | 6 | On the Scorecard open each section | Only the ones your game has. Net and Gross are right; Games shows your side games |
 | 7 | Tap the line with the standing on the hole | Every game or match in a list. Close it: nothing changed |
 | 8 | Tap the distance panel | The caddie: clubs, hazards with Reach, Clear, Then left, and your shots. On the tee it says approximate; with Show my distance, measured from you |
-| 9 | Press Show on the map, then Hide from the map | Short labels that do not cover each other, and they go. Next hole: gone by itself |
+| 9 | Under Hazards press Show on map. Close it with the X in the distance panel | Short labels that do not cover each other, with a dot on each measured edge. The tee, the line and the flag stay visible. Next hole: gone by itself |
 | 10 | Tap a target while standing at the ball, hit, then mark the shot | The shot says how far left or right of your target it finished. Without a target it says nothing about it |
 | 11 | Airplane mode for a minute, score a hole, airplane mode off | "Saved · 1 offline", then nothing. The score is on the other phone |
 | 12 | Turn the phone sideways | Navigation left, score bar right, the hole between them, clear of the camera |
@@ -46,6 +46,13 @@
 | 14 | A Ryder Cup match | The match in one line on the hole; the full match on the Scorecard; every match under Games |
 | 15 | A tournament or league round | Front, center and back. No club, hazards or spread. Settings says why |
 | 16 | Light and dark appearance, in the sun | The panels can be read on the picture |
+| 17 | Settings on the hole, turn on Distance arcs | Thin lines every 50 up the hole. From the tee each number starts with ≈. No number under a panel, the flag or another label |
+| 18 | Turn on Show my distance and walk 50 yards | The ≈ goes, and the lines move with you. Stand by a 150 marker: the 150 line is close to the middle of the green |
+| 19 | Pinch out, pinch in, turn the map | Fewer lines when small, more when large; they stay on the same ground |
+| 20 | Close GS2, open it, start another round, then turn the arcs off | Still on in the other round. Off again: nothing is left on the map |
+| 21 | Arcs in a tournament or Ryder Cup round | The lines show. Clubs and hazards still follow the competition's rule |
+| 22 | Smart Caddie on a hole with water behind a bunker | It never suggests a club that finishes in the water. If nothing is safe it says so |
+| 23 | Set a target, hit, walk back past where you stood, mark | The distance is kept. Nothing is said about left or right |
 
 ## Phase B: tracked shots
 

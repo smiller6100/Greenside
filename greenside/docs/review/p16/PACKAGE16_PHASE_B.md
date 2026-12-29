@@ -126,7 +126,7 @@ signed-out shots, an upgraded phone with a test round, Delete all without a sign
 
 # Second part: the course is the screen
 
-On development, not deployed. Rollback: `340eaa9`. Pictures, before and after: `docs/review/p16/course/`.
+On development, not deployed. Rollback: `340eaa9`. Pictures, before and after: `docs/review/p16/course/` (arcs: `arcs.jpg`, `arcs_tablet_landscape.jpg`).
 
 ## What a golfer gets
 
@@ -138,7 +138,8 @@ On development, not deployed. Rollback: `340eaa9`. Pictures, before and after: `
 - **One Scorecard with only the sections that mean something:** Scorecard, Net, Gross, Games.
 - **Scoring did not get longer.** One tap records par, plus and minus, putts and fairway on the hole; Wolf and Bingo Bango Bongo are one tray above the score bar.
 - **Hazards when asked.** The distance panel opens the caddie; the list says Reach, Clear and what is Then left. "Show on the map" draws them on this hole only.
-- **The golfer's own spread.** From five shots marked with a target it says left or right and how far; from fifteen over three rounds it can be drawn on the map.
+- **The golfer's own spread.** From five shots marked with a target it says left or right and how far; from fifteen over three rounds their typical shot range can be drawn on the map.
+- **Distance arcs, if they want them.** One switch in the hole's settings, off by default. See "Distance arcs".
 
 ## Sections by format
 
@@ -156,19 +157,33 @@ The calculations are the ones that were there: `computeStandings`, the catalog's
 ## The rules for hazards (`src/lib/caddie.ts`, `hazardList`)
 
 1. Only mapped water and sand within 35 yards of the way to the green (by the landing spot, when one is chosen). None mapped: it says so. Nothing is guessed.
-2. A hazard on the line of play: **Reach** is where the line enters it, **Clear** where it leaves it. A hazard beside the line: its nearest and farthest mapped edge. **Then left** is from
+2. Reach and Clear are straight distances to two points **on the mapped outline**, and those two points are marked on the map. A hazard the line of play crosses: **Reach** is where the line enters it, **Clear** where it leaves it. A hazard beside the line: its nearest and farthest mapped point; it is never given an edge on the line. **Then left** is from
    the far edge to the middle of the green. With a landing spot, the list also says how far that spot is short of it or past it.
 3. "Measured from you to the mapped edges" only with a current GPS position. Otherwise "Approximate": from the mapped tee, or because the position is not current.
 4. It says that Clear is the far edge and not a club's carry.
 5. A hazard is measured yard by yard along the line. More than ten yards of dry ground make two of it; bunkers of one side with less than ten yards between them are one line.
 
-## The rules for the spread (`src/lib/shotRules.ts`)
+6. **The suggestion weighs every hazard a shot could find,** in any order: water behind a bunker counts as water. It looks across the width a shot can find, not at one edge, so a distance named in a reason says "about".
+   A safer club is offered only when there is trouble in front that it clears and it finds none itself. When nothing is clear, no club is suggested.
+
+## The rules for the typical shot range (`src/lib/shotRules.ts`)
 
 1. **An aim is recorded only when the golfer set the target themselves** (a tap on the map or the end of a drag) while standing at the ball, on a good, current position, within 20 yards of where the shot
-   started. The target must be at least 20 yards away, and a finish more than 45 degrees off it is left out. The flag and the map's default target are never taken as an aim. A shot from before this version has none, and gets none.
+   started. The target must be at least 20 yards away, and a finish more than 45 degrees off it, or behind the golfer, has no side; its distance still counts. A target set at an earlier ball is not used for the next shot. The flag and the map's default target are never taken as an aim. A shot from before this version has none, and gets none.
 2. Under five aimed shots of a club nothing is said about left and right. Five or more: Learning. Reliable: fifteen aimed shots over three rounds, counted by themselves, not with the distances.
-3. Without enough aims the drawing shows two short edges, how far the ball usually finishes, and says "Distance only".
-4. The spread is of **where the ball finished** (roll included). It never becomes a carry.
+3. Without enough aims the drawing shows two short edges, how far the ball usually finishes, and says "Typical distance".
+4. The range is of **where the ball finished** (roll included). It never becomes a carry.
+5. Distance and side each leave out the farthest tenth at either end, and they are read apart. Together they do not say how many shots finish in the area, so GS2 never does: it is a "typical shot range", and "est. for today" when wind, slope, temperature or the lie moved it.
+
+## Distance arcs (`src/lib/distanceArcs.ts`, `src/components/hole/DistanceArcs.tsx`)
+
+1. **One switch, "Distance arcs", in the settings that were already on the hole.** Off by default; kept on the phone for every round.
+2. Every 50 yards, or every 50 meters for a golfer who uses meters, up to the green. Where two would stand closer than 42 pixels: every 100, then every 200.
+3. Measured from the golfer on the GPS the hole already has. Before that from the mapped tee, and when the position is old or poor: each number then starts with "≈".
+4. The same earth as Front, center and back, so 150 lies exactly where the hole measures 150, however the map is turned.
+5. A label gives way to every control, the target, the golfer, hazards and the caddie. An arc without room for its number is not drawn.
+6. No request, no polling, no new service: it listens to the map's own movements and the existing position.
+7. They are plain distances, so they stay where club advice is off, exactly as Front, center and back do.
 
 ## Safe, bold, layup
 
@@ -194,8 +209,24 @@ The calculations are the ones that were there: `computeStandings`, the catalog's
 - The simple course outline shown without a satellite map has no target, so no aim.
 - A hole without mapped hazards has an empty list, even if there is water in the picture.
 - A course without hole maps keeps the page layout with cards, with the same header and navigation.
-- While hazards or a spread are drawn, their one-line bar stands above the score bar and may cover the tee; the map does not move. Closing it shows the tee again.
+- A target set after the shot but before leaving the spot counts as that shot's aim: the phone cannot tell the two apart.
+- On a small screen a hazard or an arc without room for its label is not drawn until the golfer zooms in.
+- Distance arcs are flat distances, like Front, center and back. They do not include slope or wind.
 - Not tested on a physical iPhone. Chromium at phone sizes, and WebKitGTK, are not Safari.
+
+## Independent review of `e19d3f1`
+
+| Finding | Cause | Correction | Proof (fails on `e19d3f1`, passes now) |
+|---|---|---|---|
+| The 7 iron into water, "Lands on the number" | The caddie looked at the first hazard a shot could find, and only then asked if it was water | Every hazard is weighed, for picks, safer and bolder choices, a golfer's own width and layups | The review's hole from real shapes; every order of four sets of hazards; 3,000 random holes |
+| Also found: a "safer" club that itself found sand, or was offered for trouble behind the green | The same single look | Safer only when trouble in front is cleared and none is found | 177 of 3,000 random holes before, 0 now |
+| Reach and Clear could be points beside the hazard | They were taken from the width of the shot, drawn on its center line | Points on the mapped outline, marked on the map | Every shown point within 0.6 yards of the outline (26 were not) |
+| A shot straight back counted as on line | Only the distance across the line was used | Forward projection and angle; beyond 45 degrees there is no side. The distance stays | The review's coordinates; right, left, 44 and 46 degrees, back, stale, next hole |
+| A ball that went a few yards kept the first target | The old target was near the new spot | A target belongs to the ball it was set at | A 12-yard shot, then the next |
+| "8 of 10 finish here" | Two separate ranges do not say how many finish in both | "Typical shot range"; "est. for today" when adjusted | Twenty shots over three rounds, 12 inside |
+| The bar over the tee | It stood above the score bar | Its lines are the last lines of the distance panel; the hole moves only if that panel would stand on it and the golfer has not moved the map | Three holes on eight screens: tee and green in the clear |
+
+Found on the way: the distance in a reason ("Short of the water at 215") was in yards for golfers who use meters. Corrected.
 
 ## Cost
 
