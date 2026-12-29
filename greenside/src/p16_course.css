@@ -142,11 +142,13 @@ button.oc-ready { min-height: 48px; padding: 6px 14px; border: 0; border-radius:
 .glmap-left { position: absolute; left: calc(10px + var(--sa-l)); top: max(70px, var(--gm-top-b, 70px)); z-index: 3; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
 .glmap-left > .glmap-panel { position: static; max-width: none; } .glmap-left > .glmap-panel:has(.cad-legend) { width: 132px; } .glmap-left > * { pointer-events: auto; }
 .glmap-left:has(.tks-wheel, .tks-list) { z-index: 8; }
+/* one width for the two, whatever the font or the club's name: only Track Shot's own heading may ask for more, and the distances follow it */
+.glmap-left:has(.glmap-shot) > .glmap-panel:not(:has(.cad-legend)), .glmap-shot > .tks-club, .glmap-shot > .tks-mark { width: 0; min-width: 100%; }
 .dist-away { margin-top: 1px; color: #ffd60a; font-size: 10.5px; font-weight: 700; line-height: 1.25; }
 .glmap.gm-tight .gp-dist:has(.dist-away) .dist-cap { display: block; }   /* whose numbers these are is said on every screen */
 @media (max-width: 389px) and (orientation: portrait) { .glmap:has(.glmap-shot) .gsl-imgchip { left: auto; right: 8px; transform: none; max-width: calc(100% - 144px); white-space: normal; border-radius: 14px; font-size: 12px; line-height: 1.2; } .glmap:has(.glmap-shot) .gsl-imgchip button { flex: none; } }   /* never over Mark */
 .glmap.gm-least .dist-row:not(.hi) { display: none; } .glmap.gm-least .glmap-shot { padding-bottom: 2px; } .glmap.gm-tight .tks-wheel { --rows: 3; }
-.glmap.gm-least .glmap-shot:has(.tks-last) .tks-mark { width: calc(100% - 44px); padding: 4px 6px 4px 10px; gap: 4px; font-size: 13px; } .glmap.gm-least .glmap-shot:has(.tks-last) .tks-mark::before { right: 0; } .glmap.gm-least .tks-last { position: absolute; right: 0; bottom: 2px; } .glmap.gm-least .tks-last > button:first-child { display: none; }
+.glmap.gm-least .glmap-shot:has(.tks-last) .tks-mark { width: calc(100% - 44px); min-width: 0; padding: 4px 6px 4px 10px; gap: 4px; font-size: 13px; } .glmap.gm-least .glmap-shot:has(.tks-last) .tks-mark::before { right: 0; } .glmap.gm-least .tks-last { position: absolute; right: 0; bottom: 2px; } .glmap.gm-least .tks-last > button:first-child { display: none; }
 .glmap-shot { position: relative; box-sizing: border-box; width: 100%; min-width: 112px; padding-bottom: 6px; border-radius: 14px; background: rgba(12,20,34,.84); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.32); }
 .tks-hd { display: flex; align-items: center; justify-content: space-between; height: 36px; padding-left: 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tks-hd > button { flex: none; width: 40px; height: 44px; min-width: 44px; margin: -4px -4px -4px 0; display: grid; place-items: center; border: 0; background: none; color: rgba(255,255,255,.85); cursor: pointer; }
@@ -170,7 +172,7 @@ button.oc-ready { min-height: 48px; padding: 6px 14px; border: 0; border-radius:
 /* why a shot was not recorded: one line over the score bar, gone by itself */
 .shot-say { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(400px, calc(100% - 24px)); bottom: calc(100% - var(--gm-dock-t, 80%) + 8px); box-shadow: 0 6px 18px rgba(0,0,0,.4); }
 /* a phone on its side has the width and not the height: Track Shot stands beside the distances */
-@media (orientation: landscape) and (max-height: 500px) { .glmap-left { flex-direction: row; align-items: flex-start; } .glmap-shot { width: 118px; } .tks-wheel { --rows: 3; } .shot-say { left: auto; right: calc(8px + var(--sa-r)); transform: none; } }
+@media (orientation: landscape) and (max-height: 500px) { .glmap-left { flex-direction: row; align-items: flex-start; } .glmap-shot { width: 118px; } .glmap-left:has(.glmap-shot) > .glmap-panel:not(:has(.cad-legend)) { width: 112px; min-width: 0; } .tks-wheel { --rows: 3; } .shot-say { left: auto; right: calc(8px + var(--sa-r)); transform: none; } }
 
 /* ---- the top edge of the screen. The picture runs to the very top, behind a clock that lets it (an inset is then reported) under a soft shade that keeps
    the white indicators readable. Where iOS keeps the status bar for itself, it colours it from the first solid thing pinned across the top of the page:
