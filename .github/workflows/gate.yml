@@ -71,6 +71,8 @@ jobs:
         timeout-minutes: 25
         env:
           SHARD: ${{ matrix.shard }}/4
+          # A shared runner answers more slowly than the fixed pauses of the older suites assume (tools/ci_pace.mjs).
+          TEST_PACE: "3"
           RUN_TIMEOUT: "900"
           RUNNER_LOG: ${{ github.workspace }}/greenside/ci-logs/suites_shard_${{ matrix.shard }}.txt
           RUNNER_MANIFEST: ${{ github.workspace }}/greenside/ci-logs/manifest_shard_${{ matrix.shard }}.tsv

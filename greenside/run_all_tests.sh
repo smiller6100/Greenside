@@ -18,7 +18,9 @@
 #   A legacy line "npx esbuild ... --outfile=x_bundle.mjs >/dev/null 2>&1 && echo ok" is still fail-fast (npx is
 #   wrapped below), but new lines should use `bundle`.
 # Self-test of this runner (sandboxed copy, deliberate failures): worker/runner_selftest.mjs.
-# Env: RUN_TIMEOUT=<seconds> per-suite wall-clock limit (default 900; needs coreutils `timeout`).
+# Env: TEST_PACE=<n> gives every fixed 20-600 ms pause of a test process n times as long (tools/ci_pace.mjs; CI uses 3, because a
+#      shared runner answers more slowly than the pauses assume). Assertions are unchanged. Default 1.
+#      RUN_TIMEOUT=<seconds> per-suite wall-clock limit (default 900; needs coreutils `timeout`).
 #      RUNNER_LOG=<path> (STATS-CI) also writes the complete run to <path>: a header with the exact commit SHA (and
 #      whether the tree had uncommitted changes), node version and start time, every per-suite line with its counts,
 #      the TOTAL/RESULT lines and the runner's exit code. The runner's own exit status is unchanged.
@@ -141,6 +143,7 @@ _run_now() { # name runner file [env]
   local name="$1" runner="$2" file="$3" envv="${4:-}"
   local raw rc t0=$SECONDS
   raw=$(mktemp "${TMPDIR:-/tmp}/gs_suite.XXXXXX")
+  [ "$runner" = node ] && [ "${TEST_PACE:-1}" != 1 ] && [ -f tools/ci_pace.mjs ] && runner="node --import ./tools/ci_pace.mjs"
   if [ ! -f "$file" ]; then echo "runner: test file not found: $file" >"$raw"; rc=127
   else eval "$envv $_TO $runner $file" >"$raw" 2>&1 </dev/null; rc=$?; fi
   local out; out=$(F <"$raw"); rm -f -- "$raw"

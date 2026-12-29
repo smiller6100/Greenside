@@ -59,3 +59,9 @@ Run 52449967931 (`fefecb6`): `ux/sim_live_app_test.mjs` waited for a resume card
 than 350 ms after the page is drawn, the round is offered in the bar at the foot and takes its place on the next visit, so nothing moves under the thumb. The
 test knew only the fast way. Reproduced by answering 900 ms late; the test now accepts either way and still fails when the round is offered in neither. The same
 assumption was in `ux/round8_round_home_test.mjs` (synced round) and is corrected with it; no other gate has it. No change to the app.
+
+## Package 16 (2026-12-29): the cause is fixed for every suite, not one at a time
+The same fault returned in two suites nobody had touched (`cid_consent_routes`, `cup_seat_security2`), on two runs of the same app code. 108 suites hold 598 fixed pauses of
+20 to 600 ms, so repairing the line that failed last could never end it. Now:
+- the CI suite shards run with `TEST_PACE=3`: `tools/ci_pace.mjs` gives every such pause of the test process three times as long. No assertion changed, nothing is skipped or run again;
+- the two suites wait for the answers themselves (`until`), as every new test must.
