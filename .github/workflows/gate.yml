@@ -200,6 +200,9 @@ jobs:
         if: ${{ steps.chromium.outputs.cache-hit == 'true' }}
         run: npx playwright install-deps chromium
 
+      - name: Tool paths the browser scripts import (the audit opens the full-screen hole with the gates' own fixture)
+        run: bash tools/ci_tool_paths.sh
+
       - name: Build SPA + worker bundle (for the audit only; nothing is deployed)
         run: |
           npx vite build

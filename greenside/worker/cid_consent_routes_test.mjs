@@ -210,11 +210,13 @@ const cc = await J(await post("/api/cup/create", CREATOR, { name: "Club Cup", co
 const CUPC = cc.code, CTOK = cc.adminToken;
 const cws = await sock(`/api/cup/${CUPC}/connect`);
 const last = () => [...cws.inbox].reverse().find((m) => m.type === "state")?.state;
-await sleep(120);
-cws.ws.send(JSON.stringify({ type: "sessionAdd", token: CTOK, name: "Singles", format: "singles" })); await sleep(150);
+// (each step waits for the Cup's own answer: a busy runner takes longer than any fixed pause)
+const cupSays = (f) => cws.waitFor((m) => m.type === "state" && f(m.state), 15000);
+await cupSays((s) => !!s);
+cws.ws.send(JSON.stringify({ type: "sessionAdd", token: CTOK, name: "Singles", format: "singles" })); await cupSays((s) => s.sessions?.length === 1);
 const sessId = last()?.sessions?.[0]?.id;
-cws.ws.send(JSON.stringify({ type: "matchAdd", token: CTOK, sessionId: sessId, sideA: ["a1"], sideB: ["b1"] })); await sleep(150);
-cws.ws.send(JSON.stringify({ type: "matchAdd", token: CTOK, sessionId: sessId, sideA: ["a2"], sideB: ["b2"] })); await sleep(150);
+cws.ws.send(JSON.stringify({ type: "matchAdd", token: CTOK, sessionId: sessId, sideA: ["a1"], sideB: ["b1"] })); await cupSays((s) => s.matches?.length === 1);
+cws.ws.send(JSON.stringify({ type: "matchAdd", token: CTOK, sessionId: sessId, sideA: ["a2"], sideB: ["b2"] })); await cupSays((s) => s.matches?.length === 2);
 const [m1, m2] = (last()?.matches || []).map((m) => m.id);
 ok(m1 && m2, "Cup has two matches");
 ok((await J(await post(`/api/cup/${CUPC}/pace-share`, null, { orgId: org, token: CTOK }))).ok, "commissioner shares the Cup");
@@ -223,7 +225,7 @@ cws.ws.send(JSON.stringify({ type: "score", token: CTOK, matchId: m2, slot: "a2"
 await sleep(250);
 const cstub = CE.get(CE.idFromName(CUPC));
 const cprog = async () => J(await cstub.fetch("https://do/pace-progress"));
-let cp = await cprog();
+let cp = await cprog(); for (let i = 0; i < 100 && Object.keys(cp.progress || {}).length < 2; i++) { await sleep(100); cp = await cprog(); }
 ok(Object.keys(cp.progress).length === 2 && cp.attach?.orgId === org, "two matches stamped");
 const CE0 = cp.epoch;
 await cstub.fetch("https://do/__test_purge_crash", { method: "POST", body: JSON.stringify({ after: 1 }) });
@@ -239,7 +241,7 @@ ok((await J(await post(`/api/cup/${CUPC}/pace-share`, null, { orgId: org, token:
 await cstub.fetch("https://do/__test_stale_stamp", { method: "POST", body: JSON.stringify({ match: m1, hole: 4, epoch: CE0 }) });
 ok(Object.keys((await cprog()).progress).length === 0, "... still dropped after re-sharing");
 cws.ws.send(JSON.stringify({ type: "score", token: CTOK, matchId: m1, slot: "b1", hole: 1, value: 4, reqId: "q3" }));
-await sleep(200);
+for (let i = 0; i < 100 && !((await cprog()).progress[m1]?.h?.["2"]?.s > 0); i++) await sleep(100);
 ok((await cprog()).progress[m1]?.h?.["2"]?.s > 0, "a fresh Cup score in the new consent period is stamped");
 
 // ======== 5. In-flight data requests: a withdrawal lands while a board / TV / report read is building ========
