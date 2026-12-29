@@ -80,11 +80,15 @@ export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boo
     if (custom) { cfg.courseSource = "custom"; return null; }
     return { error: "course-identity-required", message: "Pick the course from the course search, or confirm this is your own scorecard." };
   }
+  // A course on the map that nobody has scanned: its par and stroke index are not a scorecard, whoever confirms them.
+  const FROM_MAP = { error: "course-card-from-map", message: "This course came from the map, without tees or yardages. Scan its scorecard before using it for an event. Everyday rounds can still use it." };
+  const noYards = !holes.every((h: any) => Number(h?.yards) > 0);
+  const onMap = /^osm_/.test(String(cfg.courseId || "")); if (onMap && noYards) return FROM_MAP;
   const cat = env?.COURSE_CATALOG;
   let r: any = null;
   try {
     r = cat ? await cat.get(cat.idFromName("global")).fetch("https://do/compcheck", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ courseId: cfg.courseId || null, name: cfg.courseName || "", where: cfg.courseWhere || "", teeName: cfg.teeName || null, category: cfg.teeCategory || null,
+      body: JSON.stringify({ courseId: onMap ? null : cfg.courseId || null, name: cfg.courseName || "", where: cfg.courseWhere || "", teeName: cfg.teeName || null, category: cfg.teeCategory || null,
         ...(cfg.teeName ? { picks: [{ tee: cfg.teeName, category: cfg.teeCategory || null }], played: holes.map((h: any) => ({ num: Number(h.num), nine: h.nine || null })) } : {}) }) })
       .then(async (res: Response) => (res.ok ? res.json() : null)) : null;
   } catch { r = null; }
@@ -97,7 +101,7 @@ export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boo
     return { error: "course-not-in-catalog", message: "This course isn't in the GS2 course database. Pick it from the course search, or confirm you are using your own scorecard." };
   }
   if (r.needsReview && !custom) return { error: "course-needs-review", issues: r.issues, message: "This course's scorecard is waiting for a course-data review, so it can't be used for an event yet. Everyday rounds can still use it." };
-  if (r.fromMap && !custom) return { error: "course-card-from-map", message: "This course came from the map, without tees or yardages. Scan its scorecard before using it for an event. Everyday rounds can still use it." };
+  if (r.fromMap && (!custom || noYards)) return FROM_MAP;
   if (custom) { cfg.courseSource = "custom"; return null; } // explicit, recorded custom card (structure validated above)
   // Compare with the SERVER's tee card.
   const ref: any[] | null = r.teeHoles;

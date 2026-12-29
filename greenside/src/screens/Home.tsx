@@ -37,6 +37,8 @@ import { resumableRounds, readResumeInputs } from "../lib/homeResume"; // ROUND8
 import { getLeagues } from "../lib/leagues"; // ROUND8 (#27)
 import RoundSnapshot from "../components/RoundSnapshot";
 import { DEFAULT_COURSE, type Hole, HCP_DEFS, } from "../lib/golf";
+import { askConfirm } from "../components/ui/ask9";
+import { cleanNine, guessSi, namesClash, onlyMap, printedTotalNotes } from "../lib/courseSetup";
 import GamesField from "../components/games/GamesField"; // GAMES9 — format picker
 import { payloadFromGames, gamesFromRound, type RoundGames } from "../lib/games/round"; // GAMES9
 import { gameDef } from "../lib/games/catalog"; // GAMES9
@@ -195,8 +197,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const [msg, setMsg] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [scanned, setScanned] = useState(false);
+  const [scanRead, setScanRead] = useState(false); // the photo was read (not: the scan failed and the card is typed)
   const [course, setCourse] = useState<Hole[]>(DEFAULT_COURSE);
-  const [tees, setTees] = useState<{ name: string; total: number; holes: Hole[]; rating?: number | null; slope?: number | null }[]>([]);
+  const [tees, setTees] = useState<{ name: string; total: number; holes: Hole[]; rating?: number | null; slope?: number | null; printed?: { out?: number; in?: number; tot?: number } }[]>([]);
   const [teeName, setTeeName] = useState("");
   const [playNine, setPlayNine] = useState<"18" | "front" | "back">("18"); // B3 — front/back/full-18 play
   useEffect(() => { if (course.length !== 18) setPlayNine("18"); }, [course.length]); // reset when a new course loads/clears
@@ -207,6 +210,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const nines3Ref = useRef(false);
   const scanModeRef = useRef<"9" | "18" | "27">("18");
   const [scanChoose, setScanChoose] = useState(false);
+  const [scanErr, setScanErr] = useState(""); // said where the photo was asked for
+  const [printedPar, setPrintedPar] = useState<{ out?: number; in?: number; tot: number } | null>(null); // the par totals the scanned card prints
   const chooseScan = (mode: "9" | "18" | "27") => {
     scanModeRef.current = mode; nines3Ref.current = mode === "27"; setNines3(mode === "27"); setScanChoose(false);
     setTimeout(() => fileIn.current?.click(), 0);
@@ -227,7 +232,10 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     if (next.length) pickNines(next);
   };
   const [loc, setLoc] = useState<{ lat: number | null; lng: number | null }>({ lat: null, lng: null });
-  const [siEstimated, setSiEstimated] = useState(false);
+  const [siGuess, setSiGuess] = useState<number[]>([]);          // holes whose stroke index was worked out for this round, not read or typed
+  const [fromMap, setFromMap] = useState(false);                  // par and stroke index are the map's: no scorecard has been seen for this course
+  const siEstimated = siGuess.length > 0 || !!(ninesRaw && ninePick.some((i) => ninesRaw[i] && !cleanNine(ninesRaw[i].si)));
+  const mapCard = onlyMap(fromMap, scanned, course);
   const [editing, setEditing] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout>>();
   const fileIn = useRef<HTMLInputElement>(null);
@@ -245,7 +253,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
       setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || ""); setCourseId(cid);
       setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
-      setSiEstimated(false); setScanned(false); setLoaded(true); setEditing(false);
+      setSiGuess([]); setFromMap(false); setScanned(false); setLoaded(true); setEditing(false);
       setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
       if (!nameTouched) setRoundName(data.name || hit.name);
       return;
@@ -253,9 +261,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     const holes: Hole[] = rawHoles.map((h) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
     // P11-A — the catalog keeps a missing stroke index UNKNOWN. So net play still works, THIS round estimates one from
     // hole length and says so ("Stroke index was estimated"); the estimate is never written back as card data.
-    const siUnknown = holes.length > 0 && !holes.every((h) => Number(h.si) >= 1) ;
-    const estSi: Record<number, number> = {};
-    if (siUnknown && holes.some((h) => Number(h.yards) > 0)) [...holes].sort((x, y) => (Number(y.yards) || 0) - (Number(x.yards) || 0)).forEach((h, i) => { h.si = i + 1; estSi[h.num] = i + 1; });
+    const estSi = guessSi(holes); holes.forEach((h) => { if (estSi[h.num]) h.si = estSi[h.num]; });
     // Tee categories — a tee's printed category rows (women's par / stroke index, per-category rating) travel with it.
     const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, ...(t.gender ? { gender: t.gender } : {}), ...(t.ratings && typeof t.ratings === "object" ? { ratings: t.ratings } : {}),
       holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: Number(h.si) >= 1 ? h.si : (estSi[h.num] || 0), ...(h.byCat && typeof h.byCat === "object" ? { byCat: h.byCat } : {}) })) }));
@@ -264,7 +270,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || ""); setCourseId(cid);
     setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
     setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
-    setSiEstimated(!!data.siEstimated || (siUnknown && holes.some((h) => Number(h.yards) > 0))); setScanned(false); setLoaded(true);
+    setSiGuess(data.siEstimated ? holes.map((h) => h.num) : Object.keys(estSi).map(Number)); setFromMap(data.provenance === "osm" && !data.verified); setScanned(false); setLoaded(true);
     if (!nameTouched) setRoundName(data.name || hit.name);
   }
   // P13-K — "Start this round" on a plan: its course, holes and golfers are filled in here, in the ordinary setup. The
@@ -283,21 +289,29 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   // No scorecard on file: keep the course identity + location, so a scan (or starting anyway) still gets a
   // satellite hole map instead of a dead end.
   function keepCourseIdentity(hit: CourseHit) {
-    setCourseName(hit.name); setCourseWhere(hit.where || "");
+    setCourseName(hit.name); setCourseWhere(hit.where || ""); setCourseId(/^(c|osm)_/.test(String(hit.id || "")) ? String(hit.id) : null);
     if (hit.lat != null && hit.lng != null) setLoc({ lat: hit.lat, lng: hit.lng });
   }
 
   async function onScan(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;
-    setScanning(true); setMsg("");
+    setScanning(true); setMsg(""); setScanErr("");
+    // The scorecard completes the course that was picked: its name, place and record stay, whatever the photo makes of the name.
+    const picked = courseName.trim() && (courseId || loc.lat != null) ? { name: courseName.trim() } : null;
+    const place = async (read: string) => {
+      const mine = !!picked && (!namesClash(read, picked.name) || await askConfirm(`The card reads "${read}". You picked "${picked.name}".`, { title: "Which course is this?", confirmLabel: `Keep ${picked.name}`, cancelLabel: `Use ${read}` }));
+      if (!mine) { setCourseName(read); setCourseWhere(""); setCourseId(null); setLoc({ lat: null, lng: null }); }
+      if (!nameTouched && (mine ? picked!.name : read)) setRoundName(mine ? picked!.name : read);
+    };
     // Whatever goes wrong (bad photo, slow read, timeout), drop into the editable blank card so the
     // round can still happen — the person just types the holes in.
     const toManual = (why: string) => {
-      setMsg(why);
-      const blank = DEFAULT_COURSE.map((h) => ({ ...h, yards: 0, si: 0 }));
+      setScanErr(why);
+      if (loaded) return; // the course is open already: what is known of it stays, and the rest can be typed
+      const blank = DEFAULT_COURSE.map((h) => ({ ...h, yards: 0, si: 0 })).slice(0, scanModeRef.current === "9" ? 9 : 18);
       setTees([{ name: "Tees", total: 0, holes: blank }]); setTeeName("Tees");
-      setCourse(blank); setCourseName(""); setCourseWhere(""); setCourseId(null);
-      setLoc({ lat: null, lng: null }); setSiEstimated(false); setScanned(true); setLoaded(true); setEditing(true);
+      setScanRead(false); setCourse(blank); if (!picked) { setCourseName(""); setCourseWhere(""); setCourseId(null); setLoc({ lat: null, lng: null }); }
+      setSiGuess([]); setScanned(true); setLoaded(true); setEditing(true);
     };
     try {
       const blob = await fileToJpeg(file);
@@ -314,18 +328,18 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
           const raw = data.nines.map((n: any) => ({ name: String(n.name || "Nine"), par: n.par || [], si: n.si || [], tees: (n.tees || []).map((t: any) => ({ name: t.name, yards: t.yards || [] })) }));
           const pick = raw.length >= 2 ? [0, 1] : raw.map((_: any, i: number) => i);
           setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
-          setCourseName(data.name || ""); setCourseWhere(""); setCourseId(null);
-          setLoc({ lat: null, lng: null }); setSiEstimated(false); setScanned(true); setLoaded(true); setEditing(false);
-          if (!nameTouched && data.name) setRoundName(data.name);
+          setSiGuess([]); setScanned(true); setScanRead(true); setLoaded(true); setEditing(raw.some((n: NineRaw) => n.par.some((p) => !p)));
+          await place(String(data.name || "").trim());
         } else {
-        const holes: Hole[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
-        const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
+        const holes: Hole[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })), est = guessSi(holes); // a stroke index that was not read: worked out for this round, and marked
+        holes.forEach((h) => { if (est[h.num]) h.si = est[h.num]; });
+        const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, ...(t.ratings ? { ratings: t.ratings } : {}), ...(t.printed ? { printed: t.printed } : {}),
+          holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: est[h.num] || h.si, ...(h.byCat ? { byCat: h.byCat } : {}) })) }));
         const base = holes.length ? holes : DEFAULT_COURSE;
         const tfinal = tlist.length ? tlist : [{ name: "Tees", total: base.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes: base }];
         setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
-        setCourse(base); setCourseName(data.name || ""); setCourseWhere(""); setCourseId(null);
-        setLoc({ lat: null, lng: null }); setSiEstimated(!!data.siEstimated); setScanned(true); setLoaded(true); setEditing(true);
-        if (!nameTouched && data.name) setRoundName(data.name);
+        setNinesRaw(null); setNinePick([]); setCourse(base); setPrintedPar(data.printedPar || null); setSiGuess(Object.keys(est).map(Number)); setScanned(true); setScanRead(true); setLoaded(true); setEditing(true);
+        await place(String(data.name || "").trim());
         }
       }
     } catch (err: any) {
@@ -336,9 +350,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   }
 
   function clearCourse() {
-    setLoaded(false); setScanned(false); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere(""); setCourseSrc(null); setCourseId(null);
-    setTees([]); setTeeName(""); setNinesRaw(null); setNinePick([]);
-    setLoc({ lat: null, lng: null }); setSiEstimated(false); setEditing(false); setMsg("");
+    setLoaded(false); setScanned(false); setScanRead(false); setScanErr(""); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere(""); setCourseSrc(null); setCourseId(null);
+    setTees([]); setTeeName(""); setNinesRaw(null); setNinePick([]); setFromMap(false); setPrintedPar(null); setScanChoose(false);
+    setLoc({ lat: null, lng: null }); setSiGuess([]); setEditing(false); setMsg("");
   }
   // The selected tee always feeds the round's course (par/SI are shared across tees).
   useEffect(() => {
@@ -357,8 +371,10 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     return ts.map((t) => (t === sel || t.holes[i]?.[key] === old ? { ...t, holes: t.holes.map((h, k) => (k === i ? { ...h, [key]: n } : h)) } : t));
   });
   const editPar = (i: number, v: string) => editShared(i, "par", Math.max(0, Math.min(7, parseInt(v) || 0)));
-  const editSI = (i: number, v: string) => editShared(i, "si", Math.max(0, Math.min(18, parseInt(v) || 0)));
-  const clearSI = () => setTees((ts) => ts.map((t) => ({ ...t, holes: t.holes.map((h) => ({ ...h, si: 0 })) })));
+  const editSI = (i: number, v: string) => { const num = course[i]?.num; setSiGuess((g) => g.filter((n) => n !== num)); editShared(i, "si", Math.max(0, Math.min(18, parseInt(v) || 0))); };
+  const clearSI = () => { setSiGuess([]); setTees((ts) => ts.map((t) => ({ ...t, holes: t.holes.map((h) => ({ ...h, si: 0 })) }))); };
+  // The map has nine holes of this course so far. The golfer knows whether that is all of it.
+  const allEighteen = () => { setTees((ts) => ts.map((t) => ({ ...t, holes: [...t.holes, ...Array.from({ length: 18 - t.holes.length }, (_, i) => ({ num: t.holes.length + i + 1, par: 0, yards: 0, si: 0 }))] }))); setEditing(true); };
   const editYards = (teeIdx: number, i: number, v: string) => {
     const n = Math.max(0, Math.min(999, parseInt(v) || 0));
     setTees((ts) => ts.map((t, ti) => {
@@ -405,6 +421,23 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const catDef = catOpts.length ? (defaultCategory(selTee) || "") : "";
   const catOf = (v: string | null | undefined) => (catOpts.length ? (v != null && catOpts.some((o) => o.value === v) ? v : catDef) : "");
 
+  // One way to scan a course's card, before a course is open and on one whose card is not known yet.
+  const scanAsk = !scanChoose ? (<>
+    <button className="scanbtn" disabled={scanning} onClick={() => setScanChoose(true)}>
+      <Camera size={16} /> {scanning ? "Reading scorecard…" : loaded ? "Scan its scorecard" : "Scan course scorecard"}
+    </button>
+    {scanErr && !scanning && <p className="err" role="alert" data-testid="scan-err">{scanErr}</p>}
+  </>) : (
+    <div className="scanchoose">
+      <div className="scanchoose-h">How many holes on the card?</div>
+      <p className="imp-note" data-testid="photo-trial">{PHOTO_TRIAL}</p>
+      <button className="scanopt" onClick={() => chooseScan("9")}><b>9-hole course</b><small>holes 1–9 only</small></button>
+      <button className="scanopt" onClick={() => chooseScan("18")}><b>18-hole course</b><small>standard front & back nine</small></button>
+      <button className="scanopt" onClick={() => chooseScan("27")}><b>27-hole course</b><small>three nines on one card</small></button>
+      <button className="scanchoose-x" onClick={() => setScanChoose(false)}>Cancel</button>
+    </div>
+  );
+
   function onCreatePress() {
     setErr("");
     // The signed-in golfer (or the guest's own entry) is always in the roster, so a solo round is valid with
@@ -413,7 +446,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     if (!named.length) { setErr("Add a name for your round first."); return; }
     if (!Object.values(formats).some(Boolean)) { setErr("Pick at least one format."); return; }
     // P11-A — a card's unknown par stays unknown (never assumed 4). Scoring needs it, so name the holes and open the card.
-    { const miss = (course || []).filter((h: any) => !(Number(h.par) >= 3 && Number(h.par) <= 6)).map((h: any) => h.num);
+    { const part = course.length === 18 && !ninesRaw?.length && playNine !== "18" ? (playNine === "front" ? course.slice(0, 9) : course.slice(9)) : course, miss = (part || []).filter((h: any) => !(Number(h.par) >= 3 && Number(h.par) <= 6)).map((h: any) => h.num);
       if (course?.length && miss.length) { setEditing(true); setErr(`The scorecard has no par for hole${miss.length > 1 ? "s" : ""} ${miss.join(", ")}. Enter it below to start.`); return; } }
     pendingPayload.current = null;
     if (last.code) { setConfirmNew(true); return; }
@@ -436,12 +469,13 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     // 27-hole course on future searches — the round itself still uses the composed selection.
     let catalogHoles: any = null, catalogTees: any = null;
     if (ninesRaw && ninesRaw.length) {
-      catalogHoles = ninesRaw.flatMap((n) => n.par.map((p, k) => ({ num: k + 1, par: Number(p) || 0, yards: 0, si: Number(n.si[k]) || 0, nine: n.name })));
+      const typed = (i: number, k: number) => { const at = ninePick.indexOf(i); return at < 0 ? 0 : Number(course[at * 9 + k]?.par) || 0; }; // a par the photo did not give and the golfer entered
+      catalogHoles = ninesRaw.flatMap((n, i) => n.par.map((p, k) => ({ num: k + 1, par: Number(p) || typed(i, k), yards: 0, si: Number(n.si[k]) || 0, nine: n.name })));
       const lists = ninesRaw.map((n) => n.tees.map((t) => t.name));
       let names = lists[0] || []; for (const a of lists.slice(1)) names = names.filter((nm) => a.includes(nm));
       if (!names.length) names = lists[0] || [];
       catalogTees = names.map((tn) => {
-        const holes = ninesRaw.flatMap((n) => { const tee = n.tees.find((t) => t.name === tn); return n.par.map((p, k) => ({ num: k + 1, par: Number(p) || 0, yards: tee ? Number(tee.yards[k]) || 0 : 0, si: Number(n.si[k]) || 0, nine: n.name })); });
+        const holes = ninesRaw.flatMap((n) => { const tee = n.tees.find((t) => t.name === tn); return n.par.map((p, k) => ({ num: k + 1, par: Number(p) || typed(ninesRaw.indexOf(n), k), yards: tee ? Number(tee.yards[k]) || 0 : 0, si: Number(n.si[k]) || 0, nine: n.name })); });
         return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes };
       });
     }
@@ -452,6 +486,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     const range = canSplit && playNine === "front" ? [0, 9] : canSplit && playNine === "back" ? [9, 18] : null;
     const playedCourse = range ? course.slice(range[0], range[1]) : course;
     const playedTees = range && tees.length ? tees.map((t) => { const h = t.holes.slice(range[0], range[1]); return { ...t, holes: h, total: h.reduce((s, x) => s + (x.yards || 0), 0) }; }) : (loaded && tees.length ? tees : null);
+    if (range && scanned) { catalogHoles = course; catalogTees = tees; } // nine holes of a scanned eighteen are played: the course is still the whole card
     const typeLabel = roundType === "outing" ? "Outing" : roundType === "league" ? "League" : "Casual";
     const dateStr = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
     const nineLabel = range ? (playNine === "front" ? " · Front 9" : " · Back 9") : "";
@@ -468,8 +503,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       course: rcCard ? playedCourse.map((h, i) => ({ ...h, par: rcCard.holes[i].par, si: rcCard.holes[i].si })) : playedCourse, lat: loc.lat, lng: loc.lng,
       courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "", ...(rcCard ? { teeCategory: rc } : {}),
       // R-SHARED-3 — the stable catalog id of the course picked through the shared CoursePicker (null for a
-      // scanned/custom card or the demo course), plus the played layout, so the round snapshot is traceable.
-      courseId: loaded && !scanned ? courseId : null,
+      // typed/custom card or the demo course), plus the played layout, so the round snapshot is traceable. A scanned card
+      // belongs to the course that was picked: the server keeps it on that course's one record.
+      courseId: loaded ? courseId : null, ...(loaded && scanned && scanRead ? { cardScanned: true } : {}), ...(loaded && mapCard ? { cardFrom: "map" } : {}),
       courseLayout: range ? (playNine === "front" ? "front9" : "back9") : (ninesRaw && ninesRaw.length ? "nines" : (loaded ? (playedCourse.length === 9 ? "9" : "18") : null)),
       ...(ninesRaw && ninesRaw.length && ninePick.length ? { nines: ninePick.map((i) => ninesRaw[i]?.name).filter(Boolean) } : {}),
       tees: playedTees, defaultTee: loaded ? teeName : "",
@@ -479,7 +515,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       rating: range ? null : rcCard ? rcCard.rating : (selTee?.rating ?? null), slope: range ? null : rcCard ? rcCard.slope : (selTee?.slope ?? null), holesPlayed: playedCourse.length,
       catalogHoles, catalogTees,
       // P11-A — an estimated stroke index is for THIS round only: the worker banks it as unknown in the shared catalog.
-      siEstimated: !!siEstimated,
+      siEstimated: !!siEstimated, ...(siGuess.length && !ninesRaw ? { siGuessed: siGuess } : {}),
       players: named.map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim(), ...hcpFields(p.hcp), ...(outing ? { group: p.group } : {}), ...(!outing && catOpts.length ? { cat: p.cat } : {}) })),
     };
     return submitPayload(payload);
@@ -504,7 +540,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       }
       const next: any = { recent: recentNext, formats: payload.formats, hcpMode: payload.handicapMode };
       if (payload.gameId !== undefined || payload.sideGames) next.games9 = gamesFromRound(payload); // GAMES9 — remember the format + side games
-      if (payload.courseName) next.course = { name: payload.courseName, where: payload.courseWhere || "", lat: payload.lat ?? null, lng: payload.lng ?? null, holes: payload.course, tees: payload.tees || null, teeName: payload.defaultTee || "" };
+      if (payload.courseName) next.course = { id: payload.courseId || null, ...(payload.cardFrom ? { cardFrom: payload.cardFrom } : {}), name: payload.courseName, where: payload.courseWhere || "", lat: payload.lat ?? null, lng: payload.lng ?? null, holes: payload.course, tees: payload.tees || null, teeName: payload.defaultTee || "" };
       else if (prof.course) next.course = prof.course; // keep the last real course, don't overwrite with the demo
       localStorage.setItem(profileKey(), JSON.stringify(next));
       // B3 — a signed-in golfer's defaults (format, handicap mode, recent partners) follow them across devices.
@@ -561,7 +597,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       outing: false, roundType: "casual", groupCount: 4, handicapMode: prof.hcpMode || "perHole",
       course: c?.holes && c.holes.length ? c.holes : DEFAULT_COURSE,
       lat: c?.lat ?? null, lng: c?.lng ?? null,
-      courseName: c?.name || "", courseWhere: c?.where || "", teeName: c?.teeName || "",
+      courseId: c?.id || null, ...(c?.cardFrom ? { cardFrom: c.cardFrom } : {}), courseName: c?.name || "", courseWhere: c?.where || "", teeName: c?.teeName || "",
       tees: c?.tees && c.tees.length ? c.tees : null, defaultTee: c?.teeName || "",
       catalogHoles: null, catalogTees: null,
       players: [{ id: "p1", name: selfDisplay.trim() || "You", ...hcpFields(selfHcp) }],
@@ -575,7 +611,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   }
   // Start on a specific tee at the GPS-detected course: the two-click path (slide to Quick → tap a tee).
   function startQuickTee(hit: any, tee: any) {
-    startQuick({ name: hit.name, where: hit.where, lat: hit.lat, lng: hit.lng, holes: tee?.holes?.length ? tee.holes : hit.holes, tees: hit.tees, teeName: tee?.name || hit.defaultTee || "" });
+    startQuick({ id: hit.id, name: hit.name, where: hit.where, lat: hit.lat, lng: hit.lng, holes: tee?.holes?.length ? tee.holes : hit.holes, tees: hit.tees, teeName: tee?.name || hit.defaultTee || "" });
   }
   // Find the course the golfer is standing on. One-time browser location prompt, then nearest match.
   async function locateQuick() {
@@ -665,21 +701,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                       </button>
                     ) : null}
                   >
-                    <input ref={fileIn} type="file" accept="image/*" onChange={onScan} style={{ display: "none" }} />
-                    {!scanChoose ? (
-                      <button className="scanbtn" disabled={scanning} onClick={() => setScanChoose(true)}>
-                        <Camera size={16} /> {scanning ? "Reading scorecard…" : "Scan course scorecard"}
-                      </button>
-                    ) : (
-                      <div className="scanchoose">
-                        <div className="scanchoose-h">How many holes on the card?</div>
-                        <p className="imp-note" data-testid="photo-trial">{PHOTO_TRIAL}</p>
-                        <button className="scanopt" onClick={() => chooseScan("9")}><b>9-hole course</b><small>holes 1–9 only</small></button>
-                        <button className="scanopt" onClick={() => chooseScan("18")}><b>18-hole course</b><small>standard front & back nine</small></button>
-                        <button className="scanopt" onClick={() => chooseScan("27")}><b>27-hole course</b><small>three nines on one card</small></button>
-                        <button className="scanchoose-x" onClick={() => setScanChoose(false)}>Cancel</button>
-                      </div>
-                    )}
+                    {scanAsk}
                     {/* ROUND8 — reads a COURSE (not a past round: that is History > Add a past round). No "demo Par 72" for signed-in golfers. */}
                   </CoursePicker>
                 </>
@@ -714,8 +736,12 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                     </div>
                   )}
                   {ninesRaw && ninesRaw.length >= 2 && <NineChips nines={ninesRaw} pick={ninePick} onToggle={toggleNine} />}
-                  {scanned && <p className="hint left warn">Scanned — tap a tee name to use it, and double-check the numbers (especially the S.I. row).</p>}
-                  {siEstimated && !scanned && <p className="hint left warn">Stroke index was estimated — fine-tune below if needed.</p>}
+                  {scanned && scanRead && !scanning && <p className="hint left warn">Scanned. Tap a tee name to use it, and check the numbers against the card.</p>}
+                  {siEstimated && <p className="hint left warn" data-testid="si-guess">{siGuess.length && siGuess.length < course.length ? `The stroke index of hole${siGuess.length > 1 ? "s" : ""} ${siGuess.join(", ")} was estimated for this round.` : "The stroke index was estimated for this round."}</p>}
+                  {!siEstimated && hcpMode !== "gross" && Object.entries(formats).some(([k, on]) => on && k !== "gross") && course.some((h) => !h.si) && <p className="hint left warn" data-testid="si-unknown">{course.some((h) => h.si) ? `The stroke index of hole${course.filter((h) => !h.si).length > 1 ? "s" : ""} ${course.filter((h) => !h.si).map((h) => h.num).join(", ")} is not known: no extra handicap stroke there.` : "The stroke index is not known: no extra handicap strokes are given."}</p>}
+                  {mapCard && <p className="hint left" data-testid="map-card">Par is from the map{course.some((h) => !h.par) ? ", where known" : ""}. Scan the scorecard to confirm the course and count the round in your handicap.</p>}
+                  {(mapCard || (scanned && !scanRead)) && scanAsk}
+                  {mapCard && course.length === 9 && !courseId?.startsWith("c_") && <button className="addp" data-testid="map-18" onClick={allEighteen}><Plus size={15} /> It has 18 holes</button>}
                   {course.length === 18 && !(ninesRaw && ninesRaw.length) && (
                     <div className="holesel">
                       <span className="holesel-l">Holes</span>
@@ -745,8 +771,14 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                         );
                       })()}
                       {(() => {
+                        const off = printedTotalNotes({ holes: course, tees: selTee ? [selTee] : [] }), pn = (p: number, a: number, b: number) => course.slice(a, b).reduce((s, h) => s + (h.par || 0), 0) !== p, half = course.length === 18;
+                        const par = printedPar && !ninesRaw && course.every((h) => h.par > 0) ? [half && printedPar.out && pn(printedPar.out, 0, 9) ? `the front nine's par adds up to ${course.slice(0, 9).reduce((s, h) => s + h.par, 0)}; the card says ${printedPar.out}` : "", half && printedPar.in && pn(printedPar.in, 9, 18) ? `the back nine's par adds up to ${course.slice(9).reduce((s, h) => s + h.par, 0)}; the card says ${printedPar.in}` : "", !half && pn(printedPar.tot, 0, course.length) ? `par adds up to ${parTotal}; the card says ${printedPar.tot}` : ""].filter(Boolean) : [];
+                        const halves = off.some((x) => x.field !== "tot") ? off.filter((x) => x.field !== "tot") : off, lines = [...par, ...halves.map((x) => `${x.tee} ${x.field === "out" ? "front nine" : x.field === "in" ? "back nine" : "total"} adds up to ${x.holeSum.toLocaleString()} yards; the card says ${x.printed.toLocaleString()}`)];
+                        return lines.length > 0 && <div className="si-check bad" data-testid="totals-off"><div className="si-check-h"><AlertTriangle size={14} /> A number may be misread</div>{lines.map((l) => <div key={l} className="si-check-line">{l[0].toUpperCase() + l.slice(1)}.</div>)}</div>;
+                      })()}
+                      {(() => {
                         const issues = siReport(course);
-                        if (!issues.length) return <div className="si-check ok"><Check size={14} /> Stroke index complete — every rank is there once.</div>;
+                        if (!issues.length) return siEstimated ? null : <div className="si-check ok"><Check size={14} /> Stroke index complete — every rank is there once.</div>;
                         return (
                           <div className="si-check bad">
                             <div className="si-check-h"><AlertTriangle size={14} /> Stroke index needs a fix</div>
@@ -789,7 +821,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                               <tr>
                                 <th className="cg-rl">S.I.</th>
                                 {course.slice(from, to).map((h, k) => (
-                                  <td key={h.num}><input inputMode="numeric" value={h.si || ""} onChange={(e) => editSI(from + k, e.target.value)} /></td>
+                                  <td key={h.num}><input inputMode="numeric" value={h.si || ""} className={siGuess.includes(h.num) ? "guess" : undefined} onChange={(e) => editSI(from + k, e.target.value)} /></td>
                                 ))}
                               </tr>
                               {tees.map((t, ti) => (
@@ -813,6 +845,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                   )}
                 </>
               )}
+              <input ref={fileIn} type="file" accept="image/*" onChange={onScan} style={{ display: "none" }} />
             </div>
 
             {outing && catOpts.length > 0 && (

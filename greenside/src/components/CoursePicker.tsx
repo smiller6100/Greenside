@@ -40,6 +40,7 @@ export type CoursePick = {
   slope?: number | null;
   layout: "18" | "front9" | "back9" | "9" | "nines";
   nines?: string[];                   // multi-nine course: the nines played, in order
+  fromMap?: boolean;                  // the par is OpenStreetMap's: no scorecard has been seen for this course
   holes: number;
   // P3 — carried for competition snapshots (all optional; import ignores what it doesn't need).
   lat?: number | null;
@@ -108,7 +109,7 @@ export function ninesRawFromCatalog(data: any): NineRaw[] | null {
 // Compose the chosen nines (in play order) into one round course per tee: holes renumbered 1..N with a combined
 // stroke index (composeNines), per-tee yardages from each nine, and only the tee names every chosen nine has.
 export function composeNineTees(raw: NineRaw[], pick: number[]): { tees: ComposedTee[]; teeName: string } {
-  const structNines = pick.map((i) => ({ name: raw[i].name, holes: raw[i].par.map((p, k) => ({ num: k + 1, par: Number(p) || 4, yards: 0, si: Number(raw[i].si[k]) || 0 })) }));
+  const structNines = pick.map((i) => ({ name: raw[i].name, holes: raw[i].par.map((p, k) => ({ num: k + 1, par: Number(p) || 0, yards: 0, si: Number(raw[i].si[k]) || 0 })) }));
   const composed = composeNines(structNines);
   const lists = pick.map((i) => raw[i].tees.map((t) => t.name));
   let names = lists[0] || [];

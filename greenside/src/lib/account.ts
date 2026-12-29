@@ -740,8 +740,15 @@ export async function claimAccount(code: string): Promise<boolean> {
   } catch { return false; }
 }
 
-export async function mintLinkCode(): Promise<string | null> {
-  try { const r = await fetch("/api/account/link", { method: "POST", headers: authHeaders() }); const d = await r.json(); return d.ok ? d.code : null; } catch { return null; }
+/** A one-time code for another device, or why there is none: never silence. */
+export async function mintLinkCode(ms = 12000): Promise<{ code: string } | { error: string }> {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch("/api/account/link", { method: "POST", headers: authHeaders(), signal: ctl.signal }), d: any = await r.json().catch(() => ({}));
+    if (r.ok && d.ok && typeof d.code === "string" && d.code) return { code: d.code };
+    return { error: r.status === 429 ? "Too many codes just now. Try again in a few minutes." : r.status === 401 ? "This device's sign-in is no longer valid. Sign out, then sign in again." : "A code couldn't be made just now. Try again." };
+  } catch { return { error: typeof navigator !== "undefined" && navigator.onLine === false ? "You're offline. Connect, then try again." : "The code didn't arrive. Check your connection and try again." }; }
+  finally { clearTimeout(t); }
 }
 
 // Generate one-time recovery codes for this account (shown once; only hashes are stored server-side).

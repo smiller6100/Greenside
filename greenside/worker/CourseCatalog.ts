@@ -2392,7 +2392,7 @@ export class CourseCatalog implements DurableObject {
       const holes = JSON.stringify(c.holes);
       const teesJson = c.tees && Array.isArray(c.tees) && c.tees.length ? JSON.stringify(c.tees) : null;
       const defTee = c.defaultTee || null;
-      const source = String(c.source || "").slice(0, 20) || null;
+      const source = String(c.source || "").slice(0, 20) || null, from = source === "round" && c.scanned === true ? "scan-user" : source; // `from`: what the record says its card came from
       // P11-4/5 — identity evidence. Incoming coordinate provenance; provider mapping.
       const inSrc = c.coordsFromName ? "geocode" : c.coordSrc ? CourseCatalog.coordSrc(c.coordSrc) : source === "provider" ? "provider" : "user";
       const inExt = CourseCatalog.extOf(c.ext);
@@ -2414,13 +2414,15 @@ export class CourseCatalog implements DurableObject {
         if (hits.size === 1) { existing = sql.exec(`${SEL} WHERE id = ?`, [...hits][0]).toArray() as any[]; matchedBy = "ext"; } }
       // 1b. A round started from a picked catalog course names that record: explicit identity (unless contradicted).
       if (!existing.length && c.courseId && /^c_[a-z0-9-]{4,40}$/i.test(String(c.courseId))) {
-        const pick = sql.exec(`${SEL} WHERE id = ?`, this.resolveId(String(c.courseId))).toArray() as any[];
+        const pick = sql.exec(`${SEL.replace("verified,", "verified, provenance,")} WHERE id = ?`, this.resolveId(String(c.courseId))).toArray() as any[];
         const d = pick.length ? kmApart({ lat: pick[0].lat, lng: pick[0].lng }, c) : null;
         // Layout compatibility: every incoming hole must be one of the record's physical holes (a nine of it, or all).
         let pkHoles: any[] = []; try { pkHoles = JSON.parse(pick[0]?.holes || "[]"); } catch { /* */ }
         const pk = new Set(pkHoles.map((h: any) => `${h.nine || ""}#${Number(h.num)}`));
         const layoutOk = c.holes.length <= pkHoles.length && c.holes.every((h: any) => pk.has(`${h.nine || ""}#${Number(h.num)}`));
-        if (pick.length && layoutOk && !(d != null && d > CORROBORATE_KM)) { existing = pick; matchedBy = "pick"; }
+        // A card read off the map is no layout to hold a scorecard against: the scanned card says how many holes the course has.
+        const mapOnly = pick.length > 0 && pick[0].provenance === "osm" && !Number(pick[0].verified) && c.scanned === true;
+        if (pick.length && (layoutOk || mapOnly) && !(d != null && d > CORROBORATE_KM)) { existing = pick; matchedBy = "pick"; }
       }
       // 2. The name+town key is only a CANDIDATE. It is accepted only with POSITIVE evidence — both locations known and
       //    within 3 km, or the identical card (same holes, par and known SI) — and never with conflicting evidence
@@ -2524,7 +2526,8 @@ export class CourseCatalog implements DurableObject {
         const inYards = yardSum(holes, teesJson || "null");
         const exYards = yardSum(ex.holes, ex.tees);
         // A round on a course whose yardages are not known sends the same card back under a made-up tee: it says nothing new, and the record keeps its own.
-        if (source === "round" && inYards === 0 && sameHoles(ex.holes, c.holes)) return Response.json({ id: ex.id, kept: true });
+        // Nor does one with a par changed by hand turn the map's card into a golfer's scorecard: only a scan or a card with its yardages does.
+        if (source === "round" && inYards === 0 && (sameHoles(ex.holes, c.holes) || (exRowP.provenance === "osm" && !c.scanned))) return Response.json({ id: ex.id, kept: true });
         // A blank/par-only re-scan shouldn't wipe out a richer saved card. Keep the existing
         // holes/tees (which have yardages) and just refresh name/location.
         if (inYards === 0 && exYards > 0) {
@@ -2555,14 +2558,14 @@ export class CourseCatalog implements DurableObject {
             return Response.json({ id: ex.id, kept: true, reason: dec.reason });
           }
         }
-        sql.exec("UPDATE courses SET name=?,where_txt=?,holes=?,tees=?,default_tee=?,version=COALESCE(version,1)+1,provenance=COALESCE(?,provenance) WHERE id=?", nameKeep, whereKeep, holes, teesJson, defTee, source, ex.id);
+        sql.exec("UPDATE courses SET name=?,where_txt=?,holes=?,tees=?,default_tee=?,version=COALESCE(version,1)+1,provenance=COALESCE(?,provenance) WHERE id=?", nameKeep, whereKeep, holes, teesJson, defTee, from, ex.id);
         sql.exec("UPDATE courses SET scan_issues=? WHERE id=?", saveIssues, ex.id); // P11-E: the card was replaced
         this.stampAudit(ex.id); // PAR9
         return Response.json({ id: ex.id });
       }
       const id = "c_" + crypto.randomUUID().slice(0, 8);
       sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,NULL,NULL,?,?,?,0,?,?,0,1)",
-        id, keyFinal, c.name, c.where || "", holes, teesJson, defTee, Date.now(), source);
+        id, keyFinal, c.name, c.where || "", holes, teesJson, defTee, Date.now(), from);
       this.writeCoords(id, c.lat, c.lng, inSrc);
       if (Object.keys(inExt).length) this.mapExt(id, inExt);
       if (saveIssues) sql.exec("UPDATE courses SET scan_issues=? WHERE id=?", saveIssues, id); // P11-E

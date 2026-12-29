@@ -131,14 +131,4 @@ export function competitionIssues(card: { holes: H[]; tees?: any[] | null; teeNa
 }
 
 /** Printed totals that differ from the holes' sum (the printed value is kept; the course should confirm which is right). */
-export function printedTotalNotes(card: { holes: H[]; tees: any[] | null }): { tee: string; field: string; printed: number; holeSum: number }[] {
-  const out: any[] = [];
-  for (const t of card.tees || []) {
-    const th: H[] = Array.isArray(t?.holes) ? t.holes : []; const p = t?.printed; if (!p || !th.length || !th.every((h) => isInt(h.yards) && h.yards > 0)) continue;
-    const n = th.length, half = n === 18 ? 9 : 0;
-    const sums: any = { tot: th.reduce((a: number, h: any) => a + h.yards, 0) };
-    if (half) { sums.out = th.slice(0, 9).reduce((a: number, h: any) => a + h.yards, 0); sums.in = th.slice(9).reduce((a: number, h: any) => a + h.yards, 0); }
-    for (const f of ["out", "in", "tot"]) if (p[f] != null && sums[f] != null && Number(p[f]) !== sums[f]) out.push({ tee: String(t.name), field: f, printed: Number(p[f]), holeSum: sums[f] });
-  }
-  return out;
-}
+export { printedTotalNotes } from "../src/lib/courseSetup.ts";

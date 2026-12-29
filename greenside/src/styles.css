@@ -651,6 +651,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cg thead .cg-rl { background: var(--pine); color: var(--cream); }
 .cg input { width: 100%; min-width: 30px; border: none; background: transparent; text-align: center; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink); padding: 8px 2px; }
 .cg input:focus { outline: none; background: rgba(169,118,15,.14); }
+.cg input.guess { background: rgba(184,134,11,.18); }
 .cg input.dim { color: var(--mut); font-weight: 500; }
 .cg .cg-tee .cg-rl.tee { cursor: pointer; }
 .cg .cg-tee.on .cg-rl.tee { background: var(--pine); color: var(--cream); }
@@ -2665,7 +2666,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cp-seg button { flex: 1; min-height: 44px; border: 1px solid var(--line); background: var(--card); border-radius: 11px; font: inherit; font-weight: 600; font-size: 14px; color: var(--pine); cursor: pointer; }
 .cp-seg button.on { background: var(--pine); color: var(--cream); border-color: var(--pine); }
 .cp-tees { display: flex; flex-wrap: wrap; gap: 7px; }
-.cp-tees button { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 14px; border: 1px solid var(--line); background: var(--card); border-radius: 999px; font: inherit; font-weight: 600; font-size: 14px; color: var(--pine); cursor: pointer; }
+.cp-tees button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); background: var(--card); border-radius: 999px; font: inherit; font-weight: 600; font-size: 14px; color: var(--pine); cursor: pointer; }
 .cp-tees button.on { background: rgba(30,51,82,.08); border-color: var(--pine); }
 .cp-tees button em { font-style: normal; font-size: 11px; color: var(--mut); }
 .cp-foot { display: flex; gap: 10px; margin-top: 18px; }

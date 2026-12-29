@@ -91,7 +91,7 @@ export const strokesOn = (hcp: number, si: number, sis?: (number | null | undefi
     const v = sis.map(Number);
     if (v.every((x) => Number.isInteger(x) && x >= 1 && x <= 9) && new Set(v).size === 9 && Number(si) >= 1 && Number(si) <= 9) si = 2 * Number(si) - 1;
   }
-  if (hcp >= 0) return Math.floor(hcp / 18) + (si <= hcp % 18 ? 1 : 0);
+  if (hcp >= 0) return Math.floor(hcp / 18) + (Number(si) >= 1 && si <= hcp % 18 ? 1 : 0); // a hole whose index is not known takes no extra stroke (it took one from everybody)
   const give = -hcp;
   return -(Math.floor(give / 18) + (si > 18 - (give % 18) ? 1 : 0));
 };

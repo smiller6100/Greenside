@@ -220,7 +220,7 @@ export function attachCourseToRound(orig: any, rebuilt: any, now = Date.now()): 
   });
   for (const id of ids) if (!scores[id]) scores[id] = { ...((orig.scores || {})[id] || {}) };
   const sameName = !orig.courseName || String(orig.courseName) === String(rebuilt.courseName || "");
-  const { enteredPar: _typed, ...was } = orig;       // the course brings its own par
+  const { enteredPar: _typed, cardFrom: _map, ...was } = orig;       // the course brings its own par
   return {
     ...was,
     savedAt: Math.max(now, (Number(orig.savedAt) || 0) + 1),
@@ -228,7 +228,7 @@ export function attachCourseToRound(orig: any, rebuilt: any, now = Date.now()): 
     ...(sameName ? {} : { importedCourseName: orig.importedCourseName || orig.courseName }),
     course: rebuilt.course, holeNums: orig.holeNums || rebuilt.holeNums,
     courseId: rebuilt.courseId, courseVersion: rebuilt.courseVersion, courseLayout: rebuilt.courseLayout, courseWhere: rebuilt.courseWhere, nines: rebuilt.nines,
-    teeName: rebuilt.teeName, teeRating: rebuilt.teeRating, teeSlope: rebuilt.teeSlope, parKnown: !!rebuilt.parKnown,
+    teeName: rebuilt.teeName, teeRating: rebuilt.teeRating, teeSlope: rebuilt.teeSlope, parKnown: !!rebuilt.parKnown, ...(rebuilt.cardFrom ? { cardFrom: rebuilt.cardFrom } : {}),
     players: (orig.players || []).map((p: any, i: number) => ({ ...p, name: (rebuilt.players || [])[i]?.name || p.name })),
     scores, me: orig.me ?? rebuilt.me, stats: orig.stats || rebuilt.stats || {},
     courseAttachedAt: now,

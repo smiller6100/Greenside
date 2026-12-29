@@ -138,7 +138,7 @@ export function useHoleGeometry(opts: {
     setHoleMap(early && early.available ? { ...early, offline: false, cached: true } : null);
     // The server echoes the identity it accepted (map.cid); a map it served under the name scope is cached there.
     const cacheKeyFor = (d: any) => ident && d && d.cid === ident.cid && (d.layout || null) === ident.layout ? idCacheKey(ident, n) : holeMapCacheKey(lat, lng, n, scope);
-    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card, hv: 1 /* P12R3 (review): this app enforces the server's hold list itself; without it the server strips held holes */, ...(scope ? { course: opts.courseName } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout } : {}) }) })
+    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card, hv: 1 /* P12R3 (review): this app enforces the server's hold list itself; without it the server strips held holes */, ...(scope ? { course: opts.courseName } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout } : /^osm_/.test(String(opts.courseId || "")) ? { courseId: opts.courseId } : {}) }) })
       .then((r) => r.json())
       .then((d: any) => {
         if (!alive) return; done = true;

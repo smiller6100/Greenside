@@ -137,7 +137,7 @@ export function recordOf(c: PastCard, sim: boolean, o: SaveAs, now = Date.now())
   if (c.me == null) return null;
   if (sim) return recordFromDraft(draftOf(c), o, now);
   const nums = holesOf(c, false), vp = pickFor(c, nums), own = ownPar(c, nums), each = c.rows.map((r, i) => reviewFromDraft(draftOf(c, i), r.name, nums));
-  const at = { whenTs: o.whenTs, acct: o.acct, courseId: vp?.id ?? null, version: vp?.version ?? null, teeName: vp?.teeName ?? null, layout: vp?.layout ?? null, where: vp?.where ?? null, nines: vp?.nines ?? null };
+  const at = { whenTs: o.whenTs, acct: o.acct, courseId: vp?.id && !/^osm_/.test(String(vp.id)) ? vp.id : null, version: vp?.version ?? null, teeName: vp?.teeName ?? null, layout: vp?.layout ?? null, where: vp?.where ?? null, nines: vp?.nines ?? null };
   if (c.mode === "total") {
     const n = sideCount(c.side), row = c.rows[c.me], gross = Number(row.gross), par = row.parTotal.trim() ? Number(row.parTotal) : null, [lo, hi] = grossRange(n), [pl, ph] = parRange(n);
     if (!Number.isInteger(gross) || gross < lo || gross > hi || (par != null && (par < pl || par > ph))) return null;
@@ -149,6 +149,7 @@ export function recordOf(c: PastCard, sim: boolean, o: SaveAs, now = Date.now())
   }
   const review: ReviewModel = { course: c.course, holes: nums.length, players: each.map((x) => x.review.players[0]), anyUncertain: false };
   const rec = buildImportedRound(review, { ...at, code: o.code, meIndex: c.me, coursePars: own ? null : vp?.pars ?? null, courseSI: vp?.si ?? null, courseYards: vp?.yards ?? null, rating: vp?.rating ?? null, slope: vp?.slope ?? null, stats: Object.fromEntries(each.map((x, i) => [i, x.stats])) });
+  if (vp?.fromMap) rec.cardFrom = "map";
   if (own) rec.enteredPar = Object.fromEntries(nums.filter((n) => c.par[n] != null).map((n) => [n, c.par[n]]));
   rec.savedAt = now;
   if (!o.orig) return rec;

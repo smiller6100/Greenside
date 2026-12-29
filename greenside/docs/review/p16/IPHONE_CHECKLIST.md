@@ -78,7 +78,10 @@
 | 2 | Look on the map | Glen Erin Golf Club, Janesville, WI |
 | 3 | Tap it, then Create round, then Hole | 18 holes, par 71, and each hole on the map with its distances |
 | 4 | Search it again | It is there at once, as a saved course |
-| 5 | Try three courses you know | The course opens, or GS2 asks for the scorecard. No par or stroke index that is wrong |
+| 5 | Try three courses you know | Each opens with its holes. No par or stroke index that is wrong; what is not known is blank |
+| 6 | On a course that says "Par is from the map", tap Scan its scorecard and photograph the real card | The name you picked stays. Every tee, yardage, par and stroke index matches the card; ratings and slopes too, or they are blank |
+| 7 | Change one number that was read wrong, start the round, then search the course again | It opens with its tees |
+| 8 | Settings, Security & devices, Get a link code; then again in airplane mode | "Getting a code…", then the code. In airplane mode it says why not, with Try again |
 
 ## Phase B: tracked shots
 

@@ -143,7 +143,7 @@ suite	worker/p11_identity_test.mjs	8	57
 suite	worker/p11_gate_test.mjs	2	55
 suite	worker/p11_reconcile_test.mjs	2	36
 suite	worker/p11_osm_brandybrook_test.mjs	4	16
-suite	worker/p11_nine_hole_strokes_test.mjs	0	15
+suite	worker/p11_nine_hole_strokes_test.mjs	0	16
 suite	worker/p11_mapper_test.mjs	2	45
 suite	worker/capacity20_bench.mjs	22	12
 suite	worker/p12_assoc_test.mjs	2	38
@@ -421,6 +421,7 @@ suite	worker/p16_rollback_test.mjs	16	16
 suite	worker/p16b_sync_test.mjs	7	73
 suite	worker/p16b_rollback_test.mjs	14	13
 suite	worker/p16d_range_test.mjs	1	72
-suite	worker/course_search_test.mjs	12	51
+suite	worker/course_search_test.mjs	14	90
 gate	ux/p16d_hole_app_test.mjs	240	463
-gate	ux/course_search_app_test.mjs	60	36
+gate	ux/course_search_app_test.mjs	75	80
+suite	worker/scan_card_test.mjs	6	46

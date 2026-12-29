@@ -22,6 +22,7 @@ const own = [5, 9, 1, 7, 3, 2, 8, 6, 4];
 for (const [h, want] of [[0, 0], [2, 1], [9, 5], [10, 5], [16, 8], [18, 9], [24, 12], [36, 18]]) ok(sum(alloc(h, own)) === want, `own 1..9 indexes: 18-hole handicap ${h} -> ${want} strokes on the nine (got ${sum(alloc(h, own))})`);
 const a16 = alloc(16, own); ok(own.every((s, i) => a16[i] === (s <= 8 ? 1 : 0)), "own indexes, handicap 16: the eight hardest holes, not the easiest (index 9)");
 const p2 = alloc(-2, own); ok(sum(p2) === -1 && p2[own.indexOf(9)] === -1, "own indexes, a +2 (18-hole) gives one stroke back, on the easiest hole of the nine");
+ok([1, 8, 17].every((h) => G.strokesOn(h, 0) === 0) && G.strokesOn(18, 0) === 1 && G.strokesOn(20, 0) === 1 && G.strokesOn(-3, 0) === 0 && G.strokesOn(8, 8) === 1, "a hole whose stroke index is not known takes no extra stroke: an 8 handicap never gets eighteen");
 ok(G.strokesOn(5, 3, [3, 3, 1, 2, 4, 5, 6, 7, 8]) === G.strokesOn(5, 3), "repeated indexes: unchanged rule (the competition gate refuses net play on such a card)");
 const course = own.map((si, i) => ({ num: i + 1, par: 4, si }));
 const st = { course, players: [{ id: "a", name: "A", hcp: 16 }], scores: { a: Object.fromEntries(course.map((h) => [h.num, 5])) }, handicapMode: "full" };

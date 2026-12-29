@@ -28,7 +28,8 @@ import { League } from "./League";
 import { CupEvent } from "./CupEvent";
 import { AccountCred } from "./AccountCred";
 import { RateLimit, rateLimited, rateOver } from "./ratelimit";
-import { OSM_ID, osmCard, osmHit, osmQueries, outlineBox } from "./osmCourse";
+import { addExtras, buildCard, buildNines, extrasPrompt, extrasSchema, numArr, reconcileSI } from "./scanCard";
+import { OSM_ID, hmStitch, osmCard, osmHit, osmQueries, osmWhy, otherCourses, outlineBox, type OsmHit } from "./osmCourse";
 import { Organization } from "./Organization";
 import { deriveGeom } from "./holeMerge";
 import type { Env } from "./GolfRound";
@@ -367,8 +368,18 @@ async function osmNames(env: Env, what: "search" | "lookup", p: Record<string, s
   for (let i = 0; ; i++) { if (!(await rateLimited(env, [{ key: "osm:names", windowMs: 1100, max: 1 }], { required: false })).limited) break; if (i >= 4) return null; await sleep(1150); }
   try { const r = await fetch(`https://nominatim.openstreetmap.org/${what}?${new URLSearchParams({ ...p, format: "jsonv2", addressdetails: "1", "accept-language": "en" })}`, { headers: { "user-agent": GS_UA, accept: "application/json" }, signal: AbortSignal.timeout(9000) }); const j: any = r.ok ? await r.json() : null; return Array.isArray(j) ? j : null; } catch { return null; }
 }
-/** The course a golfer picked from the map: the record GS2 already has for it, or a new, unverified one when the map holds the whole card.
- *  404 `no-card` = the course is there and its card is not (the golfer scans it); 503 = nobody answered. */
+/** One course by its map id, as the name service answers for it now: what it is and where, its outline and what its outline says about it.
+ *  null = nobody answered, false = no course has this id. */
+async function osmPlace(env: Env, id: string): Promise<{ hit: OsmHit; outline: any; tags: any } | false | null> {
+  const l = await osmNames(env, "lookup", { osm_ids: id.slice(4).toUpperCase(), polygon_geojson: "1", extratags: "1" }); if (!l) return null;
+  const hit = osmHit(l[0]); if (!hit || hit.id !== id) return false;
+  try { await (caches as any).default.put(osmPlaceKey(id), Response.json(hit, { headers: { "cache-control": "max-age=604800" } })); } catch { /* asked again later */ }
+  return { hit, outline: l[0].geojson, tags: l[0].extratags || {} };
+}
+const osmPlaceKey = (id: string) => new Request(`https://cache/osmplace/v1/${id}`);
+/** The course a golfer picked from the map: the record GS2 already has for it, or a new, unverified one when the map holds the whole card and says so.
+ *  Otherwise it still opens, `unconfirmed`: its name, place and the holes known so far. Nothing is kept from that, and why it could not be confirmed
+ *  goes to the people who keep the course data. 503 = nobody answered. */
 async function osmCourse(env: Env, ctx: ExecutionContext, request: Request, id: string): Promise<Response> {
   const cat = async (p: string, b: any) => { const r = await catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error("catalog"); return (await r.json()) as any; };
   const ext = id.slice(4), busy = () => Response.json({ error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
@@ -376,17 +387,33 @@ async function osmCourse(env: Env, ctx: ExecutionContext, request: Request, id: 
   try {
     const known = await cat("extid", { provider: "osm", id: ext }); if (known.id) return await saved(known.id);
     if (await provOver(env, request)) return busy(); provCount(env, ctx, request);
-    const l = await osmNames(env, "lookup", { osm_ids: ext.toUpperCase(), polygon_geojson: "1" }); if (!l) return busy();
-    const hit = osmHit(l[0]); if (!hit || hit.id !== id) return Response.json({ error: "not-found" }, { status: 404 });
-    const box = outlineBox(l[0].geojson), els = box ? await osmHoleWays(box) : []; if (!els) return busy();
-    const card = osmCard(l[0].geojson, els); if (!card.ok) return Response.json({ error: "no-card", reason: card.reason }, { status: 404, headers: { "cache-control": "no-store" } });
+    const place = await osmPlace(env, id); if (place === null) return busy(); if (!place) return Response.json({ error: "not-found" }, { status: 404 });
+    const { hit, outline, tags } = place, box = outlineBox(outline), els = box ? await osmHoleWays(box) : []; if (!els) return busy();
+    const card = osmCard(outline, els, { tags, others: otherCourses(els, ext), name: hit.name });
+    if (!card.ok) {
+      ctx.waitUntil(cat("mc", { op: "missing", seen: true, why: osmWhy(card, tags), name: hit.name, where: hit.where, lat: hit.lat, lng: hit.lng }).catch(() => {}));
+      return Response.json({ id, name: hit.name, where: hit.where, lat: hit.lat, lng: hit.lng, holes: card.holes, tees: [], defaultTee: null, provenance: "osm", verified: false, unconfirmed: card.reason }, { headers: { "cache-control": "no-store" } });
+    }
     const w = await cat("upsert", { name: hit.name, where: hit.where, lat: hit.lat, lng: hit.lng, coordSrc: "geometry", holes: card.holes, tees: null, defaultTee: null, ext: { osm: ext }, source: "osm" });
     return w.id ? await saved(w.id) : busy();
   } catch { return busy(); }
 }
-/** Every hole in the square, with its line. null = no source answered for all of it. */
+/** Before a round starts: which course a map id stands for, and whether its card is only the map's. A golfer who scanned the scorecard, or typed every
+ *  yardage off it, completes the course: the card is saved under its one record. A card that is only the map's is played, marked, and never saved. */
+async function roundMapCourse(env: Env, cfg: any): Promise<{ save: string | null }> {
+  const holes: any[] = Array.isArray(cfg.course) ? cfg.course : [], own = holes.length > 0 && (cfg.cardScanned === true || holes.every((h) => Number(h?.yards) > 0));
+  let map = cfg.cardFrom === "map", save: string | null = null; delete cfg.cardFrom; delete cfg.osmId;
+  const ask = async (p: string, b: any) => { const r = await catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); return r.ok ? ((await r.json()) as any) : null; };
+  if (OSM_ID.test(String(cfg.courseId || ""))) {
+    const id = String(cfg.courseId), known = await ask("extid", { provider: "osm", id: id.slice(4) }).catch(() => null); map = true;
+    cfg.courseId = known?.id || null; if (!known?.id) { cfg.osmId = id; if (own && cfg.courseSource !== "custom" && !cfg.teeCategory) save = id; }
+  } else if (!own && !map && validCourseId(cfg.courseId)) map = (await ask("compcheck", { courseId: cfg.courseId }).catch(() => null))?.fromMap === true;
+  if (map && !own) cfg.cardFrom = "map";
+  return { save };
+}
+/** Every hole in the square, with its line, and every course outline. null = no source answered for all of it. */
 async function osmHoleWays({ lat, lng, half }: { lat: number; lng: number; half: number }): Promise<any[] | null> {
-  const dy = half / 111320, dx = dy / Math.cos((lat * Math.PI) / 180), body = "data=" + encodeURIComponent(`[out:json][timeout:10];way["golf"="hole"](${[lat - dy, lng - dx, lat + dy, lng + dx].map((v) => v.toFixed(6)).join(",")});out tags geom;`);
+  const dy = half / 111320, dx = dy / Math.cos((lat * Math.PI) / 180), body = "data=" + encodeURIComponent(`[out:json][timeout:10][bbox:${[lat - dy, lng - dx, lat + dy, lng + dx].map((v) => v.toFixed(6)).join(",")}];(way["golf"="hole"];way["leisure"="golf_course"];relation["leisure"="golf_course"];);out geom;`);
   const one = async (ep: string) => { const r = await fetch(ep, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": GS_UA }, body, signal: AbortSignal.timeout(9000) }), j: any = r.ok ? await r.json() : null; if (!Array.isArray(j?.elements) || j.remark) throw new Error("no answer"); return j.elements as any[]; };
   return (await Promise.any(OVERPASS_EPS.map(one)).catch(() => null)) || (await osmMapElements(lat, lng, half).catch(() => null));
 }
@@ -530,8 +557,14 @@ async function roundBrand(env: any, code: string): Promise<{ title: string; bann
     return title || banner ? { title, banner } : null;
   } catch { return null; }
 }
-const mapIdentFor = (env: any, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null): Promise<IdentAt | null> =>
-  resolveIdent((path, init) => catalog(env).fetch(`https://do/${path}`, init), lat, lng, courseId, layout, courseName);
+const mapIdentFor = async (env: any, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null): Promise<IdentAt | null> => {
+  const cat = (path: string, init?: any) => catalog(env).fetch(`https://do/${path}`, init);
+  if (OSM_ID.test(String(courseId || ""))) courseId = await cat("extid", { method: "POST", body: JSON.stringify({ provider: "osm", id: String(courseId).slice(4) }) }).then(async (r: any) => (r.ok ? (await r.json())?.id : null)).catch(() => null);
+  return resolveIdent(cat, lat, lng, courseId, layout, courseName);
+};
+/** A course picked on the map that GS2 has no record of yet: which ground its holes are on is known from the map itself (its name, at its place), so the
+ *  same identity evidence as a saved course applies to this one answer. Nothing is kept from it. */
+const osmIdKey = (courseId: unknown, ident: IdentAt | null, name: string | null, lat: number, lng: number): string | null => (!ident && OSM_ID.test(String(courseId || "")) ? identityKey(name, lat, lng) : null);
 // P12 §3 — provider health for the admin dashboard: one daily counter per LIVE OpenStreetMap lookup outcome (a saved
 // map costs nothing and is not counted). Fire-and-forget; a failed counter never affects the golfer.
 function mapMetric(env: any, ctx: any, map: any, type?: string) {
@@ -795,41 +828,6 @@ function extractJson(text: string): any {
   try { return JSON.parse(body.slice(start, end + 1)); } catch { return null; }
 }
 
-// Reconcile several independent reads of the stroke-index row into one correct 1..n permutation:
-// per-column majority vote, then repair to a valid permutation, honoring the odd-front/even-back
-// convention when the reads clearly follow it. This is what makes the S.I. row read reliably — one
-// read of the whole card treats it as an afterthought, so we read it on its own and cross-check.
-function reconcileSI(cands: number[][], n: number): number[] | null {
-  const C = cands.filter((a) => Array.isArray(a) && a.length === n);
-  if (!C.length) return null;
-  const voted = new Array(n).fill(0), conf = new Array(n).fill(0);
-  for (let i = 0; i < n; i++) {
-    const counts = new Map<number, number>();
-    for (const a of C) { const v = a[i]; if (v >= 1 && v <= n) counts.set(v, (counts.get(v) || 0) + 1); }
-    let bv = 0, bc = 0;
-    for (const [v, c] of counts) { if (c > bc || (c === bc && v < bv)) { bv = v; bc = c; } }
-    voted[i] = bv; conf[i] = bc;
-  }
-  let parityFront = 0;
-  if (n === 18) {
-    let oF = 0, eF = 0, oB = 0, eB = 0;
-    for (let i = 0; i < 9; i++) if (voted[i]) (voted[i] % 2 ? oF++ : eF++);
-    for (let i = 9; i < 18; i++) if (voted[i]) (voted[i] % 2 ? oB++ : eB++);
-    if (oF >= 7 && eB >= 7) parityFront = 1; else if (eF >= 7 && oB >= 7) parityFront = -1;
-  }
-  const wantOdd = (i: number) => { if (!parityFront) return null; const front = i < 9; return parityFront === 1 ? front : !front; };
-  const okParity = (i: number, v: number) => { const w = wantOdd(i); return w === null || w === (v % 2 === 1); };
-  const assigned = new Array(n).fill(0); const taken = new Set<number>();
-  const order = [...Array(n).keys()].sort((a, b) => conf[b] - conf[a]);
-  for (const i of order) { const v = voted[i]; if (v >= 1 && v <= n && !taken.has(v) && okParity(i, v)) { assigned[i] = v; taken.add(v); } }
-  const open: number[] = []; for (let i = 0; i < n; i++) if (!assigned[i]) open.push(i);
-  const missing: number[] = []; for (let v = 1; v <= n; v++) if (!taken.has(v)) missing.push(v);
-  for (const i of open) { let idx = missing.findIndex((v) => okParity(i, v)); if (idx < 0) idx = 0; assigned[i] = missing.splice(idx, 1)[0] || 0; }
-  const set = new Set(assigned);
-  if (set.size !== n || assigned.some((v) => v < 1 || v > n)) return null;
-  return assigned;
-}
-
 // ---- OpenStreetMap hole-map parsing (vector hole diagrams + distances) ----
 function hmHav(a: number[], b: number[]): number { // meters between [lat,lng]
   const R = 6371000, toR = Math.PI / 180;
@@ -959,27 +957,6 @@ function hmAlong(c: number[], tee: number[], gEnd: number[]): number {
   return (C[0] * G[0] + C[1] * G[1]) / L;
 }
 
-// P12R3 — join the member ways of a multipolygon role into rings. A course boundary is often a relation whose outer
-// ring is split over several ways (shared with a road, a fence, a neighbouring landuse); each way alone is not a ring.
-// Ways are chained end to end (either direction). A chain that does not close (a member outside the fetched area) is
-// kept only when it is long enough to be an outline, and is reported as open.
-function hmStitch(parts: number[][][]): { ring: number[][]; closed: boolean; n: number }[] {
-  const same = (a: number[], b: number[]) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
-  const segs = parts.filter((g) => Array.isArray(g) && g.length >= 2).map((g) => g.slice()); const out: { ring: number[][]; closed: boolean; n: number }[] = [];
-  while (segs.length) {
-    let cur = segs.shift() as number[][]; let n = 1, grew = true;
-    while (grew && !(cur.length >= 4 && same(cur[0], cur[cur.length - 1]))) {
-      grew = false;
-      for (let i = 0; i < segs.length; i++) { const g = segs[i]; const end = cur[cur.length - 1], start = cur[0];
-        if (same(end, g[0])) cur = cur.concat(g.slice(1)); else if (same(end, g[g.length - 1])) cur = cur.concat(g.slice(0, -1).reverse());
-        else if (same(start, g[g.length - 1])) cur = g.slice(0, -1).concat(cur); else if (same(start, g[0])) cur = g.slice(1).reverse().concat(cur); else continue;
-        segs.splice(i, 1); n++; grew = true; break; }
-    }
-    const closed = cur.length >= 4 && same(cur[0], cur[cur.length - 1]);
-    if (closed || cur.length >= 8) out.push({ ring: cur, closed, n });
-  }
-  return out;
-}
 function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null, card?: CardHole[] | null, opt?: { pick?: number; pickOsm?: string; list?: boolean; layout?: string | null; group?: string | null; loopMap?: Record<string, { loop: string; start?: number[] | null }> | null }): any {
   const els = (data && data.elements) || [];
   const ways = els.filter((e: any) => e.type === "way" && Array.isArray(e.geometry) && e.geometry.length);
@@ -1509,9 +1486,31 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
     try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); const vg = gg ? validLatLng(gg.lat, gg.lng) : null; if (vg) { lat = vg.lat; lng = vg.lng; geocoded = true; } } catch { /* non-fatal */ }
   }
   const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
+  const { save: osmSave } = isTest ? { save: null } : await roundMapCourse(env, cfg);
+  const onFile = cfg.cardScanned === true;
+  /** What this round's course card says, for the shared record (`more`: the map's own name and place for a course found there). */
+  const saveCard = async (more: any): Promise<string | null> => {
+    let catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
+    let catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
+    // P11-A — an estimated stroke index never becomes shared card data: bank it as unknown (0). (A card of named nines carries each nine's own row as read.)
+    if (cfg.siEstimated && !catHoles.some((h: any) => h?.nine)) {
+      const only = Array.isArray(cfg.siGuessed) && cfg.siGuessed.length ? new Set(cfg.siGuessed.map(Number)) : null; // the holes it was worked out for; the ones that were read stay
+      const z = (hs: any) => (Array.isArray(hs) ? hs.map((h: any) => (h && typeof h === "object" && (!only || only.has(Number(h.num))) ? { ...h, si: 0 } : h)) : hs);
+      catHoles = z(catHoles); if (Array.isArray(catTees)) catTees = catTees.map((t: any) => (t && typeof t === "object" ? { ...t, holes: z(t.holes) } : t));
+    }
+    const up: any = await (await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, courseId: cfg.courseId || null, source: "round", coordsFromName: geocoded, ...(onFile ? { scanned: true } : {}), ...more }) })).json().catch(() => null);
+    return up && typeof up.id === "string" ? up.id : null;
+  };
+  const fromPlace = (h: OsmHit) => ({ name: h.name, where: h.where, lat: h.lat, lng: h.lng, coordSrc: "geometry", coordsFromName: false, ext: { osm: h.id.slice(4) } });
+  if (osmSave && Array.isArray(cfg.course) && cfg.course.length) { // the map's course gets its scorecard: known by the time the round opens when the map was just asked
+    const c: any = await (caches as any).default.match(osmPlaceKey(osmSave)).then((r: any) => (r ? r.json() : null)).catch(() => null), hit = c?.id === osmSave ? (c as OsmHit) : null;
+    if (hit) { const id = await saveCard(fromPlace(hit)).catch(() => null); if (id) { cfg.courseId = id; delete cfg.osmId; } }
+    else ctx.waitUntil((async () => { const p = await osmPlace(env, osmSave); await saveCard(p ? fromPlace(p.hit) : {}); })().catch(() => {}));
+  }
   // Tee categories — the card each golfer is scored on is resolved here (worker/teeCards.ts), never taken from the client.
   if (cfg && typeof cfg === "object") await applyTeeCards(cfg, isTest ? null : (body: any) => catalog(env).fetch("https://do/compcheck", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => (r.ok ? r.json() : null)));
-  const { lgTag: _dropTag, creatorAcct: _dropCreator, ...clean } = cfg || {}; // a client can never plant a tag (or a creator account: P12E)
+  const { lgTag: _dropTag, creatorAcct: _dropCreator, cardScanned: _dropScan, siGuessed: _dropGuess, ...clean } = cfg || {}; // a client can never plant a tag (or a creator account: P12E)
   // P12R3 (review, SB5) — an event of the SANDBOX organisation on the test course is a test-course round like any other:
   // readable and joinable only by an authorised tester account (the round object's account-bound gate). Decided here
   // from server facts (the event's organisation, the catalog's answer for the course id, the test course's own name and
@@ -1540,19 +1539,8 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   // P11 — an explicit custom competition card is the event's own card: it never writes to the shared catalog.
   // Tee categories — a round scored on a CATEGORY's row (women's par / stroke index on a shared tee) never banks that
   // row as the tee's own: nothing is written to the shared record from it (the category row came FROM that record).
-  if (!isTest && !cfg.teeCategory && cfg.courseSource !== "custom" && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
-    try {
-      let catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
-      let catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
-      // P11-A — an estimated stroke index never becomes shared card data: bank it as unknown (0).
-      if (cfg.siEstimated) {
-        const z = (hs: any) => (Array.isArray(hs) ? hs.map((h: any) => (h && typeof h === "object" ? { ...h, si: 0 } : h)) : hs);
-        catHoles = z(catHoles); if (Array.isArray(catTees)) catTees = catTees.map((t: any) => (t && typeof t === "object" ? { ...t, holes: z(t.holes) } : t));
-      }
-      const up: any = await (await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, courseId: cfg.courseId || null, source: "round", coordsFromName: geocoded }) })).json().catch(() => null);
-      if (up && typeof up.id === "string") upId = up.id;
-    } catch { /* non-fatal */ }
+  if (!isTest && !osmSave && cfg.cardFrom !== "map" && !cfg.teeCategory && cfg.courseSource !== "custom" && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
+    try { upId = await saveCard({}); } catch { /* non-fatal */ }
   }
   // P12F — Mapping Center demand for MISSING courses: a production round at a course the catalog has no authoritative
   // record of (a typed course, a golfer-created record, an event's own card). The catalog decides (it knows what is
@@ -2015,87 +2003,6 @@ const app = {
           'Return STRICT JSON only — no prose, no code fences — in exactly this shape: {"nines":[{"name":"<nine name>","par":[9 numbers],"handicap":[9 numbers],"tees":[{"name":"<tee>","yards":[9 numbers]}]}]}. ' +
           'Include one object per nine, in the order they appear. Each "par", "handicap" and "yards" array has exactly 9 values for holes 1 to 9 of THAT nine. Ignore OUT / IN / TOTAL columns. If a value is unreadable use 0. Return only the JSON.';
 
-        const numArr = (a: any): number[] => (Array.isArray(a) ? a.map((v) => Number(v) || 0) : []);
-        const flat = (one: any, f: any, b: any): number[] => {
-          if (Array.isArray(one) && one.length) return numArr(one);
-          return [...numArr(f), ...numArr(b)];
-        };
-        const strip = (arr: number[], isTotal: (v: number) => boolean): number[] => arr.filter((v) => !isTotal(v)).slice(0, HOLES);
-        const clampPar = (p: number) => (Number.isInteger(p) && p >= 3 && p <= 6 ? p : 0); // P11-A: unreadable par = unknown (0), never 4
-
-        // Build per-nine data from a {nines:[...]} reply for a 27-hole card.
-        const buildNines = (parsed: any) => {
-          const ninesIn = Array.isArray(parsed?.nines) ? parsed.nines : [];
-          if (!ninesIn.length) return null;
-          let ninesRead = true; // every nine's stroke index read as a clean 1..9 (not estimated)
-          const nn = ninesIn.slice(0, 4).map((nine: any, idx: number) => {
-            const par = numArr(nine.par).filter((v) => v >= 3 && v <= 6).slice(0, 9);
-            const hcp = numArr(nine.handicap).filter((v) => v >= 1 && v <= 9).slice(0, 9);
-            const teesIn = Array.isArray(nine.tees) ? nine.tees : [];
-            const tees = teesIn.map((t: any) => ({ name: String(t.name || "Tee").trim() || "Tee", yards: numArr(t.yards).filter((v) => v < 800).slice(0, 9).map((y) => Math.max(0, Math.min(899, y))) })).filter((t: any) => t.yards.some((y: number) => y > 0));
-            let si = Array.from({ length: 9 }, () => 0);
-            const hcpClean = hcp.length === 9 && new Set(hcp).size === 9;
-            if (!hcpClean) ninesRead = false;
-            if (hcpClean) si = hcp.slice();
-            else if (tees.length) { const longest = [...tees].sort((a, b) => b.yards.reduce((s: number, y: number) => s + y, 0) - a.yards.reduce((s: number, y: number) => s + y, 0))[0]; longest.yards.map((y: number, i: number) => ({ y, i })).sort((a, b) => b.y - a.y).forEach((o, r) => (si[o.i] = r + 1)); }
-            else si = si.map((_, i) => i + 1);
-            return { name: String(nine.name || `Nine ${idx + 1}`).trim() || `Nine ${idx + 1}`, par: Array.from({ length: 9 }, (_, i) => clampPar(par[i])), si, tees };
-          }).filter((n: any) => n.tees.length || n.par.length);
-          if (!nn.length) return null;
-          const cells = nn.reduce((s: number, n: any) => s + n.tees.reduce((a: number, t: any) => a + t.yards.filter((y: number) => y > 0).length, 0), 0);
-          return { score: 5000 + cells + (ninesRead ? 3000 : 0), siOk: ninesRead, payload: { multiNine: true, name: typeof parsed?.name === "string" ? parsed.name : "", nines: nn } };
-        };
-
-        // Turn one model JSON reply into tee data plus a quality score (or null if nothing usable).
-        const build = (parsed: any) => {
-          if (!parsed) return null;
-          const par = strip(flat(parsed.par, parsed.par_front, parsed.par_back), (v) => v > 7);       // par 3-6; 36/72 subtotals removed
-          const hcp = strip(flat(parsed.handicap, parsed.hcp_front, parsed.hcp_back), (v) => v > 18); // stroke index 1-18
-          let teesIn: any[] = Array.isArray(parsed.tees) ? parsed.tees : [];
-          if (!teesIn.length && Array.isArray(parsed.holes)) {
-            teesIn = [{ name: "Tees", yards: parsed.holes.map((h: any) => Number(h.yards) || 0) }];
-            parsed.holes.forEach((h: any, i: number) => { if (!par[i]) (par as any)[i] = Number(h.par) || 0; });
-          }
-          const teeYards = (t: any): number[] => strip(flat(t.yards, t.front, t.back), (v) => v >= 800); // no single hole is 800+, so totals drop out
-          const n = Math.max(par.length, hcp.length, ...teesIn.map((t) => teeYards(t).length), 0);
-          if (!n) return null;
-          let teeData = teesIn.map((t) => {
-            const y = teeYards(t);
-            const holes = Array.from({ length: n }, (_, i) => ({ num: i + 1, par: clampPar(par[i]), yards: Math.max(0, Math.min(899, y[i] || 0)), si: 0 }));
-            return { name: (String(t.name || "Tee").trim() || "Tee"), total: holes.reduce((s, h) => s + h.yards, 0), holes };
-          }).filter((t) => t.holes.length);
-          if (!teeData.length) teeData = [{ name: "Scanned", total: 0, holes: Array.from({ length: n }, (_, i) => ({ num: i + 1, par: clampPar(par[i]), yards: 0, si: 0 })) }];
-          // Drop partial/stray rows (e.g. a lone "124" in an unfinished row) once we have a real tee.
-          const filledOf = (t: any) => t.holes.filter((h: any) => h.yards > 0).length;
-          const maxFilled = Math.max(0, ...teeData.map(filledOf));
-          if (maxFilled >= Math.ceil(n / 2)) teeData = teeData.filter((t) => filledOf(t) >= Math.ceil(n / 2) || t.total === 0);
-          // Auto-name unlabeled or duplicate tees (cards often label only the first row) longest→shortest.
-          const blankName = (nm: string) => !nm || /^(tee|tees|scanned|yards?|yardage)$/i.test(nm);
-          const nm = teeData.map((t) => t.name);
-          if (teeData.length > 1 && (nm.some(blankName) || new Set(nm).size !== nm.length)) {
-            const order = [...teeData].sort((a, b) => b.total - a.total);
-            order.forEach((t, i) => { t.name = `Tee ${i + 1}`; });
-          }
-
-          const siByNum: Record<number, number> = {};
-          const hValid = hcp.filter((x) => x >= 1 && x <= n);
-          const hUnique = hValid.length === n && new Set(hValid).size === n;
-          let siEstimated = false;
-          if (hUnique) { hcp.forEach((v, i) => (siByNum[i + 1] = v)); }
-          else {
-            siEstimated = true;
-            const longest = [...teeData].sort((a, b) => b.total - a.total)[0];
-            [...longest.holes].sort((a, b) => b.yards - a.yards).forEach((h, idx) => (siByNum[h.num] = idx + 1));
-          }
-          teeData.forEach((t) => t.holes.forEach((h) => (h.si = siByNum[h.num] || 0)));
-          const sorted = [...teeData].sort((a, b) => b.total - a.total);
-          const def = sorted[Math.floor(sorted.length / 2)] || teeData[0];
-          const teesWithYards = teeData.filter((t) => t.total > 0).length;
-          const filledCells = teeData.reduce((s, t) => s + t.holes.filter((h) => h.yards > 0).length, 0);
-          const score = teesWithYards * 1000 + filledCells + (hUnique ? 3000 : 0); // reward yardages, and a clean 1..N stroke index read off the card
-          return { score, siOk: hUnique, payload: { name: typeof parsed.name === "string" ? parsed.name : "", holes: def.holes, tees: teeData, defaultTee: def.name, siEstimated } };
-        };
-
         // The vision model is inconsistent on dense cards — read a few times and keep the best.
         // Structured-output schema so the strong model returns clean, parseable JSON.
         const schema = {
@@ -2123,7 +2030,7 @@ const app = {
         };
         const usePrompt = wantNines ? ninePrompt : want9 ? prompt9 : prompt;
         const useSchema = wantNines ? ninesSchema : schema;
-        const useBuild = wantNines ? buildNines : build;
+        const useBuild = wantNines ? buildNines : (p: any) => buildCard(p, HOLES);
         const asText = (resp: any) => (typeof resp === "string" ? resp : resp ? JSON.stringify(resp) : "");
         // Runners take a prompt/schema so we can also use them for a focused stroke-index read.
         const runScout = async (p: string = usePrompt, schema: any = useSchema) => {
@@ -2176,14 +2083,17 @@ const app = {
           };
           const cands: number[][] = [];
           if (best.siOk) cands.push(best.payload.holes.map((h: any) => h.si || 0)); // trust the full-card SI only if it was already clean
-          const f1 = await readHcp(runScout); if (f1) cands.push(f1);
-          const f2 = await readHcp(runMoondream); if (f2) cands.push(f2);
+          // At the same time: the printed values that are no hole's own (ratings, slopes, totals) and a women's row. Two readers, and only what they do not disagree on is kept.
+          const readExtras = async (runner: (p: string, s?: any) => Promise<string>) => { try { return extractJson(await runner(extrasPrompt(nH), extrasSchema)); } catch { return null; } };
+          const [f1, f2, e1, e2] = await Promise.all([readHcp(runScout), readHcp(runMoondream), readExtras(runScout), readExtras(runMoondream)]);
+          if (f1) cands.push(f1); if (f2) cands.push(f2);
           const si = reconcileSI(cands, nH);
           if (si) {
             best.payload.holes.forEach((h: any, i: number) => { h.si = si[i]; });
             (best.payload.tees || []).forEach((t: any) => (t.holes || []).forEach((h: any, i: number) => { if (i < nH) h.si = si[i]; }));
-            best.payload.siEstimated = false;
+            if (si.every((v) => v > 0)) delete best.payload.siUnread; else best.payload.siUnread = true;
           }
+          addExtras(best.payload, [e1, e2]);
         }
         return Response.json(best.payload);
       } catch (e: any) {
@@ -3154,9 +3064,10 @@ const app = {
         { key: "link:ip:" + clientIp(request), windowMs: 3600000, max: 60 },
       ], { required: true });
       if (rl.limited) return rlReject(rl);
-      const code = genCode(6);
-      await catalog(env).fetch("https://do/linkmint", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, account: a.id, secret: a.secret }) });
-      return Response.json({ ok: true, code });
+      // A code is handed out only once it is on file: one that was not stored would be refused on the other device.
+      const code = genCode(6); let kept = false;
+      try { const m = await catalog(env).fetch("https://do/linkmint", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, account: a.id, secret: a.secret }) }); kept = m.ok && ((await m.json()) as any)?.ok === true; } catch { /* not kept */ }
+      return kept ? Response.json({ ok: true, code }) : Response.json({ ok: false, error: "link-unavailable" }, { status: 503 });
     }
     if (path === "/api/account/claim" && request.method === "POST") {
       // Throttle device-link CLAIM hard, per IP — the short code is the only secret, so this is the
@@ -5063,7 +4974,7 @@ const app = {
       const map: any = L.map, prov = L.prov;
       mcObserve(env, ctx, gIdent, L, "golfer"); // P12R3 — Mapping Center (after the response; catalog identities only)
       if (!map) return Response.json({ available: false });
-      stampAssoc(map, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
+      stampAssoc(map, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey || osmIdKey(url.searchParams.get("cid"), gIdent, gCourse, lat, lng), banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
       if (L.scope) map.scope = L.scope; else delete map.scope;
       if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
       normalizeHoleMap(map, prov);
@@ -5099,7 +5010,7 @@ const app = {
       if (map && mk.scope) map.scope = mk.scope;
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
       if (map && pIdent && (pIdent as IdentAt).sandbox) map.private = true; // P12R3: the app does not keep the test course's map on the device
-      if (map) { normalizeHoleMap(map, L.prov /* RV2: the saved map's own provenance, as the GET path reports it (a map drawn in GS2 was served as "osm") */); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey, banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); map = enforceHolds(map, b.hv === 1 || b.hv === "1"); }
+      if (map) { normalizeHoleMap(map, L.prov /* RV2: the saved map's own provenance, as the GET path reports it (a map drawn in GS2 was served as "osm") */); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey || osmIdKey(b.courseId, pIdent, pCourse, lat, lng), banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); map = enforceHolds(map, b.hv === 1 || b.hv === "1"); }
       return Response.json(map || { available: false });
     }
 

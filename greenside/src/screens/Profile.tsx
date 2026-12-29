@@ -22,6 +22,7 @@ export default function Profile() {
   const [name, setName] = useState(acc?.name || "");
   const [enterCode, setEnterCode] = useState("");
   const [linkCode, setLinkCode] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false); const [linkErr, setLinkErr] = useState(""); const linkRun = useRef(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [section, setSection] = useState<Section>("");
@@ -134,14 +135,21 @@ export default function Profile() {
     else setSecErr(r.error || "Couldn't set that username.");
   };
   const doClaim = async () => { setBusy(true); setAuthErr(""); setCodeErr(""); const ok = await claimAccount(enterCode.trim()); setBusy(false); if (ok) { setAcc(getAccount()); const d = await syncDown(); if (d) setName(d.name || ""); afterAuth(); } else setCodeErr("That code didn't work — it may have expired."); };
-  const doLink = async () => { setLinkCode(""); const c = await mintLinkCode(); if (c) setLinkCode(c); };
+  const doLink = async () => {
+    if (linkRun.current) return; // one request at a time, however fast the taps are
+    const who = getAccount()?.id; linkRun.current = true; setLinkBusy(true); setLinkErr(""); setLinkCode("");
+    const r = await mintLinkCode();
+    linkRun.current = false; setLinkBusy(false);
+    if (getAccount()?.id !== who) return; // signed out or changed meanwhile: the code is not this account's to show
+    if ("code" in r) setLinkCode(r.code); else setLinkErr(r.error);
+  };
   const saveName = async () => { await setAccountName(name.trim()); setAcc(getAccount()); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); };
   const signOut = async () => {
     // Scores entered here and not sent yet stay on this phone for this account; say so before the account goes.
     const n = acc ? await undeliveredCount(acc.id).catch(() => -1) : 0;
     if (n < 0 && !(await askConfirm("This phone's storage can't be read right now, so unsent scores can't be checked. Any that exist stay on this phone and are sent only when you sign in here again.", { title: "Sign out anyway?", confirmLabel: "Sign out" }))) return;
     if (n > 0 && !(await askConfirm(`${n} ${n === 1 ? "change" : "changes"} you made on this phone ${n === 1 ? "has" : "have"} not been sent yet. ${n === 1 ? "It stays" : "They stay"} on this phone and will be sent only when you sign in here again.`, { title: "Sign out with unsent changes?", confirmLabel: "Sign out" }))) return;
-    clearAccount(); setAcc(null); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); setSection(""); };
+    clearAccount(); setAcc(null); setLinkCode(""); setLinkErr(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); setSection(""); };
   // Seed save goes through the shared validated+synced path — strict validation (empty/blank/non-finite
   // never becomes 0), honest status (never reports Saved without persistence), supports plus handicaps.
   const saveSeed = async () => {
@@ -315,7 +323,8 @@ export default function Profile() {
                   </div>}
               <div className="field"><span>Add this account to another device</span>
                 {linkCode ? <div className="pf-linkcode"><b>{linkCode}</b><span>Enter this on your other device under Sign in → link. Expires in 10 minutes.</span></div>
-                  : <button className="addp" onClick={doLink}><Link2 size={15} /> Get a link code</button>}
+                  : <button className="addp" disabled={linkBusy} aria-busy={linkBusy} data-testid="link-code" onClick={doLink}><Link2 size={15} /> {linkBusy ? "Getting a code…" : linkErr ? "Try again" : "Get a link code"}</button>}
+                {linkErr && !linkBusy && <p className="err" role="alert" data-testid="link-err" style={{ margin: "8px 0 0" }}>{linkErr}</p>}
                 {acc.username && <p className="hint" style={{ margin: "6px 0 0" }}>Or just sign in there with <b>@{acc.username}</b> and your password.</p>}
               </div>
               <button className="linkbtn pa-tap" style={{ marginTop: 8 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>

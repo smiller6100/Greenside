@@ -191,6 +191,8 @@ bundle worker/pinSuggest.ts        pinsuggest_bundle.mjs
 bundle src/lib/courseAlias.ts      course_alias_bundle.mjs
 bundle worker/providerCards.ts     provider_cards_bundle.mjs
 bundle worker/osmCourse.ts         worker/osmcourse_bundle.mjs
+bundle worker/scanCard.ts          worker/scancard_bundle.mjs
+bundle src/lib/courseSetup.ts       worker/coursesetup_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
 bundle src/lib/account.ts           acct_bundle.mjs
 bundle src/lib/outbox.ts            outbox_bundle.mjs
@@ -516,6 +518,7 @@ run "P16B-2 hazard distances, recorded aim, spread, room from it" "node" worker/
 run "P16B-2 distance arcs: geometry, units, zoom" "node" worker/p16c_arcs_test.mjs
 run "Hole View: at the course or away from it" "node" worker/p16d_range_test.mjs
 run "Course search: services that do not answer, courses found on the map" "node" worker/course_search_test.mjs
+run "A photographed scorecard: every value read or unknown; link code; map cards and handicaps" "node" worker/scan_card_test.mjs
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "P13 privacy across upgrade, the prepared rollback and forward recovery" "node" worker/p13_rollback_test.mjs
 run "P14 Ryder Cup golfers without a handicap" "node" worker/p14_cuphcp_test.mjs

@@ -191,6 +191,7 @@ export function mcInit(sql: Sql) {
   // P12F — demand for courses golfers play that the catalog has no authoritative record of (typed / golfer-created).
   // One row per course name + place cell; a count, distinct days, first / last seen. No golfer identity. Bounded.
   sql.exec("CREATE TABLE IF NOT EXISTS mc_missing (k TEXT PRIMARY KEY, name TEXT, where_txt TEXT, lat REAL, lng REAL, cid TEXT, first_at INTEGER, last_at INTEGER, n INTEGER DEFAULT 0, days INTEGER DEFAULT 0, last_day TEXT)");
+  try { sql.exec("ALTER TABLE mc_missing ADD COLUMN why TEXT"); } catch { /* present */ }
 }
 // ---- P12F: courses golfers play that are not (authoritatively) in the catalog -------------------------------------
 const nameKey = (v: any) => String(v ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 60);
@@ -205,17 +206,19 @@ export function missingKey(name: any, where: any, lat: any, lng: any): string | 
 }
 /** Count one production round started at a course with no authoritative catalog record. Bounded: at most
  *  MC_MAX_MISSING rows (default 500); when full, rows nobody has met for 35 days leave first, and if it is still full the
- *  new course is not recorded (the cap is recorded and shown). Returns what happened. */
-export function mcMissing(sql: Sql, env: any, i: { name: any; where?: any; lat?: any; lng?: any; cid?: any }, now = Date.now()): any {
+ *  new course is not recorded (the cap is recorded and shown). Returns what happened. `seen`: a golfer opened the course from the map and its card
+ *  could not be confirmed there (`why`); it is listed and not counted as a round. */
+export function mcMissing(sql: Sql, env: any, i: { name: any; where?: any; lat?: any; lng?: any; cid?: any; seen?: any; why?: any }, now = Date.now()): any {
   const name = cleanTxt(i.name, 80), k = missingKey(name, i.where, i.lat, i.lng); if (!k) return { ok: false, error: "no-name" };
   const day = dayOf(now), max = lim(env, "MC_MAX_MISSING", 500, 1, 5000);
   const r = one(sql, "SELECT k,last_day FROM mc_missing WHERE k = ?", k);
-  const cid = typeof i.cid === "string" && /^c_[A-Za-z0-9-]{4,40}$/.test(i.cid) ? i.cid : null;
+  const cid = typeof i.cid === "string" && /^c_[A-Za-z0-9-]{4,40}$/.test(i.cid) ? i.cid : null, why = cleanTxt(i.why, 200) || null, add = i.seen === true ? 0 : 1;
+  if (r && !add) { sql.exec("UPDATE mc_missing SET why = COALESCE(?, why), last_at = ? WHERE k = ?", why, now, k); return { ok: true, created: 0, updated: 1 }; }
   if (r) { sql.exec("UPDATE mc_missing SET n = n + 1, days = days + ?, last_day = ?, last_at = ?, cid = COALESCE(?, cid) WHERE k = ?", r.last_day === day ? 0 : 1, day, now, cid, k); return { ok: true, created: 0, updated: 1 }; }
   if (cnt(sql, "SELECT COUNT(*) AS c FROM mc_missing") >= max) sql.exec("DELETE FROM mc_missing WHERE last_at < ?", now - DEMAND_DAYS * DAY);
   if (cnt(sql, "SELECT COUNT(*) AS c FROM mc_missing") >= max) { capHit(sql, "missing", now, cid || ""); return { ok: true, created: 0, updated: 0, capped: 1 }; }
   const la = Number(i.lat), ln = Number(i.lng), pos = i.lat != null && i.lng != null && Number.isFinite(la) && Number.isFinite(ln) && !(la === 0 && ln === 0);
-  sql.exec("INSERT INTO mc_missing (k,name,where_txt,lat,lng,cid,first_at,last_at,n,days,last_day) VALUES (?,?,?,?,?,?,?,?,1,1,?)", k, name, cleanTxt(i.where, 80), pos ? Math.round(la * 1000) / 1000 : null, pos ? Math.round(ln * 1000) / 1000 : null, cid, now, now, day);
+  sql.exec("INSERT INTO mc_missing (k,name,where_txt,lat,lng,cid,first_at,last_at,n,days,last_day,why) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", k, name, cleanTxt(i.where, 80), pos ? Math.round(la * 1000) / 1000 : null, pos ? Math.round(ln * 1000) / 1000 : null, cid, now, now, add, add, add ? day : null, why);
   return { ok: true, created: 1, updated: 0 };
 }
 /** P12F — a provider outage that outlived its whole automatic retry budget is a persistent failure: one
@@ -456,7 +459,7 @@ function mapCenterDO0(sql: Sql, host: McHost, b: any, audit: (op: string, key: s
       const mrows = sql.exec("SELECT * FROM mc_missing ORDER BY n DESC, last_at DESC LIMIT 60").toArray() as any[];
       for (const m of mrows) { if (m.cid && host.authoritative && host.authoritative(String(m.cid))) { sql.exec("DELETE FROM mc_missing WHERE k = ?", m.k); continue; }
         const cc = m.cid ? host.course(String(m.cid)) : null;
-        missing.push({ name: String(m.name || ""), where: String(m.where_txt || ""), n: Number(m.n) || 0, days: Number(m.days) || 0, firstAt: Number(m.first_at) || null, lastAt: Number(m.last_at) || null, cid: cc && cc.ok ? cc.id : null, located: m.lat != null && m.lng != null }); }
+        missing.push({ name: String(m.name || ""), where: String(m.where_txt || ""), n: Number(m.n) || 0, days: Number(m.days) || 0, firstAt: Number(m.first_at) || null, lastAt: Number(m.last_at) || null, cid: cc && cc.ok ? cc.id : null, located: m.lat != null && m.lng != null, why: m.why ? String(m.why) : null }); }
       missing = missing.slice(0, 50);
     } catch { missing = []; }
     (counts as any).missingCourses = cnt(sql, "SELECT COUNT(*) AS c FROM mc_missing");

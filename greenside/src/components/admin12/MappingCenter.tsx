@@ -160,7 +160,7 @@ export default function MappingCenter({ adminKey, go }: { adminKey: string; go: 
             <ul className="mc-rows">
               {(d.missing || []).map((m: any, i: number) => (
                 <li key={i} data-missing={m.name}>
-                  <div><b>{m.name}</b><span>{[m.where, `played ${m.n} time${m.n === 1 ? "" : "s"}${m.days > 1 ? ` on ${m.days} days` : ""}`, `last ${when(m.lastAt)}`, m.located ? "" : "no location known"].filter(Boolean).join(" · ")}</span></div>
+                  <div><b>{m.name}</b><span>{[m.where, m.n ? `played ${m.n} time${m.n === 1 ? "" : "s"}${m.days > 1 ? ` on ${m.days} days` : ""}` : "opened, not played yet", `last ${when(m.lastAt)}`, m.located ? "" : "no location known"].filter(Boolean).join(" · ")}</span>{m.why && <span>{m.why}</span>}</div>
                   {m.cid ? <button className="ghostbtn" onClick={() => go(`course/${m.cid}`)} aria-label={`Open the golfer-entered record of ${m.name}`}>Open record</button> : <span className="cda-chip">No record</span>}
                 </li>))}
             </ul>)}

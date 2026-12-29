@@ -183,6 +183,7 @@ export function whyNotInHandicap(r: RoundRecord): string | null {
   if (sourceOf(r) === "cup" || isHandicapExcluded(r)) return "match play is not used";
   if (!isIndividualEligible(r)) return "it was a team score";
   if (isProvisional(r)) return "its result is not confirmed yet";
+  if (isMapCard(r)) return "its par came from the map, not from the scorecard";
   const card = ownCard(r); if (!card) return "the scorecard of the tee you played is not known";
   if (!card.length || !hasUsablePar(r)) return "the par of a hole is not known";
   if (![9, 18].includes(card.length)) return "only nine or eighteen holes are used";
@@ -190,8 +191,10 @@ export function whyNotInHandicap(r: RoundRecord): string | null {
   const d = parDoubtHoles(r); if (!d.length) return null;
   return d.length > 3 ? "the scorecard's par looks wrong" : d.length === 1 ? `the par of hole ${d[0]} looks wrong` : `the par of holes ${d.slice(0, -1).join(", ")} and ${d[d.length - 1]} looks wrong`;
 }
+/** The round was scored on par read off the map (the server marks it when the round starts) and nobody has put the scorecard on it since. */
+export const isMapCard = (r: RoundRecord): boolean => (r as any).cardFrom === "map" && !((r as any).cardFix && (((r as any).course || []) as any[]).some((h) => Number(h?.yards) > 0));
 export function eligibleForHandicap(r: RoundRecord): boolean {
-  return !isHandicapExcluded(r) && !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && isWholeRound(r) && hasUsablePar(r) && !parDoubtHoles(r).length;
+  return !isHandicapExcluded(r) && !isMapCard(r) && !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && isWholeRound(r) && hasUsablePar(r) && !parDoubtHoles(r).length;
 }
 
 // Finalization. A MANAGED round (outing/league/cup) is finalized ONLY by its authoritative lifecycle

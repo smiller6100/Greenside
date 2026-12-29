@@ -421,7 +421,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
         courseId: (state as any).courseId ?? null, courseLayout: (state as any).courseLayout ?? null,
         // P16 — which "Lakeside", and which nines: what makes two rounds comparable when the course has no catalog id
         ...((state as any).courseWhere ? { courseWhere: (state as any).courseWhere } : {}), ...((state as any).nines?.length ? { nines: (state as any).nines } : {}),
-        ...((state as any).cardFix ? { cardFix: (state as any).cardFix } : {}),
+        ...((state as any).cardFix ? { cardFix: (state as any).cardFix } : {}), ...((state as any).cardFrom ? { cardFrom: (state as any).cardFrom } : {}),
         ...((state as any).playerCards ? { playerCards: (state as any).playerCards } : {}), ...((state as any).teeCategory ? { teeCategory: (state as any).teeCategory } : {}), // tee categories
         played: { games: (state as any).games ?? null, gameId: (state as any).gameId ?? null, gameConfig: (state as any).gameConfig ?? null, sideGames: (state as any).sideGames ?? null,
           stakes: (state as any).stakes ?? null, teams: (state as any).teams ?? null, presses: (state as any).presses ?? null, sixesMode: (state as any).sixesMode ?? null },
@@ -512,7 +512,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   // R-SHARED-1 — the shared hole-geometry lifecycle (fetch + timeout + offline cache + two-point mapping) and
   // hole navigation (prev/next + confirmed GPS hole suggestion), consumed by the shared <HoleExperience>.
   const hcard = useMemo(() => (Array.isArray((state as any)?.course) ? (state as any).course : []), [state?.course]);
-  const hgeoRaw = useHoleGeometry({ lat: hmLat, lng: hmLng, card: hcard, enabled: !!state, courseName: courseName || "crowd", /* WS-CID */ courseId: (state as any)?.courseId ?? null, courseLayout: (state as any)?.courseLayout ?? null, nines: (state as any)?.nines ?? null, saveExtra: { code: (state as any)?.code }, gpsReliable: geo.reliable, reloadKey: hmReload });
+  const hgeoRaw = useHoleGeometry({ lat: hmLat, lng: hmLng, card: hcard, enabled: !!state, courseName: courseName || "crowd", /* WS-CID */ courseId: (state as any)?.courseId ?? (state as any)?.osmId ?? null, courseLayout: (state as any)?.courseLayout ?? null, nines: (state as any)?.nines ?? null, saveExtra: { code: (state as any)?.code }, gpsReliable: geo.reliable, reloadKey: hmReload });
   // "Try again" also retries the course-location geocode (hmReload drives both), as before.
   const hgeo = { ...hgeoRaw, reload: () => setHmReload((n) => n + 1) };
   const holeMap = hgeo.holeMap;

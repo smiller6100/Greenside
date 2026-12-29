@@ -13,7 +13,9 @@ GitHub's machine; both reproduced, both corrected on development. Checked live, 
 ## Course search (owner, 2026-12-29: "build both search fixes, don't deploy"): built on `claude/cool-gates-flb7v7`, NOT live
 
 S14, S16 and the map search in `GS2_STABILIZATION.md`, one commit of its own after the Hole View refinements. No migration, no key, no new cost. **Rollback: `9d89e81`**; courses found on the map stay in the catalog as ordinary unverified
-courses. Open: the owner's release; the owner's GolfCourseAPI and GolfCore accounts (limit or key). Picture: `docs/review/p16/course/course_search.jpg`.
+courses. **Review of `3ac3e3c` (2026-12-29):** S15, S17, S18 and S19 corrected on the same branch, still NOT live. "OSM builds the course, the scorecard completes it": a course opens with its maps before its card is known, and the golfer's scan
+completes that one record (tees, yardages, par, stroke index, ratings, slopes, printed totals, a women's row). Limits: ratings and totals depend on what the vision models read off a real photo, tested here with set replies only; a map that says nothing about its hole count
+is never saved by itself; a card scanned while adding a past round still names its course from the card. Picture: `docs/review/p16/course/course_scan.jpg`. Open: the owner's release; the owner's GolfCourseAPI and GolfCore accounts (limit or key). Picture: `docs/review/p16/course/course_search.jpg`.
 
 ## Hole View refinements (owner, 2026-12-29): built on `claude/cool-gates-flb7v7`, NOT live
 
