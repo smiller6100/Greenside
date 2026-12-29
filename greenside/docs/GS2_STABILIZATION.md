@@ -1,8 +1,8 @@
 # Production stabilization register
 
 Defects in the LIVE release, kept apart from feature work so that each fix can be released on its own. Last
-full release and live now: `340eaa9` (Package 16 Phase B, first part, 2026-12-29). S1 to S8 are in it. A fix goes live only on the
-owner's explicit authorization. A critical fix is cut out as its own small release on top of `340eaa9`.
+full release and live now: `9d89e81` (Package 16 Phase B, second part, 2026-12-29 19:12 UTC). S1 to S10 are in it. A fix goes live only on the
+owner's explicit authorization. A critical fix is cut out as its own small release on top of `9d89e81`.
 
 | # | Found | What is wrong in production | Severity | Fix | Can go alone |
 |---|---|---|---|---|---|
@@ -14,13 +14,27 @@ owner's explicit authorization. A critical fix is cut out as its own small relea
 | S6 | 2026-12-28, Phase A review | A league week on **one named nine** of a course whose nines are all numbered 1 to 9 could not be started: "tee-card-mismatch". Nothing was scored wrongly; it did not start | Leagues, rare | Development: the week keeps the nine it was picked with (`src/lib/leagueCore.ts`, `worker/leagueStart.ts`). Proof: `worker/p16_intel_test.mjs` R9 | **Live** in `38b5b68` |
 | S7 | 2026-12-28, Phase A review | A club's **pace report** checked consent again just before answering, but not whether the person was still staff: removed in that same second, they got one more answer | Privacy, very narrow | Development: both are read last (`worker/index.ts`, `lastCheck`). Proof: `worker/p16_intel_test.mjs` R7 | **Live** in `38b5b68` |
 | S8 | 2026-12-28, Phase A final review | Nine holes picked from an eighteen (a round with gaps) counted as a **nine-hole round** in Stats averages, "Lowest 9" and friends' averages. Scores were never changed | Statistics | Development: only a whole nine or eighteen is a complete round (`history.wholeHoles`, the rule the handicap has). Proof: `worker/p16_report_test.mjs` Z1 to Z4 | **Live** in `38b5b68` |
-| S9 | 2026-12-29, building the new Scorecard | **Ryder Cup, inside a match, "Matches":** the list of the other matches is unreadable. Each side's name stands in a tall dark block, because the row uses a style name that belongs to Course Management's side menu. The same matches on the Cup's own page are fine; no score is affected | Ryder Cup, display | Development: the row has a name of its own (`src/screens/Cup.tsx`). Proof: `ux/p16c_course_app_test.mjs` D. One line, can be released alone | Not live and not released separately: part of the Phase B second-part candidate, corrected on the live site only when that is released |
-| S10 | 2026-12-29, building the hazard list | **Smart Caddie on a par 3 across water** that also lies beside or behind the green: the water was read as one hazard longer than the hole, and laying up with a wedge was suggested. Distances were right; only the suggestion was not | Advice | Development: a hazard is measured along the line of play and split where there is dry ground (`src/lib/caddie.ts`). Proof: `worker/p16c_caddie_test.mjs` | Not live and not released separately: part of the Phase B second-part candidate, corrected on the live site only when that is released |
+| S9 | 2026-12-29, building the new Scorecard | **Ryder Cup, inside a match, "Matches":** the list of the other matches is unreadable. Each side's name stands in a tall dark block, because the row uses a style name that belongs to Course Management's side menu. The same matches on the Cup's own page are fine; no score is affected | Ryder Cup, display | Development: the row has a name of its own (`src/screens/Cup.tsx`). Proof: `ux/p16c_course_app_test.mjs` D. One line, can be released alone | **Live** in `9d89e81`, not released separately |
+| S10 | 2026-12-29, building the hazard list | **Smart Caddie on a par 3 across water** that also lies beside or behind the green: the water was read as one hazard longer than the hole, and laying up with a wedge was suggested. Distances were right; only the suggestion was not | Advice | Development: a hazard is measured along the line of play and split where there is dry ground (`src/lib/caddie.ts`). Proof: `worker/p16c_caddie_test.mjs` | **Live** in `9d89e81`, not released separately |
 
-**Rollback:** the safe version to return to is `38b5b68`, then `fab7f60`. Not `bb26492`: it brings S1 back.
+**Rollback:** the safe version to return to is `340eaa9`, then `38b5b68`, then `fab7f60`. Going back to `340eaa9` brings S9 and S10 back, and shots saved meanwhile lose their aim, not their distance. Not `bb26492`: it brings S1 back.
 
 **Noted, not a defect:** a tournament round finds its hole map by the course's name and place, not by the course record the event was made with. For a course under two names it can find none.
 
-**From the owner's iPhone checklist** (`docs/review/p15/IPHONE_CHECKLIST.md`): no results received yet.
+## Physical iPhone acceptance: open
+
+No result from a real iPhone has been received for Package 15 or 16. Everything below passed in Chromium at phone sizes, and the smoke test in WebKitGTK; neither is Safari on an iPhone.
+Each item stays open until the owner reports it. A failure becomes a numbered line in the table above.
+
+| # | To accept on the iPhone | Checklist | Status |
+|---|---|---|---|
+| D1 | Package 15 | `docs/review/p15/IPHONE_CHECKLIST.md` | Open |
+| D2 | Phase A: round report, Report an issue, Course Intelligence | `docs/review/p16/IPHONE_CHECKLIST.md`, Phase A | Open |
+| D3 | Tracked shots, on two phones and with two golfers on one phone | same, "Phase B: tracked shots" | Open |
+| D4 | Full-screen hole: clock, camera and home bar, landscape, larger text, reading it in the sun | same, "second part", 1 to 5, 12, 13, 16 | Open |
+| D5 | Scoring by thumb, the Scorecard's sections, a Ryder Cup match, a tournament or league round | same, 4, 6, 7, 14, 15 | Open |
+| D6 | GPS on a real course: distances, hazards, aim and tracked shots | same, 8 to 10, 22, 23 | Open |
+| D7 | Distance arcs: walking, pinching, turning the map, kept after closing GS2 | same, 17 to 21 | Open |
+| D8 | Airplane mode in the middle of a round | same, 11 | Open |
 
 **Prepared, waiting for the owner:** Merrill Hills hole 17 and the Ironwood position (`docs/review/p15/PROD_CORRECTIONS.md`).

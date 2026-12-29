@@ -3,21 +3,25 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Live now: `340eaa9` (Phase B, first part, below). Before it: `38b5b68` (Phase A), then `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
+## Live now: `9d89e81` (Phase B, second part, below). Before it: `340eaa9` (first part), `38b5b68` (Phase A), then `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
 
 `fab7f60` = `bb26492` and S1 alone (`GS2_STABILIZATION.md`). Release run 52374813376, success on the third attempt; nothing was
 published before every test passed. The first two attempts each stopped at a different test that relied on the speed of
 GitHub's machine; both reproduced, both corrected on development. Checked live, read only, signed out: `tools/verify_live.sh`
 13 / 0, six screens on phone and desktop without an error. Rollback from here: `bb26492` (brings the privacy defect back). A later release rolls back to `fab7f60`.
 
-## Package 16 Phase B, second part: the course is the screen, and the Smart Caddie completed. ON DEVELOPMENT, NOT DEPLOYED
+## Package 16 Phase B, second part: the course is the screen, and the Smart Caddie completed. LIVE since 2026-12-29 19:12 UTC (`9d89e81`). PACKAGE 16 PHASE B IS CLOSED
 
 Built 2026-12-29 on `claude/cool-gates-flb7v7` on top of `340eaa9`. Full-screen hole for all five ways to play, one navigation (Leave, Scorecard, Hole), one Scorecard
 with Net, Gross and Games where they mean something, hazard distances on request (B8), the golfer's own spread (B4) and margins from it (B7). Rules, decisions, limits and the
 changed test expectations: `docs/review/p16/PACKAGE16_PHASE_B.md`, "Second part". It also corrects S9 and S10 (`GS2_STABILIZATION.md`). No server migration, no new
 service, no new cost. **Rollback: `340eaa9`.**
 The independent review of `e19d3f1` asked for four groups of corrections (every hazard weighed, the direction of a shot, the wording of the range, the overlay over the tee); the owner added
-optional distance arcs to the same package. All done; same document, "Independent review of `e19d3f1`" and "Distance arcs". Waits for the owner's authorization to release.
+optional distance arcs to the same package. All done; same document, "Independent review of `e19d3f1`" and "Distance arcs".
+
+Released on the owner's explicit authorization, exactly the reviewed candidate `9d89e81d129273396e60dc8951696ac2ea45962f`, fast-forward from `340eaa9`. Release run 52590199976, success on the first
+attempt. Checked live, read only, signed out: `tools/verify_live.sh` 13 / 0, five screens on phone and desktop without an error, course search answers identical before and after, the new hole view
+code served. No server migration, no configuration change. **Open:** acceptance on a physical iPhone, D1 to D8 in `GS2_STABILIZATION.md`. Phase C, the camera Shot Tracker and Swing Sim are not started and wait for the owner.
 
 ## Package 16 Phase B, first part: tracked shots, club distances and confidence, LIVE since 2026-12-29 11:53 UTC (`340eaa9`)
 

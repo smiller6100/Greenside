@@ -26,7 +26,7 @@
 
 ## Phase B, second part: the course is the screen
 
-**Not live yet: use this list after it is released.** Load the new version first, as above. Phase A and the tracked-shots list still apply.
+**Live since 2026-12-29 19:12 UTC (`9d89e81`).** Load the new version first, as above. Phase A and the tracked-shots list still apply.
 
 | # | Do this | It passes if |
 |---|---|---|

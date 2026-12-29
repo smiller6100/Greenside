@@ -1,7 +1,7 @@
 # Package 16, Phase B: tracked shots that belong to the golfer
 
 **Status: the first part (B1, B2, B3, B5) is live since 2026-12-29 (`340eaa9`).** Not tested on a physical iPhone. **The second part
-(the full-screen hole, one navigation, B4, B7, B8) is on development, not deployed:** see "Second part" at the end. Elevation (B9) stays deferred.
+(the full-screen hole, one navigation, B4, B7, B8) is live too, since 2026-12-29 (`9d89e81`). Phase B is closed:** see "Second part" at the end. Elevation (B9) stays deferred.
 Reviewed as `6ac17d3` and `b5608e6`; the corrections are under "Independent review" and "Second review".
 
 ## What a golfer gets
@@ -126,7 +126,7 @@ signed-out shots, an upgraded phone with a test round, Delete all without a sign
 
 # Second part: the course is the screen
 
-On development, not deployed. Rollback: `340eaa9`. Pictures, before and after: `docs/review/p16/course/` (arcs: `arcs.jpg`, `arcs_tablet_landscape.jpg`).
+**Live since 2026-12-29 19:12 UTC** (`9d89e81`). Rollback: `340eaa9`. Pictures, before and after: `docs/review/p16/course/` (arcs: `arcs.jpg`, `arcs_tablet_landscape.jpg`).
 
 ## What a golfer gets
 
