@@ -31,6 +31,8 @@ function haversineM(la1: number, ln1: number, la2: number, ln2: number): number 
 // A single global instance holds every course anyone has confirmed.
 // Each saved card makes the next person's search better.
 const MC_LEFT_SEARCH = "The course is no longer in golfer search (archived, merged or removed).";
+/** The same holes with the same par and stroke index. */
+const sameHoles = (stored: string, incoming: any[]): boolean => { const sig = (hs: any[]) => hs.map((h) => `${h.nine || ""}${Number(h.num)}:${Number(h.par) || 0}:${Number(h.si) || 0}`).join("|"); try { return sig(JSON.parse(stored)) === sig(incoming); } catch { return false; } };
 export class CourseCatalog implements DurableObject {
   ctx: DurableObjectState;
   env: any;
@@ -2332,7 +2334,7 @@ export class CourseCatalog implements DurableObject {
       // holes being played (par, stroke index, yardage, rating, slope). null = that tee or category is not on it.
       const played = Array.isArray(b.played) ? b.played.slice(0, 36) : null;
       const picked = Array.isArray(b.picks) ? b.picks.slice(0, 40).map((p: any) => resolveTeeCard(tees, p?.tee != null ? String(p.tee) : null, p?.category != null ? String(p.category) : null, played)) : undefined;
-      return Response.json({ found: true, id: r.id, version: r.version || 1, verified: !!r.verified, needsReview: sc.structural || saved.length > 0, issues: [...new Set([...sc.issues.map((i) => i.code), ...saved])], teeHoles, cardHoles: holes, ...(categoryUnknown ? { categoryUnknown: true } : {}), ...(picked ? { picked } : {}) });
+      return Response.json({ found: true, id: r.id, version: r.version || 1, verified: !!r.verified, ...(r.provenance === "osm" && !r.verified ? { fromMap: true } : {}), needsReview: sc.structural || saved.length > 0, issues: [...new Set([...sc.issues.map((i) => i.code), ...saved])], teeHoles, cardHoles: holes, ...(categoryUnknown ? { categoryUnknown: true } : {}), ...(picked ? { picked } : {}) });
     }
     if (url.pathname.endsWith("/flagcheck") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
@@ -2376,6 +2378,11 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ ok: true, id, from: cur, to: { lat: la, lng: ln } });
     }
 
+    // The record an outside id already stands for (following merges), or none.
+    if (url.pathname === "/extid" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({})), m: any = sql.exec("SELECT course_id FROM course_ext WHERE provider = ? AND ext_id = ?", String(b.provider || ""), String(b.id || "")).toArray()[0], id = m ? this.resolveId(m.course_id) : "";
+      return Response.json({ id: id && sql.exec("SELECT 1 FROM courses WHERE id = ? AND COALESCE(sandbox,0) = 0", id).toArray().length ? id : null });
+    }
     if (url.pathname.endsWith("/upsert") && request.method === "POST") {
       const c = await request.json<any>();
       if (!c?.name || !Array.isArray(c.holes) || !c.holes.length) return Response.json({ ok: false });
@@ -2480,6 +2487,7 @@ export class CourseCatalog implements DurableObject {
       if (existing.length) {
         const ex: any = existing[0];
         if (Object.keys(inExt).length) this.mapExt(ex.id, inExt);
+        if (source === "osm") return Response.json({ id: ex.id, kept: true, reason: "geometry never writes scorecard data" }); // PAR9: a card read off the map starts a record; it never changes one, its name included
         // The record keeps its own name; another spelling is remembered as a historical alias (search + reconciliation).
         // P12R3 (review) — a catalog name is what a shared map build is steered by (loop selection by name), so it is not
         // request-writable: a ROUND never changes the name or place of an existing record, and any other source only
@@ -2515,6 +2523,8 @@ export class CourseCatalog implements DurableObject {
         };
         const inYards = yardSum(holes, teesJson || "null");
         const exYards = yardSum(ex.holes, ex.tees);
+        // A round on a course whose yardages are not known sends the same card back under a made-up tee: it says nothing new, and the record keeps its own.
+        if (source === "round" && inYards === 0 && sameHoles(ex.holes, c.holes)) return Response.json({ id: ex.id, kept: true });
         // A blank/par-only re-scan shouldn't wipe out a richer saved card. Keep the existing
         // holes/tees (which have yardages) and just refresh name/location.
         if (inYards === 0 && exYards > 0) {
@@ -2694,7 +2704,9 @@ export class CourseCatalog implements DurableObject {
       const dayStr = (back: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - back); return d.toISOString().slice(0, 10); };
       const sum = (type: string, from: string) => Number((sql.exec("SELECT SUM(n) AS s FROM metrics WHERE type=? AND day>=?", type, from).toArray()[0] as any).s) || 0;
       const since = dayStr(6);
-      const prov = { ok: sum("map_ok", since), none: sum("map_none", since), unavailable: sum("map_unavail", since), withheld: sum("map_withheld", since) };
+      // Course search: each time a card service did not answer, by service and by the status it gave (0 = could not be reached).
+      const search = (sql.exec("SELECT type, SUM(n) AS s, MAX(day) AS d FROM metrics WHERE type LIKE 'srch~_%' ESCAPE '~' AND day >= ? GROUP BY type", since).toArray() as any[]).map((r) => { const [, src, st] = String(r.type).split("_"); return { service: src === "gc" ? "GolfCore" : "GolfCourseAPI", status: Number(st) || 0, n: Number(r.s) || 0, last: String(r.d) }; });
+      const prov = { search, ok: sum("map_ok", since), none: sum("map_none", since), unavailable: sum("map_unavail", since), withheld: sum("map_withheld", since) };
       const merges = Number((sql.exec("SELECT COUNT(*) AS c FROM course_merge WHERE COALESCE(undone,0)=0").toArray()[0] as any).c) || 0;
       const conflicts = Number((sql.exec("SELECT COUNT(*) AS c FROM course_conflicts WHERE resolved = 0").toArray()[0] as any).c) || 0;
       const lastEdit: any = sql.exec("SELECT MAX(at) AS t FROM mapaudit").toArray()[0];

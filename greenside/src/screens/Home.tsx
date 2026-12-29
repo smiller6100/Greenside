@@ -689,7 +689,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                     <div className="cc-info">
                       <textarea className="cc-nameinput" rows={1} aria-label="Course name" value={courseName} onChange={(e) => setCourseName(e.target.value.replace(/[\r\n]+/g, " "))} placeholder="Course name"
                         ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }} />{/* PREM — a long course name wraps; it was cut off in a one-line field */}
-                      <div className="cc-meta">{course.length} holes{parTotal ? ` · Par ${parTotal}` : ""}{teeName && (parTotal || courseId) ? ` · ${teeName}` : ""}{selTee?.total ? ` · ${selTee.total.toLocaleString()} yds` : ""}</div>
+                      <div className="cc-meta">{course.length} holes{parTotal ? ` · Par ${parTotal}` : ""}{teeName && teeName !== "Tees" && (parTotal || courseId) ? ` · ${teeName}` : ""}{selTee?.total ? ` · ${selTee.total.toLocaleString()} yds` : ""}</div>
                       {(selTee?.rating != null || selTee?.slope != null) && (
                         // B3 — surface the published COURSE RATING / SLOPE for the selected tee. These are the
                         // full-18 figures; for a front/back-9 round we say so rather than halving them (a 9-hole

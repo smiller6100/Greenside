@@ -70,6 +70,16 @@
 | 8 | Undo | The last shot goes, the club stays |
 | 9 | Hit one far off the fairway | Your distances are still from you |
 
+## Course search, once it is live
+
+| # | Do this | It passes if |
+|---|---|---|
+| 1 | Start, search Glen Erin | "No match yet", or that search is not available right now. Under it, Look on the map |
+| 2 | Look on the map | Glen Erin Golf Club, Janesville, WI |
+| 3 | Tap it, then Create round, then Hole | 18 holes, par 71, and each hole on the map with its distances |
+| 4 | Search it again | It is there at once, as a saved course |
+| 5 | Try three courses you know | The course opens, or GS2 asks for the scorecard. No par or stroke index that is wrong |
+
 ## Phase B: tracked shots
 
 **Live since 2026-12-29.** Load the new version first, as above. About 20 minutes, most of it on a course. Phase A's list above still applies.

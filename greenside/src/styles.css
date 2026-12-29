@@ -2593,7 +2593,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .ag-x { width: 40px; height: 40px; border: none; background: transparent; color: var(--mut); display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 10px; }
 .ag-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 0 12px; min-height: 48px; }
 .ag-search svg { color: var(--mut); flex: none; }
-.ag-search input { flex: 1; border: none; background: transparent; font: inherit; font-size: 16px; color: var(--pine); padding: 12px 0; outline: none; }
+.ag-search input { flex: 1; min-width: 0; border: none; background: transparent; font: inherit; font-size: 16px; color: var(--pine); padding: 12px 0; outline: none; }
 .ag-clr { border: none; background: transparent; color: var(--mut); cursor: pointer; display: flex; padding: 6px; }
 .ag-note { margin-top: 10px; font-size: 12.5px; color: var(--mut); font-weight: 600; }
 .ag-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 6px -4px 0; padding: 6px 4px; }
@@ -2983,6 +2983,14 @@ html.bag-dragging, html.bag-dragging * { user-select:none !important; -webkit-us
    to be inline styles or hard-coded light colours live here, mapped onto the appearance tokens. */
 .cpi { display:block; }
 .srow.cpi-msg { flex-direction:column; align-items:flex-start; gap:6px; }
+.cpi-map { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:44px; margin-top:8px; border:none; border-radius:10px; background:var(--primary); color:var(--on-primary); font:inherit; font-size:14px; font-weight:700; cursor:pointer; }
+.cpi-map svg, .srow .cpi-map svg { color:inherit; }
+.srow + .cpi-map, .ag-row + .cpi-map { background:transparent; color:var(--ink); border:1px solid var(--line); }
+.cpi-map:disabled { opacity:.7; cursor:default; }
+.srow:has(+ .cpi-osm), .srow:has(+ .cpi-map) { border-bottom-left-radius:11px; border-bottom-right-radius:11px; }
+.cpi-msg .cpi-scannow svg { color:inherit; }
+.cpi-msg .cpi-map + .cpi-scannow { width:100%; justify-content:center; gap:8px; margin-top:2px; background:transparent; color:var(--ink); border:1px solid var(--line); border-radius:10px; font-size:14px; }
+.cpi-osm { margin:6px 2px 0; font-size:12px; color:var(--mut); }
 .cpi-scannow { display:inline-flex; align-items:center; gap:5px; min-height:36px; background:#3069bf; color:#fff; border:none; border-radius:8px; padding:6px 12px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
 /* Shared nine selection (Home course card + import sheet). The legacy block used a fixed light panel with
    pale grey helper text, which failed contrast in Signature/Battery; use the surface tokens instead. */

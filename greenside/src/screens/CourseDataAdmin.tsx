@@ -232,6 +232,10 @@ function Dashboard({ dash, adminKey, onReset, owner }: { owner: boolean; dash: a
           <Tile n={p.withheld} label="Distances withheld" tone={p.withheld ? "warn" : ""} />
         </div>
       )}
+      {(p.search || []).length > 0 && <>
+        <h2>Course search · last {p.days} days</h2>
+        <ul className="cda-svc" data-testid="cda-search">{p.search.map((s: any) => <li key={`${s.service}${s.status}`}><b>{s.service}</b><span>{s.status === 429 ? "Limit reached" : s.status === 401 || s.status === 403 ? "Key not accepted" : "No answer"}{s.status ? ` (${s.status})` : ""} · {s.n} {s.n === 1 ? "time" : "times"}, last on {s.last}</span></li>)}</ul>
+      </>}
       <h2>Imports</h2>
       {imp && imp.counts ? <p className="hint left">Last OpenStreetMap import: {imp.status}{imp.dryRun ? " (dry run)" : ""} · {imp.counts.saved || 0} saved · {(imp.counts.failed || 0) + (imp.counts.skipped || 0)} failed or skipped. <button className="cda-link" onClick={() => go("imports")}>Open imports</button></p> : <p className="hint left">No import has been run. <button className="cda-link" onClick={() => go("imports")}>Open imports</button></p>}
       <p className="hint left cda-foot">{dash.lastMapEdit ? `Last map change ${when(dash.lastMapEdit)}. ` : ""}<button className="cda-link" onClick={() => void resetUsage()}>Reset usage counts</button></p>

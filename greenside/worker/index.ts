@@ -28,6 +28,7 @@ import { League } from "./League";
 import { CupEvent } from "./CupEvent";
 import { AccountCred } from "./AccountCred";
 import { RateLimit, rateLimited, rateOver } from "./ratelimit";
+import { OSM_ID, osmCard, osmHit, osmQueries, outlineBox } from "./osmCourse";
 import { Organization } from "./Organization";
 import { deriveGeom } from "./holeMerge";
 import type { Env } from "./GolfRound";
@@ -358,6 +359,36 @@ async function osmRawFor(lat: number, lng: number): Promise<{ elements: any[] | 
   if (d && Array.isArray(d.elements)) { answered = true; if (d.elements.length) return { elements: d.elements, answered }; }
   for (const half of [1700, 1100]) { const els = await osmMapElements(lat, lng, half).catch(() => null); if (els) { answered = true; if (els.length) return { elements: els, answered }; } }
   return { elements: null, answered };
+}
+/** A course service that said no (its limit, or our key) is left alone for two minutes, not asked again on every letter typed. */
+const searchRest: Record<string, number> = {};
+/** OpenStreetMap's name service: at most one request a second from all of GS2 (its rule). null = it did not answer. */
+async function osmNames(env: Env, what: "search" | "lookup", p: Record<string, string>): Promise<any[] | null> {
+  for (let i = 0; ; i++) { if (!(await rateLimited(env, [{ key: "osm:names", windowMs: 1100, max: 1 }], { required: false })).limited) break; if (i >= 4) return null; await sleep(1150); }
+  try { const r = await fetch(`https://nominatim.openstreetmap.org/${what}?${new URLSearchParams({ ...p, format: "jsonv2", addressdetails: "1", "accept-language": "en" })}`, { headers: { "user-agent": GS_UA, accept: "application/json" }, signal: AbortSignal.timeout(9000) }); const j: any = r.ok ? await r.json() : null; return Array.isArray(j) ? j : null; } catch { return null; }
+}
+/** The course a golfer picked from the map: the record GS2 already has for it, or a new, unverified one when the map holds the whole card.
+ *  404 `no-card` = the course is there and its card is not (the golfer scans it); 503 = nobody answered. */
+async function osmCourse(env: Env, ctx: ExecutionContext, request: Request, id: string): Promise<Response> {
+  const cat = async (p: string, b: any) => { const r = await catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error("catalog"); return (await r.json()) as any; };
+  const ext = id.slice(4), busy = () => Response.json({ error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
+  const saved = async (cid: string) => { const r = await catalog(env).fetch(`https://do/get?id=${encodeURIComponent(cid)}`), c: any = r.ok ? await r.json().catch(() => null) : null; if (!c || c.sandbox !== false) return busy(); delete c.sandbox; return Response.json({ ...c, id: c.id || cid }, { headers: { "cache-control": "no-store" } }); };
+  try {
+    const known = await cat("extid", { provider: "osm", id: ext }); if (known.id) return await saved(known.id);
+    if (await provOver(env, request)) return busy(); provCount(env, ctx, request);
+    const l = await osmNames(env, "lookup", { osm_ids: ext.toUpperCase(), polygon_geojson: "1" }); if (!l) return busy();
+    const hit = osmHit(l[0]); if (!hit || hit.id !== id) return Response.json({ error: "not-found" }, { status: 404 });
+    const box = outlineBox(l[0].geojson), els = box ? await osmHoleWays(box) : []; if (!els) return busy();
+    const card = osmCard(l[0].geojson, els); if (!card.ok) return Response.json({ error: "no-card", reason: card.reason }, { status: 404, headers: { "cache-control": "no-store" } });
+    const w = await cat("upsert", { name: hit.name, where: hit.where, lat: hit.lat, lng: hit.lng, coordSrc: "geometry", holes: card.holes, tees: null, defaultTee: null, ext: { osm: ext }, source: "osm" });
+    return w.id ? await saved(w.id) : busy();
+  } catch { return busy(); }
+}
+/** Every hole in the square, with its line. null = no source answered for all of it. */
+async function osmHoleWays({ lat, lng, half }: { lat: number; lng: number; half: number }): Promise<any[] | null> {
+  const dy = half / 111320, dx = dy / Math.cos((lat * Math.PI) / 180), body = "data=" + encodeURIComponent(`[out:json][timeout:10];way["golf"="hole"](${[lat - dy, lng - dx, lat + dy, lng + dx].map((v) => v.toFixed(6)).join(",")});out tags geom;`);
+  const one = async (ep: string) => { const r = await fetch(ep, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": GS_UA }, body, signal: AbortSignal.timeout(9000) }), j: any = r.ok ? await r.json() : null; if (!Array.isArray(j?.elements) || j.remark) throw new Error("no answer"); return j.elements as any[]; };
+  return (await Promise.any(OVERPASS_EPS.map(one)).catch(() => null)) || (await osmMapElements(lat, lng, half).catch(() => null));
 }
 const OVERPASS_EPS = ["https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass-api.de/api/interpreter"];
 
@@ -1683,15 +1714,19 @@ const app = {
 
       // GAP-4f — over the provider budget this search still returns the catalog and anything already cached.
       const sOver = await provOver(env, request); let sCounted = false; const sCount = () => { if (!sCounted) { sCounted = true; provCount(env, ctx, request); } };
-      const provCached = async (key: string, ttl: number, produce: () => Promise<Response>): Promise<Response> => sOver ? ((await cachedOnly(key)) || Response.json({ courses: [] })) : cachedJson(key, ttl, () => { sCount(); return produce(); });
+      // A service that refuses or cannot be reached is not a service that knows no such course: its answer is never kept, and the golfer is told.
+      let sDown = false; const resting = (src: "gc" | "gca") => Date.now() < (searchRest[src] || 0) && (sDown = true, new Response(JSON.stringify({ courses: [] }), { status: 503 }));
+      const refused = (src: "gc" | "gca", status: number) => { sDown = true; if ([401, 403, 429].includes(status)) searchRest[src] = Date.now() + 120000; mapMetric(env, ctx, null, `srch_${src}_${status}`); return new Response(JSON.stringify({ courses: [] }), { status: 503 }); };
+      const provCached = async (key: string, ttl: number, produce: () => Promise<Response>): Promise<Response> => sOver ? ((await cachedOnly(key)) || (sDown = true, Response.json({ courses: [] }))) : cachedJson(key, ttl, () => { sCount(); return produce(); });
       // GolfCore — primary online source (big coverage + accurate stroke index). Cached 1 day.
       let gc: any[] = [];
       if (env.GOLFCORE_KEY) {
         try {
           const r = await provCached(`https://cache/gcsearch?q=${encodeURIComponent(q.toLowerCase())}`, 86400, async () => {
-            const res = await fetch(`${GOLFCORE}/courses?q=${encodeURIComponent(q)}&limit=10`, { headers: { Authorization: `Bearer ${env.GOLFCORE_KEY}` } });
-            if (!res.ok) return Response.json({ courses: [] });
-            const d: any = await res.json();
+            const rest = resting("gc"); if (rest) return rest;
+            const res = await fetch(`${GOLFCORE}/courses?q=${encodeURIComponent(q)}&limit=10`, { headers: { Authorization: `Bearer ${env.GOLFCORE_KEY}` } }).catch(() => null);
+            if (!res?.ok) return refused("gc", res?.status || 0);
+            const d: any = await res.json().catch(() => null); if (!d || typeof d !== "object") return refused("gc", 0);
             return Response.json({ courses: (d.courses || []).slice(0, 10).map((c: any) => ({ id: "gc_" + c.slug, name: c.name, where: [c.city, c.region].filter(Boolean).join(", "), lat: c.lat ?? null, lng: c.lng ?? null, saved: false })) });
           });
           gc = ((await r.json()) as any).courses || [];
@@ -1702,9 +1737,10 @@ const app = {
       if (env.GOLF_API_KEY) {
         try {
           const r = await provCached(`https://cache/csearch?q=${encodeURIComponent(q.toLowerCase())}`, 86400, async () => {
-            const res = await fetch(`${GOLF_API}/search?search_query=${encodeURIComponent(q)}`, { headers: { Authorization: `Key ${env.GOLF_API_KEY}` } });
-            if (!res.ok) return Response.json({ courses: [] });
-            const d: any = await res.json();
+            const rest = resting("gca"); if (rest) return rest;
+            const res = await fetch(`${GOLF_API}/search?search_query=${encodeURIComponent(q)}`, { headers: { Authorization: `Key ${env.GOLF_API_KEY}` } }).catch(() => null);
+            if (!res?.ok) return refused("gca", res?.status || 0);
+            const d: any = await res.json().catch(() => null); if (!d || typeof d !== "object") return refused("gca", 0);
             return Response.json({ courses: (d.courses || []).slice(0, 10).map(simplifyCourse) });
           });
           online = ((await r.json()) as any).courses || [];
@@ -1720,7 +1756,20 @@ const app = {
       const score = (c: any) => { const n = norm(c.name); return n === nq ? 4 : n.startsWith(nq) ? 3 : n.includes(nq) ? 2 : 1; };
       const ranked = pool.map((c, i) => ({ c, i, s: score(c) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.c);
       if (sandboxHit) return Response.json({ courses: [{ ...sandboxHit, saved: true }, ...ranked.slice(0, 11)], unconfigured: false }, { headers: { "cache-control": "private, no-store" } });
-      return Response.json({ courses: ranked.slice(0, 12), unconfigured: !env.GOLF_API_KEY && !env.GOLFCORE_KEY && saved.length === 0 });
+      return Response.json({ courses: ranked.slice(0, 12), unconfigured: !env.GOLF_API_KEY && !env.GOLFCORE_KEY && saved.length === 0, ...(sDown ? { unavailable: true } : {}) });
+    }
+
+    // ---- A course by name on OpenStreetMap: when the golfer asks for it, never while they type (the name service's own rule) ----
+    if (path === "/api/courses/map" && request.method === "GET") {
+      const q = (url.searchParams.get("q") || "").replace(/\s+/g, " ").trim().slice(0, 80); if (q.length < 3) return Response.json({ courses: [] });
+      const down = () => Response.json({ courses: [], unavailable: true }, { headers: { "cache-control": "no-store" } }), key = `https://cache/osmname/v1/${encodeURIComponent(q.toLowerCase())}`;
+      if (await provOver(env, request)) return (await cachedOnly(key)) || down();
+      const r = await cachedJson(key, 86400, async () => {
+        provCount(env, ctx, request); const out = new Map<string, any>();
+        for (const words of osmQueries(q)) { const l = await osmNames(env, "search", { q: words, limit: "20" }); if (!l) return new Response(null, { status: 503 }); for (const p of l) { const h = osmHit(p); if (h && !out.has(h.id)) out.set(h.id, h); } if (out.size) break; }
+        return Response.json({ courses: [...out.values()].slice(0, 12) });
+      }).catch(() => null);
+      return r?.ok ? r : down();
     }
 
     // ---- Resolve a course location from its name (+ optional town) ----
@@ -1862,6 +1911,7 @@ const app = {
           return Response.json({ error: "upstream", status }, { status: status || 502 });
         });
       }
+      if (OSM_ID.test(id)) return osmCourse(env, ctx, request, id);
       if (id.startsWith("c_")) {
         // P12R §3 — the test course's card by direct id: eligible accounts only; everyone else gets "not found".
         // (Fail closed: if the catalog cannot say whether this id is the test course, nothing is returned.)

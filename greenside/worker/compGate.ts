@@ -97,6 +97,7 @@ export async function courseGate(env: any, cfg: any, opts: { requireCourse?: boo
     return { error: "course-not-in-catalog", message: "This course isn't in the GS2 course database. Pick it from the course search, or confirm you are using your own scorecard." };
   }
   if (r.needsReview && !custom) return { error: "course-needs-review", issues: r.issues, message: "This course's scorecard is waiting for a course-data review, so it can't be used for an event yet. Everyday rounds can still use it." };
+  if (r.fromMap && !custom) return { error: "course-card-from-map", message: "This course came from the map, without tees or yardages. Scan its scorecard before using it for an event. Everyday rounds can still use it." };
   if (custom) { cfg.courseSource = "custom"; return null; } // explicit, recorded custom card (structure validated above)
   // Compare with the SERVER's tee card.
   const ref: any[] | null = r.teeHoles;

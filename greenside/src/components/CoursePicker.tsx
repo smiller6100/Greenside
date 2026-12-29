@@ -150,6 +150,8 @@ const miTxt = (m: number) => Math.max(0.1, Math.round(m / 160.9) / 10);
 // catalog scorecard to load, so it is picked by identity only.
 const hitFromSaved = (c: any): CourseHit => ({ id: /::/.test(c.id) ? "" : c.id, name: c.name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null });
 
+const SEARCH_DOWN = "Course search isn't available right now. Look on the map, or try again in a few minutes.", SEARCH_SHORT = "Course search isn't complete right now. Some courses may be missing.";
+
 type SheetProps = {
   variant?: "sheet";
   open: boolean; onClose: () => void; onPick: (pick: CoursePick) => void; defaultHoles?: number; initialQuery?: string;
@@ -190,6 +192,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   const [layout, setLayout] = useState<"18" | "front9" | "back9" | "9">("18");
   const [ninePick, setNinePick] = useState<number[]>([]);
   const [err, setErr] = useState("");
+  const [onMap, setOnMap] = useState<"" | "ask" | "loading" | "done">("");  // the same name on OpenStreetMap: only when the golfer asks for it
+  const [short, setShort] = useState(false);                                // a course service did not answer, so this list may be missing some
   const [favTick, setFavTick] = useState(0);              // re-render after a star toggle / migration choice
   const [searchOpen, setSearchOpen] = useState(false);    // inline: surface favorites/recents/nearby after focus
   const [nearby, setNearby] = useState<CourseHit[]>([]);
@@ -222,7 +226,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   useEffect(() => {
     if (!open || detail) return;
     const term = q.trim();
-    const seq = ++searchSeq.current;
+    const seq = ++searchSeq.current; setOnMap(""); setShort(false);
     if (term.length < 2) { setResults([]); setSearchState("idle"); setErr(""); return; } // P11 — no stale error under an empty search, in either variant
     setSearchState("loading");
     const t = setTimeout(async () => {
@@ -238,14 +242,14 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
         if (inline && !d) throw new Error("bad json");
         const list: CourseHit[] = d.courses || [];
         if (inline) {
-          if (d.unconfigured && !list.length) setErr("Not finding it? Scan the scorecard instead.");
-          else if (!list.length) setErr("No match yet — scan the scorecard to add it.");
+          if (!list.length) setErr(d.unavailable ? SEARCH_DOWN : "No match yet. Look for it on the map, or scan the scorecard to add it.");
           setResults(list);
-        } else { setErr(""); setResults(list.slice(0, 12)); }
+        } else { setErr(!list.length && d.unavailable ? SEARCH_DOWN : ""); setResults(list.slice(0, 12)); }
+        setShort(!!d.unavailable && list.length > 0); setOnMap(term.length >= 3 ? "ask" : "");
         setSearchState("ok");
       } catch {
         if (seq !== searchSeq.current) return;
-        setSearchState("error");
+        setSearchState("error"); setOnMap(term.length >= 3 ? "ask" : "");
         setErr(inline ? "Search unavailable. Scan the scorecard or use the demo course." : "Couldn't reach course search — check your connection.");
       }
     }, 300);
@@ -255,6 +259,18 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
 
   if (!open) return null;
 
+
+  // The course by its name on OpenStreetMap. A course with its whole card mapped is ready to play; any other keeps its name and place, and asks for the scan.
+  async function lookOnMap() {
+    const seq = ++searchSeq.current, had = results; setOnMap("loading"); setErr("");
+    let d: any = null; try { const r = await fetch(`/api/courses/map?q=${encodeURIComponent(q.trim())}`, { headers: authHeaders() }); d = r.ok ? await r.json() : null; } catch { /* said below */ }
+    if (seq !== searchSeq.current) return;
+    if (!d || d.unavailable) { setOnMap("ask"); setErr("The map isn't answering right now. Try again in a few minutes."); return; }
+    const fresh = ((d.courses || []) as CourseHit[]).filter((h) => !had.some((x) => x.id === h.id || sameForDisplay(x, h)));
+    setResults([...had, ...fresh]); setOnMap("done"); setSearchState("ok"); if (!fresh.length) setErr(had.length ? "No other course by that name on the map." : "Not on the map either. Scan the scorecard to add it.");
+  }
+  const mapAsk = onMap === "ask" || onMap === "loading" ? <button type="button" className="cpi-map" disabled={onMap === "loading"} data-testid="cp-map" onClick={() => void lookOnMap()}><MapPin size={15} /> {onMap === "loading" ? "Looking on the map…" : results.length ? "Not listed? Look on the map" : "Look on the map"}</button> : null;
+  const mapped = results.some((r) => /^osm_/.test(r.id)) ? <p className="cpi-osm">© OpenStreetMap contributors</p> : null;
 
   async function findNearby() {
     if (!inl?.getPosition || nearState === "locating") return;
@@ -367,6 +383,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     if (!competition || !detail) return "";
     const lh = layoutHoles();
     if (!lh.length) return "This course has no holes on file.";
+    if (detail.raw?.provenance === "osm" && !detail.raw?.verified) return "This course came from the map, without tees or yardages. Scan its scorecard before using it for a match. Everyday rounds can still use it.";
     // P11-6 — a card the catalog flagged (structural defects found when it was saved or read) can't be used for a match
     // until course data is reviewed; it is never presented as competition-ready.
     if (detail.raw?.needsReview) return "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet. Everyday rounds can still use it.";
@@ -496,9 +513,12 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
             {c.saved && <span className="badge"><Bookmark size={10} /> Saved</span>}
           </button>
         ))}
+        {short && !err && <p className="cpi-osm" role="status">{SEARCH_SHORT}</p>}
+        {results.length > 0 && (mapAsk || mapped)}
         {err && (
-          <div className="srow muted cpi-msg">
+          <div className="srow muted cpi-msg" role="status">
             <span>{err}</span>
+            {!results.length && mapAsk}
             {inl.msgAction}
           </div>
         )}
@@ -599,8 +619,9 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                       <ChevronRight size={16} className="ag-pl" />
                     </button>
                   ))}
-                  {searchState === "ok" && !results.length && <div className="ag-hint">No courses found by that name.</div>}
-                  {searchState === "error" && <div className="ag-hint">{err || "Course search is unavailable right now."}</div>}
+                  {searchState === "ok" && !results.length && !err && onMap !== "loading" && <div className="ag-hint">No courses found by that name.</div>}
+                  {short && !err && <div className="ag-hint" role="status">{SEARCH_SHORT}</div>}
+                  {mapAsk}{mapped}
                 </div>
               )}
               {q.trim().length >= 2 && !competition && (

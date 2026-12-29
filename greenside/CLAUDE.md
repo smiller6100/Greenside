@@ -141,6 +141,7 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
 - **Consent and staff access are read last,** after every other wait and right before the answer. A screen that is refused, or whose
   account or club changes, forgets what it showed (`src/lib/staffReport.ts`); only a passing fault keeps the last reading.
 - **A doubt about course data goes to a person** (a Mapping Center task), on any course. Never guess or auto-correct a value.
+  A service that did not answer is never "no such course". A card read off OpenStreetMap is whole or it is nothing (`worker/osmCourse.ts`), and it never serves an event or changes a card.
 - **The handicap is a GS2 estimate, never called an official index.** It takes exactly nine or eighteen holes on the golfer's own
   tee card with every par known. Everything else stays in History and Stats. A card that looks right is not a verified card.
 

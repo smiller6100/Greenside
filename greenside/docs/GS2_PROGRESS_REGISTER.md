@@ -10,6 +10,11 @@ published before every test passed. The first two attempts each stopped at a dif
 GitHub's machine; both reproduced, both corrected on development. Checked live, read only, signed out: `tools/verify_live.sh`
 13 / 0, six screens on phone and desktop without an error. Rollback from here: `bb26492` (brings the privacy defect back). A later release rolls back to `fab7f60`.
 
+## Course search (owner, 2026-12-29: "build both search fixes, don't deploy"): built on `claude/cool-gates-flb7v7`, NOT live
+
+S14, S16 and the map search in `GS2_STABILIZATION.md`, one commit of its own after the Hole View refinements. No migration, no key, no new cost. **Rollback: `9d89e81`**; courses found on the map stay in the catalog as ordinary unverified
+courses. Open: the owner's release; the owner's GolfCourseAPI and GolfCore accounts (limit or key). Picture: `docs/review/p16/course/course_search.jpg`.
+
 ## Hole View refinements (owner, 2026-12-29): built on `claude/cool-gates-flb7v7`, NOT live
 
 Three findings from the owner's iPhone, S11 to S13 in `GS2_STABILIZATION.md`: 67,624 yards away from the course, the white strip behind the clock, the shot panel over the hole. Rules, limits and the changed
