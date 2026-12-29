@@ -37,6 +37,7 @@ export function cleanShot(s: any, hole: number, now: number): Shot | null {
   const o: Shot = { id: "", club, lat, lng, recordedAt: at, fixTs: fin(s.fixTs, 0, now + 86400000), dist: fin(s.dist, 0, 2000) };
   if (s.clubId) o.clubId = String(s.clubId).slice(0, 40); const acc = fin(s.acc, 0, 1000), acc0 = fin(s.acc0, 0, 1000); if (acc != null) o.acc = acc; if (acc0 != null) o.acc0 = acc0;
   if (FROM.includes(s.from)) o.from = s.from; if (LIE.includes(s.lie)) o.lie = s.lie;
+  if (Array.isArray(s.aim)) { const a = fin(s.aim[0], -90, 90), b = fin(s.aim[1], -180, 180), side = fin(s.side, -500, 500); if (a != null && b != null && side != null) { o.aim = [a, b]; o.side = Math.round(side); } } // B4: both or neither
   o.id = /^[A-Za-z0-9_-]{4,40}$/.test(String(s.id || "")) ? String(s.id) : shotId({ ...o, id: undefined }, hole); return o;
 }
 const idOk = (x: unknown) => /^[A-Za-z0-9_-]{4,40}$/.test(String(x)), size = (d: Doc | null) => Object.values(d?.holes || {}).reduce((n, l) => n + (l?.length || 0), 0), goneOf = (d: Doc | null) => Object.keys(d?.gone || {}).length;

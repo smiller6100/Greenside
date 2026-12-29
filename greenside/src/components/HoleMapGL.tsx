@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Settings, Crosshair, ArrowLeft, ArrowRight } from "lucide-react";
 import HoleStandingLine, { type HoleStandingProps } from "./hole/HoleStandingLine"; // P15-A
-import { CaddieBlock, CaddieSheet, useCaddie, type CaddieProps } from "./hole/Caddie";
+import { CaddieBlock, CaddieSheet, useCaddie, type CaddieProps, type OnMap } from "./hole/Caddie"; import CaddieLayer, { CaddieLegend } from "./hole/CaddieLayer"; // B4, B8
 import { dispDist, dispUnit } from "../lib/prefs";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ydsBetween, useTargetDistance, recommendationDistance } from "./hole/useTargetDistance";
 import { useFocusReturn } from "./hole/useHoleViewport";
 import { puttsCap, strokesBlock, puttsBlock } from "../lib/dockGuard";   // SV2
-import { playingAnchor, solvePlayingCamera, measurePlayingPad, type PlayingAnchor } from "./hole/playingCamera";   // OWNER5-HOLE
+import { playingAnchor, framePlayingView, measurePlayingPad, measurePanels, type PlayingAnchor } from "./hole/playingCamera";   // OWNER5-HOLE
 import GsLoading from "./GsLoading";   // LOAD9 — the shared branded loader
 
 // WS-A2 — the score target picked in the totals card survives the Hole / Scorecard tab round-trip (the hole view
@@ -104,7 +104,9 @@ type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null
 
 const strokesText = (who: string, n: number) => `${who} ${n > 0 ? (who === "You" ? "get" : "gets") : (who === "You" ? "give" : "gives")} ${n < 0 ? "back " : ""}${Math.abs(n)} stroke${Math.abs(n) > 1 ? "s" : ""} here`;
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
+const NOT_SHOWN: OnMap = { spread: false, hazards: false };
+
+export default function HoleMapGL({ onAimed, tray, hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean; standing?: HoleStandingProps };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null };
@@ -141,6 +143,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // §4 — extra controls (GPS, share, club tips, shots) live behind a gear menu ON the map so nothing scrolls
   // below it. The parent supplies the menu items; the gear + dropdown + recenter are provided here.
   menu?: ReactNode;
+  onAimed?: (ll: LL) => void;             // the golfer set the target themselves (a tap, or the end of a drag)
+  tray?: ReactNode;                       // what this hole asks or says, above the score bar
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -191,7 +195,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     // PERF8 — no size yet (map parked off screen, or not laid out): remember that this hole's playing view is still
     // owed; the resize observer applies it the moment the map is back on screen.
     if (w < 20 || h < 20) { userMovedRef.current = false; appliedSizeRef.current = ""; return; }
-    const cam = solvePlayingCamera(a, w, h, measurePlayingPad(el), { maxZoom: 18.5, minSpanM: a.basis === "tee" ? 60 : 150 });
+    const cam = framePlayingView(a, w, h, measurePlayingPad(el), measurePanels(el), { maxZoom: 18.5, minSpanM: a.basis === "tee" ? 60 : 150 });
     userMovedRef.current = false;
     appliedSizeRef.current = `${w}x${h}`;
     if (animate) map.easeTo({ ...cam, pitch: 0, duration: 450 });
@@ -211,6 +215,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   capActiveRef.current = capActive;
   // The single persistent map click handler branches on this (capture places a pin; otherwise moves the aim
   // target). Kept in a ref so the create-once handler always reads the current mode.
+  const aimedRef = useRef(onAimed); aimedRef.current = onAimed;
   const captureRef = useRef(capture);
   captureRef.current = capture;
 
@@ -303,7 +308,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       t.getElement().setAttribute("role", "img"); t.getElement().setAttribute("aria-label", "Target");
       targetMk.current = t;
       const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
-      t.on("drag", sync); t.on("dragend", sync);
+      t.on("drag", sync); t.on("dragend", () => { sync(); const l = t.getLngLat(); aimedRef.current?.([l.lng, l.lat]); });
     } else {
       targetMk.current.setLngLat(ll);
     }
@@ -326,7 +331,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     let initCam: { center: LL; zoom: number; bearing?: number } | null = initCenter ? { center: initCenter, zoom: 15.5 } : null;
     try {
       const a0 = !capture ? playingAnchor(hole) : null, cw = wrapRef.current.clientWidth, ch = wrapRef.current.clientHeight;
-      if (a0 && cw >= 20 && ch >= 20) { const c = solvePlayingCamera(a0, cw, ch, measurePlayingPad(wrapRef.current.parentElement as HTMLElement | null), { maxZoom: 18.5, minSpanM: a0.basis === "tee" ? 60 : 150 }) as any; if (c && c.center && Number.isFinite(c.zoom)) initCam = { center: c.center, zoom: c.zoom, bearing: c.bearing }; }
+      if (a0 && cw >= 20 && ch >= 20) { const c = framePlayingView(a0, cw, ch, measurePlayingPad(wrapRef.current.parentElement as HTMLElement | null), measurePanels(wrapRef.current.parentElement as HTMLElement | null), { maxZoom: 18.5, minSpanM: a0.basis === "tee" ? 60 : 150 }) as any; if (c && c.center && Number.isFinite(c.zoom)) initCam = { center: c.center, zoom: c.zoom, bearing: c.bearing }; }
     } catch { /* fall back to the green-centred start */ }
     // LOAD9 — a plain background under the imagery (an existing design token, so the appearance re-skins it): with tiles
     // still arriving, or unavailable, the hole geometry is drawn on it instead of on black.
@@ -436,7 +441,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           if (capActiveRef.current === "tee") { teeMk.current?.setLngLat(e.lngLat); teeMk.current?.getElement().classList.add("set"); setCapTee({ ll, src: "tap", set: true }); }
           else { greenMk.current?.setLngLat(e.lngLat); greenMk.current?.getElement().classList.add("set"); setCapGreen({ ll, src: "tap", set: true }); }
         } else {
-          ensureTarget(ll); setTarget(ll);
+          ensureTarget(ll); setTarget(ll); aimedRef.current?.(ll);
         }
       });
 
@@ -548,27 +553,30 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   useEffect(() => {
     const root = rootRef.current;
     if (!root || typeof ResizeObserver === "undefined") return;
-    const q = (s: string) => root.querySelector(s) as HTMLElement | null;
+    const q = (s: string) => root.querySelector(s) as HTMLElement | null, vars = (root.closest(".holemap-wrap") as HTMLElement | null || root).style; // the sheets beside the map read them too
     const set = () => {
-      const top = q(".glmap-top"), panel = q(".glmap-panel"), tot = q(".glmap-tot"), dock = q(".glmap-dock") || q(".glmap-attrib");
+      if (!root.offsetHeight) return;   // parked under the Scorecard: what was measured still stands
+      const top = q(".glmap-top"), panel = q(".glmap-panel"), tot = q(".glmap-tot"), bar = q(".glmap-dock"), tray = q(".glmap-tray");
+      const dock = tray && tray.offsetHeight > 0 ? tray : bar || q(".glmap-attrib");   // the highest thing standing at the bottom
+      vars.setProperty("--gm-bar-h", `${bar ? Math.round(bar.offsetHeight) : -6}px`);
       // The two edges first: the panel and the imagery chip are placed from them, and are measured just below.
-      if (top) root.style.setProperty("--gm-top-b", `${Math.round(top.offsetTop + top.offsetHeight + 8)}px`);
-      if (dock) root.style.setProperty("--gm-dock-t", `${Math.round(dock.offsetTop)}px`);   // LOAD9 — the imagery chip sits just above the dock
+      if (top) vars.setProperty("--gm-top-b", `${Math.round(top.offsetTop + top.offsetHeight + 8)}px`);
+      if (dock) vars.setProperty("--gm-dock-t", `${Math.round(dock.offsetTop)}px`);   // LOAD9 — the imagery chip sits just above the dock
       // A short map (small phone, larger text, landscape) makes the panel shorter rather than letting it run into what is
       // below it: first the captions step aside and the caddie keeps its plays-like and club ("tight"); only when that
       // still does not fit does the caddie go too ("tightest"). Each size is measured before anything is painted.
       if (panel && dock) {
-        const below = [dock, q(".gsl-imgchip")].filter((e): e is HTMLElement => !!e && e.offsetHeight > 0 && e.getBoundingClientRect().left < panel.getBoundingClientRect().right).map((e) => e.getBoundingClientRect().top - root.getBoundingClientRect().top);
+        const below = [dock, bar, q(".gsl-imgchip"), root.closest(".frame")?.querySelector(".oc-nav") as HTMLElement | null].filter((e): e is HTMLElement => !!e && e.offsetHeight > 0 && e.getBoundingClientRect().left < panel.getBoundingClientRect().right).map((e) => e.getBoundingClientRect().top - root.getBoundingClientRect().top);
         const limit = Math.min(root.clientHeight - 28, ...below), fits = () => panel.offsetTop + panel.offsetHeight + 8 <= limit;
         root.classList.remove("gm-tight", "gm-tightest");
         if (!fits()) { root.classList.add("gm-tight"); if (!fits()) root.classList.add("gm-tightest"); }
       }
-      if (panel && panel.offsetWidth) root.style.setProperty("--gm-panel-r", `${Math.round(panel.offsetLeft + panel.offsetWidth)}px`);
-      if (tot) root.style.setProperty("--gm-tot-w", `${Math.round(tot.offsetWidth)}px`);
+      if (panel && panel.offsetWidth) vars.setProperty("--gm-panel-r", `${Math.round(panel.offsetLeft + panel.offsetWidth)}px`);
+      if (tot) vars.setProperty("--gm-tot-w", `${Math.round(tot.offsetWidth)}px`);
     };
     set();
     const ro = new ResizeObserver(set);
-    [root, q(".glmap-top"), q(".glmap-panel"), q(".glmap-tot"), q(".glmap-dock")].forEach((e) => { if (e) ro.observe(e); });
+    [root, q(".glmap-top"), q(".glmap-panel"), q(".glmap-tot"), q(".glmap-dock"), q(".glmap-tray"), root.closest(".frame")?.querySelector(".oc-nav") as HTMLElement | null, root.closest(".frame")?.querySelector(".oc-head") as HTMLElement | null].forEach((e) => { if (e) ro.observe(e); });
     return () => ro.disconnect();
   }, [!!nav, hasTot, capture, imagery]);
 
@@ -695,10 +703,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // B5 — personalized club suggestion. Default to the green-center distance; when the golfer drags the aim
   // target, recommend for THAT distance instead (memo §2). Suggestion belongs to the viewer (their own bag).
   const [recOpen, setRecOpen] = useState(false);
+  const [onMap, setOnMap] = useState<OnMap>(NOT_SHOWN); useEffect(() => { setOnMap(NOT_SHOWN); }, [nav?.num]); // what was asked for on one hole is not carried to the next
   const recDist = recommendationDistance(td, gd.center);
   const flip = (p: LL | null | undefined): [number, number] | null => (p ? [p[1], p[0]] : null);
   const advice = useCaddie(capture ? null : caddie, { hole: hole as any, num: nav?.num ?? 0, from: flip(originLL), me: me && meLL ? { ll: [me.lat, me.lng], acc: me.acc } : null,
-    target: flip(td.show ? target : greenCLL), toGreen: !td.show, yds: recDist, front: gd.front, back: gd.back, fresh: !meLL || distReliable !== false });
+    target: flip(td.show ? target : greenCLL), green: flip(greenCLL), toGreen: !td.show, yds: recDist, front: gd.front, back: gd.back, fresh: !meLL || distReliable !== false });
 
   const par = nav?.par ?? hole.par ?? null;
   const myP = players?.find((p) => p.isMe) || null;
@@ -791,7 +800,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {/* §4 — gear menu (top-right): GPS, club tips, shots, share, recenter — so nothing scrolls below the map. */}
       {!capture && (
         <div className="glmap-gear">
-          <button ref={gearRef} className="glmap-gearbtn" onClick={() => setMenuOpen((o) => !o)} aria-label="map tools" aria-expanded={menuOpen}><Settings size={18} strokeWidth={2.2} /></button>
+          <button ref={gearRef} className="glmap-gearbtn" onClick={() => setMenuOpen((o) => !o)} aria-label="Settings" aria-expanded={menuOpen}><Settings size={18} strokeWidth={2.2} /></button>
           {menuOpen && (
             <>
               <div className="glmap-gearback" onClick={() => setMenuOpen(false)} />
@@ -841,7 +850,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         {/* P13 I — the caddie: plays-like and a club, one tap from the reasons. */}
         <CaddieBlock v={advice} hasBag={!!caddie?.bag.length} onOpen={() => setRecOpen(true)} />
       </div>
-      {recOpen && advice && caddie && <CaddieSheet v={advice} c={caddie} onClose={() => setRecOpen(false)} targetLabel={td.show ? "to your target" : "to the center"} />}
+      {recOpen && advice && caddie && <CaddieSheet v={advice} c={caddie} onClose={() => setRecOpen(false)} targetLabel={td.show ? "to your target" : "to the center"} onMap={onMap} setOnMap={setOnMap} />}
+      {ready && advice && !capture && (onMap.spread || onMap.hazards) && <CaddieLayer map={mapRef.current} v={advice} show={onMap} />}
       {/* OWNER-4 — ONE totals card, upper-right, in EVERY format (everyday · outing · league · tournament · Cup).
           Where one phone scores the whole group/match (selectableScoreTarget), each row is also the tap-to-pick
           score target for the dock: the selected row gets a subtle IN-BOUNDS highlight (inset, never an outer
@@ -917,7 +927,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           })()}
         </div>
       )}
-      {/* Map attribution — a reserved band along the bottom edge; overlays are laid out above it, never on it. */}
+      {/* What this hole asks or has to say, above the score bar: a game's pick, a note, a sponsor. */}
+      {!capture && <div className="glmap-tray">{advice && caddie && <CaddieLegend v={advice} show={onMap} onHide={() => setOnMap(NOT_SHOWN)} />}{tray}</div>}
+      {/* Map attribution — one line at the very bottom edge; no control is ever laid on it. */}
       {/* GAP1 — imagery is credited only while some of it is on screen. */}
       <div className="glmap-attrib">{imgShown && !noGl && !mapFail ? "Imagery © Esri, Maxar, Earthstar Geographics · " : ""}© OpenStreetMap</div>
 

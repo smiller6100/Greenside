@@ -29,7 +29,7 @@ export default function ShotTracker({ clubs, selected, onSelect, shots, onMark, 
       {shots.length > 0 && (
         <div className="shotlist">
           {shots.map((s, i) => (
-            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${s.from && !measuredStart(s.from) ? "about " : ""}${dispDist(s.dist)} ${dispUnit()}` : "–"}</span></div>
+            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${s.from && !measuredStart(s.from) ? "about " : ""}${dispDist(s.dist)} ${dispUnit()}${s.aim && s.side != null ? `, ${s.side ? `${dispDist(Math.abs(s.side))} ${s.side > 0 ? "right" : "left"}` : "on line"}` : ""}` : "–"}</span></div>
           ))}
           <button className="shotundo" onClick={onUndo}>Undo last shot</button>
         </div>

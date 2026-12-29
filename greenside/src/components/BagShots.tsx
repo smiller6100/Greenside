@@ -5,7 +5,7 @@ import { ChevronDown, X } from "lucide-react";
 import type { Club } from "../lib/bag";
 import { bagEnd, carryOf } from "../lib/caddie";
 import { fromYards, unitLabel, type DistUnit } from "../lib/prefs";
-import { LEVEL_WORD, levelWhy, worthOffering, type ClubDist, type ShotRow } from "../lib/shotRules";
+import { LEVEL_WORD, levelWhy, worthOffering, type ClubDist, type ShotRow, MIN_SHOTS, sideWords } from "../lib/shotRules";
 import { claimable, claimShots, countEarly, deleteAllShots, deleteEarly, deleteShot, early, deleteStrays, myClubs, refuseClaim, shotTotal, shotsVersion, strays, subscribeShots, syncShots } from "../lib/shotStore";
 import { askConfirm, askNotice } from "./ui/ask9";
 
@@ -36,10 +36,12 @@ export function ShotsPanel({ c, d, unit, taken, onTake, onKeep }: { c: Club; d: 
     <section className="bagf-shots" data-testid="club-shots" aria-label="From your shots">
       <div className="bagf-shots-hd"><b>{y(d.mid)} {u}</b><span>where your shots finish, roll included. Usually {y(d.lo)} to {y(d.hi)}.</span></div>
       <p><span className={"lvl lvl-" + d.level}>{LEVEL_WORD[d.level]}</span> {levelWhy(d)}</p>
+      {d.side ? <p data-testid="club-side"><span className={"lvl lvl-" + d.side.level}>{LEVEL_WORD[d.side.level]}</span> Against your target, usually {sideWords(d.side.lo, d.side.hi, y)}. {levelWhy(d.side).replace(" shots ", " shots with a target ")}</p>
+        : <p data-testid="club-side-none">Left and right needs {MIN_SHOTS} shots with a target set on the map before you hit. You have {d.aimed}.</p>}
       {tooFar && <p data-testid="club-carry-long">You carry it {y(Number(c.carry))} in your bag, farther than your shots finish. The caddie uses about {y(carryOf(c, Number(c.total)))}.</p>}
       {offered(c, d) && !taken && <div className="bagf-shots-go"><button type="button" className="ghostbtn" data-testid="club-shots-use" onClick={onTake}>Use {y(d.mid)}</button><button type="button" className="ghostbtn" data-testid="club-shots-keep" onClick={onKeep}>Keep mine</button></div>}
       <details><summary>{shots(list.length)}<ChevronDown size={18} aria-hidden="true" /></summary>
-        <ul>{list.map(({ x, out }) => <li key={x.r + x.id} className={out ? "out" : ""}><b>{y(x.d)}</b><span>{day(x.at)}, hole {x.h}{out ? ". Not counted" : ""}</span><button type="button" onClick={() => void drop(x)} aria-label={`Delete the ${y(x.d)} ${u} shot from ${day(x.at)}`}><X size={16} aria-hidden="true" /></button></li>)}</ul>
+        <ul>{list.map(({ x, out }) => <li key={x.r + x.id} className={out ? "out" : ""}><b>{y(x.d)}</b><span>{day(x.at)}, hole {x.h}{x.s != null ? `, ${x.s ? `${y(Math.abs(x.s))} ${x.s > 0 ? "right" : "left"}` : "on line"}` : ""}{out ? ". Not counted" : ""}</span><button type="button" onClick={() => void drop(x)} aria-label={`Delete the ${y(x.d)} ${u} shot from ${day(x.at)}`}><X size={16} aria-hidden="true" /></button></li>)}</ul>
         {d.left.length > 0 && <p className="hint left">Part swings, mishits and missed marks are not counted.</p>}
       </details>
     </section>

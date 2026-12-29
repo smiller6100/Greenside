@@ -57,11 +57,11 @@ export interface HoleFormatAdapter {
   adviceRestricted: boolean;             // a competition rule disables club advice (distances stay)
   // --- Format chrome -------------------------------------------------------------------------------------
   standing?: HoleStandingProps;                  // P15-A — the side game / match standing, one line inside the hole selector
-  statusSlot?: ReactNode;                // compact competition header (Cup: match status + Cup standing) — never below the map
+  tray?: ReactNode;                      // over the map, above the score bar: a game's pick on this hole, a sponsor, a card that is ready
   menuExtras?: ReactNode;                // extra gear-menu items (e.g. everyday "Share my spot")
   diagramExtras?: ReactNode;             // extra controls under the vector diagram (nomap view)
   noMapScoring?: ReactNode;              // the format's score surface when there is no map for this hole
-  readOnlyNote?: string;                 // shown under the map when the viewer can't score (one line)
+  readOnlyNote?: ReactNode;              // where the score bar would be, when the viewer can't score (one line)
   shotsNote?: string;                    // a format note under shot tracking
 }
 

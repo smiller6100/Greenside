@@ -12,7 +12,7 @@
 //     separately from the recording time — so attribution and provenance survive edits.
 import { useState, useEffect, useRef, useCallback } from "react";
 import { isValidFix, accuracyState, isCurrentFix, FRESH_MS } from "./gpsPolicy";
-import { MAX_HOLE_SHOTS, MAX_ROUND_SHOTS, shotId, type Shot, type ShotFrom, type ShotLie } from "./shotRules"; // P16-B: what a shot is, and what may be learned from it
+import { aimOf, MAX_HOLE_SHOTS, MAX_ROUND_SHOTS, measuredStart, shotId, type Aim, type Shot, type ShotFrom, type ShotLie } from "./shotRules"; // P16-B: what a shot is, and what may be learned from it
 import { loadRoundShots, shotIntent, shotIntentUndo, shotTouched, subscribeShots } from "./shotStore";
 
 export type { Shot } from "./shotRules";
@@ -49,7 +49,7 @@ const persist = (key: string, s: Record<number, Shot[]>): boolean => { try { loc
 const newId = (now: number) => "s" + now.toString(36) + Math.random().toString(36).slice(2, 8);
 // PURE append — builds the new shots map, or returns a reason. Distance from the previous shot on this hole,
 // else from teePos. Stores clubId + name snapshot + fix accuracy + ORIGINAL fix time, separate from recordedAt.
-export function appendShot(cur: Record<number, Shot[]>, holeNum: number, club: ClubRef, fix: FixInput | null, teePos: number[] | null, now = Date.now(), more: { from?: ShotFrom; acc0?: number; lieAt?: LieAt } = {}): { next: Record<number, Shot[]> } | ShotResult {
+export function appendShot(cur: Record<number, Shot[]>, holeNum: number, club: ClubRef, fix: FixInput | null, teePos: number[] | null, now = Date.now(), more: { from?: ShotFrom; acc0?: number; lieAt?: LieAt; aims?: Aim[] } = {}): { next: Record<number, Shot[]> } | ShotResult {
   const v = validateFixForShot(fix, now);
   if (!v.ok) return v;
   const f = fix as FixInput;
@@ -61,6 +61,8 @@ export function appendShot(cur: Record<number, Shot[]>, holeNum: number, club: C
   // P16-B — what makes the distance usable later: where it was measured from, how good GPS was there, and the lie.
   shot.from = last ? "shot" : more.from || "map"; const acc0 = last ? last.acc : more.acc0, lie = last ? more.lieAt?.([last.lat, last.lng], last.acc ?? null) : prev ? "tee" : null;
   if (acc0 != null) shot.acc0 = acc0; if (lie) shot.lie = lie;
+  // B4 — a side only for a shot whose target the golfer set at the ball (shotRules.aimOf), and only from a start GPS measured.
+  if (measuredStart(shot.from)) Object.assign(shot, aimOf(more.aims || [], prev || null, [f.lat, f.lng]) || {});
   return { next: { ...cur, [holeNum]: [...list, shot] } };
 }
 
@@ -69,7 +71,7 @@ export interface ShotTracking {
   open: boolean;
   setOpen: (v: boolean | ((o: boolean) => boolean)) => void;
   countFor: (holeNum: number) => number;
-  mark: (holeNum: number, club: ClubRef, fix: FixInput | null, start: ShotStart | null, lieAt?: LieAt) => ShotResult;
+  mark: (holeNum: number, club: ClubRef, fix: FixInput | null, start: ShotStart | null, lieAt?: LieAt, aims?: Aim[]) => ShotResult;
   undo: (holeNum: number) => ShotResult;
 }
 
@@ -93,8 +95,8 @@ export function useShotTracking(storageKey: string): ShotTracking {
   useEffect(() => subscribeShots(() => { const m = loadMap(keyRef.current); if (JSON.stringify(m) !== JSON.stringify(shotsRef.current)) { shotsRef.current = m; setStore({ key: keyRef.current, map: m }); } }), []);
   useEffect(() => { if (open) void loadRoundShots(storageKey); }, [open, storageKey]);
 
-  const mark = useCallback((holeNum: number, club: ClubRef, fix: FixInput | null, start: ShotStart | null, lieAt?: LieAt): ShotResult => {
-    const r = appendShot(loadMap(keyRef.current), holeNum, club, fix, start?.ll || null, Date.now(), { from: start?.from, acc0: start?.acc, lieAt });
+  const mark = useCallback((holeNum: number, club: ClubRef, fix: FixInput | null, start: ShotStart | null, lieAt?: LieAt, aims?: Aim[]): ShotResult => {
+    const r = appendShot(loadMap(keyRef.current), holeNum, club, fix, start?.ll || null, Date.now(), { from: start?.from, acc0: start?.acc, lieAt, aims });
     if ("ok" in r) return r;                                  // validation failed — reason returned
     if (!shotIntent(keyRef.current) || !persist(keyRef.current, r.next)) return { ok: false, reason: "Couldn't save the shot — device storage may be full." }; // no false success
     shotsRef.current = r.next;                                // update the ref synchronously so a rapid 2nd mark/undo chains (no stale-ref overwrite)

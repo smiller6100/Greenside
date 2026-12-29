@@ -22,7 +22,8 @@ import { AccountRequired } from "../components/AccountRequired";
 import { mgmtGrant, isGrant, dropStaffGrant, keepStaffGrant, staffGrant, syncMgmt } from "../lib/compContext"; // CTX9
 import HoleExperience from "../components/hole/HoleExperience";
 import HoleStandingLine from "../components/hole/HoleStandingLine"; // P15-A
-import { cupStandings } from "../lib/holeStanding";
+import { cupStandings, LIST } from "../lib/holeStanding";
+import { OnCourseHead, OnCourseNav, SectionBar, useAway, type Dest, type HeadStatus, type Section } from "../components/hole/OnCourse"; // P16 B-2
 import { useHoleGeometry } from "../components/hole/useHoleGeometry";
 import { noteDiag, forgetDiag } from "../lib/diag"; // P16
 import { useHoleNav } from "../components/hole/useHoleNav";
@@ -665,11 +666,43 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
     return <div className="gs"><div className="frame home"><GsLoading label="Opening Ryder Cup" home onRetry={() => setRetryKey((k) => k + 1)} /></div></div>;   // LOAD9
   }
 
+  const openChat = () => { setChatOpen(true); setChatUnread(0); }, openShare = () => (isAdmin ? setInviteOpen(true) : setShareOpen(true));
+  // Share and chat open the same sheets on the hub and in a match.
+  const sheets = (<>
+      {isAdmin && <CupInvite open={inviteOpen} onClose={() => { setInviteOpen(false); setDenied(""); }} state={state} send={send} code={code} token={adminInvite} conn={conn} denied={denied} />}
+      {!isAdmin && <CupShareSheet open={shareOpen} onClose={() => setShareOpen(false)} code={code} name={state.name} member={!!mePlayer} />}{/* [CLEAN8] code + board link live in the share sheet (was a footer line) */}
+
+      {chatOpen && (
+        <Sheet title="Cup chat" subtitle={`Everyone in ${code}`} backdropClassName="chatwrap" className="chatcard" bodyClassName="m9-flex" headClassName="chathead" closeClassName="xbtn" onClose={() => setChatOpen(false)}>{/* MODAL9 */}
+            <div className="chatlog">
+              {chatMsgs.length === 0 && <div className="chatempty">No messages yet. Trash talk, pairings, tee times — go.</div>}
+              {chatMsgs.map((m: any) => {
+                const mine = !!chatMeKey && m.by === chatMeKey;
+                return (
+                  <div key={m.id} className={`chatmsg ${mine ? "mine" : ""}`}>
+                    {!mine && <span className="chatname">{m.name}</span>}
+                    <span className="chatbubble">{m.text}</span>
+                    <span className="chatts">{new Date(m.ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                  </div>
+                );
+              })}
+              <div ref={chatEnd} />
+            </div>
+            <div className="chatinput">
+              <input value={chatText} maxLength={280} placeholder={canChat ? "Message the group…" : "Join the Cup to chat"} disabled={!canChat}
+                onChange={(e) => setChatText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") sendChatMsg(); }} />
+              <button onClick={sendChatMsg} disabled={!canChat || !chatText.trim()} aria-label="Send"><Send size={18} /></button>
+            </div>
+            {!canChat && <div className="chatclaim">Join the Cup above to chat.</div>}
+        </Sheet>
+      )}
+  </>);
+
   if (matchId) {
     const mt = state.matches.find((x: any) => x.id === matchId);
     if (!mt) { setMatchId(null); return null; }
     const standings = cupTotals(state.matches.map(resultFor)).banked;
-    return <MatchView key={mt.id + "|" + acctKey} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} resultFor={resultFor} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} ops={ops} initialTab={openTab} />;
+    return <MatchView key={mt.id + "|" + acctKey} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} resultFor={resultFor} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} ops={ops} initialTab={openTab} sheets={sheets} chat={{ open: openChat, unread: chatUnread }} onShare={openShare} onSetup={canSetup ? () => { setMatchId(null); setView("setup"); } : null} />;
   }
 
   const myId = cm ? "" : meId.current;
@@ -683,9 +716,9 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
         <h2>{view === "setup" ? (isAdmin ? "Cup setup" : "My team") : state.name}</h2>
         <div className="cup-head-btns">
           {canSetup && <button className={`backbtn ${view === "setup" ? "on" : ""}`} onClick={() => setView(view === "setup" ? "board" : "setup")} aria-label={isAdmin ? "Setup" : "My team"}><Settings size={18} /></button>}
-          <button className="backbtn chatbtn" onClick={() => { setChatOpen(true); setChatUnread(0); }} aria-label="Group chat"><MessageCircle size={18} />{chatUnread > 0 && <span className="chatbadge">{chatUnread > 9 ? "9+" : chatUnread}</span>}</button>
+          <button className="backbtn chatbtn" onClick={openChat} aria-label="Group chat"><MessageCircle size={18} />{chatUnread > 0 && <span className="chatbadge">{chatUnread > 9 ? "9+" : chatUnread}</span>}</button>
           {/* [CLEAN8] one Share entry for every role: commissioners get invite + board sharing; others the board link + code */}
-          <button className="backbtn cup-sharebtn" onClick={() => (isAdmin ? setInviteOpen(true) : setShareOpen(true))} aria-label="Share"><Share2 size={18} /></button>
+          <button className="backbtn cup-sharebtn" onClick={openShare} aria-label="Share"><Share2 size={18} /></button>
         </div>
       </header>
 
@@ -741,33 +774,7 @@ function CupBoard({ code, cm }: { code: string; cm: string }) { // cm: the club 
       )}
       {isAdmin && <SeatManager open={seatsOpen} onClose={() => { setSeatsOpen(false); setSeatFocus(null); setSeatErr(""); }} state={state} code={code} conn={conn} send={send}
         seats={seats} rotated={rotated} clearRotated={() => setRotated(null)} focusId={seatFocus} seatUrl={(id, c) => cupSeatUrl(code, id, c)} error={seatErr} />}
-      {isAdmin && <CupInvite open={inviteOpen} onClose={() => { setInviteOpen(false); setDenied(""); }} state={state} send={send} code={code} token={adminInvite} conn={conn} denied={denied} />}
-      {!isAdmin && <CupShareSheet open={shareOpen} onClose={() => setShareOpen(false)} code={code} name={state.name} member={!!mePlayer} />}{/* [CLEAN8] code + board link live in the share sheet (was a footer line) */}
-
-      {chatOpen && (
-        <Sheet title="Cup chat" subtitle={`Everyone in ${code}`} backdropClassName="chatwrap" className="chatcard" bodyClassName="m9-flex" headClassName="chathead" closeClassName="xbtn" onClose={() => setChatOpen(false)}>{/* MODAL9 */}
-            <div className="chatlog">
-              {chatMsgs.length === 0 && <div className="chatempty">No messages yet. Trash talk, pairings, tee times — go.</div>}
-              {chatMsgs.map((m: any) => {
-                const mine = !!chatMeKey && m.by === chatMeKey;
-                return (
-                  <div key={m.id} className={`chatmsg ${mine ? "mine" : ""}`}>
-                    {!mine && <span className="chatname">{m.name}</span>}
-                    <span className="chatbubble">{m.text}</span>
-                    <span className="chatts">{new Date(m.ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
-                  </div>
-                );
-              })}
-              <div ref={chatEnd} />
-            </div>
-            <div className="chatinput">
-              <input value={chatText} maxLength={280} placeholder={canChat ? "Message the group…" : "Join the Cup to chat"} disabled={!canChat}
-                onChange={(e) => setChatText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") sendChatMsg(); }} />
-              <button onClick={sendChatMsg} disabled={!canChat || !chatText.trim()} aria-label="Send"><Send size={18} /></button>
-            </div>
-            {!canChat && <div className="chatclaim">Join the Cup above to chat.</div>}
-        </Sheet>
-      )}
+      {sheets}
     </div></div>
   );
 }
@@ -786,9 +793,9 @@ function MatchRow({ mt, state, result, rosterById, onOpen, mine }: any) {
     <button className={`cup-match ${statusCls} ${mine ? "mine" : ""}`} onClick={onOpen}>
       <span className="cm-accent" style={{ background: lead ? state.teams[lead].color : "var(--line)" }} />
       <div className="cm-sides">
-        <span className={`cm-side ${lead === "A" ? "win" : result.final && lead !== "A" ? "lose" : ""}`} style={{ color: lead === "A" ? state.teams.A.color : undefined }}>{a}</span>
+        <span className={`mrow-side ${lead === "A" ? "win" : result.final && lead !== "A" ? "lose" : ""}`} style={{ color: lead === "A" ? state.teams.A.color : undefined }}>{a}</span>
         <span className="cm-v">v</span>
-        <span className={`cm-side ${lead === "B" ? "win" : result.final && lead !== "B" ? "lose" : ""}`} style={{ color: lead === "B" ? state.teams.B.color : undefined }}>{b}</span>
+        <span className={`mrow-side ${lead === "B" ? "win" : result.final && lead !== "B" ? "lose" : ""}`} style={{ color: lead === "B" ? state.teams.B.color : undefined }}>{b}</span>
       </div>
       <div className={`cm-status ${statusCls}`}>{statusCls === "live" && <span className="cm-pulse" />}{result.label === "—" ? "—" : teamify(result.label, state.teams)}</div>
     </button>
@@ -1411,7 +1418,7 @@ function CupOpsSummary({ ops, conn, hub, who, holeNum, onRetry }: { ops: any; co
   </>);
 }
 
-function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, send, meId, conn, isAdmin, standings, idDenied, ops, initialTab }: any) {
+function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, send, meId, conn, isAdmin, standings, idDenied, ops, initialTab, sheets, chat, onShare, onSetup }: any) {
   const testCup = sbxCompKnown(state.code) || shotEnv("c:" + mt.id) === "test"; // P16-B: tracked shots of a test-club Cup never count
   const sess = state.sessions.find((s: any) => s.id === mt.sessionId);
   const expCourseId = effCourseId(state, mt.sessionId);
@@ -1453,13 +1460,15 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     void ops.submit({ kind: "stat", matchId: mt.id, slot: playerId, hole: hh, key, value, expectedCourseId: expCourseId, reason: finalized ? reason.trim() : undefined });
   };
   const statCell = (pid: string, hh: number) => ops.statCellAt(mt.id, pid, hh, (mt.stats && mt.stats[pid] && mt.stats[pid][hh]) || {});
-  const [tab, setTab] = useState<"map" | "matches" | "scorecard">(initialTab === "scorecard" ? "scorecard" : "map");
-  // Matches tab opens a read-only peek at any group's card without disturbing your own live match.
+  const [at, setAt] = useState<Dest>(initialTab === "scorecard" ? "card" : "hole");
+  const [sec, setSec] = useState<Section>("card");
+  const [holeKept, setHoleKept] = useState(false); useEffect(() => { if (at === "hole") setHoleKept(true); }, [at]);   // as in every round: the hole stays mounted under the Scorecard
+  // Games opens a read-only peek at any group's card without disturbing your own live match.
   const [inspectId, setInspect] = useState<string | null>(null);
   const inspectMt = inspectId ? state.matches.find((m: any) => m.id === inspectId) : null;
   const inspectSess = inspectMt ? state.sessions.find((s: any) => s.id === inspectMt.sessionId) : null;
   // OWNER-3 — the ONE shared score-and-statistics editor, opened from the hole view dock and from any editable
-  // Scorecard-tab cell. `seq` (own ball, hole not yet scored) offers "Save & next hole".
+  // Scorecard cell. `seq` (own ball, hole not yet scored) offers "Save & next hole".
   const [edit, setEdit] = useState<{ slot: string; hole: number; seq: boolean; from: "hole" | "card" } | null>(null);
   // Try again with the CURRENT course snapshot and (finalized Cup) the current correction reason.
   const retryOp = (r: OutboxEntry) => { if (finalized && isAdmin && !reason.trim() && r.rejected === "reason-required") { setSaveErr("Enter a correction reason in the editor, then try again."); return; } void ops.retry(r, { expectedCourseId: r.group === mt.id ? expCourseId : undefined, ...(finalized && reason.trim() ? { reason: reason.trim() } : {}) }); };
@@ -1503,8 +1512,10 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // R-SHARED-1 — the personal hole experience is the SHARED <HoleExperience> (the same component everyday golf
   // renders). The Cup supplies only its HoleFormatAdapter below: match status, score ownership, team-ball vs
   // individual-ball entities, pops and permissions.
-  const geo = useHoleGps({ mapVisible: tab === "map" });
+  const geo = useHoleGps({ mapVisible: at === "hole" });
   const hgeo = useHoleGeometry({ lat, lng, card: course.holes, courseName: course.name || "crowd", /* WS-CID */ courseId: (course as any).catalogCourseId ?? null, courseLayout: (course as any).layout ?? null, nines: (course as any).nines ?? null, gpsReliable: geo.reliable });
+  const [slow, setSlow] = useState(false), noMapYet = hgeo.holeMap == null;   // scoring is never held up by a slow course network: the score rows appear after 2.5 s
+  useEffect(() => { if (!noMapYet) { setSlow(false); return; } const t = setTimeout(() => setSlow(true), 2500); return () => clearTimeout(t); }, [noMapYet]);
   useEffect(() => { noteDiag({ hole: (course.holes as any)?.[h]?.num ?? null }); return () => forgetDiag("hole"); }, [h, course]); // P16: which hole a report is about
   const hnav = useHoleNav({ card: course.holes, idx: h, setIdx: setH, holeMap: hgeo.holeMap, gps: geo.gps, reliable: geo.reliable });
 
@@ -1556,14 +1567,15 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
 
   const statusView = cupMatchStatus(result, mySide, state.teams);
   const statusBar = (
-    <CupMatchStatus view={statusView} teams={state.teams} mySide={mySide} standings={standings} onBack={onBack}
+    <CupMatchStatus view={statusView} teams={state.teams} mySide={mySide} standings={standings}
       segments={result.scoring === "nassau" ? result.segments : null}
       sideANames={teamNames(mt.sideA, rosterById)} sideBNames={teamNames(mt.sideB, rosterById)}
       sub={`${fmtLabel(mt.format)}${teamBall ? " (team ball)" : ""}${sess ? " · " + sess.name : ""} · ${course.name}${course.teeName ? ` · ${course.teeName} tees` : ""}`} />
   );
 
   const people = (ids: string[]) => ids.map((id) => ({ id, name: rosterById[id]?.name || "Golfer" }));
-  const standing = { list: cupStandings(result, { format: fmtLabel(mt.format), a: people(mt.sideA), b: people(mt.sideB), meId, h }) }; // P15-A
+  const standing = { list: cupStandings(result, { format: fmtLabel(mt.format), a: people(mt.sideA), b: people(mt.sideB), meId, h }).concat(standings ? [{ key: "cup", game: "Cup", text: `${shortTeam(state.teams.A.name)} ${fmtPts(standings.A)}, ${shortTeam(state.teams.B.name)} ${fmtPts(standings.B)}`, tone: "even", rank: LIST, n: 9 }] : []),
+    onAll: () => { setInspect(null); setSec("games"); setAt("card"); }, allLabel: "All matches" }; // P15-A
   const adapter: HoleFormatAdapter = {
     kind: "cup",
     standing,
@@ -1579,7 +1591,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     pops,
     trackFor: (id) => (teamBall ? undefined : trackAt(id, h)),
     adviceRestricted: (state as any)?.noClubAssist === true, // casual match play: allowed unless the event says no
-    readOnlyNote: finalized ? "This Cup is finalized — scores are locked." : "Watching live. Only this match's players and the commissioner can score.",
+    readOnlyNote: finalized ? "This Cup is finalized. Scores are locked." : "Watching live",
+    menuExtras: onSetup ? <button onClick={onSetup}><Settings size={16} />{isAdmin ? "Cup setup" : "My team"}</button> : undefined,
     shotsNote: "Your shots are personal to you — they don't change the match score.",
     noMapScoring: (
       <div className="panel cup-panel">
@@ -1661,36 +1674,39 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
 
   const cardEditable = (key: string) => canEdit && (teamBall ? (key === "A" || key === "B") : (mt.sideA.includes(key) || mt.sideB.includes(key)));
 
+  // The connection and what is on its way, said only when it matters (the same words as in any round).
+  const pend = ops.pendingList.length, away = useAway(conn === "online"), slowSave = useAway(pend === 0, 1200);
+  const headStatus: HeadStatus = ops.storageError ? { tone: "err", text: "Save error", title: "This device couldn't store a score offline" }
+    : ops.rejections.length ? { tone: "err", text: `Fix ${ops.rejections.length}`, title: "Some scores were not accepted" }
+    : conn !== "online" ? (pend && ops.durable === false ? { tone: "warn", text: `${pend} unsynced`, title: offlineCopy(ops) } : pend ? { tone: "dev", text: `Saved \u00b7 ${pend} offline`, title: offlineCopy(ops) } : away ? { tone: "dev", text: "Offline", title: offlineCopy(ops) } : null)
+    : pend && slowSave ? { tone: "wait", text: `Saving ${pend}\u2026` } : null;
+  const goCard = () => { setInspect(null); setAt("card"); };
+
   return (
-    <div className="gs"><div className="frame home hx-cup">
+    <div className="gs"><div className="frame hx-cup">
+      <OnCourseHead onShare={onShare} chat={chat} onSettings={onSetup} settingsLabel={isAdmin ? "Cup setup" : "My team"} status={headStatus}
+        sync={ops.storageError ? "save-error" : ops.rejections.length ? "rejected" : conn !== "online" ? (pend ? "saved-offline" : "away") : pend ? "saving" : "live"}>
+        {conn !== "online" && ops.durable === false && <div className="cup-conn" role="status">{offlineCopy(ops)}</div>}
+        {ops.storageError && <div className="cup-saveerr" role="alert">This device couldn't store a score offline. Keep the app open until it reconnects.</div>}
+        {idDenied && <div className="cup-saveerr">This device isn't recognized as a player here. Ask the commissioner to re-add you to score.</div>}
+        {saveErr && !edit && <div className="cup-saveerr" role="alert">{saveErr}<button className="linkbtn" onClick={() => setSaveErr("")}>Dismiss</button></div>}
+        {ops.rejections.length > 0 && <CupOpRows rows={ops.rejections} retry={retryOp} discard={(r: OutboxEntry) => ops.discard(r)}
+          who={(e) => { const m = state.matches.find((x: any) => x.id === e.group); return e.player === "A" || e.player === "B" ? shortTeam(state.teams[e.player].name) : (rosterById[e.player]?.name?.split(" ")[0] || "Golfer") + (m && m.id !== mt.id ? " (other match)" : ""); }}
+          holeNum={(e) => { const m = state.matches.find((x: any) => x.id === e.group); return (m ? courseForSession(state, m.sessionId).holes[e.hole]?.num : null) ?? e.hole + 1; }} />}
+        <HcpWait state={state} mt={mt} isAdmin={isAdmin} send={send} />
+      </OnCourseHead>
+
+      {at === "card" && <main className="body">
       {statusBar}
-
-      {conn !== "online" && (
-        <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> {offlineCopy(ops)}</>}</div>
-      )}
-      {idDenied && <div className="cup-saveerr">This device isn't recognized as a player here — ask the commissioner to re-add you to score.</div>}
-      {saveErr && !edit && <div className="cup-saveerr">{saveErr}</div>}
-      <HcpWait state={state} mt={mt} isAdmin={isAdmin} send={send} />
-      <CupOpsSummary ops={ops} conn={conn} onRetry={retryOp}
-        who={(e) => { const m = state.matches.find((x: any) => x.id === e.group); return e.player === "A" || e.player === "B" ? shortTeam(state.teams[e.player].name) : (rosterById[e.player]?.name?.split(" ")[0] || "Golfer") + (m && m.id !== mt.id ? " (other match)" : ""); }}
-        holeNum={(e) => { const m = state.matches.find((x: any) => x.id === e.group); return (m ? courseForSession(state, m.sessionId).holes[e.hole]?.num : null) ?? e.hole + 1; }} />
-
-      {/* ONE connected navigation, the same segmented control everyday golf uses (Hole · Full Card · Games):
-          Hole (the shared hole experience) · Matches (every group's live card, read-only) · Scorecard. */}
-      <div className="seg wrap hx-seg" role="tablist" aria-label="Match views">
-        <button role="tab" aria-selected={tab === "map"} className={`seg-btn ${tab === "map" ? "on" : ""}`} onClick={() => { setTab("map"); setInspect(null); }}><MapIcon size={14} /> Hole</button>
-        <button role="tab" aria-selected={tab === "matches"} className={`seg-btn ${tab === "matches" ? "on" : ""}`} onClick={() => setTab("matches")}><List size={14} /> Matches</button>
-        <button role="tab" aria-selected={tab === "scorecard"} className={`seg-btn ${tab === "scorecard" ? "on" : ""}`} onClick={() => { setTab("scorecard"); setInspect(null); }}><ClipboardList size={14} /> Scorecard</button>
-      </div>
-
-      {tab === "scorecard" ? (
+      <SectionBar has={["card", "games"]} at={sec} onPick={(x) => { setInspect(null); setSec(x); }} />
+      {sec === "card" ? (
         <MatchScorecard state={state} mt={mt} result={result} rosterById={rosterById} meId={meId}
           canEditKey={cardEditable} onEdit={canEdit ? (key: string, hi: number) => openEditor(key, hi, "card") : undefined}
           cellStatus={(key: string, hi: number) => { const cs = [ops.cellState("score", mt.id, key, hi, undefined, false), ops.cellState("stat", mt.id, key, hi, "putts", false), ops.cellState("stat", mt.id, key, hi, "fir", false)]; return cs.includes("rejected") ? "attn" : statIssueOf(valAt(key, hi), statCell(key, hi)) ? "fix" : cs.includes("pending") || cs.includes("unsaved") ? "pending" : undefined; }}   /* WS-SV — "fix": putts exceed strokes */
           readOnlyNote={!canEdit ? (finalized ? "Finalized — this card is locked." : "Watching live — read only.") : finalized ? "Finalized — corrections need a reason and are audited." : "Tap any score to edit strokes, putts and fairway."} />
       ) : null}
-      {tab === "scorecard" && <CupConcede state={state} mt={mt} result={result} meId={meId} isAdmin={isAdmin} course={course} send={send} />}{/* CUP9 */}
-      {tab === "scorecard" ? null : tab === "matches" ? (
+      {sec === "card" && <CupConcede state={state} mt={mt} result={result} meId={meId} isAdmin={isAdmin} course={course} send={send} />}{/* CUP9 */}
+      {sec === "card" ? null : (
         (inspectId && inspectMt) ? (
           <>
             <button className="mv-backcard" onClick={() => setInspect(null)}><ChevronLeft size={16} /> All matches</button>
@@ -1712,16 +1728,20 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
             {state.matches.length === 0 && <p className="hint" style={{ margin: "6px 2px" }}>No matches yet.</p>}
           </div>
         )
-      ) : (
+      )}
+      </main>}
+      {(at === "hole" || holeKept) && <main className="body" style={at === "hole" ? undefined : { display: "none" }} aria-hidden={at === "hole" ? undefined : true}>
       <div className="hole-map-col">
         <HoleExperience locating={!locLooked} adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
           shotsKey={`gs:${testCup ? "t" : ""}cupshots:${mt.id}:${getAccount()?.id || meId || "guest"}`} shotsEnv={testCup ? "test" : null} shotsCup={state.code}
-          captureAllowed={coordsTrusted} courseName={course.name} teeName={course.teeName || null} />
+          captureAllowed={coordsTrusted} courseName={course.name} teeName={course.teeName || null} parked={at !== "hole"} pageBelow={noMapYet && slow} />
       </div>
-      )}
+      </main>}
+      <OnCourseNav at={at} onLeave={onBack} leaveLabel="Leave the match, back to the Cup" onCard={goCard} onHole={() => { setInspect(null); setAt("hole"); }} />
+      {sheets}
       {editor}
       {/* WS-CUPSTATS: one-time "match complete" summary when the golfer's own match ends. */}
-      <MatchComplete code={state.code} state={state} mt={mt} result={result} meId={meId} hold={!!edit} onBack={onBack} onScorecard={() => { setTab("scorecard"); setInspect(null); }} />
+      <MatchComplete code={state.code} state={state} mt={mt} result={result} meId={meId} hold={!!edit} onBack={onBack} onScorecard={() => { setSec("card"); goCard(); }} />
     </div></div>
   );
 }

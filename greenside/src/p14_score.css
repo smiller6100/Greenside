@@ -28,7 +28,7 @@
 :root { --stroke: #7ce3a6; --stroke-ink: #06281a; }   /* a handicap stroke, on the map's dark panels in every theme */
 .glmap { container: glmap / inline-size; }
 .glmap-dock { --m: clamp(0px, calc((100cqw - 374px) / 2), 4px); position: absolute; z-index: 4; box-sizing: border-box;
-  left: max(calc(var(--m) + var(--sa-l)), calc(50% - 205px)); right: max(calc(var(--m) + var(--sa-r)), calc(50% - 205px)); bottom: calc(26px + var(--hx-sb, 0px));
+  left: max(calc(var(--m) + var(--sa-l)), calc(50% - 205px)); right: max(calc(var(--m) + var(--sa-r)), calc(50% - 205px)); bottom: 26px;
   padding: 3px 4px 0; border-radius: 16px; background: rgba(12,20,34,.9); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); box-shadow: 0 6px 22px rgba(0,0,0,.4); display: flex; flex-direction: column; }
 .gdk-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-evenly; }
 .gdk-grp { display: flex; flex-direction: column; align-items: center; min-width: 0; }
@@ -62,9 +62,4 @@
   .gdk-row { justify-content: space-between; }
   .gdk-row:has(.gdk-fir) .gdk-ptgrp { order: 1; } .gdk-row:has(.gdk-fir) .gdk-fwgrp { order: 2; flex: 1 0 100%; }
   .gdk-row:has(.gdk-fir) .gdk-fwgrp { flex-direction: row; justify-content: flex-end; gap: 8px; }
-}
-/* a phone on its side: between the distances and the players' card */
-@media (orientation: landscape) and (max-height: 500px) {
-  .glmap-tot.pick > .gmt-row > span { max-width: 48px; }
-  .glmap-dock { left: max(calc(132px + var(--sa-l)), calc(50% - 205px)); right: max(calc(var(--gm-tot-w, 170px) + 16px + var(--sa-r)), calc(50% - 205px)); }
 }

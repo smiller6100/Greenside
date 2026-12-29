@@ -17,7 +17,7 @@
 // The solver below works on the actual points (tee, line of play, green outline) in the rotated screen frame, so the
 // framing is exact for every bearing; HoleMapGL measures the overlays and re-applies it on resize while untouched.
 export type LL = [number, number]; // [lon, lat]
-type Pad = { top: number; bottom: number; left: number; right: number };
+export type Pad = { top: number; bottom: number; left: number; right: number };
 
 const okLL = (p: any): p is LL => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
 const toLL = (p: number[]): LL => [p[1], p[0]];
@@ -110,20 +110,50 @@ export function solvePlayingCamera(a: PlayingAnchor, width: number, height: numb
   return { center: unmerc(w.x, w.y), zoom, bearing: a.bearing };
 }
 
-/** Padding from the overlays actually on the map: below the hole header, above the dock (or the attribution band). */
+export type Box = { l: number; t: number; r: number; b: number };
+/** Padding from the controls floating over the map: below the hole panel, above the score bar (or whatever is lowest). */
 export function measurePlayingPad(mapEl: HTMLElement | null): Pad {
   const fallback = { top: 64, bottom: 160, left: 20, right: 20 };
   if (!mapEl) return fallback;
   const mr = mapEl.getBoundingClientRect();
   if (mr.height < 40) return fallback;
   const q = (s: string) => { const e = mapEl.querySelector(s) as HTMLElement | null; if (!e) return null; const r = e.getBoundingClientRect(); return r.height > 0 ? r : null; };
-  const top = q(".glmap-top"), dock = q(".glmap-dock"), attrib = q(".glmap-attrib");
+  const top = q(".glmap-top"), nav = mapEl.closest(".frame")?.querySelector(".oc-nav")?.getBoundingClientRect() || null;
+  // what stands across the middle at the bottom; in landscape the navigation sits in the corner, beside the score bar
+  const low = [q(".glmap-tray"), q(".glmap-dock"), nav && nav.height > 0 && nav.left < mr.left + mr.width / 2 && nav.right > mr.left + mr.width / 2 ? nav : null].filter((r): r is DOMRect => !!r).map((r) => r.top);
   const t = top ? top.bottom - mr.top + 14 : 20;
-  const lowest = dock || attrib;
-  const b = lowest ? mr.bottom - lowest.top + 14 : 20;
+  const b = low.length ? mr.bottom - Math.min(...low) + 14 : 40;
   const side = Math.max(16, Math.min(28, mr.width * 0.05));
-  // never let the padding eat the whole map (tiny landscape heights): keep at least 40% of it for the hole
-  const room = mr.height * 0.6;
+  // never let the padding eat the whole map (tiny landscape heights): 150 px, or 40% of it, stay for the hole
+  const room = Math.max(mr.height * 0.6, mr.height - 150);
   const scaleV = t + b > room ? room / (t + b) : 1;
   return { top: t * scaleV, bottom: b * scaleV, left: side, right: side };
+}
+/** Everything that floats over the hole, in map pixels: the hole panel, the distances on the left, the totals on the right,
+ *  the score bar with what stands above it, and the navigation. */
+export function measurePanels(mapEl: HTMLElement | null): Box[] {
+  if (!mapEl) return []; const mr = mapEl.getBoundingClientRect(), nav = mapEl.closest(".frame")?.querySelector(".oc-nav");
+  return [...[".glmap-top", ".glmap-panel", ".glmap-tot", ".glmap-tray", ".glmap-dock"].map((s) => mapEl.querySelector(s)), nav].map((e) => e?.getBoundingClientRect()).filter((r): r is DOMRect => !!r && r.height > 0)
+    .map((r) => ({ l: r.left - mr.left, t: r.top - mr.top, r: r.right - mr.left, b: r.bottom - mr.top }));
+}
+/** The playing view with every part of the hole in the clear: tee, line of play and green (and the flag that stands above
+ *  it) are kept out from under the panels, giving up as little size as possible. With nothing in the way this is exactly
+ *  solvePlayingCamera; when nothing fits (a very small screen) the plain view stands. */
+export function framePlayingView(a: PlayingAnchor, width: number, height: number, pad: Pad, panels: Box[], opts: Parameters<typeof solvePlayingCamera>[4] = {}) {
+  const plain = solvePlayingCamera(a, width, height, pad, opts); if (!panels.length) return plain;
+  const way: LL[] = []; a.pts.forEach((p, i) => { const n = a.pts[i + 1]; way.push(p); if (n) for (let k = 1; k < 6; k++) way.push([p[0] + ((n[0] - p[0]) * k) / 6, p[1] + ((n[1] - p[1]) * k) / 6]); });
+  const ws = way.map(merc).map((p) => rot(p.x, p.y, -a.bearing)), pin = rot(merc(a.focus).x, merc(a.focus).y, -a.bearing), M = 9;
+  const clear = (c: { center: LL; zoom: number }) => { const k = 2 ** c.zoom, m = merc(c.center), o = rot(m.x, m.y, -a.bearing); const at = (p: { x: number; y: number }) => ({ x: width / 2 + (p.x - o.x) * k, y: height / 2 + (p.y - o.y) * k });
+    const f = at(pin), pts = [...ws.map(at), ...[0, 20, 42].flatMap((d) => [{ x: f.x - 13, y: f.y - d }, { x: f.x + 13, y: f.y - d }])];
+    return !pts.some((p) => panels.some((r) => p.x > r.l - M && p.x < r.r + M && p.y > r.t - M && p.y < r.b + M)); };
+  if (clear(plain)) return plain;
+  const beside = panels.filter((r) => r.b < height * 0.75), left = beside.filter((r) => r.r < width / 2), right = beside.filter((r) => r.l > width / 2);
+  const ls = [pad.left, ...left.map((r) => r.r + M + 14)], rs = [pad.right, ...right.map((r) => width - r.l + M + 14)], ts: number[] = []; const low = Math.max(pad.top + 60, ...beside.map((r) => r.b + M + 46));
+  for (let t = pad.top; t <= Math.min(low, height * 0.6); t += 12) ts.push(t);
+  // A gap between the boxes along the bottom edge (a phone on its side) lets the hole run down through it: far more height than stopping above them.
+  const low3 = panels.filter((r) => r.t > height * 0.4).sort((x, y) => x.l - y.l), gaps: Pad[] = []; { let edge = 0; for (const r of [...low3, { l: width, r: width } as Box]) { if (r.l - edge >= 80) gaps.push({ top: 0, bottom: 30, left: edge + M + 6, right: width - r.l + M + 6 }); edge = Math.max(edge, r.r); } }
+  let best: ReturnType<typeof solvePlayingCamera> | null = null;
+  for (const top of ts) for (const l of ls) for (const r of rs) { if (width - l - r < 60 || height - top - pad.bottom < 60) continue; const c = solvePlayingCamera(a, width, height, { top, bottom: pad.bottom, left: l, right: r }, opts); if ((!best || c.zoom > best.zoom) && clear(c)) best = c; }
+  for (const top of ts) for (const g of gaps) { if (width - g.left - g.right < 40) continue; const c = solvePlayingCamera(a, width, height, { ...g, top }, opts); if ((!best || c.zoom > best.zoom) && clear(c)) best = c; }
+  return best || plain;
 }

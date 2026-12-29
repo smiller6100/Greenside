@@ -7,6 +7,7 @@ import "./p14_golfers.css"; // P14 I/J: choosing golfers, handicaps not set, gro
 import "./p14_score.css";
 import "./p15_ui.css"; // P15 D13: one header, one segmented control, one primary button
 import "./p15_golf.css"; // P15 A, B: the standing in the hole selector, friend cards, rounds arriving late on Home
+import "./p16_course.css"; // P16 B-2: the full-screen hole, its floating header and navigation, the Scorecard sections
 import { getAppearance, applyAppearance, installAppearanceNormalizer } from "./lib/prefs";
 import { loadRound } from "./lib/roundChunk";
 import { preconnectImagery } from "./lib/mapWarm"; // LOAD9 — DNS + TLS to the imagery CDN while the round boots

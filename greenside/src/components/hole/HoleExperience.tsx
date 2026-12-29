@@ -17,8 +17,8 @@ import { useCourseWeather } from "../../lib/useCourseWeather";
 import { ADVICE_OFF_NOTE } from "../../lib/adviceRule";
 import { geometryIntegrity } from "../../lib/holeNav";
 import { associateTee, holeForTee } from "../../lib/teeAssoc";
-import { dispDist, dispUnit } from "../../lib/prefs";
-import { guessLie } from "../../lib/caddie"; import { GOOD_GPS_M } from "../../lib/shotRules"; import { isCurrentFix } from "../../lib/gpsPolicy"; // P16-B
+import { dispDist, dispUnit, courseChrome } from "../../lib/prefs";
+import { guessLie } from "../../lib/caddie"; import { GOOD_GPS_M, type Aim } from "../../lib/shotRules"; import { isCurrentFix } from "../../lib/gpsPolicy"; // P16-B
 import { noteShotEnv, parseShotKey } from "../../lib/shotStore";
 import { useHoleShots } from "./useHoleShots";
 import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
@@ -49,6 +49,7 @@ export interface HoleExperienceProps {
   // PERF8 — kept mounted but off screen (the Round's Scorecard sub-view is showing). The map, its camera and the
   // selected golfer survive the Hole <-> Scorecard switch instead of being torn down and rebuilt; while parked the
   // root drops the .hx class so the full-height playing-view layout (:has(.hx .glmap)) doesn't apply.
+  pageBelow?: boolean;   // the page shows its own header and score cards (the map is slow or missing): the loader stays in the page
   parked?: boolean;
 }
 
@@ -80,9 +81,10 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // comparison with the mapped lengths is yards against yards.
   const cardYds = cardYards(hole.yards, geo.cardUnit || "yd");
   const navProp = { num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: nav.prev, onNext: nav.next, canPrev: nav.canPrev, canNext: nav.canNext, standing: a.standing };
-  const wrap = (body: React.ReactNode, extra?: React.ReactNode) => (
-    <div className={p.parked ? "hx-parked" : "hx"} data-format={a.kind} hidden={p.parked || undefined}>
-      {a.statusSlot}
+  const filled = useRef(false), [dark, setDark] = useState(false); useEffect(() => { if (filled.current !== dark) setDark(filled.current); }); useEffect(() => { if (!dark) return; courseChrome(true); return () => courseChrome(false); }, [dark]);
+  // `fill`: the course (or its loader) has the whole screen, with every control floating over it (src/p16_course.css).
+  const wrap = (body: React.ReactNode, extra?: React.ReactNode, fill?: boolean) => (
+    <div ref={(e) => { filled.current = !!e && !!fill && !p.parked; }} className={p.parked ? "hx-parked" : "hx"} data-format={a.kind} data-fill={fill || undefined} hidden={p.parked || undefined}>
       {body}
       {extra}
     </div>
@@ -92,6 +94,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // ---- Loading / failure states (honest, localized; scoring is never blocked) ----
   // MODAL9 (hooks stay above every early return) — the two in-map popovers are non-modal (the map stays usable) but share the close contract: 44px X,
   // Escape for the topmost overlay only, Back closes them instead of leaving the round. Nothing is recorded on close.
+  const aims = useRef<{ num: number; key: string; l: Aim[] }>({ num: 0, key: "", l: [] }); // B4: as `stood`, in memory, for the shots of this hole
   const stood = useRef<{ num: number; ll: number[]; acc: number } | null>(null); // P16-B: held in memory only, for the shot they choose to mark
   const infoRef = useRef<HTMLDivElement>(null), shotsRef = useRef<HTMLDivElement>(null);
   useOverlay({ open: infoOpen && satView, onClose: () => setInfoOpen(false), panel: infoRef, lockScroll: false, trapFocus: false });
@@ -99,7 +102,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   if (p.locating && (lat == null || lng == null)) return wrap(<div className="holemap-empty"><span className="spin sm" /> Finding {p.courseName || "this course"} on the map…</div>, scoringBelow);
   // LOAD9 — the satellite view reserves the map's frame with the shared branded loader while the course geometry
   // arrives (no header/cards that then vanish); the diagram presentation keeps its compact line.
-  if (holeMap == null) return wrap(satView ? <div className="gsl-holewait"><GsLoading inline label="Loading hole" timeoutMs={0} /></div> : <div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>, scoringBelow);
+  if (holeMap == null) { const full = satView && !p.pageBelow; return wrap(satView ? <div className="gsl-holewait"><GsLoading inline label="Loading hole" timeoutMs={0} /></div> : <div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>, full ? null : scoringBelow, full); }
   if (holeMap.retry) return wrap(
     <div className="holemap-empty">
       Couldn't load the hole map — the map service is slow right now.
@@ -167,7 +170,9 @@ export default function HoleExperience(p: HoleExperienceProps) {
   if (gps && playable && !holeShots.length && gps.acc != null && gps.acc <= GOOD_GPS_M && isCurrentFix({ accM: gps.acc, ts: gps.ts }, Date.now()) && guessLie([gps.lat, gps.lng], gps.acc * 1.0936, hm as any).lie === "tee") stood.current = { num: hole.num, ll: [gps.lat, gps.lng], acc: gps.acc };
   const onTee = stood.current && stood.current.num === hole.num ? stood.current : null, mapTee = (hm as any)?.tee || null;
   const start = onTee ? { ll: onTee.ll, from: "stood" as const, acc: onTee.acc } : mapTee ? { ll: mapTee, from: assocOn ? "box" as const : "map" as const } : null;
-  const mark = () => shots.mark(hole.num, gps, start, lieAt);
+  // B4 — a target counts as an aim only with a good, current fix of the golfer who set it; which shot it was for is decided when that shot is marked.
+  const onAimed = (t: [number, number]) => { if (!gps || gps.acc == null || gps.acc > GOOD_GPS_M || !isCurrentFix({ accM: gps.acc, ts: gps.ts }, Date.now())) return; const k = aims.current; if (k.num !== hole.num || k.key !== p.shotsKey) { k.num = hole.num; k.key = p.shotsKey; k.l = []; } k.l = [...k.l, { ll: [t[1], t[0]] as [number, number], at: [gps.lat, gps.lng] as [number, number] }].slice(-12); };
+  const mark = () => shots.mark(hole.num, gps, start, lieAt, aims.current.num === hole.num && aims.current.key === p.shotsKey ? aims.current.l : []);
   const undo = () => shots.undo(hole.num);
   const toolsMenu = (
     <>
@@ -180,6 +185,12 @@ export default function HoleExperience(p: HoleExperienceProps) {
       <button data-testid="hx-report" onClick={openReport}><MessageSquareWarning size={16} />Report an issue</button>
     </>
   );
+  const tray = (<>
+    {gpsErr && gpsErr !== "locating" && <div className="loc-err oc-note">{gpsErr}</div>}
+    {holeMap?.offline && <div className="hm-offline oc-note" role="status"><MapPin size={12} aria-hidden /> Offline: this course's saved map. Distances still work from GPS.</div>}
+    {a.tray}
+    {a.readOnlyNote && !a.canScore && <div className="hx-ro oc-note">{a.readOnlyNote}</div>}
+  </>);
   const fallback = <div className="gsl-holewait"><GsLoading inline label="Loading hole" timeoutMs={0} /></div>;   // LOAD9 — map code arriving
 
   return wrap(
@@ -200,6 +211,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
               distLabel={g.modeLabel} distReliable={g.reliable} distApprox={conflict || teeA?.status === "probable"} teeCaption={teeCaption}
               trackFor={a.trackFor}
               menu={toolsMenu}
+              tray={tray} onAimed={onAimed}
               onAdjust={a.canScore ? a.onAdjust : undefined}
               onScorePar={a.canScore ? a.onScorePar : undefined}
               scorePending={a.scorePending} /></Suspense>
@@ -252,13 +264,9 @@ export default function HoleExperience(p: HoleExperienceProps) {
           </div>
         )}
       </>)}
-      {satView && !capture && (<>
-        {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
-        {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
-      </>)}
       {capture && gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
       {!satView && (capture || hasHole) && <div className="hm-note">{capture ? "Satellite © Esri · course features © OpenStreetMap" : `${diagramCredit((holeMap as any)?.provenance)} · straight-line yards${gps ? " · live GPS, ±accuracy varies" : ""}`}</div>}
-      {a.readOnlyNote && !a.canScore && <p className="hint hx-ro">{a.readOnlyNote}</p>}
-    </div>
+      {a.readOnlyNote && !a.canScore && !(satView && !capture) && <div className="hint hx-ro">{a.readOnlyNote}</div>}
+    </div>, undefined, satView && !capture
   );
 }

@@ -181,9 +181,7 @@ body { font-family: var(--font-sans); }
 .mark { display: flex; align-items: center; gap: 7px; color: var(--pine); font-weight: 700; letter-spacing: .18em; font-size: 12px; }
 .mark svg { color: var(--brass); }
 .live { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .16em; color: var(--mut); }
-.live.on { color: var(--pine); }
 .live .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mut); }
-.live.on .dot { background: var(--under); box-shadow: 0 0 0 0 rgba(47,125,84,.5); animation: pulse 1.8s infinite; }
 /* Package B B-1 — durable-scoring sync states (subtle, letter-spacing relaxed for the short words). */
 .live.sync { letter-spacing: .04em; font-size: 10px; }
 .live.sync.wait { color: var(--pine); }
@@ -1600,9 +1598,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cm-pulse { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #c9992b; margin-right: 6px; vertical-align: 0; animation: cmpulse 1.4s ease-in-out infinite; }
 @keyframes cmpulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
 .cm-sides { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.cm-side { font-size: 14px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cm-side.win { font-weight: 800; }
-.cm-side.lose { color: var(--mut); }
+.mrow-side { font-size: 14px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mrow-side.win { font-weight: 800; }
+.mrow-side.lose { color: var(--mut); }
 .cm-v { font-size: 9px; color: var(--mut); text-transform: uppercase; letter-spacing: .1em; }
 .cm-status { flex: 0 0 auto; font-size: 13px; font-weight: 800; padding: 4px 9px; border-radius: 8px; background: rgba(30,51,82,.06); color: var(--mut); }
 .cm-status.live { background: #fff4d6; color: #7a5a00; }
@@ -4097,48 +4095,7 @@ div.cx-match { cursor: default; }
 .ihe-holebyhole .ihe-hbh-t small { font-size: 12.5px; font-weight: 600; color: var(--mut); }
 .hx-ms-more .hx-ms-sub b { color: var(--ink); font-weight: 800; }
 
-/* ==== OWNER-4 — the playing view fills the phone exactly; one top-right totals card; nothing clipped ==========
-   Fill mode = any frame showing the shared satellite hole view (.hx .glmap): everyday / outing / league /
-   tournament (Round) and the Ryder Cup (MatchView). The frame is exactly 100dvh: header(s) + tabs + map (+ the
-   Round's bottom nav). The map takes all remaining height; the home-indicator safe area is padded INSIDE the
-   map's attribution band / dock (--hx-sb), never left as empty space below. Browsers without :has() keep the
-   previous fixed-height map. */
-.hx { --hx-sb: env(safe-area-inset-bottom, 0px); }
-main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already pads the safe area */
-.gs:has(.hx .glmap) { min-height: 0; height: 100vh; height: 100dvh; overflow: hidden; }
-.frame:has(.hx .glmap) { min-height: 0; height: 100vh; height: 100dvh; overflow: hidden; }
-.frame:has(.hx .glmap) > main.body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 4px 8px 0; overflow-x: hidden; overflow-y: auto; }
-.frame:has(.hx .glmap) > main.body > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
-.frame:has(.hx .glmap) .hole-body { flex: 1 1 auto; min-height: 0; }
-.frame:has(.hx .glmap) .hole-map-col { flex: 1 1 auto; min-height: 0; margin: 0; display: flex; flex-direction: column; }
-.frame:has(.hx .glmap) .hole-map-col > .hx,
-.frame:has(.hx .glmap) .hx > .holemap-wrap { flex: 1 1 auto; min-height: 0; margin: 0; display: flex; flex-direction: column; }
-.frame:has(.hx .glmap) .holemap-wrap > .glmap { flex: 1 1 auto; min-height: 300px; }
-.frame:has(.hx .glmap) .glmap-canvas { position: absolute; inset: 0; width: auto; height: auto; min-height: 0; max-height: none; border-radius: 0; }
-.frame:has(.hx .glmap) .glmap-attrib { border-radius: 0; }
-/* Full-bleed map (no rounded corners pinched against the screen edge). */
-.frame:has(.hx .glmap) > main.body .hole-map-col { margin-left: -8px; margin-right: -8px; }
-/* Cup: compact header + tabs, 4px rhythm, inset from the screen edge so no card edge is cut off. */
-.frame.hx-cup:has(.hx .glmap) > .hx-mstat { margin: 4px 8px; flex: 0 0 auto; padding-top: 4px; padding-bottom: 5px; }
-.frame.hx-cup:has(.hx .glmap) > .hx-seg { margin: 0 8px 4px; flex: 0 0 auto; }
-.frame.hx-cup > .hx-mstat { margin-left: 8px; margin-right: 8px; }
-.frame.hx-cup > .hx-seg { margin-left: 8px; margin-right: 8px; }
-.frame.hx-cup > .hx-seg .seg-btn { padding-top: 8px; padding-bottom: 8px; }
-.frame:has(.hx .glmap) > main.body > .seg .seg-btn { padding-top: 9px; padding-bottom: 9px; }
-@media (min-width: 1080px) {
-  /* Desktop Round: two columns; the map column spans the full height, the side column stacks at the top. */
-  .frame:has(.hx .glmap) .hole-body { grid-template-rows: repeat(29, min-content) 1fr; align-items: start; row-gap: 0; }
-  .frame:has(.hx .glmap) .hole-body > :not(.hole-map-col) { margin-bottom: 12px; }
-  .frame:has(.hx .glmap) .hole-body > .hole-map-col { position: static; grid-row: 1 / span 30; align-self: stretch; margin: 0; }
-  .frame:has(.hx .glmap) .glmap-canvas, .frame:has(.hx .glmap) .glmap-attrib { border-radius: 0 0 0 0; }
-}
-
-/* "Connecting…" / "Saving…" are a small floating pill over the map, never a full-width bar that shifts layout. */
-.frame.hx-cup > .cup-conn, .frame.hx-cup > .cup-saving { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 130px); width: max-content; max-width: calc(100vw - 32px); margin: 0;
-  padding: 5px 12px; border-radius: 999px; font-size: 12px; line-height: 1.3; text-align: center;
-  background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.28); }
-
+/* ==== OWNER-4 (the full-screen layout itself is in p16_course.css) ==== */
 /* ONE totals card, top-right, every format. In group/match scoring the rows are the score-target picker. */
 .glmap-tot { right: 8px; }
 .glmap-tot.pick { padding: 3px; gap: 1px; align-items: stretch; min-width: 0; max-width: 46%; }
@@ -4438,8 +4395,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
    landscape, small screens. Every inset reads the --sa-* custom properties (defaulting to env(safe-area-inset-*)),
    so automated tests can inject real iPhone inset values that Chromium itself never reports. ==================== */
 :root { --sa-t: env(safe-area-inset-top, 0px); --sa-r: env(safe-area-inset-right, 0px); --sa-b: env(safe-area-inset-bottom, 0px); --sa-l: env(safe-area-inset-left, 0px); }
-.hx { --hx-sb: var(--sa-b); }
-main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads the home-indicator area */
 
 /* Group / match scoring: the totals card is a compact 2-column grid of >=44x44 buttons (my side on top, the other
    side below), so all four four-ball balls stay one-tap targets without growing a bulky overlay. Grid gaps keep
@@ -4462,34 +4417,11 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .glmap-top { left: calc(8px + var(--sa-l)); right: calc(56px + var(--sa-r)); }
 .hx-info, .shots-sheet { left: calc(10px + var(--sa-l)); right: calc(10px + var(--sa-r)); }
 .glmap-attrib { padding-left: calc(10px + var(--sa-l)); padding-right: calc(10px + var(--sa-r)); }
-.frame:has(.hx .glmap) > .topbar { padding-top: calc(9px + var(--sa-t)); padding-left: calc(20px + var(--sa-l)); padding-right: calc(20px + var(--sa-r)); }
-.frame:has(.hx .glmap) > main.body { padding-left: calc(8px + var(--sa-l)); padding-right: calc(8px + var(--sa-r)); }
-.frame:has(.hx .glmap) > main.body .hole-map-col { margin-left: calc(-8px - var(--sa-l)); margin-right: calc(-8px - var(--sa-r)); }
-.frame:has(.hx .glmap) > nav.tabs { padding-left: calc(12px + var(--sa-l)); padding-right: calc(12px + var(--sa-r)); }
 .tabs { padding-bottom: calc(3px + var(--sa-b)); }
-.frame.hx-cup:has(.hx .glmap) > .hx-mstat { margin: calc(4px + var(--sa-t)) calc(8px + var(--sa-r)) 4px calc(8px + var(--sa-l)); }
-.frame.hx-cup:has(.hx .glmap) > .hx-seg { margin-left: calc(8px + var(--sa-l)); margin-right: calc(8px + var(--sa-r)); }
 
 /* Small phones (iPhone SE 1st gen, 320 wide): the full map attribution fits on one line, never truncated. */
 @media (max-width: 359px) { .glmap-attrib { font-size: 9px; letter-spacing: 0; padding-left: calc(6px + var(--sa-l)); padding-right: calc(6px + var(--sa-r)); } }
 
-/* Short viewports (landscape phone, keyboard-shrunk windows): the map takes whatever height is left instead of a
-   300px floor that pushed the dock and the attribution off the bottom. */
-@media (max-height: 560px) { .frame:has(.hx .glmap) .holemap-wrap > .glmap { min-height: 0; } }
-/* Landscape phone: the playing view uses the full width; the distance panel takes the upper-left column, the hole
-   header sits between it and the gear, and the dock is centred between the panel and the totals card. */
-@media (orientation: landscape) and (max-height: 500px) {
-  .gs:has(.hx .glmap) > .frame:has(.hx .glmap) { max-width: none; }
-  .frame:has(.hx .glmap) > .topbar { padding-top: calc(6px + var(--sa-t)); padding-bottom: 0; }
-  .frame:has(.hx .glmap) .kbd-hint { display: none; }   /* a phone on its side is still touch: no keyboard legend */
-  .frame:has(.hx .glmap) > main.body > .seg .seg-btn, .frame.hx-cup:has(.hx .glmap) > .hx-seg .seg-btn { padding-top: 6px; padding-bottom: 6px; }
-  .frame:has(.hx .glmap) > nav.tabs button { padding-top: 3px; padding-bottom: 3px; }
-  .glmap-panel { top: 8px; }
-  .glmap-top { left: calc(132px + var(--sa-l)); right: calc(60px + var(--sa-r)); max-width: 420px; }
-  .glmap-tot { top: 60px; }
-  .hx-info { top: 8px; max-height: calc(100% - 40px); overflow-y: auto; }
-  .shots-sheet { max-height: calc(100% - 140px); }
-}
 /* ==== end WS-A2 ==== */
 
 /* WS-SV — score/statistic integrity: the unresolved "putts exceed strokes — fix" cell flag, the staged-strokes
@@ -5106,11 +5038,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 /* map overlays under the hole header: follow its real bottom edge (set by HoleMapGL), 70px is the floor */
 .glmap-panel, .glmap-tot { top: max(70px, var(--gm-top-b, 70px)); }
 .holenav-suggest.sat { top: max(70px, var(--gm-top-b, 70px)); }
-@media (orientation: landscape) and (max-height: 500px) {
-  .glmap-panel { top: 8px; }
-  .glmap-tot { top: max(60px, var(--gm-top-b, 60px)); max-width: 40%; }
-  .glmap-tot.pick { max-width: 40%; }
-}
 /* Cup not found / unreachable (was an endless spinner) */
 .cup-missing { margin: 16px; padding: 22px 18px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--ink); }
 .cup-missing > b { font-size: 18px; font-weight: 800; }
@@ -5152,10 +5079,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .statstrip .fwb, .statstrip .pbtn { width: 44px; height: 44px; border-radius: 11px; }
 .statstrip { gap: 12px; flex-wrap: wrap; }
 .statgrp { gap: 4px; }
-/* The course-capture map (no hole map yet: "Place the Green") sits ABOVE the diagram scoring cards. The full-height
-   playing-map rules collapsed its column to 0 px, so the 300 px map was painted over the golfers' cards. With
-   scoring cards in the hole body, the map keeps its own height and the cards scroll below it. */
-.frame:has(.hx .glmap) .hole-body:has(> .cards), .frame:has(.hx .glmap) .hole-body:has(> .cards) > .hole-map-col { flex: 0 0 auto; }
 /* OWNER5B end */
 /* INTEL8 — unconfirmed cross-format associations in the Live Course summary */
 .inav-unsure { padding:8px 10px; border:1px dashed var(--line); border-radius:10px; }
@@ -5380,7 +5303,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 /* The hole view's wrapper is layout-neutral (display: contents) so the OWNER-4 full-height rules still see the same
    flex children; the direct-child rule they relied on is mirrored for the wrapper's children. */
 .perf8-holekeep { display: contents; }
-.frame:has(.hx .glmap) > main.body > .perf8-holekeep > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
 /* PERF8 end */
 
 /* MODAL9 — shared popup / sheet / dialog contract (Package 9 A5/A6). Token-based only, so the Coastal / Apex
@@ -5541,8 +5463,6 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 .glmap-fail .glmap-fail-none { position: absolute; left: 20px; right: 20px; top: 40%; text-align: center; font-weight: 600; }
 .glmap-fail .gsl-imgchip { max-width: calc(100% - 16px); font-size: 12px; padding-left: 12px; gap: 6px; }
 .gsl-imgchip button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--map-overlay-line); background: transparent; color: inherit; font-weight: 700; }
-/* round-open stability: the sync pill keeps one width while "···" becomes "LIVE" (PERF8 measured CLS ~0.08 from it) */
-.topbar-right .live { min-width: 62px; justify-content: center; box-sizing: border-box; }
 /* Narrow phones with enlarged text: three 44px controls + the sync chip must fit beside the mark without clipping. */
 @media (max-width: 420px) { .topbar-right { gap: 6px; } .topbar { gap: 8px; } .topbar > .mark { min-width: 0; } }
 /* the hole view's reserved frame while the hole map is still coming (no header, no below-map cards that then vanish) */
@@ -6844,15 +6764,7 @@ button.fr-who { cursor: pointer; }
 @media (min-width: 1080px) {
   .hole-body:not(:has(.glmap, .holemap, .cm-gl, .gsl-holewait)) { display: flex; flex-direction: column; max-width: 560px; margin-left: auto; margin-right: auto; }
   .hole-body:not(:has(.glmap, .holemap, .cm-gl, .gsl-holewait)) > .hole-map-col { position: static; order: -1; }
-  /* the satellite view scores in its own dock: with no cards beside it the map takes the whole frame */
-  .frame:has(.hx .glmap) .hole-body:not(:has(> .cards)) { display: flex; flex-direction: column; }
-  .frame:has(.hx .glmap) .hole-body:not(:has(> .cards)) > .hole-map-col { position: static; }
-  /* the keyboard legend moves up into the brand row (the map then reaches the bottom navigation: no band under it) */
-  .frame:has(.hx .glmap) .hole-body:not(:has(> .cards)) > .kbd-hint { position: absolute; top: 20px; left: 124px; margin: 0; flex-wrap: nowrap; white-space: nowrap; max-width: calc(100% - 430px); overflow: hidden; }
 }
-
-/* 6. Low power: the round's tab bar is opaque (blur is off in this appearance, so rows showed through it). */
-:root[data-appearance="apex-low"] .tabs { background: var(--cream); }
 
 /* 7. Home clears the home indicator at the end of its scroll: held by the one ".frame.home" rule in the personal
    block below, which reserves the inset on every flowing screen (Home, History, Statistics, the Cup and league lists). */
@@ -6865,17 +6777,6 @@ button.fr-who { cursor: pointer; }
 textarea.cc-nameinput { resize: none; overflow: hidden; display: block; line-height: 1.3; font-family: inherit; min-height: 44px; box-sizing: border-box; padding-top: 12px; padding-bottom: 12px; }
 .gm-navmid .gm-hn b { margin-top: 5px; }   /* the HOLE label and its number no longer touch */
 
-/* 10. A phone on its side: the brand row and the Hole | Scorecard switch share one line, so the map gets the height
-   back (the hole was a 55 pt strip between its header and the dock). */
-@media (orientation: landscape) and (max-height: 500px) {
-  .frame:has(.hx .glmap) > main.body > .seg { position: fixed; z-index: 6; top: calc(2px + var(--sa-t)); left: calc(104px + var(--sa-l)); right: calc(268px + var(--sa-r)); margin: 0; }
-  .frame:has(.hx .glmap) > main.body > .seg .seg-btn { min-height: 44px; padding-top: 0; padding-bottom: 0; }
-  .frame:has(.hx .glmap) > .topbar { padding-bottom: 4px; }
-  /* no WebGL / imagery notice: beside the hole (left column, under the yardages), never over the header */
-  .glmap .gsl-imgchip { left: calc(10px + var(--sa-l)); right: auto; transform: none; top: auto; bottom: 22px; width: 118px; max-width: 118px; flex-direction: column; align-items: stretch; text-align: center; white-space: normal; border-radius: 14px; padding: 5px 6px; gap: 2px; }
-  .glmap .gsl-imgchip > span { font-size: 12px; line-height: 1.15; }
-  .glmap-fail .glmap-plain { top: var(--gm-top-b, 60px); height: calc(var(--gm-dock-t, 60vh) - var(--gm-top-b, 60px) - 6px); }
-}
 /* 11. A full-screen wait is never a dead end: Home is offered once the wait is noticeable (3 s), well before the
    "taking longer than usual" state at 12 s. An installed iPhone app has no browser Back to fall on. */
 .gsl-early { margin-top: 6px; }
@@ -7636,5 +7537,5 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 .bagf-shots li button { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--mut); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .bag-shots { margin-top: 14px; } .bag-shots > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-size: 14px; color: var(--mut); } .bag-shots > .bag-early { flex-wrap: wrap; justify-content: flex-end; padding: 10px 0; } .bag-early > span { flex: 1 1 100%; } .bag-shots .ghostbtn { border-radius: 12px; flex: none; width: auto; min-height: 44px; margin: 0; padding: 0 14px; border: 1px solid var(--line); color: var(--ink); }
 .bag-claim { margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; } .bag-claim p { margin: 0 0 12px; font-size: 14.5px; } .bag-claim > div { display: flex; gap: 10px; } .bag-claim button { flex: 1; width: auto; min-height: 44px; margin: 0; } .bag-claim .ghostbtn { border-radius: 12px; border: 1px solid var(--line); color: var(--ink); }
-.cad-shots { font-size: 13.5px; color: var(--mut); }
+.cad-shots { font-size: 13.5px; color: var(--mut); margin-top: 6px; }
 .cad-shots a { color: var(--pine); font-weight: 650; text-underline-offset: 2px; }
