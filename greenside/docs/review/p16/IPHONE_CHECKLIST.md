@@ -54,6 +54,22 @@
 | 22 | Smart Caddie on a hole with water behind a bunker | It never suggests a club that finishes in the water. If nothing is safe it says so |
 | 23 | Set a target, hit, walk back past where you stood, mark | The distance is kept. Nothing is said about left or right |
 
+## Hole View refinements
+
+**Not live yet.** For after the owner's release. 1 to 4 can be done at home, 5 to 9 need a course.
+
+| # | Do this | It passes if |
+|---|---|---|
+| 1 | At home, open a hole and turn on Show my distance | The tee's own distances, "From mapped tee", and how far away you are. No thousands of yards |
+| 2 | Track my shots, then Mark | One line says shots can be marked at the course. Nothing is recorded |
+| 3 | Look at the very top, in Safari and in the installed app, light and dark | Dark behind the clock, no white strip, the clock can be read. If it is still white, send a picture and the iOS version |
+| 4 | Go to the Scorecard, Home and back | Those screens look as they did |
+| 5 | On the course, Track my shots | A small section under the distances, the same width. The hole can be seen |
+| 6 | Tap the club, turn the wheel, tap Mark | The club under the line is the one recorded. The button turns green and says Marked |
+| 7 | Next hole, then close GS2 and open it | The same club |
+| 8 | Undo | The last shot goes, the club stays |
+| 9 | Hit one far off the fairway | Your distances are still from you |
+
 ## Phase B: tracked shots
 
 **Live since 2026-12-29.** Load the new version first, as above. About 20 minutes, most of it on a course. Phase A's list above still applies.
@@ -61,7 +77,7 @@
 | # | Do this | It passes if |
 |---|---|---|
 | 1 | Play a hole without touching Track my shots | Nothing asks you to. Nothing is different from today |
-| 2 | On a tee, turn on Show my distance, walk to your ball, then Track my shots, choose the club, Mark | The distance is from where you stood. One line says shots save to your account and only you see them, once |
+| 2 | On a tee, turn on Show my distance, walk to your ball, then Track my shots, choose the club, Mark | The distance is from where you stood. Settings, About distances and shots, says who sees them |
 | 3 | Mark one more, then Undo | It leaves the list and does not come back when you reopen the hole |
 | 4 | Turn on airplane mode, mark a shot, close GS2, open it, turn airplane mode off | The shot is still there |
 | 5 | My Bag, after five shots with one club | "Tracked", a distance and Learning. Your own numbers have not changed |

@@ -183,7 +183,7 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
   ok(Math.abs(v.center - 343) <= 6, `${w}: center distance now measured from the White box ≈343 (${v.center})`);
   if (w === 390) {
     await v.pg.click(".glmap-gearbtn"); await v.pg.waitForTimeout(150);
-    await v.pg.locator(".glmap-menu button", { hasText: "About these yardages" }).click().catch(() => {});
+    await v.pg.locator(".glmap-menu button", { hasText: "About distances and shots" }).click().catch(() => {});
     const info = await v.pg.locator(".hx-info").textContent().catch(() => "");
     ok(/White tee box/.test(info) && /confirmed/.test(info), `about-yardages explains the confirmed origin ("${info.slice(0, 140)}")`);
   }

@@ -106,7 +106,7 @@ const strokesText = (who: string, n: number) => `${who} ${n > 0 ? (who === "You"
 
 const NOT_SHOWN: OnMap = { spread: false, hazards: false };
 
-export default function HoleMapGL({ arcs, onAimed, tray, hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
+export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean; standing?: HoleStandingProps };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null };
@@ -146,6 +146,8 @@ export default function HoleMapGL({ arcs, onAimed, tray, hole, me, nav, track, p
   onAimed?: (ll: LL) => void;             // the golfer set the target themselves (a tap, or the end of a drag)
   arcs?: boolean;                         // the golfer wants distance arcs on the hole
   tray?: ReactNode;                       // what this hole asks or says, above the score bar
+  shot?: ReactNode;                       // Track Shot, directly under the distances, while the golfer has it open
+  away?: string | null;                   // how far the golfer is from this course when they are not at it ("38 mi"): `me` is null then
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -557,7 +559,7 @@ export default function HoleMapGL({ arcs, onAimed, tray, hole, me, nav, track, p
     const q = (s: string) => root.querySelector(s) as HTMLElement | null, vars = (root.closest(".holemap-wrap") as HTMLElement | null || root).style; // the sheets beside the map read them too
     const set = () => {
       if (!root.offsetHeight) return;   // parked under the Scorecard: what was measured still stands
-      const top = q(".glmap-top"), panel = q(".glmap-panel"), tot = q(".glmap-tot"), bar = q(".glmap-dock"), tray = q(".glmap-tray");
+      const top = q(".glmap-top"), panel = q(".glmap-left"), tot = q(".glmap-tot"), bar = q(".glmap-dock"), tray = q(".glmap-tray");
       const dock = tray && tray.offsetHeight > 0 ? tray : bar || q(".glmap-attrib");   // the highest thing standing at the bottom
       vars.setProperty("--gm-bar-h", `${bar ? Math.round(bar.offsetHeight) : -6}px`);
       // The two edges first: the panel and the imagery chip are placed from them, and are measured just below.
@@ -565,19 +567,20 @@ export default function HoleMapGL({ arcs, onAimed, tray, hole, me, nav, track, p
       if (dock) vars.setProperty("--gm-dock-t", `${Math.round(dock.offsetTop)}px`);   // LOAD9 — the imagery chip sits just above the dock
       // A short map (small phone, larger text, landscape) makes the panel shorter rather than letting it run into what is
       // below it: first the captions step aside and the caddie keeps its plays-like and club ("tight"); only when that
-      // still does not fit does the caddie go too ("tightest"). Each size is measured before anything is painted.
+      // still does not fit does the caddie go too ("tightest"), and with Track Shot open under it on the smallest phones the
+      // distance to the center stands alone ("least"). Each size is measured before anything is painted.
       if (panel && dock) {
         const below = [dock, bar, q(".gsl-imgchip"), root.closest(".frame")?.querySelector(".oc-nav") as HTMLElement | null].filter((e): e is HTMLElement => !!e && e.offsetHeight > 0 && e.getBoundingClientRect().left < panel.getBoundingClientRect().right).map((e) => e.getBoundingClientRect().top - root.getBoundingClientRect().top);
         const limit = Math.min(root.clientHeight - 28, ...below), fits = () => panel.offsetTop + panel.offsetHeight + 8 <= limit;
-        root.classList.remove("gm-tight", "gm-tightest");
-        if (!fits()) { root.classList.add("gm-tight"); if (!fits()) root.classList.add("gm-tightest"); }
+        root.classList.remove("gm-tight", "gm-tightest", "gm-least");
+        if (!fits()) { root.classList.add("gm-tight"); if (!fits()) root.classList.add("gm-tightest"); if (!fits() && q(".glmap-shot")) root.classList.add("gm-least"); }
       }
       if (panel && panel.offsetWidth) vars.setProperty("--gm-panel-r", `${Math.round(panel.offsetLeft + panel.offsetWidth)}px`);
       if (tot) vars.setProperty("--gm-tot-w", `${Math.round(tot.offsetWidth)}px`);
     };
     set();
     const ro = new ResizeObserver(set);
-    [root, q(".glmap-top"), q(".glmap-panel"), q(".glmap-tot"), q(".glmap-dock"), q(".glmap-tray"), root.closest(".frame")?.querySelector(".oc-nav") as HTMLElement | null, root.closest(".frame")?.querySelector(".oc-head") as HTMLElement | null].forEach((e) => { if (e) ro.observe(e); });
+    [root, q(".glmap-top"), q(".glmap-left"), q(".glmap-tot"), q(".glmap-dock"), q(".glmap-tray"), root.closest(".frame")?.querySelector(".oc-nav") as HTMLElement | null, root.closest(".frame")?.querySelector(".oc-head") as HTMLElement | null].forEach((e) => { if (e) ro.observe(e); });
     return () => ro.disconnect();
   }, [!!nav, hasTot, capture, imagery]);
 
@@ -705,12 +708,14 @@ export default function HoleMapGL({ arcs, onAimed, tray, hole, me, nav, track, p
   // target, recommend for THAT distance instead (memo §2). Suggestion belongs to the viewer (their own bag).
   const [recOpen, setRecOpen] = useState(false);
   const [onMap, setOnMap] = useState<OnMap>(NOT_SHOWN); useEffect(() => { setOnMap(NOT_SHOWN); }, [nav?.num]); // what was asked for on one hole is not carried to the next
-  // The distance panel is a line or two longer while hazards or a shot range are drawn. If it then stands on the hole, the hole moves clear of it, unless the golfer has moved the map.
-  useEffect(() => {
-    if (!onMap.hazards && !onMap.spread) return; const map = mapRef.current, a = playRef.current, el = wrapRef.current?.parentElement as HTMLElement | null; if (!map || !a || a.basis === "tee-only" || userMovedRef.current) return;
-    const c = map.getCenter(), t = map.getContainer(); if (!inTheClear(a, t.clientWidth, t.clientHeight, { center: [c.lng, c.lat], zoom: map.getZoom() }, measurePanels(el))) applyPlaying(true);
+  // The distance panel is a line or two longer while hazards or a shot range are drawn, and Track Shot stands under it while it is open. If either then
+  // stands on the hole, the hole moves clear of it, unless the golfer has moved the map. Measured a frame later, once the panel has its final size.
+  useEffect(() => { if (!onMap.hazards && !onMap.spread && !shot) return; const f = requestAnimationFrame(() => {
+    const map = mapRef.current, a = playRef.current, el = wrapRef.current?.parentElement as HTMLElement | null; if (!map || !a || a.basis === "tee-only" || userMovedRef.current) return;
+    const c = map.getCenter(), t = map.getContainer(); if (!inTheClear(a, t.clientWidth, t.clientHeight, { center: [c.lng, c.lat], zoom: map.getZoom() }, measurePanels(el))) applyPlaying(true); });
+    return () => cancelAnimationFrame(f);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onMap]);
+  }, [onMap, !!shot]);
   const recDist = recommendationDistance(td, gd.center);
   const flip = (p: LL | null | undefined): [number, number] | null => (p ? [p[1], p[0]] : null);
   const advice = useCaddie(capture ? null : caddie, { hole: hole as any, num: nav?.num ?? 0, from: flip(originLL), me: me && meLL ? { ll: [me.lat, me.lng], acc: me.acc } : null,
@@ -839,12 +844,15 @@ export default function HoleMapGL({ arcs, onAimed, tray, hole, me, nav, track, p
 
       {/* §2 layout (per owner-approved mockup) — narrow upper-left: B/C/F distances, then a Suggested club
           block. Total sits upper-right; score/fairway/putts live in the full-width bottom dock. */}
-      <div className="glmap-panel" ref={panelRef} style={capture ? { display: "none" } : undefined}>
+      <div className="glmap-left" style={capture ? { display: "none" } : undefined}>
+      <div className="glmap-panel" ref={panelRef}>
         <div className="gp-dist">
           {gd.back != null && <div className="dist-row" data-testid="dist-back"><span>B</span><b>{dShow(gd.back)}</b></div>}
           <div className="dist-row hi" data-testid="dist-center"><span>C</span><b>{dShow(gd.center)}</b></div>
           {gd.front != null && <div className="dist-row" data-testid="dist-front"><span>F</span><b>{dShow(gd.front)}</b></div>}
           <div className="dist-cap">{distCap}</div>
+          {/* GPS is on and right, and the golfer is miles from here: these are the tee's numbers, not theirs */}
+          {away && <div className="dist-away" data-testid="dist-away"><span className="sr-only">You are </span>{away} away</div>}
         </div>
         {/* Target distance — shown whenever a target is dragged, INDEPENDENT of My Bag / club advice (its
             removal had hidden it for golfers without a bag). Big yardage to the target + remaining-to-green. */}
@@ -857,6 +865,8 @@ export default function HoleMapGL({ arcs, onAimed, tray, hole, me, nav, track, p
         {/* P13 I — the caddie: plays-like and a club, one tap from the reasons. */}
         <CaddieBlock v={advice} hasBag={!!caddie?.bag.length} onOpen={() => setRecOpen(true)} />
         {advice && caddie && <CaddieLegend v={advice} show={onMap} onHide={() => setOnMap(NOT_SHOWN)} />}
+      </div>
+      {shot}
       </div>
       {recOpen && advice && caddie && <CaddieSheet v={advice} c={caddie} onClose={() => setRecOpen(false)} targetLabel={td.show ? "to your target" : "to the center"} onMap={onMap} setOnMap={setOnMap} />}
       {ready && advice && !capture && (onMap.spread || onMap.hazards) && <CaddieLayer map={mapRef.current} v={advice} show={onMap} />}

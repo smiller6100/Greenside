@@ -7,7 +7,7 @@ import { advise, aimAlong, bearingOf, caddieClubs, guessLie, hazardList, hazards
 import { setMyWind, wxSource, type CourseWx } from "../../lib/useCourseWeather";
 import { estimateBag, type Club } from "../../lib/bag";
 import { offered, useMyClubs } from "../BagShots"; import { LEVEL_WORD, RELIABLE_SHOTS, sideWords, type ClubDist } from "../../lib/shotRules"; // P16-B
-import { dispDist, dispUnit } from "../../lib/prefs";
+import { dispDist, dispUnit } from "../../lib/prefs"; import { PLAY_MAX_YDS } from "../../lib/courseRange";
 
 export type CaddieProps = { bag: Club[]; wx: CourseWx | null; myWind: Wind | null; onOff?: () => void };
 export type CaddieShot = {
@@ -25,10 +25,10 @@ export function useCaddie(c: CaddieProps | null | undefined, s: CaddieShot): Cad
   // a lie the golfer set stays until they walk on (15 yards) or change hole
   const kept = mine && mine.num === s.num && (!mine.at || !s.me ? !mine.at === !s.me : ydsOf(mine.at, s.me.ll) < 15) ? mine : null;
   useEffect(() => { if (mine && !kept) setMine(null); }, [mine, kept]);
-  const reach = clubs.length ? clubs[0].total : 0, on = !!c && s.yds != null && !!s.from && !!s.target, aim: LL = !on ? [0, 0] : s.toGreen && reach && s.yds! > reach + 20 ? aimAlong(s.hole.line, s.from!, s.target!, reach) : s.target!;
+  const reach = clubs.length ? clubs[0].total : 0, on = !!c && s.yds != null && s.yds <= PLAY_MAX_YDS && !!s.from && !!s.target, aim: LL = !on ? [0, 0] : s.toGreen && reach && s.yds! > reach + 20 ? aimAlong(s.hole.line, s.from!, s.target!, reach) : s.target!;
   // The mapped trouble on this line, and (B7) in each club's own width where its misses are known. Worked out again when the golfer, the target or the bag moves.
   const [hazards, hazardsBy] = useMemo(() => (on ? [hazardsOnLine(s.from!, aim, s.hole), new Map(clubs.flatMap((x) => { const w = widthOf(spread.get(x.id) || null); return w ? [[x.id, hazardsOnLine(s.from!, aim, s.hole, w)] as const] : []; }))] : [[], new Map()]), [on, s.from?.[0], s.from?.[1], aim[0], aim[1], s.hole, clubs, spread]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!c || s.yds == null || !s.from || !s.target) return null;
+  if (!c || s.yds == null || s.yds > PLAY_MAX_YDS || !s.from || !s.target) return null; // nobody plays a shot at that distance: the number alone is shown
   const lie = kept ? kept.lie : guess.lie, lieSure = kept ? true : guess.sure;
   const rep = c.wx && !c.wx.stale ? c.wx : null; // an old report is shown, never used
   const wind: Wind | null = c.myWind || (rep && rep.windMph != null && rep.windDir != null ? { mph: rep.windMph, from: rep.windDir, gust: rep.gustMph } : rep && rep.windMph != null && rep.windMph < 3 ? { mph: 0, from: 0 } : null);

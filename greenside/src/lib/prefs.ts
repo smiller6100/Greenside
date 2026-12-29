@@ -70,10 +70,10 @@ export function resolveAppearance(a: Appearance): ResolvedAppearance {
 /** Browser chrome / status-bar colour per resolved appearance (meta theme-color). */
 export const THEME_COLOR: Record<ResolvedAppearance, string> = { coastal: "#F5F6F9", apex: "#101624", "apex-low": "#000000" };
 let current: Appearance = "coastal";
-let mqBound = false, overCourse = false;
-/** The full-screen hole is dark in every appearance: the browser's own bar goes with it while it is shown. */
+let mqBound = false, overCourse = false, ground = false;
+/** The full-screen hole is dark in every appearance: the browser's own bar, and the iPhone's status bar, go with it while it is shown. */
 const COURSE_COLOR = "#0a0d11";
-export function courseChrome(on: boolean): void { overCourse = on; paint(resolveAppearance(current)); }
+export function courseChrome(on: boolean): void { overCourse = on; ground = true; paint(resolveAppearance(current)); }
 function paint(r: ResolvedAppearance): void {
   try {
     const el = document.documentElement;
@@ -82,6 +82,10 @@ function paint(r: ResolvedAppearance): void {
     let m = document.querySelector('meta[name="theme-color"]:not([media])') as HTMLMetaElement | null;
     if (!m) { m = document.createElement("meta"); m.name = "theme-color"; document.head.appendChild(m); }
     m.content = overCourse ? COURSE_COLOR : THEME_COLOR[r];
+    // Newer iPhones do not read theme-color: Safari and an installed app take the status bar's colour from the page's own ground, which was never set, so
+    // it was white above the hole. It is the hole's dark while the hole is shown, and the screen's own colour again after it. A value is always written:
+    // iOS does not notice one being taken away. Until a hole has been opened nothing is written, and the other screens are as they were.
+    if (ground) document.body.style.backgroundColor = overCourse ? COURSE_COLOR : THEME_COLOR[r];
   } catch { /* */ }
 }
 export function applyAppearance(a: Appearance): void {

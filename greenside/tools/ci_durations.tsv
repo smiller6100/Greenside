@@ -420,3 +420,5 @@ suite	worker/p16_issues_test.mjs	10	57
 suite	worker/p16_rollback_test.mjs	16	16
 suite	worker/p16b_sync_test.mjs	7	73
 suite	worker/p16b_rollback_test.mjs	14	13
+suite	worker/p16d_range_test.mjs	1	72
+gate	ux/p16d_hole_app_test.mjs	240	445

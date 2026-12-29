@@ -4,7 +4,7 @@
 // progressive two-point mapping, hole navigation + GPS hole suggestion, the GPS control + readout, front/
 // center/back distances, the dragged target, the club recommendation from My Bag (shared eligibility rule),
 // shot tracking, the score + putts/fairway dock, the gear menu, units, offline geometry, map attribution and
-// the yardage diagnostics (gear menu "About these yardages" — never a persistent disclaimer). A format plugs in ONLY through its HoleFormatAdapter (rules + permissions).
+// the yardage diagnostics (gear menu "About distances and shots" — never a persistent disclaimer). A format plugs in ONLY through its HoleFormatAdapter (rules + permissions).
 import { diagramCredit } from "../../lib/diagramCredit";
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useOverlay } from "../../lib/overlay9"; // MODAL9
@@ -18,8 +18,9 @@ import { ADVICE_OFF_NOTE } from "../../lib/adviceRule";
 import { geometryIntegrity } from "../../lib/holeNav";
 import { associateTee, holeForTee } from "../../lib/teeAssoc";
 import { dispDist, dispUnit, courseChrome } from "../../lib/prefs";
+import { awayFromCourse, awayText } from "../../lib/courseRange"; import TrackShot from "./TrackShot";
 import { guessLie } from "../../lib/caddie"; import { GOOD_GPS_M, type Aim } from "../../lib/shotRules"; import { isCurrentFix } from "../../lib/gpsPolicy"; // P16-B
-import { noteShotEnv, parseShotKey } from "../../lib/shotStore";
+import { noteShotEnv, parseShotKey, signedIn } from "../../lib/shotStore";
 import { useHoleShots } from "./useHoleShots";
 import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
 import type { HoleFormatAdapter, CardHole } from "./types";
@@ -29,6 +30,9 @@ import type { HoleNavState } from "./useHoleNav";
 import type { HoleGps } from "./useHoleGps";
 
 const HoleMapGL = lazy(() => import("../HoleMapGL"));
+
+const ABOUT = "About distances and shots";
+const IOS = (() => { try { return CSS.supports("-webkit-touch-callout", "none"); } catch { return false; } })(); // a property only iOS and iPadOS have
 
 export interface HoleExperienceProps {
   adapter: HoleFormatAdapter;
@@ -72,9 +76,13 @@ export default function HoleExperience(p: HoleExperienceProps) {
   useEffect(() => { const d = parseShotKey(p.shotsKey.replace(/^gs:t/, "gs:")); if (d) noteShotEnv(d.round, p.shotsEnv || null, p.shotsCup); }, [p.shotsKey, p.shotsEnv, p.shotsCup]);
   const shots = useHoleShots(p.shotsKey, myBag);
   useFocusReturn(!!shots.open, gearBtn);
+  useEffect(() => { shots.say(""); }, [hole.num]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleGps = p.gpsToggle || g.toggle;
   const gpsErr = g.gpsErr || geo.saveMsg;
   const holeMap = geo.holeMap;
+  // Miles from the course (at home, on the way there) the golfer's position is right but is no place to measure a golf hole from. `here` is their
+  // position for everything on the hole: null then, so the distances, the club, the hazards, the arcs and the aim all go back to the mapped tee together.
+  const away = awayFromCourse(gps, holeMap?.available ? holeMap.holes : null), here = away != null ? null : gps;
   const lat = geo.lat, lng = geo.lng;
   // P12R3 (review) — the scorecard's distances in YARDS whatever unit the card is recorded in (a metric card recorded
   // as metres is converted once, here), so "Card N" shows the right number in either display unit and every
@@ -85,6 +93,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // `fill`: the course (or its loader) has the whole screen, with every control floating over it (src/p16_course.css).
   const wrap = (body: React.ReactNode, extra?: React.ReactNode, fill?: boolean) => (
     <div ref={(e) => { filled.current = !!e && !!fill && !p.parked; }} className={p.parked ? "hx-parked" : "hx"} data-format={a.kind} data-fill={fill || undefined} hidden={p.parked || undefined}>
+      {/* the top edge of the screen: what iOS colours its status bar from (src/p16_course.css) */}
+      {fill && !p.parked && <><div className={"hx-edge" + (IOS ? " ios" : "")} aria-hidden /><div className="hx-shade" aria-hidden /></>}
       {body}
       {extra}
     </div>
@@ -96,9 +106,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // Escape for the topmost overlay only, Back closes them instead of leaving the round. Nothing is recorded on close.
   const aims = useRef<{ num: number; key: string; l: Aim[] }>({ num: 0, key: "", l: [] }); // B4: as `stood`, in memory, for the shots of this hole
   const stood = useRef<{ num: number; ll: number[]; acc: number } | null>(null); // P16-B: held in memory only, for the shot they choose to mark
-  const infoRef = useRef<HTMLDivElement>(null), shotsRef = useRef<HTMLDivElement>(null);
+  const infoRef = useRef<HTMLDivElement>(null);
   useOverlay({ open: infoOpen && satView, onClose: () => setInfoOpen(false), panel: infoRef, lockScroll: false, trapFocus: false });
-  useOverlay({ open: !!(satView && gps && shots.open), onClose: () => shots.setOpen(false), panel: shotsRef, lockScroll: false, trapFocus: false });
   if (p.locating && (lat == null || lng == null)) return wrap(<div className="holemap-empty"><span className="spin sm" /> Finding {p.courseName || "this course"} on the map…</div>, scoringBelow);
   // LOAD9 — the satellite view reserves the map's frame with the shared branded loader while the course geometry
   // arrives (no header/cards that then vanish); the diagram presentation keeps its compact line.
@@ -145,15 +154,15 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // lines measured live from the golfer (GPS) or from the mapped tee point (start of the mapped hole line,
   // usually the back tee). OWNER-3: a material disagreement is NOT a persistent disclaimer on the playing
   // surface any more — the distance caption says "Approx. · mapped tee" (honest, one word), and the detailed
-  // card-vs-map diagnostics live behind "About these yardages" in the gear menu. Never auto-corrects.
+  // card-vs-map diagnostics live behind "About distances and shots" in the gear menu. Never auto-corrects.
   const geoRow = holeMap?.available && Array.isArray(holeMap.holes)
     ? geometryIntegrity([{ num: hole.num, par: hole.par, yards: cardYds, si: hole.si }], holeMap.holes)[0] : null;
   const assocOn = !!(teeA && teeA.origin);
   const conflict = !assocOn && geoRow?.status === "conflicting" && geoRow.mappedYds != null && geoRow.cardYds != null;
   const teeCaption = assocOn ? teeA!.label : null;
   const yardInfo = (
-    <div className="hx-info" role="dialog" aria-label="About these yardages" ref={infoRef}>
-      <div className="hx-info-hd"><span>About these yardages</span><button onClick={() => setInfoOpen(false)} aria-label="Close"><X size={18} /></button></div>
+    <div className="hx-info" role="dialog" aria-label={ABOUT} ref={infoRef}>
+      <div className="hx-info-hd"><span>{ABOUT}</span><button onClick={() => setInfoOpen(false)} aria-label="Close"><X size={18} /></button></div>
       <p><b data-testid="hx-card-dist">Card {dispDist(cardYds)} {dispUnit()}</b>{p.teeName ? ` — ${p.teeName} tees` : " — the scorecard's tee set"}. That's the official hole length.</p>
       <p>Map distances (B / C / F) are straight lines measured live <b>from you</b> once GPS is on, or from the mapped tee before that.</p>
       {assocOn
@@ -161,25 +170,27 @@ export default function HoleExperience(p: HoleExperienceProps) {
         : conflict
         ? <p className="hx-yardinfo">The mapped tee here measures <b>≈{dispDist(geoRow!.mappedYds as number)} {dispUnit()}</b> to the green — usually the back tee, so before GPS the numbers are marked <b>Approx.</b></p>
         : <p>The mapped hole agrees with the card.</p>}
+      {away != null && <p data-testid="hx-away">You are about <b>{awayText(away)}</b> from this course, so everything is measured from the mapped tee. It switches to your position when you get there.</p>}
+      <p data-testid="hx-shots"><b>Track Shot</b> marks where your ball is with GPS and builds your club distances. {signedIn() ? "Shots save to your account. Only you see them." : "Shots stay on this phone."}{a.shotsNote ? ` ${a.shotsNote}` : ""}</p>
     </div>
   );
   const holeShots = shots.shots[hole.num] || [];
   // P16-B — a drive is measured from where the golfer really played it: the spot on the tee where GPS last had them, else the
   // mapped box of their own tee. The start of the mapped hole is often another tee: shown as approximate, never learned from.
   const lieAt = (ll: [number, number], accM: number | null) => { const g = playable ? guessLie(ll, accM != null ? accM * 1.0936 : null, hm as any) : null; return g && g.sure && g.lie !== "unknown" ? g.lie : null; };
-  if (gps && playable && !holeShots.length && gps.acc != null && gps.acc <= GOOD_GPS_M && isCurrentFix({ accM: gps.acc, ts: gps.ts }, Date.now()) && guessLie([gps.lat, gps.lng], gps.acc * 1.0936, hm as any).lie === "tee") stood.current = { num: hole.num, ll: [gps.lat, gps.lng], acc: gps.acc };
+  if (here && gps && playable && !holeShots.length && gps.acc != null && gps.acc <= GOOD_GPS_M && isCurrentFix({ accM: gps.acc, ts: gps.ts }, Date.now()) && guessLie([gps.lat, gps.lng], gps.acc * 1.0936, hm as any).lie === "tee") stood.current = { num: hole.num, ll: [gps.lat, gps.lng], acc: gps.acc };
   const onTee = stood.current && stood.current.num === hole.num ? stood.current : null, mapTee = (hm as any)?.tee || null;
   const start = onTee ? { ll: onTee.ll, from: "stood" as const, acc: onTee.acc } : mapTee ? { ll: mapTee, from: assocOn ? "box" as const : "map" as const } : null;
   // B4 — a target counts as an aim only with a good, current fix of the golfer who set it; which shot it was for is decided when that shot is marked.
-  const onAimed = (t: [number, number]) => { if (!gps || gps.acc == null || gps.acc > GOOD_GPS_M || !isCurrentFix({ accM: gps.acc, ts: gps.ts }, Date.now())) return; const k = aims.current; if (k.num !== hole.num || k.key !== p.shotsKey) { k.num = hole.num; k.key = p.shotsKey; k.l = []; } k.l = [...k.l, { ll: [t[1], t[0]] as [number, number], at: [gps.lat, gps.lng] as [number, number] }].slice(-12); };
-  const mark = () => shots.mark(hole.num, gps, start, lieAt, aims.current.num === hole.num && aims.current.key === p.shotsKey ? aims.current.l : []);
+  const onAimed = (t: [number, number]) => { if (!here || !gps || gps.acc == null || gps.acc > GOOD_GPS_M || !isCurrentFix({ accM: gps.acc, ts: gps.ts }, Date.now())) return; const k = aims.current; if (k.num !== hole.num || k.key !== p.shotsKey) { k.num = hole.num; k.key = p.shotsKey; k.l = []; } k.l = [...k.l, { ll: [t[1], t[0]] as [number, number], at: [gps.lat, gps.lng] as [number, number] }].slice(-12); };
+  const mark = () => away != null ? shots.refuse(`You are ${awayText(away)} from this course. Shots can be marked there.`) : shots.mark(hole.num, gps, start, lieAt, aims.current.num === hole.num && aims.current.key === p.shotsKey ? aims.current.l : []);
   const undo = () => shots.undo(hole.num);
   const toolsMenu = (
     <>
       <button className={gps ? "on" : ""} onClick={toggleGps}><MapPin size={16} />{gps ? "Stop GPS tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}</button>
       {a.menuExtras}
       {satView && playable && <button role="switch" aria-checked={arcsOn} data-testid="arcs-toggle" onClick={toggleArcs}><Radius size={16} />Distance arcs<i className={"gm-sw" + (arcsOn ? " on" : "")} aria-hidden /></button>}
-      <button onClick={() => setInfoOpen(true)}><Info size={16} />About these yardages</button>
+      <button onClick={() => setInfoOpen(true)}><Info size={16} />{ABOUT}</button>
       {a.adviceRestricted ? <p className="gm-note" data-testid="advice-off">{ADVICE_OFF_NOTE}</p>
         : <button className={clubRecOn ? "on" : ""} aria-pressed={clubRecOn} onClick={toggleClubRec}><Target size={16} />{clubRecOn ? "Turn off Smart Caddie" : "Turn on Smart Caddie"}</button>}
       {gps && <button className={shots.open ? "on" : ""} onClick={() => shots.setOpen((o) => !o)}><Target size={16} />{shots.open ? "Hide shot tracking" : "Track my shots"}{holeShots.length > 0 ? ` · ${holeShots.length}` : ""}</button>}
@@ -202,7 +213,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
             onSaveHole={(ends) => geo.saveHole(hole.num, hole.par, ends)}
             onSkip={() => geo.skip(hole.num)} nav={navProp} /></Suspense>
         : satView
-          ? <Suspense fallback={fallback}><HoleMapGL key="holemap-sat" hole={hm as any} me={gps} saving={geo.saving}
+          ? <Suspense fallback={fallback}><HoleMapGL key="holemap-sat" hole={hm as any} me={here} away={away != null ? awayText(away) : null} saving={geo.saving}
               nav={navProp}
               track={a.track}
               players={a.players}
@@ -213,10 +224,11 @@ export default function HoleExperience(p: HoleExperienceProps) {
               trackFor={a.trackFor}
               menu={toolsMenu}
               tray={tray} onAimed={onAimed} arcs={arcsOn}
+              shot={gps && shots.open ? <TrackShot hole={hole.num} clubs={shots.clubs} selected={shots.sel} onSelect={shots.setSel} shots={holeShots} onMark={mark} onUndo={undo} onClose={() => shots.setOpen(false)} /> : null}
               onAdjust={a.canScore ? a.onAdjust : undefined}
               onScorePar={a.canScore ? a.onScorePar : undefined}
               scorePending={a.scorePending} /></Suspense>
-          : <HoleMap hole={hm as any} me={gps} others={p.others} weather={recOn && sky.wx && sky.wx.windMph != null && sky.wx.windDir != null && sky.wx.tempF != null ? { tempF: sky.wx.tempF, windMph: sky.wx.windMph, windDir: sky.wx.windDir, gustMph: sky.wx.gustMph ?? 0 } : undefined} shots={holeShots} />}
+          : <HoleMap hole={hm as any} me={here} others={p.others} weather={recOn && sky.wx && sky.wx.windMph != null && sky.wx.windDir != null && sky.wx.tempF != null ? { tempF: sky.wx.tempF, windMph: sky.wx.windMph, windDir: sky.wx.windDir, gustMph: sky.wx.gustMph ?? 0 } : undefined} shots={holeShots} />}
       {infoOpen && !capture && satView && yardInfo}
       {/* B-4 — GPS hole suggestion. Advisory only; tap to jump or dismiss (never re-offered this round). */}
       {nav.suggestion != null && !capture && (
@@ -227,12 +239,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
           <button className="hns-x" aria-label="dismiss" onClick={() => nav.dismiss(nav.suggestion as number)}><X size={14} /></button>
         </div>
       )}
-      {satView && gps && shots.open && !capture && (
-        <div className="shots-sheet" role="dialog" aria-label="Shot tracking" ref={shotsRef}>
-          <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => shots.setOpen(false)} aria-label="Close"><X size={18} /></button></div>
-          <ShotTracker clubs={shots.clubs} selected={shots.sel} onSelect={shots.setSel} shots={holeShots} onMark={mark} onUndo={undo} note={shots.msg} />
-          {a.shotsNote && <div className="hm-note">{a.shotsNote}</div>}
-        </div>
+      {satView && shots.msg && !capture && (
+        <div className="shot-say oc-note" role="status" data-testid="shot-say">{shots.msg}</div>
       )}
       {hasHole && !capture && !satView && (<>
         {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
@@ -245,6 +253,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
         <button className={`locbtn ${gps ? "on" : ""}`} onClick={toggleGps}>
           <MapPin size={15} />{gps ? "Stop tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}
         </button>
+        {away != null && <div className="hm-note" data-testid="diagram-away">You are {awayText(away)} away. Distances are from the mapped tee.</div>}
         {gps && <div className={`gps-acc ${g.accState}`}>{g.modeLabel}{gps.acc != null && g.mode !== "last-known" ? ` · ±${Math.round(gps.acc)}m` : ""}</div>}
         {a.diagramExtras}
         {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}

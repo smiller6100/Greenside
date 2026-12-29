@@ -42,8 +42,8 @@ export default function CaddieLayer({ map, v, show }: { map: maplibregl.Map | nu
       // the measured points of the labels that show, and of no others
       (map.getSource("hz-edge") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: dots.flatMap((h) => [...(h.reach ? [h.near] : []), h.far].map((p) => ({ type: "Feature" as const, properties: {}, geometry: { type: "Point" as const, coordinates: flip(p) } }))) });
     };
-    tidy(); map.on("moveend", tidy);
-    return () => { map.off("moveend", tidy); for (const m of marks) m.remove(); try { if (map.getLayer("hz-edge")) map.removeLayer("hz-edge"); if (map.getSource("hz-edge")) map.removeSource("hz-edge"); } catch { /* the map is gone */ } };
+    tidy(); map.on("moveend", tidy); const side = canvas.closest(".holemap-wrap")?.querySelector(".glmap-left"), ro = side && typeof ResizeObserver !== "undefined" ? new ResizeObserver(tidy) : null; if (side) ro?.observe(side); // Track Shot opened or put away
+    return () => { ro?.disconnect(); map.off("moveend", tidy); for (const m of marks) m.remove(); try { if (map.getLayer("hz-edge")) map.removeLayer("hz-edge"); if (map.getSource("hz-edge")) map.removeSource("hz-edge"); } catch { /* the map is gone */ } };
   }, [map, haz]);
   return null;
 }

@@ -405,7 +405,7 @@ async function auditView(label, pg, errs, { expectHole = 8, wantPutts = true, ca
   // nothing it is not showing. (The Esri credit with imagery drawn is asserted in ux/prem_golfer_app_test.mjs
   // "hole_mapped" and ux/gap1_holeview_app_test.mjs.)
   ok(txt.trim() === "© OpenStreetMap", `${label}: attribution credits OpenStreetMap and no imagery that is not shown ("${txt.trim()}")`);
-  for (const sel of [".glmap-dock", ".glmap-panel", ".glmap-tot", ".glmap-top", ".glmap-gear", ".holenav-suggest", ".shots-sheet"]) {
+  for (const sel of [".glmap-dock", ".glmap-panel", ".glmap-tot", ".glmap-top", ".glmap-gear", ".holenav-suggest", ".glmap-shot"]) {
     const b = await box(pg, sel); if (b) ok(!inter(at, b), `${label}: ${sel} does not overlap the attribution`);
   }
   const topHit = await pg.evaluate(() => { const el = document.querySelector(".glmap-attrib"); if (!el) return false; const r = el.getBoundingClientRect(); return [0.1, 0.5, 0.9].every((f) => { const t = document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2); return !!t && (t === el || el.contains(t)); }); });
@@ -422,7 +422,7 @@ async function auditInteractive(label, pg) {
   ok(/\d+/.test(tgt) && /to green/.test(tgt), `${label}: dragged-target distance + remaining to green ("${tgt}")`);
   // yardage diagnostics live behind the gear menu (Hole 8: card 343 vs map ~409)
   await pg.click(".glmap-gearbtn"); await pg.waitForTimeout(150);
-  await pg.locator(".glmap-menu button", { hasText: "About these yardages" }).click().catch(() => {});
+  await pg.locator(".glmap-menu button", { hasText: "About distances and shots" }).click().catch(() => {});
   await pg.waitForTimeout(200);
   const info = (await pg.locator(".hx-info").innerText().catch(() => "")).replace(/\s+/g, " ");
   ok(/Card 343 yds/.test(info) && /White tees/.test(info) && /≈409 yds/.test(info), `${label}: card-vs-map diagnostics behind the gear menu ("${info.slice(0, 70)}…")`);
@@ -432,12 +432,14 @@ async function auditInteractive(label, pg) {
   ok(cap === "From you", `${label}: GPS on -> distances measured from you ("${cap}")`);
   await pg.click(".glmap-gearbtn"); await pg.waitForTimeout(150);
   const items = (await pg.locator(".glmap-menu").innerText().catch(() => "")).replace(/\s+/g, " ");
-  ok(/Recenter hole/.test(items) && /Stop GPS tracking/.test(items) && (/tournament/i.test(label) ? /Club suggestions are off/ : /Smart Caddie/).test(items) && /Track my shots/.test(items) && /About these yardages/.test(items), `${label}: same gear-menu tools (${items})`);
+  ok(/Recenter hole/.test(items) && /Stop GPS tracking/.test(items) && (/tournament/i.test(label) ? /Club suggestions are off/ : /Smart Caddie/).test(items) && /Track my shots/.test(items) && /About distances and shots/.test(items), `${label}: same gear-menu tools (${items})`);
   await pg.locator(".glmap-menu button", { hasText: "Track my shots" }).click().catch(() => {});
   await pg.waitForTimeout(250);
-  ok((await pg.locator(".shots-sheet .markbtn").count()) === 1, `${label}: shot tracking sheet with Mark button`);
-  ok((await pg.locator(".shots-sheet .clubchip", { hasText: "7 Iron" }).count()) === 1, `${label}: shot tracking uses My Bag clubs`);
-  await pg.click(".shots-sheet-hd button").catch(() => {});
+  ok((await pg.locator(".glmap-shot [data-testid=shot-mark]").count()) === 1 && (await pg.locator(".glmap-shot [role=option]").count()) === 0, `${label}: Track Shot with one Mark button, and no list of clubs until asked`);
+  await pg.click("[data-testid=shot-club]"); await pg.locator("[data-testid=club-wheel]").waitFor();
+  ok((await pg.locator(".glmap-shot [role=option]", { hasText: "7 Iron" }).count()) === 1, `${label}: shot tracking uses My Bag clubs`);
+  await pg.keyboard.press("Escape"); await pg.locator("[data-testid=club-wheel]").waitFor({ state: "detached" });
+  await pg.click('[aria-label="Close Track Shot"]');
 }
 // Use the shared editor: putts + fairway; returns what the editor showed.
 async function editorStats(label, pg, { putts = 2, fw = "missed left", par3 = false, team = false } = {}) {
@@ -1044,14 +1046,14 @@ for (const [kind, format] of [["everyday"], ["cup", "singles"]]) {
   await pg.locator(".glmap-menu .glmenu-item").focus(); await pg.keyboard.press("Escape"); await pg.waitForTimeout(150);
   ok((await pg.locator(".glmap-menu").count()) === 0 && (await act()) === "Settings", `${L}: Escape closes the menu and focus returns to the gear button ("${await act()}")`);
   await pg.locator(".glmap-gearbtn").click(); await pg.waitForTimeout(150);
-  await pg.locator(".glmap-menu button", { hasText: "About these yardages" }).click(); await pg.waitForTimeout(200);
+  await pg.locator(".glmap-menu button", { hasText: "About distances and shots" }).click(); await pg.waitForTimeout(200);
   await pg.locator(".hx-info-hd button").click(); await pg.waitForTimeout(150);
-  ok((await act()) === "Settings", `${L}: closing "About these yardages" returns focus to the gear button ("${await act()}")`);
+  ok((await act()) === "Settings", `${L}: closing "About distances and shots" returns focus to the gear button ("${await act()}")`);
   await gpsOn(pg);
   await pg.locator(".glmap-gearbtn").click(); await pg.waitForTimeout(150);
   await pg.locator(".glmap-menu button", { hasText: "Track my shots" }).click(); await pg.waitForTimeout(200);
-  await pg.locator(".shots-sheet").press("Escape").catch(() => {}); await pg.locator(".shots-sheet-hd button").click().catch(() => {}); await pg.waitForTimeout(150);
-  ok((await pg.locator(".shots-sheet").count()) === 0 && (await act()) === "Settings", `${L}: closing shot tracking returns focus to the gear button ("${await act()}")`);
+  await pg.locator('[aria-label="Close Track Shot"]').click(); await pg.waitForTimeout(150);
+  ok((await pg.locator(".glmap-shot").count()) === 0 && (await act()) === "Settings", `${L}: closing shot tracking returns focus to the gear button ("${await act()}")`);
   if (kind === "cup") {
     await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.locator(".hx-ms-tap").click(); await pg.waitForTimeout(150); await pg.locator(".hx-ms-tap").click(); await pg.waitForTimeout(150);
     // STATS-CI: the toggle's name is now its visible text + a visually hidden "Show/Hide match details" (axe

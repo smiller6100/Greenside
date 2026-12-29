@@ -1,6 +1,6 @@
 // WS-A2 — physical-readiness helpers for the shared personal hole experience.
 //
-// useFocusReturn: after closing anything opened from the hole view (gear menu, "About these yardages", shot
+// useFocusReturn: after closing anything opened from the hole view (gear menu, "About distances and shots", shot
 // tracking, the outing contest sheet, group chat), keyboard / switch / screen-reader focus goes back to the
 // control that opened it. When that control no longer exists (a gear-menu item unmounts with the menu) it goes
 // to the fallback, normally the gear button. iOS Safari does not focus a button on tap, so the fallback is also

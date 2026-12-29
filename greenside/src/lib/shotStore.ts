@@ -34,6 +34,7 @@ const get = (k: string): any => { try { return JSON.parse(localStorage.getItem(k
 const set = (k: string, v: any): boolean => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 const del = (k: string) => { try { localStorage.removeItem(k); } catch { /* storage unavailable */ } };
 const acctId = (): string | null => get("gs:account")?.id || null;
+/** The club each golfer on this phone last picked in Track Shot (useHoleShots). */ export const CLUB_KEY = "gs:shotclub";
 export const signedIn = () => !!acctId();
 const syncKey = (id: string) => "gs:shotsync:" + id, readSync = (id: string): Sync => { const s = get(syncKey(id)); return { ...(s || {}), dirty: s?.dirty || {}, gone: s?.gone || {} }; }, writeSync = (id: string, s: Sync) => set(syncKey(id), s);
 const isAccount = (who: string) => who.startsWith("a_"); // account ids; a seat in a round never looks like this
@@ -188,6 +189,7 @@ export async function loadRoundShots(key: string): Promise<void> {
 /** Signing out: what the account has is taken off this phone; what was not sent yet waits under its owner, seen by no one. */
 export function forgetShots(id: string) {
   const s = readSync(id); if (s.seeded) { for (const d of docs()) if (d.who === id && !s.dirty[d.round] && !s.held?.[d.round] && !differs(s, d.round, d.key)) put(d.key, only(readShots(d.key), apart(s, d.round))); const { rows: _r, total: _t, rev: _v, ok, ...rest } = s, here = new Set(docs().filter((d) => d.who === id).map((d) => d.round)); writeSync(id, { ...rest, ok: Object.fromEntries(Object.entries(ok || {}).filter(([r]) => here.has(r))) }); }
+  try { const { [id]: _c, ...left } = get(CLUB_KEY) || {}; localStorage.setItem(CLUB_KEY, JSON.stringify(left)); } catch { /* nothing kept */ } // the club they had last picked
   if (timer) { clearTimeout(timer); timer = null; } shotsChanged();
 }
 

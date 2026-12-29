@@ -54,10 +54,11 @@ export async function onCourse({ dist = null, imagery = false } = {}) {
 
   const browser = await chromium.launch();
   /** One golfer (Sam) on one device, on the playing screen of a format. */
-  const open = async (kind, { w = 390, h = 844, mode = "coastal", hole = null, at = null, acc = 5, bag = BAG, wx = null, zoom = 1, inset = null, patchMap = null, go = true, viewer = false, storage = {}, scale = imagery ? 2 : 1 } = {}) => {
+  const open = async (kind, { w = 390, h = 844, mode = "coastal", hole = null, at = null, acc = 5, bag = BAG, wx = null, zoom = 1, inset = null, patchMap = null, go = true, viewer = false, init = null, storage = {}, scale = imagery ? 2 : 1 } = {}) => {
     const cupish = kind === "cup", rc = kind === "tournament" ? code : cupish ? cup.code : R[kind].code;
     const ctx = await app.newCtx(browser, w, h, { mode, acc: (cupish || kind === "tournament") && !viewer ? SAM : null, extra: { deviceScaleFactor: scale }, storage: { "gs:bag": JSON.stringify(bag), ...storage } });
     if (imagery) await ctx.unroute(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/);
+    if (init) await ctx.addInitScript(init);
     if (at) { await ctx.grantPermissions(["geolocation"]); await ctx.setGeolocation({ latitude: at[0], longitude: at[1], accuracy: acc }); }
     await ctx.route(/\/api\/weather/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(wx ? { ok: true, kind: "observed", at: Date.now() - 12 * 60000, ...wx } : { ok: false }) }));
     await ctx.route(/\/api\/geocode/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ lat: LAT, lng: LNG }) })); // a tournament round looks its course up by name

@@ -10,6 +10,11 @@ published before every test passed. The first two attempts each stopped at a dif
 GitHub's machine; both reproduced, both corrected on development. Checked live, read only, signed out: `tools/verify_live.sh`
 13 / 0, six screens on phone and desktop without an error. Rollback from here: `bb26492` (brings the privacy defect back). A later release rolls back to `fab7f60`.
 
+## Hole View refinements (owner, 2026-12-29): built on `claude/cool-gates-flb7v7`, NOT live
+
+Three findings from the owner's iPhone, S11 to S13 in `GS2_STABILIZATION.md`: 67,624 yards away from the course, the white strip behind the clock, the shot panel over the hole. Rules, limits and the changed
+test expectations: `docs/review/p16/PACKAGE16_PHASE_B.md`, "Hole View refinements". No server change, no new cost. **Rollback: `9d89e81`.** Open: the owner's release, then D9 on a physical iPhone.
+
 ## Package 16 Phase B, second part: the course is the screen, and the Smart Caddie completed. LIVE since 2026-12-29 19:12 UTC (`9d89e81`). PACKAGE 16 PHASE B IS CLOSED
 
 Built 2026-12-29 on `claude/cool-gates-flb7v7` on top of `340eaa9`. Full-screen hole for all five ways to play, one navigation (Leave, Scorecard, Hole), one Scorecard

@@ -1,6 +1,6 @@
 // What a label drawn on the hole must keep clear of: every floating control, the target, the golfer and the labels already there.
 export type Rect = { left: number; top: number; right: number; bottom: number };
-const PANELS = ".glmap-panel, .glmap-tot, .glmap-top, .glmap-tray > *, .glmap-dock, .glmap-attrib, .gsl-imgchip, .glmap-gearbtn, .holenav-suggest, .shots-sheet", FRAME = ".oc-nav, .oc-head .mark, .oc-head .topbar-right, .oc-head .live, .oc-notices > *";
+const PANELS = ".glmap-panel, .glmap-tot, .glmap-top, .glmap-tray > *, .glmap-dock, .glmap-attrib, .gsl-imgchip, .glmap-gearbtn, .holenav-suggest, .glmap-shot, .shot-say", FRAME = ".oc-nav, .oc-head .mark, .oc-head .topbar-right, .oc-head .live, .oc-notices > *";
 export const rectOf = (e: Element): Rect => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
 /** The rectangles in use, on the page. `hazards`: the hazard labels too. */
 export function taken(canvas: HTMLElement, hazards: boolean): Rect[] {

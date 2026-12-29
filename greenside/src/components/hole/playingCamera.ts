@@ -133,7 +133,7 @@ export function measurePlayingPad(mapEl: HTMLElement | null): Pad {
  *  the score bar with what stands above it, and the navigation. */
 export function measurePanels(mapEl: HTMLElement | null): Box[] {
   if (!mapEl) return []; const mr = mapEl.getBoundingClientRect(), nav = mapEl.closest(".frame")?.querySelector(".oc-nav");
-  return [...[".glmap-top", ".glmap-panel", ".glmap-tot", ".glmap-tray", ".glmap-dock"].map((s) => mapEl.querySelector(s)), nav].map((e) => e?.getBoundingClientRect()).filter((r): r is DOMRect => !!r && r.height > 0)
+  return [...[".glmap-top", ".glmap-panel", ".glmap-shot", ".glmap-tot", ".glmap-tray", ".glmap-dock"].map((s) => mapEl.querySelector(s)), nav].map((e) => e?.getBoundingClientRect()).filter((r): r is DOMRect => !!r && r.height > 0)
     .map((r) => ({ l: r.left - mr.left, t: r.top - mr.top, r: r.right - mr.left, b: r.bottom - mr.top }));
 }
 const GAP = 9;

@@ -52,8 +52,8 @@
 .frame:has(.hx[data-fill]) .oc-notices .cup-conn { padding: 8px 12px; border-radius: 12px; background: var(--card); }
 
 .hx[data-fill] .glmap-top { top: calc(var(--oc-top, 0px) + 6px); left: calc(8px + var(--sa-l)); right: calc(8px + var(--sa-r)); }
-.hx[data-fill] .glmap-panel, .hx[data-fill] .glmap-tot { top: var(--gm-top-b, 130px); }
-.hx[data-fill] .glmap-panel { left: calc(8px + var(--sa-l)); }
+.hx[data-fill] .glmap-left, .hx[data-fill] .glmap-tot { top: var(--gm-top-b, 130px); }
+.hx[data-fill] .glmap-left { left: calc(8px + var(--sa-l)); }
 .hx[data-fill] .holenav-suggest.sat { top: var(--gm-top-b, 130px); z-index: 8; }
 .hx[data-fill] .hx-info { top: var(--gm-top-b, 130px); max-width: 520px; margin: 0 auto; }
 
@@ -63,7 +63,6 @@
 .glmap-tray { position: absolute; z-index: 4; box-sizing: border-box; left: max(calc(8px + var(--sa-l)), calc(50% - 205px)); right: max(calc(8px + var(--sa-r)), calc(50% - 205px)); bottom: calc(26px + var(--gm-bar-h, 60px) + 6px); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
 .hx[data-fill] .glmap-tray { bottom: calc(var(--oc-bar-b) + var(--gm-bar-h, 60px) + 6px); }
 .glmap-tray > * { pointer-events: auto; }
-.hx[data-fill] .shots-sheet { bottom: calc(100% - var(--gm-dock-t, 80%) + 6px); max-width: 560px; margin: 0 auto; box-sizing: border-box; }
 /* the credit for the picture and the map: the last line of the screen, always readable, never covered */
 .hx[data-fill] .glmap-attrib { left: 50%; right: auto; bottom: max(2px, var(--sa-b)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 8px - var(--sa-l) - var(--sa-r)); box-sizing: border-box; padding: 0 6px; border-radius: 6px; background: rgba(10,13,17,.6); line-height: 13px; }
 .glmap-attrib { bottom: 0; }
@@ -107,7 +106,7 @@ button.oc-ready { min-height: 48px; padding: 6px 14px; border: 0; border-radius:
   .hx[data-fill] .glmap-tot { max-width: 40%; }
   .frame:has(.hx[data-fill]) .oc-head .live { position: absolute; right: calc(8px + var(--sa-r)); top: calc(56px + var(--sa-t)); height: 32px; z-index: 1; }
   .frame:has(.hx[data-fill]):has(.oc-head .live) .glmap-tot { top: calc(94px + var(--sa-t)); }
-  .hx[data-fill] .hx-info, .hx[data-fill] .shots-sheet { max-height: calc(100% - 130px); overflow-y: auto; }
+  .hx[data-fill] .hx-info { max-height: calc(100% - 130px); overflow-y: auto; }
   /* no imagery: over the score bar, beside the hole; the match on two lines when one is too narrow */
   .hx[data-fill] .gsl-imgchip { left: auto; right: calc(8px + var(--sa-r)); transform: none; top: auto; bottom: calc(100% - var(--gm-dock-t, 100%) + 8px); max-width: 204px; white-space: normal; border-radius: 14px; font-size: 12px; line-height: 1.2; }
   .hx[data-fill] .glmap-top .hstd-l { flex-wrap: wrap; line-height: 1.2; }
@@ -138,3 +137,46 @@ button.oc-ready { min-height: 48px; padding: 6px 14px; border: 0; border-radius:
 .arc-tag { pointer-events: none; padding: 1px 5px; border-radius: 7px; background: rgba(10,13,17,.5); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .gm-sw { flex: none; position: relative; width: 34px; height: 20px; margin-left: auto; border-radius: 10px; background: rgba(255,255,255,.26); } .gm-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; } .gm-sw.on { background: #5b8fdc; } .gm-sw.on::after { transform: translateX(14px); }
 @media (max-width: 319px) { .hx[data-fill] .glmap-attrib { font-size: 8.5px; } }
+
+/* the left column: the distances, and Track Shot under them, one width and one surface. The column itself takes no taps */
+.glmap-left { position: absolute; left: calc(10px + var(--sa-l)); top: max(70px, var(--gm-top-b, 70px)); z-index: 3; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.glmap-left > .glmap-panel { position: static; max-width: none; } .glmap-left > .glmap-panel:has(.cad-legend) { width: 132px; } .glmap-left > * { pointer-events: auto; }
+.glmap-left:has(.tks-wheel, .tks-list) { z-index: 8; }
+.dist-away { margin-top: 1px; color: #ffd60a; font-size: 10.5px; font-weight: 700; line-height: 1.25; }
+.glmap.gm-tight .gp-dist:has(.dist-away) .dist-cap { display: block; }   /* whose numbers these are is said on every screen */
+@media (max-width: 389px) and (orientation: portrait) { .glmap:has(.glmap-shot) .gsl-imgchip { left: auto; right: 8px; transform: none; max-width: calc(100% - 144px); white-space: normal; border-radius: 14px; font-size: 12px; line-height: 1.2; } .glmap:has(.glmap-shot) .gsl-imgchip button { flex: none; } }   /* never over Mark */
+.glmap.gm-least .dist-row:not(.hi) { display: none; } .glmap.gm-least .glmap-shot { padding-bottom: 2px; } .glmap.gm-tight .tks-wheel { --rows: 3; }
+.glmap.gm-least .glmap-shot:has(.tks-last) .tks-mark { width: calc(100% - 44px); padding: 4px 6px 4px 10px; gap: 4px; font-size: 13px; } .glmap.gm-least .glmap-shot:has(.tks-last) .tks-mark::before { right: 0; } .glmap.gm-least .tks-last { position: absolute; right: 0; bottom: 2px; } .glmap.gm-least .tks-last > button:first-child { display: none; }
+.glmap-shot { position: relative; box-sizing: border-box; width: 100%; min-width: 112px; padding-bottom: 6px; border-radius: 14px; background: rgba(12,20,34,.84); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.32); }
+.tks-hd { display: flex; align-items: center; justify-content: space-between; height: 36px; padding-left: 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tks-hd > button { flex: none; width: 40px; height: 44px; min-width: 44px; margin: -4px -4px -4px 0; display: grid; place-items: center; border: 0; background: none; color: rgba(255,255,255,.85); cursor: pointer; }
+.tks-club, .tks-mark { box-sizing: border-box; position: relative; isolation: isolate; width: 100%; min-height: 44px; padding: 4px 14px; display: flex; align-items: center; border: 0; background: none; color: #fff; font: inherit; font-size: 14px; font-weight: 700; line-height: 1.12; cursor: pointer; }
+.tks-club::before, .tks-mark::before { content: ""; position: absolute; z-index: -1; inset: 2px 6px; border-radius: 10px; background: rgba(255,255,255,.13); }
+.tks-club { justify-content: space-between; gap: 4px; text-align: left; } .tks-club > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; } .tks-club > svg { flex: none; margin-right: -3px; color: rgba(255,255,255,.8); }
+.tks-club[aria-expanded="true"]::before { box-shadow: inset 0 0 0 1.5px #94b5e6; }
+.tks-mark { justify-content: center; gap: 6px; } .tks-mark::before { background: #3565ad; } .tks-mark:active::before { background: #2a528f; } .tks-mark.done::before { background: #23754a; }
+.tks-last { display: flex; align-items: center; } .tks-last > button { min-height: 44px; border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }
+.tks-last > button:first-child { flex: 1 1 auto; min-width: 0; padding: 2px 0 0 10px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; font-size: 11px; font-weight: 600; line-height: 1.2; color: rgba(255,255,255,.82); white-space: nowrap; } .tks-last b { color: #fff; font-size: 14px; font-variant-numeric: tabular-nums; } .tks-last em { font-style: normal; font-size: 11px; font-weight: 600; margin-left: 3px; color: rgba(255,255,255,.82); }
+.tks-last > button:last-child { flex: none; width: 44px; display: grid; place-items: center; color: rgba(255,255,255,.88); }
+.glmap-shot button:focus-visible, .tks-drum:focus-visible { outline: 2px solid #fff; outline-offset: -3px; border-radius: 10px; }
+/* the wheel stands beside the section with its middle line on the club field, over the map: Mark and the distances stay in view */
+.tks-back { position: fixed; inset: 0; z-index: 0; } .glmap-left > .glmap-panel, .glmap-left > .glmap-shot { z-index: 1; }
+.tks-wheel, .tks-list { position: absolute; left: calc(100% + 6px); border-radius: 14px; background: rgba(12,20,34,.95); color: #fff; box-shadow: 0 10px 28px rgba(0,0,0,.45); }
+.tks-wheel { --rows: 5; top: calc(58px - var(--rows) * 22px); width: 164px; overflow: hidden; }
+.tks-mid { position: absolute; left: 6px; right: 6px; top: calc(var(--rows) * 22px - 21px); height: 42px; border-radius: 10px; background: rgba(148,181,230,.24); box-shadow: inset 0 0 0 1.5px rgba(148,181,230,.7); pointer-events: none; }
+.tks-drum { position: relative; box-sizing: border-box; height: calc(var(--rows) * 44px); padding: calc((var(--rows) - 1) * 22px) 0; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; outline: none; } .tks-drum::-webkit-scrollbar { display: none; }
+.tks-opt { height: 44px; padding: 0 12px; display: flex; align-items: center; justify-content: center; text-align: center; scroll-snap-align: center; font-size: 16px; font-weight: 700; cursor: pointer; backface-visibility: hidden; } .tks-opt > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-list { top: 0; width: 216px; max-width: calc(100vw - 142px); padding-bottom: 8px; } .tks-list ol { margin: 0; padding: 0 9px; list-style: none; max-height: min(230px, 40dvh); overflow-y: auto; overscroll-behavior: contain; } .tks-list li { display: grid; grid-template-columns: 18px 1fr; padding: 5px 0; border-top: 1px solid rgba(255,255,255,.12); font-size: 13px; line-height: 1.3; } .tks-list li > span { grid-row: span 2; color: rgba(255,255,255,.75); } .tks-list li em { font-style: normal; color: rgba(255,255,255,.85); font-variant-numeric: tabular-nums; }
+/* why a shot was not recorded: one line over the score bar, gone by itself */
+.shot-say { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(400px, calc(100% - 24px)); bottom: calc(100% - var(--gm-dock-t, 80%) + 8px); box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+/* a phone on its side has the width and not the height: Track Shot stands beside the distances */
+@media (orientation: landscape) and (max-height: 500px) { .glmap-left { flex-direction: row; align-items: flex-start; } .glmap-shot { width: 118px; } .tks-wheel { --rows: 3; } .shot-say { left: auto; right: calc(8px + var(--sa-r)); transform: none; } }
+
+/* ---- the top edge of the screen. The picture runs to the very top, behind a clock that lets it (an inset is then reported) under a soft shade that keeps
+   the white indicators readable. Where iOS keeps the status bar for itself, it colours it from the first solid thing pinned across the top of the page:
+   that is .hx-edge, in the course's own dark, and the shade runs on from it, so the bar and the picture meet without a line. */
+.hx-edge { position: fixed; z-index: 2; top: 0; left: 0; right: 0; height: 0; background-color: #0a0d11; }
+.hx-shade { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: min(var(--sa-t) * 100, var(--sa-t) + 34px); pointer-events: none; background: linear-gradient(rgba(10,13,17,.74), rgba(10,13,17,.44) 55%, rgba(10,13,17,0)); }
+@media (orientation: portrait), (min-height: 501px) { .hx-edge.ios { height: max(0px, 12px - var(--sa-t) * 12); } }
+.hx-edge.ios::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: max(0px, 34px - var(--sa-t) * 34); pointer-events: none; background: linear-gradient(#0a0d11, rgba(10,13,17,.42) 50%, rgba(10,13,17,0)); }
+@media (orientation: landscape) and (max-height: 500px) { .hx-edge.ios::after { display: none; } }   /* an iPhone on its side has no status bar */

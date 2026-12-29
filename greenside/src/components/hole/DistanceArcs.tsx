@@ -33,7 +33,7 @@ export default function DistanceArcs({ map, from, green, line, approx, target, b
     };
     const soon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }; again.current = soon; // after the hazards have taken their places
     soon(); map.on("moveend", soon); map.on("resize", soon);
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(soon), root = canvas.closest(".holemap-wrap"); if (ro && root) root.querySelectorAll(".glmap-panel, .glmap-tot, .glmap-top, .glmap-tray, .glmap-dock").forEach((e) => ro.observe(e));
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(soon), root = canvas.closest(".holemap-wrap"); if (ro && root) root.querySelectorAll(".glmap-left, .glmap-tot, .glmap-top, .glmap-tray, .glmap-dock").forEach((e) => ro.observe(e));
     return () => {
       cancelAnimationFrame(raf); again.current = () => {}; ro?.disconnect(); map.off("moveend", soon); map.off("resize", soon); pool.forEach((m) => m.remove()); delete canvas.dataset.arcs;
       try { for (const id of ["-c", "-l"]) if (map.getLayer(SRC + id)) map.removeLayer(SRC + id); if (map.getSource(SRC)) map.removeSource(SRC); } catch { /* the map is gone */ }

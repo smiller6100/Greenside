@@ -260,3 +260,37 @@ The accessibility audit used to look at the hole without a map and by the old ta
 found the same naming fault, live today, on the Ryder Cup buttons that choose whose score is entered; corrected.
 
 New: `worker/p16c_caddie_test.mjs` (the rules) and `ux/p16c_course_app_test.mjs` (every format and size in the running app; opening anything changes no score, shot, target or hole).
+
+# Hole View refinements (owner, 2026-12-29)
+
+On top of the live `9d89e81`. All six ways to play use the one hole view, so each change is made once. No server change, no new service, no new cost. Pictures: `course/track_shot.jpg`,
+`track_shot_wide.jpg`, `away.jpg`, `top_edge.jpg` (the "before" pictures were taken without satellite tiles; the panels are what they compare).
+
+## 67,624 yards: what it was
+
+A true distance to a true position. A phone placed 38.4 miles from the same kind of hole gives exactly 67,624 in the live build, and a second, separate calculation agrees. The defect was that nothing
+asked whether the golfer was at the course.
+
+- **Away** means more than one mile from the nearest mapped tee, green or line of **any** hole of the round (`src/lib/courseRange.ts`). Never decided from the hole on screen or its fairway, so a wild shot or
+  a partly mapped course is still golf. With nothing mapped, nothing is claimed.
+- Away, everything is what it is before GPS: distances, target, caddie, hazards and arcs from the mapped tee, marked "From mapped tee", with "38 mi away" under it. No blue dot, no recorded shot.
+- At the course every distance is the golfer's own. Over 1,000 yards the distance stays and the club is left out: no golfer plays that shot.
+
+## Track Shot
+
+- One section under the distances, same width and surface; on a phone on its side it stands beside them. One club field, one Mark button. After a shot: its number, distance and Undo.
+- The wheel holds My Bag. The club under the line is the club: nothing to confirm. Mark works while it is open. The club is remembered for each golfer on the phone (`gs:shotclub`) and forgotten at sign-out.
+- Recording, GPS checks, undo, sync, privacy and learning are untouched: `useShotTracking` and `shotRules` are the same code. The privacy line moved to Settings, "About distances and shots".
+- On the smallest phones with a game's buttons on screen, only the distance to the center stays while Track Shot is open.
+
+## The top edge
+
+- The picture already ran to the edge the phone gives it. **In the installed app iOS gives the page the strip behind the clock only with one setting for the whole app** (`black-translucent`): it
+  would put white clock digits on every light screen, needs the icon to be added again, and by several developers' reports newer iOS versions lay a blur over the top of every screen with it. It is not used.
+- Instead the strip is the course's dark, the fallback the owner asked for. Where a phone does report a see-through bar, the picture runs behind it with a soft shade and the controls stay below.
+- Other screens keep their colours. **Not proven on a physical iPhone:** how iOS picks that colour is known from reports, not from Apple. D9.
+
+## Test expectations that changed, and why
+
+`hole_parity`, `p16_shots_app`, `p16c_course_app`, `p12r3_mapcenter_app` and `p3b_course_geometry` looked for the old panel, its club buttons or the old name of the help entry. They now use Track Shot, the wheel and
+"About distances and shots". What a shot must be, where it is kept and who sees it is asserted as before.

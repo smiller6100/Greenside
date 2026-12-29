@@ -513,6 +513,7 @@ run "P13 corrected scorecards on rounds already played; maps drawn during the ed
 run "P13 Smart Caddie calculations and shared course weather" "node" worker/p13_caddie_test.mjs
 run "P16B-2 hazard distances, recorded aim, spread, room from it" "node" worker/p16c_caddie_test.mjs
 run "P16B-2 distance arcs: geometry, units, zoom" "node" worker/p16c_arcs_test.mjs
+run "Hole View: at the course or away from it" "node" worker/p16d_range_test.mjs
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "P13 privacy across upgrade, the prepared rollback and forward recovery" "node" worker/p13_rollback_test.mjs
 run "P14 Ryder Cup golfers without a handicap" "node" worker/p14_cuphcp_test.mjs
