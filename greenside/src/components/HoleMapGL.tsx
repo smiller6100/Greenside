@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Settings, Crosshair, ArrowLeft, ArrowRight } from "lucide-react";
 import HoleStandingLine, { type HoleStandingProps } from "./hole/HoleStandingLine"; // P15-A
-import { CaddieBlock, CaddieSheet, useCaddie, type CaddieProps, type OnMap } from "./hole/Caddie"; import CaddieLayer, { CaddieLegend } from "./hole/CaddieLayer"; // B4, B8
+import { CaddieBlock, CaddieSheet, useCaddie, type CaddieProps, type OnMap } from "./hole/Caddie"; import CaddieLayer, { CaddieLegend } from "./hole/CaddieLayer"; import DistanceArcs from "./hole/DistanceArcs"; // B4, B8, arcs
 import { dispDist, dispUnit } from "../lib/prefs";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ydsBetween, useTargetDistance, recommendationDistance } from "./hole/useTargetDistance";
 import { useFocusReturn } from "./hole/useHoleViewport";
 import { puttsCap, strokesBlock, puttsBlock } from "../lib/dockGuard";   // SV2
-import { playingAnchor, framePlayingView, measurePlayingPad, measurePanels, type PlayingAnchor } from "./hole/playingCamera";   // OWNER5-HOLE
+import { playingAnchor, framePlayingView, inTheClear, measurePlayingPad, measurePanels, type PlayingAnchor } from "./hole/playingCamera";   // OWNER5-HOLE
 import GsLoading from "./GsLoading";   // LOAD9 — the shared branded loader
 
 // WS-A2 — the score target picked in the totals card survives the Hole / Scorecard tab round-trip (the hole view
@@ -106,7 +106,7 @@ const strokesText = (who: string, n: number) => `${who} ${n > 0 ? (who === "You"
 
 const NOT_SHOWN: OnMap = { spread: false, hazards: false };
 
-export default function HoleMapGL({ onAimed, tray, hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
+export default function HoleMapGL({ arcs, onAimed, tray, hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean; standing?: HoleStandingProps };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null };
@@ -144,6 +144,7 @@ export default function HoleMapGL({ onAimed, tray, hole, me, nav, track, players
   // below it. The parent supplies the menu items; the gear + dropdown + recenter are provided here.
   menu?: ReactNode;
   onAimed?: (ll: LL) => void;             // the golfer set the target themselves (a tap, or the end of a drag)
+  arcs?: boolean;                         // the golfer wants distance arcs on the hole
   tray?: ReactNode;                       // what this hole asks or says, above the score bar
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -704,6 +705,12 @@ export default function HoleMapGL({ onAimed, tray, hole, me, nav, track, players
   // target, recommend for THAT distance instead (memo §2). Suggestion belongs to the viewer (their own bag).
   const [recOpen, setRecOpen] = useState(false);
   const [onMap, setOnMap] = useState<OnMap>(NOT_SHOWN); useEffect(() => { setOnMap(NOT_SHOWN); }, [nav?.num]); // what was asked for on one hole is not carried to the next
+  // The distance panel is a line or two longer while hazards or a shot range are drawn. If it then stands on the hole, the hole moves clear of it, unless the golfer has moved the map.
+  useEffect(() => {
+    if (!onMap.hazards && !onMap.spread) return; const map = mapRef.current, a = playRef.current, el = wrapRef.current?.parentElement as HTMLElement | null; if (!map || !a || a.basis === "tee-only" || userMovedRef.current) return;
+    const c = map.getCenter(), t = map.getContainer(); if (!inTheClear(a, t.clientWidth, t.clientHeight, { center: [c.lng, c.lat], zoom: map.getZoom() }, measurePanels(el))) applyPlaying(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onMap]);
   const recDist = recommendationDistance(td, gd.center);
   const flip = (p: LL | null | undefined): [number, number] | null => (p ? [p[1], p[0]] : null);
   const advice = useCaddie(capture ? null : caddie, { hole: hole as any, num: nav?.num ?? 0, from: flip(originLL), me: me && meLL ? { ll: [me.lat, me.lng], acc: me.acc } : null,
@@ -849,9 +856,11 @@ export default function HoleMapGL({ onAimed, tray, hole, me, nav, track, players
         )}
         {/* P13 I — the caddie: plays-like and a club, one tap from the reasons. */}
         <CaddieBlock v={advice} hasBag={!!caddie?.bag.length} onOpen={() => setRecOpen(true)} />
+        {advice && caddie && <CaddieLegend v={advice} show={onMap} onHide={() => setOnMap(NOT_SHOWN)} />}
       </div>
       {recOpen && advice && caddie && <CaddieSheet v={advice} c={caddie} onClose={() => setRecOpen(false)} targetLabel={td.show ? "to your target" : "to the center"} onMap={onMap} setOnMap={setOnMap} />}
       {ready && advice && !capture && (onMap.spread || onMap.hazards) && <CaddieLayer map={mapRef.current} v={advice} show={onMap} />}
+      {ready && arcs && !capture && mapRef.current && <DistanceArcs map={mapRef.current} from={originLL} green={greenCLL} line={hole.line as any} approx={!meLL || !distReliable} target={target} busy={`${onMap.hazards}${onMap.spread}`} />}
       {/* OWNER-4 — ONE totals card, upper-right, in EVERY format (everyday · outing · league · tournament · Cup).
           Where one phone scores the whole group/match (selectableScoreTarget), each row is also the tap-to-pick
           score target for the dock: the selected row gets a subtle IN-BOUNDS highlight (inset, never an outer
@@ -928,7 +937,7 @@ export default function HoleMapGL({ onAimed, tray, hole, me, nav, track, players
         </div>
       )}
       {/* What this hole asks or has to say, above the score bar: a game's pick, a note, a sponsor. */}
-      {!capture && <div className="glmap-tray">{advice && caddie && <CaddieLegend v={advice} show={onMap} onHide={() => setOnMap(NOT_SHOWN)} />}{tray}</div>}
+      {!capture && <div className="glmap-tray">{tray}</div>}
       {/* Map attribution — one line at the very bottom edge; no control is ever laid on it. */}
       {/* GAP1 — imagery is credited only while some of it is on screen. */}
       <div className="glmap-attrib">{imgShown && !noGl && !mapFail ? "Imagery © Esri, Maxar, Earthstar Geographics · " : ""}© OpenStreetMap</div>

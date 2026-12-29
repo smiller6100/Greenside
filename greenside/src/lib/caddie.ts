@@ -113,8 +113,14 @@ export function hazardsOnLine(from: LL, to: LL, h: HoleShapes, w: Width = NORMAL
   return out.sort((x, y) => x.from - y.from);
 }
 
-/** B8 — one hazard of the hole as the golfer asks about it. Every number is a straight line from where they stand to a MAPPED edge:
- *  nothing is estimated here, and nothing is said about which club gets there. `left`: from its far edge to the middle of the green.
+/** Where the straight line to the target really enters and leaves a mapped shape: points ON its outline. Dry ground of 10 yards or more makes two parts. */
+function crossings(q: [number, number][], dir: [number, number], max: number): [number, number][] {
+  const p = q.map(([x, y]) => [x * dir[0] + y * dir[1], x * dir[1] - y * dir[0]]), at: number[] = []; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[j][1] > 0) !== (p[i][1] > 0)) at.push(p[j][0] + ((p[i][0] - p[j][0]) * -p[j][1]) / (p[i][1] - p[j][1]));
+  at.sort((a, b) => a - b); const out: [number, number][] = []; for (let i = 0; i + 1 < at.length; i += 2) { if (at[i + 1] <= 0 || at[i] >= max) continue; const a = Math.max(0, at[i]), l = out[out.length - 1]; if (l && a - l[1] < 10) l[1] = at[i + 1]; else out.push([a, at[i + 1]]); } return out;
+}
+/** B8 — one hazard of the hole as the golfer asks about it. Every number is a straight line from where they stand to a point ON its MAPPED outline
+ *  (`near` and `far` are those points): where their line enters and leaves it, or, beside the line, its nearest and farthest edge. A hazard that is only
+ *  near the line is never given an edge on the line. Nothing is said about which club gets there. `left`: from its far edge to the middle of the green.
  *  `spot`: where the landing spot they chose lies against it, and by how much (`by`, yards; 0 when in it). */
 /** `n`: how many shapes this row stands for (bunkers that lie together are one hazard to the golfer). */
 export type HazardRow = { i: number; n: number; kind: "water" | "bunker"; side: "across" | "left" | "right"; reach: number; clear: number; left: number | null; greenside: boolean; behind: boolean; onLine: boolean; near: LL; far: LL; spot: "short" | "in" | "past" | "beside" | null; by: number };
@@ -130,13 +136,17 @@ export function hazardList(from: LL, aim: LL, h: HoleShapes, green: LL | null, l
   for (const [i, z] of (h.hazards || []).entries()) {
     if ((z?.kind !== "water" && z?.kind !== "bunker") || !okRing(z.poly)) continue; const q = z.poly.map(f), pts: [[number, number], number][] = [];
     for (let a = 0, b = q.length - 1; a < q.length; b = a++) { const n = Math.max(1, Math.ceil(Math.hypot(q[a][0] - q[b][0], q[a][1] - q[b][1]) / 3)); for (let k = 0; k < n; k++) { const p: [number, number] = [q[b][0] + ((q[a][0] - q[b][0]) * k) / n, q[b][1] + ((q[a][1] - q[b][1]) * k) / n], w = off(p); if (w != null && Math.abs(w) <= REACH_W) pts.push([p, w]); } }
-    const parts = on.filter((x) => x.i === i); if (!pts.length && !parts.length) continue; const d = (p: [number, number]) => Math.hypot(p[0], p[1]), u = Math.hypot(...f(aim)), dir: [number, number] = [f(aim)[0] / u, f(aim)[1] / u], toG = (p: [number, number]) => Math.hypot(p[0] - G[0], p[1] - G[1]);
-    const lo = pts.length ? pts.reduce((a, b) => (d(b[0]) < d(a[0]) ? b : a))[0] : [0, 0] as [number, number], hi = pts.length ? pts.reduce((a, b) => (d(b[0]) > d(a[0]) ? b : a))[0] : lo;
-    for (const line of parts.length ? parts : [null]) {
-      const reach = inside([0, 0], q) && (!line || line.from === 0) ? 0 : line ? line.from : Math.round(d(lo)), clear = line ? line.to : Math.round(d(hi)), near: [number, number] = line ? [dir[0] * line.from, dir[1] * line.from] : lo, far: [number, number] = line ? [dir[0] * line.to, dir[1] * line.to] : hi;
+    const aimL = Math.hypot(...f(aim)), dir: [number, number] = [f(aim)[0] / aimL, f(aim)[1] / aimL], d = (p: [number, number]) => Math.hypot(p[0], p[1]), toG = (p: [number, number]) => Math.hypot(p[0] - G[0], p[1] - G[1]);
+    // where the line crosses it; then the parts of it close beside the line (a lake short of the green and again behind it is two); else all of it that is near the way to the green
+    const cross = crossings(q, dir, aimL + 40), parts: { line: boolean; near: [number, number]; far: [number, number] }[] = cross.map(([a, b]) => ({ line: true, near: [dir[0] * a, dir[1] * a], far: [dir[0] * b, dir[1] * b] }));
+    const ends = (l: [number, number][]) => { if (l.length) parts.push({ line: false, near: l.reduce((a, b) => (d(b) < d(a) ? b : a)), far: l.reduce((a, b) => (d(b) > d(a) ? b : a)) }); };
+    const beside = on.filter((x) => x.i === i && !cross.some(([a, b]) => x.from < b + 10 && x.to > a - 10));
+    for (const x of beside) ends(pts.map((y) => y[0]).filter((y) => { const al = y[0] * dir[0] + y[1] * dir[1], ac = y[0] * dir[1] - y[1] * dir[0]; return al >= x.from - 3 && al <= x.to + 3 && Math.abs(ac) <= 19; })); if (!parts.length) ends(pts.map((y) => y[0]));
+    for (const { line, near, far } of parts) {
+      const reach = Math.round(d(near)), clear = Math.round(d(far));
       const ws = pts.filter(([p]) => !line || (d(p) >= reach - 5 && d(p) <= clear + 5)).map((p) => p[1]), across = line && !ws.length ? true : Math.min(...ws) < -1 && Math.max(...ws) > 1, behind = reach >= L, greenside = behind || (z.kind === "bunker" && Math.min(...pts.map(([p]) => toG(p))) <= 35);
       let spot: HazardRow["spot"] = null, by = 0; if (land) { const l = d(land), gap = Math.round(edgeDist(land, q)); if (inside(land, q)) spot = "in"; else if (reach >= l) { spot = "short"; by = Math.round(line ? reach - l : gap); } else if (clear <= l) { spot = "past"; by = Math.round(line ? l - clear : gap); } else { spot = "beside"; by = gap; } }
-      out.push({ i, n: 1, kind: z.kind, side: across ? "across" : ws.reduce((s, w) => s + w, 0) < 0 ? "left" : "right", reach, clear, left: greenside || clear >= L ? null : Math.round(toG(far)), greenside, behind, onLine: !!line, near: g(near), far: g(far), spot, by });
+      out.push({ i, n: 1, kind: z.kind, side: across ? "across" : ws.reduce((s, w) => s + w, 0) < 0 ? "left" : "right", reach, clear, left: greenside || clear >= L ? null : Math.round(toG(far)), greenside, behind, onLine: line, near: g(near), far: g(far), spot, by });
     }
   }
   return together(out.sort((x, y) => x.reach - y.reach || x.clear - y.clear));
@@ -152,6 +162,13 @@ function together(l: HazardRow[]): HazardRow[] {
   return out;
 }
 
+/** Where a golfer who cannot reach the green is really playing to: along the mapped line of the hole, `d` yards out. */
+export function aimAlong(line: LL[] | undefined, from: LL, to: LL, d: number): LL {
+  const pts = Array.isArray(line) && line.length >= 2 ? line : [from, to], left = ydsOf(from, to);
+  for (let i = 1; i < pts.length; i++) for (let k = 0; k <= 40; k++) { const p: LL = [pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * k) / 40, pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * k) / 40]; if (ydsOf(p, to) < left && ydsOf(from, p) >= d) return p; }
+  return to;
+}
+
 /** B4 — the golfer's own spread with one club, as the caddie uses it: yards short and long of the usual finish, and left and right of the target. */
 export type Spread = { short: number; long: number; /** 15 shots over 3 rounds */ sure: boolean; side: { left: number; right: number; sure: boolean } | null; at: number };
 export const spreadOf = (d: ClubDist | undefined): Spread | null => (d ? { short: d.mid - d.p10, long: d.p90 - d.mid, sure: d.level === "reliable", side: d.side ? { left: Math.max(0, -d.side.p10), right: Math.max(0, d.side.p90), sure: d.side.level === "reliable" } : null, at: d.mid } : null);
@@ -161,7 +178,8 @@ export function widthOf(s: Spread | null): Width | null {
   const x = s?.side; if (!s || !x) return null; const one = (own: number, std: (d: number) => number) => (d: number) => { const v = Math.min(45, Math.max(5, (own * d) / s.at)); return x.sure ? v : Math.max(v, std(d)); };
   return { left: one(x.left, NORMAL.left), right: one(x.right, NORMAL.right) };
 }
-/** The area 8 of 10 of their shots finish in, from `from` towards `aim`: its near and far edge and, when known, its sides. `k`: this shot against
+/** Their TYPICAL SHOT RANGE, from `from` towards `aim`: how far most of the shots that count finish and, when known, how far to each side. The two are
+ *  read apart, so it is not said how many finish inside both at once, and it is never a promise of where the next one goes. `k`: this shot against
  *  an ordinary one (wind, lie). Without sides the two edges are short marks and nothing is said about left and right. */
 export function spreadShape(from: LL, aim: LL, d: ClubDist, k = 1): { near: LL[]; far: LL[]; sides: boolean; lo: number; hi: number } {
   const f = local(from), g = back(from), [ax, ay] = f(aim), b0 = Math.atan2(ax, ay), lo = d.p10 * k, hi = d.p90 * k, sides = d.side?.level === "reliable", l = sides ? Math.asin(Math.max(-0.9, d.side!.p10 / d.mid)) : -10 / d.mid, r = sides ? Math.asin(Math.min(0.9, d.side!.p90 / d.mid)) : 10 / d.mid;
@@ -202,6 +220,7 @@ export type ShotInput = Conditions & {
   clubs: CaddieClub[]; lie: Lie; lieSure?: boolean; par?: number | null; accYds?: number | null;
   front?: number | null; back?: number | null; // the green's near and far edge, when the target IS the green
   toGreen?: boolean;                    // the target is the green (not a spot the golfer dragged)
+  /** a distance named in a reason, in the golfer's own unit. Reasons say "about": they come from the width the shot can find, not from one mapped edge */ say?: (yds: number) => number;
   /** the golfer's own spread with a club, and the mapped trouble within their own width (club ids) */ spread?: Map<string, Spread>; hazardsBy?: Map<string, Hazard[]>;
   hazards?: Hazard[]; hazardsKnown?: boolean; // hazardsKnown false: the hole has no mapped shapes at all
 };
@@ -220,9 +239,13 @@ export function advise(s: ShotInput): Advice {
   const hzOf = (c: CaddieClub) => (s.hazardsBy?.get(c.id) || hz).filter((h) => h.from < actual + 40);
   const shot = (c: CaddieClub) => { const f = LIE_K[s.lie](c); if (!f) return null; const lands = (c.carry * f) / k, run = Math.max(0, c.total - c.carry); return { c, k: f / k, lands, ends: lands + run * (s.toGreen && lands > (s.front ?? actual) - 5 ? 0.5 : 1) }; };
   const shots = s.clubs.map(shot).filter(Boolean) as Shot1[]; if (!shots.length) return none("none", { plays: pl.yds, parts: pl.parts, hazards: hz, notes: ["No club in your bag suits this lie."] });
-  const wet = (x: Shot1, margin = 1) => hzOf(x.c).find((h) => { const m = room(x.c, x.lands, "short") * margin, n = room(x.c, x.lands, "long") * margin; return h.kind === "water" ? x.lands < h.to + m && x.ends > h.from - n : x.lands > h.from - n / 2 && x.lands < h.to + m / 2; }) || null;
-  const water = (x: any, margin = 1) => { const h = wet(x, margin); return h && h.kind === "water" ? h : null; };
+  // EVERY hazard this shot could find, never only the first: a bunker in front of a pond does not hide the pond, whatever order they come in.
+  const finds = (x: Shot1, margin = 1) => { const m = room(x.c, x.lands, "short") * margin, n = room(x.c, x.lands, "long") * margin; return hzOf(x.c).filter((h) => (h.kind === "water" ? x.lands < h.to + m && x.ends > h.from - n : x.ends > h.from - n / 2 && x.lands < h.to + m / 2)); };
+  const wet = (x: Shot1) => finds(x).length > 0, water = (x: Shot1, margin = 1) => finds(x, margin).some((h) => h.kind === "water"), sand = (x: Shot1) => finds(x).some((h) => h.kind === "bunker");
+  /** Nothing is suggested when nothing is clear, and it says what is in the way. */
+  const inRange = () => `${reach.length ? reach.every((x) => water(x)) ? "Water" : "Water or sand" : shots.every((x) => water(x)) ? "Water" : "Water or sand"} is in range of every club that fits. Aim away from it.`;
   const front = s.toGreen ? s.front ?? actual - 12 : actual - 8, back = s.toGreen ? s.back ?? actual + 12 : actual + 8;
+  const say = s.say || ((n: number) => n);
   const mk = (x: Shot1, kind: Pick["kind"], why: string): Pick => ({ club: x.c, k: x.k, lands: Math.round(x.lands), ends: Math.round(x.ends), kind, why });
   const reach = shots.filter((x) => x.lands >= front - 6), res = (o: Partial<Advice>): Advice => ({ state: "ok", actual, plays: pl.yds, parts: pl.parts, pick: null, safe: null, bold: null, hazards: hz, notes, ...o });
   if (s.lieSure === false && s.lie !== "unknown") notes.push(`Lie is a guess (${LIE_LABEL[s.lie].toLowerCase()}). Tap to change it.`);
@@ -231,31 +254,32 @@ export function advise(s: ShotInput): Advice {
 
   if (reach.length) {
     // short of the green costs more than long of centre; a firm long club is less predictable from a poor lie
-    const cost = (x: Shot1) => { const aim = Math.min(actual, back - 5); let v = x.ends < aim ? (aim - x.ends) * 1.5 : x.ends - aim; if (x.lands < front) v += (front - x.lands) * 1.5; if (x.ends > back) v += (x.ends - back) * 1.5; if (s.lie === "rough" && x.c.type === "iron" && (x.c.loft ?? 32) < 27) v += 6; if (x.c.type === "driver" && s.toGreen) v += 4; const h = wet(x); if (h) v += h.kind === "water" ? 1000 : 6; return v; };
+    const cost = (x: Shot1) => { const aim = Math.min(actual, back - 5); let v = x.ends < aim ? (aim - x.ends) * 1.5 : x.ends - aim; if (x.lands < front) v += (front - x.lands) * 1.5; if (x.ends > back) v += (x.ends - back) * 1.5; if (s.lie === "rough" && x.c.type === "iron" && (x.c.loft ?? 32) < 27) v += 6; if (x.c.type === "driver" && s.toGreen) v += 4; if (water(x)) v += 1000; if (sand(x)) v += 6; return v; };
     const rank = [...shots].filter((x) => x.lands >= front - 25).sort((a, b) => cost(a) - cost(b)), best = rank.find((x) => !water(x));
     const shortest = shots[shots.length - 1];
     if (best && best === shortest && best.lands > actual + 12) return res({ pick: mk(best, "partial", `Less than a full ${best.c.name}`) });
     if (best && cost(best) < 40) {
-      const over = hzOf(best.c).find((h) => h.kind === "water" && best.lands > h.to);
-      const pick = mk(best, "attack", over ? `Carries the water at ${over.to} with room` : best.lands < front ? "Lands short and runs on" : "Lands on the number");
-      const next = shots[shots.indexOf(best) - 1]; const safe = hz.length && next && !water(next) && next.ends <= back + 4 && front - best.lands > -6 ? mk(next, "attack", "One more club takes the front trouble out") : null;
+      const over = Math.max(0, ...hzOf(best.c).filter((h) => h.kind === "water" && best.lands > h.to).map((h) => h.to));
+      const pick = mk(best, "attack", over ? `Carries the water at about ${say(over)} with room` : sand(best) ? "Fits the distance, with sand in range" : best.lands < front ? "Lands short and runs on" : "Lands on the number");
+      // Safer only when it is: there is trouble a short one of these would find, and one more club is clear of everything mapped.
+      const next = shots[shots.indexOf(best) - 1], infront = hzOf(best.c).some((h) => h.from < best.lands && h.to > best.lands - 2 * room(best.c, best.lands, "short"));
+      const safe = infront && next && !wet(next) && next.ends <= back + 4 && front - best.lands > -6 ? mk(next, "attack", "One more club takes the front trouble out") : null;
       return res({ pick, safe });
     }
     // on the green only by risking the water
-    const bold = [...reach].sort((a, b) => cost(a) - cost(b)).find((x) => !x.c.estimated && !water(x, 0.4)); const lay = layup(shots, hzOf, wet, actual);
-    if (lay) return res({ pick: mk(lay.x, "layup", lay.why), bold: bold ? mk(bold, "attack", "Reaches, with little room over the water") : null });
-    if (bold) return res({ notes: [...notes, "Water is in range of every club that fits. Aim away from it."], bold: mk(bold, "attack", "Reaches, with little room over the water") });
-    return res({ notes: [...notes, "Water is in range of every club that fits. Aim away from it."] });
+    const bold = [...reach].sort((a, b) => cost(a) - cost(b)).find((x) => !x.c.estimated && !water(x, 0.4)); const lay = layup(shots, hzOf, wet, actual, say), brave = bold ? mk(bold, "attack", finds(bold).some((h) => h.kind === "water" && h.from > bold.lands) ? "Reaches, with water close behind" : "Reaches, with little room over the water") : null;
+    if (lay) return res({ pick: mk(lay.x, "layup", lay.why), bold: brave }); return res({ notes: [...notes, inRange()], bold: brave });
   }
   // out of reach: move it forward to a safe place
-  const lay = layup(shots, hzOf, wet, actual); if (!lay) return res({ notes: [...notes, "Water is in range of every club that fits. Aim away from it."] });
+  const lay = layup(shots, hzOf, wet, actual, say); if (!lay) return res({ notes: [...notes, inRange()] });
   const longest = shots[0]; const bold = lay.x !== longest && !longest.c.estimated && !water(longest, 0.4) ? mk(longest, "advance", "Longer, and brings the trouble into play") : null;
   return res({ pick: mk(lay.x, lay.x === longest ? "advance" : "layup", lay.x === longest ? (s.lie === "tee" ? "Longest club, no mapped trouble where it lands" : "Out of reach: longest club for this lie") : lay.why), bold });
 }
 /** The longest club that stops short of, or lands well past, every mapped hazard, and stops short of the target. */
-function layup(shots: Shot1[], hzOf: (c: CaddieClub) => Hazard[], wet: (x: any, m?: number) => Hazard | null, actual: number) {
+function layup(shots: Shot1[], hzOf: (c: CaddieClub) => Hazard[], wet: (x: Shot1) => boolean, actual: number, say: (yds: number) => number) {
   const clear = shots.filter((x) => !wet(x) && x.ends < actual - 5).sort((a, b) => b.ends - a.ends); const left = (x: any) => actual - x.ends, x = clear[0]; if (!x) return null; // closer is easier: it lays up for trouble, never for a "favourite" distance
-  const h = hzOf(x.c).find((z) => z.from > x.ends && z.from - x.ends < 60); return { x, why: h ? `Short of the ${h.kind === "water" ? "water" : "bunker"} at ${h.from}` : `Leaves about ${Math.round(left(x) / 5) * 5} in` };
+  const h = hzOf(x.c).filter((z) => z.from > x.ends && z.from - x.ends < 60).sort((a, b) => a.from - b.from || (a.kind === "water" ? -1 : 1))[0]; // the nearest one it stops short of
+  return { x, why: h ? `Short of the ${h.kind === "water" ? "water" : "bunker"} at about ${say(h.from)}` : `Leaves about ${Math.round(say(left(x)) / 5) * 5} in` };
 }
 /** The four words a golfer reads for the wind: "8 mph into you", "6 mph helping", "10 mph from the left". */
 export function windWords(w: Wind | null | undefined, bearing: number | null): string {

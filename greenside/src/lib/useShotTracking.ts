@@ -12,7 +12,7 @@
 //     separately from the recording time — so attribution and provenance survive edits.
 import { useState, useEffect, useRef, useCallback } from "react";
 import { isValidFix, accuracyState, isCurrentFix, FRESH_MS } from "./gpsPolicy";
-import { aimOf, MAX_HOLE_SHOTS, MAX_ROUND_SHOTS, measuredStart, shotId, type Aim, type Shot, type ShotFrom, type ShotLie } from "./shotRules"; // P16-B: what a shot is, and what may be learned from it
+import { aimOf, aimsAfter, MAX_HOLE_SHOTS, MAX_ROUND_SHOTS, measuredStart, shotId, type Aim, type Shot, type ShotFrom, type ShotLie } from "./shotRules"; // P16-B: what a shot is, and what may be learned from it
 import { loadRoundShots, shotIntent, shotIntentUndo, shotTouched, subscribeShots } from "./shotStore";
 
 export type { Shot } from "./shotRules";
@@ -62,7 +62,7 @@ export function appendShot(cur: Record<number, Shot[]>, holeNum: number, club: C
   shot.from = last ? "shot" : more.from || "map"; const acc0 = last ? last.acc : more.acc0, lie = last ? more.lieAt?.([last.lat, last.lng], last.acc ?? null) : prev ? "tee" : null;
   if (acc0 != null) shot.acc0 = acc0; if (lie) shot.lie = lie;
   // B4 — a side only for a shot whose target the golfer set at the ball (shotRules.aimOf), and only from a start GPS measured.
-  if (measuredStart(shot.from)) Object.assign(shot, aimOf(more.aims || [], prev || null, [f.lat, f.lng]) || {});
+  if (measuredStart(shot.from)) Object.assign(shot, aimOf(aimsAfter(more.aims || [], [...(teePos ? [teePos] : []), ...list.map((x) => [x.lat, x.lng])]), prev || null, [f.lat, f.lng]) || {});
   return { next: { ...cur, [holeNum]: [...list, shot] } };
 }
 

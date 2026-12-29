@@ -96,7 +96,7 @@ console.log("D. an empty bag");
 
 console.log("E. water to carry (hole 2)");
 { const { ctx, pg } = await view({ at: 0, wx: { ...NORTH, windMph: 0, windDir: null } }); await pg.locator('.glmap-top button[aria-label*="ext"]').click(); await pg.waitForTimeout(400); await gps(pg); await openIt(pg); const s = await text(pg.locator(T("caddie-main"))), p = await club(pg);
-  ok(/Lay up/.test(s) && /Short of the water at 20[3-7]/.test(s) && !["Driver", "3 wood"].includes(p), `E: from the tee it stops short of water in driving range (${s})`); await shot(pg, "caddie_water_390"); await ctx.close(); }
+  ok(/Lay up/.test(s) && /Short of the water at about 20[3-7]/.test(s) && !["Driver", "3 wood"].includes(p), `E: from the tee it stops short of water in driving range (${s})`); await shot(pg, "caddie_water_390"); await ctx.close(); }
 
 console.log("F. competition rounds");
 for (const [n, patch] of [["tournament", { tournament: { code: "TT1", name: "Club Open" } }], ["league", { lgStart: { code: "LG1" }, noClubAssist: undefined }], ["started as competitive", null]]) { const w0 = seen.wx; const { ctx, pg } = await view({ patch, code: patch ? R : await mk({ noClubAssist: true }) }); await gps(pg); await pg.waitForTimeout(500);

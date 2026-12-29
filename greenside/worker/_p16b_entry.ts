@@ -6,5 +6,7 @@ export { setAccount, clearAccount, syncDown, deleteRound, restoreRound } from ".
 export * as bag from "../src/lib/bag";
 export { caddieClubs, bagEnd, rollShare } from "../src/lib/caddie";
 export { advise, hazardsOnLine, hazardList, spreadOf, spreadShape, widthOf, ydsOf, bearingOf } from "../src/lib/caddie"; // B-2
+export { arcsTo, arcStep, pointAt, metresPerPx } from "../src/lib/distanceArcs";
+export { ydsBetween } from "../src/components/hole/useTargetDistance";
 export * as srv from "./shots"; // the account's own side, on throwaway storage
 export { sandboxMap } from "./sandboxCourse";

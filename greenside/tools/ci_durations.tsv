@@ -414,6 +414,7 @@ gate	ux/p16_issues_app_test.mjs	24	54
 gate	ux/p16_shots_app_test.mjs	45	55
 gate	ux/p16c_course_app_test.mjs	170	330
 suite	worker/p16b_shots_test.mjs	5	78
+suite	worker/p16c_arcs_test.mjs	1	143
 suite	worker/p16c_caddie_test.mjs	1	82
 suite	worker/p16_issues_test.mjs	10	57
 suite	worker/p16_rollback_test.mjs	16	16

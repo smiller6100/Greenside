@@ -130,6 +130,11 @@ button.oc-ready { min-height: 48px; padding: 6px 14px; border: 0; border-radius:
 .hzdot { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: #2f80ed; } .hzdot.bunker { background: #d9c27a; }
 .cad .cad-hz .cad-hz-more { width: 100%; } .cad-hz .hint { margin: 6px 0 0; } .cad-hz-none { margin: 0; color: var(--mut); font-size: 14px; }
 .hz-tag { pointer-events: none; display: flex; align-items: baseline; gap: 6px; margin: 0 4px; padding: 3px 8px; border-radius: 9px; background: var(--map-overlay); color: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; border-left: 3px solid #5aa2ff; } .hz-tag.bunker { border-left-color: #efe2b0; } .hz-tag b { font-size: 14px; }
-.cad-legend { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 0 12px; border-radius: 14px; background: var(--map-overlay); -webkit-backdrop-filter: var(--map-overlay-blur); backdrop-filter: var(--map-overlay-blur); color: #fff; font-size: 13px; line-height: 1.35; } .cad-legend > span { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 5px 0; }
-.cad-legend > button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: #fff; cursor: pointer; }
+/* what is drawn, as the last lines of the distance panel, and its X: never a bar over the tee */
+.cad-legend { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid rgba(255,255,255,.12); color: rgba(255,255,255,.88); font-size: 11px; line-height: 1.25; } .cad-legend > span { min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 5px 0 5px 9px; } .cad-legend b { color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cad-legend > button { flex: none; width: 44px; height: 44px; margin-right: -4px; display: grid; place-items: center; border: 0; background: none; color: #fff; cursor: pointer; }
+.glmap-panel:has(.cad-legend) { max-width: 132px; }
+/* distance arcs: the number on the line, and its switch in the hole's settings */
+.arc-tag { pointer-events: none; padding: 1px 5px; border-radius: 7px; background: rgba(10,13,17,.5); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.gm-sw { flex: none; position: relative; width: 34px; height: 20px; margin-left: auto; border-radius: 10px; background: rgba(255,255,255,.26); } .gm-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; } .gm-sw.on { background: #5b8fdc; } .gm-sw.on::after { transform: translateX(14px); }
 @media (max-width: 319px) { .hx[data-fill] .glmap-attrib { font-size: 8.5px; } }

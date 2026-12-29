@@ -1,11 +1,12 @@
-// B4 and B8 on the map, only while the golfer asks for them: where 8 of 10 of their own shots with the suggested club finish, and
-// the reach and clear distance of the next few hazards. Drawn from the same view the caddie's sheet reads; it takes no taps.
+// B4 and B8 on the map, only while the golfer asks for them: the typical range of their own shots with the suggested club, and the reach and clear
+// distance of the next few hazards, each with a dot on the two points of its mapped outline that were measured. Drawn from the same view the caddie's sheet reads; it takes no taps.
 import { useEffect, useMemo } from "react";
 import maplibregl from "maplibre-gl";
 import { X } from "lucide-react";
 import { hazardList, spreadShape, type LL } from "../../lib/caddie";
 import { dispDist } from "../../lib/prefs";
 import type { CaddieView, OnMap } from "./Caddie";
+import { hits, rectOf, taken, type Rect } from "./overlayRoom";
 
 const SRC = "cad-spread", SHOWN = 8, flip = ([a, b]: LL): [number, number] => [b, a];
 const shapeOf = (v: CaddieView) => (v.shots?.level === "reliable" && v.pick ? spreadShape(v.line.from, v.line.aim, v.shots, v.pick.k) : null);
@@ -25,30 +26,36 @@ export default function CaddieLayer({ map, v, show }: { map: maplibregl.Map | nu
     return () => { try { for (const id of ["-f", "-l"]) if (map.getLayer(SRC + id)) map.removeLayer(SRC + id); if (map.getSource(SRC)) map.removeSource(SRC); } catch { /* the map is gone */ } };
   }, [map, shape]);
   useEffect(() => {
-    if (!map) return; const marks = haz.map((h) => {
+    if (!map) return; try {
+      map.addSource("hz-edge", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "hz-edge", type: "circle", source: "hz-edge", paint: { "circle-radius": 3, "circle-color": "#ffffff", "circle-stroke-color": "#0a0d11", "circle-stroke-width": 1 } });
+    } catch { /* the map is being replaced */ }
+    const marks = haz.map((h) => {
       const el = document.createElement("div"); el.className = `hz-tag ${h.kind}`; el.setAttribute("aria-hidden", "true"); const a = document.createElement("b"), b = document.createElement("span"); a.textContent = h.reach ? String(dispDist(h.reach)) : "In"; b.textContent = String(dispDist(h.clear)); el.appendChild(a); el.appendChild(b);
-      return new maplibregl.Marker({ element: el, anchor: h.side === "left" ? "right" : "left" }).setLngLat(flip([(h.near[0] + h.far[0]) / 2, (h.near[1] + h.far[1]) / 2])).addTo(map);
+      return new maplibregl.Marker({ element: el, anchor: h.side === "left" ? "right" : "left" }).setLngLat(flip(h.reach ? h.near : h.far)).addTo(map); // beside the edge its first number is measured to
     });
-    // A label never lies over another or under a panel: it moves to the other side of its hazard, and if there is no room there either it waits
+    // A label never lies over another, the target or a control: it moves to the other side of its hazard, and if there is no room there either it waits
     // until the golfer zooms in. The nearest hazard goes first.
-    const root = map.getContainer().closest(".holemap-wrap"), tidy = () => {
-      const kept = [".glmap-panel", ".glmap-tot", ".glmap-top"].flatMap((c) => { const e = root?.querySelector(c); return e ? [e.getBoundingClientRect()] : []; }), hit = (r: DOMRect) => kept.some((k) => r.left < k.right + 2 && r.right > k.left - 2 && r.top < k.bottom + 2 && r.bottom > k.top - 2);
-      marks.forEach((m, i) => { const e = m.getElement() as HTMLElement, left = haz[i].side === "left", w = e.offsetWidth + 8; e.style.visibility = ""; m.setOffset([0, 0]); if (hit(e.getBoundingClientRect())) m.setOffset([left ? w : -w, 0]); const r = e.getBoundingClientRect(); if (hit(r)) e.style.visibility = "hidden"; else kept.push(r); });
+    const canvas = map.getContainer(), tidy = () => {
+      const kept = taken(canvas, false), box = canvas.getBoundingClientRect(), dots: (typeof haz)[number][] = [], bad = (r: Rect) => r.left < box.left + 2 || r.right > box.right - 2 || r.top < box.top || r.bottom > box.bottom || hits(r, kept, 2);
+      marks.forEach((m, i) => { const e = m.getElement() as HTMLElement, left = haz[i].side === "left", w = e.offsetWidth + 8; e.style.visibility = ""; m.setOffset([0, 0]); if (bad(rectOf(e))) m.setOffset([left ? w : -w, 0]); const r = rectOf(e); if (bad(r)) e.style.visibility = "hidden"; else { kept.push(r); dots.push(haz[i]); } });
+      // the measured points of the labels that show, and of no others
+      (map.getSource("hz-edge") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: dots.flatMap((h) => [...(h.reach ? [h.near] : []), h.far].map((p) => ({ type: "Feature" as const, properties: {}, geometry: { type: "Point" as const, coordinates: flip(p) } }))) });
     };
     tidy(); map.on("moveend", tidy);
-    return () => { map.off("moveend", tidy); for (const m of marks) m.remove(); };
+    return () => { map.off("moveend", tidy); for (const m of marks) m.remove(); try { if (map.getLayer("hz-edge")) map.removeLayer("hz-edge"); if (map.getSource("hz-edge")) map.removeSource("hz-edge"); } catch { /* the map is gone */ } };
   }, [map, haz]);
   return null;
 }
 
-/** What is drawn, in one line above the score bar, and the way to put it away. */
+/** What is drawn, as the last lines of the distance panel (never a bar across the tee), and the way to put it away. */
 export function CaddieLegend({ v, show, onHide }: { v: CaddieView; show: OnMap; onHide: () => void }) {
-  const s = show.spread ? shapeOf(v) : null; if (!s && !show.hazards) return null;
+  const s = show.spread ? shapeOf(v) : null; if (!s && !show.hazards) return null; const near = v.line.gps && v.line.fresh;
   return (
     <div className="cad-legend" data-testid="caddie-legend">
       <span>
-        {s && <span data-testid="spread-legend"><b>{v.pick!.club.name} {dispDist(s.lo)} to {dispDist(s.hi)}</b> {Math.abs(v.pick!.k - 1) < 0.005 ? "8 of 10 finish here" : "8 of 10, adjusted for today"}{s.sides ? "" : ". Distance only"}</span>}
-        {show.hazards && <span data-testid="hazard-legend"><b>Reach</b> and clear, {v.line.gps && v.line.fresh ? "from you" : "approx."}</span>}
+        {s && <span data-testid="spread-legend"><b>{dispDist(s.lo)}{"\u2013"}{dispDist(s.hi)}</b> <span className="sr-only">{v.pick!.club.name}, </span>{s.sides ? "Typical shot range" : "Typical distance"}{Math.abs(v.pick!.k - 1) < 0.005 ? "" : ", est. for today"}</span>}
+        {show.hazards && <span data-testid="hazard-legend"><b>Reach</b> and clear{near ? "" : ", approx."}</span>}
       </span>
       <button aria-label="Hide from the map" onClick={onHide}><X size={16} /></button>
     </div>

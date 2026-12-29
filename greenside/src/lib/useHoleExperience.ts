@@ -16,6 +16,10 @@ const CLUBREC_KEY = "gs:clubrec";
 // golfer's "show club tips" toggle follows the device, not the login. The BAG is account-scoped (bag.ts).
 function readClubRecPref(): boolean { try { return localStorage.getItem(CLUBREC_KEY) !== "off"; } catch { return true; } }
 
+// Distance arcs on the hole: off until the golfer turns them on, then on in every round on this phone.
+const ARCS_KEY = "gs:distarcs";
+function readArcsPref(): boolean { try { return localStorage.getItem(ARCS_KEY) === "on"; } catch { return false; } }
+
 // Device-wide club-tip preference store (same-document reactive; mirrors bag.ts's subscription model).
 const _prefSubs = new Set<() => void>();
 function notifyPref(): void { _prefSubs.forEach((f) => { try { f(); } catch { /* ignore */ } }); }
@@ -33,6 +37,7 @@ export function clubRecEligible(opts: { clubRecOn: boolean; restricted?: boolean
 export interface HoleExperience {
   bag: Club[];                 // the viewer's configured clubs (live; account-scoped; updates on any change)
   clubRecOn: boolean;          // whether the viewer wants club tips shown (device-wide)
+  arcsOn: boolean; toggleArcs: () => void; // distance arcs on the hole (device-wide, off by default)
   toggleClubRec: () => void;   // flip + persist the club-tips preference (notifies all consumers at once)
 }
 
@@ -64,7 +69,7 @@ function subscribeBagStore(cb: () => void): () => void {
 function subscribePrefStore(cb: () => void): () => void {
   _prefSubs.add(cb);
   const onVis = () => { if (document.visibilityState !== "hidden") cb(); };
-  const onStorage = (e: StorageEvent) => { if (e.key == null || e.key === CLUBREC_KEY) cb(); };
+  const onStorage = (e: StorageEvent) => { if (e.key == null || e.key === CLUBREC_KEY || e.key === ARCS_KEY) cb(); };
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("storage", onStorage);
   return () => { _prefSubs.delete(cb); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("storage", onStorage); };
@@ -74,5 +79,7 @@ export function useHoleExperience(): HoleExperience {
   const bag = useSyncExternalStore(subscribeBagStore, bagSnapshot, bagSnapshot);
   const clubRecOn = useSyncExternalStore(subscribePrefStore, readClubRecPref, readClubRecPref);
   const toggleClubRec = useCallback(() => { writeClubRecPref(!readClubRecPref()); }, []);
-  return { bag, clubRecOn, toggleClubRec };
+  const arcsOn = useSyncExternalStore(subscribePrefStore, readArcsPref, readArcsPref);
+  const toggleArcs = useCallback(() => { const on = !readArcsPref(); try { localStorage.setItem(ARCS_KEY, on ? "on" : "off"); } catch { /* not kept: storage is full */ } notifyPref(); }, []);
+  return { bag, clubRecOn, toggleClubRec, arcsOn, toggleArcs };
 }

@@ -31,12 +31,12 @@ for (const y of [5, 40, 90, 150, 200, 260, 500]) for (const lie of ["tee", "fair
 
 console.log("C. water and sand");
 const water = (from, to) => [{ kind: "water", from, to }];
-{ const a = adv({ yds: 155, hazards: water(100, 135) }); ok(N(a) === "7 iron" && /Carries the water at 135/.test(a.pick.why), `C: water that is cleared with room does not change the club (${N(a)}: ${a.pick?.why})`); }
+{ const a = adv({ yds: 155, hazards: water(100, 135) }); ok(N(a) === "7 iron" && /Carries the water at about 135/.test(a.pick.why), `C: water that is cleared with room does not change the club (${N(a)}: ${a.pick?.why})`); }
 { const a = adv({ yds: 210, front: 200, back: 222, hazards: water(185, 200) }); ok(a.pick.kind === "layup" && a.pick.ends < 185 - 7 && a.bold == null || a.bold?.club.carry >= 205, `C: a carry with no room is a lay up (${N(a)}, ends ${a.pick.ends}; bolder ${a.bold?.club.name})`); }
 { const est = C.caddieClubs(BAG.map((c) => ({ ...c, carryEst: true }))); const o = { yds: 165, front: 155, back: 178, lie: "fairway", toGreen: true, hazards: water(120, 152) }; const own = C.advise({ ...o, clubs }), e = C.advise({ ...o, clubs: est });
   ok(own.pick.kind === "attack" && (e.pick?.kind === "layup" || e.pick.club.carry > own.pick.club.carry) && e.bold === null, `C: an estimated distance needs more room over water and is never offered as the bold play (${N(own)} then ${N(e)})`); }
 { const calm = adv({ yds: 165, hazards: water(120, 150), wind: { mph: 5, from: 90, gust: 6 }, bearing: 0 }), gusty = adv({ yds: 165, hazards: water(120, 150), wind: { mph: 5, from: 90, gust: 25 }, bearing: 0 }); ok(gusty.pick.lands > calm.pick.lands || gusty.pick.kind === "layup", `C: gusts ask for more room (${N(calm)} then ${N(gusty)})`); }
-{ const a = adv({ yds: 430, lie: "tee", hazards: water(215, 250) }); ok(a.pick.club.type !== "driver" && a.pick.ends < 215 && /Short of the water at 215/.test(a.pick.why), `C: from the tee it stops short of water in driving range (${N(a)}, ${a.pick.why})`); }
+{ const a = adv({ yds: 430, lie: "tee", hazards: water(215, 250) }); ok(a.pick.club.type !== "driver" && a.pick.ends < 215 && /Short of the water at about 215/.test(a.pick.why), `C: from the tee it stops short of water in driving range (${N(a)}, ${a.pick.why})`); }
 { const a = adv({ yds: 200, hazards: water(0, 260) }); ok(a.pick === null && a.notes.some((n) => /Water is in range of every club/.test(n)), "C: when nothing is safe it says so and suggests no club"); }
 ok(adv({ yds: 155, hazardsKnown: false }).notes.some((n) => /No hazards are mapped/.test(n)), "C: an unmapped hole is said to be unmapped");
 // property: over 4,000 random shots a suggested club never lands or stops in mapped water

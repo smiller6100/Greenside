@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Minus, Plus, Wind as WindIcon } from "lucide-react";
 import { Sheet } from "../ui/Sheet";
-import { advise, bearingOf, caddieClubs, guessLie, hazardList, hazardsOnLine, spreadOf, widthOf, windWords, ydsOf, LIE_LABEL, type Advice, type HazardRow, type Spread, type HoleShapes, type LL, type Lie, type Pick, type Wind } from "../../lib/caddie";
+import { advise, aimAlong, bearingOf, caddieClubs, guessLie, hazardList, hazardsOnLine, spreadOf, widthOf, windWords, ydsOf, LIE_LABEL, type Advice, type HazardRow, type Spread, type HoleShapes, type LL, type Lie, type Pick, type Wind } from "../../lib/caddie";
 import { setMyWind, wxSource, type CourseWx } from "../../lib/useCourseWeather";
 import { estimateBag, type Club } from "../../lib/bag";
 import { offered, useMyClubs } from "../BagShots"; import { LEVEL_WORD, RELIABLE_SHOTS, sideWords, type ClubDist } from "../../lib/shotRules"; // P16-B
@@ -14,12 +14,6 @@ export type CaddieShot = {
   hole: HoleShapes & { ref?: number }; num: number; from: LL | null; me: { ll: LL; acc?: number } | null; target: LL | null; toGreen: boolean; green: LL | null;
   yds: number | null; front: number | null; back: number | null; fresh: boolean;
 };
-/** Where a golfer who cannot reach the green is really playing to: along the mapped line of the hole, `d` yards out. */
-export function aimAlong(line: LL[] | undefined, from: LL, to: LL, d: number): LL {
-  const pts = Array.isArray(line) && line.length >= 2 ? line : [from, to], left = ydsOf(from, to);
-  for (let i = 1; i < pts.length; i++) for (let k = 0; k <= 40; k++) { const p: LL = [pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * k) / 40, pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * k) / 40]; if (ydsOf(p, to) < left && ydsOf(from, p) >= d) return p; }
-  return to;
-}
 /** Where the shot starts, where it is played to, the green, and the spot the golfer chose (null = none). */
 export type CaddieLine = { from: LL; aim: LL; green: LL | null; landing: LL | null; hole: HoleShapes; gps: boolean; fresh: boolean; mapped: boolean };
 export type CaddieView = Advice & { shots?: ClubDist; stale?: boolean; line: CaddieLine } & { lie: Lie; lieSure: boolean; lieWhy: string; setLie: (l: Lie | null) => void; lieSet: boolean; wind: Wind | null; bearing: number | null };
@@ -40,7 +34,7 @@ export function useCaddie(c: CaddieProps | null | undefined, s: CaddieShot): Cad
   const wind: Wind | null = c.myWind || (rep && rep.windMph != null && rep.windDir != null ? { mph: rep.windMph, from: rep.windDir, gust: rep.gustMph } : rep && rep.windMph != null && rep.windMph < 3 ? { mph: 0, from: 0 } : null);
   const bearing = bearingOf(s.from, aim), known = (s.hole.hazards || []).length > 0 || (s.hole.fairways || []).length > 0;
   const line: CaddieLine = { from: s.from, aim, green: s.green, landing: s.toGreen ? null : s.target, hole: s.hole, gps: !!s.me, fresh: s.fresh, mapped: known };
-  const a = advise({ yds: s.yds, clubs, spread, hazardsBy, lie, lieSure, accYds: s.me?.acc != null ? s.me.acc * 1.0936 : null, front: s.toGreen ? s.front : null, back: s.toGreen ? s.back : null, toGreen: s.toGreen, hazards, hazardsKnown: known, wind, bearing, tempF: rep?.tempF ?? null });
+  const a = advise({ say: dispDist, yds: s.yds, clubs, spread, hazardsBy, lie, lieSure, accYds: s.me?.acc != null ? s.me.acc * 1.0936 : null, front: s.toGreen ? s.front : null, back: s.toGreen ? s.back : null, toGreen: s.toGreen, hazards, hazardsKnown: known, wind, bearing, tempF: rep?.tempF ?? null });
   if (!s.fresh) a.notes.unshift("Your GPS position is not current, so this may be off.");
   // P16-B — the golfer's own shots with the suggested club: how sure they are, and whether the bag has fallen behind them.
   const own = a.pick ? dist.get(a.pick.club.id) : undefined, inBag = a.pick ? c.bag.find((x) => x.id === a.pick!.club.id) : undefined;
@@ -93,7 +87,7 @@ function MyShots({ v, shown, onShow }: { v: CaddieView; shown: boolean; onShow: 
     <div className="cad-shots" data-testid="caddie-shots">
       <p>Your {d.n} tracked shots usually finish {dispDist(d.lo)} to {dispDist(d.hi)}. <span className={"lvl lvl-" + d.level} data-testid="caddie-level">{LEVEL_WORD[d.level]}</span>{v.stale ? <> <a href="#/bag">Your bag says otherwise</a></> : null}</p>
       {s && <p data-testid="caddie-side">Against your target: usually {sideWords(s.lo, s.hi, dispDist)}. <span className={"lvl lvl-" + s.level}>{s.level === "learning" ? `${LEVEL_WORD.learning}, ${s.n} of ${RELIABLE_SHOTS}` : LEVEL_WORD.reliable}</span></p>}
-      {sure && v.pick && <button className="ghostbtn" data-testid="spread-map" aria-pressed={shown} onClick={onShow}>{shown ? "Hide my spread" : "Show my spread on the map"}</button>}
+      {sure && v.pick && <button className="ghostbtn" data-testid="spread-map" aria-pressed={shown} onClick={onShow}>{shown ? "Hide my shot range" : "Show my shot range on the map"}</button>}
     </div>
   );
 }

@@ -136,16 +136,22 @@ export function measurePanels(mapEl: HTMLElement | null): Box[] {
   return [...[".glmap-top", ".glmap-panel", ".glmap-tot", ".glmap-tray", ".glmap-dock"].map((s) => mapEl.querySelector(s)), nav].map((e) => e?.getBoundingClientRect()).filter((r): r is DOMRect => !!r && r.height > 0)
     .map((r) => ({ l: r.left - mr.left, t: r.top - mr.top, r: r.right - mr.left, b: r.bottom - mr.top }));
 }
+const GAP = 9;
+/** Does a camera keep the tee, the line of play and the flag out from under every panel? */
+function clearOf(a: PlayingAnchor, width: number, height: number, panels: Box[]) {
+  const way: LL[] = []; a.pts.forEach((p, i) => { const n = a.pts[i + 1]; way.push(p); if (n) for (let k = 1; k < 6; k++) way.push([p[0] + ((n[0] - p[0]) * k) / 6, p[1] + ((n[1] - p[1]) * k) / 6]); });
+  const ws = way.map(merc).map((p) => rot(p.x, p.y, -a.bearing)), pin = rot(merc(a.focus).x, merc(a.focus).y, -a.bearing), M = GAP;
+  return (c: { center: LL; zoom: number }) => { const k = 2 ** c.zoom, m = merc(c.center), o = rot(m.x, m.y, -a.bearing); const at = (p: { x: number; y: number }) => ({ x: width / 2 + (p.x - o.x) * k, y: height / 2 + (p.y - o.y) * k });
+    const f = at(pin), pts = [...ws.map(at), ...[0, 20, 42].flatMap((d) => [{ x: f.x - 13, y: f.y - d }, { x: f.x + 13, y: f.y - d }])];
+    return !pts.some((p) => panels.some((r) => p.x > r.l - M && p.x < r.r + M && p.y > r.t - M && p.y < r.b + M)); };
+}
+export const inTheClear = (a: PlayingAnchor, width: number, height: number, c: { center: LL; zoom: number }, panels: Box[]): boolean => clearOf(a, width, height, panels)(c);
 /** The playing view with every part of the hole in the clear: tee, line of play and green (and the flag that stands above
  *  it) are kept out from under the panels, giving up as little size as possible. With nothing in the way this is exactly
  *  solvePlayingCamera; when nothing fits (a very small screen) the plain view stands. */
 export function framePlayingView(a: PlayingAnchor, width: number, height: number, pad: Pad, panels: Box[], opts: Parameters<typeof solvePlayingCamera>[4] = {}) {
   const plain = solvePlayingCamera(a, width, height, pad, opts); if (!panels.length) return plain;
-  const way: LL[] = []; a.pts.forEach((p, i) => { const n = a.pts[i + 1]; way.push(p); if (n) for (let k = 1; k < 6; k++) way.push([p[0] + ((n[0] - p[0]) * k) / 6, p[1] + ((n[1] - p[1]) * k) / 6]); });
-  const ws = way.map(merc).map((p) => rot(p.x, p.y, -a.bearing)), pin = rot(merc(a.focus).x, merc(a.focus).y, -a.bearing), M = 9;
-  const clear = (c: { center: LL; zoom: number }) => { const k = 2 ** c.zoom, m = merc(c.center), o = rot(m.x, m.y, -a.bearing); const at = (p: { x: number; y: number }) => ({ x: width / 2 + (p.x - o.x) * k, y: height / 2 + (p.y - o.y) * k });
-    const f = at(pin), pts = [...ws.map(at), ...[0, 20, 42].flatMap((d) => [{ x: f.x - 13, y: f.y - d }, { x: f.x + 13, y: f.y - d }])];
-    return !pts.some((p) => panels.some((r) => p.x > r.l - M && p.x < r.r + M && p.y > r.t - M && p.y < r.b + M)); };
+  const M = GAP, clear = clearOf(a, width, height, panels);
   if (clear(plain)) return plain;
   const beside = panels.filter((r) => r.b < height * 0.75), left = beside.filter((r) => r.r < width / 2), right = beside.filter((r) => r.l > width / 2);
   const ls = [pad.left, ...left.map((r) => r.r + M + 14)], rs = [pad.right, ...right.map((r) => width - r.l + M + 14)], ts: number[] = []; const low = Math.max(pad.top + 60, ...beside.map((r) => r.b + M + 46));

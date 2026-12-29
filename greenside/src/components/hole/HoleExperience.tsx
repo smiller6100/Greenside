@@ -8,7 +8,7 @@
 import { diagramCredit } from "../../lib/diagramCredit";
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useOverlay } from "../../lib/overlay9"; // MODAL9
-import { MessageSquareWarning, MapPin, Target, X, RefreshCw, Info } from "lucide-react";
+import { MessageSquareWarning, MapPin, Target, X, RefreshCw, Info, Radius } from "lucide-react";
 import HoleMap from "../HoleMap";
 import GsLoading from "../GsLoading"; // LOAD9
 import ShotTracker from "../ShotTracker";
@@ -65,7 +65,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   useFillViewportGuard(satView && !p.parked);
   const gps = g.gps;
   // ONE authoritative source of the viewer's bag + club-tip preference; ONE eligibility rule for every format.
-  const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
+  const { bag: myBag, clubRecOn, toggleClubRec, arcsOn, toggleArcs } = useHoleExperience();
   const recOn = clubRecEligible({ clubRecOn, restricted: a.adviceRestricted });
   const sky = useCourseWeather(geo.lat, geo.lng, recOn && !p.parked);
   // P16-B — the round's own word on whether it is a real one: a test-course round's shots never count (src/lib/shotStore.ts).
@@ -178,6 +178,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
     <>
       <button className={gps ? "on" : ""} onClick={toggleGps}><MapPin size={16} />{gps ? "Stop GPS tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}</button>
       {a.menuExtras}
+      {satView && playable && <button role="switch" aria-checked={arcsOn} data-testid="arcs-toggle" onClick={toggleArcs}><Radius size={16} />Distance arcs<i className={"gm-sw" + (arcsOn ? " on" : "")} aria-hidden /></button>}
       <button onClick={() => setInfoOpen(true)}><Info size={16} />About these yardages</button>
       {a.adviceRestricted ? <p className="gm-note" data-testid="advice-off">{ADVICE_OFF_NOTE}</p>
         : <button className={clubRecOn ? "on" : ""} aria-pressed={clubRecOn} onClick={toggleClubRec}><Target size={16} />{clubRecOn ? "Turn off Smart Caddie" : "Turn on Smart Caddie"}</button>}
@@ -211,7 +212,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
               distLabel={g.modeLabel} distReliable={g.reliable} distApprox={conflict || teeA?.status === "probable"} teeCaption={teeCaption}
               trackFor={a.trackFor}
               menu={toolsMenu}
-              tray={tray} onAimed={onAimed}
+              tray={tray} onAimed={onAimed} arcs={arcsOn}
               onAdjust={a.canScore ? a.onAdjust : undefined}
               onScorePar={a.canScore ? a.onScorePar : undefined}
               scorePending={a.scorePending} /></Suspense>

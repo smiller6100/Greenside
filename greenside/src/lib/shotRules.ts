@@ -11,7 +11,8 @@
 //
 // B4 — left and right of the target:
 //   4. A shot has a side only when the golfer SET a target on the map while standing at that ball, on good GPS. The flag, the
-//      map's own target and a target left over from the shot before are not an aim, and no older shot is ever given one.
+//      map's own target and a target left over from the shot before are not an aim, and no older shot is ever given one. A ball that
+//      went backwards or finished more than 45 degrees off that line has no side; its distance still counts.
 //   5. The side is learned from the same shots as the distance (rule 2). Under 5 of them with a target nothing is said, and it
 //      is Reliable on its own count: 15 with a target, over 3 rounds.
 
@@ -51,11 +52,20 @@ export function aimOf(aims: Aim[], start: number[] | null, end: number[]): { aim
   for (let i = (aims || []).length - 1; i >= 0; i--) {
     const a = aims[i], near = Math.hypot(...flat(start, a.at)); if (near > AIM_NEAR || near >= Math.hypot(...flat(end, a.at))) continue;
     const [tx, ty] = flat(start, a.ll), [bx, by] = flat(start, end), t = Math.hypot(tx, ty), b = Math.hypot(bx, by); if (t < AIM_MIN || b < 1) return null;
-    return { aim: a.ll, side: Math.round((bx * ty - by * tx) / t) };
+    // Forward along the line first, then across it. A ball that went back, or finished more than 45 degrees off, was not played at that target: it
+    // has no side (its distance still counts). The distance across alone cannot tell straight ahead from straight back: both are 0.
+    const fwd = (bx * tx + by * ty) / t, side = (bx * ty - by * tx) / t; if (Math.abs(Math.atan2(side, fwd)) > AIM_WIDE * RADS) return null;
+    return { aim: a.ll, side: Math.round(side) };
   }
   return null;
 }
-/** A shot more than 45 degrees off its target was not played at it. */
+/** The targets that can still be meant for the shot after a marked one: not those set while the golfer stood where that one was played from (a ball that
+ *  went a few yards lies close enough to the old spot for its target to look like the new one's). `spots`: where the balls lay, the start first. */
+export function aimsAfter(aims: Aim[], spots: number[][]): Aim[] {
+  const here = spots[spots.length - 1], before = spots.slice(0, -1); if (!here || !before.length) return aims || [];
+  return (aims || []).filter((a) => { const n = Math.hypot(...flat(here, a.at)); return before.every((b) => n < Math.hypot(...flat(b, a.at))); });
+}
+/** Asked again of a shot already stored, whatever phone it came from: more than 45 degrees off its target it was not played at it. */
 const sideOf = (s: Shot, d: number): number | null => { const v = s.aim ? num(s.side) : null; return v == null || Math.abs(v) > d * Math.sin(AIM_WIDE * RADS) ? null : Math.round(v); };
 
 /** Records from before a shot kept its start: the first of a hole was measured from the map, the others from the ball before them. Written down once,
@@ -87,9 +97,9 @@ export function newestRows(rows: ShotRow[]): ShotRow[] {
 }
 
 export type ShotLevel = "learning" | "reliable";
-/** Left and right of the target, in yards (+ right). `lo`..`hi`: the middle half; `p10`..`p90`: 8 of 10. */
+/** Left and right of the target, in yards (+ right). `lo`..`hi`: the middle half; `p10`..`p90`: without the farthest tenth on each side. */
 export type SideDist = { n: number; rounds: number; level: ShotLevel; lo: number; hi: number; p10: number; p90: number };
-/** `p10`..`p90`: where 8 of 10 finish. `side`: only from 5 shots with a target; `aimed`: how many there are. */
+/** `p10`..`p90`: without the shortest and the longest tenth. Distance and side are read apart: together they do not say how many shots finish in one area. `side`: only from 5 shots with a target; `aimed`: how many there are. */
 export type ClubDist = { key: string; name: string; n: number; mid: number; lo: number; hi: number; p10: number; p90: number; rounds: number; level: ShotLevel; aimed: number; side: SideDist | null; used: ShotRow[]; left: ShotRow[] };
 const at = (l: number[], q: number): number => { const p = (l.length - 1) * q, i = Math.floor(p); return i + 1 < l.length ? l[i] + (l[i + 1] - l[i]) * (p - i) : l[i]; };
 const levelOf = (n: number, rounds: number): ShotLevel => (n >= RELIABLE_SHOTS && rounds >= RELIABLE_ROUNDS ? "reliable" : "learning");
