@@ -54,6 +54,8 @@ for (const [w, h, shareStub] of [[390, 844, false], [1280, 900, true]]) {
   ok(new RegExp(`^${base.replace(/[.]/g, "\\.")}/#/cup/${cup.code}\\?invite=[A-Za-z0-9]{24,}$`).test(link), `${tag}: the sheet's invitation link is this Cup's (${link.slice(0, 60)})`);
   const acts = pg.locator('.ci-sheet [data-testid="qr-share"]');
   ok((await acts.count()) === 1 && await acts.locator('[data-testid="qr-png"]').isVisible() && await acts.locator('[data-testid="qr-svg"]').isVisible(), `${tag}: PNG and SVG download buttons sit under the QR code`);
+  // the sheet has stopped: while it slides a 44 px button now and then reads 43.99997 (224 of 11,000 positions; none at rest)
+  await pg.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const boxes = await acts.locator(".qrs-btn").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, t: e.textContent }; }));
   ok(boxes.length === (shareStub ? 3 : 2) && boxes.every((b) => b.w >= 44 && b.h >= 44), `${tag}: every QR action is at least 44 x 44 (${JSON.stringify(boxes.map((b) => [Math.round(b.w), Math.round(b.h)]))})`);
   ok((await acts.locator('[data-testid="qr-share-btn"]').count()) === (shareStub ? 1 : 0), shareStub ? `${tag}: with a share sheet on the device, Share is offered` : `${tag}: with no share sheet on the device, Share is not offered`);
