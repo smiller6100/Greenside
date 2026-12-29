@@ -1,6 +1,6 @@
 {
  "mode": "gate",
- "at": "2026-12-25T19:05:40.492Z",
+ "at": "2026-12-29T15:14:15.283Z",
  "seed": {
   "personal": {
    "friends": 1,
@@ -11,15 +11,15 @@
    "bag": 14
   },
   "org": true,
-  "outing": "7UXA",
-  "regLink": "b19LMzZLUE1aMzM0Vko.3VjNGvK6gCFTHV2nzDYk3uqPYeBqxZg35VlO5uq1TSk",
+  "outing": "WFWK",
+  "regLink": "b19BQUNSVzNNVzhXNDc.PYGNWXtQeEWsVLzQFkbn2ywVjp2lLBWLZVRr3K_AW-Q",
   "regPub": true,
   "tv": true,
-  "live": "CB3N",
-  "done": "XYGA",
-  "cup": "2BWJ",
-  "league": "KSD9G",
-  "tour": "8VND",
+  "live": "P4SG",
+  "done": "Q4ZV",
+  "cup": "U8N9",
+  "league": "MFXCX",
+  "tour": "GXQU",
   "watch": true
  },
  "combos": [
@@ -30,7 +30,7 @@
   "1280-coastal",
   "1280-apex"
  ],
- "states": 840,
+ "states": 936,
  "findings": [
   {
    "route": "err_join",
@@ -74,7 +74,7 @@
    "route": "menu_out",
    "group": "Home & menu",
    "owner": "INTEL-NAV",
-   "combo": "1280-coastal",
+   "combo": "1280-apex",
    "kind": "flow-step-failed",
    "sig": "act",
    "sev": "P1",
@@ -82,8 +82,8 @@
     "text": "locator.click: Timeout 6000ms exceeded."
    },
    "combos": [
-    "1280-coastal",
-    "1280-apex"
+    "1280-apex",
+    "1280-coastal"
    ],
    "count": 2
   },
@@ -104,10 +104,10 @@
     "390-apex",
     "390-lowpower",
     "1280-coastal",
-    "320-coastal",
-    "1280-apex"
+    "1280-apex",
+    "320-coastal"
    ],
-   "count": 16
+   "count": 14
   },
   {
    "route": "pp_history_err500",
@@ -129,7 +129,7 @@
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 14
+   "count": 22
   },
   {
    "route": "pp_stats_err500",
@@ -148,10 +148,10 @@
     "390-apex",
     "390-lowpower",
     "1280-coastal",
-    "320-coastal",
-    "1280-apex"
+    "1280-apex",
+    "320-coastal"
    ],
-   "count": 14
+   "count": 18
   },
   {
    "route": "tour_watch",
@@ -162,7 +162,7 @@
    "sig": "screen",
    "sev": "P1",
    "detail": {
-    "text": "GS2 LIVE LEADERBOARD Club Championship Pinecrest Golf Club R"
+    "text": "Refresh GS2 LIVE LEADERBOARD Club Championship Pinecrest Gol"
    },
    "combos": [
     "390-coastal",
@@ -175,27 +175,44 @@
    "count": 6
   },
   {
-   "route": "clubhouse_in",
-   "group": "Clubhouse",
-   "owner": "SPECT",
-   "combo": "390-coastal",
-   "kind": "nested-action",
-   "sig": "button in canvas.maplibregl-canvas",
+   "route": "friends_empty",
+   "group": "Empty states",
+   "owner": "PREMIUM",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "friends",
    "sev": "P2",
    "detail": {
-    "a": "button \"Full screen\"",
-    "b": "canvas.maplibregl-canvas",
-    "sig": "button in canvas.maplibregl-canvas"
+    "sig": "friends",
+    "label": "friends",
+    "n": 2,
+    "els": "button,a"
    },
    "combos": [
-    "390-coastal",
-    "390-apex",
-    "390-lowpower",
-    "320-coastal",
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 6
+   "count": 2
+  },
+  {
+   "route": "friends_in",
+   "group": "Friends",
+   "owner": "PREMIUM",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "friends",
+   "sev": "P2",
+   "detail": {
+    "sig": "friends",
+    "label": "friends",
+    "n": 2,
+    "els": "button,a"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 2
   },
   {
    "route": "history_detail",
@@ -258,7 +275,7 @@
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 41
+   "count": 34
   },
   {
    "route": "history_detail_cup",
@@ -363,24 +380,25 @@
     "390-coastal",
     "390-apex",
     "390-lowpower",
+    "320-coastal",
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 5
+   "count": 6
   },
   {
-   "route": "outing_dash",
-   "group": "Outings",
+   "route": "org_staff",
+   "group": "Course Management",
    "owner": "COURSE-COMP",
    "combo": "390-coastal",
    "kind": "duplicate-control",
-   "sig": "outings",
+   "sig": "live course",
    "sev": "P2",
    "detail": {
-    "sig": "outings",
-    "label": "outings",
+    "sig": "live course",
+    "label": "live course",
     "n": 2,
-    "els": "button.cm-btn.ghost,button"
+    "els": "button.cmd-link,button"
    },
    "combos": [
     "390-coastal",
@@ -391,6 +409,287 @@
     "1280-apex"
    ],
    "count": 6
+  },
+  {
+   "route": "pp_caddie",
+   "group": "Smart Caddie",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.gearbtn in canvas.maplibregl-canvas",
+   "sev": "P2",
+   "detail": {
+    "a": "button.gearbtn \"Share scorecard\"",
+    "b": "canvas.maplibregl-canvas",
+    "sig": "button.gearbtn in canvas.maplibregl-canvas"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "pp_caddie",
+   "group": "Smart Caddie",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.gearbtn.chatbtn in canvas.maplibregl-canvas",
+   "sev": "P2",
+   "detail": {
+    "a": "button.gearbtn.chatbtn \"Group chat\"",
+    "b": "canvas.maplibregl-canvas",
+    "sig": "button.gearbtn.chatbtn in canvas.maplibregl-canvas"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "pp_caddie",
+   "group": "Smart Caddie",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button in canvas.maplibregl-canvas",
+   "sev": "P2",
+   "detail": {
+    "a": "button \"Retry satellite view\"",
+    "b": "canvas.maplibregl-canvas",
+    "sig": "button in canvas.maplibregl-canvas"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 66
+  },
+  {
+   "route": "pp_caddie",
+   "group": "Smart Caddie",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.glmap-gearbtn in canvas.maplibregl-canvas",
+   "sev": "P2",
+   "detail": {
+    "a": "button.glmap-gearbtn \"Settings\"",
+    "b": "canvas.maplibregl-canvas",
+    "sig": "button.glmap-gearbtn in canvas.maplibregl-canvas"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "pp_caddie",
+   "group": "Smart Caddie",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.gm-navbtn in canvas.maplibregl-canvas",
+   "sev": "P2",
+   "detail": {
+    "a": "button.gm-navbtn \"next hole\"",
+    "b": "canvas.maplibregl-canvas",
+    "sig": "button.gm-navbtn in canvas.maplibregl-canvas"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "pp_caddie",
+   "group": "Smart Caddie",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.gp-club.gp-caddie in canvas.maplibregl-canvas",
+   "sev": "P2",
+   "detail": {
+    "a": "button.gp-club.gp-caddie \"Smart Caddie: Plays 174Suggested\"",
+    "b": "canvas.maplibregl-canvas",
+    "sig": "button.gp-club.gp-caddie in canvas.maplibregl-canvas"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "pp_caddie",
+   "group": "Smart Caddie",
+   "owner": "PREM-PERSONAL",
+   "combo": "390-coastal",
+   "kind": "nested-action",
+   "sig": "button.gdk-num in canvas.maplibregl-canvas",
+   "sev": "P2",
+   "detail": {
+    "a": "button.gdk-num \"record par 4\"",
+    "b": "canvas.maplibregl-canvas",
+    "sig": "button.gdk-num in canvas.maplibregl-canvas"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "pp_friends",
+   "group": "Friends",
+   "owner": "PREM-PERSONAL",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "friends1",
+   "sev": "P2",
+   "detail": {
+    "sig": "friends1",
+    "label": "friends1",
+    "n": 2,
+    "els": "button,a"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 2
+  },
+  {
+   "route": "pp_friends_add_error",
+   "group": "Friends",
+   "owner": "PREM-PERSONAL",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "friends1",
+   "sev": "P2",
+   "detail": {
+    "sig": "friends1",
+    "label": "friends1",
+    "n": 2,
+    "els": "button,a"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 2
+  },
+  {
+   "route": "pp_friends_empty",
+   "group": "Friends",
+   "owner": "PREM-PERSONAL",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "friends",
+   "sev": "P2",
+   "detail": {
+    "sig": "friends",
+    "label": "friends",
+    "n": 2,
+    "els": "button,a"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 2
+  },
+  {
+   "route": "pp_friends_err500",
+   "group": "Friends",
+   "owner": "PREM-PERSONAL",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "friends",
+   "sev": "P2",
+   "detail": {
+    "sig": "friends",
+    "label": "friends",
+    "n": 2,
+    "els": "button,a"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 2
+  },
+  {
+   "route": "pp_friends_loading",
+   "group": "Friends",
+   "owner": "PREM-PERSONAL",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "friends",
+   "sev": "P2",
+   "detail": {
+    "sig": "friends",
+    "label": "friends",
+    "n": 2,
+    "els": "button,a"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 2
+  },
+  {
+   "route": "pp_friends_offline",
+   "group": "Friends",
+   "owner": "PREM-PERSONAL",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "friends",
+   "sev": "P2",
+   "detail": {
+    "sig": "friends",
+    "label": "friends",
+    "n": 2,
+    "els": "button,a"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 2
   },
   {
    "route": "pp_history",
@@ -409,11 +708,11 @@
     "390-coastal",
     "390-apex",
     "390-lowpower",
+    "320-coastal",
     "1280-coastal",
-    "1280-apex",
-    "320-coastal"
+    "1280-apex"
    ],
-   "count": 304
+   "count": 306
   },
   {
    "route": "pp_history_deleted",
@@ -424,7 +723,7 @@
    "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
    "detail": {
-    "a": "button.hist-act \"Edit Erin Hills\"",
+    "a": "button.hist-act \"Edit TPC Sawgrass (THE PLAYERS S\"",
     "b": "button.hist-open",
     "sig": "button.hist-act in button.hist-open"
    },
@@ -436,7 +735,7 @@
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 76
+   "count": 100
   },
   {
    "route": "pp_history_deleted_note",
@@ -459,7 +758,7 @@
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 255
+   "count": 283
   },
   {
    "route": "pp_history_err500",
@@ -482,7 +781,7 @@
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 304
+   "count": 306
   },
   {
    "route": "pp_history_filter",
@@ -500,8 +799,8 @@
    "combos": [
     "390-coastal",
     "390-apex",
-    "390-lowpower",
     "320-coastal",
+    "390-lowpower",
     "1280-coastal",
     "1280-apex"
    ],
@@ -523,18 +822,18 @@
    "combos": [
     "390-coastal",
     "390-apex",
+    "320-coastal",
     "390-lowpower",
     "1280-coastal",
-    "320-coastal",
     "1280-apex"
    ],
-   "count": 198
+   "count": 192
   },
   {
    "route": "pp_history_offline",
    "group": "History",
    "owner": "PREM-PERSONAL",
-   "combo": "390-apex",
+   "combo": "390-coastal",
    "kind": "nested-action",
    "sig": "button.hist-act in button.hist-open",
    "sev": "P2",
@@ -544,14 +843,14 @@
     "sig": "button.hist-act in button.hist-open"
    },
    "combos": [
-    "390-apex",
     "390-coastal",
+    "390-apex",
     "390-lowpower",
     "320-coastal",
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 304
+   "count": 306
   },
   {
    "route": "pp_history_restored",
@@ -571,16 +870,16 @@
     "390-lowpower",
     "390-apex",
     "320-coastal",
-    "1280-coastal",
-    "1280-apex"
+    "1280-apex",
+    "1280-coastal"
    ],
-   "count": 278
+   "count": 303
   },
   {
    "route": "pp_history_review",
    "group": "History",
    "owner": "PREM-PERSONAL",
-   "combo": "390-apex",
+   "combo": "390-coastal",
    "kind": "truncated",
    "sig": "button.scard-nm",
    "sev": "P2",
@@ -590,8 +889,8 @@
     "num": false
    },
    "combos": [
-    "390-apex",
     "390-coastal",
+    "390-apex",
     "390-lowpower",
     "320-coastal",
     "1280-apex",
@@ -616,7 +915,7 @@
     "1280-apex",
     "1280-coastal"
    ],
-   "count": 101
+   "count": 94
   },
   {
    "route": "pp_history_review_partial",
@@ -634,8 +933,8 @@
    "combos": [
     "390-coastal",
     "390-apex",
-    "390-lowpower",
     "320-coastal",
+    "390-lowpower",
     "1280-coastal",
     "1280-apex"
    ],
@@ -658,13 +957,33 @@
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 98
+   "count": 102
+  },
+  {
+   "route": "pp_play_list",
+   "group": "Invite to play",
+   "owner": "PREM-PERSONAL",
+   "combo": "1280-coastal",
+   "kind": "duplicate-control",
+   "sig": "friends1",
+   "sev": "P2",
+   "detail": {
+    "sig": "friends1",
+    "label": "friends1",
+    "n": 2,
+    "els": "button,a"
+   },
+   "combos": [
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 2
   },
   {
    "route": "pp_signin_error",
    "group": "Sign-in",
    "owner": "PREM-PERSONAL",
-   "combo": "390-apex",
+   "combo": "390-coastal",
    "kind": "duplicate-control",
    "sig": "sign in",
    "sev": "P2",
@@ -675,8 +994,8 @@
     "els": "button,button.primary"
    },
    "combos": [
-    "390-apex",
     "390-coastal",
+    "390-apex",
     "390-lowpower",
     "320-coastal",
     "1280-coastal",
@@ -713,13 +1032,37 @@
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
    "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "scorecard",
+   "sev": "P2",
+   "detail": {
+    "sig": "scorecard",
+    "label": "scorecard",
+    "n": 2,
+    "els": "button.seg-btn,button"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "round_board",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-coastal",
    "kind": "tap-target",
    "sig": "button.leaguesubmit",
    "sev": "P2",
    "detail": {
     "sig": "button.leaguesubmit",
     "label": "Submit to league",
-    "w": 178,
+    "w": 160,
     "h": 38,
     "min": 38
    },
@@ -772,86 +1115,15 @@
    "combos": [
     "390-coastal",
     "390-apex",
-    "390-lowpower",
     "320-coastal",
+    "390-lowpower",
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 39
+   "count": 32
   },
   {
    "route": "round_finished",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-coastal",
-   "kind": "tap-target",
-   "sig": "button.leaguesubmit",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.leaguesubmit",
-    "label": "Submit to league",
-    "w": 178,
-    "h": 38,
-    "min": 38
-   },
-   "combos": [
-    "390-coastal",
-    "390-apex",
-    "390-lowpower",
-    "320-coastal",
-    "1280-coastal",
-    "1280-apex"
-   ],
-   "count": 6
-  },
-  {
-   "route": "round_hole",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-coastal",
-   "kind": "duplicate-control",
-   "sig": "alexandra montgomery-fitzgerald:",
-   "sev": "P2",
-   "detail": {
-    "sig": "alexandra montgomery-fitzgerald:",
-    "label": "alexandra montgomery-fitzgerald:",
-    "n": 2,
-    "els": "button.sp-step,button.sp-step"
-   },
-   "combos": [
-    "390-coastal",
-    "390-apex",
-    "390-lowpower",
-    "1280-coastal",
-    "1280-apex"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_resume",
-   "group": "Everyday round",
-   "owner": "OWNER5-HOLE",
-   "combo": "390-coastal",
-   "kind": "duplicate-control",
-   "sig": "alexandra montgomery-fitzgerald:",
-   "sev": "P2",
-   "detail": {
-    "sig": "alexandra montgomery-fitzgerald:",
-    "label": "alexandra montgomery-fitzgerald:",
-    "n": 2,
-    "els": "button.sp-step,button.sp-step"
-   },
-   "combos": [
-    "390-coastal",
-    "390-apex",
-    "390-lowpower",
-    "1280-coastal",
-    "1280-apex"
-   ],
-   "count": 5
-  },
-  {
-   "route": "round_scorecard",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
    "combo": "390-coastal",
@@ -871,7 +1143,201 @@
     "1280-coastal",
     "1280-apex"
    ],
-   "count": 39
+   "count": 26
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "scorecard",
+   "sev": "P2",
+   "detail": {
+    "sig": "scorecard",
+    "label": "scorecard",
+    "n": 2,
+    "els": "button.seg-btn,button"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-coastal",
+   "kind": "tap-target",
+   "sig": "button.leaguesubmit",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.leaguesubmit",
+    "label": "Submit to league",
+    "w": 160,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-coastal",
+   "kind": "tap-target",
+   "sig": "button.scard-tap",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-tap",
+    "label": "Edit Hole 1, Sam Rivera, 5",
+    "w": 28,
+    "h": 44,
+    "min": 28
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 216
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-apex",
+   "kind": "duplicate-control",
+   "sig": "alexandra montgomery-fitzgerald:",
+   "sev": "P2",
+   "detail": {
+    "sig": "alexandra montgomery-fitzgerald:",
+    "label": "alexandra montgomery-fitzgerald:",
+    "n": 2,
+    "els": "button.sp-step,button.sp-step"
+   },
+   "combos": [
+    "390-apex",
+    "390-coastal",
+    "390-lowpower",
+    "320-coastal",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "round_resume",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-apex",
+   "kind": "duplicate-control",
+   "sig": "alexandra montgomery-fitzgerald:",
+   "sev": "P2",
+   "detail": {
+    "sig": "alexandra montgomery-fitzgerald:",
+    "label": "alexandra montgomery-fitzgerald:",
+    "n": 2,
+    "els": "button.sp-step,button.sp-step"
+   },
+   "combos": [
+    "390-apex",
+    "390-coastal",
+    "320-coastal",
+    "390-lowpower",
+    "1280-apex",
+    "1280-coastal"
+   ],
+   "count": 6
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-coastal",
+   "kind": "truncated",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "text": "Sam Rivera",
+    "num": false
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "320-coastal",
+    "390-lowpower",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 32
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-coastal",
+   "kind": "duplicate-control",
+   "sig": "scorecard",
+   "sev": "P2",
+   "detail": {
+    "sig": "scorecard",
+    "label": "scorecard",
+    "n": 2,
+    "els": "button.seg-btn,button"
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "320-coastal",
+    "390-lowpower",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-coastal",
+   "kind": "tap-target",
+   "sig": "button.leaguesubmit",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.leaguesubmit",
+    "label": "Submit to league",
+    "w": 160,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "390-coastal",
+    "390-apex",
+    "320-coastal",
+    "390-lowpower",
+    "1280-coastal",
+    "1280-apex"
+   ],
+   "count": 6
   },
   {
    "route": "round_scorecard",
@@ -891,63 +1357,63 @@
    "combos": [
     "390-coastal",
     "390-apex",
-    "390-lowpower",
-    "320-coastal"
+    "320-coastal",
+    "390-lowpower"
    ],
-   "count": 270
+   "count": 261
   }
  ],
  "timing": [],
  "bundle": {
   "chunks": [
    {
-    "file": "maplibre-gl-SNxmDoI4.js",
+    "file": "maplibre-gl-C7Bhr4BH.js",
     "kB": 783,
     "gzipKB": 213
    },
    {
-    "file": "index-CvgnrRqN.css",
-    "kB": 545,
-    "gzipKB": 97
+    "file": "index-BwZiDF9y.js",
+    "kB": 685,
+    "gzipKB": 224
    },
    {
-    "file": "index-DtzFRbtL.js",
-    "kB": 517,
-    "gzipKB": 165
+    "file": "index-Bc-HHWkk.css",
+    "kB": 607,
+    "gzipKB": 108
    },
    {
-    "file": "CourseDataAdmin-SR1_rqDm.js",
-    "kB": 191,
-    "gzipKB": 57
+    "file": "CourseMgmt-BABruwVL.js",
+    "kB": 203,
+    "gzipKB": 60
    },
    {
-    "file": "CourseMgmt-Ccq0aqER.js",
-    "kB": 181,
-    "gzipKB": 53
+    "file": "CourseDataAdmin-CKKJebQU.js",
+    "kB": 202,
+    "gzipKB": 62
    },
    {
-    "file": "Cup-BgMxlFXp.js",
-    "kB": 152,
-    "gzipKB": 47
+    "file": "Cup-Uv68f5_L.js",
+    "kB": 155,
+    "gzipKB": 49
    },
    {
-    "file": "Leagues-GBpmkhRV.js",
-    "kB": 139,
-    "gzipKB": 41
+    "file": "Leagues-CYPim8hm.js",
+    "kB": 141,
+    "gzipKB": 42
    },
    {
-    "file": "jsQR-CPa2va9p.js",
+    "file": "jsQR-DrHbF_8R.js",
     "kB": 128,
     "gzipKB": 46
    },
    {
-    "file": "Round-Dsz9Ve20.js",
-    "kB": 97,
-    "gzipKB": 30
+    "file": "Round-UlsDy898.js",
+    "kB": 100,
+    "gzipKB": 31
    },
    {
-    "file": "Tournament-DN1AF5S-.js",
-    "kB": 74,
+    "file": "Tournament-BtA94ovY.js",
+    "kB": 73,
     "gzipKB": 22
    },
    {
@@ -956,187 +1422,217 @@
     "gzipKB": 9
    },
    {
-    "file": "TourManage-l9vhItNA.js",
+    "file": "TourManage-D-XAEDy6.js",
     "kB": 54,
-    "gzipKB": 16
-   },
-   {
-    "file": "useHoleGps-CJVK_EDY.js",
-    "kB": 45,
     "gzipKB": 17
    },
    {
-    "file": "HoleMapGL-Dj7IwbxA.js",
-    "kB": 34,
-    "gzipKB": 12
+    "file": "HoleMapGL-6FU5xvj7.js",
+    "kB": 53,
+    "gzipKB": 19
    },
    {
-    "file": "Stats-Bw48wBTG.js",
-    "kB": 30,
-    "gzipKB": 11
+    "file": "OnCourse-B_fIQjSd.js",
+    "kB": 53,
+    "gzipKB": 19
    },
    {
-    "file": "ImportRound-Br6oFa0A.js",
+    "file": "InvitePanel-Dq1KfpzI.js",
     "kB": 26,
     "gzipKB": 10
    },
    {
-    "file": "TourSetup-BLs9Q_DA.js",
+    "file": "Friends-DlgxP6-W.js",
+    "kB": 25,
+    "gzipKB": 8
+   },
+   {
+    "file": "ImportRound-CZYM-xNS.js",
     "kB": 24,
+    "gzipKB": 9
+   },
+   {
+    "file": "Stats-m7Y0_KU_.js",
+    "kB": 24,
+    "gzipKB": 8
+   },
+   {
+    "file": "TourSetup-DSjEyxmP.js",
+    "kB": 23,
     "gzipKB": 7
    },
    {
-    "file": "Profile-B04-LgPS.js",
-    "kB": 22,
+    "file": "Play-Bv1eRWQ7.js",
+    "kB": 21,
     "gzipKB": 7
    },
    {
-    "file": "useSpectLive-BW0QhlJh.js",
+    "file": "Profile-C60x-t-c.js",
+    "kB": 21,
+    "gzipKB": 7
+   },
+   {
+    "file": "useSpectLive-NJkrftIV.js",
     "kB": 21,
     "gzipKB": 8
    },
    {
-    "file": "PaceTvBoard-DZTrKb2r.js",
+    "file": "PaceTvBoard-D4jjWsYM.js",
     "kB": 20,
     "gzipKB": 8
    },
    {
-    "file": "holeAssoc-DRnGnUAz.js",
+    "file": "holeAssoc-Dm3s0A86.js",
     "kB": 19,
     "gzipKB": 8
    },
    {
-    "file": "MyBag-GbIuQ7of.js",
+    "file": "MyBag-R7S4hnEo.js",
+    "kB": 18,
+    "gzipKB": 6
+   },
+   {
+    "file": "PublicSignup-DK5UQLkt.js",
     "kB": 17,
+    "gzipKB": 5
+   },
+   {
+    "file": "HoleStandingLine-Dc48EO9G.js",
+    "kB": 15,
     "gzipKB": 6
    },
    {
-    "file": "PublicSignup-CEdWRy-R.js",
-    "kB": 16,
+    "file": "OutingDash-IAIm20RD.js",
+    "kB": 15,
     "gzipKB": 5
    },
    {
-    "file": "ScoreEditor-C_JTeN3f.js",
-    "kB": 16,
+    "file": "ScoreEditor-D9WN7nC3.js",
+    "kB": 15,
     "gzipKB": 5
    },
    {
-    "file": "index-CsNc6NSz.js",
-    "kB": 16,
-    "gzipKB": 6
-   },
-   {
-    "file": "OutingDash-CzI2TfP5.js",
-    "kB": 14,
-    "gzipKB": 5
-   },
-   {
-    "file": "Friends-C8sl1BIQ.js",
+    "file": "DisplayLayoutDialog-sxcNVhED.js",
     "kB": 12,
-    "gzipKB": 3
+    "gzipKB": 5
    },
    {
-    "file": "CommishPanel-DxK7woA5.js",
-    "kB": 11,
+    "file": "tournamentApi-CYX40-3u.js",
+    "kB": 12,
     "gzipKB": 4
    },
    {
-    "file": "DisplayLayoutDialog-yBue9KSl.js",
-    "kB": 11,
+    "file": "CommishPanel-Bsl8iKMm.js",
+    "kB": 10,
     "gzipKB": 4
    },
    {
-    "file": "tournamentApi-Bf_p_r_O.js",
-    "kB": 11,
-    "gzipKB": 4
-   },
-   {
-    "file": "GroupCheckin-DnjbnvdK.js",
+    "file": "GroupCheckin-7TlEPxTz.js",
     "kB": 7,
     "gzipKB": 2
    },
    {
-    "file": "JoinOuting-CGICui5b.js",
+    "file": "BagShots-Dfu5nfHl.js",
     "kB": 6,
     "gzipKB": 2
    },
    {
-    "file": "OrgTournaments-BwDRvN8C.js",
+    "file": "JoinOuting-6T1D_kQ9.js",
+    "kB": 6,
+    "gzipKB": 2
+   },
+   {
+    "file": "SimRound-DgsMZ__k.js",
     "kB": 6,
     "gzipKB": 3
    },
    {
-    "file": "QrScanner-BfYi_Smh.js",
-    "kB": 6,
-    "gzipKB": 3
-   },
-   {
-    "file": "org-DkZqF2dx.js",
-    "kB": 6,
-    "gzipKB": 1
-   },
-   {
-    "file": "ClubTv-Goji53Ri.js",
+    "file": "ClubTv-CV5Z2ghD.js",
     "kB": 5,
     "gzipKB": 2
    },
    {
-    "file": "PaceShare-CRX9vqvZ.js",
+    "file": "PaceShare-CdE6KoNC.js",
     "kB": 5,
     "gzipKB": 2
    },
    {
-    "file": "PublicBoard-DSTWZR83.js",
+    "file": "PublicBoard-Fm5bHENx.js",
     "kB": 5,
     "gzipKB": 2
    },
    {
-    "file": "CourseMapGL-BeAtLYg1.js",
+    "file": "CourseMapGL-DjKzH6q6.js",
     "kB": 4,
     "gzipKB": 2
    },
    {
-    "file": "EventBrand-DQ0qZVk0.js",
+    "file": "EventBrand-DRmFvgoe.js",
     "kB": 4,
     "gzipKB": 2
    },
    {
-    "file": "QrShare-CUrrV6Ow.js",
+    "file": "QrScanner-zcSLOBJv.js",
     "kB": 4,
     "gzipKB": 2
    },
    {
-    "file": "index-CJ_XCrph.js",
+    "file": "index-CMDpns1k.js",
     "kB": 4,
     "gzipKB": 2
    },
    {
-    "file": "tourT6-C-pp_XMv.js",
+    "file": "tourT6-OK56ppBF.js",
     "kB": 4,
     "gzipKB": 2
    },
    {
-    "file": "TourWatch-BpbWtsgj.js",
-    "kB": 3,
-    "gzipKB": 2
-   },
-   {
-    "file": "facilityComp-DV-ZEMIy.js",
+    "file": "Invite-BFFow7RY.js",
     "kB": 3,
     "gzipKB": 1
    },
    {
-    "file": "LeagueReadiness-BK74yB_c.js",
+    "file": "RoundHandicaps-kMYXGHJA.js",
+    "kB": 3,
+    "gzipKB": 1
+   },
+   {
+    "file": "TourWatch-C8_nSj6t.js",
+    "kB": 3,
+    "gzipKB": 2
+   },
+   {
+    "file": "compDelete-DoluuymI.js",
+    "kB": 3,
+    "gzipKB": 2
+   },
+   {
+    "file": "handicap-JcmlKxkv.js",
+    "kB": 3,
+    "gzipKB": 1
+   },
+   {
+    "file": "CmContext-Dcb_UO2v.js",
     "kB": 2,
     "gzipKB": 1
    },
    {
-    "file": "TestClubOnly-Wd5_uLdt.js",
+    "file": "DeleteComp-Dkekk8Mz.js",
     "kB": 2,
     "gzipKB": 1
    },
    {
-    "file": "handicap-DZfwSzzR.js",
+    "file": "EventGroup-yWOdPANL.js",
+    "kB": 2,
+    "gzipKB": 1
+   },
+   {
+    "file": "LeagueReadiness-DZSH3qxZ.js",
+    "kB": 2,
+    "gzipKB": 1
+   },
+   {
+    "file": "TestClubOnly-Bn9D79YZ.js",
     "kB": 2,
     "gzipKB": 1
    },
@@ -1146,67 +1642,52 @@
     "gzipKB": 1
    },
    {
-    "file": "useHoleViewport-BL5wlZGK.js",
-    "kB": 2,
-    "gzipKB": 1
-   },
-   {
-    "file": "arrow-right-B5HaSqzK.js",
-    "kB": 1,
-    "gzipKB": 0
-   },
-   {
-    "file": "calendar-Nu1MOE2k.js",
-    "kB": 1,
-    "gzipKB": 0
-   },
-   {
-    "file": "calendar-clock-CR-snuTV.js",
-    "kB": 1,
-    "gzipKB": 0
-   },
-   {
-    "file": "calendar-days-wxVnqznF.js",
-    "kB": 1,
-    "gzipKB": 0
-   },
-   {
-    "file": "clipboard-list-BQwkWy6R.js",
-    "kB": 1,
-    "gzipKB": 0
-   },
-   {
-    "file": "courseMapIdentity-u1W4fmV-.js",
+    "file": "AccountRequired-D2Udqss_.js",
     "kB": 1,
     "gzipKB": 1
    },
    {
-    "file": "crosshair-CWW_1JL6.js",
+    "file": "archive-DbsJ4ZxG.js",
     "kB": 1,
     "gzipKB": 0
    },
    {
-    "file": "eye-off-DcUAOiZK.js",
+    "file": "arrow-right-CYCdUbWq.js",
     "kB": 1,
     "gzipKB": 0
    },
    {
-    "file": "friendsApi-DtdgsmQL.js",
-    "kB": 1,
-    "gzipKB": 1
-   },
-   {
-    "file": "grip-vertical-BUO-VspZ.js",
+    "file": "calendar-B1mc-6rc.js",
     "kB": 1,
     "gzipKB": 0
    },
    {
-    "file": "link-2-BwtSYVd4.js",
+    "file": "calendar-clock-dLCBO5Gv.js",
     "kB": 1,
     "gzipKB": 0
    },
    {
-    "file": "log-in-BTqVHu0T.js",
+    "file": "clipboard-list-DTE2ll74.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "eye-off-oOSGtVhl.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "grip-vertical-DtT1jRrr.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "list-CwE8V9hA.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "log-in-GNYPKSRE.js",
     "kB": 1,
     "gzipKB": 0
    },
@@ -1216,97 +1697,117 @@
     "gzipKB": 1
    },
    {
-    "file": "rotate-cw-h37y1MNX.js",
-    "kB": 1,
-    "gzipKB": 1
-   },
-   {
-    "file": "scan-search-D6kLnHmz.js",
+    "file": "outingFinal-EGBkBhFv.js",
     "kB": 1,
     "gzipKB": 0
    },
    {
-    "file": "user-check-BJEifoyM.js",
+    "file": "pushDurable-DfJNUqeO.js",
     "kB": 1,
     "gzipKB": 0
    },
    {
-    "file": "HomeLink-DW4LAjvU.js",
+    "file": "scan-search-BpO0xOaz.js",
+    "kB": 1,
+    "gzipKB": 0
+   },
+   {
+    "file": "ArchivedFold-DPgfOneX.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "chevron-up-BfpmwmgE.js",
+    "file": "HomeLink-waYA9ZLc.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "clipboard-check-B4JJH_9M.js",
+    "file": "chevron-up-k9gi5uiL.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "copy-CiWu2XvM.js",
+    "file": "clipboard-check-BopmALOv.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "database-QWEyDLzc.js",
+    "file": "copy-QNqw09t9.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "eye-CFVjVr1V.js",
+    "file": "database-Dcmj1Ke-.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "flask-conical-D7X0pvUq.js",
+    "file": "download-D4ExDPUY.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "history-CMobLvJp.js",
+    "file": "eye-DWE9Esvq.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "lock-open-BOMUvIvv.js",
+    "file": "flask-conical-BEoFbkLn.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "log-out-xgpGFflt.js",
+    "file": "history-DqItwy0n.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "mail-CTwxuXqg.js",
+    "file": "link-2-BmTca3VB.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "send-DfdV-imb.js",
+    "file": "lock-open-O6rX2fw6.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "timer-CopQ11If.js",
+    "file": "log-out-BYy8NfdP.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "tv-CHHEHpri.js",
+    "file": "maximize-2-Dt1A-HBU.js",
     "kB": 0,
     "gzipKB": 0
    },
    {
-    "file": "undo-2-CD_6HK4k.js",
+    "file": "message-square-warning-C1228A7Q.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "send-BYeSaeq3.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "timer-BCtfTMAH.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "tv-Bp6f3gez.js",
+    "kB": 0,
+    "gzipKB": 0
+   },
+   {
+    "file": "undo-2-D7JsFiA4.js",
     "kB": 0,
     "gzipKB": 0
    }
   ],
-  "routeSplit": true,
+  "routeSplit": false,
   "largestModules": [
    {
     "module": "npm:maplibre-gl/dist/maplibre-gl.js",
@@ -1322,31 +1823,31 @@
    },
    {
     "module": "src/screens/Round.tsx",
-    "kB": 87
+    "kB": 88
    },
    {
     "module": "src/screens/Cup.tsx",
-    "kB": 76
-   },
-   {
-    "module": "src/screens/CourseMgmt.tsx",
-    "kB": 76
+    "kB": 77
    },
    {
     "module": "src/components/admin12/MapWorkspace.tsx",
-    "kB": 68
+    "kB": 65
    },
    {
     "module": "src/screens/Leagues.tsx",
-    "kB": 55
+    "kB": 56
    },
    {
     "module": "src/components/tournament/TourManage.tsx",
-    "kB": 42
+    "kB": 43
+   },
+   {
+    "module": "src/screens/CourseMgmt.tsx",
+    "kB": 43
    },
    {
     "module": "src/screens/Home.tsx",
-    "kB": 37
+    "kB": 38
    },
    {
     "module": "src/lib/games/catalog.ts",
@@ -1357,11 +1858,11 @@
     "kB": 31
    },
    {
-    "module": "src/screens/Tournament.tsx",
+    "module": "src/components/HoleMapGL.tsx",
     "kB": 29
    },
    {
-    "module": "src/components/HoleMapGL.tsx",
+    "module": "src/screens/Tournament.tsx",
     "kB": 28
    },
    {
@@ -1373,15 +1874,19 @@
     "kB": 24
    },
    {
+    "module": "src/screens/RegistrationManager.tsx",
+    "kB": 24
+   },
+   {
     "module": "src/screens/Stats.tsx",
+    "kB": 24
+   },
+   {
+    "module": "src/screens/History.tsx",
     "kB": 23
    },
    {
     "module": "src/components/league/SeasonSetup.tsx",
-    "kB": 23
-   },
-   {
-    "module": "src/screens/RegistrationManager.tsx",
     "kB": 23
    },
    {
@@ -1397,150 +1902,169 @@
     "kB": 21
    },
    {
-    "module": "src/screens/History.tsx",
+    "module": "src/components/live/LiveCourse.tsx",
     "kB": 20
    },
    {
-    "module": "src/screens/ImportRound.tsx",
+    "module": "src/lib/useRound.ts",
     "kB": 19
-   },
-   {
-    "module": "src/components/tournament/Bracket.tsx",
-    "kB": 18
    }
   ],
   "entryJs": [
-   "assets/Round-Dsz9Ve20.js",
-   "assets/TestClubOnly-Wd5_uLdt.js",
-   "assets/flask-conical-D7X0pvUq.js",
-   "assets/index-CsNc6NSz.js",
-   "assets/ScoreEditor-C_JTeN3f.js",
-   "assets/arrow-right-B5HaSqzK.js",
-   "assets/useHoleGps-CJVK_EDY.js",
-   "assets/holeAssoc-DRnGnUAz.js",
-   "assets/useHoleViewport-BL5wlZGK.js",
-   "assets/courseMapIdentity-u1W4fmV-.js",
-   "assets/LeagueReadiness-BK74yB_c.js",
-   "assets/tournamentApi-Bf_p_r_O.js",
-   "assets/tourT6-C-pp_XMv.js",
-   "assets/eye-CFVjVr1V.js",
+   "assets/Round-UlsDy898.js",
+   "assets/OnCourse-B_fIQjSd.js",
+   "assets/HoleStandingLine-Dc48EO9G.js",
+   "assets/holeAssoc-Dm3s0A86.js",
+   "assets/RoundHandicaps-kMYXGHJA.js",
+   "assets/message-square-warning-C1228A7Q.js",
+   "assets/log-out-BYy8NfdP.js",
+   "assets/clipboard-list-DTE2ll74.js",
+   "assets/DeleteComp-Dkekk8Mz.js",
+   "assets/compDelete-DoluuymI.js",
+   "assets/tournamentApi-CYX40-3u.js",
+   "assets/archive-DbsJ4ZxG.js",
+   "assets/outingFinal-EGBkBhFv.js",
+   "assets/TestClubOnly-Bn9D79YZ.js",
+   "assets/flask-conical-BEoFbkLn.js",
+   "assets/InvitePanel-Dq1KfpzI.js",
+   "assets/download-D4ExDPUY.js",
+   "assets/copy-QNqw09t9.js",
+   "assets/pushDurable-DfJNUqeO.js",
+   "assets/ScoreEditor-D9WN7nC3.js",
+   "assets/arrow-right-CYCdUbWq.js",
+   "assets/LeagueReadiness-DZSH3qxZ.js",
+   "assets/tourT6-OK56ppBF.js",
+   "assets/eye-DWE9Esvq.js",
    "assets/logoFile-DRgJrpFM.js",
-   "assets/send-DfdV-imb.js",
-   "assets/chevron-up-BfpmwmgE.js",
-   "assets/log-out-xgpGFflt.js",
-   "assets/copy-CiWu2XvM.js",
-   "assets/CourseMgmt-Ccq0aqER.js",
-   "assets/org-DkZqF2dx.js",
-   "assets/EventBrand-DQ0qZVk0.js",
+   "assets/send-BYeSaeq3.js",
+   "assets/chevron-up-k9gi5uiL.js",
+   "assets/CourseMgmt-BABruwVL.js",
+   "assets/ArchivedFold-DPgfOneX.js",
+   "assets/InvitePanel-Dq1KfpzI.js",
+   "assets/download-D4ExDPUY.js",
+   "assets/copy-QNqw09t9.js",
+   "assets/EventBrand-DRmFvgoe.js",
    "assets/logoFile-DRgJrpFM.js",
-   "assets/index-CsNc6NSz.js",
-   "assets/QrShare-CUrrV6Ow.js",
-   "assets/link-2-BwtSYVd4.js",
-   "assets/eye-CFVjVr1V.js",
-   "assets/rotate-cw-h37y1MNX.js",
-   "assets/user-check-BJEifoyM.js",
-   "assets/OrgTournaments-BwDRvN8C.js",
-   "assets/tournamentApi-Bf_p_r_O.js",
+   "assets/DeleteComp-Dkekk8Mz.js",
+   "assets/compDelete-DoluuymI.js",
+   "assets/tournamentApi-CYX40-3u.js",
+   "assets/archive-DbsJ4ZxG.js",
+   "assets/outingFinal-EGBkBhFv.js",
+   "assets/EventGroup-yWOdPANL.js",
+   "assets/eye-DWE9Esvq.js",
+   "assets/link-2-BmTca3VB.js",
+   "assets/send-BYeSaeq3.js",
+   "assets/RoundHandicaps-kMYXGHJA.js",
+   "assets/calendar-B1mc-6rc.js",
+   "assets/DisplayLayoutDialog-sxcNVhED.js",
+   "assets/PaceTvBoard-D4jjWsYM.js",
+   "assets/timer-BCtfTMAH.js",
+   "assets/flask-conical-BEoFbkLn.js",
+   "assets/tv-Bp6f3gez.js",
    "assets/spectStatus-VrEsQVub.js",
-   "assets/tv-CHHEHpri.js",
-   "assets/courseMapIdentity-u1W4fmV-.js",
-   "assets/mail-CTwxuXqg.js",
-   "assets/calendar-Nu1MOE2k.js",
-   "assets/copy-CiWu2XvM.js",
-   "assets/PaceTvBoard-DZTrKb2r.js",
-   "assets/DisplayLayoutDialog-yBue9KSl.js",
-   "assets/timer-CopQ11If.js",
-   "assets/flask-conical-D7X0pvUq.js",
-   "assets/facilityComp-DV-ZEMIy.js",
-   "assets/crosshair-CWW_1JL6.js",
-   "assets/log-out-xgpGFflt.js",
-   "assets/Cup-BgMxlFXp.js",
-   "assets/index-CsNc6NSz.js",
-   "assets/QrShare-CUrrV6Ow.js",
-   "assets/link-2-BwtSYVd4.js",
-   "assets/TestClubOnly-Wd5_uLdt.js",
-   "assets/flask-conical-D7X0pvUq.js",
-   "assets/CommishPanel-DxK7woA5.js",
-   "assets/facilityComp-DV-ZEMIy.js",
-   "assets/mail-CTwxuXqg.js",
-   "assets/copy-CiWu2XvM.js",
-   "assets/log-out-xgpGFflt.js",
-   "assets/history-CMobLvJp.js",
-   "assets/useHoleGps-CJVK_EDY.js",
-   "assets/holeAssoc-DRnGnUAz.js",
-   "assets/useHoleViewport-BL5wlZGK.js",
-   "assets/courseMapIdentity-u1W4fmV-.js",
-   "assets/chevron-up-BfpmwmgE.js",
-   "assets/ScoreEditor-C_JTeN3f.js",
-   "assets/arrow-right-B5HaSqzK.js",
-   "assets/index-CJ_XCrph.js",
-   "assets/clipboard-list-BQwkWy6R.js",
+   "assets/maximize-2-Dt1A-HBU.js",
+   "assets/clipboard-list-DTE2ll74.js",
+   "assets/message-square-warning-C1228A7Q.js",
+   "assets/log-out-BYy8NfdP.js",
+   "assets/Cup-Uv68f5_L.js",
+   "assets/DeleteComp-Dkekk8Mz.js",
+   "assets/compDelete-DoluuymI.js",
+   "assets/tournamentApi-CYX40-3u.js",
+   "assets/archive-DbsJ4ZxG.js",
+   "assets/ArchivedFold-DPgfOneX.js",
+   "assets/InvitePanel-Dq1KfpzI.js",
+   "assets/download-D4ExDPUY.js",
+   "assets/copy-QNqw09t9.js",
+   "assets/TestClubOnly-Bn9D79YZ.js",
+   "assets/flask-conical-BEoFbkLn.js",
+   "assets/AccountRequired-D2Udqss_.js",
+   "assets/OnCourse-B_fIQjSd.js",
+   "assets/HoleStandingLine-Dc48EO9G.js",
+   "assets/holeAssoc-Dm3s0A86.js",
+   "assets/RoundHandicaps-kMYXGHJA.js",
+   "assets/message-square-warning-C1228A7Q.js",
+   "assets/log-out-BYy8NfdP.js",
+   "assets/clipboard-list-DTE2ll74.js",
+   "assets/chevron-up-k9gi5uiL.js",
+   "assets/ScoreEditor-D9WN7nC3.js",
+   "assets/arrow-right-CYCdUbWq.js",
+   "assets/index-CMDpns1k.js",
+   "assets/history-DqItwy0n.js",
    "assets/spectStatus-VrEsQVub.js",
-   "assets/eye-CFVjVr1V.js",
-   "assets/lock-open-BOMUvIvv.js",
-   "assets/send-DfdV-imb.js",
-   "assets/Leagues-GBpmkhRV.js",
-   "assets/TestClubOnly-Wd5_uLdt.js",
-   "assets/flask-conical-D7X0pvUq.js",
-   "assets/index-CsNc6NSz.js",
-   "assets/QrShare-CUrrV6Ow.js",
-   "assets/link-2-BwtSYVd4.js",
-   "assets/CommishPanel-DxK7woA5.js",
-   "assets/facilityComp-DV-ZEMIy.js",
-   "assets/mail-CTwxuXqg.js",
-   "assets/copy-CiWu2XvM.js",
-   "assets/log-out-xgpGFflt.js",
-   "assets/history-CMobLvJp.js",
-   "assets/handicap-DZfwSzzR.js",
-   "assets/LeagueReadiness-BK74yB_c.js",
-   "assets/calendar-clock-CR-snuTV.js",
-   "assets/log-in-BTqVHu0T.js",
-   "assets/send-DfdV-imb.js",
-   "assets/calendar-Nu1MOE2k.js",
-   "assets/calendar-days-wxVnqznF.js",
-   "assets/Stats-Bw48wBTG.js",
-   "assets/handicap-DZfwSzzR.js",
-   "assets/arrow-right-B5HaSqzK.js",
-   "assets/Profile-B04-LgPS.js",
-   "assets/friendsApi-DtdgsmQL.js",
-   "assets/link-2-BwtSYVd4.js",
-   "assets/handicap-DZfwSzzR.js",
-   "assets/database-QWEyDLzc.js",
-   "assets/log-out-xgpGFflt.js",
-   "assets/TourWatch-BpbWtsgj.js",
-   "assets/HomeLink-DW4LAjvU.js",
-   "assets/PublicBoard-DSTWZR83.js",
-   "assets/EventBrand-DQ0qZVk0.js",
+   "assets/list-CwE8V9hA.js",
+   "assets/CommishPanel-Bsl8iKMm.js",
+   "assets/eye-DWE9Esvq.js",
+   "assets/lock-open-O6rX2fw6.js",
+   "assets/link-2-BmTca3VB.js",
+   "assets/CmContext-Dcb_UO2v.js",
+   "assets/send-BYeSaeq3.js",
+   "assets/Leagues-CYPim8hm.js",
+   "assets/TestClubOnly-Bn9D79YZ.js",
+   "assets/flask-conical-BEoFbkLn.js",
+   "assets/InvitePanel-Dq1KfpzI.js",
+   "assets/download-D4ExDPUY.js",
+   "assets/copy-QNqw09t9.js",
+   "assets/AccountRequired-D2Udqss_.js",
+   "assets/handicap-JcmlKxkv.js",
+   "assets/CmContext-Dcb_UO2v.js",
+   "assets/LeagueReadiness-DZSH3qxZ.js",
+   "assets/CommishPanel-Bsl8iKMm.js",
+   "assets/log-out-BYy8NfdP.js",
+   "assets/history-DqItwy0n.js",
+   "assets/calendar-clock-dLCBO5Gv.js",
+   "assets/log-in-GNYPKSRE.js",
+   "assets/send-BYeSaeq3.js",
+   "assets/calendar-B1mc-6rc.js",
+   "assets/DeleteComp-Dkekk8Mz.js",
+   "assets/compDelete-DoluuymI.js",
+   "assets/tournamentApi-CYX40-3u.js",
+   "assets/archive-DbsJ4ZxG.js",
+   "assets/ArchivedFold-DPgfOneX.js",
+   "assets/link-2-BmTca3VB.js",
+   "assets/Stats-m7Y0_KU_.js",
+   "assets/BagShots-Dfu5nfHl.js",
+   "assets/handicap-JcmlKxkv.js",
+   "assets/arrow-right-CYCdUbWq.js",
+   "assets/Profile-C60x-t-c.js",
+   "assets/download-D4ExDPUY.js",
+   "assets/handicap-JcmlKxkv.js",
+   "assets/link-2-BmTca3VB.js",
+   "assets/database-Dcmj1Ke-.js",
+   "assets/message-square-warning-C1228A7Q.js",
+   "assets/log-out-BYy8NfdP.js",
+   "assets/TourWatch-C8_nSj6t.js",
+   "assets/HomeLink-waYA9ZLc.js",
+   "assets/PublicBoard-Fm5bHENx.js",
+   "assets/EventBrand-DRmFvgoe.js",
    "assets/logoFile-DRgJrpFM.js",
-   "assets/useSpectLive-BW0QhlJh.js",
+   "assets/useSpectLive-NJkrftIV.js",
    "assets/spectStatus-VrEsQVub.js",
-   "assets/clipboard-list-BQwkWy6R.js",
-   "assets/calendar-clock-CR-snuTV.js",
-   "assets/tournamentApi-Bf_p_r_O.js",
-   "assets/DisplayLayoutDialog-yBue9KSl.js",
-   "assets/eye-off-DcUAOiZK.js",
-   "assets/ClubTv-Goji53Ri.js",
-   "assets/HomeLink-DW4LAjvU.js",
-   "assets/PaceTvBoard-DZTrKb2r.js",
-   "assets/DisplayLayoutDialog-yBue9KSl.js",
-   "assets/timer-CopQ11If.js",
-   "assets/flask-conical-D7X0pvUq.js",
-   "assets/tv-CHHEHpri.js",
-   "assets/PublicBoard-DSTWZR83.js",
-   "assets/EventBrand-DQ0qZVk0.js",
+   "assets/clipboard-list-DTE2ll74.js",
+   "assets/calendar-clock-dLCBO5Gv.js",
+   "assets/tournamentApi-CYX40-3u.js",
+   "assets/DisplayLayoutDialog-sxcNVhED.js",
+   "assets/eye-off-oOSGtVhl.js",
+   "assets/ClubTv-CV5Z2ghD.js",
+   "assets/HomeLink-waYA9ZLc.js",
+   "assets/PaceTvBoard-D4jjWsYM.js",
+   "assets/DisplayLayoutDialog-sxcNVhED.js",
+   "assets/timer-BCtfTMAH.js",
+   "assets/flask-conical-BEoFbkLn.js",
+   "assets/tv-Bp6f3gez.js",
+   "assets/PublicBoard-Fm5bHENx.js",
+   "assets/EventBrand-DRmFvgoe.js",
    "assets/logoFile-DRgJrpFM.js",
-   "assets/useSpectLive-BW0QhlJh.js",
+   "assets/useSpectLive-NJkrftIV.js",
    "assets/spectStatus-VrEsQVub.js",
-   "assets/clipboard-list-BQwkWy6R.js",
-   "assets/calendar-clock-CR-snuTV.js",
-   "assets/org-DkZqF2dx.js",
-   "assets/tournamentApi-Bf_p_r_O.js",
-   "assets/HoleMapGL-Dj7IwbxA.js",
-   "assets/maplibre-gl-SNxmDoI4.js",
-   "assets/useHoleViewport-BL5wlZGK.js",
-   "assets/crosshair-CWW_1JL6.js",
-   "assets/arrow-right-B5HaSqzK.js",
-   "assets/index-DtzFRbtL.js"
+   "assets/clipboard-list-DTE2ll74.js",
+   "assets/calendar-clock-dLCBO5Gv.js",
+   "assets/tournamentApi-CYX40-3u.js",
+   "assets/HoleMapGL-6FU5xvj7.js",
+   "assets/HoleStandingLine-Dc48EO9G.js",
+   "assets/BagShots-Dfu5nfHl.js",
+   "assets/maplibre-gl-C7Bhr4BH.js",
+   "assets/arrow-right-CYCdUbWq.js",
+   "assets/index-BwZiDF9y.js"
   ],
   "byPackage": [
    {
@@ -1548,15 +2072,15 @@
     "kB": 777
    },
    {
+    "pkg": "src/components/admin12",
+    "kB": 141
+   },
+   {
     "pkg": "src/components/tournament",
-    "kB": 127
+    "kB": 128
    },
    {
     "pkg": "npm:jsqr",
-    "kB": 127
-   },
-   {
-    "pkg": "src/components/admin12",
     "kB": 127
    },
    {
@@ -1565,43 +2089,43 @@
    },
    {
     "pkg": "src/screens/Round.tsx",
-    "kB": 87
+    "kB": 88
    },
    {
     "pkg": "src/screens/Cup.tsx",
-    "kB": 76
-   },
-   {
-    "pkg": "src/screens/CourseMgmt.tsx",
-    "kB": 76
+    "kB": 77
    },
    {
     "pkg": "src/components/cup",
-    "kB": 64
+    "kB": 66
    },
    {
     "pkg": "src/components/league",
-    "kB": 61
+    "kB": 62
    },
    {
     "pkg": "src/screens/Leagues.tsx",
-    "kB": 55
+    "kB": 56
    },
    {
     "pkg": "src/lib/games",
     "kB": 55
    },
    {
-    "pkg": "src/screens/Home.tsx",
-    "kB": 37
+    "pkg": "src/components/hole",
+    "kB": 55
    },
    {
-    "pkg": "src/screens/CourseDataAdmin.tsx",
-    "kB": 31
+    "pkg": "src/screens/CourseMgmt.tsx",
+    "kB": 43
+   },
+   {
+    "pkg": "src/screens/Home.tsx",
+    "kB": 38
    },
    {
     "pkg": "npm:lucide-react",
-    "kB": 31
+    "kB": 33
    }
   ]
  },
@@ -1614,7 +2138,7 @@
   "updatePromptInApp": false
  },
  "tokens": {
-  "fontSizes": 31,
+  "fontSizes": 33,
   "fontWeights": [
    400,
    500,
@@ -1624,11 +2148,11 @@
    800,
    900
   ],
-  "radii": 17,
+  "radii": 16,
   "offFonts": [
    {
     "px": 19,
-    "n": 6,
+    "n": 10,
     "routes": [
      "menu_out",
      "menu_in",
@@ -1636,6 +2160,14 @@
      "cup_invite_bad",
      "league_detail",
      "pace_share"
+    ]
+   },
+   {
+    "px": 21,
+    "n": 2,
+    "routes": [
+     "history_detail",
+     "pp_history_review"
     ]
    },
    {
@@ -1658,7 +2190,7 @@
    },
    {
     "px": 26,
-    "n": 32,
+    "n": 42,
     "routes": [
      "stats_in",
      "tour_event",
@@ -1681,9 +2213,8 @@
    },
    {
     "px": 30,
-    "n": 5,
+    "n": 1,
     "routes": [
-     "org_staff",
      "pp_link_device"
     ]
    },
@@ -1701,23 +2232,34 @@
    },
    {
     "px": 54,
+    "n": 6,
+    "routes": [
+     "history_detail",
+     "cup_live",
+     "cup_invite_bad",
+     "pp_history_review"
+    ]
+   },
+   {
+    "px": 8.5,
     "n": 4,
     "routes": [
-     "cup_live",
-     "cup_invite_bad"
+     "pp_caddie",
+     "pp_caddie_why"
     ]
    }
   ],
   "offRadii": [
    {
     "px": 5,
-    "n": 5,
+    "n": 58,
     "routes": [
      "round_resume",
      "round_hole",
      "round_dock_par",
-     "round_leave",
-     "offline_round"
+     "round_scorecard",
+     "round_editor",
+     "round_leave"
     ]
    },
    {
@@ -1734,7 +2276,7 @@
    },
    {
     "px": 9,
-    "n": 60,
+    "n": 82,
     "routes": [
      "landing",
      "landing_quick",
@@ -1746,7 +2288,7 @@
    },
    {
     "px": 13,
-    "n": 134,
+    "n": 165,
     "routes": [
      "landing",
      "landing_quick",
@@ -1758,68 +2300,69 @@
    },
    {
     "px": 15,
-    "n": 29,
+    "n": 16,
     "routes": [
      "round_resume",
      "round_hole",
      "round_dock_par",
      "round_board",
      "round_leave",
-     "round_finished"
+     "org_staff"
     ]
    }
   ],
   "fontHist": {
-   "10": 159,
-   "11": 404,
-   "12": 1637,
-   "13": 576,
-   "14": 587,
-   "15": 463,
-   "16": 679,
-   "17": 66,
-   "18": 87,
-   "19": 6,
-   "20": 304,
-   "22": 87,
+   "10": 84,
+   "11": 444,
+   "12": 1582,
+   "13": 637,
+   "14": 620,
+   "15": 576,
+   "16": 682,
+   "17": 91,
+   "18": 109,
+   "19": 10,
+   "20": 316,
+   "21": 2,
+   "22": 98,
    "23": 1,
    "24": 33,
    "25": 20,
-   "26": 32,
+   "26": 42,
    "27": 5,
-   "28": 6,
-   "30": 5,
-   "32": 1,
+   "28": 9,
+   "30": 1,
+   "32": 3,
    "34": 10,
    "40": 15,
-   "54": 4,
-   "14.5": 78,
-   "13.5": 375,
-   "10.5": 308,
-   "12.5": 446,
-   "15.5": 349,
-   "16.5": 9,
-   "9.5": 22,
-   "11.5": 223
+   "54": 6,
+   "14.5": 94,
+   "13.5": 386,
+   "10.5": 345,
+   "12.5": 475,
+   "15.5": 350,
+   "16.5": 4,
+   "9.5": 18,
+   "11.5": 234,
+   "8.5": 4
   },
   "radiusHist": {
-   "4": 52,
-   "5": 5,
-   "6": 1,
+   "5": 58,
+   "6": 2,
    "7": 14,
-   "8": 40,
-   "9": 60,
-   "10": 168,
-   "11": 365,
-   "12": 243,
-   "13": 134,
-   "14": 169,
-   "15": 29,
-   "16": 36,
-   "18": 4,
-   "20": 26,
+   "8": 59,
+   "9": 82,
+   "10": 183,
+   "11": 444,
+   "12": 285,
+   "13": 165,
+   "14": 217,
+   "15": 16,
+   "16": 71,
+   "18": 28,
+   "20": 37,
    "22": 1,
-   "999": 238
+   "999": 278
   }
  }
 }

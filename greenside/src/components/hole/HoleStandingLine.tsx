@@ -4,11 +4,11 @@
 import { useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import GameSheet from "../games/GameSheet";
-import { sayStanding, LIST, type Standing } from "../../lib/holeStanding";
+import { LIST, type Standing } from "../../lib/holeStanding";
 
 export type HoleStandingProps = { list: Standing[]; onPress?: (game: "sixes" | "nassau", hole: number) => void; onAll?: () => void; allLabel?: string };
-/** `children` = the hole number, par and yards the line belongs under; `hole` = the same in words, for a screen reader. */
-export default function HoleStandingLine({ list, onPress, onAll, allLabel, hole, children }: HoleStandingProps & { hole: string; children: ReactNode }) {
+/** `children` = the hole number, par and yards the line belongs under. */
+export default function HoleStandingLine({ list, onPress, onAll, allLabel, children }: HoleStandingProps & { children: ReactNode }) {
   const [open, setOpen] = useState(false), s = list[0];
   if (!s || s.rank >= LIST) return <>{children}</>;
   const canPress = !!onPress && list.some((x) => x.press?.start != null), more = list.length > 1 || canPress || list.some((x) => x.press?.list.length) || !!onAll;
@@ -19,8 +19,9 @@ export default function HoleStandingLine({ list, onPress, onAll, allLabel, hole,
       {more && canPress && <em className="hstd-p">Press</em>}{more && <ChevronRight size={14} strokeWidth={2.6} aria-hidden="true" />}{/* one or the other, by width */}
     </span></div></>;
   return (<>
-    {/* The whole middle of the card is the finger target, so the line itself can stay one line high. */}
-    {more ? <button type="button" className="hstd-mid hstd-tap" aria-haspopup="dialog" aria-label={`${sayStanding(s)}. All standings${canPress ? " and press" : ""}. ${hole}`} onClick={() => setOpen(true)}>{body}</button> : <div className="hstd-mid">{body}</div>}
+    {/* The whole middle of the card is the finger target, so the line itself can stay one line high. Its name is what it shows (a label of its own
+        would hide the hole and the par from a screen reader, or say something else than the eye sees), and what it opens. */}
+    {more ? <button type="button" className="hstd-mid hstd-tap" aria-haspopup="dialog" onClick={() => setOpen(true)}>{body}<span className="sr-only"> All standings{canPress ? " and press" : ""}</span></button> : <div className="hstd-mid">{body}</div>}
     {open && <GameSheet open title="Standings" onClose={() => setOpen(false)}>
       <div className="hstd-list" data-testid="standings-sheet">
         {[...list].sort((x, y) => (x.n || 0) - (y.n || 0)).map((x) => (

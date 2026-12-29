@@ -223,4 +223,9 @@ Every functional assertion stands. What changed is where a test looks, because t
 | Group row above the map | The group is chosen in Settings; another group's hole says "View only" |
 | "Saving 1 change" in a second banner | "Saving 1…" in the header |
 
+| The standing line's own spoken label ("Sixes, Holes 1–6, Sam and Bruce 1 up") | The button is named by the text it shows, the hole and the standing, then "All standings". The accessibility audit found that the two differed |
+
+The accessibility audit used to look at the hole without a map and by the old tabs. It now opens the full-screen hole itself in every format, with the caddie open and with hazards drawn (255 checks). It also
+found the same naming fault, live today, on the Ryder Cup buttons that choose whose score is entered; corrected.
+
 New: `worker/p16c_caddie_test.mjs` (the rules) and `ux/p16c_course_app_test.mjs` (every format and size in the running app; opening anything changes no score, shot, target or hole).

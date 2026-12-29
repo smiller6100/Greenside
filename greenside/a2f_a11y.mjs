@@ -155,13 +155,15 @@ const hist = [
 ];
 const histInit = { "gs:rounds": JSON.stringify(hist) };
 const openRound = (tab) => async (page) => {
-  await page.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {}); await page.waitForTimeout(700);
-  if (tab === "card") { await page.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await page.waitForTimeout(500); }
+  // P16 B-2: Hole and Scorecard are destinations of the round, Net, Gross and Games its Scorecard's sections. A click that finds nothing fails `expect`.
+  await page.locator(".oc-nav button", { hasText: tab === "hole" ? "Hole" : "Scorecard" }).click({ timeout: 6000 }).catch(() => {}); await page.waitForTimeout(700);
+  if (!["hole", "card"].includes(tab)) { await page.locator(`.oc-seg [data-sec=${tab}]`).click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(500); }
 };
 const KEY = [
   ["home", "#/", { init: histInit }],
-  ["hole view (everyday)", `#/r/${RCODE}`, { init: roundInit, wait: 1500, before: openRound("hole") }],
-  ["scorecard (full card)", `#/r/${RCODE}`, { init: roundInit, wait: 1500, before: openRound("card") }],
+  ["hole view (everyday)", `#/r/${RCODE}`, { init: roundInit, wait: 1500, before: openRound("hole"), expect: { sel: ".oc-nav button.on", text: "Hole" } }],
+  ["scorecard (full card)", `#/r/${RCODE}`, { init: roundInit, wait: 1500, before: openRound("card"), expect: { sel: ".oc-nav button.on", text: "Scorecard" } }],
+  ["scorecard, net standing", `#/r/${RCODE}`, { init: roundInit, wait: 1500, before: openRound("net"), expect: { sel: '.oc-seg [data-sec=net][aria-pressed="true"]' } }],
   ["Cup hub", `#/cup/${cup.code}`, { init: cupInit, wait: 1800 }],
   ["tournament hub", `#/t/${TC}`, { wait: 1500 }],
   ["league", `#/leagues/${lg.code}`, { init: leagueInit, wait: 1500 }],
@@ -178,7 +180,9 @@ KEY.push(
   ["stats (filtered: tournament)", "#/stats", { init: histInit, wait: 1400, before: async (page) => { await page.getByLabel("Format").selectOption("tournament").catch(() => {}); await page.waitForTimeout(300); }, expect: { sel: ".st-fw-tend", text: "Most common miss appears" } }],
   ["stats (no-match state)", "#/stats", { init: histInit, wait: 1400, before: async (page) => { await page.getByLabel("Format").selectOption("tournament").catch(() => {}); await page.getByLabel("Course").selectOption("Blackwolf Run").catch(() => {}); await page.waitForTimeout(300); }, expect: { sel: ".st-nomatch" } }],
   ["Cup hub (You tab)", `#/cup/${cup.code}`, { init: cupInit, wait: 1800, before: clickText(".cuph-tabs button", "You"), expect: { sel: ".cuph-you" } }],
-  ["Cup match view", `#/cup/${cup.code}`, { init: cupInit, wait: 1800, before: async (page) => { await page.locator("[data-testid^='cupmatch-']").first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(900); }, expect: { sel: "[role='tab']", text: "Scorecard" } }],
+  ["Cup match view", `#/cup/${cup.code}`, { init: cupInit, wait: 1800, before: async (page) => { await page.locator("[data-testid^='cupmatch-']").first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(900); }, expect: { sel: ".oc-nav button.on" } }],
+  ["Cup match scorecard", `#/cup/${cup.code}`, { init: cupInit, wait: 1800, before: async (page) => { await page.locator("[data-testid^='cupmatch-']").first().click({ timeout: 4000 }).catch(() => {}); await page.locator(".oc-nav button", { hasText: "Scorecard" }).click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); }, expect: { sel: ".oc-seg [aria-pressed='true']", text: "Scorecard" } }],
+  ["Cup match games", `#/cup/${cup.code}`, { init: cupInit, wait: 1800, before: async (page) => { await page.locator("[data-testid^='cupmatch-']").first().click({ timeout: 4000 }).catch(() => {}); await page.locator(".oc-nav button", { hasText: "Scorecard" }).click({ timeout: 4000 }).catch(() => {}); await page.locator(".oc-seg [data-sec=games]").click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); }, expect: { sel: ".oc-seg [aria-pressed='true']", text: "Games" } }],
   ["leagues (list)", "#/leagues", { init: leagueInit, wait: 1500 }],
   ["tournaments (list)", "#/tournaments", { wait: 1500 }],
   ["course management (overview)", "#/org", { wait: 1800, expect: { sel: ".cm-top h1", text: "Overview" } }],
@@ -222,6 +226,21 @@ for (const appearance of ["coastal", "apex", "lowpower"]) {
 }
 // desktop spot checks
 for (const [nm, hash, o] of KEY.filter(([n]) => ["stats", "history", "Cup hub", "leagues (list)", "tournament hub", "course management (overview)"].includes(n))) { await audit(`${nm} [coastal 1280]`, hash, { ...o, acct: SAMA, w: 1280, h: 900 }); await audit(`${nm} [apex 1280]`, hash, { ...o, acct: SAMA, w: 1280, h: 900, appearance: "apex" }); }
+
+// ==== P16 B-2 — the full-screen hole over its map (the screens above have no hole map), in every way to play ==========
+console.log("\n== The course as the screen ==");
+{
+  const { onCourse } = await import("./ux/p16c_fixture.mjs"), F = await onCourse(), scan = async (pg, name) => {
+    await pg.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getComputedTiming().endTime !== Infinity).map((x) => x.finished.catch(() => {})))); // a panel still fading in has no colors of its own yet
+    await pg.addScriptTag({ content: axeSource }); const v = (await pg.evaluate(async () => (await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] })).violations)).filter((x) => MATERIAL.has(x.impact));
+    for (const x of v) allMaterial.push({ screen: name, id: x.id, impact: x.impact, help: x.help, n: x.nodes.length, sample: x.nodes.slice(0, 3).map((n) => n.target.join(" ")) });
+    ok(v.length === 0, `a11y: no material (serious/critical) violations on ${name} (${v.map((x) => x.id).join(", ")})`); };
+  for (const [kind, mode] of [["solo", "coastal"], ["group", "coastal"], ["cup", "coastal"], ["outing", "coastal"], ["tournament", "coastal"], ["group", "apex"], ["cup", "apex"]]) {
+    const { ctx, pg } = await F.open(kind, { hole: 4, mode }), L = `${kind} on the course [${mode}]`; await F.still(pg); ok(await pg.locator(".glmap-top").isVisible(), `reached ${L}`); await scan(pg, L);
+    const cad = pg.locator("[data-testid=caddie-block]"); if (kind !== "tournament") { await cad.click(); await pg.locator("[data-testid=caddie-hazards]").waitFor(); await scan(pg, `${L}, caddie open`); await pg.locator("[data-testid=hazards-map]").click(); await F.sleep(400); await scan(pg, `${L}, hazards on the map`); }
+    await ctx.close(); }
+  await F.stop();
+}
 
 // ==== Section 3 — focus restoration after dialogs/editors =============================================
 console.log("\n== WS-H focus restoration ==");

@@ -817,7 +817,7 @@ export default function HoleMapGL({ onAimed, tray, hole, me, nav, track, players
       {nav && (
         <div className="glmap-top" role="group" aria-label={`Hole ${nav.num}, par ${nav.par}`}>
           <button className="gm-navbtn" disabled={!nav.canPrev} onClick={nav.onPrev} aria-label="previous hole"><ChevronLeft size={24} strokeWidth={2.6} /></button>
-          <HoleStandingLine {...(nav.standing || { list: [] })} hole={[`Hole ${nav.num}, par ${nav.par}`, nav.yards ? `${dispDist(nav.yards)} ${U}` : "", `stroke index ${nav.si}`, myPops !== 0 ? strokesText("You", myPops) : ""].filter(Boolean).join(", ")}>
+          <HoleStandingLine {...(nav.standing || { list: [] })}>
           <div className="gm-navmid">
             <div className="gm-hn"><span>Hole </span><b>{nav.num}</b></div>
             <div className="gm-hmeta">
@@ -872,7 +872,7 @@ export default function HoleMapGL({ onAimed, tray, hole, me, nav, track, players
                   if (scorePending && switchAsk !== p.id) { setSwitchAsk(p.id); return; }
                   setSwitchAsk(null); setSelId(p.id);
                 };
-                return <button key={p.id} className={`gmt-row tap ${p.isMe ? "self" : ""} ${sel ? "sel" : ""} ${locked ? "locked" : ""} ${switchAsk === p.id ? "ask" : ""}`} onClick={pick} aria-pressed={sel} aria-label={`Score for ${nm}${pp > 0 ? `, gets ${pp} stroke${pp > 1 ? "s" : ""}` : ""}, total ${p.toParTxt || "E"}${locked ? (switchAsk === p.id ? ". Saving — tap again to switch" : ". Saving") : ""}`}>{inner}</button>;
+                return <button key={p.id} className={`gmt-row tap ${p.isMe ? "self" : ""} ${sel ? "sel" : ""} ${locked ? "locked" : ""} ${switchAsk === p.id ? "ask" : ""}`} onClick={pick} aria-pressed={sel} aria-label={`Score for ${nm} ${p.toParTxt || "E"}${pp > 0 ? `, gets ${pp} stroke${pp > 1 ? "s" : ""}` : ""}${locked ? (switchAsk === p.id ? ". Saving — tap again to switch" : ". Saving") : ""}`}>{inner}</button>;
               }
               return <div key={p.id} className={`gmt-row ${p.isMe ? "self" : ""}`}>{inner}</div>;
             })}

@@ -1602,7 +1602,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         {teamBall ? stepper("B", teamNames(mt.sideB, rosterById) + " (team ball)", state.teams.B.color) : mt.sideB.map((id: string) => stepper(id, rosterById[id]?.name || "—", state.teams.B.color))}
         <div className="mv-holebar hx-nomap-nav">
           <button className="backbtn" disabled={!hnav.canPrev} onClick={hnav.prev} aria-label="previous hole"><ChevronLeft size={20} /></button>
-          <HoleStandingLine {...standing} hole={`Hole ${hole.num}, par ${hole.par}, stroke index ${hole.si}`}><div className="mv-holemid"><b>Hole {hole.num}</b><span>Par {hole.par} · SI {hole.si}</span></div></HoleStandingLine>
+          <HoleStandingLine {...standing}><div className="mv-holemid"><b>Hole {hole.num}</b><span>Par {hole.par} · SI {hole.si}</span></div></HoleStandingLine>
           <button className="backbtn" disabled={!hnav.canNext} onClick={hnav.next} aria-label="next hole"><ChevronRight size={20} /></button>
         </div>
       </div>

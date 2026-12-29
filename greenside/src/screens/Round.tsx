@@ -1530,7 +1530,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
             {pageHole && (<>
             <div className="holehead">
               <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
-              <HoleStandingLine {...holeStanding} hole={`Hole ${hole.num}, par ${hole.par}, stroke index ${hole.si}`}><div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par}{hole.yards ? <> · {dispDist(hole.yards)} {dispUnit()}</> : null} · SI {hole.si}</div></div></HoleStandingLine>
+              <HoleStandingLine {...holeStanding}><div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par}{hole.yards ? <> · {dispDist(hole.yards)} {dispUnit()}</> : null} · SI {hole.si}</div></div></HoleStandingLine>
               <button className="nav" aria-label="Next hole" disabled={!hnav.canNext} onClick={hnav.next}><ChevronRight size={20} /></button>
             </div>
             <div className="prog"><span style={{ width: `${(hnav.pos / course.length) * 100}%` }} /></div>

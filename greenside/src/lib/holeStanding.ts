@@ -162,5 +162,3 @@ export function cupStandings(r: MatchResult, o: { format: string; a: P[]; b: P[]
   const text = f.text === "AS" ? "All square" : f.text.replace(/ (UP|DOWN)$/, (w) => w.toLowerCase()).replace(/^(Won|Lost|Conceded)/, (w) => w.toLowerCase());
   return [{ ...base, who: lead ? team(view === "A" ? A : B, me, nm) : undefined, text, tone: !side ? "even" : f.tone === "up" || f.tone === "won" ? "up" : f.tone === "down" || f.tone === "lost" ? "down" : "even", detail: st.phase === "live" ? (st.dormie ? `dormie, thru ${st.thru}` : `thru ${st.thru}`) : undefined }];
 }
-/** The line, read out in full. */
-export const sayStanding = (s: Standing) => [s.game, s.scope, [s.who?.replace(/\//g, " and "), s.text].filter(Boolean).join(" "), s.detail].filter(Boolean).join(", ");

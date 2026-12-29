@@ -7,7 +7,7 @@ import { dirname, join } from "path";
 import { tmpdir } from "os";
 const here = dirname(fileURLToPath(import.meta.url)), out = join(tmpdir(), `holestanding_${process.pid}.mjs`);
 await build({ stdin: { contents: `export * from "./src/lib/holeStanding.ts"; export { computeGames, holesUp, sixesSegs } from "./src/lib/golf.ts"; export { roundBoards } from "./src/lib/games/round.ts"; export { computeMatch } from "./src/lib/cup.ts";`, resolveDir: join(here, ".."), loader: "ts" }, bundle: true, format: "esm", outfile: out, logLevel: "silent" });
-const { roundStandings, cupStandings, tourStanding, shortNames, sayStanding, computeGames, holesUp, sixesSegs, roundBoards, computeMatch } = await import(out);
+const { roundStandings, cupStandings, tourStanding, shortNames, computeGames, holesUp, sixesSegs, roundBoards, computeMatch } = await import(out);
 let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : (fail++, console.log("  FAIL:", m)); };
 const eq = (a, b, m) => ok(a === b, `${m}: "${a}" (expected "${b}")`);
 const P = (id, name) => ({ id, name, hcp: 0 });
@@ -48,12 +48,12 @@ const top = (state, me, hole) => view(state, me, hole)[0];
   eq(line(m({ p1: Array(18).fill(4), p2: Array(18).fill(4) }, "p1")), "Match · Halved", "halved"); }
 for (const id of ["match-fourball", "better-ball", "nassau", "six-six-six", "round-robin", "skins-gross", "skins-net", "stableford", "stableford-modified", "wolf", "vegas", "nine-points", "ctp"]) {
   const s = st({ gameId: id, ...(id === "nine-points" ? { players: FOUR.slice(0, 3) } : {}) }, { p1: [3, 4, 5], p2: [4, 4, 4], p3: [4, 5, 4], p4: [5, 5, 4] }), bs = roundBoards(s); ok(bs[0]?.result.ok, `${id}: a board`); if (!bs[0]?.result.ok) continue;
-  for (const me of ["p1", id === "nine-points" ? "p3" : "p4", null]) { const v = view(s, me, 2); ok(v.length > 0 && v[0].rank < 5 && v.every((x) => x.game && (x.who || x.text) && !/undefined|NaN|\?/.test(line(x) + sayStanding(x))), `${id}: a standing for ${me || "a watcher"} (${line(v[0])})`); } }
+  for (const me of ["p1", id === "nine-points" ? "p3" : "p4", null]) { const v = view(s, me, 2); ok(v.length > 0 && v[0].rank < 5 && v.every((x) => x.game && (x.who || x.text) && !/undefined|NaN|\?/.test(line(x))), `${id}: a standing for ${me || "a watcher"} (${line(v[0])})`); } }
 { const s = st({ gameId: "six-six-six" }, { p1: [3, 4, 5], p2: [4, 4, 4], p3: [4, 5, 4], p4: [5, 5, 4] }), r = roundBoards(s)[0].result; for (const h of [1, 7, 13]) ok(top(s, "p1", h).scope === r.lines[Math.floor((h - 1) / 6)].label.split(":")[0], `catalog sixes, hole ${h}: its own segment`);
   const k = view(st({ gameId: "skins-gross" }, { p1: [3], p2: [4], p3: [4], p4: [4] }), "p1", 1)[0]; ok(/1st/.test(k.detail) && k.tone === "up", `skins: the golfer's own count and place (${line(k)})`); }
 // ---- names
 { const n = shortNames([P("a", "Sam Miller"), P("b", "Sam Hale"), P("c", "Cy Moreau"), P("d", "Di"), P("e", "Lee Park"), P("f", "Lee Pine")]); eq(["a", "b", "c", "d", "e", "f"].map(n).join("|"), "Sam M|Sam H|Cy|Di|Lee Park|Lee Pine", "two golfers with one first name are told apart"); }
-eq(sayStanding(top(st({ games: { sixes: true } }, { p1: [3], p2: [4], p3: [4], p4: [4] }), "p1", 1)), "Sixes, Holes 1–6, Sam and Bruce 1 up", "read out");
+eq(line(top(st({ games: { sixes: true } }, { p1: [3], p2: [4], p3: [4], p4: [4] }), "p1", 1)), "Sixes · Holes 1–6 · Sam/Bruce 1 up", "the line in full (it is also the button's spoken name)");
 // ---- a tournament match
 { const T = (o) => line(tourStanding({ label: "Match", value: "1 UP", detail: "thru 7", tone: "up", mine: ["p1"], theirs: ["p3"], ...o }, FOUR, "p1")[0]);
   eq(T({}), "Match · You 1 up · thru 7", "tournament match"); eq(T({ value: "AS", tone: "even" }), "Match · All square · thru 7", "level"); eq(T({ value: "Lost 3&2", tone: "lost", detail: "Match complete" }), "Match · You lost 3&2", "lost"); eq(T({ detail: "Cards differ · hole 3" }), "Match · You 1 up · Cards differ · hole 3", "a disputed hole still says so"); eq(tourStanding(null, FOUR, "p1").length, 0, "no match, no line"); }
