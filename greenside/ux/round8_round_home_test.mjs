@@ -187,7 +187,9 @@ async function home(o = {}) {
   const c = await ctxFor(o);
   const t0 = Date.now();
   await c.pg.goto(`${base}/`, { waitUntil: "domcontentloaded" });
-  await c.pg.waitForSelector(o.expect === false ? ".seg.big" : ".r8-resume", { timeout: 10000 }).catch(() => {});
+  await c.pg.waitForSelector(o.expect === false ? ".seg.big" : '.r8-resume, [data-testid="late-golf"]', { timeout: 10000 }).catch(() => {});
+  // The account answered after the page was drawn (a slow machine): the round is in the bar at the foot, and in its place on the next visit (src/lib/homeArrivals.ts).
+  if (o.expect !== false && !(await c.pg.locator(".r8-resume").count()) && await c.pg.locator('[data-testid="late-golf"]').count()) { await c.pg.reload({ waitUntil: "domcontentloaded" }); await c.pg.waitForSelector(".r8-resume", { timeout: 10000 }).catch(() => {}); }
   TIMES.home.push(Date.now() - t0);
   await c.pg.waitForTimeout(300);
   return c;

@@ -54,3 +54,8 @@ took 1,116 s (local baseline about 830 s): **7,992 passed / 0 failed**.
   network and was asked in the same instant. Reproduced by delaying only that notice by 80 ms. The check now waits up to 3 s for it; a socket that
   is never closed still fails it. No change to the app.
 - Premium audit: GitHub's checkout (`git fetch`) hung until the job's 30 minutes were up. Nothing of ours had started.
+
+Run 52449967931 (`fefecb6`): `ux/sim_live_app_test.mjs` waited for a resume card that was not there. Home behaved as designed (Package 15): when the account answers more
+than 350 ms after the page is drawn, the round is offered in the bar at the foot and takes its place on the next visit, so nothing moves under the thumb. The
+test knew only the fast way. Reproduced by answering 900 ms late; the test now accepts either way and still fails when the round is offered in neither. The same
+assumption was in `ux/round8_round_home_test.mjs` (synced round) and is corrected with it; no other gate has it. No change to the app.
