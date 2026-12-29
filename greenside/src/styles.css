@@ -7637,3 +7637,4 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 .bag-shots { margin-top: 14px; } .bag-shots > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-size: 14px; color: var(--mut); } .bag-shots .ghostbtn { border-radius: 12px; flex: none; width: auto; min-height: 44px; margin: 0; padding: 0 14px; border: 1px solid var(--line); color: var(--ink); }
 .bag-claim { margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; } .bag-claim p { margin: 0 0 12px; font-size: 14.5px; } .bag-claim > div { display: flex; gap: 10px; } .bag-claim button { flex: 1; width: auto; min-height: 44px; margin: 0; } .bag-claim .ghostbtn { border-radius: 12px; border: 1px solid var(--line); color: var(--ink); }
 .cad-shots { font-size: 13.5px; color: var(--mut); }
+.cad-shots a { color: var(--pine); font-weight: 650; text-underline-offset: 2px; }
