@@ -136,5 +136,5 @@ export function deleteStrays() { for (const k of strayKeys()) del(k); shotsChang
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("online", () => { if (acctId()) schedule(500); });
   // The phone goes back in the pocket: send what is waiting now, not when the timer would have.
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && timer) { clearTimeout(timer); timer = null; void syncShots(); } });
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && timer) { clearTimeout(timer); timer = null; void syncShots(); } });
 }
