@@ -411,5 +411,7 @@ suite	worker/p15_release_test.mjs	28	197
 gate	ux/p16_report_app_test.mjs	32	51
 gate	ux/p16_intel_app_test.mjs	14	57
 gate	ux/p16_issues_app_test.mjs	24	54
+gate	ux/p16_shots_app_test.mjs	35	45
+suite	worker/p16b_shots_test.mjs	5	81
 suite	worker/p16_issues_test.mjs	10	57
 suite	worker/p16_rollback_test.mjs	16	16

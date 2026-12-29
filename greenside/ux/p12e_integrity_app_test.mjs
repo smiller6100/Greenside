@@ -204,8 +204,9 @@ if (ONLY !== "clip") {
   // three-digit gross (126) and, as the LATEST round, a three-digit to-par (+108, gross 180): the chart's top value
   const rounds = [...seedRounds(), mk("LONG1", 3, 2 * DAY), mk("LONG2", 6, 3600000)];
   const bag = [["Driver", "driver", 285, 310], ["3 wood with a very long custom name", "wood", 245, 262], ["7 iron", "iron", 165, 172], ["Pitching wedge", "wedge", 120, 124], ["Putter", "putter", null, null]].map(([name, type, carry, total], i) => ({ id: "c" + i, name, type, carry, total, brand: "Northern Highlands Clubworks", model: "Tour Preferred Extra Long Model Name", loft: type === "wedge" ? 46 : null, order: i, updatedAt: 1 }));
-  const shots = { 1: ["Driver", "3 wood with a very long custom name", "7 iron"].map((club, i) => ({ club, lat: 1, lng: 1, recordedAt: 1, fixTs: 1, dist: [285, 245, 165][i] })) };
-  const extra = { "gs:bag": JSON.stringify(bag), "gs:shots:S9A": JSON.stringify(shots) };
+  // five of each from a marked ball, marked signed out on this phone (P16-B: a shot whose owner or start is not known counts for no one)
+  const shots = Object.fromEntries([1, 2, 3, 4, 5].map((h) => [h, ["Driver", "3 wood with a very long custom name", "7 iron"].map((club, i) => ({ club, lat: 1, lng: 1, recordedAt: Date.now() - 100000 + h * 100 + i, fixTs: 1, dist: [285, 245, 165][i], acc: 5, acc0: 5, from: "shot" }))]));
+  const extra = { "gs:bag": JSON.stringify(bag), "gs:shots:S9A:guest": JSON.stringify(shots) };
   for (const [w, h, f, tag] of [[390, 844, 1, "390"], [390, 844, 1.3, "390 larger text"], [1280, 800, 1, "1280"]]) {
     const D = await device(w, h, { seed: rounds, extra });
     const probe = async (label) => { if (f !== 1) { await D.pg.evaluate(largeText, f); await sleep(250); } const res = await D.pg.evaluate(clipProbe, "#root");

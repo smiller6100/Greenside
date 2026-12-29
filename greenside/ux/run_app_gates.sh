@@ -117,6 +117,7 @@ ux/p15_archive_app_test.mjs
 ux/p16_report_app_test.mjs
 ux/p16_intel_app_test.mjs
 ux/p16_issues_app_test.mjs
+ux/p16_shots_app_test.mjs
 ux/ctx9_app_test.mjs
 ux/b1_completion_test.mjs
 ux/b1_journey_test.mjs

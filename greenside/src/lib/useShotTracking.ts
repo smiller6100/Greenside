@@ -12,8 +12,13 @@
 //     separately from the recording time — so attribution and provenance survive edits.
 import { useState, useEffect, useRef, useCallback } from "react";
 import { isValidFix, accuracyState, isCurrentFix, FRESH_MS } from "./gpsPolicy";
+import { shotId, type Shot, type ShotFrom, type ShotLie } from "./shotRules"; // P16-B: what a shot is, and what may be learned from it
+import { loadRoundShots, shotTouched, subscribeShots } from "./shotStore";
 
-export interface Shot { clubId?: string; club: string; lat: number; lng: number; recordedAt: number; fixTs: number | null; dist: number | null; acc?: number; }
+export type { Shot } from "./shotRules";
+/** Where the first shot of a hole was played from, and the lie of a ball at a spot (null = not certain). */
+export interface ShotStart { ll: number[]; from: ShotFrom; acc?: number }
+export type LieAt = (ll: [number, number], accM: number | null) => ShotLie | null;
 export type ShotResult = { ok: true } | { ok: false; reason: string };
 export interface ClubRef { id?: string; name: string; }
 export interface FixInput { lat: number; lng: number; acc?: number; ts?: number; }
@@ -41,16 +46,20 @@ export function validateFixForShot(fix: FixInput | null, now = Date.now()): Shot
 const loadMap = (key: string): Record<number, Shot[]> => { try { const v = JSON.parse(localStorage.getItem(key) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
 const persist = (key: string, s: Record<number, Shot[]>): boolean => { try { localStorage.setItem(key, JSON.stringify(s)); return true; } catch { return false; } };
 
+const newId = (now: number) => "s" + now.toString(36) + Math.random().toString(36).slice(2, 8);
 // PURE append — builds the new shots map, or returns a reason. Distance from the previous shot on this hole,
 // else from teePos. Stores clubId + name snapshot + fix accuracy + ORIGINAL fix time, separate from recordedAt.
-export function appendShot(cur: Record<number, Shot[]>, holeNum: number, club: ClubRef, fix: FixInput | null, teePos: number[] | null, now = Date.now()): { next: Record<number, Shot[]> } | ShotResult {
+export function appendShot(cur: Record<number, Shot[]>, holeNum: number, club: ClubRef, fix: FixInput | null, teePos: number[] | null, now = Date.now(), more: { from?: ShotFrom; acc0?: number; lieAt?: LieAt } = {}): { next: Record<number, Shot[]> } | ShotResult {
   const v = validateFixForShot(fix, now);
   if (!v.ok) return v;
   const f = fix as FixInput;
   const list = cur[holeNum] || [];
-  const prev = list.length ? [list[list.length - 1].lat, list[list.length - 1].lng] : teePos;
+  const last = list[list.length - 1], prev = last ? [last.lat, last.lng] : teePos;
   const dist = prev ? toYds(havM(prev, [f.lat, f.lng])) : null; // MEASURED displacement, not the bag's carry
-  const shot: Shot = { clubId: club.id, club: club.name, lat: f.lat, lng: f.lng, recordedAt: now, fixTs: f.ts ?? null, dist, acc: f.acc };
+  const shot: Shot = { id: newId(now), clubId: club.id, club: club.name, lat: f.lat, lng: f.lng, recordedAt: now, fixTs: f.ts ?? null, dist, acc: f.acc };
+  // P16-B — what makes the distance usable later: where it was measured from, how good GPS was there, and the lie.
+  shot.from = last ? "shot" : more.from || "map"; const acc0 = last ? last.acc : more.acc0, lie = last ? more.lieAt?.([last.lat, last.lng], last.acc ?? null) : prev ? "tee" : null;
+  if (acc0 != null) shot.acc0 = acc0; if (lie) shot.lie = lie;
   return { next: { ...cur, [holeNum]: [...list, shot] } };
 }
 
@@ -59,7 +68,7 @@ export interface ShotTracking {
   open: boolean;
   setOpen: (v: boolean | ((o: boolean) => boolean)) => void;
   countFor: (holeNum: number) => number;
-  mark: (holeNum: number, club: ClubRef, fix: FixInput | null, teePos: number[] | null) => ShotResult;
+  mark: (holeNum: number, club: ClubRef, fix: FixInput | null, start: ShotStart | null, lieAt?: LieAt) => ShotResult;
   undo: (holeNum: number) => ShotResult;
 }
 
@@ -79,34 +88,29 @@ export function useShotTracking(storageKey: string): ShotTracking {
   const keyRef = useRef(storageKey); keyRef.current = storageKey;
 
   useEffect(() => { setStore({ key: storageKey, map: loadMap(storageKey) }); }, [storageKey]);
+  // P16-B1 — the account's copy arrived, or a shot was deleted in My Bag: show it. Opening the tracker asks for this round.
+  useEffect(() => subscribeShots(() => { const m = loadMap(keyRef.current); if (JSON.stringify(m) !== JSON.stringify(shotsRef.current)) { shotsRef.current = m; setStore({ key: keyRef.current, map: m }); } }), []);
+  useEffect(() => { if (open) void loadRoundShots(storageKey); }, [open, storageKey]);
 
-  const mark = useCallback((holeNum: number, club: ClubRef, fix: FixInput | null, teePos: number[] | null): ShotResult => {
-    const r = appendShot(shotsRef.current, holeNum, club, fix, teePos);
+  const mark = useCallback((holeNum: number, club: ClubRef, fix: FixInput | null, start: ShotStart | null, lieAt?: LieAt): ShotResult => {
+    const r = appendShot(shotsRef.current, holeNum, club, fix, start?.ll || null, Date.now(), { from: start?.from, acc0: start?.acc, lieAt });
     if ("ok" in r) return r;                                  // validation failed — reason returned
     if (!persist(keyRef.current, r.next)) return { ok: false, reason: "Couldn't save the shot — device storage may be full." }; // no false success
     shotsRef.current = r.next;                                // update the ref synchronously so a rapid 2nd mark/undo chains (no stale-ref overwrite)
-    setStore({ key: keyRef.current, map: r.next });
+    setStore({ key: keyRef.current, map: r.next }); shotTouched(keyRef.current);
     return { ok: true };
   }, []);
 
   const undo = useCallback((holeNum: number): ShotResult => {
     const cur = shotsRef.current; const list = cur[holeNum] || [];
     if (!list.length) return { ok: true };
-    const next = { ...cur, [holeNum]: list.slice(0, -1) };
+    const next = { ...cur, [holeNum]: list.slice(0, -1) }, id = shotId(list[list.length - 1], holeNum);
     if (!persist(keyRef.current, next)) return { ok: false, reason: "Couldn't update storage — the undo wasn't saved." };
     shotsRef.current = next;                                  // synchronous update guards rapid mark/undo sequences
-    setStore({ key: keyRef.current, map: next });
+    setStore({ key: keyRef.current, map: next }); shotTouched(keyRef.current, [id]);
     return { ok: true };
   }, []);
 
   const countFor = useCallback((holeNum: number) => shots[holeNum]?.length || 0, [shots]);
   return { shots, open, setOpen, countFor, mark, undo };
-}
-
-/** P13 I — what the golfer's own tracked shots say about each club: the middle distance of the last 20 (it includes the
- *  roll and the misses, so it is shown beside the carry and never replaces it). Fewer than 3 shots say nothing. */
-export function trackedByClub(): Map<string, { n: number; mid: number }> {
-  const by = new Map<string, { at: number; d: number }[]>();
-  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ""; if (!/^gs:(cup)?shots:/.test(k)) continue; for (const list of Object.values(loadMap(k))) for (const s of Array.isArray(list) ? list : []) if (s && s.clubId && Number(s.dist) >= 10 && Number(s.dist) <= 420) { const a = by.get(s.clubId) || []; a.push({ at: Number(s.recordedAt) || 0, d: Number(s.dist) }); by.set(s.clubId, a); } } } catch { /* storage unavailable */ }
-  const out = new Map<string, { n: number; mid: number }>(); for (const [id, a] of by) { if (a.length < 3) continue; const l = a.sort((x, y) => y.at - x.at).slice(0, 20).map((x) => x.d).sort((x, y) => x - y); out.set(id, { n: l.length, mid: l.length % 2 ? l[(l.length - 1) / 2] : Math.round((l[l.length / 2 - 1] + l[l.length / 2]) / 2) }); } return out;
 }

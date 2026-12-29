@@ -1,6 +1,6 @@
 # iPhone checklist for Package 16, Phase A
 
-**Not live yet.** Use it after the release. About 15 minutes, from the GS2 icon. If a step fails, send Claude a screenshot and the step number.
+**Live since 2026-12-29.** About 15 minutes, from the GS2 icon. If a step fails, send Claude a screenshot and the step number.
 
 **First:** open GS2 with signal, wait 10 seconds, close it, and open it again. That loads the new version.
 

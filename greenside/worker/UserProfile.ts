@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { shotsDO, shotsMoved } from "./shots"; // P16-B1
 import { svNewlyInvalid } from "./svRecord.ts"; // WS-SV
 import { mergeSim } from "../src/lib/simRecord.ts";
 import { friendsPeer, friendsOwn } from "./friends.ts"; // Workstream G
@@ -216,6 +217,8 @@ export class UserProfile implements DurableObject {
           carry: c.carry == null ? null : (Number(c.carry) || null),
           total: c.total == null ? null : (Number(c.total) || null),
           carryEst: c.carryEst === true || undefined,  // P13: a starter estimate, not a distance the golfer entered
+          fromShots: c.fromShots === true || undefined, // P16-B: taken from their tracked shots, by their own tap
+          kept: Number(c.kept) || undefined,            // P16-B: the tracked distance they looked at and did not want
           order: Number(c.order) || 0,
           orderAt: Number(c.orderAt) || undefined,   // the order's own merge clock (bag.ts mergeBags)
           updatedAt: Number(c.updatedAt) || 0,
@@ -340,6 +343,8 @@ export class UserProfile implements DurableObject {
       return Response.json({ ok: true, orgs: (await this.ctx.storage.get<any[]>("orgs")) || [] });
     }
 
+    if (path.endsWith("/shots")) return shotsDO(this.ctx.storage, request, url); // P16-B1: the golfer's own tracked shots
+
     if (path.endsWith("/round") && request.method === "PUT") {
       const snap = await request.json<any>().catch(() => null);
       if (!snap || !snap.code) return Response.json({ ok: false });
@@ -392,6 +397,7 @@ export class UserProfile implements DurableObject {
       await this.ctx.storage.delete(other);
       await this.ctx.storage.put(ns, snap);
       if (tomb) await this.ctx.storage.delete("tomb:" + code);   // explicit restore consumes the tombstone
+      if (tomb) await shotsMoved(this.ctx.storage, code); // P16-B1: ...and its shots count again
       return Response.json({ ok: true, restored: restore && !!tomb });
     }
 
@@ -419,6 +425,7 @@ export class UserProfile implements DurableObject {
         await this.ctx.storage.put("tomb:" + code, { ts, gen, ...(live ? { rec: live } : {}) });
         await this.ctx.storage.delete("round:" + code);
         await this.ctx.storage.delete("troom:" + code);
+        await shotsMoved(this.ctx.storage, code); // P16-B1: its shots stop counting with it
         return Response.json({ ok: true, gen, ts });
       }
       return Response.json({ ok: true });

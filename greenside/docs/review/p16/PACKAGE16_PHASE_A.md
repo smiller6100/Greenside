@@ -1,8 +1,6 @@
 # Package 16, Phase A: premium golf and course intelligence
 
-**Status:** built and tested on the development branch. **Not deployed.** Production stays on
-Package 15 (`bb26492`), plus the small privacy fix `fab7f60` released alone.
-Phase B and C are plans only (`docs/ROADMAP_FUTURE.md`). Not tested on a physical iPhone.
+**Status: live since 2026-12-29** (`38b5b68`, run 52418308292). Rollback: `fab7f60`. Release record: `docs/GS2_PROGRESS_REGISTER.md`.
 
 ## Every capability, checked against the product directive
 

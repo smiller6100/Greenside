@@ -4,7 +4,7 @@
 // Distances are the golfer's own, or a starter estimate from their own 7 iron marked `carryEst`; a distance they entered
 // is never overwritten.
 
-import { STANDARD_SET, loftRatio, usualLoft } from "./caddie";
+import { STANDARD_SET, loftRatio, rollShare, usualLoft } from "./caddie";
 
 export type ClubType = "driver" | "wood" | "hybrid" | "iron" | "wedge" | "putter" | "custom";
 
@@ -18,6 +18,8 @@ export interface Club {
   carry?: number | null;   // golfer-entered typical CARRY distance (the number recommendations use)
   total?: number | null;   // optional golfer-entered typical TOTAL distance
   carryEst?: boolean;      // P13: `carry` is a starter estimate (from the golfer's 7 iron), not a distance they entered
+  fromShots?: boolean;     // P16-B: carry/total were taken from their own tracked shots, by their own tap
+  kept?: number;           // P16-B: the tracked distance they looked at and chose not to use
   order: number;           // display/sort order (longest→shortest by convention)
   orderAt?: number;        // when `order` last changed (ms) — the ORDER's own merge clock (see mergeBags)
   updatedAt: number;       // last CONTENT change (ms) — for concurrent-device merge
@@ -140,6 +142,12 @@ export function estimateBag(sevenYds: number): number {
   list.forEach((c, i) => { if (!alive(c) || c.type === "putter" || (Number(c.carry) > 0 && !c.carryEst)) return; const loft = usualLoft(c); if (loft == null) return; const seven = c.type === "iron" && /\b7/.test(c.name); list[i] = { ...c, carry: Math.round(v * loftRatio(loft)), carryEst: !(seven && !own) || undefined, updatedAt: now }; n++; });
   if (n) write(list); return n;
 }
+/** P16-B — "Use 152": the golfer takes the distance their shots with this club show. Tracked shots say where the ball FINISHED,
+ *  so that is the total; the carry is that less the usual roll of such a club (`rollShare`), the same share the caddie uses. */
+export function takeTracked(id: string, end: number): void {
+  const c = readAll().find((x) => x.id === id); if (!c) return; const total = Math.round(end); updateClub(id, { total, carry: Math.round(total / (1 + rollShare(c))), carryEst: undefined, fromShots: true, kept: undefined });
+}
+export function keepMine(id: string, end: number): void { updateClub(id, { kept: Math.round(end) }); }
 export function removeClub(id: string): void {
   const list = readAll(); const i = list.findIndex((x) => x.id === id); if (i < 0) return;
   list[i] = { ...list[i], removedAt: Date.now() };   // tombstone, not a hard delete (convergence)

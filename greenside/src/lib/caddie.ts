@@ -39,7 +39,11 @@ export function usualLoft(c: { type: ClubType; name: string; loft?: number | nul
   if (c.type === "wedge") return num >= 44 && num <= 64 ? num : /pitch|^p\b|pw/.test(n) ? 46 : /gap|approach|^[ga]w?\b/.test(n) ? 50 : /sand|^s\b|sw/.test(n) ? 56 : /lob|^l\b|lw/.test(n) ? 60 : null;
   return null;
 }
-export type CaddieClub = { id: string; name: string; type: ClubType; loft: number | null; carry: number; total: number; estimated: boolean };
+export type CaddieClub = { id: string; name: string; type: ClubType; loft: number | null; carry: number; total: number; estimated: boolean; fromShots?: boolean };
+/** Roll as a share of the carry, on ordinary ground, for a club of this kind. */
+export function rollShare(c: { type: ClubType; name: string; loft?: number | null }): number { const loft = usualLoft(c); return c.type === "driver" ? 0.09 : c.type === "wood" ? 0.08 : c.type === "hybrid" ? 0.05 : c.type === "wedge" ? 0.02 : loft != null && loft < 30 ? 0.05 : 0.035; }
+/** Where the bag says a club finishes: its own total, else its carry with the usual roll. null = the bag does not say. */
+export function bagEnd(c: { type: ClubType; name: string; loft?: number | null; carry?: number | null; total?: number | null }): number | null { const v = Number(c.carry) || 0, t = Number(c.total) || 0; return t && t >= v ? t : v ? Math.round(v * (1 + rollShare(c))) : null; }
 /** Clubs that can be suggested. A club without its own carry gets an estimate from the golfer's OTHER clubs (never from
  *  an average golfer), and is marked as one. */
 export function caddieClubs(bag: Club[]): CaddieClub[] {
@@ -50,8 +54,8 @@ export function caddieClubs(bag: Club[]): CaddieClub[] {
     if (!c || c.type === "putter") continue; const loft = usualLoft(c); let carry = Number(c.carry) > 0 ? Number(c.carry) : 0; let estimated = !!(c as any).carryEst;
     if (!carry && loft != null && seven.length) { const near = [...seven].sort((a, b) => Math.abs(a.l - loft) - Math.abs(b.l - loft)).slice(0, 2); carry = Math.round((near.reduce((s, x) => s + x.v, 0) / near.length) * loftRatio(loft)); estimated = true; }
     if (!carry) continue;
-    const roll = carry * (c.type === "driver" ? 0.09 : c.type === "wood" ? 0.08 : c.type === "hybrid" ? 0.05 : c.type === "wedge" ? 0.02 : loft != null && loft < 30 ? 0.05 : 0.035);
-    out.push({ id: c.id, name: c.name, type: c.type, loft, carry, total: Number(c.total) >= carry ? Number(c.total) : Math.round(carry + roll), estimated });
+    const roll = carry * rollShare(c);
+    out.push({ id: c.id, name: c.name, type: c.type, loft, carry, total: Number(c.total) >= carry ? Number(c.total) : Math.round(carry + roll), estimated, ...((c as any).fromShots && !estimated ? { fromShots: true } : {}) });
   }
   return out.sort((a, b) => b.carry - a.carry);
 }

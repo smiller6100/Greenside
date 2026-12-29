@@ -6,6 +6,7 @@ import { learnArchived } from "./archive";
 import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual, isFinalized } from "./history";
 import { applyRemoteCourses, setCoursePusher } from "./courses";
 import { applyRemoteBag, setBagPusher, notifyBagChange } from "./bag";
+import { forgetShots, setShotAuth, shotsChanged, syncShots } from "./shotStore"; // P16-B1
 import { clearStaffGrants } from "./compContext"; // CTX9
 
 // B3/B5 — cross-device golfer preferences (favorite/recent courses, default formats, handicap mode, recent
@@ -50,7 +51,7 @@ function writeAccount(a: Account) { try { localStorage.setItem("gs:account", JSO
 // confirmGuestCourseMigration, surfaced as a one-tap prompt in the course picker).
 // CUP3 — "gs-account": an open screen (the Ryder Cup screen) rebinds to the new identity at once.
 const notifyAccount = () => { try { window.dispatchEvent(new Event("gs-account")); } catch { /* */ } };
-export function setAccount(a: Account) { sbxWipe(); /* P12R3: test-course credentials never cross a sign-in / switch */ writeAccount(a); bumpSessionGen(); notifyBagChange(); /* effective bag is account-scoped */ notifyAccount(); }
+export function setAccount(a: Account) { sbxWipe(); /* P12R3: test-course credentials never cross a sign-in / switch */ writeAccount(a); bumpSessionGen(); notifyBagChange(); /* effective bag is account-scoped */ shotsChanged(); notifyAccount(); }
 // A-02 — logout isolation WITHOUT data loss. The signed-out device must show no previous-account history,
 // but account-owned rounds that may not yet be durably synced must NOT be silently discarded. So on logout
 // we STASH this account's owned rounds into a per-account quarantine (gs:acctstash:<id>) — hidden while
@@ -113,12 +114,14 @@ export function clearAccount() {
     saveLocalRounds(guestRoundsOnly(all));                    // visible list = untagged guest play only
   } catch { /* */ }
   try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ } // the seed is account data — don't leak it
+  if (a) forgetShots(a.id); // P16-B1: tracked shots go with their golfer
   if (a) clearStaffGrants(a.id); // CTX9: club staff grants never outlive the session (Course Management re-issues them)
   sbxWipe(); // P12R3: test-course passes are erased with the session
   try { localStorage.removeItem("gs:golfday"); } catch { /* */ } // P14: what is ahead of them (golfFeed.ts) goes with the account
   try { localStorage.removeItem("gs:platform-role"); } catch { /* */ } // P12R3 (review): the display-only role cache is the account's
   try { localStorage.removeItem("gs:account"); } catch { /* */ }
   bumpSessionGen();
+  shotsChanged();
   notifyBagChange(); // sign-out changes the effective bag (account bag -> guest) — refresh mounted hole views
   notifyAccount();   // CUP3
 }
@@ -267,6 +270,7 @@ function opCtx(): OpCtx | null { const a = getAccount(); return a ? { id: a.id, 
 function headersFor(ctx: OpCtx): Record<string, string> { return { "x-account-id": ctx.id, "x-account-secret": ctx.secret }; }
 // Still the same account AND the same session that started the operation.
 function ctxValid(ctx: OpCtx | null): boolean { return !!ctx && sessionGen() === ctx.gen && getAccount()?.id === ctx.id; }
+setShotAuth({ ctx: opCtx, headers: headersFor, valid: ctxValid }); // P16-B1: tracked shots use the same session guard
 
 // B-01 — stale same-account sync guard. Each syncDown takes the next sequence number; a response only
 // applies if no LATER syncDown has since started, so an older in-flight response can't clobber newer data.
@@ -666,6 +670,7 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
         localStorage.setItem(pkey, JSON.stringify(prof));
       }
     } catch { /* best-effort */ }
+    void syncShots(); // P16-B1: their tracked shots, after the rounds they belong to
     return { name: d.name || getAccount()?.name || "", friends: d.friends || [], prefs: d.prefs || null };
   } catch { return null; }
 }

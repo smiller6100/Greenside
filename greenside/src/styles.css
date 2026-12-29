@@ -7620,3 +7620,20 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
 @media (max-width: 379px) { .cda-nav.n8 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .cm-side-foot .cm-report { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 10px; border: none; background: none; color: #dbe4f5; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .isu .cda-filters { flex-wrap: wrap; overflow: visible; }
+/* P16-B — tracked shots in My Bag: one line under a club, the numbers in its form, the shots at the foot of the bag. */
+.bag-tracked { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.lvl { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mut); }
+.lvl-reliable { border-color: color-mix(in srgb, var(--pine) 45%, transparent); color: var(--pine); }
+.bag-tracked > span:first-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bag-use { position: relative; min-height: 32px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--pine) 40%, transparent); border-radius: 999px; background: none; color: var(--pine); font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; } .bag-use::after { content: ""; position: absolute; inset: -6px 0; }
+.bagf-shots { border-top: 1px solid var(--line); padding: 12px 0; margin-bottom: 4px; }
+.bagf-shots p { margin: 6px 0 0; font-size: 13.5px; color: var(--mut); }
+.bagf-shots-hd { display: flex; align-items: baseline; gap: 10px; font-size: 13.5px; color: var(--mut); } .bagf-shots-hd b { flex: none; font-size: 20px; color: var(--ink); }
+.bagf-shots-go { display: flex; gap: 10px; margin-top: 10px; } .bagf-shots-go .ghostbtn { border-radius: 12px; flex: 1; width: auto; min-height: 44px; margin: 0; border: 1px solid var(--line); color: var(--ink); }
+.bagf-shots summary, .bag-shots summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; color: var(--ink); gap: 6px; list-style: none; } .bagf-shots summary::-webkit-details-marker, .bag-shots summary::-webkit-details-marker { display: none; } .bagf-shots summary svg, .bag-shots summary svg { color: var(--mut); } .bagf-shots details[open] summary svg, .bag-shots[open] summary svg { transform: rotate(180deg); }
+.bagf-shots ul { list-style: none; margin: 0; padding: 0; } .bagf-shots li { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); font-size: 14px; color: var(--mut); }
+.bagf-shots li b { flex: 0 0 40px; color: var(--ink); font-variant-numeric: tabular-nums; } .bagf-shots li span { flex: 1; } .bagf-shots li.out b { color: var(--mut); font-weight: 500; }
+.bagf-shots li button { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--mut); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.bag-shots { margin-top: 14px; } .bag-shots > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-size: 14px; color: var(--mut); } .bag-shots .ghostbtn { border-radius: 12px; flex: none; width: auto; min-height: 44px; margin: 0; padding: 0 14px; border: 1px solid var(--line); color: var(--ink); }
+.bag-claim { margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; } .bag-claim p { margin: 0 0 12px; font-size: 14.5px; } .bag-claim > div { display: flex; gap: 10px; } .bag-claim button { flex: 1; width: auto; min-height: 44px; margin: 0; } .bag-claim .ghostbtn { border-radius: 12px; border: 1px solid var(--line); color: var(--ink); }
+.cad-shots { font-size: 13.5px; color: var(--mut); }

@@ -5,6 +5,8 @@ Package 16; each starts only when the owner says so. Labels: **Implemented**, **
 
 ## Phase B: Premium Smart Caddie (plan)
 
+**B1, B2, B3 and B5 are built on development (2026-12-29), not deployed:** `docs/review/p16/PACKAGE16_PHASE_B.md`. B8, then B4 with B7, are next.
+
 Everything stays on the phone or in the golfer's own account, worked out by fixed rules (`src/lib/caddie.ts`). No AI, no new
 service. The scorecard and GPS distances are never changed by it.
 

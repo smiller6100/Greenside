@@ -10,7 +10,21 @@ published before every test passed. The first two attempts each stopped at a dif
 GitHub's machine; both reproduced, both corrected on development. Checked live, read only, signed out: `tools/verify_live.sh`
 13 / 0, six screens on phone and desktop without an error. Rollback from here: `bb26492` (brings the privacy defect back). A later release rolls back to `fab7f60`.
 
-## Package 16 Phase A: premium golf and course intelligence (development only, NOT deployed)
+## Package 16 Phase B: tracked shots, club distances and confidence (development only, NOT deployed)
+
+First part (B1, B2, B3, B5) built 2026-12-29 on `claude/cool-gates-flb7v7`; fixes S3 there. Rules, proof and open decisions:
+`docs/review/p16/PACKAGE16_PHASE_B.md`. Next: B8 (hazard list on demand), then B4 with B7. Its release needs the owner's own authorization.
+
+## Package 16 Phase A: premium golf and course intelligence, LIVE since 2026-12-29 00:56 UTC (`38b5b68`)
+
+Released on the owner's explicit authorization, exactly the reviewed candidate `38b5b680f728db51caafedd4b967f7ad2aa7f947`, fast-forward
+from `fab7f60`. "Deploy Greenside" run 52418308292: every test and gate passed on the first attempt, then it published. Checked live, read
+only and signed out: `verify_live.sh` 13 / 0; every app file is the one built from that commit (the mapper page answers at `/mapper`, same bytes);
+eleven screens on phone and desktop, no page or server error; accounts, club, administrator and issue addresses refuse without a sign-in;
+six course searches byte for byte as before the release. No storage migration, and no change to billing, administrator accounts or any
+switch. What a signed-in golfer has cannot be read from here; that it is kept rests on `worker/p16_rollback_test.mjs` (live release, this one,
+back, and forward on one storage). **Rollback: `fab7f60`,** never `bb26492` (privacy defect). iPhone checklist: `docs/review/p16/IPHONE_CHECKLIST.md`, not run yet.
+Known and live: S3 (tracked distances mix on a shared phone); its fix is Phase B, on development.
 
 First candidate `6467819`; the independent review asked for five groups of corrections before release. All five are done on development;
 root causes, corrections and proof: `docs/review/p16/PACKAGE16_PHASE_A.md`, "Review corrections". It holds the released S1 and the

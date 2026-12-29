@@ -6,6 +6,7 @@ import { Sheet } from "../ui/Sheet";
 import { advise, bearingOf, caddieClubs, guessLie, hazardsOnLine, windWords, ydsOf, LIE_LABEL, type Advice, type HoleShapes, type LL, type Lie, type Pick, type Wind } from "../../lib/caddie";
 import { setMyWind, wxSource, type CourseWx } from "../../lib/useCourseWeather";
 import { estimateBag, type Club } from "../../lib/bag";
+import { offered, useMyClubs } from "../BagShots"; import { LEVEL_WORD, type ClubDist } from "../../lib/shotRules"; // P16-B
 import { dispDist, dispUnit } from "../../lib/prefs";
 
 export type CaddieProps = { bag: Club[]; wx: CourseWx | null; myWind: Wind | null; onOff?: () => void };
@@ -19,11 +20,11 @@ export function aimAlong(line: LL[] | undefined, from: LL, to: LL, d: number): L
   for (let i = 1; i < pts.length; i++) for (let k = 0; k <= 40; k++) { const p: LL = [pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * k) / 40, pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * k) / 40]; if (ydsOf(p, to) < left && ydsOf(from, p) >= d) return p; }
   return to;
 }
-export type CaddieView = Advice & { lie: Lie; lieSure: boolean; lieWhy: string; setLie: (l: Lie | null) => void; lieSet: boolean; wind: Wind | null; bearing: number | null };
+export type CaddieView = Advice & { shots?: ClubDist; stale?: boolean } & { lie: Lie; lieSure: boolean; lieWhy: string; setLie: (l: Lie | null) => void; lieSet: boolean; wind: Wind | null; bearing: number | null };
 
 export function useCaddie(c: CaddieProps | null | undefined, s: CaddieShot): CaddieView | null {
   const [mine, setMine] = useState<{ lie: Lie; num: number; at: LL | null } | null>(null);
-  const clubs = useMemo(() => caddieClubs(c?.bag || []), [c?.bag]);
+  const clubs = useMemo(() => caddieClubs(c?.bag || []), [c?.bag]), dist = useMyClubs();
   const guess = useMemo(() => guessLie(s.me ? s.me.ll : null, s.me ? (s.me.acc != null ? s.me.acc * 1.0936 : null) : null, s.hole), [s.me?.ll[0], s.me?.ll[1], s.me?.acc, s.hole]);
   // a lie the golfer set stays until they walk on (15 yards) or change hole
   const kept = mine && mine.num === s.num && (!mine.at || !s.me ? !mine.at === !s.me : ydsOf(mine.at, s.me.ll) < 15) ? mine : null;
@@ -36,7 +37,9 @@ export function useCaddie(c: CaddieProps | null | undefined, s: CaddieShot): Cad
   const bearing = bearingOf(s.from, aim), known = (s.hole.hazards || []).length > 0 || (s.hole.fairways || []).length > 0;
   const a = advise({ yds: s.yds, clubs, lie, lieSure, accYds: s.me?.acc != null ? s.me.acc * 1.0936 : null, front: s.toGreen ? s.front : null, back: s.toGreen ? s.back : null, toGreen: s.toGreen, hazards: hazardsOnLine(s.from, aim, s.hole), hazardsKnown: known, wind, bearing, tempF: rep?.tempF ?? null });
   if (!s.fresh) a.notes.unshift("Your GPS position is not current, so this may be off.");
-  return { ...a, lie, lieSure, lieWhy: kept ? "set by you" : guess.why, lieSet: !!kept, setLie: (l) => setMine(l ? { lie: l, num: s.num, at: s.me ? s.me.ll : null } : null), wind, bearing };
+  // P16-B — the golfer's own shots with the suggested club: how sure they are, and whether the bag has fallen behind them.
+  const own = a.pick ? dist.get(a.pick.club.id) : undefined, inBag = a.pick ? c.bag.find((x) => x.id === a.pick!.club.id) : undefined;
+  return { ...a, shots: own, stale: !!(own && inBag && offered(inBag, own)), lie, lieSure, lieWhy: kept ? "set by you" : guess.why, lieSet: !!kept, setLie: (l) => setMine(l ? { lie: l, num: s.num, at: s.me ? s.me.ll : null } : null), wind, bearing };
 }
 
 const KIND: Record<Pick["kind"], string> = { attack: "", layup: "Lay up", advance: "", partial: "Easy" };
@@ -74,8 +77,9 @@ export function CaddieSheet({ v, c, onClose, targetLabel }: { v: CaddieView; c: 
         </section>
       ) : v.pick ? (
         <section className="cad-main" data-testid="caddie-main">
-          <div className="cad-club">{KIND[v.pick.kind] && <span className="cad-kind">{KIND[v.pick.kind]}</span>}<b data-testid="caddie-pick">{v.pick.club.name}</b>{v.pick.club.estimated && <span className="cad-est">Estimate</span>}</div>
+          <div className="cad-club">{KIND[v.pick.kind] && <span className="cad-kind">{KIND[v.pick.kind]}</span>}<b data-testid="caddie-pick">{v.pick.club.name}</b>{v.pick.club.estimated ? <span className="cad-est">Estimate</span> : v.pick.club.fromShots && v.shots ? <span className="cad-est" data-testid="caddie-level">{LEVEL_WORD[v.shots.level]}</span> : null}</div>
           <p>{v.pick.why}. Carries about {dispDist(v.pick.lands)} {u} here{v.pick.ends - v.pick.lands >= 4 ? `, finishes about ${dispDist(v.pick.ends)}` : ""}.</p>
+          {v.shots && <p className="cad-shots" data-testid="caddie-shots">Your {v.shots.n} tracked shots usually finish {dispDist(v.shots.lo)} to {dispDist(v.shots.hi)}.{v.stale ? <> <a href="#/bag">Your bag says otherwise</a></> : null}</p>}
         </section>
       ) : null}
       {(v.safe || v.bold) && <ul className="cad-alt" data-testid="caddie-alt">{v.safe && <li><i>Safer</i>{line(v.safe)}</li>}{v.bold && <li><i>Bolder</i>{line(v.bold)}</li>}</ul>}
@@ -97,7 +101,7 @@ export function CaddieSheet({ v, c, onClose, targetLabel }: { v: CaddieView; c: 
         </div>}
       </section>
       {v.notes.length > 0 && <ul className="cad-notes" data-testid="caddie-notes">{v.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-      <p className="hint left">Estimates from your own distances, not yet checked against measured shots. Wind where you stand can differ from the report.</p>
+      <p className="hint left">{v.pick?.club.fromShots ? "Estimates from your own tracked shots." : "Estimates from the distances in your bag."} Wind where you stand can differ from the report.</p>
       <div className="cad-foot"><a className="ghostbtn" href="#/bag">My Bag</a>{c.onOff && <button className="ghostbtn" data-testid="caddie-off" onClick={() => { onClose(); c.onOff!(); }}>Turn off Smart Caddie</button>}</div>
     </Sheet>
   );

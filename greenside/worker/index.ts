@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { SHOT_LIMIT } from "./shots"; // P16-B1
 import { courseWeather, type WxDeps } from "./weather"; // P13 I
 import { resolveTeeCard } from "../src/lib/teeCat"; // P13 corrected card of a played round
 import { SANDBOX_ORG_ID, SANDBOX_NAME, SANDBOX_ORIGIN } from "./sandboxCourse";
@@ -2968,7 +2969,8 @@ const app = {
       if ((await rateLimited(env, [{ key: "acctexport:acct:" + a.id, windowMs: 3600000, max: 20 }], { required: false })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: { "cache-control": "no-store" } });
       const me: any = await (await a.stub.fetch("https://do/me", { headers: { "x-secret": a.secret } })).json().catch(() => null);
       if (!me || !me.ok) return Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
-      const { ok: _ok, ...data } = me;
+      const sh: any = await (await a.stub.fetch("https://do/shots?all=1", { headers: { "x-secret": a.secret } })).json().catch(() => null); if (!sh?.ok) return Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } }); // P16-B1: never an export that silently leaves the shots out
+      const { ok: _ok, ...data } = me; if (Object.keys(sh.rounds || {}).length) data.shots = sh.rounds;
       acctLog(g4, a.id, "exported", {});
       return new Response(JSON.stringify({ format: "gs2-account-export-1", exportedAt: new Date().toISOString(), accountId: a.id, data }, null, 1), { headers: { "content-type": "application/json", "cache-control": "no-store", "content-disposition": `attachment; filename="gs2-account-export.json"` } });
     }
@@ -2977,6 +2979,13 @@ const app = {
       const body = await request.text();
       const r = await a.stub.fetch("https://do/prefs", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+    }
+    // P16-B1 — the golfer's own tracked shots (worker/shots.ts): read, saved and deleted by their signed-in account only.
+    if (path === "/api/account/shots" && ["GET", "PUT", "DELETE"].includes(request.method)) {
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 }); const body = request.method === "GET" ? undefined : await request.text();
+      if (body && body.length > SHOT_LIMIT.body) return Response.json({ ok: false, error: "too-large" }, { status: 413, headers: { "cache-control": "no-store" } });
+      const r = await a.stub.fetch("https://do/shots" + url.search, { method: request.method, headers: { "x-secret": a.secret, "content-type": "application/json" }, body });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
     if (path === "/api/account/round" && request.method === "PUT") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });

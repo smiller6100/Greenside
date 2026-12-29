@@ -4,6 +4,7 @@
 // resolves the club list (real bag clubs carry ids, the generic fallback carries names only).
 import { MapPin } from "lucide-react";
 import { dispDist, dispUnit } from "../lib/prefs";
+import { shotTotal, signedIn } from "../lib/shotStore"; // P16-B1
 import type { Shot, ClubRef } from "../lib/useShotTracking";
 
 const sameClub = (a: ClubRef, b: ClubRef) => (a.id && b.id ? a.id === b.id : !a.id && !b.id && a.name === b.name);
@@ -23,11 +24,12 @@ export default function ShotTracker({ clubs, selected, onSelect, shots, onMark, 
         {clubs.map((c) => <button key={c.id || c.name} className={`clubchip ${sameClub(c, selected) ? "on" : ""}`} onClick={() => onSelect(c)}>{c.name}</button>)}
       </div>
       <button className="markbtn" onClick={onMark}><MapPin size={15} /> Mark {selected.name} at my spot</button>
+      {signedIn() && shotTotal() === 0 && <div className="shot-note" data-testid="shots-private">Shots save to your account. Only you see them.</div>}
       {note && <div className="shot-note" role="status">{note}</div>}
       {shots.length > 0 && (
         <div className="shotlist">
           {shots.map((s, i) => (
-            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${dispDist(s.dist)} ${dispUnit()}` : "–"}</span></div>
+            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${i === 0 && s.from === "map" ? "about " : ""}${dispDist(s.dist)} ${dispUnit()}` : "–"}</span></div>
           ))}
           <button className="shotundo" onClick={onUndo}>Undo last shot</button>
         </div>

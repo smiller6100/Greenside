@@ -1714,7 +1714,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       ) : (
       <div className="hole-map-col">
         <HoleExperience locating={!locLooked} adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
-          shotsKey={`gs:cupshots:${mt.id}:${getAccount()?.id || meId || "guest"}`}
+          shotsKey={`gs:${sbxCompKnown(state.code) ? "t" : ""}cupshots:${mt.id}:${getAccount()?.id || meId || "guest"}`}
           captureAllowed={coordsTrusted} courseName={course.name} teeName={course.teeName || null} />
       </div>
       )}

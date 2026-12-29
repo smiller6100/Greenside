@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useMyClubs } from "../components/BagShots"; import { getBag } from "../lib/bag"; import { LEVEL_WORD } from "../lib/shotRules"; import { dispDist, dispUnit } from "../lib/prefs"; // P16-B
 import { ChevronLeft, BarChart3, Info, X, ArrowLeft, ArrowRight, Check, ChevronRight } from "lucide-react";
 import { fmtIndex } from "../lib/golf";
 import { useHandicap } from "../lib/handicap";
@@ -103,20 +104,9 @@ export default function Stats() {
   const filtered = isFiltered(filter);
   const pb = useMemo(() => personalBests(settled, "prod"), [settled]);
 
-  // Per-club average distance from every tracked shot across all rounds on this device.
-  const clubs = useMemo(() => {
-    const acc: Record<string, { sum: number; n: number }> = {};
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i); if (!k || !k.startsWith("gs:shots:")) continue;
-        const data = JSON.parse(localStorage.getItem(k) || "{}");
-        for (const hn in data) for (const s of data[hn] || []) {
-          if (s && s.dist != null && s.club) { (acc[s.club] ||= { sum: 0, n: 0 }); acc[s.club].sum += s.dist; acc[s.club].n++; }
-        }
-      }
-    } catch { /* */ }
-    return Object.entries(acc).map(([club, v]) => ({ club, avg: Math.round(v.sum / v.n), n: v.n })).sort((a, b) => b.avg - a.avg);
-  }, []);
+  // P16-B — the signed-in golfer's own shots, through the ONE calculation My Bag and the caddie use.
+  const myDist = useMyClubs();
+  const clubs = useMemo(() => { const names = new Map(getBag().map((c) => [c.id, c.name])); return [...myDist.values()].map((c) => ({ key: c.key, club: names.get(c.key) || c.name, mid: c.mid, n: c.n, level: c.level })).sort((a, b) => b.mid - a.mid); }, [myDist]);
 
   const goHome = () => { location.hash = ""; };
 
@@ -273,13 +263,13 @@ export default function Stats() {
 
             {place !== "simulator" && clubs.length > 0 && (
               <section className="st-section" aria-labelledby="s9-club-h">
-                <h3 className="st-h" id="s9-club-h">Club distances <span className="st-h-sub">your tracked shots</span></h3>
+                <h3 className="st-h" id="s9-club-h">Club distances <span className="st-h-sub">your tracked shots, with roll</span></h3>
                 <div className="st-clubs">
                   {clubs.map((c) => (
-                    <div className="st-club" key={c.club}>
+                    <div className="st-club" key={c.key}>
                       <span className="st-club-n">{c.club}</span>
-                      <div className="st-club-track"><span style={{ width: `${(c.avg / clubs[0].avg) * 100}%` }} /></div>
-                      <span className="st-club-v">{c.avg}<em>{plural(c.n, "shot")}</em></span>
+                      <div className="st-club-track"><span style={{ width: `${(c.mid / clubs[0].mid) * 100}%` }} /></div>
+                      <span className="st-club-v">{dispDist(c.mid)} {dispUnit()}<em>{LEVEL_WORD[c.level]}, {plural(c.n, "shot")}</em></span>
                     </div>
                   ))}
                 </div>

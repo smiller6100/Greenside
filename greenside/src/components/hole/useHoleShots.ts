@@ -3,7 +3,7 @@
 // unchanged), plus the club list (the golfer's own My Bag clubs with stable ids, else the generic set), the
 // selected club (kept valid + current across bag edits/renames) and the last record/undo message.
 import { useEffect, useState } from "react";
-import { useShotTracking, type ClubRef, type FixInput } from "../../lib/useShotTracking";
+import { useShotTracking, type ClubRef, type FixInput, type LieAt, type ShotStart } from "../../lib/useShotTracking";
 import type { Club } from "../../lib/bag";
 
 export const GENERIC_CLUBS = ["Dr", "3w", "5w", "Hyb", "3i", "4i", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"];
@@ -25,7 +25,7 @@ export function useHoleShots(storageKey: string, bag: Club[]) {
     else if (cur.id !== sel.id || cur.name !== sel.name) setSel(cur); // rename: keep id, update name
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bag]);
-  const mark = (holeNum: number, fix: FixInput | null, teePos: number[] | null) => { const r = track.mark(holeNum, sel, fix, teePos); setMsg(r.ok ? "" : r.reason); };
+  const mark = (holeNum: number, fix: FixInput | null, start: ShotStart | null, lieAt?: LieAt) => { const r = track.mark(holeNum, sel, fix, start, lieAt); setMsg(r.ok ? "" : r.reason); };
   const undo = (holeNum: number) => { const r = track.undo(holeNum); setMsg(r.ok ? "" : r.reason); };
   return { ...track, clubs, sel, setSel, msg, mark, undo };
 }

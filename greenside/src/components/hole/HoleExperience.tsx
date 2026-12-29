@@ -18,6 +18,7 @@ import { ADVICE_OFF_NOTE } from "../../lib/adviceRule";
 import { geometryIntegrity } from "../../lib/holeNav";
 import { associateTee, holeForTee } from "../../lib/teeAssoc";
 import { dispDist, dispUnit } from "../../lib/prefs";
+import { guessLie } from "../../lib/caddie"; import { GOOD_GPS_M } from "../../lib/shotRules"; import { isCurrentFix } from "../../lib/gpsPolicy"; // P16-B
 import { useHoleShots } from "./useHoleShots";
 import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
 import type { HoleFormatAdapter, CardHole } from "./types";
@@ -87,6 +88,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // ---- Loading / failure states (honest, localized; scoring is never blocked) ----
   // MODAL9 (hooks stay above every early return) — the two in-map popovers are non-modal (the map stays usable) but share the close contract: 44px X,
   // Escape for the topmost overlay only, Back closes them instead of leaving the round. Nothing is recorded on close.
+  const stood = useRef<{ num: number; ll: number[]; acc: number } | null>(null); // P16-B: held in memory only, for the shot they choose to mark
   const infoRef = useRef<HTMLDivElement>(null), shotsRef = useRef<HTMLDivElement>(null);
   useOverlay({ open: infoOpen && satView, onClose: () => setInfoOpen(false), panel: infoRef, lockScroll: false, trapFocus: false });
   useOverlay({ open: !!(satView && gps && shots.open), onClose: () => shots.setOpen(false), panel: shotsRef, lockScroll: false, trapFocus: false });
@@ -155,7 +157,13 @@ export default function HoleExperience(p: HoleExperienceProps) {
     </div>
   );
   const holeShots = shots.shots[hole.num] || [];
-  const mark = () => shots.mark(hole.num, gps, (hm as any)?.tee || null);
+  // P16-B — a drive is measured from where the golfer really played it: the spot on the tee where GPS last had them, else the
+  // mapped box of their own tee. The start of the mapped hole is often another tee: shown as approximate, never learned from.
+  const lieAt = (ll: [number, number], accM: number | null) => { const g = playable ? guessLie(ll, accM != null ? accM * 1.0936 : null, hm as any) : null; return g && g.sure && g.lie !== "unknown" ? g.lie : null; };
+  if (gps && playable && !holeShots.length && gps.acc != null && gps.acc <= GOOD_GPS_M && isCurrentFix({ accM: gps.acc, ts: gps.ts }, Date.now()) && guessLie([gps.lat, gps.lng], gps.acc * 1.0936, hm as any).lie === "tee") stood.current = { num: hole.num, ll: [gps.lat, gps.lng], acc: gps.acc };
+  const onTee = stood.current && stood.current.num === hole.num ? stood.current : null, mapTee = (hm as any)?.tee || null;
+  const start = onTee ? { ll: onTee.ll, from: "stood" as const, acc: onTee.acc } : mapTee ? { ll: mapTee, from: assocOn ? "box" as const : "map" as const } : null;
+  const mark = () => shots.mark(hole.num, gps, start, lieAt);
   const undo = () => shots.undo(hole.num);
   const toolsMenu = (
     <>

@@ -222,6 +222,7 @@ bundle worker/_whs8_entry.ts        whs8_bundle.mjs    # WHS8
 bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
 bundle worker/_stats9_entry.ts       stats9_bundle.mjs   # STATS9
 bundle worker/_p16_entry.ts          p16_bundle.mjs      # Package 16
+bundle worker/_p16b_entry.ts         p16b_bundle.mjs --external:react     # Package 16 Phase B
 bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
 bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle src/lib/gs2Link.ts           gs2link_bundle.mjs   # Workstream G
@@ -439,6 +440,7 @@ run "P16 round report" "node" worker/p16_report_test.mjs
 run "P16 course intelligence" "node" worker/p16_intel_test.mjs
 run "P16 issues" "node" worker/p16_issues_test.mjs
 run "P16 upgrade, rollback to the live release and the clean-up timer" "node" worker/p16_rollback_test.mjs
+run "P16B tracked shots: owner, two phones, deletion, club distances" "node" worker/p16b_shots_test.mjs
 run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
 run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
 run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs

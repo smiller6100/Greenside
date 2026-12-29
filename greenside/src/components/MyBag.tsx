@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Minus, Plus, X, ChevronUp, ChevronDown, ChevronLeft, GripVertical, Pencil, Trash2 } from "lucide-react";
-import { getBag, addClub, updateClub, removeClub, reorderClubs, subscribeBag, validateClubDraft, estimateBag,
+import { getBag, addClub, updateClub, removeClub, reorderClubs, subscribeBag, validateClubDraft, estimateBag, takeTracked, keepMine,
   type Club, type ClubType, type ClubDraft, type ClubErrors } from "../lib/bag";
 import { getDistUnit, setDistUnit, fromYards, unitLabel, type DistUnit } from "../lib/prefs";
 
-import { usualLoft } from "../lib/caddie";
-import { trackedByClub } from "../lib/useShotTracking";
+import { rollShare, usualLoft } from "../lib/caddie";
+import { ShotsFoot, ShotsPanel, TrackedLine, useMyClubs } from "./BagShots"; // P16-B
+import type { ClubDist } from "../lib/shotRules";
 
 // B5 — My Bag configuration. Identity-scoped (works for guests and signed-in golfers; syncs when signed in).
 // Distances are the golfer's own, or an estimate from their own 7 iron that is marked "est." A golfer can play with no bag at all;
@@ -32,12 +33,13 @@ const showDist = (yd: number | null | undefined, u: DistUnit) => (yd == null ? "
 // ---------------------------------------------------------------------------------------------------------
 type FormMode = { kind: "add" } | { kind: "edit"; club: Club };
 
-function ClubForm({ mode, unit, position, total, onSave, onCancel, onRemove, onMove }: {
+function ClubForm({ mode, unit, position, total, tracked, onSave, onCancel, onRemove, onMove }: {
   mode: FormMode;
   unit: DistUnit;
   position?: number;               // 1-based position in the bag (edit mode)
   total?: number;
-  onSave: (value: NonNullable<ReturnType<typeof validateClubDraft>["value"]>, draft: ClubDraft, initial: ClubDraft) => void;
+  tracked?: ClubDist;              // P16-B: what their own shots with this club say
+  onSave: (value: NonNullable<ReturnType<typeof validateClubDraft>["value"]>, draft: ClubDraft, initial: ClubDraft, took: boolean) => void;
   onCancel: () => void;
   onRemove?: () => void;
   onMove?: (dir: -1 | 1) => void;
@@ -50,6 +52,7 @@ function ClubForm({ mode, unit, position, total, onSave, onCancel, onRemove, onM
   const [d, setD] = useState<ClubDraft>(initial);
   const [errors, setErrors] = useState<ClubErrors>({});
   const [confirming, setConfirming] = useState(false);
+  const [took, setTook] = useState<{ carry: string; total: string } | null>(null), [kept, setKept] = useState<number | null>(null); // P16-B
   const sheetRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
@@ -70,7 +73,7 @@ function ClubForm({ mode, unit, position, total, onSave, onCancel, onRemove, onM
       if (first) sheetRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
       return;
     }
-    onSave(r.value, d, initial);
+    onSave(r.value, d, initial, !!took && d.carry === took.carry && d.total === took.total);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); if (confirming) setConfirming(false); else onCancel(); return; }
@@ -136,6 +139,9 @@ function ClubForm({ mode, unit, position, total, onSave, onCancel, onRemove, onM
               </label>
             </div>
             <p className="bagf-hint">Only the name is required.</p>
+            {club && tracked && club.type !== "putter" && <ShotsPanel c={kept != null ? { ...club, kept } : club} d={tracked} unit={unit} taken={!!took}
+              onTake={() => { const t = { carry: showDist(Math.round(tracked.mid / (1 + rollShare(club))), unit), total: showDist(tracked.mid, unit) }; setTook(t); setD((p) => ({ ...p, ...t })); setErrors({}); }}
+              onKeep={() => { keepMine(club.id, tracked.mid); setKept(tracked.mid); }} />}
             <div className="bagf-actions">
               <button type="submit" className="primary bagf-save">{club ? "Save changes" : "Add club"}</button>
               <button type="button" className="ghostbtn bagf-cancel" onClick={onCancel}>Cancel</button>
@@ -360,7 +366,7 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
 
   // ---- Add / edit / remove through the one form ----
   // P13 I — starter estimates: one number (their 7 iron) fills every club that has no distance; each is marked "est."
-  const [seven, setSeven] = useState(140); const tracked = useMemo(trackedByClub, [bag]);
+  const [seven, setSeven] = useState(140); const tracked = useMyClubs();
   const noCarry = bag.filter((c) => c.type !== "putter" && c.carry == null && usualLoft(c) != null).length;
   const estimate = () => { const n = estimateBag(seven); refresh(); announce(n ? `${n} distances estimated from your 7 iron. Change any with Edit.` : "Nothing to estimate."); };
   const sevenAsk = (go: string) => (
@@ -379,13 +385,14 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
   const openEdit = (c: Club) => { setHold(null); setForm({ kind: "edit", club: c }); };
   const openAdd = () => { setHold(null); setForm({ kind: "add" }); };
   const cancelForm = () => { focusAfter.current = form?.kind === "edit" ? { kind: "edit", id: form.club.id } : { kind: "add" }; closeForm(); };
-  const saveForm: React.ComponentProps<typeof ClubForm>["onSave"] = (v, draft, initial) => {
+  const saveForm: React.ComponentProps<typeof ClubForm>["onSave"] = (v, draft, initial, took) => {
     if (form?.kind === "edit") {
       const c = form.club;
       // A distance the golfer did not touch keeps its stored yards exactly (no unit round-trip drift).
       const carry = draft.carry.trim() === initial.carry.trim() ? (c.carry ?? null) : v.carry;
       const total = draft.total.trim() === initial.total.trim() ? (c.total ?? null) : v.total;
-      updateClub(c.id, { name: v.name, type: v.type, brand: v.brand, model: v.model, loft: v.loft, carry, total, carryEst: carry != null && carry === c.carry ? c.carryEst : undefined }); // a distance they typed is no longer an estimate
+      updateClub(c.id, { name: v.name, type: v.type, brand: v.brand, model: v.model, loft: v.loft, carry, total, carryEst: carry != null && carry === c.carry ? c.carryEst : undefined, fromShots: carry === (c.carry ?? null) && total === (c.total ?? null) ? c.fromShots : undefined }); // a distance they typed is no longer an estimate
+      const t = tracked.get(c.id); if (took && t) takeTracked(c.id, t.mid);
       focusAfter.current = { kind: "edit", id: c.id };
       announce(`${v.name} saved.`);
     } else {
@@ -468,7 +475,7 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
                 <div className="bagrow-txt">
                   <div className="bagrow-nm">{c.name}</div>
                   <div className="bagrow-meta">{meta}</div>
-                  {tracked.has(c.id) && <div className="bagrow-meta" data-testid="bag-tracked">Tracked: about {fromYards(tracked.get(c.id)!.mid, unit)} with roll ({tracked.get(c.id)!.n} shots)</div>}
+                  <TrackedLine c={c} d={tracked.get(c.id)} unit={unit} onUse={() => { const t = tracked.get(c.id); if (!t) return; takeTracked(c.id, t.mid); refresh(); announce(`${c.name} now finishes at ${fromYards(t.mid, unit)} ${unitLabel(unit)}.`); }} />
                 </div>
                 <div className="bagrow-d">
                   {c.carry != null
@@ -484,6 +491,7 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
       )}
 
       <button className={"mybag-add" + (bag.length === 0 ? " is-first" : "")} ref={addRef} onClick={openAdd}><Plus size={16} /> Add a club</button>
+      <ShotsFoot />
 
       {form && (
         <ClubForm
@@ -492,6 +500,7 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
           unit={unit}
           position={editPos}
           total={ids.length}
+          tracked={form.kind === "edit" ? tracked.get(form.club.id) : undefined}
           onSave={saveForm}
           onCancel={cancelForm}
           onRemove={form.kind === "edit" ? removeFromForm : undefined}

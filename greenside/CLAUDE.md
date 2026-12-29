@@ -124,6 +124,9 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
   by itself (sharing a name or an event proves nothing), never guessed, for every course. A complete round is whole nines of the card (`wholeHoles`).
 - **A figure needs its evidence:** five different rounds (and for a club three golfers) that recorded that very thing. Holes are the
   denominator, never the rounds. Below that nothing is shown as a figure, and unknown is never 0.
+- **A tracked shot belongs to the golfer who was signed in when it was marked,** and to nobody else on that phone. One calculation
+  (`src/lib/shotRules.ts`) serves My Bag, the caddie and Stats. Unknown owner or unknown start: it counts for no one. A tracked distance is
+  where the ball finished, never a carry, and it never changes a club without the golfer's tap.
 - **Consent and staff access are read last,** after every other wait and right before the answer. A screen that is refused, or whose
   account or club changes, forgets what it showed (`src/lib/staffReport.ts`); only a passing fault keeps the last reading.
 - **A doubt about course data goes to a person** (a Mapping Center task), on any course. Never guess or auto-correct a value.
