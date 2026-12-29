@@ -441,6 +441,8 @@ run "P16 course intelligence" "node" worker/p16_intel_test.mjs
 run "P16 issues" "node" worker/p16_issues_test.mjs
 run "P16 upgrade, rollback to the live release and the clean-up timer" "node" worker/p16_rollback_test.mjs
 run "P16B tracked shots: owner, two phones, deletion, club distances" "node" worker/p16b_shots_test.mjs
+run "P16B tracked shots when things go wrong: late answers, limits, expiry, test rounds, carry" "node" worker/p16b_sync_test.mjs
+run "P16B upgrade from Phase A, rollback to it, forward again" "node" worker/p16b_rollback_test.mjs
 run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
 run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
 run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs

@@ -16,7 +16,7 @@ import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../li
 const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup, authHeaders, getHcpSeed } from "../lib/account";
-import { compFetch, sbxCompKnown, sbxCompMark } from "../lib/sandboxPass"; // GAP-4a
+import { compFetch, sbxCompKnown, sbxCompMark } from "../lib/sandboxPass"; import { shotEnv } from "../lib/shotStore"; // GAP-4a, P16-B
 import TestClubOnly from "../components/TestClubOnly"; // GAP-4a
 import { AccountRequired } from "../components/AccountRequired";
 import { mgmtGrant, isGrant, dropStaffGrant, keepStaffGrant, staffGrant, syncMgmt } from "../lib/compContext"; // CTX9
@@ -1412,6 +1412,7 @@ function CupOpsSummary({ ops, conn, hub, who, holeNum, onRetry }: { ops: any; co
 }
 
 function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, send, meId, conn, isAdmin, standings, idDenied, ops, initialTab }: any) {
+  const testCup = sbxCompKnown(state.code) || shotEnv("c:" + mt.id) === "test"; // P16-B: tracked shots of a test-club Cup never count
   const sess = state.sessions.find((s: any) => s.id === mt.sessionId);
   const expCourseId = effCourseId(state, mt.sessionId);
   const iAmIn = mt.sideA.includes(meId) || mt.sideB.includes(meId);
@@ -1714,7 +1715,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       ) : (
       <div className="hole-map-col">
         <HoleExperience locating={!locLooked} adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
-          shotsKey={`gs:${sbxCompKnown(state.code) ? "t" : ""}cupshots:${mt.id}:${getAccount()?.id || meId || "guest"}`}
+          shotsKey={`gs:${testCup ? "t" : ""}cupshots:${mt.id}:${getAccount()?.id || meId || "guest"}`} shotsEnv={testCup ? "test" : null} shotsCup={state.code}
           captureAllowed={coordsTrusted} courseName={course.name} teeName={course.teeName || null} />
       </div>
       )}

@@ -329,6 +329,11 @@ export class CupEvent implements DurableObject {
       await this.ctx.storage.deleteAll(); this._sbx = null;
       return Response.json({ ok: true, purged: true, name: String(st.name || "") });
     }
+    // P16-B — Worker-internal: is this match one of this Cup's, and is the Cup a real one? (tracked shots, worker/shots.ts)
+    if (url.hostname === "do" && url.pathname === "/__match-env" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({})), st: any = await this.ctx.storage.get("state"), e = await this.ctx.storage.get("cupEnv");
+      return Response.json({ ok: true, has: !!st && (st.matches || []).some((m: any) => String(m.id) === String(b.match || "")), env: e === "test" ? "test" : e === "prod" ? "prod" : null });
+    }
     if (url.hostname === "do" && url.pathname.endsWith("/__owner") && request.method === "POST") {
       const st: any = await this.ctx.storage.get("state");
       if (!st) return Response.json({ ok: false, error: "not-found" }, { status: 404 });

@@ -2,17 +2,17 @@
 // the phone (My Bag, the caddie, Stats) and the account's own store on the server, so every place gives the same answer.
 //
 // The rules, each of which a golfer can repeat by hand from the list of shots:
-//   1. A shot counts when it is from the last 12 months, its START is known (the ball's last marked spot, the golfer's own
-//      position on the tee, or the mapped box of their tee), GPS was within 10 m at both ends, and it was not played from
-//      rough or sand.
+//   1. A shot counts when it is from the last 12 months, GPS MEASURED both ends (the ball's last marked spot or the golfer's
+//      own position on the tee, never a point on the map), it was within 10 m at both, and it was not played from rough or sand.
 //   2. The newest 30 of those are read. Part swings and mishits (under three quarters of the club's longer shots) and shots
 //      no club makes (a mark that was missed: over a quarter longer) are left out.
 //   3. The typical distance is the MIDDLE one, and "usually" is the middle half. Under 5 shots nothing is said.
 // A tracked distance is where the ball FINISHED, roll included. It is never called a carry.
 
 export type ShotLie = "tee" | "fairway" | "rough" | "bunker" | "green";
-/** Where the distance was measured from: the last marked ball, where the golfer stood on the tee, the mapped box of their
- *  tee, or only the start of the mapped hole (often another tee, so it is shown as approximate and never learned from). */
+/** Where the distance was measured from: the last marked ball, where the golfer stood on the tee, or only a point on the map
+ *  (the mapped box of their tee, or the start of the mapped hole). A map point is not where the ball was: such a distance is
+ *  shown as approximate and never learned from. */
 export type ShotFrom = "shot" | "stood" | "box" | "map";
 export interface Shot {
   id?: string; clubId?: string; club: string; lat: number; lng: number; recordedAt: number; fixTs: number | null;
@@ -22,11 +22,19 @@ export type HoleShots = Record<number, Shot[]>;
 /** One shot as the distance calculation needs it: no position. */
 export type ShotRow = { id: string; r: string; h: number; c: string; n: string; d: number; at: number };
 
-export const YEAR = 365 * 86400000, GOOD_GPS_M = 10, NEWEST = 30, MIN_SHOTS = 5, RELIABLE_SHOTS = 15, RELIABLE_ROUNDS = 3;
+export const YEAR = 365 * 86400000, MAX_HOLE_SHOTS = 40, MAX_ROUND_SHOTS = 400, GOOD_GPS_M = 10, NEWEST = 30, MIN_SHOTS = 5, RELIABLE_SHOTS = 15, RELIABLE_ROUNDS = 3;
 const num = (x: unknown): number | null => (x == null || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 
 /** Older shots carry no id: the time and hole name them, the same way on every phone. */
 export const shotId = (s: Shot, hole: number): string => (s.id ? String(s.id) : `t${Math.round(Number(s.recordedAt) || 0).toString(36)}h${hole}`);
+
+/** The ground of the GS2 Test Golf Club (worker/sandboxCourse.ts): open country, no golf course. A shot marked there is a test, whatever its round says. */
+export const onTestGround = (lat: unknown, lng: unknown): boolean => { const a = Number(lat) - 43.2204, b = Number(lng) + 89.7012; return Math.abs(a) < 0.0095 && b > -0.0135 && b < 0.0065; };
+/** GPS itself measured where this shot started. */
+export const measuredStart = (from: ShotFrom | undefined): boolean => from === "shot" || from === "stood";
+/** Records from before a shot kept its start: the first of a hole was measured from the map, the others from the ball before them. Written down once,
+ *  so that deleting the ball before does not change what a distance means. */
+export const withStarts = (h: HoleShots): HoleShots => Object.fromEntries(Object.entries(h || {}).map(([k, l]) => [k, (Array.isArray(l) ? l : []).map((s, i) => (s.from ? s : { ...s, id: shotId(s, Number(k)), from: i ? "shot" as const : "map" as const, ...(i && s.acc0 == null && l[i - 1].acc != null ? { acc0: l[i - 1].acc } : {}) }))]));
 
 /** Shots of one round that say something about a club. `r` names the round. */
 export function rowsOf(r: string, holes: HoleShots | null | undefined, now: number): ShotRow[] {
@@ -35,8 +43,8 @@ export function rowsOf(r: string, holes: HoleShots | null | undefined, now: numb
     const h = Number(hk); if (!Array.isArray(list)) continue;
     list.forEach((s, i) => {
       if (!s) return; const d = num(s.dist), at = num(s.recordedAt) || 0, acc = num(s.acc), prev = i ? list[i - 1] : null;
-      const from: ShotFrom = s.from || (i ? "shot" : "map"), acc0 = from === "box" ? 0 : from === "shot" ? num(s.acc0 ?? prev?.acc) : num(s.acc0);
-      if (d == null || d < 20 || d > 420 || from === "map" || at > now + 86400000 || now - at > YEAR) return;
+      const from: ShotFrom = s.from || (i ? "shot" : "map"), acc0 = from === "shot" ? num(s.acc0 ?? prev?.acc) : num(s.acc0);
+      if (d == null || d < 20 || d > 420 || !measuredStart(from) || onTestGround(s.lat, s.lng) || at > now + 86400000 || now - at > YEAR) return;
       if (acc == null || acc > GOOD_GPS_M || acc0 == null || acc0 > GOOD_GPS_M) return;
       if (s.lie === "rough" || s.lie === "bunker" || s.lie === "green") return;
       out.push({ id: shotId(s, h), r, h, c: String(s.clubId || ""), n: String(s.club || ""), d: Math.round(d), at });

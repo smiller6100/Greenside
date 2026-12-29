@@ -6,11 +6,24 @@
 // phone. Shots marked while signed out belong to nobody's account. They are offered to an account only when a round that
 // account has saved was played from this very seat, and moved only when the golfer says so. Anything whose owner is not
 // known counts for no one, is never sent anywhere, and can be deleted.
-import { clubDistances, rowsOf, shotId, type ClubDist, type HoleShots, type ShotRow } from "./shotRules";
+//
+// Three more rules keep it true whatever the network does:
+//   - Deleting is written down BEFORE anything is removed or sent (`gone`, `wipe`), and stays written until the account
+//     confirms it. What is written down as deleted is shown nowhere.
+//   - Every answer carries the account's revision. One older than an answer already seen is ignored, however late it comes.
+//   - Only a REAL round's shots count. The account says which rounds are real (the round itself is asked); until then only a
+//     round this phone was told is real counts. A test-course round's shots are moved out of the way (gs:tshots:).
+import { clubDistances, rowsOf, shotId, withStarts, type ClubDist, type HoleShots, type ShotRow } from "./shotRules";
 
 type Ctx = { id: string; secret: string; gen: number };
 type Auth = { ctx: () => Ctx | null; headers: (c: Ctx) => Record<string, string>; valid: (c: Ctx | null) => boolean };
-type Sync = { seeded?: 1; dirty: Record<string, 1>; gone: Record<string, string[]>; rev?: number; wiped?: number; total?: number; rows?: ShotRow[]; no?: string[]; /** sent, and not in `rows` yet */ fresh?: Record<string, 1> };
+type Sync = {
+  seeded?: 1; /** rounds with something to send */ dirty: Record<string, 1>; /** deleted, and not confirmed by the account yet */ gone: Record<string, string[]>;
+  /** the list in `rows` is the account's at `rev`; `seen` is the newest revision any answer carried */ rev?: number; seen?: number; wiped?: number; wipedHere?: number; total?: number; rows?: ShotRow[]; no?: string[];
+  /** what each round here looked like when the account last confirmed it: one that differs was marked by an earlier version of the app, and is sent */ ok?: Record<string, string>;
+  /** "Delete all" was said at `at`, and is not confirmed yet */ wipe?: { op: string; at: number };
+  /** rounds the account could not confirm as real ones (when it was asked), and shots it had no room for: kept here, not counted */ held?: Record<string, number>; over?: Record<string, string[]>;
+};
 let auth: Auth | null = null; export function setShotAuth(a: Auth) { auth = a; } // injected by account.ts (no import cycle; as bag.ts)
 
 const get = (k: string): any => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } };
@@ -18,11 +31,32 @@ const set = (k: string, v: any): boolean => { try { localStorage.setItem(k, JSON
 const del = (k: string) => { try { localStorage.removeItem(k); } catch { /* storage unavailable */ } };
 const acctId = (): string | null => get("gs:account")?.id || null;
 export const signedIn = () => !!acctId();
-const syncKey = (id: string) => "gs:shotsync:" + id, readSync = (id: string): Sync => { const s = get(syncKey(id)); return { ...(s || {}), dirty: s?.dirty || {}, gone: s?.gone || {} }; };
+const syncKey = (id: string) => "gs:shotsync:" + id, readSync = (id: string): Sync => { const s = get(syncKey(id)); return { ...(s || {}), dirty: s?.dirty || {}, gone: s?.gone || {} }; }, writeSync = (id: string, s: Sync) => set(syncKey(id), s);
 const isAccount = (who: string) => who.startsWith("a_"); // account ids; a seat in a round never looks like this
 export type ShotDoc = { key: string; round: string; code: string; who: string | null };
 export function parseShotKey(key: string): ShotDoc | null { const m = /^gs:(cup)?shots:([^:]+)(?::(.+))?$/.exec(key); return m ? { key, round: (m[1] ? "c:" : "r:") + m[2], code: m[2], who: m[3] || null } : null; }
 const keyOf = (round: string, who: string) => `gs:${round.startsWith("c:") ? "cup" : ""}shots:${round.slice(2)}:${who}`;
+// ---- is a round a real one
+const SRC = "gs:shotsrc"; type Src = { e?: "prod" | "test"; k?: string };
+/** What this phone knows: the round or the account said so, or the saved round does. null = not known, which is not "real". */
+export function shotEnv(round: string): "prod" | "test" | null {
+  const e = (get(SRC) as Record<string, Src> | null)?.[round]?.e; if (e) return e; if (!round.startsWith("r:")) return null; const code = round.slice(2), r = savedEnvs().get(code);
+  if (r === "test" || (acctId() && get(`gs:sbx:${acctId()}:${code.toUpperCase()}`))) return "test"; return r || null;
+}
+let saved: { raw: string | null; m: Map<string, "prod" | "test"> } | null = null;
+function savedEnvs() { let raw: string | null = null; try { raw = localStorage.getItem("gs:rounds"); } catch { /* storage unavailable */ } if (saved && saved.raw === raw) return saved.m; const m = new Map<string, "prod" | "test">(), l = get("gs:rounds"); for (const x of Array.isArray(l) ? l : []) if (x && (x.env === "test" || (x.env === "prod" && !m.has(String(x.code))))) m.set(String(x.code), x.env); saved = { raw, m }; return m; }
+/** The screen a round is played on tells what the round said about itself, and which Cup a match belongs to. */
+export function noteShotEnv(round: string, e: "prod" | "test" | null, cup?: string) {
+  const all: Record<string, Src> = get(SRC) || {}, was = all[round] || {}, next: Src = { ...was, ...(e && was.e !== "test" ? { e } : {}), ...(cup ? { k: cup } : {}) };
+  if (JSON.stringify(was) !== JSON.stringify(next)) { delete all[round]; all[round] = next; const ks = Object.keys(all); for (const k of ks.slice(0, Math.max(0, ks.length - 400))) delete all[k]; set(SRC, all);
+    const id = acctId(), s = id ? readSync(id) : null; if (s?.held?.[round]) { delete s.held[round]; s.dirty[round] = 1; writeSync(id!, s); schedule(); } } // could not be confirmed before: now there is something to ask with
+  if (next.e === "test") setAside(round);
+}
+/** A test-course round's shots, marked under an ordinary key by an earlier version: moved to where nothing counts them. The round itself still shows them. */
+function setAside(round: string) {
+  let n = 0; for (const d of docs()) if (d.round === round) { const to = d.key.replace(/^gs:/, "gs:t"), a = readShots(to), b = readShots(d.key), m: HoleShots = { ...a }; for (const [h, l] of Object.entries(b)) { const k = Number(h), have = new Set((a[k] || []).map((x) => shotId(x, k))); m[k] = [...(a[k] || []), ...(l || []).filter((x) => !have.has(shotId(x, k)))].sort((x, y) => x.recordedAt - y.recordedAt); } if (!count(b) || set(to, m)) { del(d.key); n++; } }
+  if (n) shotsChanged();
+}
 function docs(): ShotDoc[] { const out: ShotDoc[] = []; try { for (let i = 0; i < localStorage.length; i++) { const d = parseShotKey(localStorage.key(i) || ""); if (d) out.push(d); } } catch { /* storage unavailable */ } return out; }
 export function readShots(key: string): HoleShots { const v = get(key); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
 const count = (h: HoleShots) => Object.values(h).reduce((s, l) => s + (Array.isArray(l) ? l.length : 0), 0);
@@ -36,12 +70,13 @@ export function shotsChanged() { version++; for (const f of [...subs]) { try { f
 // ---- the golfer's own shots
 /** The signed-in golfer's shots that count, or, signed out, the ones marked signed out from this phone's own seats. */
 export function myRows(now = Date.now()): ShotRow[] {
-  const id = acctId();
-  if (!id) return docs().filter((d) => d.who === "guest" || (d.who && !isAccount(d.who) && d.round.startsWith("r:") && seat(d.code) === d.who)).flatMap((d) => rowsOf(d.round, readShots(d.key), now));
-  const s = readSync(id), gone = new Set(Object.entries(s.gone).flatMap(([r, l]) => l.map((x) => r + "|" + x)));
-  const mine = docs().filter((d) => d.who === id && (!s.seeded || s.dirty[d.round] || s.fresh?.[d.round])).flatMap((d) => rowsOf(d.round, readShots(d.key), now));
-  return [...(s.rows || []), ...mine].filter((x) => !gone.has(x.r + "|" + x.id));
+  const id = acctId(), real = (d: ShotDoc) => shotEnv(d.round) === "prod";
+  if (!id) return docs().filter((d) => ownSeat(d) && real(d)).flatMap((d) => rowsOf(d.round, readShots(d.key), now));
+  const s = readSync(id), out = new Set([...Object.entries(s.gone), ...Object.entries(s.over || {})].flatMap(([r, l]) => l.map((x) => r + "|" + x)));
+  const mine = docs().filter((d) => d.who === id && (!s.seeded || s.dirty[d.round]) && real(d)).flatMap((d) => rowsOf(d.round, readShots(d.key), now));
+  return [...(s.rows || []), ...mine].filter((x) => !out.has(x.r + "|" + x.id));
 }
+const ownSeat = (d: ShotDoc) => d.who === "guest" || (!!d.who && !isAccount(d.who) && d.round.startsWith("r:") && seat(d.code) === d.who);
 const seat = (code: string): string | null => { try { return localStorage.getItem("gs:me:" + code); } catch { return null; } };
 let memo: { v: number; id: string | null; day: number; m: Map<string, ClubDist> } | null = null;
 /** THE club distances: My Bag, the caddie and Stats all read this. */
@@ -49,66 +84,108 @@ export function myClubs(): Map<string, ClubDist> {
   const id = acctId(), day = Math.floor(Date.now() / 86400000); if (memo && memo.v === version && memo.id === id && memo.day === day) return memo.m;
   memo = { v: version, id, day, m: clubDistances(myRows()) }; return memo.m;
 }
-export function shotTotal(): number { const id = acctId(); if (!id) return docs().filter((d) => d.who === "guest" || (d.who && !isAccount(d.who))).reduce((n, d) => n + count(readShots(d.key)), 0); const s = readSync(id); return Math.max(Number(s.total) || 0, docs().filter((d) => d.who === id).reduce((n, d) => n + count(readShots(d.key)), 0)); }
+export function shotTotal(): number { const id = acctId(); if (!id) return docs().filter((d) => ownSeat(d) && shotEnv(d.round) === "prod").reduce((n, d) => n + count(readShots(d.key)), 0); const s = readSync(id); return Math.max(Number(s.total) || 0, docs().filter((d) => d.who === id && !s.held?.[d.round]).reduce((n, d) => n + count(readShots(d.key)) - (s.over?.[d.round]?.length || 0), 0)); }
 
 // ---- writing
-/** A shot was marked or undone under `key`. */
-export function shotTouched(key: string, removed: string[] = []) {
-  const d = parseShotKey(key), id = acctId();
-  if (d && id && d.who === id) { const s = readSync(id); s.dirty[d.round] = 1; if (removed.length) s.gone[d.round] = [...(s.gone[d.round] || []), ...removed].slice(-200); set(syncKey(id), s); schedule(); }
-  shotsChanged();
+/** Written down first: this round has something to send, and these shots are deleted. false = it could not be written down, so nothing may be done. */
+export function shotIntent(key: string, removed: string[] = []): boolean {
+  const d = parseShotKey(key), id = acctId(); if (!d || !id || d.who !== id) return true;
+  const s = readSync(id); s.dirty[d.round] = 1; if (s.held) delete s.held[d.round]; if (removed.length) { s.gone[d.round] = [...new Set([...(s.gone[d.round] || []), ...removed])]; if (s.over?.[d.round]) s.over[d.round] = s.over[d.round].filter((x) => !removed.includes(x)); } return writeSync(id, s);
 }
+/** The phone could not remove them after all: they are not deleted. */
+export function shotIntentUndo(key: string, ids: string[]) { const d = parseShotKey(key), id = acctId(); if (!d || !id || d.who !== id) return; const s = readSync(id); s.gone[d.round] = (s.gone[d.round] || []).filter((x) => !ids.includes(x)); if (!s.gone[d.round].length) delete s.gone[d.round]; writeSync(id, s); }
+/** Shots were marked or undone under `key` (after `shotIntent`). */
+export function shotTouched(key: string, removed: string[] = []) { const d = parseShotKey(key), id = acctId(); if (d && id && d.who === id) { shotIntent(key, removed); schedule(); } shotsChanged(); }
 let timer: ReturnType<typeof setTimeout> | null = null;
 function schedule(ms = 6000) { if (timer) clearTimeout(timer); timer = setTimeout(() => { timer = null; void syncShots(); }, ms); }
 let running: Promise<void> | null = null, again = false;
 /** Send what is waiting, then ask for anything newer. Safe to call at any time; only one runs, and a change made meanwhile
  *  is sent by one more pass. */
 export function syncShots(): Promise<void> { if (running) { again = true; return running; } return (running = pass().finally(() => { running = null; if (again) { again = false; schedule(300); } })); }
-async function pass(): Promise<void> {
-  const c = auth?.ctx(); if (!auth || !c) return; const A = auth, api = async (method: string, q: string, body?: any): Promise<any> => {
-    try { const r = await fetch("/api/account/shots" + q, { method, keepalive: !!body && JSON.stringify(body).length < 60000, headers: { ...A.headers(c), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); if (!r.ok) return r.status === 400 || r.status === 413 ? { refused: true } : null; const j = await r.json(); return A.valid(c) ? j : null; } catch { return null; } };
-  // What this phone already holds under THIS account's own id was marked while it was signed in here: it is theirs, and is sent once.
-  { const s = readSync(c.id); if (!s.seeded) { for (const d of docs()) if (d.who === c.id) s.dirty[d.round] = 1; s.seeded = 1; if (!set(syncKey(c.id), s)) return; } }
-  for (const round of Object.keys(readSync(c.id).dirty)) {
-    const key = keyOf(round, c.id), sent = JSON.stringify(readShots(key)), gone = readSync(c.id).gone[round] || [], r = await api("PUT", "", { round, holes: JSON.parse(sent), gone }); if (!r) return;
-    const s = readSync(c.id), now = readShots(key);
-    if (r.refused) { delete s.dirty[round]; set(syncKey(c.id), s); continue; } // never sent for ever; the phone's copy stays
-    s.gone[round] = (s.gone[round] || []).filter((x) => !gone.includes(x)); if (!s.gone[round].length) delete s.gone[round];
-    if (JSON.stringify(now) === sent && !s.gone[round]) { delete s.dirty[round]; s.fresh = { ...(s.fresh || {}), [round]: 1 }; if (count(r.holes || {})) set(key, r.holes); else if (count(now)) del(key); } // (marked or undone while it was sent: it goes again)
-    wipe(c.id, s, r.wiped); set(syncKey(c.id), s); shotsChanged();
-  }
-  const s0 = readSync(c.id), r = await api("GET", s0.rev ? "?rev=" + s0.rev : ""); if (!r || r.refused || r.same || !Array.isArray(r.rows)) return;
-  const s = readSync(c.id); s.rev = r.rev; s.rows = r.rows; s.total = r.total; delete s.fresh; wipe(c.id, s, r.wiped); set(syncKey(c.id), s); shotsChanged();
+type Ans = any;
+/** One question to the account. null = no answer that can be trusted (no signal, a fault, another golfer signed in meanwhile). */
+async function ask(c: Ctx, method: string, q = "", body?: any): Promise<Ans | null> {
+  const A = auth!; try { const t = body ? JSON.stringify(body) : undefined, r = await fetch("/api/account/shots" + q, { method, keepalive: !!t && t.length < 60000, headers: { ...A.headers(c), ...(t ? { "content-type": "application/json" } : {}) }, ...(t ? { body: t } : {}) });
+    if (!r.ok) return (r.status === 400 || r.status === 413) && A.valid(c) ? { refused: true } : null; const j: any = await r.json(); return j?.ok && A.valid(c) ? j : null; } catch { return null; }
 }
-/** Everything was deleted on another phone: this one drops what it still had from before then. */
-function wipe(id: string, s: Sync, at: unknown) {
-  const w = Number(at) || 0; if (w <= (s.wiped || 0)) return; s.wiped = w;
-  for (const d of docs()) if (d.who === id) { const h = readShots(d.key), k: HoleShots = {}; for (const [n, l] of Object.entries(h)) { const x = (l || []).filter((y) => Number(y.recordedAt) > w); if (x.length) k[Number(n)] = x; } if (count(k)) set(d.key, k); else del(d.key); }
+/** An answer from before one this phone has already seen says nothing any more: what it still lists may have been deleted since. */
+const stale = (s: Sync, r: Ans) => !!s.wipe || (r.rev != null && Number(r.rev) < (s.seen || 0)) || (r.wiped != null && Number(r.wiped) < (s.wiped || 0));
+const seen = (s: Sync, r: Ans) => { if (Number(r.rev) > (s.seen || 0)) s.seen = Number(r.rev); };
+const without = (h: HoleShots, ids: Iterable<string>): HoleShots => { const x = new Set(ids); return Object.fromEntries(Object.entries(h || {}).map(([k, l]) => [k, (Array.isArray(l) ? l : []).filter((s) => !x.has(shotId(s, Number(k))))]).filter(([, l]) => (l as any[]).length)); };
+const only = (h: HoleShots, ids: Iterable<string>): HoleShots => { const x = new Set(ids); return Object.fromEntries(Object.entries(h || {}).map(([k, l]) => [k, (Array.isArray(l) ? l : []).filter((s) => x.has(shotId(s, Number(k))))]).filter(([, l]) => (l as any[]).length)); };
+const joined = (a: HoleShots, b: HoleShots): HoleShots => { const m: HoleShots = { ...a }; for (const [h, l] of Object.entries(b)) { const k = Number(h), have = new Set((a[k] || []).map((s) => shotId(s, k))); m[k] = [...(a[k] || []), ...l.filter((s) => !have.has(shotId(s, k)))].sort((x, y) => x.recordedAt - y.recordedAt); } return m; };
+const put = (key: string, h: HoleShots) => { if (count(h)) set(key, h); else del(key); };
+const sig = (h: HoleShots): string => { let n = 0, x = 7; for (const [k, l] of Object.entries(h || {})) for (const s of Array.isArray(l) ? l : []) { n++; let y = 0; for (const c of shotId(s, Number(k))) y = (y * 31 + c.charCodeAt(0)) | 0; x = (x + y) | 0; } return n + "." + x; };
+/** This phone's copy of a round is not what the account confirmed. */
+const differs = (s: Sync, round: string, key: string) => { const h = readShots(key); return !!count(h) && s.ok?.[round] !== sig(h); };
+/** The account's list, brought up to date for one round without waiting for the next full answer. */
+const fold = (s: Sync, round: string, holes: HoleShots) => { s.rows = [...(s.rows || []).filter((x) => x.r !== round), ...rowsOf(round, holes, Date.now())]; };
+/** The round was deleted for good, or is a test round: nothing of it is waiting any more. */
+const forget = (s: Sync, round: string) => { delete s.dirty[round]; delete s.gone[round]; delete s.held?.[round]; delete s.over?.[round]; s.rows = (s.rows || []).filter((x) => x.r !== round); };
+
+async function pass(): Promise<void> {
+  const c = auth?.ctx(); if (!auth || !c) return;
+  for (const r of new Set(docs().map((d) => d.round))) if (shotEnv(r) === "test") setAside(r);
+  // What this phone already holds under THIS account's own id was marked while it was signed in here: it is theirs, and is sent once.
+  { const s = readSync(c.id); let ch = !s.seeded; s.seeded = 1; const here = new Set<string>(); for (const d of docs()) if (d.who === c.id) { here.add(d.round); if (!s.dirty[d.round] && !s.held?.[d.round] && differs(s, d.round, d.key)) { s.dirty[d.round] = 1; ch = true; } } for (const r of Object.keys(s.ok || {})) if (!here.has(r)) { delete s.ok![r]; ch = true; } for (const [r, t] of Object.entries(s.held || {})) if (Date.now() - t > 86400000) { delete s.held![r]; s.dirty[r] = 1; ch = true; } if (ch && !writeSync(c.id, s)) return; }
+  if (readSync(c.id).wipe && !(await sendWipe(c))) return;
+  for (const round of Object.keys(readSync(c.id).dirty)) {
+    const key = keyOf(round, c.id), sent = JSON.stringify(readShots(key)), gone = readSync(c.id).gone[round] || [], cup = (get(SRC) as Record<string, Src> | null)?.[round]?.k, r = await ask(c, "PUT", "", { round, holes: withStarts(JSON.parse(sent)), gone, now: Date.now(), ...(cup ? { cup } : {}) }); if (!r) return;
+    const s = readSync(c.id), now = readShots(key); if (stale(s, r)) { again = true; continue; } seen(s, r);
+    if (r.refused || r.unknown) { delete s.dirty[round]; (s.held ||= {})[round] = Date.now(); s.rows = (s.rows || []).filter((x) => x.r !== round); } // the phone's copy stays, counts for nothing and can be deleted
+    else if (r.test) forget(s, round);
+    else if (r.expired) { forget(s, round); del(key); }
+    else {
+      s.gone[round] = (s.gone[round] || []).filter((x) => !gone.includes(x)); const held = s.gone[round]; if (!held.length) delete s.gone[round]; const holes = without(r.holes || {}, held), over: string[] = Array.isArray(r.over) ? r.over.map(String) : [];
+      fold(s, round, holes); s.total = Math.max(0, (Number(s.total) || 0) + (Number(r.n) || 0) - (Number(r.was) || 0)); if (over.length) (s.over ||= {})[round] = over; else delete s.over?.[round]; if (s.held) delete s.held[round];
+      if (JSON.stringify(now) === sent && !held.length) { const kept = joined(holes, only(now, over)); delete s.dirty[round]; (s.ok ||= {})[round] = sig(kept); put(key, kept); } // (marked or undone while it was sent: it goes again)
+    }
+    wipe(c.id, s, r); writeSync(c.id, s); if (r.test) noteShotEnv(round, "test"); else if (!r.refused && !r.unknown && !r.expired) noteShotEnv(round, "prod"); shotsChanged();
+  }
+  const s0 = readSync(c.id), r = await ask(c, "GET", s0.rev && s0.rev === s0.seen ? "?rev=" + s0.rev : ""); if (!r || r.refused) return;
+  const s = readSync(c.id); if (stale(s, r)) { again = true; return; } if (r.same || !Array.isArray(r.rows)) return;
+  s.rev = s.seen = r.rev; s.rows = r.rows; s.total = r.total; for (const code of Array.isArray(r.dead) ? r.dead : []) { const round = "r:" + code; forget(s, round); del(keyOf(round, c.id)); } wipe(c.id, s, r); writeSync(c.id, s); shotsChanged();
+}
+/** Everything was deleted on another phone: this one drops what it still had from before then. (`wipedAgo`: by this phone's own clock.) */
+function wipe(id: string, s: Sync, r: Ans) {
+  const w = Number(r.wiped) || 0; if (w <= (s.wiped || 0)) return; s.wiped = w; s.wipedHere = r.wipedAgo != null ? Date.now() - Number(r.wipedAgo) : w; const at = Math.abs(s.wipedHere - w) > 3000 ? s.wipedHere : w; s.wipedHere = at;
+  for (const d of docs()) if (d.who === id) put(d.key, since(readShots(d.key), at));
+}
+/** "Delete all", sent or sent again until the account confirms it. */
+async function sendWipe(c: Ctx): Promise<boolean> {
+  const w = readSync(c.id).wipe; if (!w) return true; const r = await ask(c, "DELETE", "", { all: true, op: w.op, ago: Math.max(0, Date.now() - w.at) }); if (!r || r.refused) return false;
+  const s = readSync(c.id); if (s.wipe?.op !== w.op) return !s.wipe; delete s.wipe; seen(s, r); s.rev = undefined; s.wiped = Math.max(s.wiped || 0, Number(r.wiped) || 0); s.wipedHere = w.at; writeSync(c.id, s); shotsChanged(); return true;
 }
 /** The round as the account has it (a second phone, or this one after signing in again). */
 export async function loadRoundShots(key: string): Promise<void> {
-  const d = parseShotKey(key), c = auth?.ctx(); if (!auth || !d || !c || d.who !== c.id) return; const s = readSync(c.id); if (s.dirty[d.round] || !s.seeded) return void syncShots();
-  const before = JSON.stringify(readShots(key));
-  try { const r = await fetch("/api/account/shots?round=" + encodeURIComponent(d.round), { headers: auth.headers(c) }); if (!r.ok) return; const j: any = await r.json(); if (!auth.valid(c) || !j?.ok || JSON.stringify(readShots(key)) !== before || readSync(c.id).dirty[d.round] || JSON.stringify(j.holes || {}) === before) return; if (count(j.holes || {})) set(key, j.holes); else del(key); shotsChanged(); } catch { /* offline: this phone's copy stands */ }
+  const d = parseShotKey(key), c = auth?.ctx(); if (!auth || !d || !c || d.who !== c.id) return; const s0 = readSync(c.id); if (s0.held?.[d.round]) return; if (s0.dirty[d.round] || !s0.seeded || s0.wipe || differs(s0, d.round, key)) return void syncShots();
+  const before = JSON.stringify(readShots(key)), r = await ask(c, "GET", "?round=" + encodeURIComponent(d.round)); if (!r || r.refused) return; // offline: this phone's copy stands
+  const s = readSync(c.id); if (stale(s, r) || s.dirty[d.round] || JSON.stringify(readShots(key)) !== before) return;
+  if (r.test) { forget(s, d.round); writeSync(c.id, s); noteShotEnv(d.round, "test"); return; } const holes = without(r.holes || {}, s.gone[d.round] || []), next = joined(holes, only(readShots(key), s.over?.[d.round] || []));
+  // The list is older than this answer: ask for all of it again at the next chance, and take this round from here until then.
+  if (Number(r.rev) > (s.seen || 0)) { seen(s, r); if ((s.rows || []).some((x) => x.r === d.round)) fold(s, d.round, holes); }
+  (s.ok ||= {})[d.round] = sig(next); if (!writeSync(c.id, s)) return;
+  if (JSON.stringify(next) !== before) put(key, next); shotsChanged();
 }
 /** Signing out: what the account has is taken off this phone; what was not sent yet waits under its owner, seen by no one. */
 export function forgetShots(id: string) {
-  const s = readSync(id); if (s.seeded) for (const d of docs()) if (d.who === id && !s.dirty[d.round]) del(d.key);
-  if (s.seeded) set(syncKey(id), { seeded: 1, dirty: s.dirty, gone: s.gone, wiped: s.wiped, no: s.no }); if (timer) { clearTimeout(timer); timer = null; } shotsChanged();
+  const s = readSync(id); if (s.seeded) { for (const d of docs()) if (d.who === id && !s.dirty[d.round] && !s.held?.[d.round] && !differs(s, d.round, d.key)) { if (s.over?.[d.round]?.length) put(d.key, only(readShots(d.key), s.over[d.round])); else del(d.key); } const { rows: _r, total: _t, rev: _v, ok: _k, ...rest } = s; writeSync(id, rest); }
+  if (timer) { clearTimeout(timer); timer = null; } shotsChanged();
 }
 
 // ---- deleting
-export function deleteShot(row: Pick<ShotRow, "r" | "id" | "h">) {
-  const id = acctId(), all = docs().filter((d) => d.round === row.r && (id ? d.who === id : d.who && !isAccount(d.who)));
-  for (const d of all) { const h = readShots(d.key), l = (h[row.h] || []).filter((s) => shotId(s, row.h) !== row.id); if (l.length !== (h[row.h] || []).length) { const n = { ...h, [row.h]: l }; if (!l.length) delete n[row.h]; if (count(n)) set(d.key, n); else del(d.key); } }
-  if (id) shotTouched(keyOf(row.r, id), [row.id]); else shotsChanged();
+/** false = this phone could not write it down, and nothing was deleted. */
+export function deleteShot(row: Pick<ShotRow, "r" | "id" | "h">): boolean {
+  const id = acctId(), key = id ? keyOf(row.r, id) : ""; if (id && !shotIntent(key, [row.id])) return false;
+  for (const d of docs().filter((x) => x.round === row.r && (id ? x.who === id : ownSeat(x)))) { const h = readShots(d.key), n = without(h, [row.id]); if (count(n) !== count(h)) put(d.key, n); }
+  if (id) schedule(); shotsChanged(); return true;
 }
-/** Every shot of the golfer's. Signed in it needs the account to answer: "deleted" is only ever said when it is. */
-export async function deleteAllShots(): Promise<boolean> {
-  const c = auth?.ctx(), id = acctId();
-  if (!id) { for (const d of docs()) if (d.who && !isAccount(d.who)) del(d.key); shotsChanged(); return true; } if (!auth || !c) return false;
-  try { const r = await fetch("/api/account/shots", { method: "DELETE", headers: { ...auth.headers(c), "content-type": "application/json" }, body: JSON.stringify({ all: true }) }), j: any = r.ok ? await r.json() : null; if (!j?.ok) return false;
-    for (const d of docs()) if (d.who === c.id) del(d.key); const s = readSync(c.id); set(syncKey(c.id), { seeded: 1, dirty: {}, gone: {}, rev: j.rev, wiped: j.wiped, rows: [], total: 0, no: s.no }); shotsChanged(); return true; } catch { return false; }
+/** Every shot of the golfer's. "done": gone from the account too. "pending": gone here, and the account is told as soon as it can be reached
+ *  (it may have been told already: the answer did not come). "failed": this phone could not write it down, and nothing was deleted. */
+export async function deleteAllShots(): Promise<"done" | "pending" | "failed"> {
+  const c = auth?.ctx(), id = acctId(); if (!id) { for (const d of docs()) if (ownSeat(d)) del(d.key); shotsChanged(); return "done"; }
+  const s = readSync(id), at = Date.now(), { rows: _r, held: _h, over: _o, ok: _k, ...rest } = s; if (!writeSync(id, { ...rest, seeded: 1, dirty: {}, gone: {}, total: 0, wipedHere: at, wipe: { op: "w" + at.toString(36) + Math.random().toString(36).slice(2, 8), at } })) return "failed";
+  for (const d of docs()) if (d.who === id) del(d.key); shotsChanged(); if (!auth || !c) return "pending"; const ok = await sendWipe(c); if (!ok || Object.keys(readSync(id).dirty).length) schedule(); return ok ? "done" : "pending";
 }
 
 // ---- shots with no account
@@ -116,24 +193,26 @@ export async function deleteAllShots(): Promise<boolean> {
 const since = (h: HoleShots, wiped: number): HoleShots => Object.fromEntries(Object.entries(h).map(([k, l]) => [k, (Array.isArray(l) ? l : []).filter((s) => Number(s.recordedAt) > wiped)]).filter(([, l]) => (l as any[]).length));
 /** Shots marked signed out in a round this account has saved, from the same seat: the only ones that can be shown to be theirs. */
 export function claimable(): { keys: string[]; shots: number; rounds: number } {
-  const id = acctId(), out = { keys: [] as string[], shots: 0, rounds: 0 }; if (!id) return out; const s = readSync(id), wiped = s.wiped || 0, no = new Set(s.no || []), l = get("gs:rounds"), own = new Map<string, string>(); for (const r of Array.isArray(l) ? l : []) if (r && r.acct === id && r.code && r.me) own.set(String(r.code), String(r.me));
-  for (const d of docs()) { if (!d.who || d.who === "guest" || isAccount(d.who) || !d.round.startsWith("r:") || own.get(d.code) !== d.who || no.has(d.key)) continue; const n = count(since(readShots(d.key), wiped)); if (n) { out.keys.push(d.key); out.shots += n; out.rounds++; } }
+  const id = acctId(), out = { keys: [] as string[], shots: 0, rounds: 0 }; if (!id) return out; const s = readSync(id), wiped = s.wipedHere || 0, no = new Set(s.no || []), l = get("gs:rounds"), own = new Map<string, string>(); for (const r of Array.isArray(l) ? l : []) if (r && r.acct === id && r.code && r.me) own.set(String(r.code), String(r.me));
+  for (const d of docs()) { if (!d.who || d.who === "guest" || isAccount(d.who) || !d.round.startsWith("r:") || own.get(d.code) !== d.who || no.has(d.key) || shotEnv(d.round) === "test") continue; const n = count(since(readShots(d.key), wiped)); if (n) { out.keys.push(d.key); out.shots += n; out.rounds++; } }
   return out;
 }
 export function claimShots(): number {
   const id = acctId(); if (!id) return 0; let n = 0;
-  for (const key of claimable().keys) { const d = parseShotKey(key)!, to = keyOf(d.round, id), a = readShots(to), b = since(readShots(key), readSync(id).wiped || 0), m: HoleShots = { ...a };
-    for (const [h, l] of Object.entries(b)) { const have = new Set((a[Number(h)] || []).map((s) => shotId(s, Number(h)))); m[Number(h)] = [...(a[Number(h)] || []), ...l.map((s, i) => ({ ...s, id: shotId(s, Number(h)), ...(s.from ? {} : { from: i ? "shot" as const : "map" as const, ...(i && l[i - 1].acc != null ? { acc0: l[i - 1].acc } : {}) }) })).filter((s) => !have.has(s.id!))].sort((x, y) => x.recordedAt - y.recordedAt); }
-    if (!set(to, m)) break; n += count(b); del(key); shotTouched(to); }
+  for (const key of claimable().keys) { const d = parseShotKey(key)!, to = keyOf(d.round, id), b = withStarts(since(readShots(key), readSync(id).wipedHere || 0)); if (!shotIntent(to) || !set(to, joined(readShots(to), b))) break; n += count(b); del(key); shotTouched(to); }
   return n;
 }
 export function refuseClaim() { const id = acctId(); if (!id) return; const s = readSync(id); s.no = [...(s.no || []), ...claimable().keys].slice(-200); set(syncKey(id), s); shotsChanged(); }
-/** Shots here that belong to no account anyone can name. They count for no one. */
-function strayKeys(): string[] { const id = acctId(), c = new Set(claimable().keys); return docs().filter((d) => !c.has(d.key) && (id ? !d.who || !isAccount(d.who) : !d.who)).map((d) => d.key); }
-export const strays = (): number => strayKeys().reduce((n, k) => n + count(readShots(k)), 0);
-export function deleteStrays() { for (const k of strayKeys()) del(k); shotsChanged(); }
+/** Shots here that count for no one: no account anyone can name, a round nobody can confirm as a real one, or more than a round can hold. */
+function strayKeys(): string[] { const id = acctId(), s = id ? readSync(id) : null, c = new Set(claimable().keys); return docs().filter((d) => !c.has(d.key) && (id ? !d.who || !isAccount(d.who) || (d.who === id && !!s!.held?.[d.round]) : !d.who || (ownSeat(d) && shotEnv(d.round) !== "prod"))).map((d) => d.key); }
+export const strays = (): number => { const id = acctId(); return strayKeys().reduce((n, k) => n + count(readShots(k)), 0) + (id ? Object.entries(readSync(id).over || {}).reduce((n, [r, l]) => n + count(only(readShots(keyOf(r, id)), l)), 0) : 0); };
+export function deleteStrays() {
+  const id = acctId(); for (const k of strayKeys()) del(k);
+  if (id) { const s = readSync(id); for (const [r, l] of Object.entries(s.over || {})) put(keyOf(r, id), without(readShots(keyOf(r, id)), l)); delete s.over; delete s.held; writeSync(id, s); } shotsChanged();
+}
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (e) => { if (/^gs:(shots|cupshots|shotsync)/.test(String(e?.key || ""))) shotsChanged(); }); // another tab
   window.addEventListener("online", () => { if (acctId()) schedule(500); });
   // The phone goes back in the pocket: send what is waiting now, not when the timer would have.
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && timer) { clearTimeout(timer); timer = null; void syncShots(); } });

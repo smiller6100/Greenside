@@ -1,5 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
-import { shotsDO, shotsMoved } from "./shots"; // P16-B1
+import { shotsAlarm, shotsDO, shotsMoved } from "./shots"; // P16-B1
 import { svNewlyInvalid } from "./svRecord.ts"; // WS-SV
 import { mergeSim } from "../src/lib/simRecord.ts";
 import { friendsPeer, friendsOwn } from "./friends.ts"; // Workstream G
@@ -34,6 +34,8 @@ export class UserProfile implements DurableObject {
   ctx: DurableObjectState;
   env: any;
   constructor(ctx: DurableObjectState, env: any) { this.ctx = ctx; this.env = env; }
+  /** P16-B: the shots of a round deleted 30 days ago are erased, whether or not the golfer comes back. */
+  async alarm(): Promise<void> { await shotsAlarm(this.ctx.storage); }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);

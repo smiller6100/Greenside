@@ -4,7 +4,7 @@
 // Distances are the golfer's own, or a starter estimate from their own 7 iron marked `carryEst`; a distance they entered
 // is never overwritten.
 
-import { STANDARD_SET, loftRatio, rollShare, usualLoft } from "./caddie";
+import { STANDARD_SET, carryOf, loftRatio, usualLoft } from "./caddie";
 
 export type ClubType = "driver" | "wood" | "hybrid" | "iron" | "wedge" | "putter" | "custom";
 
@@ -18,7 +18,7 @@ export interface Club {
   carry?: number | null;   // golfer-entered typical CARRY distance (the number recommendations use)
   total?: number | null;   // optional golfer-entered typical TOTAL distance
   carryEst?: boolean;      // P13: `carry` is a starter estimate (from the golfer's 7 iron), not a distance they entered
-  fromShots?: boolean;     // P16-B: carry/total were taken from their own tracked shots, by their own tap
+  fromShots?: boolean;     // P16-B: `total` is where their own tracked shots finish, taken by their own tap. It says nothing about `carry`
   kept?: number;           // P16-B: the tracked distance they looked at and chose not to use
   order: number;           // display/sort order (longest→shortest by convention)
   orderAt?: number;        // when `order` last changed (ms) — the ORDER's own merge clock (see mergeBags)
@@ -139,14 +139,16 @@ export function estimateBag(sevenYds: number): number {
   const v = Math.round(Number(sevenYds)); if (!(v >= 40 && v <= 260)) return 0;
   if (!getBag().length) for (const c of STANDARD_SET) addClub({ type: c.type, name: c.name, loft: c.loft, carry: null });
   let n = 0; const list = readAll(), now = Date.now(); const own = list.some((c) => alive(c) && Number(c.carry) > 0 && !c.carryEst);
-  list.forEach((c, i) => { if (!alive(c) || c.type === "putter" || (Number(c.carry) > 0 && !c.carryEst)) return; const loft = usualLoft(c); if (loft == null) return; const seven = c.type === "iron" && /\b7/.test(c.name); list[i] = { ...c, carry: Math.round(v * loftRatio(loft)), carryEst: !(seven && !own) || undefined, updatedAt: now }; n++; });
+  list.forEach((c, i) => { if (!alive(c) || c.type === "putter" || c.fromShots || (Number(c.carry) > 0 && !c.carryEst)) return; const loft = usualLoft(c); if (loft == null) return; const seven = c.type === "iron" && /\b7/.test(c.name); list[i] = { ...c, carry: Math.round(v * loftRatio(loft)), carryEst: !(seven && !own) || undefined, updatedAt: now }; n++; });
   if (n) write(list); return n;
 }
-/** P16-B — "Use 152": the golfer takes the distance their shots with this club show. Tracked shots say where the ball FINISHED,
- *  so that is the total; the carry is that less the usual roll of such a club (`rollShare`), the same share the caddie uses. */
-export function takeTracked(id: string, end: number): void {
-  const c = readAll().find((x) => x.id === id); if (!c) return; const total = Math.round(end); updateClub(id, { total, carry: Math.round(total / (1 + rollShare(c))), carryEst: undefined, fromShots: true, kept: undefined });
+/** P16-B — "Use 152": the golfer takes the distance their shots with this club show. GPS measured where the ball FINISHED, so
+ *  that is the total and nothing else. A carry they entered stays as it is; without one, the carry is worked out from the total
+ *  (`rollShare`, the caddie's own share) and marked as an estimate, never as a carry anyone measured. */
+export function trackedFields(c: Pick<Club, "type" | "name" | "loft" | "carry" | "carryEst">, end: number): Pick<Club, "total" | "carry" | "carryEst" | "fromShots" | "kept"> {
+  const total = Math.round(end), own = Number(c.carry) > 0 && !c.carryEst; return { total, carry: own ? c.carry : carryOf(c, total), carryEst: own ? undefined : true, fromShots: true, kept: undefined };
 }
+export function takeTracked(id: string, end: number): void { const c = readAll().find((x) => x.id === id); if (c) updateClub(id, trackedFields(c, end)); }
 export function keepMine(id: string, end: number): void { updateClub(id, { kept: Math.round(end) }); }
 export function removeClub(id: string): void {
   const list = readAll(); const i = list.findIndex((x) => x.id === id); if (i < 0) return;

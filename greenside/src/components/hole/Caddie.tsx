@@ -64,7 +64,7 @@ const signed = (n: number) => `${n > 0 ? "+" : "\u2212"}${dispDist(Math.abs(n))}
 
 export function CaddieSheet({ v, c, onClose, targetLabel }: { v: CaddieView; c: CaddieProps; onClose: () => void; targetLabel: string }) {
   const [windOpen, setWindOpen] = useState(false); const [seven, setSeven] = useState(140); const u = dispUnit();
-  const line = (p: Pick) => <><b>{p.club.name}</b><span>{p.why}. Carries about {dispDist(p.lands)} {u} here{p.ends - p.lands >= 4 ? `, finishes about ${dispDist(p.ends)}` : ""}.{p.club.estimated ? " Its distance is an estimate." : ""}</span></>;
+  const line = (p: Pick) => <><b>{p.club.name}</b><span>{p.why}. Carries about {dispDist(p.lands)} {u} here{p.ends - p.lands >= 4 ? `, finishes about ${dispDist(p.ends)}` : ""}.{p.club.estimated ? (p.club.fromShots ? " Its carry is an estimate." : " Its distance is an estimate.") : ""}</span></>;
   const rel = v.wind && v.bearing != null ? ((v.wind.from - v.bearing) % 360 + 360) % 360 : 0, near = DIRS.reduce((a, b) => (Math.abs(((rel - b[1] + 540) % 360) - 180) < Math.abs(((rel - a[1] + 540) % 360) - 180) ? b : a));
   const set = (mph: number, dir: number) => setMyWind({ mph, from: ((v.bearing ?? 0) + dir + 360) % 360 });
   return (
@@ -77,9 +77,9 @@ export function CaddieSheet({ v, c, onClose, targetLabel }: { v: CaddieView; c: 
         </section>
       ) : v.pick ? (
         <section className="cad-main" data-testid="caddie-main">
-          <div className="cad-club">{KIND[v.pick.kind] && <span className="cad-kind">{KIND[v.pick.kind]}</span>}<b data-testid="caddie-pick">{v.pick.club.name}</b>{v.pick.club.estimated ? <span className="cad-est">Estimate</span> : v.pick.club.fromShots && v.shots ? <span className="cad-est" data-testid="caddie-level">{LEVEL_WORD[v.shots.level]}</span> : null}</div>
-          <p>{v.pick.why}. Carries about {dispDist(v.pick.lands)} {u} here{v.pick.ends - v.pick.lands >= 4 ? `, finishes about ${dispDist(v.pick.ends)}` : ""}.</p>
-          {v.shots && <p className="cad-shots" data-testid="caddie-shots">Your {v.shots.n} tracked shots usually finish {dispDist(v.shots.lo)} to {dispDist(v.shots.hi)}.{v.stale ? <> <a href="#/bag">Your bag says otherwise</a></> : null}</p>}
+          <div className="cad-club">{KIND[v.pick.kind] && <span className="cad-kind">{KIND[v.pick.kind]}</span>}<b data-testid="caddie-pick">{v.pick.club.name}</b>{v.pick.club.estimated && !v.pick.club.fromShots ? <span className="cad-est">Estimate</span> : null}</div>
+          <p>{v.pick.why}. {v.pick.club.estimated && v.pick.club.fromShots ? `Finishes about ${dispDist(v.pick.ends)} ${u} here. Its carry, about ${dispDist(v.pick.lands)}, is an estimate.` : `Carries about ${dispDist(v.pick.lands)} ${u} here${v.pick.ends - v.pick.lands >= 4 ? `, finishes about ${dispDist(v.pick.ends)}` : ""}.`}</p>
+          {v.shots && <p className="cad-shots" data-testid="caddie-shots">Your {v.shots.n} tracked shots usually finish {dispDist(v.shots.lo)} to {dispDist(v.shots.hi)}. <span className={"lvl lvl-" + v.shots.level} data-testid="caddie-level">{LEVEL_WORD[v.shots.level]}</span>{v.stale ? <> <a href="#/bag">Your bag says otherwise</a></> : null}</p>}
         </section>
       ) : null}
       {(v.safe || v.bold) && <ul className="cad-alt" data-testid="caddie-alt">{v.safe && <li><i>Safer</i>{line(v.safe)}</li>}{v.bold && <li><i>Bolder</i>{line(v.bold)}</li>}</ul>}
@@ -101,7 +101,7 @@ export function CaddieSheet({ v, c, onClose, targetLabel }: { v: CaddieView; c: 
         </div>}
       </section>
       {v.notes.length > 0 && <ul className="cad-notes" data-testid="caddie-notes">{v.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-      <p className="hint left">{v.pick?.club.fromShots ? "Estimates from your own tracked shots." : "Estimates from the distances in your bag."} Wind where you stand can differ from the report.</p>
+      <p className="hint left">Estimates from the distances in your bag. Wind where you stand can differ from the report.</p>
       <div className="cad-foot"><a className="ghostbtn" href="#/bag">My Bag</a>{c.onOff && <button className="ghostbtn" data-testid="caddie-off" onClick={() => { onClose(); c.onOff!(); }}>Turn off Smart Caddie</button>}</div>
     </Sheet>
   );

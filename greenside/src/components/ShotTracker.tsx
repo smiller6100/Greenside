@@ -4,7 +4,7 @@
 // resolves the club list (real bag clubs carry ids, the generic fallback carries names only).
 import { MapPin } from "lucide-react";
 import { dispDist, dispUnit } from "../lib/prefs";
-import { shotTotal, signedIn } from "../lib/shotStore"; // P16-B1
+import { shotTotal, signedIn } from "../lib/shotStore"; import { measuredStart } from "../lib/shotRules"; // P16-B1
 import type { Shot, ClubRef } from "../lib/useShotTracking";
 
 const sameClub = (a: ClubRef, b: ClubRef) => (a.id && b.id ? a.id === b.id : !a.id && !b.id && a.name === b.name);
@@ -29,7 +29,7 @@ export default function ShotTracker({ clubs, selected, onSelect, shots, onMark, 
       {shots.length > 0 && (
         <div className="shotlist">
           {shots.map((s, i) => (
-            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${i === 0 && s.from === "map" ? "about " : ""}${dispDist(s.dist)} ${dispUnit()}` : "–"}</span></div>
+            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${s.from && !measuredStart(s.from) ? "about " : ""}${dispDist(s.dist)} ${dispUnit()}` : "–"}</span></div>
           ))}
           <button className="shotundo" onClick={onUndo}>Undo last shot</button>
         </div>

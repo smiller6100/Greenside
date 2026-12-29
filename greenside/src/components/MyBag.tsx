@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Minus, Plus, X, ChevronUp, ChevronDown, ChevronLeft, GripVertical, Pencil, Trash2 } from "lucide-react";
-import { getBag, addClub, updateClub, removeClub, reorderClubs, subscribeBag, validateClubDraft, estimateBag, takeTracked, keepMine,
+import { getBag, addClub, updateClub, removeClub, reorderClubs, subscribeBag, validateClubDraft, estimateBag, takeTracked, trackedFields, keepMine,
   type Club, type ClubType, type ClubDraft, type ClubErrors } from "../lib/bag";
 import { getDistUnit, setDistUnit, fromYards, unitLabel, type DistUnit } from "../lib/prefs";
 
-import { rollShare, usualLoft } from "../lib/caddie";
+import { usualLoft } from "../lib/caddie";
 import { ShotsFoot, ShotsPanel, TrackedLine, useMyClubs } from "./BagShots"; // P16-B
 import type { ClubDist } from "../lib/shotRules";
 
@@ -39,7 +39,7 @@ function ClubForm({ mode, unit, position, total, tracked, onSave, onCancel, onRe
   position?: number;               // 1-based position in the bag (edit mode)
   total?: number;
   tracked?: ClubDist;              // P16-B: what their own shots with this club say
-  onSave: (value: NonNullable<ReturnType<typeof validateClubDraft>["value"]>, draft: ClubDraft, initial: ClubDraft, took: boolean) => void;
+  onSave: (value: NonNullable<ReturnType<typeof validateClubDraft>["value"]>, draft: ClubDraft, initial: ClubDraft, took: "est" | "own" | null) => void;
   onCancel: () => void;
   onRemove?: () => void;
   onMove?: (dir: -1 | 1) => void;
@@ -52,7 +52,7 @@ function ClubForm({ mode, unit, position, total, tracked, onSave, onCancel, onRe
   const [d, setD] = useState<ClubDraft>(initial);
   const [errors, setErrors] = useState<ClubErrors>({});
   const [confirming, setConfirming] = useState(false);
-  const [took, setTook] = useState<{ carry: string; total: string } | null>(null), [kept, setKept] = useState<number | null>(null); // P16-B
+  const [took, setTook] = useState<{ carry: string; total: string; est: boolean } | null>(null), [kept, setKept] = useState<number | null>(null); // P16-B
   const sheetRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
@@ -73,7 +73,7 @@ function ClubForm({ mode, unit, position, total, tracked, onSave, onCancel, onRe
       if (first) sheetRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
       return;
     }
-    onSave(r.value, d, initial, !!took && d.carry === took.carry && d.total === took.total);
+    onSave(r.value, d, initial, took && d.total === took.total ? (took.est && d.carry === took.carry ? "est" : "own") : null);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); if (confirming) setConfirming(false); else onCancel(); return; }
@@ -140,7 +140,7 @@ function ClubForm({ mode, unit, position, total, tracked, onSave, onCancel, onRe
             </div>
             <p className="bagf-hint">Only the name is required.</p>
             {club && tracked && club.type !== "putter" && <ShotsPanel c={kept != null ? { ...club, kept } : club} d={tracked} unit={unit} taken={!!took}
-              onTake={() => { const t = { carry: showDist(Math.round(tracked.mid / (1 + rollShare(club))), unit), total: showDist(tracked.mid, unit) }; setTook(t); setD((p) => ({ ...p, ...t })); setErrors({}); }}
+              onTake={() => { const own = !!d.carry.trim() && (d.carry !== initial.carry || !club.carryEst), f = trackedFields({ ...club, carry: null }, tracked.mid), t = { carry: own ? d.carry : showDist(f.carry, unit), total: showDist(f.total, unit), est: !own }; setTook(t); setD((p) => ({ ...p, carry: t.carry, total: t.total })); setErrors({}); }}
               onKeep={() => { keepMine(club.id, tracked.mid); setKept(tracked.mid); }} />}
             <div className="bagf-actions">
               <button type="submit" className="primary bagf-save">{club ? "Save changes" : "Add club"}</button>
@@ -391,8 +391,10 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
       // A distance the golfer did not touch keeps its stored yards exactly (no unit round-trip drift).
       const carry = draft.carry.trim() === initial.carry.trim() ? (c.carry ?? null) : v.carry;
       const total = draft.total.trim() === initial.total.trim() ? (c.total ?? null) : v.total;
-      updateClub(c.id, { name: v.name, type: v.type, brand: v.brand, model: v.model, loft: v.loft, carry, total, carryEst: carry != null && carry === c.carry ? c.carryEst : undefined, fromShots: carry === (c.carry ?? null) && total === (c.total ?? null) ? c.fromShots : undefined }); // a distance they typed is no longer an estimate
-      const t = tracked.get(c.id); if (took && t) takeTracked(c.id, t.mid);
+      // P16-B: a carry worked out from the tracked distance stays an estimate; one they entered, now or before, stays theirs.
+      const t = tracked.get(c.id), est = took === "est" && t ? trackedFields({ ...v, carry: null }, t.mid) : null;
+      if (est) updateClub(c.id, { name: v.name, type: v.type, brand: v.brand, model: v.model, loft: v.loft, ...est }); else updateClub(c.id, { name: v.name, type: v.type, brand: v.brand, model: v.model, loft: v.loft, carry, total, carryEst: carry != null && carry === c.carry ? c.carryEst : undefined, fromShots: total === (c.total ?? null) ? c.fromShots : undefined }); // a distance they typed is no longer an estimate
+      if (!est && took && t) takeTracked(c.id, t.mid);
       focusAfter.current = { kind: "edit", id: c.id };
       announce(`${v.name} saved.`);
     } else {

@@ -39,11 +39,13 @@ export function usualLoft(c: { type: ClubType; name: string; loft?: number | nul
   if (c.type === "wedge") return num >= 44 && num <= 64 ? num : /pitch|^p\b|pw/.test(n) ? 46 : /gap|approach|^[ga]w?\b/.test(n) ? 50 : /sand|^s\b|sw/.test(n) ? 56 : /lob|^l\b|lw/.test(n) ? 60 : null;
   return null;
 }
-export type CaddieClub = { id: string; name: string; type: ClubType; loft: number | null; carry: number; total: number; estimated: boolean; fromShots?: boolean };
+export type CaddieClub = { id: string; name: string; type: ClubType; loft: number | null; carry: number; total: number; /** the carry is not one the golfer gave: more room over trouble, and never a bold line over water */ estimated: boolean; /** `total` was measured: where their tracked shots finish */ fromShots?: boolean };
 /** Roll as a share of the carry, on ordinary ground, for a club of this kind. */
 export function rollShare(c: { type: ClubType; name: string; loft?: number | null }): number { const loft = usualLoft(c); return c.type === "driver" ? 0.09 : c.type === "wood" ? 0.08 : c.type === "hybrid" ? 0.05 : c.type === "wedge" ? 0.02 : loft != null && loft < 30 ? 0.05 : 0.035; }
-/** Where the bag says a club finishes: its own total, else its carry with the usual roll. null = the bag does not say. */
-export function bagEnd(c: { type: ClubType; name: string; loft?: number | null; carry?: number | null; total?: number | null }): number | null { const v = Number(c.carry) || 0, t = Number(c.total) || 0; return t && t >= v ? t : v ? Math.round(v * (1 + rollShare(c))) : null; }
+/** The carry a total usually means for such a club. Worked out, never measured. */
+export const carryOf = (c: { type: ClubType; name: string; loft?: number | null }, total: number): number => Math.round(total / (1 + rollShare(c)));
+/** Where the bag says a club finishes: where their shots do, its own total, or its carry with the usual roll. null = the bag does not say. */
+export function bagEnd(c: { type: ClubType; name: string; loft?: number | null; carry?: number | null; total?: number | null; fromShots?: boolean }): number | null { const v = Number(c.carry) || 0, t = Number(c.total) || 0; if (c.fromShots && t) return t; return t && t >= v ? t : v ? Math.round(v * (1 + rollShare(c))) : null; }
 /** Clubs that can be suggested. A club without its own carry gets an estimate from the golfer's OTHER clubs (never from
  *  an average golfer), and is marked as one. */
 export function caddieClubs(bag: Club[]): CaddieClub[] {
@@ -51,11 +53,13 @@ export function caddieClubs(bag: Club[]): CaddieClub[] {
   const seven = known.map((c) => { const l = usualLoft(c); return l == null ? null : { l, v: Number(c.carry) / loftRatio(l) }; }).filter(Boolean) as { l: number; v: number }[];
   const out: CaddieClub[] = [];
   for (const c of bag || []) {
-    if (!c || c.type === "putter") continue; const loft = usualLoft(c); let carry = Number(c.carry) > 0 ? Number(c.carry) : 0; let estimated = !!(c as any).carryEst;
+    if (!c || c.type === "putter") continue; const loft = usualLoft(c); let carry = Number(c.carry) > 0 ? Number(c.carry) : 0; let estimated = !!c.carryEst;
+    // Their own shots finish at `total`. A carry longer than that cannot be right for this club, so it is not trusted over water: the carry is worked out from the total, and is an estimate.
+    const shotsEnd = c.fromShots && Number(c.total) > 0 ? Number(c.total) : 0; if (shotsEnd && (!carry || carry > shotsEnd)) { carry = carryOf(c, shotsEnd); estimated = true; }
     if (!carry && loft != null && seven.length) { const near = [...seven].sort((a, b) => Math.abs(a.l - loft) - Math.abs(b.l - loft)).slice(0, 2); carry = Math.round((near.reduce((s, x) => s + x.v, 0) / near.length) * loftRatio(loft)); estimated = true; }
     if (!carry) continue;
     const roll = carry * rollShare(c);
-    out.push({ id: c.id, name: c.name, type: c.type, loft, carry, total: Number(c.total) >= carry ? Number(c.total) : Math.round(carry + roll), estimated, ...((c as any).fromShots && !estimated ? { fromShots: true } : {}) });
+    out.push({ id: c.id, name: c.name, type: c.type, loft, carry, total: Number(c.total) >= carry ? Number(c.total) : Math.round(carry + roll), estimated, ...(shotsEnd ? { fromShots: true } : {}) });
   }
   return out.sort((a, b) => b.carry - a.carry);
 }
@@ -149,7 +153,7 @@ export function advise(s: ShotInput): Advice {
   const mk = (x: { c: CaddieClub; lands: number; ends: number }, kind: Pick["kind"], why: string): Pick => ({ club: x.c, lands: Math.round(x.lands), ends: Math.round(x.ends), kind, why });
   const reach = shots.filter((x) => x.lands >= front - 6), res = (o: Partial<Advice>): Advice => ({ state: "ok", actual, plays: pl.yds, parts: pl.parts, pick: null, safe: null, bold: null, hazards: hz, notes, ...o });
   if (s.lieSure === false && s.lie !== "unknown") notes.push(`Lie is a guess (${LIE_LABEL[s.lie].toLowerCase()}). Tap to change it.`);
-  if (shots.some((x) => x.c.estimated)) notes.push("Some distances are estimates. Add your own in My Bag.");
+  if (shots.some((x) => x.c.estimated && !x.c.fromShots)) notes.push("Some distances are estimates. Add your own in My Bag.");
   if (s.hazardsKnown === false) notes.push("No hazards are mapped on this hole. Check for yourself.");
 
   if (reach.length) {

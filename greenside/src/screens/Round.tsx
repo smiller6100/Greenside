@@ -1787,7 +1787,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
                   </div>
                 )}
                 <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geoView}
-                  shotsKey={`gs:${isSandboxRound ? "t" : ""}shots:${code}:${shotIdentity}`} satView={satView} gpsToggle={toggleGps}
+                  shotsKey={`gs:${isSandboxRound ? "t" : ""}shots:${code}:${shotIdentity}`} shotsEnv={(state as any)?.env === "test" ? "test" : (state as any)?.env === "prod" ? "prod" : null} satView={satView} gpsToggle={toggleGps}
                   locating={geoLoading} courseName={courseName} teeName={(state as any).teeName || null}
                   others={groupOthers} parked={scView !== "hole" || tab !== "score" /* PERF8, LOAD9 */} />
               </>);

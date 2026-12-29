@@ -272,7 +272,7 @@ export class GolfRound implements DurableObject {
       }
       // WS-SV — `exists`: false = no live round behind this code (a client-authored historical/imported record), so
       // the account store validates its scores/stats itself.
-      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament, exists: !!st, sbx: await this.sbxOn() }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament, exists: !!st, envSet: !!st?.env, sbx: await this.sbxOn() }, { headers: { "cache-control": "no-store" } });
     }
 
     if (url.hostname === "do" && url.pathname === "/__delete" && request.method === "POST") return deleteEventRound(this, await request.json<any>().catch(() => ({}))); // P15-E

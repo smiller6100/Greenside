@@ -19,6 +19,7 @@ import { geometryIntegrity } from "../../lib/holeNav";
 import { associateTee, holeForTee } from "../../lib/teeAssoc";
 import { dispDist, dispUnit } from "../../lib/prefs";
 import { guessLie } from "../../lib/caddie"; import { GOOD_GPS_M } from "../../lib/shotRules"; import { isCurrentFix } from "../../lib/gpsPolicy"; // P16-B
+import { noteShotEnv, parseShotKey } from "../../lib/shotStore";
 import { useHoleShots } from "./useHoleShots";
 import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
 import type { HoleFormatAdapter, CardHole } from "./types";
@@ -36,6 +37,7 @@ export interface HoleExperienceProps {
   geometry: HoleGeometry;
   gps: HoleGps;
   shotsKey: string;                       // identity-scoped shot storage key (format-supplied; unchanged keys)
+  shotsEnv?: "prod" | "test" | null; shotsCup?: string; // what the round says it is (null = it did not say); the Cup a match belongs to
   satView?: boolean;                      // false = the vector diagram ("nomap" testing presentation)
   captureAllowed?: boolean;               // may this viewer bank geometry to the shared course map (trusted coords)
   gpsToggle?: () => void;                 // format wrapper (e.g. everyday also stops location sharing)
@@ -65,6 +67,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
   const recOn = clubRecEligible({ clubRecOn, restricted: a.adviceRestricted });
   const sky = useCourseWeather(geo.lat, geo.lng, recOn && !p.parked);
+  // P16-B — the round's own word on whether it is a real one: a test-course round's shots never count (src/lib/shotStore.ts).
+  useEffect(() => { const d = parseShotKey(p.shotsKey.replace(/^gs:t/, "gs:")); if (d) noteShotEnv(d.round, p.shotsEnv || null, p.shotsCup); }, [p.shotsKey, p.shotsEnv, p.shotsCup]);
   const shots = useHoleShots(p.shotsKey, myBag);
   useFocusReturn(!!shots.open, gearBtn);
   const toggleGps = p.gpsToggle || g.toggle;

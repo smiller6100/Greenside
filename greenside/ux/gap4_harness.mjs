@@ -28,6 +28,8 @@ export async function startApp(port, { bindings = {}, dist = null, fixedIp = nul
   const auth = (a) => (a ? { "x-account-id": a.id, "x-account-secret": a.secret } : {});
   const api = (p, a, b, method, h = {}) => mf.dispatchFetch(base + p, { method: method || (b ? "POST" : "GET"), headers: { ...auth(a), "content-type": "application/json", "cf-connecting-ip": ip(), ...h }, body: b ? JSON.stringify(b) : undefined }).then(J);
   const signup = async (username, name) => { const d = await api("/api/account/signup", null, { username, password: "secret123", name }); if (!d.ok) throw new Error("signup failed: " + username); return { id: d.accountId, secret: d.secret, name, username }; };
+  /** one of the worker's own objects, for facts no public address sets up */
+  const object = async (ns, name) => { const n = await mf.getDurableObjectNamespace(ns); return n.get(n.idFromName(name)); };
   /** restart the worker on the same storage with this account as the platform owner */
   const makeOwner = async (a) => { await mf.dispose(); mf = mk({ PLATFORM_OWNERS: a.id }); await mf.ready; };
   const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
@@ -83,7 +85,7 @@ export async function startApp(port, { bindings = {}, dist = null, fixedIp = nul
   const stop = async () => { await new Promise((r) => server.close(r)); wss.close(); await mf.dispose(); try { rmSync(PERSIST, { recursive: true, force: true }); } catch {} };
   /** the course catalog directly: to store a record exactly as an old one is stored, which no request can do */
   const catalog = async (p, body) => { const ns = await mf.getDurableObjectNamespace("COURSE_CATALOG"); const r = await ns.get(ns.idFromName("global")).fetch("https://do/" + p, body ? { method: "POST", body: JSON.stringify(body) } : {}); return r.json(); };
-  return { base, api, signup, makeOwner, newCtx, stop, catalog, aiCalls: () => aiSeen.flat() };
+  return { base, api, signup, makeOwner, object, newCtx, stop, catalog, aiCalls: () => aiSeen.flat() };
 }
 export const shotDir = () => { const d = evidenceDir(process.cwd(), "p12", "final"); mkdirSync(d, { recursive: true }); return d; };
 export const until = async (f, ms = 8000) => { const t = Date.now(); for (;;) { const v = await f(); if (v || Date.now() - t > ms) return v; await new Promise((r) => setTimeout(r, 60)); } };

@@ -1410,6 +1410,18 @@ async function sandboxFlag(env: Env, courseId: string): Promise<boolean | null> 
   try { const r: any = await Promise.race([catalog(env).fetch(`https://do/issandbox?id=${encodeURIComponent(courseId)}`), new Promise((res) => setTimeout(() => res(null), 3000))]); if (!r || r.status !== 200) return null; /* a catalog that does not answer in 3 s has not answered */ const d: any = await r.json().catch(() => null); return d && typeof d === "object" && typeof d.sandbox === "boolean" ? d.sandbox : null; } catch { return null; }
 }
 // P12R3 — the test rounds the catalog knows about (worker-internal list; newest first).
+/** P16-B — is this round (r:CODE) or Ryder Cup match (c:id) a real one? The round and the Cup say so themselves. "unknown": they answered, and it is not known to be real.
+ *  null = no answer now; the phone tries again. */
+async function shotEnv(env: Env, acct: string, round: string, cup: unknown, cups: string[]): Promise<"prod" | "test" | "unknown" | null> {
+  const id = round.slice(2);
+  if (round.startsWith("r:")) {
+    try { const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(id.toUpperCase())).fetch("https://do/acct-resolve", { headers: { "x-account": acct } }); if (r.status === 410) return "unknown"; const s: any = r.ok ? await r.json() : null; if (!s?.ok) return null;
+      return s.sbx === true || s.env === "test" ? "test" : s.exists === false || s.envSet === false ? "unknown" : "prod"; } catch { return null; }
+  }
+  const codes = [...new Set([String(cup || ""), ...cups].map((c) => c.toUpperCase()).filter((c) => /^[A-Z0-9]{3,16}$/.test(c)))].slice(0, 61); let sure = true;
+  const got = await Promise.all(codes.map(async (c) => { try { const r = await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(c)).fetch("https://do/__match-env", { method: "POST", body: JSON.stringify({ match: id }) }); if (r.status === 404 || r.status === 410) return null; const s: any = r.ok ? await r.json() : null; if (!s?.ok) { sure = false; return null; } return s.has ? (s.env as string | null) || "unknown" : null; } catch { sure = false; return null; } }));
+  const e = got.includes("test") ? "test" : got.find((x) => x); return e === "test" || e === "prod" || e === "unknown" ? e : sure ? "unknown" : null;
+}
 async function sandboxRoundCodes(env: Env): Promise<string[]> {
   try { const d: any = await (await catalog(env).fetch("https://do/sandboxcourse", { method: "POST", body: JSON.stringify({ activity: true, all: true }) })).json(); return (Array.isArray(d?.codes) ? d.codes : (Array.isArray(d?.rounds) ? d.rounds.map((x: any) => x?.code) : [])).map((x: any) => String(x || "").toUpperCase()).filter((c: string) => /^[A-Z0-9]{3,12}$/.test(c)); } catch { return []; }
 }
@@ -2984,7 +2996,12 @@ const app = {
     if (path === "/api/account/shots" && ["GET", "PUT", "DELETE"].includes(request.method)) {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 }); const body = request.method === "GET" ? undefined : await request.text();
       if (body && body.length > SHOT_LIMIT.body) return Response.json({ ok: false, error: "too-large" }, { status: 413, headers: { "cache-control": "no-store" } });
-      const r = await a.stub.fetch("https://do/shots" + url.search, { method: request.method, headers: { "x-secret": a.secret, "content-type": "application/json" }, body });
+      const ask = (h: Record<string, string> = {}) => a.stub.fetch("https://do/shots" + url.search, { method: request.method, headers: { "x-secret": a.secret, "content-type": "application/json", ...h }, body }); let r = await ask();
+      if (r.status === 409 && request.method === "PUT") { // a round this account's own records say nothing about: ask the round itself, once
+        const need: any = await r.json().catch(() => null), b: any = JSON.parse(body || "{}"), e = need?.error === "need-env" ? await shotEnv(env, a.id, String(b.round), b.cup, need.cups || []) : null;
+        if (!e) return Response.json({ ok: false, error: "unavailable" }, { status: 503, headers: { "cache-control": "no-store" } }); if (e === "unknown") return Response.json({ ok: true, unknown: true }, { headers: { "cache-control": "no-store" } });
+        r = await ask({ "x-shot-env": e });
+      }
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
     if (path === "/api/account/round" && request.method === "PUT") {

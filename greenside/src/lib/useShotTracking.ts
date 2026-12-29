@@ -12,8 +12,8 @@
 //     separately from the recording time — so attribution and provenance survive edits.
 import { useState, useEffect, useRef, useCallback } from "react";
 import { isValidFix, accuracyState, isCurrentFix, FRESH_MS } from "./gpsPolicy";
-import { shotId, type Shot, type ShotFrom, type ShotLie } from "./shotRules"; // P16-B: what a shot is, and what may be learned from it
-import { loadRoundShots, shotTouched, subscribeShots } from "./shotStore";
+import { MAX_HOLE_SHOTS, MAX_ROUND_SHOTS, shotId, type Shot, type ShotFrom, type ShotLie } from "./shotRules"; // P16-B: what a shot is, and what may be learned from it
+import { loadRoundShots, shotIntent, shotIntentUndo, shotTouched, subscribeShots } from "./shotStore";
 
 export type { Shot } from "./shotRules";
 /** Where the first shot of a hole was played from, and the lie of a ball at a spot (null = not certain). */
@@ -54,6 +54,7 @@ export function appendShot(cur: Record<number, Shot[]>, holeNum: number, club: C
   if (!v.ok) return v;
   const f = fix as FixInput;
   const list = cur[holeNum] || [];
+  if (list.length >= MAX_HOLE_SHOTS || Object.values(cur).reduce((n, l) => n + (l?.length || 0), 0) >= MAX_ROUND_SHOTS) return { ok: false, reason: list.length >= MAX_HOLE_SHOTS ? `This hole already has ${MAX_HOLE_SHOTS} shots.` : `This round already has ${MAX_ROUND_SHOTS} shots.` };
   const last = list[list.length - 1], prev = last ? [last.lat, last.lng] : teePos;
   const dist = prev ? toYds(havM(prev, [f.lat, f.lng])) : null; // MEASURED displacement, not the bag's carry
   const shot: Shot = { id: newId(now), clubId: club.id, club: club.name, lat: f.lat, lng: f.lng, recordedAt: now, fixTs: f.ts ?? null, dist, acc: f.acc };
@@ -93,21 +94,22 @@ export function useShotTracking(storageKey: string): ShotTracking {
   useEffect(() => { if (open) void loadRoundShots(storageKey); }, [open, storageKey]);
 
   const mark = useCallback((holeNum: number, club: ClubRef, fix: FixInput | null, start: ShotStart | null, lieAt?: LieAt): ShotResult => {
-    const r = appendShot(shotsRef.current, holeNum, club, fix, start?.ll || null, Date.now(), { from: start?.from, acc0: start?.acc, lieAt });
+    const r = appendShot(loadMap(keyRef.current), holeNum, club, fix, start?.ll || null, Date.now(), { from: start?.from, acc0: start?.acc, lieAt });
     if ("ok" in r) return r;                                  // validation failed — reason returned
-    if (!persist(keyRef.current, r.next)) return { ok: false, reason: "Couldn't save the shot — device storage may be full." }; // no false success
+    if (!shotIntent(keyRef.current) || !persist(keyRef.current, r.next)) return { ok: false, reason: "Couldn't save the shot — device storage may be full." }; // no false success
     shotsRef.current = r.next;                                // update the ref synchronously so a rapid 2nd mark/undo chains (no stale-ref overwrite)
     setStore({ key: keyRef.current, map: r.next }); shotTouched(keyRef.current);
     return { ok: true };
   }, []);
 
   const undo = useCallback((holeNum: number): ShotResult => {
-    const cur = shotsRef.current; const list = cur[holeNum] || [];
+    const cur = loadMap(keyRef.current); const list = cur[holeNum] || [];
     if (!list.length) return { ok: true };
     const next = { ...cur, [holeNum]: list.slice(0, -1) }, id = shotId(list[list.length - 1], holeNum);
-    if (!persist(keyRef.current, next)) return { ok: false, reason: "Couldn't update storage — the undo wasn't saved." };
+    if (!shotIntent(keyRef.current, [id])) return { ok: false, reason: "Couldn't update storage — the undo wasn't saved." };
+    if (!persist(keyRef.current, next)) { shotIntentUndo(keyRef.current, [id]); return { ok: false, reason: "Couldn't update storage — the undo wasn't saved." }; }
     shotsRef.current = next;                                  // synchronous update guards rapid mark/undo sequences
-    setStore({ key: keyRef.current, map: next }); shotTouched(keyRef.current, [id]);
+    setStore({ key: keyRef.current, map: next }); shotTouched(keyRef.current);
     return { ok: true };
   }, []);
 
