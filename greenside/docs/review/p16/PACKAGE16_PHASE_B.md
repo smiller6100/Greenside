@@ -2,6 +2,7 @@
 
 **Status: development only, not deployed.** Production is Phase A (`38b5b68`). Not tested on a physical iPhone. First part: B1, B2, B3 and B5
 of `docs/ROADMAP_FUTURE.md`. B4, B7 and B8 are not started; elevation (B9) stays deferred.
+Reviewed once as `6ac17d3`; the corrections are under "Independent review".
 
 ## What a golfer gets
 
@@ -14,17 +15,20 @@ of `docs/ROADMAP_FUTURE.md`. B4, B7 and B8 are not started; elevation (B9) stays
 - **The caddie says when the shots disagree** with the bag, and shows Learning or Reliable on a distance that came from them.
   Stats, My Bag and the caddie give one number. No new screen and no new setting.
 - **A drive is measured from where the golfer stood** on the tee while GPS was on, not from the start of the mapped hole, which is
-  often another tee. When only that start is known the distance says "about" and is not learned from.
+  often another tee. When only a point on the map is known (the start of the hole or the mapped tee box) the distance says "about" and is not learned from.
 
 ## The rules (`src/lib/shotRules.ts`)
 
-1. A shot counts when it is from the last 12 months, its start is known, GPS was within 10 m at both ends, it is 20 to 420 yards and it
+1. A shot counts when it is from a real round, from the last 12 months, GPS measured both ends within 10 m (a point on the map is not a measurement), it is 20 to 420 yards and it
    was not played from rough, sand or a green.
 2. The newest 30 per club are read. Under three quarters, or over a quarter more, of the club's longer shots (the 75th percentile) is a part swing, a
    mishit or a missed mark: listed, not counted.
 3. The distance is the middle one; "usually" is the middle half. Under 5 shots nothing is said. **Learning:** 5 or more. **Reliable:** 15 or more
    from at least 3 rounds, because fifteen shots on one windy day are not fifteen proofs.
-4. It is where the ball finished, roll included. "Use 152" sets the total to 152 and the carry to that less the club's usual roll (147).
+4. It is where the ball finished, roll included: a **total**, never a carry. "Use 152" sets the total. A carry the golfer entered stays as it is.
+   Without one, the carry is worked out from the total by the club's usual roll (147) and marked "est.". The caddie gives an estimated carry more
+   room over water and sand and never offers it as the bold line. An entered carry longer than the measured total cannot be right for that club: the caddie uses the
+   worked-out one, as an estimate, and the club's form says so in one line. Learning and Reliable stand beside the tracked shots, never beside a carry.
 5. It is offered when the bag has only an estimate, or differs by 5 yards or 3%, whichever is more. After "Keep mine", only when the shots move on.
 
 ## Whose shot is it
@@ -36,21 +40,51 @@ of `docs/ROADMAP_FUTURE.md`. B4, B7 and B8 are not started; elevation (B9) stays
 | Marked signed out, anything else, or from before shots carried an owner | Counts for no account, is never sent, and can be deleted at the foot of My Bag |
 | Another account's | Never read, never shown, never mentioned |
 
-Signing out takes saved shots off the phone; unsent ones wait, unseen, for their owner. Test-club rounds never count.
+Signing out takes saved shots off the phone; unsent ones wait, unseen, for their owner.
+
+**Real rounds only.** The round or the Cup itself is asked whether it is a real one; the phone's word is not taken. "Test" moves the shots out of the way
+(the test round still shows them). "Cannot tell" is not "real": they stay on the phone, count for nothing, are asked about again once a day, and can be deleted at the foot of
+My Bag. A shot marked on the test course's own ground never counts, whatever its round's record says. This covers shots from before this version, Ryder Cup matches included.
 
 ## The account side (`worker/shots.ts`)
 
 One record a round in the golfer's own existing account object. No new service, storage class, migration or cost. Only that account's sign-in
 reads, saves or deletes them: no friend, club or administrator route touches them, and the account's ordinary read leaves them out. The golfer's own data export has them. Deleted
-shots cannot come back from another phone. A deleted round's shots stop counting, return if it is restored, and go after 30 days. "Delete all"
-is only said to be done when the account confirms it. Limits: 10,000 shots an account (the oldest rounds go first), 400 a round, 200 KB a request.
+shots cannot come back from another phone.
 
-**Going back** to Phase A or `fab7f60` is safe: they ignore these records, and the records are still there afterwards.
+- **Deleting** is written down on the phone before anything is removed or sent, and stays written until the account confirms it. "Delete all" without
+  a signal says "Deleted on this phone. Your account and other phones follow when you have signal." Shots marked after it are kept.
+- **Late answers.** Every answer carries the account's revision; one older than an answer already seen is ignored.
+- **Limits, exact:** 400 shots a round, 40 a hole, 10,000 an account, 200 KB a request, and 400 ids of deleted shots a round (10,000 an account). What is stored keeps
+  its place. What is not taken is named in the answer: it stays on the phone, uncounted, and My Bag says how many. The tracker stops at 40 and 400 and says so. At 10,000
+  the account's oldest rounds make room for newer golf.
+- **A deleted round's** shots stop counting at once, return if it is restored within 30 days, and are erased after that: at every request, and by the
+  account's own timer when nobody asks. A phone that still has them drops them and cannot send them back.
+
+**Going back.** First to Phase A (`38b5b68`, live today); `fab7f60` is the fallback before it. Both are tested on one storage: they ignore these records, a timer that comes due under
+them does no harm, and shots marked while they were live are found and sent afterwards.
+
+## Independent review of `6ac17d3`
+
+`worker/p16b_sync_test.mjs` was run on both versions. On `6ac17d3` 45 checks fail, some in every section; on this version all 73 pass.
+
+| Finding | Cause | Now |
+|---|---|---|
+| A deleted shot came back when the next question failed | The confirmation cleared the deletion, the list still had the shot | The round's part of the list is replaced by the confirmation itself |
+| A late answer after Delete all restored shots | Answers were applied in the order they arrived | Revisions; Delete all is an intent, sent until confirmed, safe to send twice |
+| 439 shots in a round of 400 | The limit was read once a hole | Counted shot by shot; the rest named, kept on the phone |
+| Positions readable after 30 days; "anything new?" skipped the clean-up | Only the full list cleaned up | Every request first, and a timer |
+| Phase A's test rounds and test Cups counted | They were stored under ordinary keys | The round or Cup is asked; the ground is checked |
+| A tracked total became a verified carry | "Use" wrote both | Total and carry kept apart, as above |
+| A mapped tee box counted as an exact position | Its error was taken as 0 | Shown as "about", never learned from |
+
+Found by us on the way: more than 200 deletions without a signal were forgotten; shots a phone could not send were lost at sign-out; a phone with a slow clock lost shots marked
+after Delete all; shots marked while an older version was live again would have been replaced by the account's copy.
 
 ## Proof
 
-`worker/p16b_shots_test.mjs` (real server, several phones), `worker/p16_rollback_test.mjs`, `ux/p16_shots_app_test.mjs` (running app: marking, both golfers, second phone,
-signed-out shots, caddie, Stats, 320 to 1280 px, both appearances). Screens: `docs/review/p16/shots/`.
+`worker/p16b_shots_test.mjs` and `worker/p16b_sync_test.mjs` (real server, several phones), `worker/p16b_rollback_test.mjs` (Phase A) and `worker/p16_rollback_test.mjs` (`fab7f60`), `ux/p16_shots_app_test.mjs` (running app: marking, both golfers, second phone,
+signed-out shots, an upgraded phone with a test round, Delete all without a signal, caddie, Stats, 320 to 1280 px, both appearances). Screens: `docs/review/p16/shots/`.
 
 ## Decisions for the owner
 
@@ -64,4 +98,8 @@ signed-out shots, caddie, Stats, 320 to 1280 px, both appearances). Screens: `do
 
 - GPS cannot tell a missed mark from a long shot unless it is far off. Wind, slope and temperature are not taken out of a tracked distance.
 - Rough and sand are known only where the map has them. Shots marked before this version have no lie, and a first shot of a hole from then is not used.
+- A Ryder Cup match from before this version is found through the golfer's own list of Cups, or when they open that Cup. Until then its shots are held, not counted.
+- Shots of a round that is no longer on the server and not saved to the account cannot be proven real. They stay on the phone, uncounted.
+- A carry worked out from a total uses the usual roll of such a club, not the ground of the day.
+- If Phase A is live when a deleted round's 30 days end, its shots are erased at the golfer's first request after coming forward again, not on the day itself. Phase A never shows them.
 - A golfer without a bag tracks by club name; those shots do not move to a club added later.

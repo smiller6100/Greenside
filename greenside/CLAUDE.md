@@ -126,7 +126,8 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
   denominator, never the rounds. Below that nothing is shown as a figure, and unknown is never 0.
 - **A tracked shot belongs to the golfer who was signed in when it was marked,** and to nobody else on that phone. One calculation
   (`src/lib/shotRules.ts`) serves My Bag, the caddie and Stats. Unknown owner or unknown start: it counts for no one. A tracked distance is
-  where the ball finished, never a carry, and it never changes a club without the golfer's tap.
+  where the ball finished, never a carry, and it never changes a club without the golfer's tap. Only a round or Cup that says itself it is a real one counts; "cannot tell" is not
+  real. A deletion is written down before it is done, an older answer never undoes a newer one, and what cannot be stored is said, not dropped.
 - **Consent and staff access are read last,** after every other wait and right before the answer. A screen that is refused, or whose
   account or club changes, forgets what it showed (`src/lib/staffReport.ts`); only a passing fault keeps the last reading.
 - **A doubt about course data goes to a person** (a Mapping Center task), on any course. Never guess or auto-correct a value.

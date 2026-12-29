@@ -1,4 +1,6 @@
-# iPhone checklist for Package 16, Phase A
+# iPhone checklist for Package 16
+
+## Phase A
 
 **Live since 2026-12-29.** About 15 minutes, from the GS2 icon. If a step fails, send Claude a screenshot and the step number.
 
@@ -21,3 +23,23 @@
 | 12 | Sign out, then sign in as someone who is not staff | None of the club's figures are left on the screen |
 | 13 | Platform administration, Issues. Open the report from step 5 and press Open the map | The map opens at that hole |
 | 14 | Turn the phone sideways on steps 1 and 9 | Everything fits |
+
+## Phase B: tracked shots
+
+**Not live. Use this only after Phase B is released.** About 20 minutes, most of it on a course. Phase A's list above still applies.
+
+| # | Do this | It passes if |
+|---|---|---|
+| 1 | Play a hole without touching Track my shots | Nothing asks you to. Nothing is different from today |
+| 2 | On a tee, turn on Show my distance, walk to your ball, then Track my shots, choose the club, Mark | The distance is from where you stood. One line says shots save to your account and only you see them, once |
+| 3 | Mark one more, then Undo | It leaves the list and does not come back when you reopen the hole |
+| 4 | Turn on airplane mode, mark a shot, close GS2, open it, turn airplane mode off | The shot is still there |
+| 5 | My Bag, after five shots with one club | "Tracked", a distance and Learning. Your own numbers have not changed |
+| 6 | Press "Use ...?" | The total changes. A carry you entered stays; one GS2 worked out says "est." |
+| 7 | Edit that club, open the shots, delete one | It goes, and is still gone after you close and reopen GS2 |
+| 8 | Smart Caddie on a hole where that club fits | The club and why. If the carry is an estimate it says so. It never insists |
+| 9 | My Stats, Club distances | The same distance and the same word as My Bag |
+| 10 | Sign in on a second phone | The same distances |
+| 11 | On the first phone, let someone else sign in | None of your distances. Sign in again: yours are back |
+| 12 | If you ever tracked shots on the GS2 Test Golf Club, look at My Bag | They are not in your distances |
+| 13 | Last, only if you want to start over: airplane mode, My Bag, Tracked shots, Delete all, then airplane mode off | It says they are deleted on this phone and the account follows. They are gone on both phones, and your bag keeps its numbers |

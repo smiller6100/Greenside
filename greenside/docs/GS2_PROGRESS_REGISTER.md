@@ -3,7 +3,7 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Live now: `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
+## Live now: `38b5b68` (Phase A, below). Before it: `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
 
 `fab7f60` = `bb26492` and S1 alone (`GS2_STABILIZATION.md`). Release run 52374813376, success on the third attempt; nothing was
 published before every test passed. The first two attempts each stopped at a different test that relied on the speed of
@@ -13,7 +13,9 @@ GitHub's machine; both reproduced, both corrected on development. Checked live, 
 ## Package 16 Phase B: tracked shots, club distances and confidence (development only, NOT deployed)
 
 First part (B1, B2, B3, B5) built 2026-12-29 on `claude/cool-gates-flb7v7`; fixes S3 there. Rules, proof and open decisions:
-`docs/review/p16/PACKAGE16_PHASE_B.md`. Next: B8 (hazard list on demand), then B4 with B7. Its release needs the owner's own authorization.
+`docs/review/p16/PACKAGE16_PHASE_B.md`. The independent review of `6ac17d3` accepted it in principle and asked for four groups of corrections (deletion and late answers, exact
+limits and expiry, test rounds, carry against total); all done on development, same document, "Independent review". **Rollback: `38b5b68`, then `fab7f60`.** Its release
+needs the owner's own authorization. B8 (hazard list on demand) and B4 with B7 wait until this round is accepted.
 
 ## Package 16 Phase A: premium golf and course intelligence, LIVE since 2026-12-29 00:56 UTC (`38b5b68`)
 

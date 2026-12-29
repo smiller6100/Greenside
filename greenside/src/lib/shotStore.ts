@@ -98,7 +98,9 @@ export function shotIntentUndo(key: string, ids: string[]) { const d = parseShot
 export function shotTouched(key: string, removed: string[] = []) { const d = parseShotKey(key), id = acctId(); if (d && id && d.who === id) { shotIntent(key, removed); schedule(); } shotsChanged(); }
 let timer: ReturnType<typeof setTimeout> | null = null;
 function schedule(ms = 6000) { if (timer) clearTimeout(timer); timer = setTimeout(() => { timer = null; void syncShots(); }, ms); }
-let running: Promise<void> | null = null, again = false;
+let running: Promise<void> | null = null, again = false, old = 0;
+/** An older answer was ignored: ask again soon, three times at most, then at the next ordinary chance. */
+const retry = () => { if (++old <= 3) again = true; };
 /** Send what is waiting, then ask for anything newer. Safe to call at any time; only one runs, and a change made meanwhile
  *  is sent by one more pass. */
 export function syncShots(): Promise<void> { if (running) { again = true; return running; } return (running = pass().finally(() => { running = null; if (again) { again = false; schedule(300); } })); }
@@ -131,7 +133,7 @@ async function pass(): Promise<void> {
   if (readSync(c.id).wipe && !(await sendWipe(c))) return;
   for (const round of Object.keys(readSync(c.id).dirty)) {
     const key = keyOf(round, c.id), sent = JSON.stringify(readShots(key)), gone = readSync(c.id).gone[round] || [], cup = (get(SRC) as Record<string, Src> | null)?.[round]?.k, r = await ask(c, "PUT", "", { round, holes: withStarts(JSON.parse(sent)), gone, now: Date.now(), ...(cup ? { cup } : {}) }); if (!r) return;
-    const s = readSync(c.id), now = readShots(key); if (stale(s, r)) { again = true; continue; } seen(s, r);
+    const s = readSync(c.id), now = readShots(key); if (stale(s, r)) { retry(); continue; } seen(s, r);
     if (r.refused || r.unknown) { delete s.dirty[round]; (s.held ||= {})[round] = Date.now(); s.rows = (s.rows || []).filter((x) => x.r !== round); } // the phone's copy stays, counts for nothing and can be deleted
     else if (r.test) forget(s, round);
     else if (r.expired) { forget(s, round); del(key); }
@@ -143,7 +145,7 @@ async function pass(): Promise<void> {
     wipe(c.id, s, r); writeSync(c.id, s); if (r.test) noteShotEnv(round, "test"); else if (!r.refused && !r.unknown && !r.expired) noteShotEnv(round, "prod"); shotsChanged();
   }
   const s0 = readSync(c.id), r = await ask(c, "GET", s0.rev && s0.rev === s0.seen ? "?rev=" + s0.rev : ""); if (!r || r.refused) return;
-  const s = readSync(c.id); if (stale(s, r)) { again = true; return; } if (r.same || !Array.isArray(r.rows)) return;
+  const s = readSync(c.id); if (stale(s, r)) return retry(); old = 0; if (r.same || !Array.isArray(r.rows)) return;
   s.rev = s.seen = r.rev; s.rows = r.rows; s.total = r.total; for (const code of Array.isArray(r.dead) ? r.dead : []) { const round = "r:" + code; forget(s, round); del(keyOf(round, c.id)); } wipe(c.id, s, r); writeSync(c.id, s); shotsChanged();
 }
 /** Everything was deleted on another phone: this one drops what it still had from before then. (`wipedAgo`: by this phone's own clock.) */
