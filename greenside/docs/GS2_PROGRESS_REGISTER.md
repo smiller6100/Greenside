@@ -10,13 +10,17 @@ published before every test passed. The first two attempts each stopped at a dif
 GitHub's machine; both reproduced, both corrected on development. Checked live, read only, signed out: `tools/verify_live.sh`
 13 / 0, six screens on phone and desktop without an error. Rollback from here: `bb26492` (brings the privacy defect back). A later release rolls back to `fab7f60`.
 
-## Package 16 Phase B: tracked shots, club distances and confidence (development only, NOT deployed)
+## Package 16 Phase B, first part: tracked shots, club distances and confidence, LIVE since 2026-12-29 11:53 UTC (`340eaa9`)
+
+Released on the owner's explicit authorization, exactly the reviewed candidate `340eaa9735423bcaa181c79dd1d2d69b87c8d0ce`, fast-forward from `38b5b68`. Release run 52512159628,
+success on the first attempt. Checked live, read only, signed out: `tools/verify_live.sh` 13 / 0, five screens on phone and desktop without an error, tracked shots refused
+without a sign-in. Not yet tested on a physical iPhone.
 
 First part (B1, B2, B3, B5) built 2026-12-29 on `claude/cool-gates-flb7v7`; fixes S3 there. Rules, proof and open decisions:
 `docs/review/p16/PACKAGE16_PHASE_B.md`. The independent review of `6ac17d3` accepted it in principle and asked for four groups of corrections (deletion and late answers, exact
-limits and expiry, test rounds, carry against total); all done on development, same document, "Independent review". The review of `b5608e6` found two more (an upload
-delayed past Delete all, the limit on deletion records); both corrected, same document, "Second review". **Rollback: `38b5b68`, then `fab7f60`.** Its release
-needs the owner's own authorization. B8 (hazard list on demand) and B4 with B7 wait until this round is accepted.
+limits and expiry, test rounds, carry against total); same document, "Independent review". The review of `b5608e6` found two more (an upload
+delayed past Delete all, the limit on deletion records); both corrected, same document, "Second review". **Rollback: `38b5b68`, then `fab7f60`.**
+B8 (hazard list on demand) and B4 with B7 are not started and wait for the owner's word.
 
 ## Package 16 Phase A: premium golf and course intelligence, LIVE since 2026-12-29 00:56 UTC (`38b5b68`)
 

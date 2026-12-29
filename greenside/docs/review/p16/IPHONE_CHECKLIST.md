@@ -26,7 +26,7 @@
 
 ## Phase B: tracked shots
 
-**Not live. Use this only after Phase B is released.** About 20 minutes, most of it on a course. Phase A's list above still applies.
+**Live since 2026-12-29.** Load the new version first, as above. About 20 minutes, most of it on a course. Phase A's list above still applies.
 
 | # | Do this | It passes if |
 |---|---|---|

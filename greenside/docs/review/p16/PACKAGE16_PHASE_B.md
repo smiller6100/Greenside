@@ -1,8 +1,8 @@
 # Package 16, Phase B: tracked shots that belong to the golfer
 
-**Status: development only, not deployed.** Production is Phase A (`38b5b68`). Not tested on a physical iPhone. First part: B1, B2, B3 and B5
+**Status: live since 2026-12-29 (`340eaa9`).** Not tested on a physical iPhone. First part: B1, B2, B3 and B5
 of `docs/ROADMAP_FUTURE.md`. B4, B7 and B8 are not started; elevation (B9) stays deferred.
-Reviewed once as `6ac17d3`; the corrections are under "Independent review".
+Reviewed as `6ac17d3` and `b5608e6`; the corrections are under "Independent review" and "Second review".
 
 ## What a golfer gets
 
@@ -67,7 +67,7 @@ shots cannot come back from another phone.
 - **A deleted round's** shots stop counting at once, return if it is restored within 30 days, and are erased after that: at every request, and by the
   account's own timer when nobody asks. A phone that still has them drops them and cannot send them back.
 
-**Going back.** First to Phase A (`38b5b68`, live today); `fab7f60` is the fallback before it. Both are tested on one storage: they ignore these records, a timer that comes due under
+**Going back.** First to Phase A (`38b5b68`, live before it); `fab7f60` is the fallback before it. Both are tested on one storage: they ignore these records, a timer that comes due under
 them does no harm, and shots marked while they were live are found and sent afterwards.
 
 ## Independent review of `6ac17d3`
