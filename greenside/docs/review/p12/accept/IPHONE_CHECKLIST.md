@@ -49,29 +49,29 @@ The release stops if one of these fails.
 
 **3. Distances on a checked course**
 
-- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Hole at the bottom.
 - Do: Look at the yellow number (C, the middle of the green) on holes 1, 2 and 10. The arrows beside the hole number change the hole.
 - Should happen: About 413 on hole 1, 523 on hole 2 and 425 on hole 10, give or take 15. Each hole shows a different picture with its own green.
 - It fails if: Two holes show the same picture, a hole has no green, or a number is far from these.
 
 **4. No distances on an unchecked course**
 
-- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Hole at the bottom.
 - Do: Enter a score for Pat on hole 1.
 - Should happen: The message "Hole map awaiting verification. Scoring is unaffected." There is no map and no distance to the green. The score saves. (The yardage printed on the card is still shown. That is correct.)
 - It fails if: A map or a distance to the green is shown, or the score does not save.
 
 **5. Tapping scores on the scorecard**
 
-- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
-- Do: Tap Scorecard at the top.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Hole at the bottom.
+- Do: Tap Scorecard at the bottom.
 - Do: Enter scores for Pat and Robin on holes 3, 4 and 5.
 - Should happen: Every tap opens the box you meant, every number is readable, and the totals add up.
 - It fails if: The wrong box opens, a number is cut off, or a total is wrong.
 
 **6. Buttons on the hole map**
 
-- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Hole at the bottom.
 - Do: Tap Hole at the top and go to hole 6.
 - Do: Use the minus and plus buttons to enter a score, then go to hole 7.
 - Should happen: The score is there when you go back to hole 6. The iPhone's own bar at the bottom covers nothing.
@@ -80,25 +80,25 @@ The release stops if one of these fails.
 **14. Large text**
 
 - Do: In the iPhone's Settings: Display & Brightness, Text Size. Slide it all the way to the right.
-- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Hole at the bottom.
 - Do: Look at Hole and at Scorecard. Put the text size back afterwards.
 - Should happen: You can still read and use everything.
 - It fails if: Words sit on top of each other, or a button cannot be reached.
 
 **15. No signal, part 1: get ready**
 
-- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Hole at the bottom.
 - Do: Go to hole 2 and tap the score number to record it.
-- Should happen: The top right corner says LIVE.
-- It fails if: It does not say LIVE within a minute.
+- Should happen: The score stays, and the top of the screen says nothing about saving.
+- It fails if: The top of the screen says Saving, Offline or unsynced for more than a minute.
 
 **16. No signal, part 2: play without it**
 
 - Do: Turn on Airplane Mode, and make sure Wi-Fi is off too. Go back to the round.
-- Do: On hole 3: enter a score, choose a partner under "Wolf this hole", then tap the Nassau line under the hole number and tap "Press from hole 3".
+- Do: On hole 3: enter a score, choose a partner beside "Wolf", then tap the Nassau line under the hole number and tap "Press from hole 3".
 - Do: On hole 4: enter a score.
-- Should happen: Everything you entered stays on the screen. The top right corner says Saved, with a number and the word offline.
-- It fails if: A score, the partner or the press disappears, or the corner still says LIVE after a minute.
+- Should happen: Everything you entered stays on the screen. The top of the screen says Saved, with a number and the word offline.
+- It fails if: A score, the partner or the press disappears, or the top of the screen still says nothing after a minute.
 
 **17. No signal, part 3: close the app**
 
@@ -110,12 +110,12 @@ The release stops if one of these fails.
 **18. No signal, part 4: signal is back**
 
 - Do: Turn Airplane Mode off, go back to the round and wait one minute.
-- Should happen: The corner goes back to LIVE by itself. Both scores, the partner and the press are there, once each.
-- It fails if: Something is missing or doubled, or it still does not say LIVE after two minutes.
+- Should happen: The word offline goes away by itself. Both scores, the partner and the press are there, once each.
+- It fails if: Something is missing or doubled, or it still says offline after two minutes.
 
 **24. Turning the phone**
 
-- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Play at the bottom.
+- Do: Tap Open it. If it asks for your name, tap Pat Tester. Then tap Hole at the bottom.
 - Do: Turn the phone sideways and back, on Hole and then on Scorecard.
 - Should happen: The screen redraws properly both ways.
 - It fails if: Part of the screen is missing, or a button cannot be reached.
@@ -195,7 +195,7 @@ unless a score is lost or wrong.
 
 **22. A group on the TV**
 
-- Do: Tap Open it, tap Join Group 1, then Play. Enter scores on holes 1 and 2.
+- Do: Tap Open it, tap Join Group 1, then Hole. Enter scores on holes 1 and 2.
 - Do: Open the TV from step 20 again and wait a minute.
 - Should happen: The TV counts one group out, and its list shows the group on the hole you are playing. The group is drawn on the map only if a golfer shares location.
 - It fails if: The group is missing from the list, or on the wrong hole.

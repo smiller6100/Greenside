@@ -76,7 +76,7 @@ const src = (p) => readFileSync(join(process.cwd(), p), "utf8");
   ok(/if \(!styleUp\) setMapFail\(true\)/.test(hm) && !/isStyleLoaded\(\)\) setMapFail/.test(hm), "the 12 s watchdog asks whether the style parsed, not whether tiles arrived");
   ok(/gsl-imgchip/.test(hm) && /setImagery\("failed"\)/.test(hm), "tile failure is a chip, not a cover");
   ok(/type: "background"/.test(hm) && /--gsl-map-bg/.test(hm), "a token-coloured background under the imagery");
-  ok(/solvePlayingCamera\(a0, cw, ch/.test(hm), "the map is constructed at the playing camera");
+  ok(/framePlayingView\(a0, cw, ch/.test(hm) && /new maplibregl\.Map\(\{[\s\S]{0,900}\.\.\.\(initCam \?/.test(hm), "the map is constructed at the playing camera");
   const sw = src("public/sw.js");
   ok(/url\.origin !== self\.location\.origin\) return;/.test(sw), "the service worker ignores cross-origin requests (satellite tiles are never stored: licensing)");
   ok(!/arcgis/i.test(sw), "…and has no imagery cache");
@@ -100,8 +100,8 @@ const src = (p) => readFileSync(join(process.cwd(), p), "utf8");
   ok(/!\(d\.orgs \|\| \[\]\)\.some\(\(o: any\) => o\.orgId === orgRef\.current\)\) \{[^\n]*?orgRef\.current = ""; setOrgId\(""\); setView\(null\)/.test(cm), "…and dropped when the membership read does not confirm it");
   ok(/poll\(\);   \/\/ LOAD9 — the board in parallel/.test(cm), "the org and its board are read in parallel");
   const rd = src("src/screens/Round.tsx");
-  ok(/parked=\{scView !== "hole" \|\| tab !== "score"/.test(rd) && /\(tab === "score" \|\| playKept\)/.test(rd), "Leaderboard <-> Play parks the hole view instead of unmounting it");
-  ok(/\{\(!satView \|\| holeFallback \/\* LOAD9 \*\/\)/.test(rd), "round open reserves the map frame (no header/cards that vanish)");
+  ok(/parked=\{at !== "hole"/.test(rd) && /\(at === "hole" \|\| holeKept\) && \(/.test(rd), "Scorecard <-> Hole parks the hole view instead of unmounting it");
+  ok(/const pageHole = !satView \|\| holeFallback;/.test(rd), "round open reserves the map frame (no header/cards that vanish)");
   // ...and the fallback itself is decided by the 2.5 s timer ALONE while the map is on its way: nothing else (a held or
   // unmapped hole, added in P12R3) may show the header / cards before the map has arrived.
   ok(/const holeFallbackFor = \(num: number \| undefined\) => \(holeMap == null \? hmLong : /.test(rd) && /const holeFallback = holeFallbackFor\(hole\?\.num\);/.test(rd) && !/satView \|\| holeFallback[^)]*\|\|/.test(rd), "while the hole map is on its way only the 2.5 s timer can show the fallback header / cards");

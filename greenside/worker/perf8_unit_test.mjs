@@ -104,7 +104,7 @@ ok(/navigator\.serviceWorker\.register\("\/sw\.js"\)/.test(html) && /navigator\.
 ok(/rel="manifest"/.test(html) && /rel="apple-touch-icon"/.test(html) && /apple-mobile-web-app-capable/.test(html) && /apple-mobile-web-app-title" content="GS2"/.test(html), "index.html: manifest, apple-touch-icon, apple-mobile-web-app meta");
 const round = readFileSync("src/screens/Round.tsx", "utf8").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");   // JSX comments mention the old form
 ok(!/<(FullCard|ScrambleCard|GamesPanel|TeamsPanel|FieldSkinsPanel|ContestsPanel|FlightsPanel|ResultsPanel|ContestCard) \/>/.test(round), "Round: no inner panel is mounted as <Panel /> (each render would remount it)");
-ok(/parked=\{scView !== "hole"/.test(round) && /perf8-holekeep/.test(round), "Round: the hole view is parked, not unmounted, while the Full Card / Games show");
+ok(/parked=\{at !== "hole"/.test(round) && /\(at === "hole" \|\| holeKept\) && \(/.test(round), "Round: the hole view is parked, not unmounted, while the Scorecard and its sections show");
 
 console.log(`${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);
