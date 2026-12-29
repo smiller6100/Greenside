@@ -121,7 +121,7 @@ let CODE = "";
   ok(c2 && c2.tee === "White" && c2.category === "F" && c2.src === "catalog" && c2.rating === 75.3 && c2.slope === 131 && c2.holes[0].par === 5 && c2.holes[0].si === 15 && c2.holes[2].si === 1 && c2.holes[0].yards === 368,
     `A: the Worker resolved Ann's card from the catalog: women's par, stroke index, rating 75.3 / 131, White yardage (${JSON.stringify(c2 || null).slice(0, 160)})`);
 
-  await pg.locator("button", { hasText: /^Play$/ }).click(); await pcard(pg, "Sam").waitFor({ timeout: 8000 });
+  await pg.locator(".oc-nav button", { hasText: /^Hole$/ }).click(); await pcard(pg, "Sam").waitFor({ timeout: 8000 });
   ok((await holeNo(pg)) === "1", "A: scoring opens on hole 1");
   const h1 = [await strokeText(pg, "Sam"), await strokeText(pg, "Ann")];
   ok(h1[0] === "1 stroke" && h1[1] === "no stroke here", `A: hole 1, both handicap 5: Sam (tee row, stroke index 1) gets a stroke, Ann (women's row, stroke index 15) does not (${h1.join(" / ")})`);

@@ -1,8 +1,8 @@
 // OWNER5B — running-app gate for the Round.tsx follow-up (REAL backend: miniflare Worker + GolfRound / Organization DOs).
 //
-// PREMIUM #10  A golfer reopening a round they have scored lands on the Play tab, on THEIR next unscored hole
+// PREMIUM #10  A golfer reopening a round they have scored lands on the Hole, on THEIR next unscored hole
 //              (holes 1-6 scored -> Hole 7; a gap at 7 with 8 scored -> Hole 7; all 18 scored -> Hole 18). A spectator
-//              and a fresh round keep the Leaderboard landing. The editor never opens by itself (OWNER-3/4).
+//              and a fresh round land on the Scorecard, as they landed on the Leaderboard before (P16 B-2). The editor never opens by itself (OWNER-3/4).
 // PREMIUM #11  The bottom "Play" tab (ROUND8: was "Scorecard") opens the scoring view (Hole), the "Scorecard" segment
 //              (ROUND8: was "Full Card") opens the scorecard, and the editor opens only from a Scorecard cell.
 // TOUR7        A tournament round opened by code (#/r/CODE) with no identity shows the tournament's own sheet
@@ -123,20 +123,20 @@ const COMBOS = [[390, 844, "coastal"], [390, 844, "apex"], [320, 568, "coastal"]
 for (const [key, want] of [["thru6", "Hole 7"], ["gap7", "Hole 7"]]) {
   const { ctx, pg, errs } = await open(R[key].code);
   const L = await landing(pg);
-  ok(L.tab === "Play", `#10 ${key}: reopening lands on the Play tab (got "${L.tab}")`);
+  ok(L.tab === "Hole", `#10 ${key}: reopening lands on the Hole (got "${L.tab}")`);
   ok(L.hole === want, `#10 ${key}: lands on ${want} (got "${L.hole}")`);
   ok(!L.editor, `#10 ${key}: no score editor opens by itself (OWNER-3/4)`);
   ok(!errs.length, `#10 ${key}: no page errors (${errs.join(" | ")})`);
   await ctx.close();
 }
-{ // a spectator and a golfer with no scores yet keep the Leaderboard landing
+{ // a spectator and a golfer with no scores yet land on the Scorecard, as they landed on the Leaderboard before (P16 B-2)
   let o = await open(R.thru6.code, { who: "spectator" }); let L = await landing(o.pg);
-  ok(L.tab === "Leaderboard", `#10 spectator keeps the Leaderboard landing (got "${L.tab}")`); await o.ctx.close();
+  ok(L.tab === "Scorecard", `#10 spectator lands on the Scorecard (got "${L.tab}")`); await o.ctx.close();
   o = await open(R.fresh.code); L = await landing(o.pg);
-  ok(L.tab === "Leaderboard", `#10 fresh round (no scores yet) keeps the Leaderboard landing (got "${L.tab}")`); await o.ctx.close();
-  // P7 (aee419a): a complete card keeps the Leaderboard too: its next action is the results and "Submit to league".
+  ok(L.tab === "Scorecard", `#10 fresh round (no scores yet) lands on the Scorecard (got "${L.tab}")`); await o.ctx.close();
+  // P7 (aee419a): a complete card stays on the Scorecard too: its next action is the results and "Submit to league".
   o = await open(R.all18.code); L = await landing(o.pg);
-  ok(L.tab === "Leaderboard" && !L.editor, `#10 all18: a complete card keeps the Leaderboard landing (got "${L.tab}")`); await o.ctx.close();
+  ok(L.tab === "Scorecard" && !L.editor, `#10 all18: a complete card lands on the Scorecard (got "${L.tab}")`); await o.ctx.close();
 }
 for (const [w, h, ap] of COMBOS) {
   const { ctx, pg } = await open(R.thru6.code, { width: w, height: h, appearance: ap });
@@ -144,20 +144,20 @@ for (const [w, h, ap] of COMBOS) {
   await ctx.close();
 }
 
-// ---------- PREMIUM #11 — Play tab -> Hole view; Scorecard segment -> scorecard; editor only from a Scorecard cell ----------
+// ---------- PREMIUM #11 — Hole -> Hole view; Scorecard -> scorecard; editor only from a Scorecard cell ----------
 {
   const { ctx, pg } = await open(R.fresh.code);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click();
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click();
   await pg.waitForSelector(".holehead", { timeout: 6000 }).catch(() => {});
   let L = await landing(pg);
-  ok(L.hole === "Hole 1" && !L.editor, `#11 Play tab opens the Hole scoring view, no editor (hole "${L.hole}")`);
-  await pg.getByRole("button", { name: "Scorecard", exact: true }).click();
+  ok(L.hole === "Hole 1" && !L.editor, `#11 Hole opens the scoring view, no editor (hole "${L.hole}")`);
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click();
   await pg.waitForSelector(".scard-tap", { timeout: 6000 }).catch(() => {});
-  ok(await pg.locator(".scard-tap").count() > 0, "#11 Scorecard segment opens the scorecard");
-  ok(!(await landing(pg)).editor, "#11 opening Scorecard segment opens no editor");
+  ok(await pg.locator(".scard-tap").count() > 0, "#11 Scorecard opens the scorecard");
+  ok(!(await landing(pg)).editor, "#11 opening Scorecard opens no editor");
   await pg.locator(".scard-tap").first().click();
   await pg.waitForSelector(".score-editor", { timeout: 5000 }).catch(() => {});
-  ok(await pg.locator(".score-editor").count() === 1, "#11 a Scorecard segment cell opens the editor (OWNER-3)");
+  ok(await pg.locator(".score-editor").count() === 1, "#11 a Scorecard cell opens the editor (OWNER-3)");
   await ctx.close();
 }
 
@@ -198,7 +198,7 @@ for (const [w, h, ap] of COMBOS) {
   await pg.waitForSelector(".tjs", { timeout: 8000 }).catch(() => {});
   await pg.getByRole("button", { name: "Watch" }).click(); await pg.waitForTimeout(400);
   const s = await pg.evaluate((c) => ({ sheet: !!document.querySelector(".modal .sheet"), me: localStorage.getItem(`gs:me:${c}`), claimed: localStorage.getItem(`gs:claimed:${c}`), tab: (document.querySelector("nav.tabs button.on")?.textContent || "").trim() }), TCODE);
-  ok(!s.sheet && !s.me && s.claimed === "1" && s.tab === "Leaderboard", `TOUR7 Watch: spectator view on the Leaderboard, no identity (${JSON.stringify(s)})`);
+  ok(!s.sheet && !s.me && s.claimed === "1" && s.tab === "Scorecard", `TOUR7 Watch: spectator view on the Scorecard, no identity (${JSON.stringify(s)})`);
   await ctx.close();
 }
 { // an entered golfer (signed in) -> their own card through the existing entrant flow
@@ -212,7 +212,7 @@ for (const [w, h, ap] of COMBOS) {
   const s = await pg.evaluate((c) => ({ sheet: !!document.querySelector(".modal .sheet"), me: localStorage.getItem(`gs:me:${c}`), sk: Object.keys(localStorage).some((k) => k.startsWith(`gs:sk:${c}:`)),
     tab: (document.querySelector("nav.tabs button.on")?.textContent || "").trim(), hole: (document.querySelector(".holehead .hnum")?.textContent || "").trim(), self: !!document.querySelector(".pcard.self"), hash: location.hash }), TCODE);
   ok(!s.sheet && !!s.me && s.sk, `TOUR7 entrant: identity + scoring credential stored, sheet closed (${JSON.stringify({ me: s.me, sk: s.sk })})`);
-  ok(s.tab === "Play" && /^Hole \d+$/.test(s.hole) && s.self && s.hash === `#/r/${TCODE}`, `TOUR7 entrant: lands on their own card (${s.tab}, ${s.hole}, self card ${s.self})`);
+  ok(s.tab === "Hole" && /^Hole \d+$/.test(s.hole) && s.self && s.hash === `#/r/${TCODE}`, `TOUR7 entrant: lands on their own card (${s.tab}, ${s.hole}, self card ${s.self})`);
   ok(!errs.length, `TOUR7 entrant: no page errors (${errs.join(" | ")})`);
   await shot(pg, "tour_entrant_card_signature_390x844.jpg");
   // the in-place identity carries the scoring credential: a quick-score tap lands in the tournament round (server)
@@ -269,7 +269,7 @@ for (const [w, h, ap] of COMBOS) {
   const fr = await post("/api/round", null, { name: "Claim Midway", courseName: "Compass GC", customCard: { reason: "test scorecard" }, teeName: "White", players: [{ id: "p1", name: "Sam Rivera", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 0 }], course: card, formats: { net: true } });
   const { ctx, pg } = await open(fr.code, { who: "none" });
   await pg.locator(".claimlist button", { hasText: "Alex Reed" }).click(); await pg.waitForTimeout(400);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.waitForSelector(".pcard.self .sp-q");
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await pg.waitForSelector(".pcard.self .sp-q");
   await pg.locator(".pcard.self .sp-q", { hasText: /^5$/ }).evaluate((b) => b.click()); await pg.waitForTimeout(1200);
   const srv = await get(`/api/round/${fr.code}`);
   ok(srv.scores?.p2?.[1] === 5, `mid-session claim (everyday): a score right after picking a name reaches the round (${JSON.stringify(srv.scores?.p2)})`);
@@ -278,7 +278,7 @@ for (const [w, h, ap] of COMBOS) {
 { // a 44 px quick-score tap records the score for that golfer only (no editor) — on a separate round, so the resume
   // landing checked above is not moved on
   const { ctx, pg } = await open(R.fresh.code);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.waitForSelector(".pcard .sp-q");
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await pg.waitForSelector(".pcard .sp-q");
   await pg.locator(".pcard").first().locator(".sp-q", { hasText: /^5$/ }).evaluate((b) => b.click()); await pg.waitForTimeout(500);
   const after = await pg.evaluate(() => ({ v: (document.querySelector(".pcard .sp-num .sp-val")?.textContent || "").trim(), ed: !!document.querySelector(".score-editor") }));
   ok(after.v === "5" && !after.ed, `taps: quick-score 5 records 5 with no editor (${JSON.stringify(after)})`);

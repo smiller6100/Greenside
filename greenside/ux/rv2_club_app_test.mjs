@@ -86,7 +86,7 @@ await sect("test round", async () => {
   await Tt.pg.waitForFunction(() => /#\/r\//.test(location.hash));
   ROUND = await Tt.pg.evaluate(() => (location.hash.match(/#\/r\/([A-Za-z0-9]+)/) || [])[1] || "");
   ok(/^[A-Z0-9]{4,}$/.test(ROUND), `the tester starts a round on the test course (${ROUND})`);
-  await Tt.pg.locator("nav.tabs button", { hasText: "Play" }).click();
+  await Tt.pg.locator("nav.tabs button", { hasText: "Hole" }).click();
   const bar = Tt.pg.locator(T("sim-bar")); await bar.waitFor({ timeout: 20000 });
   const sizes = await bar.locator("button").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [e.textContent.trim(), Math.round(r.width), Math.round(r.height)]; }));
   ok(sizes.length === 4 && sizes.map((x) => x[0]).join("|") === "Off|Tee|Mid-hole|Green", `the simulated-position buttons are Off, Tee, Mid-hole, Green (${sizes.map((x) => x[0]).join("|")})`);
@@ -94,7 +94,7 @@ await sect("test round", async () => {
   ok(await Tt.pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the strip does not make the round scroll sideways at 390");
   await shot(Tt.pg, "rv2_sim_bar_390.png");
   // the test course's map was drawn in GS2, not taken from OpenStreetMap: its diagram says so
-  await Tt.pg.goto(`${app.base}/#/r/${ROUND}?nomap=1`); await Tt.pg.reload(); await Tt.pg.locator("nav.tabs button", { hasText: "Play" }).click(); // the diagram presentation of the hole
+  await Tt.pg.goto(`${app.base}/#/r/${ROUND}?nomap=1`); await Tt.pg.reload(); await Tt.pg.locator("nav.tabs button", { hasText: "Hole" }).click(); // the diagram presentation of the hole
   const note = Tt.pg.locator(".hm-note"); await note.waitFor({ timeout: 15000 });
   const mapProv = (await app.api(`/api/holemap?lat=${TC.course.lat}&lng=${TC.course.lng}&holes=18&cid=${encodeURIComponent(TC.course.id)}`, TESTER)).provenance;
   ok(await Tt.pg.locator("svg.holemap, .holemap svg, .hm-svg").count() >= 1 && await Tt.pg.locator(".hm-bunker, .hm-water").count() >= 1, `the diagram draws the hole with its workspace-drawn hazards (${await Tt.pg.locator(".hm-bunker, .hm-water").count()} drawn)`);

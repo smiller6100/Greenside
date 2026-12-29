@@ -32,7 +32,7 @@ try {
   const EC = ev.code; ok(ev.s === 200 && /^[A-Z0-9]{4,}$/.test(EC || ""), `setup: an everyday round (${EC})`);
   const H = await seeded(null, { [`gs:me:${EC}`]: "p1", [`gs:claimed:${EC}`]: "1", [`gs:creator:${EC}`]: "1", [`gs:admin:${EC}`]: ev.adminToken });
   const hp = H.pg;
-  const onRound = async () => (await until(async () => await hp.locator("nav.tabs button", { hasText: "Play" }).count() === 1 && new RegExp(`#/r/${EC}`).test(hp.url()), 8000)) === true;
+  const onRound = async () => (await until(async () => await hp.locator("nav.tabs button", { hasText: "Hole" }).count() === 1 && new RegExp(`#/r/${EC}`).test(hp.url()), 8000)) === true;
   await hp.goto(`${A.base}/#/r/${EC}`, { waitUntil: "domcontentloaded" });
   ok(await onRound(), "the round opens from its link");
   const endRound = async () => { await hp.getByRole("button", { name: "Leave round" }).click(); await hp.locator('[data-testid="leave-sheet"]').getByRole("button", { name: "End round" }).click(); await hp.waitForFunction(() => !/#\/r\//.test(location.hash)); };
@@ -44,7 +44,7 @@ try {
   const note = hp.locator('[data-testid="ended-link"]');
   ok(await until(async () => await note.count() === 1), "opening the round's link again shows a notice on the Start screen");
   ok(await txt(note) === `You ended round ${EC} on this phone, so its link did not reopen it. Open round ${EC}`, `the notice says why and offers the way back in ("${await txt(note).catch(() => "")}")`);
-  ok(await hp.locator("nav.tabs button", { hasText: "Play" }).count() === 0 && await hp.locator(".seg.big").count() === 1, "the round itself did not reopen on its own (an old address restored by the phone must not reopen an ended round)");
+  ok(await hp.locator("nav.tabs button", { hasText: "Hole" }).count() === 0 && await hp.locator(".seg.big").count() === 1, "the round itself did not reopen on its own (an old address restored by the phone must not reopen an ended round)");
   { const sizes = await note.locator("button").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.round(Math.min(r.width, r.height)); }));
     ok(sizes.length === 2 && sizes.every((x) => x >= 44), `its two controls are 44px targets (${sizes.join(",")})`);
     ok(await note.getByRole("button", { name: "Close" }).count() === 1, "it has a visible Close"); }
@@ -115,8 +115,10 @@ try {
   // Dana wins the first nine holes (9 up), and has her score in on hole 10
   for (let h = 0; h < 9; h++) { await K.ack({ type: "score", matchId: M.id, slot: me, hole: h, value: PARS[h] - 1 }); await K.ack({ type: "score", matchId: M.id, slot: opp, hole: h, value: PARS[h] }); }
   await K.ack({ type: "score", matchId: M.id, slot: me, hole: 9, value: PARS[9] + 1 });
-  await cp.getByRole("button", { name: "Back to the Cup" }).click(); await cp.waitForSelector(".cuph-next"); await cp.locator(".cuph-next").click(); await cp.waitForSelector(".hx-ms-head");
-  ok(await until(async () => /Hole 10/.test(await txt(cp.locator("body"))) && /^9 UP Dormie · 9 left/.test(await txt(cp.locator(".hx-ms-head")))), `her match opens on hole 10, 9 UP and dormie (${await txt(cp.locator(".hx-ms-head"))})`);
+  await cp.getByRole("button", { name: "Back to the Cup" }).click(); await cp.waitForSelector(".cuph-next"); await cp.locator(".cuph-next").click(); await cp.waitForSelector(".oc-nav");
+  const dest = (name) => cp.locator(".oc-nav button", { hasText: name }).click(); // P16 B-2: the full match status stands on the Scorecard, one tap from the hole
+  ok(await until(async () => /\bHole\s*10\b/i.test(await txt(cp.locator("body")))), "her match opens on hole 10"); await dest("Scorecard"); await cp.waitForSelector(".hx-ms-head");
+  ok(await until(async () => /^9 UP Dormie · 9 left/.test(await txt(cp.locator(".hx-ms-head")))), `her match is 9 UP and dormie (${await txt(cp.locator(".hx-ms-head"))})`); await dest("Hole");
   const up = cp.getByRole("button", { name: "Olly Opp score up" });
   const oppScore = async () => (await A.get(`/api/cup/${CODE}`)).matches[0].scores?.[opp]?.[9] ?? null;
   const done = cp.locator('[data-testid="match-complete"]');
@@ -124,7 +126,7 @@ try {
   await up.click(); const first = await until(async () => await oppScore());
   for (let v = first; v < PARS[9] + 1; v++) { await up.click(); await until(async () => (await oppScore()) === v + 1); }
   ok(await oppScore() === PARS[9] + 1, `the hole is halved for the moment: both ${PARS[9] + 1} (${await oppScore()})`);
-  ok(await until(async () => /Won 9&8|9&8/.test(await txt(cp.locator(".hx-ms-head")))), `the header already reads the match as won 9&8 (${await txt(cp.locator(".hx-ms-head"))})`);
+  ok(await until(async () => /9&8/.test(await txt(cp.locator(".hstd")))), `the line on the hole already reads the match as won 9&8 (${await txt(cp.locator(".hstd")).catch(() => "")})`);
   await sleep(700);
   ok(await done.count() === 0, "the Match complete sheet has NOT covered the stepper while the score is still being entered");
   ok(await up.isVisible() && await up.isEnabled(), "the stepper is still there to take the next tap");

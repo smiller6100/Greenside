@@ -234,17 +234,17 @@ for (const [w, h, mode] of [[390, 844, "coastal"], [1280, 900, "coastal"], [390,
   // (this device also holds the round's host token, as the phone that started the round does, so its scores are accepted)
   const ctx = await app.newCtx(browser, w, h, { mode, storage: { [`gs:admin:${rd.code}`]: rd.adminToken, [`gs:creator:${rd.code}`]: "1", [`gs:me:${rd.code}`]: "p2", [`gs:claimed:${rd.code}`]: "1" } });
   const pg = await ctx.newPage(); await pg.goto(`${base}/#/r/${rd.code}`, { waitUntil: "load" }); await pg.waitForSelector("nav.tabs", { timeout: 8000 });
-  await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click();
+  await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click();
   const title = pg.locator('[data-testid="event-title"]'), banner = pg.locator('[data-testid="sponsor-banner"]');
   await title.waitFor({ timeout: 8000 }).catch(() => {});
-  ok((await title.innerText().catch(() => "")) === "Members Charity Classic" && await title.isVisible(), `golfer ${tag}: the event title banner heads the leaderboard`);
+  ok((await title.innerText().catch(() => "")) === "Members Charity Classic" && await title.isVisible(), `golfer ${tag}: the event title banner heads the Scorecard`);
   ok((await banner.innerText().catch(() => "")).trim() === "Acme Motors" && (await banner.locator("img").evaluate((i) => i.complete && i.naturalWidth > 0 && i.getBoundingClientRect().height > 20).catch(() => false)), `golfer ${tag}: the sponsor banner shows the name and the logo actually drawn`);
   const tb = await title.boundingBox(), bb = await banner.boundingBox(), vw = pg.viewportSize().width;
   ok(tb && bb && !overlaps(tb, bb) && tb.x >= 0 && tb.x + tb.width <= vw && bb.x + bb.width <= vw, `golfer ${tag}: title and banner do not overlap and stay inside the screen`);
   const boardRows = await pg.locator(".body").first().evaluate((m, sel) => [...m.querySelectorAll("button, .lbrow, .lb-row, .grp-card")].filter((e) => !e.closest(sel)).map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }).filter((r) => r.width && r.height), '[data-testid="event-title"], [data-testid="sponsor-banner"]');
   ok(boardRows.length > 0 && boardRows.every((r) => !overlaps(r, tb) && !overlaps(r, bb)), `golfer ${tag}: the branding covers none of the leaderboard's ${boardRows.length} controls`);
   await shot(pg, `wsg_branding_board_${w}${mode === "apex" ? "_dark" : ""}.png`);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.locator(".holehead").waitFor({ timeout: 8000 });
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await pg.locator(".holehead").waitFor({ timeout: 8000 });
   const sp = pg.locator('[data-testid="sponsor-hole"]');
   ok((await pg.locator(".hnum").innerText()) === "Hole 1" && (await sp.count()) === 0, `golfer ${tag}: hole 1 has no sponsor, so no sponsor strip is shown`);
   await pg.locator('button[aria-label="Next hole"]').click();
@@ -267,8 +267,8 @@ for (const [w, h, mode] of [[390, 844, "coastal"], [1280, 900, "coastal"], [390,
     ok(g.gps.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (${where}): it overlaps no map or distance element (${g.gps.length} boxes)`);
     // At the top of the page the strip is ordinary content below the scoring cards (it may still be below the fold,
     // behind the fixed tab bar); scrolled to, it must be clear of the tab bar as well as of the switch.
-    if (where === "top") ok(g.seg.length === 2 && g.seg.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (top): it is not under the Hole / Scorecard switch (${g.seg.length} boxes)`);
-    else ok(g.dock.length >= 3 && g.dock.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (sponsor): scrolled to, it is not under the tab bar or the Hole / Scorecard switch (${g.dock.length} boxes)`);
+    if (where === "top") ok(g.seg.length === 0, `golfer ${tag} (top): the hole has no tabs of its own for it to be under (${g.seg.length} boxes)`);
+    else ok(g.dock.length >= 3 && g.dock.every((b) => !overlaps(b, g.sp)), `golfer ${tag} (sponsor): scrolled to, it is not under the navigation (${g.dock.length} boxes)`);
     if (where === "sponsor") ok(g.sp.y >= 0 && g.sp.y + g.sp.height <= g.vh && g.sp.x >= 0 && g.sp.x + g.sp.width <= g.vw && g.sp.height <= 72, `golfer ${tag}: scrolled to, the whole strip is on screen and stays one compact row (${Math.round(g.sp.height)}px)`);
   }
   await shot(pg, `wsg_branding_hole_${w}${mode === "apex" ? "_dark" : ""}.png`);

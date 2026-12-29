@@ -980,7 +980,7 @@ export default function Round({ code, joinGroup: joinGroupIn }: { code: string; 
   // the top) pointed at the live hole + round state. A plain assignment, not a hook, so it never affects hook
   // order; it refreshes on every full render so the key handler always acts on the current hole/scores.
   kbRef.current = { at, me, holeNum: hole.num, par: hole.par, g: effGrp || "1", scramble: !!state.outing && state.teamMode === "scramble", nHoles: course.length, scores: state.scores, teamScores: state.teamScores };
-  const totalThru = Math.max(0, ...standings.map((r) => r.thru));
+  const totalThru = Math.max(0, ...(standings.length ? standings : computeStandings(state, "net")).map((r: any) => r.thru)); // on the card and in Games too, where no standings are drawn
   // A tournament's round is that tournament's card: it is never offered for filing as a league week as well.
   const canFileLeague = lgList().length > 0 && !((state as any).tournament && !lgStart);
   const myCardDone = !!me && course.length > 0 && course.every((h: any) => { const v: any = (state.scores as any)?.[me]?.[h.num]; return v != null && v !== ""; });

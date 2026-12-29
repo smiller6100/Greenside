@@ -56,7 +56,7 @@ const meId = await guest.evaluate((c) => localStorage.getItem(`gs:me:${c}`), cod
 ok(!!meId && /^u/.test(meId), `B3: the guest joins as their OWN new player (${meId})`);
 
 // Guest scores hole 1 for themselves.
-await guest.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {}); await guest.waitForTimeout(700);
+await guest.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {}); await guest.waitForTimeout(700);
 // Score the GUEST's OWN card (.pcard.self), to verify ownership — not whichever card is first.
 const selfInc = guest.locator(".pcard.self button[aria-label*='one stroke more']").first();
 await selfInc.click().catch(async () => { await guest.locator("button[aria-label*='one stroke more']").first().click().catch(() => {}); });

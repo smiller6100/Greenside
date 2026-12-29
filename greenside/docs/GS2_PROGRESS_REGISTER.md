@@ -3,12 +3,19 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Live now: `38b5b68` (Phase A, below). Before it: `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
+## Live now: `340eaa9` (Phase B, first part, below). Before it: `38b5b68` (Phase A), then `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
 
 `fab7f60` = `bb26492` and S1 alone (`GS2_STABILIZATION.md`). Release run 52374813376, success on the third attempt; nothing was
 published before every test passed. The first two attempts each stopped at a different test that relied on the speed of
 GitHub's machine; both reproduced, both corrected on development. Checked live, read only, signed out: `tools/verify_live.sh`
 13 / 0, six screens on phone and desktop without an error. Rollback from here: `bb26492` (brings the privacy defect back). A later release rolls back to `fab7f60`.
+
+## Package 16 Phase B, second part: the course is the screen, and the Smart Caddie completed. ON DEVELOPMENT, NOT DEPLOYED
+
+Built 2026-12-29 on `claude/cool-gates-flb7v7` on top of `340eaa9`. Full-screen hole for all five ways to play, one navigation (Leave, Scorecard, Hole), one Scorecard
+with Net, Gross and Games where they mean something, hazard distances on request (B8), the golfer's own spread (B4) and margins from it (B7). Rules, decisions, limits and the
+changed test expectations: `docs/review/p16/PACKAGE16_PHASE_B.md`, "Second part". It also corrects S9 and S10 (`GS2_STABILIZATION.md`). No server migration, no new
+service, no new cost. **Rollback: `340eaa9`.** Waits for review and for the owner's authorization to release.
 
 ## Package 16 Phase B, first part: tracked shots, club distances and confidence, LIVE since 2026-12-29 11:53 UTC (`340eaa9`)
 
@@ -20,7 +27,7 @@ First part (B1, B2, B3, B5) built 2026-12-29 on `claude/cool-gates-flb7v7`; fixe
 `docs/review/p16/PACKAGE16_PHASE_B.md`. The independent review of `6ac17d3` accepted it in principle and asked for four groups of corrections (deletion and late answers, exact
 limits and expiry, test rounds, carry against total); same document, "Independent review". The review of `b5608e6` found two more (an upload
 delayed past Delete all, the limit on deletion records); both corrected, same document, "Second review". **Rollback: `38b5b68`, then `fab7f60`.**
-B8 (hazard list on demand) and B4 with B7 are not started and wait for the owner's word.
+B8, B4 and B7: the second part, above.
 
 ## Package 16 Phase A: premium golf and course intelligence, LIVE since 2026-12-29 00:56 UTC (`38b5b68`)
 
@@ -31,7 +38,7 @@ eleven screens on phone and desktop, no page or server error; accounts, club, ad
 six course searches byte for byte as before the release. No storage migration, and no change to billing, administrator accounts or any
 switch. What a signed-in golfer has cannot be read from here; that it is kept rests on `worker/p16_rollback_test.mjs` (live release, this one,
 back, and forward on one storage). **Rollback: `fab7f60`,** never `bb26492` (privacy defect). iPhone checklist: `docs/review/p16/IPHONE_CHECKLIST.md`, not run yet.
-Known and live: S3 (tracked distances mix on a shared phone); its fix is Phase B, on development.
+S3 (tracked distances mixed on a shared phone) went live corrected in `340eaa9`.
 
 First candidate `6467819`; the independent review asked for five groups of corrections before release. All five are done on development;
 root causes, corrections and proof: `docs/review/p16/PACKAGE16_PHASE_A.md`, "Review corrections". It holds the released S1 and the

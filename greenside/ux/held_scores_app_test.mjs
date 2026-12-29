@@ -58,9 +58,11 @@ const players = [{ id: "p1", name: "Sam Golfer", hcp: 10 }, { id: "p2", name: "B
 const mk = (o = {}) => A.post("/api/round", null, { name: "Saturday", courseName: "Heron Point GC", customCard: { reason: "test scorecard" }, course: card, formats: { gross: true }, players, ...o });
 const seat = (code, pid) => ({ [`gs:me:${code}`]: pid, [`gs:claimed:${code}`]: "1" });
 const srv = (code) => A.get(`/api/round/${code}`);
-const pill = async (pg) => (await pg.locator(".live").first().innerText({ timeout: 2000 }).catch(() => "")).replace(/\s+/g, " ").trim();
+// P16 B-2: a round that is in order says nothing (the LIVE label is gone). The header still records what the connection is
+// doing; "live" there, with nothing drawn, is what LIVE used to say. Anything drawn is returned as the golfer reads it.
+const pill = async (pg) => pg.evaluate(() => { const t = document.querySelector(".oc-head .topbar, .topbar"), l = document.querySelector(".oc-head .live"); return l ? l.innerText.replace(/\s+/g, " ").trim() : t?.dataset.sync === "live" ? "LIVE" : t ? "\u00b7\u00b7\u00b7" : ""; }).catch(() => "");
 const txt = async (pg, id) => (await pg.locator(`[data-testid="${id}"]`).first().innerText({ timeout: 1500 }).catch(() => "")).replace(/\s+/g, " ").trim();
-const play = async (pg) => { await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await until(async () => await pg.locator(".pcard").count() > 0); };
+const play = async (pg) => { await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await until(async () => await pg.locator(".pcard").count() > 0); };
 const open = async (P, code) => { await P.pg.goto(`${A.base}/#/r/${code}`, { waitUntil: "domcontentloaded" }); await play(P.pg); await until(async () => await pill(P.pg) === "LIVE"); };
 const set = (pg, who, n) => pg.getByLabel(`${who}: set score ${n}`).or(pg.locator(".pcard", { hasText: who }).getByLabel(`set score ${n}`)).first().click();
 const shown = async (pg, who) => (await pg.locator(".pcard", { hasText: who }).first().locator("button[aria-label*='tap to log par'], button[aria-label*=' score ']:not([aria-label^='set'])").first().getAttribute("aria-label", { timeout: 1500 }).catch(() => "")) || "";
@@ -149,7 +151,7 @@ section("6 storage failure", async () => {
 section("7 outings", async () => {
   const out = (o = {}) => mk({ outing: true, players: players.map((p) => ({ ...p, group: "1" })), ...o });
   const r = await out(), host = await phone({ [`gs:creator:${r.code}`]: "1", [`gs:admin:${r.code}`]: r.adminToken, [`gs:claimed:${r.code}`]: "1" }), nokey = await phone(seat(r.code, "p2"));
-  const team = async (P, n) => { await P.pg.goto(`${A.base}/#/r/${r.code}`); await P.pg.locator("nav.tabs button", { hasText: "Play" }).click(); await until(async () => await pill(P.pg) === "LIVE"); await sleep(800); /* the round has answered: this is a settled, connected phone */ await P.pg.getByLabel(`set score ${n}`).first().click(); };
+  const team = async (P, n) => { await P.pg.goto(`${A.base}/#/r/${r.code}`); await P.pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await until(async () => await pill(P.pg) === "LIVE"); await sleep(800); /* the round has answered: this is a settled, connected phone */ await P.pg.getByLabel(`set score ${n}`).first().click(); };
   await team(host, 5); ok(await until(async () => (await srv(r.code)).teamScores?.["1"]?.["1"] === 5 && await pill(host.pg) === "LIVE"), `7: an organizer without a seat saves a score (${await pill(host.pg)})`);
   await team(nokey, 4); ok(await until(async () => (await srv(r.code)).teamScores?.["1"]?.["1"] === 4 && await pill(nokey.pg) === "LIVE"), `7: a golfer in the group whose phone holds no seat key saves a score (${await pill(nokey.pg)})`);
   // a round whose seats the club assigns (registration): the round itself refuses an unconfirmed phone
@@ -157,7 +159,7 @@ section("7 outings", async () => {
   const m = await A.post(`/api/org/${org}/outing`, boss, { name: "Member Guest", courseName: "Heron Point GC", customCard: { reason: "test scorecard" }, course: card, players: players.map((p) => ({ ...p, group: "1" })), formats: { gross: true } });
   await A.post(`/api/org/${org}/outing/${m.code}/registration`, boss, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 40, collectEmail: "optional" } });
   ok((await srv(m.code)).regManaged === true, "7: (setup: the club assigns this round's seats)");
-  const un = await phone(seat(m.code, "p2")); await un.pg.goto(`${A.base}/#/r/${m.code}`); await un.pg.locator("nav.tabs button", { hasText: "Play" }).click(); await un.pg.getByLabel("set score 6").first().click();
+  const un = await phone(seat(m.code, "p2")); await un.pg.goto(`${A.base}/#/r/${m.code}`); await un.pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await un.pg.getByLabel("set score 6").first().click();
   ok(await until(async () => /this phone is not confirmed for this seat 1 change is kept on this phone\. Check in again to send it/.test(await txt(un.pg, "seat-unconfirmed")) && await pill(un.pg) === "1 not sent"), `7: an unconfirmed phone is told its score was not sent (${await txt(un.pg, "seat-unconfirmed")}; ${await pill(un.pg)})`);
   ok((await srv(m.code)).teamScores?.["1"]?.["1"] == null && await un.pg.locator('[data-testid="seat-unconfirmed"] button', { hasText: "Find my name" }).count() === 1, "7: the round took nothing, and checking in again is one tap away");
   await un.ctx.close();
@@ -211,7 +213,7 @@ section("b (11) three unconfirmed seats", async () => {
   const boss = await A.acct("Event Manager"), org = (await A.post("/api/org/create", boss, { name: "Kestrel Ridge Golf Club" })).orgId, rs = [];
   for (let i = 0; i < 3; i++) { const m = await A.post(`/api/org/${org}/outing`, boss, { name: "Member Guest " + i, courseName: "Heron Point GC", customCard: { reason: "test scorecard" }, course: card, players: players.map((p) => ({ ...p, group: "1" })), formats: { gross: true } }); await A.post(`/api/org/${org}/outing/${m.code}/registration`, boss, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 40, collectEmail: "optional" } }); rs.push(m); }
   const last = await mk(); const P = await phone(Object.assign({}, ...rs.map((m) => seat(m.code, "p2")), seat(last.code, "p1"))), pg = P.pg;
-  for (const m of rs) { await pg.goto(`${A.base}/#/r/${m.code}`); await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.getByLabel("set score 6").first().click(); await until(async () => await pill(pg) === "1 not sent"); }
+  for (const m of rs) { await pg.goto(`${A.base}/#/r/${m.code}`); await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await pg.getByLabel("set score 6").first().click(); await until(async () => await pill(pg) === "1 not sent"); }
   await open(P, last.code); P.L.sockDown(); await until(async () => /^(···|Saved)/.test(await pill(pg))); await set(pg, "Sam Golfer", 4); await until(async () => /1 offline/.test(await pill(pg)));
   await home(pg); await P.L.goUp();
   ok(await until(async () => (await srv(last.code)).scores?.p1?.["1"] === 4, 30000), "11: three rounds wait for a check-in: another round's score is still delivered in the background");

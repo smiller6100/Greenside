@@ -96,8 +96,8 @@ async function page({ acct = null, init = {}, width = 390 } = {}) {
 }
 async function openCard(pg, code) {
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1500);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
-  await pg.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(700);
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {});
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(700);
 }
 const ED = ".score-editor";
 // A one-golfer card omits the name from the cell label ("Edit Hole 6, 4"), so `who` is optional.
@@ -236,7 +236,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   const { ctx, pg, errs } = await page({ init: { [`gs:me:${code}`]: "a1", [`gs:claimed:${code}`]: "1", [`gs:sk:${code}:a1`]: ses?.sk || "", "gs:account": JSON.stringify(ANNA), "gs:leagues": JSON.stringify([{ code: lc.code, name: "Tuesday League", memberId: ann.memberId, memberToken: ann.memberToken }]) } });
   await openCard(pg, code);
   ok(/sv-fix/.test(await cellTd(pg, 6).getAttribute("class") || ""), "L: the league card shows the hole to fix");
-  await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click(); await pg.waitForTimeout(500);
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.waitForTimeout(500);
   await pg.locator(".leaguesubmit").click(); await pg.waitForTimeout(300);
   await pg.locator(".sheet .sharebig", { hasText: "Tuesday League" }).click(); await pg.waitForTimeout(1800);
   const msg = (await pg.locator(".sheet .hint").innerText().catch(() => "")).trim();
@@ -248,7 +248,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   await pg.locator(`${ED} .se-fix button`, { hasText: "Set putts to 3" }).click(); await pg.waitForTimeout(1200);
   await pg.locator(`${ED} .cell-done`).click(); await pg.waitForTimeout(300);
   ok((await rstate(code)).stats.a1[6].putts === 3, "L: fixed on the card (3 / 3)");
-  await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click(); await pg.waitForTimeout(500);
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.waitForTimeout(500);
   await pg.locator(".leaguesubmit").click(); await pg.waitForTimeout(300);
   await pg.locator(".sheet .sharebig", { hasText: "Tuesday League" }).click(); await pg.waitForTimeout(2200);
   const msg2 = (await pg.locator(".sheet .hint").innerText().catch(() => "")).trim();

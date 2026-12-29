@@ -20,7 +20,7 @@ export const openCaddie = (sheet) => async (p) => {
   const c = p.context(); await c.grantPermissions(["geolocation"]); await c.setGeolocation({ latitude: up(245), longitude: LNG, accuracy: 4 });
   const json = (b) => (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
   await p.route(/\/api\/holemap/, json(MAP)); await p.route(/\/api\/weather/, json({ ok: true, kind: "observed", tempF: 70, windMph: 12, windDir: 0, gustMph: null, station: "Waukesha County Airport", miles: 6, at: Date.now() - 22 * 60000 }));
-  await p.reload({ waitUntil: "load" }); await p.locator("nav.tabs button", { hasText: "Play" }).click(); await p.locator(".glmap-gearbtn").click(); await p.locator(".glmap-menu button", { hasText: "Show my distance" }).click();
+  await p.reload({ waitUntil: "load" }); await p.locator("nav.tabs button", { hasText: "Hole" }).click(); await p.locator(".glmap-gearbtn").click(); await p.locator(".glmap-menu button", { hasText: "Show my distance" }).click();
   await p.locator('[data-testid="caddie-plays"]').waitFor(); if (await p.locator(".glmap-menu").count()) await p.locator(".glmap-gearbtn").click();
   if (sheet) { await p.locator('[data-testid="caddie-block"]').click(); await p.locator('[data-testid="caddie-sheet"]').waitFor(); await p.waitForTimeout(500); }
 };

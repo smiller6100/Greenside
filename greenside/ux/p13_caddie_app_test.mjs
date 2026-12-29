@@ -32,7 +32,7 @@ async function view({ at = 245, e = 0, acc = 4, bag = BAG, wx = NORTH, age = 22,
   if (patch) await ctx.routeWebSocket(/\/api\/round\//, (ws) => { const s = ws.connectToServer(); ws.onMessage((m) => s.send(m)); s.onMessage((m) => { try { const j = JSON.parse(String(m)); if (j.state) Object.assign(j.state, patch); ws.send(JSON.stringify(j)); } catch { ws.send(m); } }); });
   await ctx.addInitScript(([c, tok, b, o, l]) => { if (!location.href.startsWith("http") || sessionStorage.getItem("__i")) return; sessionStorage.setItem("__i", "1"); localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, tok); localStorage.setItem(`gs:claimed:${c}`, "1"); if (b) localStorage.setItem("gs:bag", JSON.stringify(b)); if (o) localStorage.setItem("gs:clubrec", "off"); if (l) localStorage.setItem("gs:appearance", l); }, [code.code, code.adminToken, bag, off, look]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(8000); pg.on("pageerror", (x) => ok(false, "page error: " + String(x).slice(0, 160)));
-  await pg.goto(`${app.base}/#/r/${code.code}`, { waitUntil: "load" }); await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.locator(".glmap-top").waitFor({ timeout: 15000 });
+  await pg.goto(`${app.base}/#/r/${code.code}`, { waitUntil: "load" }); await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await pg.locator(".glmap-top").waitFor({ timeout: 15000 });
   return { ctx, pg };
 }
 const menu = async (pg) => { await pg.locator(".glmap-gearbtn").click(); await pg.locator(".glmap-menu").waitFor(); };
@@ -69,7 +69,7 @@ console.log("B. the lie");
   await pg.keyboard.press("Escape"); await pg.locator(T("caddie-sheet")).waitFor({ state: "detached" }); ok(await pg.evaluate(() => !!document.activeElement?.closest("[data-testid=caddie-block]")), "G: closing returns the focus to the block");
   console.log("G. off and on");
   await openIt(pg); await pg.locator(T("caddie-off")).click(); await pg.locator(T("caddie-block")).waitFor({ state: "detached" }); ok((await text(pg.locator(".glmap-panel .dist-row.hi b"))) === c, "G: turned off, the distances stay"); 
-  const before = seen.wx; await pg.reload(); await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.locator(".glmap-top").waitFor(); await pg.waitForTimeout(700); ok(await pg.locator(T("caddie-block")).count() === 0 && seen.wx === before, `G: it stays off, and no weather is asked for (${seen.wx - before})`);
+  const before = seen.wx; await pg.reload(); await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await pg.locator(".glmap-top").waitFor(); await pg.waitForTimeout(700); ok(await pg.locator(T("caddie-block")).count() === 0 && seen.wx === before, `G: it stays off, and no weather is asked for (${seen.wx - before})`);
   await menu(pg); await pg.getByRole("button", { name: "Turn on Smart Caddie" }).click(); await pg.locator(T("caddie-block")).waitFor(); ok(true, "G: and on again from the tools menu"); await ctx.close(); }
 
 console.log("B2/C2. unmapped ground, no weather, an old reading");

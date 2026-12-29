@@ -126,7 +126,7 @@ const PLANT = { [`gs:holemap:cid:${GW.id}:18`]: JSON.stringify(WRONG) }; // the 
 const yds = (a, b) => { const R = 6371000, r = Math.PI / 180, x = Math.sin((b[0] - a[0]) * r / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin((b[1] - a[1]) * r / 2) ** 2; return Math.round(2 * R * Math.asin(Math.sqrt(x)) * 1.09361); };
 const goHole = async (pg, n) => { for (let i = 1; i < n; i++) { await pg.getByRole("button", { name: "Next hole" }).click(); await pg.waitForTimeout(120); } await pg.waitForTimeout(500); };
 const holeText = (pg) => pg.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
-const diagram = async (pg) => { const play = pg.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.waitForTimeout(600);
+const diagram = async (pg) => { const play = pg.getByRole("button", { name: /^Hole$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.waitForTimeout(600);
   const sw = pg.getByRole("button", { name: /Diagram/i }).first(); if (await sw.isVisible().catch(() => false)) await sw.click(); };
 
 // 1. the golfer's journey with the wrong map on the server AND on the phone

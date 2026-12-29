@@ -24,6 +24,29 @@
 | 13 | Platform administration, Issues. Open the report from step 5 and press Open the map | The map opens at that hole |
 | 14 | Turn the phone sideways on steps 1 and 9 | Everything fits |
 
+## Phase B, second part: the course is the screen
+
+**Not live yet: use this list after it is released.** Load the new version first, as above. Phase A and the tracked-shots list still apply.
+
+| # | Do this | It passes if |
+|---|---|---|
+| 1 | Open a round on a mapped course | The course fills the screen, also behind the clock and the home bar. The logo, Share, Chat and Settings float on it. No green dot, no LIVE |
+| 2 | Look at the top and the foot | Nothing sits under the clock or the camera. Leave, Scorecard and Hole are clear of the home bar. The map credit can be read |
+| 3 | Go through a par 3, a par 4 and a par 5 | You see the tee, the line and the flag; no panel covers them |
+| 4 | Tap the number, plus, minus, two putts, a fairway arrow | One tap each, as before |
+| 5 | Set a target, press Scorecard, then Hole | The same hole, the same target, at once, without the map loading again |
+| 6 | On the Scorecard open each section | Only the ones your game has. Net and Gross are right; Games shows your side games |
+| 7 | Tap the line with the standing on the hole | Every game or match in a list. Close it: nothing changed |
+| 8 | Tap the distance panel | The caddie: clubs, hazards with Reach, Clear, Then left, and your shots. On the tee it says approximate; with Show my distance, measured from you |
+| 9 | Press Show on the map, then Hide from the map | Short labels that do not cover each other, and they go. Next hole: gone by itself |
+| 10 | Tap a target while standing at the ball, hit, then mark the shot | The shot says how far left or right of your target it finished. Without a target it says nothing about it |
+| 11 | Airplane mode for a minute, score a hole, airplane mode off | "Saved · 1 offline", then nothing. The score is on the other phone |
+| 12 | Turn the phone sideways | Navigation left, score bar right, the hole between them, clear of the camera |
+| 13 | Settings, larger text on the iPhone, open the hole again | Nothing is cut off or covers something else |
+| 14 | A Ryder Cup match | The match in one line on the hole; the full match on the Scorecard; every match under Games |
+| 15 | A tournament or league round | Front, center and back. No club, hazards or spread. Settings says why |
+| 16 | Light and dark appearance, in the sun | The panels can be read on the picture |
+
 ## Phase B: tracked shots
 
 **Live since 2026-12-29.** Load the new version first, as above. About 20 minutes, most of it on a course. Phase A's list above still applies.

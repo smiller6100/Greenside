@@ -105,7 +105,14 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
   it never clears the screen first, never touches a form, a filter or queued scores, and returns `false` when it failed.
   No "Refresh" button ("Try again" after an error is fine). Never in Hole View or a round being scored; a map, a field
   and an open dialog own their own drag (`src/lib/pullGesture.ts`).
-- **Hole View belongs to the map.** Standings go in the one line of the hole selector (`HoleStandingLine`); no banners.
+- **Hole View belongs to the map, and the map is the whole screen,** in every format (owner directive, Package 16). `OnCourseHead` and `OnCourseNav`
+  (`src/components/hole/OnCourse.tsx`) are the only header and navigation of a round or a match: Leave, Scorecard, Hole. Controls float on the dark
+  translucent panels; nothing is laid out above, below or beside the map. Standings go in the one line of the hole selector (`HoleStandingLine`); what a game asks goes
+  in the tray above the score bar; everything else opens on request, and opening it never changes a score, a shot, the target or the hole. No LIVE label: the header
+  speaks only when something needs the golfer. The tee, the line and the flag stay clear of every control (`playingCamera.ts`). The Scorecard's sections are only those the format has
+  (`src/lib/roundSections.ts`). `ux/p16c_course_app_test.mjs` holds all of this.
+- **A hazard or a spread is shown only from what is mapped or recorded.** Say "approximate" unless GPS measured it. An aim is a target the golfer set at the ball, never the flag
+  by default. A distance to clear is not a club's carry. Both follow the event's one advice switch (`src/lib/adviceRule.ts`).
 - **Routine deletion asks once and never for a reason:** `deleteComp` (`src/components/ui/DeleteComp.tsx`) or `askConfirm`, with the item's name, what goes,
   Delete and Cancel. Who, what and when are recorded automatically. Typed reasons are only for security, money and
   corrections to official results.

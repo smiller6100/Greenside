@@ -127,7 +127,7 @@ ok(seen0.available && seen0.holes.length === 9 && seen0.guidance === "withheld" 
 const KEPT = { available: true, holes: seen0.holes, osmName: seen0.osmName || null, cid: WRONG.id, layout: null, assoc: { status: "ok" }, geoState: "plausible" };
 const goNext = async (pg) => { await pg.getByRole("button", { name: "Next hole" }).first().click({ timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(400); };
 const holeText = (pg) => pg.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
-const openHole = async (pg) => { const play = pg.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.waitForTimeout(600); };
+const openHole = async (pg) => { const play = pg.getByRole("button", { name: /^Hole$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.waitForTimeout(600); };
 const DISTRE = /From mapped tee|From the tee|To the green|\b\d{2,3}\s*(yds|yd|m)\b to /i;
 const distUi = (pg) => pg.evaluate(() => document.querySelectorAll(".holemap-legend, .glmap-panel .dist-row, .glmap-top, canvas.maplibregl-canvas, .holemap svg").length);
 

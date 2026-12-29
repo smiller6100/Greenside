@@ -8,7 +8,7 @@
 //      on the next hole (or Hole 1 / the start hole for a round not started); a complete unfiled league card opens on its
 //      results with "Submit to league"; finished / ended rounds are never offered; no round is created by resuming.
 // §8   Home "Scan course scorecard" (reads a course) is distinct from History "Add a past round"; no "demo Par 72" for
-//      signed-in golfers; a tournament round has ONE way back to its event (top of the Leaderboard tab).
+//      signed-in golfers; a tournament round has ONE way back to its event (top of the Scorecard).
 // Layout: 390x844, 320x568, 844x390 landscape, 1280x900, 1.3x text, in signature / daylight / battery: no sideways
 // scroll, 44 px targets, primary action fully visible. Screenshots -> docs/review/round8/.
 // Run (after `npx vite build` + the worker bundle): node ux/round8_round_home_test.mjs   (port: R8_PORT, default 8977)
@@ -110,7 +110,6 @@ const claim = (c) => ({ [`gs:me:${c}`]: "p1", [`gs:claimed:${c}`]: "1" });
 const local = (code, name, courseName, thru, o) => snap(code, name, courseName, thru, o);
 const noHScroll = (pg) => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const tabs = (pg) => pg.evaluate(() => [...document.querySelectorAll("nav.tabs button")].map((b) => (b.textContent || "").trim()));
-const segs = (pg) => pg.evaluate(() => [...document.querySelectorAll("main .seg.wrap")].slice(-1).flatMap((s) => [...s.querySelectorAll(".seg-btn")].map((b) => (b.textContent || "").trim())));
 const landing = (pg) => pg.evaluate(() => ({ tab: (document.querySelector("nav.tabs button.on")?.textContent || "").trim(), hole: (document.querySelector(".holehead .hnum")?.textContent || "").trim(), editor: !!document.querySelector(".score-editor"), hash: location.hash }));
 
 // =============== #11 — Play / Hole | Scorecard in every Round.tsx format ===============
@@ -123,10 +122,13 @@ for (const [label, code, o] of [["everyday", R.taps.code, { who: "p1" }], ["outi
   ["league member card", R.gap.code, { who: "p1", init: { "gs:leagues": JSON.stringify([{ code: "LGTEST", name: "Tuesday League" }]) } }], ["tournament (spectator)", TCODE, { who: "spectator" }]]) {
   const { ctx, pg, errs } = await openRound(code, o);
   const t = await tabs(pg);
-  ok(JSON.stringify(t) === JSON.stringify(["Leave", "Leaderboard", "Play"]), `#11 ${label}: bottom tabs read Leave · Leaderboard · Play (${t.join(" · ")})`);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.waitForTimeout(400);
-  const s = await segs(pg);
-  ok(s[0] === "Hole" && s[1] === "Scorecard", `#11 ${label}: inside Play the segment reads Hole | Scorecard (${s.join(" | ")})`);
+  ok(JSON.stringify(t) === JSON.stringify(["Leave", "Scorecard", "Hole"]), `#11 ${label}: bottom tabs read Leave · Scorecard · Hole (${t.join(" · ")})`);
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await pg.waitForTimeout(400);
+  // P16 B-2: the hole has no tabs of its own; the sections stand on the Scorecard, the card first
+  ok(await pg.locator("main.body .seg.wrap").count() === 0, `#11 ${label}: no second row of tabs on the hole`);
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.waitForTimeout(300); const s = await pg.locator(".oc-seg .seg-btn").allInnerTexts();
+  ok(!s.length || s[0] === "Scorecard" && s.every((x) => ["Scorecard", "Net", "Gross", "Games"].includes(x)), `#11 ${label}: the Scorecard's sections (${s.join(" | ")})`);
+  await pg.locator(".oc-nav button", { hasText: "Hole" }).click(); await pg.waitForTimeout(300);
   ok(!(await pg.evaluate(() => /Full Card/i.test(document.body.innerText))), `#11 ${label}: no "Full Card" text anywhere`);
   const th = await pg.evaluate(() => Math.min(...[...document.querySelectorAll("nav.tabs button")].map((b) => b.getBoundingClientRect().height)));
   ok(th >= 44, `#11 ${label}: bottom tabs >= 44 px tall (${th})`);
@@ -137,8 +139,8 @@ for (const [label, code, o] of [["everyday", R.taps.code, { who: "p1" }], ["outi
     await pg.locator(".pcard").first().locator(".sp-q", { hasText: /^4$/ }).evaluate((b) => b.click()).catch(() => {}); await pg.waitForTimeout(500);
     const q = await pg.evaluate(() => ({ v: (document.querySelector(".pcard .sp-num .sp-val")?.textContent || "").trim(), ed: !!document.querySelector(".score-editor") }));
     ok(q.v === "4" && !q.ed, `#11 everyday: a quick-score tap records the score, no editor (${JSON.stringify(q)})`);
-    await pg.getByRole("button", { name: "Scorecard", exact: true }).click(); await pg.waitForSelector(".scard-tap", { timeout: 6000 }).catch(() => {});
-    ok(!(await landing(pg)).editor, "#11 everyday: opening the Scorecard segment opens no editor");
+    await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.waitForSelector(".scard-tap", { timeout: 6000 }).catch(() => {});
+    ok(!(await landing(pg)).editor, "#11 everyday: opening the Scorecard opens no editor");
     await shot(pg, "round_play_scorecard_signature_390x844.jpg");
     await pg.locator(".scard-tap").first().click(); await pg.waitForSelector(".score-editor", { timeout: 5000 }).catch(() => {});
     ok(await pg.locator(".score-editor").count() === 1, "#11 everyday: a Scorecard cell opens the editor (editing stays directly reachable)");
@@ -166,7 +168,7 @@ for (const ap of ["coastal", "apex", "lowpower"]) {
 {
   const { ctx, pg, errs } = await openRound(TCODE, { who: "spectator" });
   const tl = await pg.evaluate(() => { const a = document.querySelector(".r8-tourlink"); return a ? { href: a.getAttribute("href"), h: a.getBoundingClientRect().height, txt: (a.textContent || "").trim(), first: a.parentElement?.firstElementChild === a } : null; });
-  ok(!!tl && tl.href === `#/t/${TCODE}` && tl.h >= 44 && /Event leaderboard/.test(tl.txt) && /Compass Open/.test(tl.txt) && tl.first, `tournament round: one "Event leaderboard" link at the top of the Leaderboard tab (${JSON.stringify(tl)})`);
+  ok(!!tl && tl.href === `#/t/${TCODE}` && tl.h >= 44 && /Event leaderboard/.test(tl.txt) && /Compass Open/.test(tl.txt) && tl.first, `tournament round: one "Event leaderboard" link at the top of the Scorecard (${JSON.stringify(tl)})`);
   await shot(pg, "round_tour_eventlink_signature_390x844.jpg");
   await pg.locator("nav.tabs button", { hasText: "Leave" }).click(); await pg.waitForTimeout(300);
   ok(!(await pg.evaluate(() => /Tournament leaderboard/.test(document.querySelector(".modal .sheet")?.textContent || ""))), "tournament round: the Leave sheet no longer duplicates the event link");
@@ -213,7 +215,7 @@ const items = (pg) => pg.evaluate(() => ({ primary: (document.querySelector(".r8
   await pg.waitForFunction(() => /^Hole \d+$/.test(document.querySelector(".holehead .hnum")?.textContent || ""), null, { timeout: 10000 }).catch(() => {});
   TIMES.resume.push(Date.now() - t0);
   const L = await landing(pg);
-  ok(L.hash === `#/r/${R.thru6.code}` && L.tab === "Play" && L.hole === "Hole 7" && !L.editor, `#27 single: resume opens the existing round on the next hole, Play tab, no editor (${JSON.stringify(L)})`);
+  ok(L.hash === `#/r/${R.thru6.code}` && L.tab === "Hole" && L.hole === "Hole 7" && !L.editor, `#27 single: resume opens the existing round on the next hole, the Hole, no editor (${JSON.stringify(L)})`);
   ok(posts.length === 0, `#27 single: resuming creates no round (${posts.length} POST /api/round)`);
   ok(!errs.length, `#27 single: no page errors (${errs.join(" | ")})`);
   await ctx.close();
@@ -241,7 +243,7 @@ const multiInit = (extra = {}) => ({
   await pg.locator(`.r8-res-row[data-code="${R.fresh.code}"]`).click();
   await pg.waitForFunction(() => /^Hole \d+$/.test(document.querySelector(".holehead .hnum")?.textContent || ""), null, { timeout: 10000 }).catch(() => {});
   const L = await landing(pg);
-  ok(L.hash === `#/r/${R.fresh.code}` && L.tab === "Play" && L.hole === "Hole 1", `#27 several: a round not started resumes on its starting hole, Play tab (${JSON.stringify(L)})`);
+  ok(L.hash === `#/r/${R.fresh.code}` && L.tab === "Hole" && L.hole === "Hole 1", `#27 several: a round not started resumes on its starting hole, the Hole (${JSON.stringify(L)})`);
   ok(!errs.length, `#27 several: no page errors (${errs.join(" | ")})`);
   await ctx.close();
 }
@@ -254,7 +256,7 @@ const multiInit = (extra = {}) => ({
   await shot(pg, "home_resume_league_submit_signature_390x844.jpg");
   await pg.locator(".r8-res-primary").click(); await pg.waitForSelector(".leaguesubmit", { timeout: 10000 }).catch(() => {});
   const L = await landing(pg);
-  ok(L.hash === `#/r/${R.full.code}` && L.tab === "Leaderboard" && (await pg.locator(".leaguesubmit").count()) === 1, `#27 league: opens on the results with "Submit to league" (${JSON.stringify(L)})`);
+  ok(L.hash === `#/r/${R.full.code}` && L.tab === "Scorecard" && (await pg.locator(".leaguesubmit").count()) === 1, `#27 league: opens on the results with "Submit to league" (${JSON.stringify(L)}, ${await pg.locator(".leaguesubmit").count()})`);
   ok(!errs.length, `#27 league: no page errors (${errs.join(" | ")})`);
   await ctx.close();
   const c2 = await home({ init: { ...init, [`gs:leagueFiled:${R.full.code}`]: "1" }, expect: false });
@@ -291,7 +293,7 @@ const multiInit = (extra = {}) => ({
   await ctx.close();
 }
 
-// =============== layout matrix (Home chooser + round Play tab) ===============
+// =============== layout matrix (Home chooser + round the Hole) ===============
 const MATRIX = [[390, 844, 1], [320, 568, 1], [844, 390, 1], [1280, 900, 1], [390, 844, 1.3]];
 for (const ap of ["coastal", "apex", "lowpower"]) for (const [w, h, sc] of MATRIX) {
   const tag = `${ap}_${w}x${h}${sc !== 1 ? "_x13" : ""}`;
@@ -311,12 +313,12 @@ for (const ap of ["coastal", "apex", "lowpower"]) for (const [w, h, sc] of MATRI
   if (w === 390 && sc === 1 || w === 320 || w === 1280 || w === 844 || sc !== 1) await shot(pg, `home_resume_multi_${tag}.jpg`);
   ok(!errs.length, `layout ${tag}: no page errors (${errs.join(" | ")})`);
   await ctx.close();
-  // round Play tab in the same combination
+  // round the Hole in the same combination
   const r = await openRound(R.taps.code, { who: "p1", width: w, height: h, appearance: ap, scale: sc });
-  await r.pg.locator("nav.tabs button", { hasText: "Play" }).click(); await r.pg.waitForTimeout(350);
+  await r.pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await r.pg.waitForTimeout(350);
   const t = await r.pg.evaluate(() => [...document.querySelectorAll("nav.tabs button")].map((b) => { const q = b.getBoundingClientRect(); const s = b.querySelector("span"); return { h: q.height, right: q.right, clip: s ? s.scrollWidth > s.clientWidth + 1 : false }; }));
   ok(t.length === 3 && t.every((x) => x.h >= 44 && !x.clip), `layout ${tag}: round tabs 44 px, labels not clipped (${JSON.stringify(t)})`);
-  ok(await noHScroll(r.pg), `layout ${tag}: round Play tab has no sideways scroll`);
+  ok(await noHScroll(r.pg), `layout ${tag}: round the Hole has no sideways scroll`);
   if (w === 390 && sc === 1) await shot(r.pg, `round_play_${tag}.jpg`);
   if (w === 1280 || w === 844 || w === 320 || sc !== 1) await shot(r.pg, `round_play_${tag}.jpg`);
   await r.ctx.close();

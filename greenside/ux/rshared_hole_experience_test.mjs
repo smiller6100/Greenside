@@ -57,7 +57,7 @@ async function holeView({ clubRec = "on", bag = BAG } = {}) {
   pg.on("pageerror", (e) => console.log("  PAGEERR", String(e).slice(0, 140)));
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 });
   await pg.waitForTimeout(800);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {});
   await pg.waitForTimeout(600);
   return { ctx, pg };
 }

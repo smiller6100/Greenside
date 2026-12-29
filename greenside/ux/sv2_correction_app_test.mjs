@@ -101,8 +101,8 @@ async function page({ acct = null, init = {}, width = 390, map = false, hold = n
 }
 async function openCard(pg, code) {
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1500);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
-  await pg.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(700);
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {});
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(700);
 }
 const ED = ".score-editor";
 const cellBtn = (pg, h, who) => pg.locator(`button.scard-tap[aria-label^="Edit Hole ${h},${who ? " " + who : ""}"]`).first();
@@ -239,7 +239,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
   const code = made.code;
   const { ctx, pg, errs } = await page({ map: true, init: { [`gs:me:${code}`]: "p1", [`gs:claimed:${code}`]: "1", [`gs:creator:${code}`]: "1", [`gs:admin:${code}`]: made.adminToken } });
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1200);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {});
   await pg.waitForSelector(".glmap-dock", { timeout: 20000 }).catch(() => {});
   await pg.waitForFunction(() => !document.querySelector(".glmap-framing"), null, { timeout: 25000 }).catch(() => {});
   ok(await pg.locator(".glmap-dock").count() === 1, "D: the hole-view dock is shown");
@@ -301,7 +301,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
   await pg.waitForSelector(".cuph", { timeout: 10000 }).catch(() => {}); await pg.waitForTimeout(800);
   await pg.locator(`[data-testid="cupmatch-${MID}"]`).first().click().catch(() => {});   // the finished match on the board
   await pg.waitForSelector(".hx-seg", { timeout: 8000 }).catch(() => {});
-  await pg.locator(".hx-seg .seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(600);
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(600);
   await cellBtn(pg, 5, "Sam").click(); await pg.waitForTimeout(500);
   ok(await pg.locator(`${ED} .se-reason input`).count() === 1, "C: the commissioner's correction asks for a reason");
   await pg.locator(`${ED} .se-reason input`).fill("Card signed with 2 on 5");

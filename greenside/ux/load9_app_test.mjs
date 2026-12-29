@@ -9,7 +9,7 @@
 //                       playing view (no throw-away tile wave); no "Loading" header/cards that vanish (CLS)
 //  4 unavailable tiles  tile errors and stalls never blank the hole: geometry + dock stay, a small chip says the
 //                       satellite view is unavailable, Retry brings it back; scoring works throughout
-//  5 Leaderboard<->Play the same map instance (no rebuild), the golfer's pan kept
+//  5 Scorecard<->Hole the same map instance (no rebuild), the golfer's pan kept
 //  6 missing round      the socket's 4404 says "Round not found" with NO existence GET; a server that refuses the upgrade
 //                       (pre-4404) still ends on "Round not found" through the one-time fallback check
 //  7 intermittent/reconnect  a cold open with no signal shows the branded loader, then the honest slow state with
@@ -185,30 +185,30 @@ const R1 = await mkRound();
   const cls = await pg.evaluate(() => window.__l9cls);
   ok(cls < 0.03, `round open layout shift ${cls.toFixed(3)} (< 0.03; PERF8 measured ~0.08)`);
   ok(!(await pg.locator(".gsl-imgchip").isVisible().catch(() => false)), "no imagery chip once the tiles are in");
-  // 5. Leaderboard <-> Play keeps the same map + pan
+  // 5. Scorecard <-> Hole keeps the same map + pan
   const box = await pg.locator(".maplibregl-canvas").first().boundingBox();
   await pg.mouse.move(box.x + box.width / 2, box.y + box.height / 3); await pg.mouse.down(); await pg.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 3 + 40, { steps: 6 }); await pg.mouse.up(); await sleep(500);
   const m0 = await mapInfo(pg);
   await pg.locator("nav.tabs button").nth(1).click(); await sleep(400);
-  ok(await pg.locator(".board").isVisible(), "Leaderboard shows");
-  ok(!(await pg.locator(".glmap").isVisible()), "the parked map is not visible under the Leaderboard");
+  ok(await pg.locator(".scard").isVisible(), "the Scorecard shows");
+  ok(!(await pg.locator(".glmap").isVisible()), "the parked map is not visible under the Scorecard");
   await pg.locator("nav.tabs button").nth(2).click();
   const back = await usable(pg, 5000); const m1 = await mapInfo(pg);
-  ok(back && m0 && m1 && m0.id === m1.id, "Play again: the SAME map instance (no rebuild)");
+  ok(back && m0 && m1 && m0.id === m1.id, "Hole again: the SAME map instance (no rebuild)");
   ok(m0 && m1 && Math.abs(m0.c.lng - m1.c.lng) < 1e-7 && Math.abs(m0.c.lat - m1.c.lat) < 1e-7, "…and the golfer's pan is kept");
   await ctx.close();
 }
 {
-  // A round opened on the Leaderboard (no gs:openScore): the hole map is downloaded at idle, low priority, never evaluated.
+  // A round opened on the Scorecard (no gs:openScore): the hole map is downloaded at idle, low priority, never evaluated.
   const { ctx, pg } = await page({ acct: acctOf(SAM, "Sam Rivera"), round: [R1.code, R1.adminToken] });
   await pg.goto(base + `/#/r/${R1.code}`);
   const boot = await pg.evaluate(() => [...document.querySelectorAll('link[rel="modulepreload"]')].map((l) => l.getAttribute("href")));
-  ok(!boot.some((h) => /\/assets\/(HoleMapGL|maplibre)/.test(h)), "Leaderboard-first round open: no hole-map preload competing with the leaderboard at boot");
-  await pg.waitForSelector(".board", { timeout: 15000 });
+  ok(!boot.some((h) => /\/assets\/(HoleMapGL|maplibre)/.test(h)), "Scorecard-first round open: no hole-map preload competing with it at boot");
+  await pg.waitForSelector(".scard", { timeout: 15000 });
   await pg.waitForFunction(() => [...document.querySelectorAll('link[rel="modulepreload"]')].some((l) => /\/assets\/maplibre/.test(l.getAttribute("href") || "") && l.getAttribute("fetchpriority") === "low"), null, { timeout: 8000 }).catch(() => {});
   const idle = await pg.evaluate(() => [...document.querySelectorAll('link[rel="modulepreload"]')].filter((l) => /\/assets\/(HoleMapGL|maplibre)/.test(l.getAttribute("href") || "")).map((l) => l.getAttribute("fetchpriority")));
   ok(idle.length > 0 && idle.every((p) => p === "low"), `…its code is downloaded at idle time, low priority (${JSON.stringify(idle)})`);
-  ok(await pg.evaluate(() => !document.querySelector(".maplibregl-map")), "…and no map is built under the Leaderboard");
+  ok(await pg.evaluate(() => !document.querySelector(".maplibregl-map")), "…and no map is built under the Scorecard");
   await ctx.close();
 }
 
@@ -276,17 +276,19 @@ console.log("7. intermittent network / reconnect");
   ok(await pg.locator("nav.tabs").isVisible(), "signal back + Retry: the round opens");
   // a drop mid-round: score queued, then delivered
   await pg.locator("nav.tabs button").nth(2).click(); await usable(pg, 10000);
+  const toolsBefore = await pg.evaluate(() => document.querySelector(".oc-head .topbar-right").getBoundingClientRect().right);
   wsMode = "refuse"; for (const c of live) { try { c.terminate(); } catch { /* */ } }
   await sleep(800);
   await pg.locator(".glmap-dock button[aria-label='score up']").first().click().catch(() => {}); await sleep(500);
-  ok(/offline|Saving|unsynced/i.test(await pg.locator(".topbar-right .live").textContent().catch(() => "")), "dropped: the score is held on the device (sync pill says so)");
+  ok(/offline|Saving|unsynced/i.test(await pg.locator(".oc-head .live").textContent({ timeout: 6000 }).catch(() => "")), "dropped: the score is held on the device (sync pill says so)");
   wsMode = "ok";
-  await pg.waitForFunction(() => /LIVE/.test(document.querySelector(".topbar-right .live")?.textContent || ""), null, { timeout: 15000 }).catch(() => {});
-  ok(/LIVE/.test(await pg.locator(".topbar-right .live").textContent().catch(() => "")), "reconnected: LIVE, the queue drained");
+  await pg.waitForFunction(() => document.querySelector(".oc-head .topbar")?.dataset.sync === "live", null, { timeout: 15000 }).catch(() => {});
+  ok(await pg.locator(".oc-head .topbar").getAttribute("data-sync") === "live" && await pg.locator(".oc-head .live").count() === 0, "reconnected: the queue drained, and there is nothing left to say");
   const st = await J(await mf.dispatchFetch(`${base}/api/round/${R2.code}`));
   ok(st.scores && st.scores.p1 && st.scores.p1[1] != null, "the score reached the server");
-  const pw1 = await pg.evaluate(() => document.querySelector(".topbar-right .live").getBoundingClientRect().width);
-  ok(pw1 >= 60, `the sync pill keeps a stable width (${Math.round(pw1)} px)`);
+  // P16 B-2: there is no label while the round is in order, so the header must not move when one comes or goes
+  const tools = await pg.evaluate(() => document.querySelector(".oc-head .topbar-right").getBoundingClientRect().right);
+  ok(Math.abs(tools - toolsBefore) < 1, `Share, Chat and Settings stay where they are when a status comes and goes (${Math.round(toolsBefore)} to ${Math.round(tools)})`);
   await ctx.close();
 }
 

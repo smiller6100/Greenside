@@ -5,7 +5,7 @@ Package 16; each starts only when the owner says so. Labels: **Implemented**, **
 
 ## Phase B: Premium Smart Caddie (plan)
 
-**B1, B2, B3 and B5 are built on development (2026-12-29), not deployed:** `docs/review/p16/PACKAGE16_PHASE_B.md`. B8, then B4 with B7, are next.
+**B1, B2, B3 and B5 are live (`340eaa9`, 2026-12-29). B4, B7, B8 and B10 are built on development, not deployed:** `docs/review/p16/PACKAGE16_PHASE_B.md`. B9 stays deferred.
 
 Everything stays on the phone or in the golfer's own account, worked out by fixed rules (`src/lib/caddie.ts`). No AI, no new
 service. The scorecard and GPS distances are never changed by it.
@@ -24,13 +24,13 @@ service. The scorecard and GPS distances are never changed by it.
 | B1 | Shots belong to the golfer | Improve | Save shots to the account with the round (the existing account object, bounded: about 5,000 shots, oldest summarized first). Only the golfer can read them; never in a club's data, a shared card or a report. Delete one, a round's, or all. One calculation for Stats, My Bag and the caddie. The shared-phone fix is part of it |
 | B2 | Learning a club's distance | Partial | From 5 good shots: middle distance and spread. Left out: recovery and partial shots, a poor GPS fix, impossible distances. Offered as "Use 152?" in My Bag; it never changes a club by itself |
 | B3 | Confidence | Partial (estimate or entered) | Three words by number of shots: Estimate, Learning (5 to 14), Reliable (15 or more in the last 12 months) |
-| B4 | Dispersion | New | Left and right spread needs the aim point, so a shot marked with a target gives it and an old shot does not. Shown from 15 shots a club as a band on the map |
+| B4 | Dispersion | **Built** | Left and right spread needs the aim point, so a shot marked with a target gives it and an old shot does not. Shown from 15 shots a club as a band on the map |
 | B5 | Lie | Implemented (guessed from the map, one tap to change) | Keep the lie with the shot, so distances from rough are learned apart |
 | B6 | Wind and temperature | Implemented (observed station, age shown) | No change. Tune only against B1 data |
-| B7 | Safe and bold choice, layups | Implemented | Use the golfer's own spread instead of a fixed margin |
-| B8 | Distance to carry and to run into a hazard | Partial (used in the advice, not listed) | A short list on demand: carry, reach, and what is left after |
+| B7 | Safe and bold choice, layups | **Built** | Use the golfer's own spread instead of a fixed margin |
+| B8 | Distance to carry and to run into a hazard | **Built** | A short list on demand: carry, reach, and what is left after |
 | B9 | Elevation | Partial (the rule exists; no trusted source feeds it) | **Deferred** until a source is accepted, see below. Until then nothing is said about it |
-| B10 | Competition | Implemented (advice off where an event forbids it) | Extend the event's one switch to B4 and B8 |
+| B10 | Competition | **Built** (advice off where an event forbids it) | Extend the event's one switch to B4 and B8 |
 
 **Rules for B1, set by the Phase A review (not started)**
 

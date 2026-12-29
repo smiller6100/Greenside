@@ -284,8 +284,8 @@ ok((await cp.locator(".cupl-srow", { hasText: "Four-Ball" }).locator(".cupl-mrow
 await contrast(cp, [".cupl-mn", ".cupl-ms", ".cupl-stx b", ".cupl-stx span"], "monitor signature 390");
 await shot(cp, "setup_monitor_390", true);
 await cp.locator(".cupl-mrow").first().click(); await cp.waitForTimeout(700);
-ok(await cp.locator(".hx-mstat, .mv-head2").first().isVisible(), "one tap from Start & monitor opens the match");
-await cp.locator(".hx-ms-back").first().click().catch(() => {}); await cp.waitForTimeout(400);
+ok(await cp.locator(".oc-nav, .glmap-top, .hx").first().isVisible(), "one tap from Start & monitor opens the match");
+await cp.locator(".oc-nav button", { hasText: "Leave" }).click().catch(() => {}); await cp.waitForTimeout(400);
 ok(await cp.locator(".cuph, .cup-panel").first().isVisible(), "back returns to the Cup");
 
 // =============== 5. Finalize: locked except audited corrections ===============

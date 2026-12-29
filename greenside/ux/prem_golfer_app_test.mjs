@@ -131,8 +131,8 @@ const T = (pg) => pg.evaluate(() => document.body.innerText);
 const startTab = (pg) => pg.getByRole("button", { name: "Start", exact: true }).click();
 const search = async (pg, q) => { await startTab(pg); await pg.locator(".cpi .searchbox input").click(); await pg.locator(".cpi .searchbox input").fill(q); };
 const pick = async (pg, q, name) => { await search(pg, q); await pg.locator(".cpi button.srow", { hasText: name }).first().click(); await pg.waitForSelector(".coursecard"); };
-const play = (pg) => pg.locator("nav.tabs button", { hasText: "Play" }).click();
-const card = async (pg) => { await play(pg); await pg.locator(".seg-btn", { hasText: "Scorecard" }).click(); await pg.waitForSelector(".scard"); };
+const play = (pg) => pg.locator("nav.tabs button", { hasText: "Hole" }).click();
+const card = async (pg) => { await play(pg); await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.waitForSelector(".scard"); };
 const has = (re) => async (pg) => { const t = await T(pg); return re.test(t) ? "" : `expected ${re} in: ${t.replace(/\s+/g, " ").slice(0, 160)}`; };
 const count = (sel, n) => async (pg) => { const c = await pg.locator(sel).count(); return c === n ? "" : `expected ${n} x ${sel}, got ${c}`; };
 const all = (...fs) => async (pg) => { for (const f of fs) { const m = await f(pg); if (m) return m; } return ""; };
@@ -177,8 +177,8 @@ add("scorecard8", "in", "#/r/BIG", { act: card, ready: ".scard", expect: has(/1\
 add("score_editor", "in", "#/r/LIVE", { act: async (pg) => { await card(pg); await pg.locator(".scard-cell").nth(2).click(); await pg.waitForSelector(".cellcard"); }, ready: ".cellcard", expect: count(".cellcard", 1) });
 add("score_editor_big", "in", "#/r/BIG", { act: async (pg) => { await card(pg); await pg.locator(".scard-cell").nth(7).click(); await pg.waitForSelector(".cellcard"); }, ready: ".cellcard", expect: count(".cellcard", 1) });
 // Live leaderboard, summary, leave, errors
-add("board4", "in", "#/r/LIVE", { act: async (pg) => { await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click(); }, expect: has(/Sam Rivera/) });
-add("board8", "in", "#/r/BIG", { act: async (pg) => { await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click(); }, expect: has(/Wilhelmina Vanderbilt-Rothschild/) });
+add("board4", "in", "#/r/LIVE", { act: async (pg) => { await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.locator(".oc-seg [data-sec=net]").click(); }, expect: has(/Sam Rivera/) });
+add("board8", "in", "#/r/BIG", { act: async (pg) => { await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.locator(".oc-seg [data-sec=net]").click(); }, expect: has(/Wilhelmina Vanderbilt-Rothschild/) });
 add("summary_done", "in", "#/r/DONE", { expect: has(/Sam Rivera/) });
 add("leave_sheet", "in", "#/r/LIVE", { act: async (pg) => { await pg.locator("nav.tabs button", { hasText: "Leave" }).click(); await pg.waitForSelector("[data-testid=leave-sheet]"); }, expect: all(has(/Leave — keep it/), has(/End round/)) });
 add("round_unknown", "out", "#/r/ZZZZZZ", { expect4xx: true, expect: count("button, a[href]", 1, true) });

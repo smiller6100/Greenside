@@ -125,12 +125,13 @@ try {
   await pg.getByRole("button", { name: "Back to the Cup" }).click(); await pg.waitForSelector(".cuph-next");
   ok(new RegExp(`YOUR MATCH · UP NEXT Tee off vs ${oppName} Reds Singles · Singles Start match`, "i").test(await txt(pg.locator(".cuph-next"))), `the Cup's one next action is now his own match (${await txt(pg.locator(".cuph-next"))})`);
   ok(/REDS 0 VS .*BLUES 0/i.test(await txt(pg.locator("body"))) && /1½ to win/.test(await txt(pg.locator("body"))), "scoreboard: 0 - 0, 1½ to win");
-  await pg.locator(".cuph-next").click(); await pg.waitForSelector(".hx-ms-head");
+  await pg.locator(".cuph-next").click(); await pg.waitForSelector(".oc-nav"); const dest = (name) => pg.locator(".oc-nav button", { hasText: name }).click(); // P16 B-2: the full match status stands on the Scorecard
   ok(/Hole 1 Par 4 · SI 7/.test(await txt(pg.locator("body"))), "his match opens on hole 1 of the Cup's card (par 4, SI 7)");
   await pg.getByRole("button", { name: "Dana Captain score down" }).click(); // from blank: one under par
   const oppFull = st.roster.find((p) => p.id === opp).name;
   await pg.getByRole("button", { name: `${oppFull} score down` }).click(); await pg.getByRole("button", { name: `${oppFull} score up` }).click(); // 3, then 4
   ok(await until(async () => { const m = (await cstate()).matches.find((x) => x.id === M1.id); return m.scores?.[meId]?.[0] === 3 && m.scores?.[opp]?.[0] === 4; }), "hole 1 entered on the pad reaches the server: 3 v 4");
+  await dest("Scorecard"); await pg.waitForSelector(".hx-ms-head");
   ok(await until(async () => /^1 UP thru 1 · 17 left Dana v /.test(await txt(pg.locator(".hx-ms-head")))), `the match header reads 1 UP thru 1 · 17 left (${await txt(pg.locator(".hx-ms-head"))})`);
   // the rest of his match: he wins holes 2 and 3 too, then halves through 16 -> 3&2. Match 2: Blues 1 UP thru 3, then stopped.
   for (let h = 1; h < 16; h++) { await K.ack({ type: "score", matchId: M1.id, slot: meId, hole: h, value: PARS[h] - (h < 3 ? 1 : 0) }); await K.ack({ type: "score", matchId: M1.id, slot: opp, hole: h, value: PARS[h] }); }

@@ -1,7 +1,7 @@
 # Package 16, Phase B: tracked shots that belong to the golfer
 
-**Status: live since 2026-12-29 (`340eaa9`).** Not tested on a physical iPhone. First part: B1, B2, B3 and B5
-of `docs/ROADMAP_FUTURE.md`. B4, B7 and B8 are not started; elevation (B9) stays deferred.
+**Status: the first part (B1, B2, B3, B5) is live since 2026-12-29 (`340eaa9`).** Not tested on a physical iPhone. **The second part
+(the full-screen hole, one navigation, B4, B7, B8) is on development, not deployed:** see "Second part" at the end. Elevation (B9) stays deferred.
 Reviewed as `6ac17d3` and `b5608e6`; the corrections are under "Independent review" and "Second review".
 
 ## What a golfer gets
@@ -123,3 +123,104 @@ signed-out shots, an upgraded phone with a test round, Delete all without a sign
 - A phone that has not heard of a Delete all cannot say whether what it marked is older or newer. Those shots wait on that phone, uncounted, until the golfer counts or deletes them.
 - After more than 10,000 deletions, unsent shots older than a round's newest forgotten deletion are not taken in that round. They stay on the phone and are named.
 - A golfer without a bag tracks by club name; those shots do not move to a club added later.
+
+# Second part: the course is the screen
+
+On development, not deployed. Rollback: `340eaa9`. Pictures, before and after: `docs/review/p16/course/`.
+
+## What a golfer gets
+
+- **The course fills the screen** in everyday golf, leagues, tournaments, outings and the Ryder Cup. The mark, Share, Chat and Settings, the hole, the distances, the
+  totals, the score bar and the navigation float over it. No header band, no tab row, no LIVE. On a 390 by 844 phone the map was 390 by 680, partly behind the navigation; it is now the whole 390 by 844.
+- **Nothing about the connection while it works.** "Offline" after two and a half seconds away, "Saved · 3 offline", "Saving 2…" when it takes longer than a
+  second, and what needs the golfer (a refused score, storage full), each in one short label. Synchronization itself is unchanged.
+- **Leave, Scorecard, Hole.** Going to the Scorecard and back keeps the hole, the camera, the target, GPS and the selected golfer: the same map stays loaded.
+- **One Scorecard with only the sections that mean something:** Scorecard, Net, Gross, Games.
+- **Scoring did not get longer.** One tap records par, plus and minus, putts and fairway on the hole; Wolf and Bingo Bango Bongo are one tray above the score bar.
+- **Hazards when asked.** The distance panel opens the caddie; the list says Reach, Clear and what is Then left. "Show on the map" draws them on this hole only.
+- **The golfer's own spread.** From five shots marked with a target it says left or right and how far; from fifteen over three rounds it can be drawn on the map.
+
+## Sections by format
+
+| Round | Sections |
+|---|---|
+| Stroke play and the individual formats | Scorecard, Net and Gross where that standing is played, Games when there are any |
+| Match play, team formats, a scramble | Scorecard and Games; the match or team result stands in Games. No net or gross table is made up |
+| League | Scorecard, and the league's own standing (net or gross); "Submit to league" above them |
+| Tournament | Scorecard, Net and Gross as the event is played, and the link to the event's official board |
+| Outing | Scorecard and Games (teams, skins, contests, flights, results), Net and Gross where golfers play their own ball |
+| Ryder Cup | Scorecard (with the match's full status) and Games (every match of the Cup) |
+
+The calculations are the ones that were there: `computeStandings`, the catalog's boards, `computeGames`, the Cup's own engine. `src/lib/roundSections.ts` only decides what is offered.
+
+## The rules for hazards (`src/lib/caddie.ts`, `hazardList`)
+
+1. Only mapped water and sand within 35 yards of the way to the green (by the landing spot, when one is chosen). None mapped: it says so. Nothing is guessed.
+2. A hazard on the line of play: **Reach** is where the line enters it, **Clear** where it leaves it. A hazard beside the line: its nearest and farthest mapped edge. **Then left** is from
+   the far edge to the middle of the green. With a landing spot, the list also says how far that spot is short of it or past it.
+3. "Measured from you to the mapped edges" only with a current GPS position. Otherwise "Approximate": from the mapped tee, or because the position is not current.
+4. It says that Clear is the far edge and not a club's carry.
+5. A hazard is measured yard by yard along the line. More than ten yards of dry ground make two of it; bunkers of one side with less than ten yards between them are one line.
+
+## The rules for the spread (`src/lib/shotRules.ts`)
+
+1. **An aim is recorded only when the golfer set the target themselves** (a tap on the map or the end of a drag) while standing at the ball, on a good, current position, within 20 yards of where the shot
+   started. The target must be at least 20 yards away, and a finish more than 45 degrees off it is left out. The flag and the map's default target are never taken as an aim. A shot from before this version has none, and gets none.
+2. Under five aimed shots of a club nothing is said about left and right. Five or more: Learning. Reliable: fifteen aimed shots over three rounds, counted by themselves, not with the distances.
+3. Without enough aims the drawing shows two short edges, how far the ball usually finishes, and says "Distance only".
+4. The spread is of **where the ball finished** (roll included). It never becomes a carry.
+
+## Safe, bold, layup
+
+- **Reliable:** the room kept from water and sand is the golfer's own short and long shots (one in ten is shorter, one in ten longer), at least six yards, and their own width at the target.
+- **Learning or less:** never less room than the fixed margin of today.
+- **An estimated carry** keeps the extra room it had and is never offered as the bold line. The bag is never changed.
+- **Corrected on the way:** on a par 3 across a lake that also lies beside and behind the green, the lake was read as one hazard from 120 to 392 yards, and the caddie proposed laying up with a sand
+  wedge. That is live today (register S10).
+- **In a competition without advice** (tournaments, leagues unless they allow it, a Cup that says so) there is no club, no hazard list and no spread. Front, center and back stay. One switch: `adviceRestricted`.
+
+## Decisions taken, open to the owner
+
+| Decision | Why |
+|---|---|
+| Hazard distances are off where club advice is off | The Rules allow a device to give distances. They stand in the caddie's sheet beside a suggestion, so they follow the one existing switch. They could be allowed on their own later |
+| A round opened without a score opens on the Scorecard, as it opened on the Leaderboard | Unchanged behavior: an unfinished round of the golfer's opens on their next hole |
+| Aims are kept in memory while the hole is open | No new storage of where a golfer aims. If GS2 is closed between setting the target and marking, that shot has no side |
+| On a phone on its side the navigation stands left and the score bar right | The hole runs down between them |
+
+## Known limits
+
+- After a rollback to `340eaa9`, shots saved meanwhile lose their aim (distances stay).
+- The simple course outline shown without a satellite map has no target, so no aim.
+- A hole without mapped hazards has an empty list, even if there is water in the picture.
+- A course without hole maps keeps the page layout with cards, with the same header and navigation.
+- While hazards or a spread are drawn, their one-line bar stands above the score bar and may cover the tee; the map does not move. Closing it shows the tee again.
+- Not tested on a physical iPhone. Chromium at phone sizes, and WebKitGTK, are not Safari.
+
+## Cost
+
+| | Live `340eaa9` | This version |
+|---|---|---|
+| All of the app's code, compressed | 948 KB | 957 KB |
+| The hole and its map module, compressed | 15.5 KB | 19.0 KB |
+| Map pictures when a hole opens (390 x 844, test imagery) | 12 | 12 |
+| Three more holes | 17 to 19 | 17 to 19 |
+| Hole, Scorecard and back | 0 | 0 |
+| Fifteen seconds of standing still: map pictures and server requests | 0 and 0 | 0 and 0 |
+
+No timer, service or background request was added. Hazards and spread are worked out on the phone when the caddie is opened. Counted in Chromium; battery on an iPhone was not measured.
+
+## Test expectations that changed, and why
+
+Every functional assertion stands. What changed is where a test looks, because the approved layout moved it:
+
+| Before | Now |
+|---|---|
+| Tabs Leave, Leaderboard, Play; and Hole, Scorecard, Games on the hole | Leave, Scorecard, Hole; the sections on the Scorecard |
+| "The map ends at the navigation, header to tabs at most 4 px" | "The map is the whole screen; no floating control touches another; all clear the home indicator" |
+| The LIVE label as the proof that everything is saved | The header's own state (`data-sync="live"`) with nothing drawn |
+| Match banner above the hole, at most 150 px | One line in the hole panel; the panel at most 96 px. The full status opens the Cup's Scorecard and is checked there, word for word as before |
+| Group row above the map | The group is chosen in Settings; another group's hole says "View only" |
+| "Saving 1 change" in a second banner | "Saving 1…" in the header |
+
+New: `worker/p16c_caddie_test.mjs` (the rules) and `ux/p16c_course_app_test.mjs` (every format and size in the running app; opening anything changes no score, shot, target or hole).

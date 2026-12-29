@@ -278,7 +278,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const code = await g.evaluate(() => (location.hash.match(/#\/r\/([A-Za-z0-9]+)/) || [])[1] || "");
   const st = await (await api(`/api/round/${code}`)).json();
   ok(!!code && st.courseId === C.id, `${tag}: a golfer finds the course in Everyday Golf and starts a round on it (${code})`);
-  const play = g.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 10000 }); await play.click();
+  const play = g.getByRole("button", { name: /^Hole$/ }).last(); await play.waitFor({ timeout: 10000 }); await play.click();
   await g.locator(".holehead, .glmap-top, .holemap-empty").first().waitFor({ timeout: 10000 });
   await until(() => maps.length > m0, 20000);
   const gm = maps[maps.length - 1]; const gh = gm && (gm.holes || []).find((h) => h.ref === 1);

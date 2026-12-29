@@ -129,13 +129,13 @@ try {
   ok(await ap.locator("[data-testid=lg9-start]").count() === 0, "Start My Round is gone once the round exists (never two rounds for one week)");
   await ap.locator("[data-testid=lg9-resume]").click(); await ap.waitForURL(new RegExp(`#/r/${rc1}`));
   await finishCard(ap, "Amy (this week)", (h) => PARS[h - 1], 2);
-  { // RV2: with every hole scored, the Play tab itself says so and offers the way to file the card (it used to be
-    // only on the Leaderboard tab, and nothing followed the last hole)
+  { // RV2: with every hole scored, the hole itself says so and offers the way to file the card (it used to be
+    // only on the leaderboard, and nothing followed the last hole)
     const ready = ap.locator("[data-testid=lg-card-ready]");
-    ok(await until(async () => (await ready.count()) === 1 && await ready.isVisible()), "all 18 holes scored: the Play tab shows the submit prompt");
+    ok(await until(async () => (await ready.count()) === 1 && await ready.isVisible()), "all 18 holes scored: the hole shows the submit prompt");
     ok(await txt(ready) === "All holes scored. Submit your card to Kestrel Thursday", `it names the league ("${await txt(ready).catch(() => "")}")`);
     const rb = await ready.boundingBox(); ok(!!rb && rb.height >= 44, `the prompt is a 44px target (${rb && Math.round(rb.height)})`);
-    ok(await ap.locator("nav.tabs button.on").innerText().then((t) => /Play/.test(t)), "she is still on the Play tab");
+    ok(await ap.locator("nav.tabs button.on").innerText().then((t) => /Hole/.test(t)), "she is still on the hole");
     await ready.click(); const sh = ap.locator("[data-testid=league-submit-sheet]"); await sh.waitFor();
     ok(/Submit to Kestrel Thursday/.test(await txt(sh)) && await sh.locator(".ghostbtn").innerText() === "Cancel", "the prompt opens the league submit sheet; before filing its dismiss button reads Cancel");
     await sh.getByRole("button", { name: "Close" }).click(); await sh.waitFor({ state: "detached" });

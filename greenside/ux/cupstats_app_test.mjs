@@ -175,7 +175,7 @@ await sleep(900);
   await contrast(pg, [".mcomp-h", ".mcomp-sub", ".mcomp-stats span", ".mcomp-note", ".mcomp-fw"], "match complete signature 390");
   await shot(pg, "match_complete_390_signature");
   await pg.locator(".mcomp-acts .ghostbtn").click(); await pg.waitForTimeout(400);
-  ok(await sheet.count() === 0 && await pg.locator('[role="tab"][aria-selected="true"]', { hasText: "Scorecard" }).count() === 1, "sheet: 'Match scorecard' closes it and opens the scorecard tab");
+  ok(await sheet.count() === 0 && await pg.locator(".oc-nav button.on", { hasText: "Scorecard" }).count() === 1, "sheet: 'Match scorecard' closes it and opens the Scorecard");
   await pg.reload({ waitUntil: "load" }); await settle(pg);
   await pg.locator(".cuph-sc", { hasText: "Saturday Singles" }).click().catch(() => {}); await pg.waitForTimeout(250);
   await pg.locator(`[data-testid="cupmatch-${MS}"]`).first().click({ timeout: 5000 }).catch(() => {}); await pg.waitForTimeout(800);

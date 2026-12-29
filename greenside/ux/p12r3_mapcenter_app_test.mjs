@@ -98,7 +98,7 @@ async function startRound(pg) {
   return pg.evaluate(() => (location.hash.match(/#\/r\/([A-Za-z0-9]+)/) || [])[1] || "");
 }
 const roundState = async (code) => (await mf.dispatchFetch(`${base}/api/round/${code}`)).json();
-const diagram = async (pg) => { const play = pg.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.locator(".holehead, .glmap-top, .holemap-empty").first().waitFor({ timeout: 10000 }).catch(() => {});
+const diagram = async (pg) => { const play = pg.getByRole("button", { name: /^Hole$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.locator(".holehead, .glmap-top, .holemap-empty").first().waitFor({ timeout: 10000 }).catch(() => {});
   const sw = pg.getByRole("button", { name: /Diagram/i }).first(); if (await sw.isVisible().catch(() => false)) await sw.click(); };
 const waitMap = async (pg, from) => { await until(() => maps.length > from, 20000); await pg.waitForFunction(() => document.querySelector('.holemap-legend, .holemap-empty') || /From mapped tee|From the tee/.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {}); };
 // the hole on screen: the diagram header, or the satellite map's own header
@@ -361,7 +361,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await homePick(g.pg, "metric pines", NAME); await homeTee(g.pg, "Blue"); const code = await startRound(g.pg); await diagram(g.pg); await waitMap(g.pg, m0);
   const served = maps[maps.length - 1]; const st = await roundState(code);
   ok(served && served.available && served.assoc && served.assoc.unit === "m" && served.assoc.unitSource === "declared" && !served.holdHoles && st.course?.[0]?.yards === BLUE_M[0].yards, `metric card: the round carries the card's own numbers (hole 1: ${st.course?.[0]?.yards}) and the map answer says they are metres, declared (${served?.assoc?.unit}/${served?.assoc?.unitSource})`);
-  const cardText = async (pg) => { await pg.getByRole("button", { name: "map tools" }).first().click(); await pg.getByRole("button", { name: /About these yardages/ }).first().click(); const el = pg.locator('[data-testid="hx-card-dist"]'); await el.waitFor({ timeout: 8000 }); const t = (await el.textContent()).replace(/\s+/g, " "); await pg.locator(".hx-info").getByRole("button", { name: "Close" }).click(); return t; };
+  const cardText = async (pg) => { await pg.getByRole("button", { name: "Settings" }).first().click(); await pg.getByRole("button", { name: /About these yardages/ }).first().click(); const el = pg.locator('[data-testid="hx-card-dist"]'); await el.waitFor({ timeout: 8000 }); const t = (await el.textContent()).replace(/\s+/g, " "); await pg.locator(".hx-info").getByRole("button", { name: "Close" }).click(); return t; };
   const v = await holeView(g.pg); const t1 = await cardText(g.pg); const n1 = Number(/Card (\d+) yds/.exec(t1)?.[1]);
   ok(!v.held && !v.all && v.drawn && Math.abs(n1 - BLUE_M[0].yards * M2Y) <= 1.5 && n1 !== BLUE_M[0].yards, `metric card, golfer set to yards: hole 1's card length ${BLUE_M[0].yards} m is shown as ${t1} (not as ${BLUE_M[0].yards} yds), and the hole is not held`);
   await g.pg.evaluate(() => localStorage.setItem("gs:bagunit", "m")); // the golfer's distance-unit preference (src/lib/prefs.ts)

@@ -46,7 +46,7 @@ await ctx1.addInitScript(([c, tok, a]) => { localStorage.setItem(`gs:me:${c}`, "
 const pg1 = await ctx1.newPage();
 await pg1.goto(`${base}/#/r/${code}`, { waitUntil: "load", timeout: 20000 });
 await pg1.waitForTimeout(1500);
-await pg1.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
+await pg1.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {});
 await pg1.waitForTimeout(700);
 // Holes 1-9 ONLINE.
 for (let h = 1; h <= 9; h++) { await gotoHole(pg1, h); await scoreCurrent(pg1, 1); }

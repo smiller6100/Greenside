@@ -52,13 +52,18 @@ const card = PARS.map((par, i) => ({ num: i + 1, par, yards: par === 3 ? 170 : p
 const players = [{ id: "p1", name: "Sam Golfer", hcp: 10 }, { id: "p2", name: "Bo Birdie", hcp: 4 }, { id: "p3", name: "Cy Bogey", hcp: 18 }, { id: "p4", name: "Di Double", hcp: 27 }];
 const newRound = async () => A.post("/api/round", null, { name: "Saturday", courseName: "Heron Point GC", customCard: { reason: "test scorecard" }, course: card, formats: { gross: true }, games: { wolf: true, bbb: true, nassau: true }, players });
 const seat = (r, pid, host) => ({ [`gs:me:${r.code}`]: pid, [`gs:claimed:${r.code}`]: "1", ...(host ? { [`gs:creator:${r.code}`]: "1", [`gs:admin:${r.code}`]: r.adminToken } : {}) });
-const pill = async (pg) => (await pg.locator(".live").first().innerText({ timeout: 2000 }).catch(() => "")).replace(/\s+/g, " ").trim();
+// P16 B-2: a round that is in order says nothing (the LIVE label is gone). The header still records what the connection is
+// doing; "live" there, with nothing drawn, is what LIVE used to say. Anything drawn is returned as the golfer reads it.
+const pill = async (pg) => pg.evaluate(() => { const t = document.querySelector(".oc-head .topbar, .topbar"), l = document.querySelector(".oc-head .live"); return l ? l.innerText.replace(/\s+/g, " ").trim() : t?.dataset.sync === "live" ? "LIVE" : t ? "\u00b7\u00b7\u00b7" : ""; }).catch(() => "");
 const holeNo = async (pg) => Number(((await pg.locator(".hnum:visible").first().innerText().catch(() => "")).match(/Hole (\d+)/) || [])[1]);
-const toPlay = async (pg) => { await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await until(async () => await pg.locator(".pcard").count() === 4); if (await pg.locator("button.seg-btn:visible", { hasText: /^Hole$/ }).count()) await pg.locator("button.seg-btn:visible", { hasText: /^Hole$/ }).click(); };
+const toPlay = async (pg) => { await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await until(async () => await pg.locator(".pcard").count() === 4); if (await pg.locator("button.seg-btn:visible", { hasText: /^Hole$/ }).count()) await pg.locator("button.seg-btn:visible", { hasText: /^Hole$/ }).click(); };
 const gotoHole = async (pg, h) => { for (let i = 0; i < 20; i++) { const c = await holeNo(pg); if (c === h) return true; await pg.getByLabel(c < h ? "Next hole" : "Previous hole").click(); await sleep(150); } return false; };
 const open = async (P, code, hole) => { await P.pg.goto(`${A.base}/#/r/${code}`, { waitUntil: "domcontentloaded" }); await toPlay(P.pg); await until(async () => await pill(P.pg) === "LIVE", 8000); if (hole) await gotoHole(P.pg, hole); };
-const wolfOn = async (pg) => (await pg.locator(".wolfbar .wolf-picks button.on").allInnerTexts()).join(",");
-const bbbOn = async (pg) => (await pg.locator(".bbbbar .bbbrow .wolf-picks button.on").allInnerTexts()).join(",");
+// P16 B-2: the trays above the score bar say short names and carry the full ones for a screen reader; Bingo Bango Bongo asks one point at a time.
+const wolfOn = async (pg) => (await pg.locator(".wolfbar .wolf-picks button.on").evaluateAll((l) => l.map((b) => b.getAttribute("aria-label")))).join(",");
+const wolfIs = (pg) => pg.locator(".wolfbar").getAttribute("aria-label");
+const bbbOn = async (pg) => (await pg.locator(".bbb-keys button").evaluateAll((l) => l.map((b) => b.getAttribute("aria-label").split(": ").pop()).filter((x) => x !== "nobody yet"))).join(",");
+const bbbPick = async (pg, i, name) => { const k = pg.locator(".bbb-keys button").nth(i); if ((await k.getAttribute("aria-expanded")) !== "true") await k.click(); await pg.locator(`.bbbbar .bbbrow button[aria-label="${name}"]`).click(); };
 // P15: the presses are in the Standings list, which the standing in the hole selector opens.
 const sheet = (pg) => pg.locator('[data-testid="standings-sheet"]');
 const openSheet = async (pg) => { if (!(await sheet(pg).count())) { await pg.locator(".hstd-tap:visible").click(); await sheet(pg).waitFor(); } return sheet(pg); };
@@ -83,7 +88,7 @@ try {
   P1.L.mute = true;                                   // from here Sam's phone hears nothing from the round
   await startPress(P1.pg);
   ok(await until(async () => await nassau(code) === "[2]"), `1: the press reaches the round (${await nassau(code)})`);
-  ok(/Press from 2/.test(await pressTxt(P1.pg)) && /^Saving 1/.test(await pill(P1.pg)), `1: Sam's phone shows the press and one change waiting for the round's answer (${await pill(P1.pg)})`);
+  ok(/Press from 2/.test(await pressTxt(P1.pg)) && await until(async () => /^Saving 1/.test(await pill(P1.pg)), 4000), `1: Sam's phone shows the press and one change waiting for the round's answer (${await pill(P1.pg)})`);
   P1.L.cut(); P1.L.mute = false;                      // the socket drops; the app reconnects by itself
   ok(await until(async () => await pill(P1.pg) === "LIVE", 15000), `1: after the reconnect nothing is left waiting (${await pill(P1.pg)})`);
   ok(await nassau(code) === "[2]", `1: the press is still on, once (round holds ${await nassau(code)}; a replayed flip turned it off)`);
@@ -112,9 +117,9 @@ try {
   // ================= 3. a pick made offline is older than another golfer's =================
   await P1.L.goDown();
   ok(await until(async () => /^(···|Saved)/.test(await pill(P1.pg)), 6000), "3: Sam has no signal");
-  await P1.pg.locator(".wolfbar .wolf-picks button", { hasText: "Lone Wolf" }).click();
+  await P1.pg.locator(".wolfbar .wolf-picks button[aria-label='Lone Wolf']").click();
   ok(await wolfOn(P1.pg) === "Lone Wolf", "3: Sam picks Lone Wolf on hole 2, offline");
-  await P2.pg.locator(".wolfbar .wolf-picks button", { hasText: "Cy Bogey" }).click();
+  await P2.pg.locator(".wolfbar .wolf-picks button[aria-label='Cy Bogey']").click();
   ok(await until(async () => (await srv(code)).wolf?.["2"] === "p3"), "3: meanwhile Bo, online, picks Cy; the round has it");
   await P1.L.goUp();
   ok(await until(async () => /Wolf partner on hole 2: Lone Wolf/.test(await barTxt(P1.pg)), 15000), `3: signal back: Sam is told his pick was not saved (${await barTxt(P1.pg)})`);
@@ -132,7 +137,7 @@ try {
   // ================= 6. the phone cannot store a pick =================
   await gotoHole(P1.pg, 3);
   await P1.pg.evaluate(() => { IDBObjectStore.prototype.put = function () { throw new DOMException("quota", "QuotaExceededError"); }; });
-  await P1.pg.locator(".wolfbar .wolf-picks button", { hasText: "Lone Wolf" }).click();
+  await P1.pg.locator(".wolfbar .wolf-picks button[aria-label='Lone Wolf']").click();
   ok(await until(async () => await P1.pg.locator('[data-testid="pick-store-error"]').count() === 1, 5000), "6: storage refuses the write: the golfer is told the pick was not kept");
   ok(/could not store your last pick/.test(await barTxt(P1.pg)) && await until(async () => await wolfOn(P1.pg) === "") && await pill(P1.pg) === "Save error", `6: it is not shown as selected, and the pill reads Save error (${await wolfOn(P1.pg)}, ${await pill(P1.pg)})`);
   await sleep(600); ok((await srv(code)).wolf?.["3"] == null, "6: and nothing was sent");
@@ -163,11 +168,11 @@ try {
   const acctA = await A.acct("Cy Bogey"), acctB = await A.acct("Guest Of Cy");
   const P = await phone(seat(r, "p3"), acctA); const pg = P.pg;
   await open(P, code, 3);
-  ok(/Wolf this hole: Cy Bogey/.test(await pg.locator(".wolfbar").innerText()), "4: Cy, signed in, is the wolf on hole 3");
+  ok(/Wolf this hole: Cy Bogey/.test(await wolfIs(pg)), "4: Cy, signed in, is the wolf on hole 3");
   await P.L.goDown();
   ok(await until(async () => /^(···|Saved)/.test(await pill(pg)), 6000), "4: no signal");
-  await pg.locator(".wolfbar .wolf-picks button", { hasText: "Lone Wolf" }).click();
-  await pg.locator(".bbbbar .bbbrow").nth(0).locator("button", { hasText: "Cy Bogey" }).click();
+  await pg.locator(".wolfbar .wolf-picks button[aria-label='Lone Wolf']").click();
+  await bbbPick(pg, 0, "Cy Bogey");
   ok(await wolfOn(pg) === "Lone Wolf" && await bbbOn(pg) === "Cy Bogey" && await until(async () => await pill(pg) === "Saved · 2 offline", 4000), `4: two picks are held on the phone under Cy's account (${await pill(pg)})`);
   ok(await pg.evaluate((c) => localStorage.getItem(`gs:picks:${c}`), code) === null, "4: nothing is kept under a key that names only the round");
 
@@ -180,7 +185,7 @@ try {
   await P.L.goUp();
   ok(await until(async () => await pill(pg) === "LIVE", 15000), "4: signal back under the other account");
   // prove this socket IS sending for the new account, then that Cy's picks did not go with it
-  await gotoHole(pg, 4); await pg.locator(".wolfbar .wolf-picks button", { hasText: "Sam Golfer" }).click();
+  await gotoHole(pg, 4); await pg.locator(".wolfbar .wolf-picks button[aria-label='Sam Golfer']").click();
   ok(await until(async () => (await srv(code)).wolf?.["4"] === "p1"), "4: the new account's own pick (hole 4) reaches the round");
   { const s = await srv(code); ok(s.wolf?.["3"] == null && s.bbb?.["3"] == null, `4: Cy's two picks were NOT sent under the other account (wolf ${JSON.stringify(s.wolf)} bbb ${JSON.stringify(s.bbb)})`); }
 
@@ -191,7 +196,7 @@ try {
   ok(await wolfOn(pg) === "" && await until(async () => /2 side-game picks .* are kept/.test(await barTxt(pg)), 5000), `4: after reloading the app the picks are still held, not shown as selected (${await wolfOn(pg)} / "${await barTxt(pg)}")`);
   { const s = await srv(code); ok(s.wolf?.["3"] == null && s.bbb?.["3"] == null, "4: and still not sent"); }
   await setAcct(pg, null);                                    // sign out
-  await sleep(300); await gotoHole(pg, 5); await pg.locator(".wolfbar .wolf-picks button", { hasText: "Lone Wolf" }).click();
+  await sleep(300); await gotoHole(pg, 5); await pg.locator(".wolfbar .wolf-picks button[aria-label='Lone Wolf']").click();
   ok(await until(async () => (await srv(code)).wolf?.["5"] === "lone"), "4: signed out, a new pick (hole 5) reaches the round");
   { const s = await srv(code); ok(s.wolf?.["3"] == null && s.bbb?.["3"] == null, "4: Cy's picks were not sent while signed out either"); }
 
@@ -211,7 +216,7 @@ try {
   await open(P, code, 2);
   await P.L.goDown();
   ok(await until(async () => /^(···|Saved)/.test(await pill(pg)), 6000), "5: Di has no signal");
-  await pg.locator(".wolfbar .wolf-picks button", { hasText: "Lone Wolf" }).click();
+  await pg.locator(".wolfbar .wolf-picks button[aria-label='Lone Wolf']").click();
   ok(await wolfOn(pg) === "Lone Wolf" && await until(async () => await pill(pg) === "Saved · 1 offline", 4000), "5: Di's pick is held on the phone");
   { const ws = (await A.mf.dispatchFetch(`${A.base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); ws.send(JSON.stringify({ type: "removePlayer", token: r.adminToken, id: "p4" }));
     ok(await until(async () => !(await srv(code)).players.some((p) => p.id === "p4")), "5: the host removes Di from the round"); ws.close(); }
@@ -222,7 +227,7 @@ try {
   await pg.locator('[data-testid="pick-refused"] button', { hasText: "Dismiss" }).click();
   ok(await until(async () => await barTxt(pg) === "", 5000), "5: dismissed: the notice is gone");
   await pg.reload({ waitUntil: "domcontentloaded" });
-  ok(await until(async () => await pg.locator("nav.tabs button", { hasText: "Play" }).count() === 1) && await barTxt(pg) === "", "5: and it does not come back after a reload");
+  ok(await until(async () => await pg.locator("nav.tabs button", { hasText: "Hole" }).count() === 1) && await barTxt(pg) === "", "5: and it does not come back after a reload");
   ok((await srv(code)).wolf?.["2"] == null && P.dialogs.length === 0, "5: nothing was sent afterwards; no native dialog");
   await P.ctx.close();
 } catch (e) { FAIL++; console.log("  FAIL: aborted (5):", String(e && e.stack || e).slice(0, 600)); }

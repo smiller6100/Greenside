@@ -87,7 +87,7 @@ ok(rob && rob.group === "1" && rob.hcp === 7, `Robin joins Group 1 at 7: ${JSON.
 
 // ================= 2. scramble: the hole view records the team score =================
 const row = (l) => P.pg.locator(".gp-dist .dist-row", { has: P.pg.locator(`span:text-is("${l}")`) }); // the B / C / F distance rows
-await P.pg.locator("nav.tabs button", { hasText: "Play" }).click();
+await P.pg.locator("nav.tabs button", { hasText: "Hole" }).click();
 await P.pg.waitForSelector(".glmap-top", { timeout: 20000 }); await framed(P.pg);
 ok((await txt(P.pg.locator(".gm-hn b"))) === "1", "Pat's hole view opens on hole 1");
 // ---- 3a. green distances on a hole with only a green centre
@@ -103,10 +103,10 @@ ok(await until(async () => (await stateOf(OC)).teamScores?.["2"]?.[1] === 5), "+
 ok(await until(async () => (await txt(P.pg.locator(".glmap-dock .gdk-num b"))) === "5"), "the dock reads the team's 5");
 { const s = await stateOf(OC); ok(Object.keys(s.scores?.[pat.id] || {}).length === 0 && s.teamScores?.["1"] == null, "no individual score was written, and Group 1's ball is untouched"); }
 await shot(P.pg, "rv1_scramble_team_score_390");
-await P.pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click(); await P.pg.locator(".seg-btn, .seg button", { hasText: "Teams" }).first().click();
+await P.pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await P.pg.locator(".oc-seg [data-sec=games]").click(); { const t = P.pg.locator("main.body .seg.wrap:not(.oc-seg) button", { hasText: "Teams" }); if (await t.count()) await t.first().click(); }
 { const board = await until(async () => { const t = await txt(P.pg.locator("main, .body").first()); return /Group 2/.test(t) ? t : null; });
   ok(!!board && board.includes("Scramble Group 2 You Pat Lee · Thru 1 +1 ") && board.includes("Group 1 Robin Vale – "), `the scramble board leads with Group 2's ball: thru 1, +1 (a 5 on the par 4) ("${String(board).slice(0, 160)}")`); }
-await P.pg.locator("nav.tabs button", { hasText: "Play" }).click(); await P.pg.waitForSelector(".glmap-top"); await framed(P.pg);
+await P.pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await P.pg.waitForSelector(".glmap-top"); await framed(P.pg);
 // ---- 3b. a hole with a mapped green outline keeps front / centre / back
 { const cur = Number(await txt(P.pg.locator(".gm-hn b"))); for (let i = cur; i < 2; i++) await P.pg.click(".gm-navbtn[aria-label='next hole']"); for (let i = cur; i > 2; i--) await P.pg.click(".gm-navbtn[aria-label='previous hole']");
   await until(async () => (await txt(P.pg.locator(".gm-hn b"))) === "2"); await framed(P.pg);
@@ -124,13 +124,13 @@ const EC = ev.code;
 const H = await device(null, { [`gs:me:${EC}`]: "p1", [`gs:claimed:${EC}`]: "1", [`gs:creator:${EC}`]: "1", [`gs:admin:${EC}`]: ev.adminToken });
 const hp = H.pg;
 await hp.goto(`${A.base}/#/r/${EC}`, { waitUntil: "domcontentloaded" });
-await hp.locator("nav.tabs button", { hasText: "Play" }).click(); await hp.waitForSelector(".glmap-top", { timeout: 20000 }); await framed(hp);
+await hp.locator("nav.tabs button", { hasText: "Hole" }).click(); await hp.waitForSelector(".glmap-top", { timeout: 20000 }); await framed(hp);
 await hp.locator(".glmap-dock .gdk-num").click();
 ok(await until(async () => Number((await stateOf(EC)).scores?.p1?.[1]) === 4), "setup: Dana scores hole 1 on her everyday round");
 const endRound = async () => { await hp.getByRole("button", { name: "Leave round" }).click(); await hp.locator('[data-testid="leave-sheet"]').getByRole("button", { name: "End round" }).click(); await hp.waitForFunction(() => !/#\/r\//.test(location.hash)); };
 await sleep(600); await endRound();
 ok(await hp.evaluate((c) => localStorage.getItem(`gs:ended:${c}`) === "1", EC), "End round marks the round ended on this phone");
-const onRound = async () => (await until(async () => await hp.locator("nav.tabs button", { hasText: "Play" }).count() === 1 && new RegExp(`#/r/${EC}`).test(hp.url()), 8000)) === true;
+const onRound = async () => (await until(async () => await hp.locator("nav.tabs button", { hasText: "Hole" }).count() === 1 && new RegExp(`#/r/${EC}`).test(hp.url()), 8000)) === true;
 const openHist = async () => { await hp.goto(`${A.base}/#/history`, { waitUntil: "domcontentloaded" }); await hp.locator(".hist-card", { hasText: "Heron Point" }).first().waitFor(); };
 await openHist();
 { const row = hp.locator(".hist-card", { hasText: "Heron Point" }).first(); const rt = await txt(row);
@@ -139,7 +139,7 @@ await openHist();
   await hp.getByRole("button", { name: "Open live view" }).click();
   ok(await onRound(), `"Open live view" opens the round (now at ${hp.url().split("#")[1]}, round tabs ${await hp.locator("nav.tabs").count()})`);
   ok(await hp.locator('[data-testid="join-sheet"]').count() === 0 && await hp.evaluate((c) => localStorage.getItem(`gs:me:${c}`), EC) === "p1", "it opens with Dana's seat (no join sheet)");
-  await hp.locator("nav.tabs button", { hasText: "Play" }).click(); await hp.waitForSelector(".glmap-top", { timeout: 20000 }); await framed(hp);
+  await hp.locator("nav.tabs button", { hasText: "Hole" }).click(); await hp.waitForSelector(".glmap-top", { timeout: 20000 }); await framed(hp);
   ok((await txt(hp.locator(".gm-hn b"))) === "2", "the reopened round resumes on her next hole (2)");
   await hp.click(".gm-navbtn[aria-label='previous hole']"); await until(async () => (await txt(hp.locator(".gm-hn b"))) === "1");
   ok(await until(async () => (await txt(hp.locator(".glmap-dock .gdk-num b"))) === "4"), "and hole 1 shows the 4 she scored");

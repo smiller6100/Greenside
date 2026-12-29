@@ -109,7 +109,7 @@ async function startRound(pg) {
 
 const goHole = async (pg, n) => { for (let i = 1; i < n; i++) { await pg.getByRole("button", { name: "Next hole" }).click(); await pg.waitForTimeout(120); } await pg.waitForTimeout(500); };
 const holeText = (pg) => pg.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
-const diagram = async (pg) => { const play = pg.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.waitForTimeout(600);
+const diagram = async (pg) => { const play = pg.getByRole("button", { name: /^Hole$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.waitForTimeout(600);
   const sw = pg.getByRole("button", { name: /Diagram/i }).first(); if (await sw.isVisible().catch(() => false)) await sw.click(); };
 
 
@@ -254,7 +254,7 @@ const signInUi = async (pg, user) => { if (!/#\/profile/.test(pg.url())) await p
   const RA = await mkRound(PA), RB = await mkRound(PB);
   const pinKeys = (pg) => pg.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("gs:mypins:")).sort());
   // the hole view for hole 1: "capture" = not mapped for this viewer (place the green); "mapped" = this viewer has a hole to play
-  const holeMode = async (pg, code, who) => { await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load" }); const play = pg.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 15000 }); await pg.waitForTimeout(600);
+  const holeMode = async (pg, code, who) => { await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load" }); const play = pg.getByRole("button", { name: /^Hole$/ }).last(); await play.waitFor({ timeout: 15000 }); await pg.waitForTimeout(600);
     const sheet = pg.locator(".m9-sheet"); // first visit to a round: "Join this round" — take the seat with this golfer's name, or watch
     if (await sheet.isVisible().catch(() => false)) { const seat = sheet.locator("button", { hasText: who || "\u0000" }).first(); if (who && await seat.isVisible().catch(() => false)) await seat.click(); else await sheet.getByRole("button", { name: /Just watching/ }).click(); await sheet.waitFor({ state: "hidden", timeout: 8000 }).catch(() => {}); }
     await play.click();

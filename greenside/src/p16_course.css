@@ -4,14 +4,14 @@
    respected and can be tested. Sizes the map must know (--oc-top, --oc-nav-h, --oc-nav-w) are measured, never assumed. */
 
 /* ---- the page: header and floating navigation (Scorecard, and a hole that has no map) ---- */
-.frame { --oc-base: calc(17px + max(2px, var(--sa-b) - 14px)); }        /* where the lowest control stands: above the map credit and the home indicator */
+.frame { --oc-base: calc(17px + max(2px, var(--sa-b))); }        /* where the lowest control stands: above the map credit and the home indicator */
 .oc-head { flex: 0 0 auto; }
 .oc-head > .topbar { padding: calc(8px + var(--sa-t)) calc(12px + var(--sa-r)) 2px calc(16px + var(--sa-l)); gap: 8px; }
 .oc-head .topbar-right { flex: 0 0 auto; }
 .oc-head .live { margin-left: auto; min-width: 0; text-align: right; }
-.tabs.oc-nav { position: sticky; z-index: 6; bottom: calc(6px + max(2px, var(--sa-b) - 14px)); align-self: center; box-sizing: border-box; width: min(410px, calc(100% - 16px)); margin: auto 0 8px; padding: 3px;
+.tabs.oc-nav { position: sticky; z-index: 6; bottom: max(8px, var(--sa-b)); align-self: center; box-sizing: border-box; width: min(410px, calc(100% - 16px)); margin: auto 0 8px; padding: 3px;
   border: 0; border-radius: 16px; background: var(--map-overlay); -webkit-backdrop-filter: var(--map-overlay-blur); backdrop-filter: var(--map-overlay-blur); box-shadow: 0 6px 22px rgba(0,0,0,.35); }
-.tabs.oc-nav button { min-width: 0; min-height: 44px; padding: 3px 4px; border-radius: 13px; color: rgba(255,255,255,.8); font-size: 11px; }
+.tabs.oc-nav button { min-width: max-content; min-height: 44px; padding: 3px 4px; border-radius: 13px; color: rgba(255,255,255,.8); font-size: 11px; }
 .tabs.oc-nav button svg { color: inherit; }
 .tabs.oc-nav button.on { background: rgba(255,255,255,.17); color: #fff; font-weight: 800; box-shadow: inset 0 0 0 1px rgba(255,255,255,.28); }
 .tabs.oc-nav button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
@@ -65,7 +65,7 @@
 .glmap-tray > * { pointer-events: auto; }
 .hx[data-fill] .shots-sheet { bottom: calc(100% - var(--gm-dock-t, 80%) + 6px); max-width: 560px; margin: 0 auto; box-sizing: border-box; }
 /* the credit for the picture and the map: the last line of the screen, always readable, never covered */
-.hx[data-fill] .glmap-attrib { left: 50%; right: auto; bottom: max(2px, calc(var(--sa-b) - 14px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 8px - var(--sa-l) - var(--sa-r)); box-sizing: border-box; padding: 0 6px; border-radius: 6px; background: rgba(10,13,17,.6); line-height: 13px; }
+.hx[data-fill] .glmap-attrib { left: 50%; right: auto; bottom: max(2px, var(--sa-b)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 8px - var(--sa-l) - var(--sa-r)); box-sizing: border-box; padding: 0 6px; border-radius: 6px; background: rgba(10,13,17,.6); line-height: 13px; }
 .glmap-attrib { bottom: 0; }
 
 /* what a hole asks for: a game's pick, a note, a sponsor. One line where one line is enough */
@@ -91,7 +91,6 @@ button.oc-ready { min-height: 48px; padding: 6px 14px; border: 0; border-radius:
 /* wide enough for the hole to stand beside the mark and the buttons: tablets, desktops, a phone on its side */
 @media (min-width: 720px), (orientation: landscape) and (max-height: 500px) {
   .hx[data-fill] .glmap-top { top: calc(8px + var(--sa-t)); left: calc(112px + var(--sa-l)); right: calc(150px + var(--sa-r)); }
-  .hx[data-fill] .glmap-tot { top: calc(60px + var(--sa-t)); }
   .frame:has(.hx[data-fill]) .oc-notices { margin-top: 14px; }
 }
 @media (min-width: 1100px) and (min-height: 501px) {
@@ -109,11 +108,13 @@ button.oc-ready { min-height: 48px; padding: 6px 14px; border: 0; border-radius:
   .frame:has(.hx[data-fill]) .oc-head .live { position: absolute; right: calc(8px + var(--sa-r)); top: calc(56px + var(--sa-t)); height: 32px; z-index: 1; }
   .frame:has(.hx[data-fill]):has(.oc-head .live) .glmap-tot { top: calc(94px + var(--sa-t)); }
   .hx[data-fill] .hx-info, .hx[data-fill] .shots-sheet { max-height: calc(100% - 130px); overflow-y: auto; }
-  /* no imagery: beside the hole, under the totals, never over the header */
-  .hx[data-fill] .gsl-imgchip { left: auto; right: calc(8px + var(--sa-r)); transform: none; top: auto; bottom: 26px; width: 118px; flex-direction: column; align-items: stretch; text-align: center; white-space: normal; border-radius: 14px; padding: 5px 6px; gap: 2px; font-size: 12px; line-height: 1.15; }
+  /* no imagery: over the score bar, beside the hole; the match on two lines when one is too narrow */
+  .hx[data-fill] .gsl-imgchip { left: auto; right: calc(8px + var(--sa-r)); transform: none; top: auto; bottom: calc(100% - var(--gm-dock-t, 100%) + 8px); max-width: 204px; white-space: normal; border-radius: 14px; font-size: 12px; line-height: 1.2; }
+  .hx[data-fill] .glmap-top .hstd-l { flex-wrap: wrap; line-height: 1.2; }
 }
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 760px) { .hx[data-fill] .glmap-top .hstd-g { display: none; } }
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 600px) {
-  .frame:has(.hx[data-fill]) > .oc-nav button { width: 46px; justify-content: center; } .frame:has(.hx[data-fill]) > .oc-nav button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .frame:has(.hx[data-fill]) > .oc-nav button { width: 46px; min-width: 0; justify-content: center; } .frame:has(.hx[data-fill]) > .oc-nav button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 359px) { .hx[data-fill] .glmap-attrib { padding: 0 3px; } .frame:has(.hx[data-fill]) .oc-head .live { font-size: 11px; padding: 0 8px; } }
 .frame:has(.hx[data-fill]) .oc-head .mark { --logo-ink: #fff; --logo-accent: #8fb4ea; --logo-flag: #a9d1ff; }

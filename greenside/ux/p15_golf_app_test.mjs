@@ -27,7 +27,7 @@ const score = async (code, sc) => { const ws = new WebSocket(base.replace("http"
 const P = (...names) => names.map((name, i) => ({ id: "p" + (i + 1), name, hcp: 8 })), FOUR = P("Sam Miller", "Bruce Hale", "Cy Moreau", "Di Larsen");
 const round = async (b, sc) => { const r = await api("/api/round", null, { name: "Saturday", courseName: "Compass Golf Club", customCard: { reason: "test scorecard" }, lat: LAT, lng: LNG, teeName: "White", course, formats: { net: true }, handicapMode: "perHole", players: FOUR, ...b }); if (sc) await score(r.code, sc); return r; };
 const seat = (r, pid = "p1") => ({ [`gs:me:${r.code}`]: pid, [`gs:claimed:${r.code}`]: "1", [`gs:creator:${r.code}`]: "1", [`gs:admin:${r.code}`]: r.adminToken });
-const play = async (pg, r, sel = ".glmap-top") => { await pg.goto(`${base}/#/r/${r.code}`); await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.locator(sel).waitFor(); };
+const play = async (pg, r, sel = ".glmap-top") => { await pg.goto(`${base}/#/r/${r.code}`); await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await pg.locator(sel).waitFor(); };
 const line = async (pg) => (await pg.locator('[data-testid="hole-standing"] .hstd-l').innerText()).replace(/\s+/g, " ").trim(), says = (pg, want) => until(async () => (await line(pg).catch(() => "")) === want);
 const next = (pg) => pg.locator(".glmap-top").getByRole("button", { name: "next hole" }).click(), holeIs = (pg, n) => until(async () => new RegExp(`HOLE\\s*${n}\\b`, "i").test(await pg.locator(".glmap-top").innerText()));
 // everything about how the line sits: one line high, inside the card, its own number whole, nothing over the arrows

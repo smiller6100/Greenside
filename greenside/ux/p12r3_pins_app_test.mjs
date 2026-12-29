@@ -100,7 +100,7 @@ const HOLE_JS = `(() => { const t = (document.querySelector(".glmap-top .gm-hn b
 const holeNo = (pg) => pg.evaluate(HOLE_JS);
 // open the round, take the seat (or watch), open the hole view, and walk to hole n; returns the mode of that hole
 const openHole = async (pg, code, who, n) => {
-  await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load" }); await pg.reload({ waitUntil: "load" }); const play = pg.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 15000 }); await pg.waitForTimeout(500);
+  await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load" }); await pg.reload({ waitUntil: "load" }); const play = pg.getByRole("button", { name: /^Hole$/ }).last(); await play.waitFor({ timeout: 15000 }); await pg.waitForTimeout(500);
   const sheet = pg.locator(".m9-sheet");
   if (await sheet.isVisible().catch(() => false)) { const seat = sheet.locator("button", { hasText: who || "\u0000" }).first(); if (who && await seat.isVisible().catch(() => false)) await seat.click(); else await sheet.getByRole("button", { name: /Just watching/ }).click(); await sheet.waitFor({ state: "hidden", timeout: 8000 }).catch(() => {}); }
   await play.click(); await modeNow(pg);
@@ -130,7 +130,7 @@ const overflowX = (pg) => pg.evaluate(() => document.documentElement.scrollWidth
   const p0 = await c0.newPage(); p0.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 200)); });
   await p0.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
   const fired = await p0.waitForFunction(() => typeof window.__linkAt === "number", null, { timeout: 10000 }).then(() => true).catch(() => false);
-  const opened = await p0.getByRole("button", { name: /^Play$/ }).last().waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
+  const opened = await p0.getByRole("button", { name: /^Hole$/ }).last().waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
   ok(fired && opened && new RegExp(`#/r/${RB}$`).test(p0.url()), `a round link arriving during start-up opens the round (link fired ${fired}, round open ${opened}, at ${p0.url().replace(base, "")})`);
   await c0.close();
 }

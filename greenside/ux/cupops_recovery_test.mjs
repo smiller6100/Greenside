@@ -156,8 +156,8 @@ async function gotoCard(pg, reload = false, code = C) {
   await pg.waitForFunction((c) => !!localStorage.getItem("gs:cup:" + c + ":ptoken"), code, { timeout: 8000 }).catch(() => {});
   await pg.waitForTimeout(400);
   await pg.click(".cuph-next").catch(() => {});
-  await pg.waitForSelector(".hx-seg", { timeout: 8000 }).catch(() => {});
-  await pg.locator(".hx-seg .seg-btn", { hasText: "Scorecard" }).click().catch(() => {});
+  await pg.waitForSelector(".oc-nav", { timeout: 8000 }).catch(() => {});
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click().catch(() => {});
   await pg.waitForTimeout(500);
 }
 const ED = ".score-editor";
@@ -475,7 +475,7 @@ if (run("J")) {
   await switchTo(pg, ALEXACC); await pg.waitForTimeout(1500);
   ok(await lsGet(pg, `gs:cup:${C2}:ptoken`) !== samTok, "J: Sam's seat credential is no longer the active credential for the Cup");
   ok(JSON.parse(await lsGet(pg, `gs:cupseat:${SAM.accountId}:${C2}`) || "{}").ptoken === samTok, "J: ... it is kept for Sam (per-account stash), not deleted");
-  await pg.locator(".hx-seg .seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(400);   // the match view remounted for Alex
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(400);   // the match view remounted for Alex
   const note = await pg.locator(".mv-cardnote").first().innerText().catch(() => "");
   ok(/Watching live/.test(note), `J: the screen rebinds at once: Alex isn't in this match, so it is read-only ("${note}")`);
   ok(await pg.locator("button.scard-tap").count() === 0 && await pg.locator(ED).count() === 0, "J: no score editor or editable cell for Alex");

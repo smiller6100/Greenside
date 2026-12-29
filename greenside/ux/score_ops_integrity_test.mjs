@@ -125,7 +125,7 @@ async function gotoCard(pg, reload = false) {
   await pg.waitForTimeout(400);
   await pg.click(".cuph-next").catch(() => {});
   await pg.waitForSelector(".hx-seg", { timeout: 8000 }).catch(() => {});
-  await pg.locator(".hx-seg .seg-btn", { hasText: "Scorecard" }).click().catch(() => {});
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click().catch(() => {});
   await pg.waitForTimeout(500);
 }
 const cellBtn = (pg, h, who = "Sam") => pg.locator(`button.scard-tap[aria-label^="Edit Hole ${h}, ${who}"]`).first();
@@ -171,11 +171,11 @@ console.log("A1 score-operation integrity (running app, real backend, failure in
   // refresh while pending (acks still dropped): the op is restored from IndexedDB and stays pending
   await gotoCard(pg, true); await pg.waitForTimeout(1200);
   ok(/\bpend\b/.test(await cellTd(pg, 4).getAttribute("class") || ""), "1: after a refresh the cell is still pending (restored from the durable outbox)");
-  ok(/Saving 1 change/.test(await pg.locator(".cup-saving").innerText().catch(() => "")), "1: the match banner shows 1 change still saving");
+  ok(/^Saving 1\u2026$/.test((await pg.locator(".oc-head .live").innerText().catch(() => "")).trim()), "1: the header says 1 change is still saving"); // P16 B-2: one status in the header, only while there is something to say
   // reconnect with acks flowing: replay -> duplicate ack -> cleared, applied once
   INJ.dropAcks = false; killSockets(); await pg.waitForTimeout(3500);
   ok(!/\bpend\b/.test(await cellTd(pg, 4).getAttribute("class") || ""), "1: after reconnect the replay's duplicate ack clears the pending state");
-  ok(await pg.locator(".cup-saving").count() === 0, "1: no 'saving' banner remains");
+  ok(await pg.locator(".oc-head .live").count() === 0, "1: and says nothing once it is saved");
   ok(await cupScore(4) === 3, "1: authoritative value still 3 (applied once)");
   await cellBtn(pg, 4).click(); await pg.waitForTimeout(300);
   ok(await chip(pg, "Strokes") === "saved", "1: reopening the cell shows Strokes: Saved");
@@ -188,7 +188,8 @@ console.log("A1 score-operation integrity (running app, real backend, failure in
 {
   const { ctx, pg, errs } = await openCup();
   await goOffline(ctx, pg);
-  ok(/kept on this device and sent when you're back/.test(await pg.locator(".cup-conn").first().innerText().catch(() => "")), "2: offline banner promises only what the durable outbox delivers");
+  await pg.locator(".oc-head .live").waitFor({ timeout: 6000 }).catch(() => {});
+  ok((await pg.locator(".oc-head .live").innerText().catch(() => "")).trim() === "Offline" && /kept on this device and sent when you're back/.test(await pg.locator(".oc-head .live").getAttribute("title").catch(() => "")), "2: the offline status promises only what the durable outbox delivers");
   await cellBtn(pg, 10).click(); await pg.waitForTimeout(300);
   await pg.locator(`${ED} button[aria-label='set score 5']`).click(); await pg.waitForTimeout(250);
   await pg.locator(`${ED} .se-pq button[aria-label='2 putts']`).click(); await pg.waitForTimeout(250);
@@ -204,7 +205,7 @@ console.log("A1 score-operation integrity (running app, real backend, failure in
   await pg.locator(`${ED} button[aria-label='set score 6']`).click(); await pg.waitForTimeout(300);
   await pg.locator(`${ED} .cell-done`).click(); await pg.waitForTimeout(300);
   ok(/\bpend\b/.test(await cellTd(pg, 10).getAttribute("class") || "") && /\bpend\b/.test(await cellTd(pg, 11).getAttribute("class") || ""), "2: both holes keep their pending badge after switching holes + closing");
-  ok(/4 changes saved on this device/.test(await pg.locator(".cup-pendnote").innerText().catch(() => "")), `2: the banner counts every queued change (${await pg.locator(".cup-pendnote").innerText().catch(() => "")})`);
+  ok(/^Saved \u00b7 4 offline$/.test((await pg.locator(".oc-head .live").innerText().catch(() => "")).trim()), `2: the header counts every queued change (${await pg.locator(".oc-head .live").innerText().catch(() => "")})`);
   await shot(pg, "cup_card_offline_pending");
   ok(await cupScore(10) == null && await cupScore(11) == null, "2: nothing reached storage while offline");
   await goOnline(ctx); await pg.waitForTimeout(4500);
@@ -348,8 +349,8 @@ adm.ws.close();
   const pg = await ctx.newPage(); pg.setDefaultTimeout(6000);
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e).slice(0, 160)));
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1200);
-  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
-  await pg.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(600);
+  await pg.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {});
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(600);
   const rstate = async () => { const r = await get(`/api/round/${code}`); return r.state || r; };
   // offline entry
   await goOffline(ctx, pg);

@@ -76,7 +76,7 @@ let taps = 0; const tap = async (loc) => { await loc.click(); taps++; await slee
 // ---- 1. the owner's sequence ----
 const A = await device(); const pg = A.pg;
 await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded" }); await sleep(1200);
-await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await sleep(900);
+await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await sleep(900);
 const me = () => pg.locator(".cards .pcard", { hasText: "Sam Rivera" }).first();
 ok(await pg.locator(".glmap-dock").count() === 0 && await me().count() === 1, "1: with no hole map, the hole view shows the card strip");
 ok(await me().locator(".s9-fwpick button").count() === 3, "1: the card strip offers Left · Hit · Right (was hit / miss only)");
@@ -93,7 +93,7 @@ let st = await srvStats();
 ok(st[2]?.fir === false && st[2]?.fwMiss === "L", `1: hole 2 missed LEFT reached the server from the strip (${JSON.stringify(st[2])})`);
 // the map arrives: holes 4-8 on the dock
 mapMode.on = true; await pg.reload({ waitUntil: "domcontentloaded" }); await sleep(1500);
-await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
+await pg.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {});
 await pg.waitForSelector(".glmap-dock", { timeout: 15000 }).catch(() => {});
 await pg.waitForFunction(() => !document.querySelector(".glmap-framing"), null, { timeout: 15000 }).catch(() => {});
 ok(await pg.locator(".glmap-dock").count() === 1, "1: the map dock is up after the reload");
@@ -114,8 +114,8 @@ ok(dirs(await localStats(pg)) === "LR", "1: local History copy keeps both direct
 // reload, then Scorecard editor edits on the two missed holes
 await pg.reload({ waitUntil: "domcontentloaded" }); await sleep(1500);
 ok(dirs(await localStats(pg)) === "LR", "1: after reload, both directions are still there");
-await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {}); await sleep(500);
-await pg.locator(".seg button, .seg-btn", { hasText: "Scorecard" }).first().click(); await sleep(700);
+await pg.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {}); await sleep(500);
+await pg.locator(".oc-nav button", { hasText: "Scorecard" }).first().click(); await sleep(700);
 const editCell = async (cell, fn) => { await pg.locator(`[data-cell='${cell}']`).first().click(); await pg.waitForSelector(".score-editor"); await sleep(250); await fn(); await sleep(500); await pg.locator(".score-editor button[aria-label='Close']").click(); await sleep(350); };
 await editCell("0:1", async () => {
   ok(await pg.locator(".score-editor .se-fw button[aria-label='missed left']").getAttribute("aria-pressed") === "true", "1: the editor shows hole 2 as missed left");
@@ -127,7 +127,7 @@ await sleep(800);
 st = await srvStats();
 ok(dirs(st) === "LR" && st[2]?.putts === 1 && st[5]?.putts === 2, `1: score + putts edits keep both directions (${JSON.stringify([st[2], st[5]])})`);
 // offline: change putts on hole 8, then reconnect
-await pg.locator(".seg button, .seg-btn", { hasText: "Hole" }).first().click(); await sleep(600);
+await pg.locator(".oc-nav button", { hasText: "Hole" }).first().click(); await sleep(600);
 await pg.waitForSelector(".glmap-dock", { timeout: 15000 }).catch(() => {});
 for (let i = 0; i < 18 && (await holeNow()) !== 8; i++) await pg.click(await holeNow() > 8 ? ".gm-navbtn[aria-label='previous hole']" : ".gm-navbtn[aria-label='next hole']").catch(() => {});
 ok(await holeNow() === 8, `1: back on hole 8 in the hole view (${await holeNow()})`);

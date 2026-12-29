@@ -112,12 +112,12 @@ for (const ap of ["coastal", "apex", "lowpower"]) for (const [w, h] of [[390, 84
   await pg.locator(".glmap-dock").waitFor({ timeout: 15000 }).catch(() => {}); await pg.locator(".glmap-tot, .gmt").first().waitFor({ timeout: 15000 }).catch(() => {}); await sleep(1200);
   const fill = await pg.evaluate(() => { const c = document.querySelector(".glmap-canvas"); if (!c) return null; const b = c.getBoundingClientRect(); const nav = document.querySelector("nav.tabs")?.getBoundingClientRect(); return { h: Math.round(b.height), bottom: Math.round(b.bottom), navTop: nav ? Math.round(nav.top) : innerHeight, scroll: document.scrollingElement.scrollHeight - innerHeight }; });
   ok(!!fill && fill.h > (h < 600 ? 220 : 300) && fill.scroll <= 1, `${tag}: hole map fills the view, no page scroll (${JSON.stringify(fill)})`);
-  ok(!!fill && fill.bottom >= fill.navTop - 2, `${tag}: nothing between the map and the bottom navigation (map bottom ${fill && fill.bottom}, nav ${fill && fill.navTop})`);
+  ok(!!fill && fill.bottom === h && fill.h === h, `${tag}: the map is the whole screen, under the floating navigation (map ${fill && fill.h} to ${fill && fill.bottom}, nav ${fill && fill.navTop})`); // P16 B-2
   const tot = await pg.locator(".glmap-tot, .gmt").first().isVisible().catch(() => false);
   ok(tot, `${tag}: totals card visible on the map`);
-  if (ap === "lowpower") { const fx = await pg.evaluate(() => [...document.querySelectorAll(".glmap-dock, .glmap-tot, .gmt")].map((e) => { const cs = getComputedStyle(e); return (cs.backdropFilter || cs.webkitBackdropFilter || "none"); })); ok(fx.every((f) => !f || f === "none"), `${tag}: no backdrop blur on map overlays in low power (${fx.join(",")})`); }
+  if (ap === "lowpower") { const fx = await pg.evaluate(() => [...document.querySelectorAll(".glmap-dock, .glmap-tot, .gmt, .oc-nav, .oc-head .mark, .oc-head .topbar-right")].map((e) => { const cs = getComputedStyle(e); return (cs.backdropFilter || cs.webkitBackdropFilter || "none"); })); ok(fx.every((f) => !f || f === "none"), `${tag}: no backdrop blur on map overlays in low power (${fx.join(",")})`); }
   await pg.screenshot({ path: join(OUT, `hole_${tag}.png`) });
-  await pg.locator("main.body .seg .seg-btn").nth(1).click().catch(() => {}); await sleep(600);
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await sleep(600);
   ok(await pg.locator(".scard").isVisible().catch(() => false), `${tag}: Full Card shows`);
   await pg.screenshot({ path: join(OUT, `scorecard_${tag}.png`) });
   await ctx.close();

@@ -183,7 +183,7 @@ async function open(kind, { width = 390, height = 844, appearance = "coastal", f
   if (kind !== "cup") {
     await pg.goto(`${base}/#/r/${rcode}`, { waitUntil: "domcontentloaded", timeout: 20000 });
     await pg.waitForTimeout(700);
-    await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
+    await pg.locator("nav.tabs button", { hasText: "Hole" }).click().catch(() => {});
     await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {}); await framed(pg);
   } else {
     const C = CUPS[format].C;
@@ -204,7 +204,7 @@ async function goHole(pg, hole) {
   for (let i = cur; i < hole; i++) { await pg.click(".gm-navbtn[aria-label='next hole']").catch(() => {}); await pg.waitForTimeout(40); }
   for (let i = cur; i > hole; i--) { await pg.click(".gm-navbtn[aria-label='previous hole']").catch(() => {}); await pg.waitForTimeout(40); }
 }
-const waitOnline = (pg) => pg.waitForFunction(() => !document.querySelector(".frame.hx-cup > .cup-conn"), null, { timeout: 8000 }).catch(() => {});
+const waitOnline = (pg) => pg.waitForFunction(() => document.querySelector(".oc-head .topbar")?.dataset.sync === "live", null, { timeout: 8000 }).catch(() => {});
 
 // ======================= O5-05 camera probe =======================
 // Projects THIS hole's tee + green (as served) through the live MapLibre camera; reports the visible map band
@@ -333,7 +333,7 @@ async function orientationSuite(kind, format) {
 // surface; any two that are not nested may not intersect. Cards may not intersect each other; atoms may not escape
 // their card or the viewport; clipped text must end in an ellipsis (never cut mid-glyph).
 const overlaps = (pg) => pg.evaluate(() => {
-  const CARDS = [".hx-mstat", ".hx-seg", ".glmap-top", ".glmap-panel", ".glmap-tot", ".glmap-dock", ".glmap-gear", ".glmap-attrib", ".frame.hx-cup > .cup-conn", ".frame.hx-cup > .cup-saveerr"];
+  const CARDS = [".oc-head .mark", ".oc-head .topbar-right", ".oc-nav", ".hx-mstat", ".oc-seg", ".glmap-top", ".glmap-panel", ".glmap-tot", ".glmap-dock", ".glmap-gear", ".glmap-attrib", ".oc-head .live", ".frame.hx-cup .cup-conn", ".frame.hx-cup .cup-saveerr"];
   const vw = document.documentElement.clientWidth, vh = innerHeight;
   const vis = (el) => { if (!(el instanceof Element)) return false; const cs = getComputedStyle(el); if (cs.display === "none" || cs.visibility === "hidden" || +cs.opacity === 0) return false; const r = el.getBoundingClientRect(); return r.width > 0.5 && r.height > 0.5; };
   const nm = (el) => (el.tagName || "").toLowerCase() + (typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : el.className && el.className.baseVal ? "." + el.className.baseVal.split(/\s+/)[0] : "");
@@ -407,19 +407,19 @@ const setInsets = (pg, ins) => pg.evaluate((ins) => {
   let st = document.getElementById("__o5sa"); if (!st) { st = document.createElement("style"); st.id = "__o5sa"; document.head.appendChild(st); }
   st.textContent = ins ? `:root{--sa-t:${ins.t}px !important;--sa-r:${ins.r}px !important;--sa-b:${ins.b}px !important;--sa-l:${ins.l}px !important}` : "";
 }, ins);
-async function shapeChecks(label, pg, { open = false, big = false } = {}) {
+async function shapeChecks(label, pg, { big = false } = {}) {
   const m = await pg.evaluate(() => {
     const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
-    return { vw: document.documentElement.clientWidth, vh: innerHeight, sh: document.documentElement.scrollHeight, head: r(".hx-mstat"), top: r(".glmap-top"), tot: r(".glmap-tot"), canvas: r(".glmap-canvas"), attrib: r(".glmap-attrib"), dock: r(".glmap-dock"),
+    return { vw: document.documentElement.clientWidth, vh: innerHeight, sh: document.documentElement.scrollHeight, head: r(".hstd"), nav: r(".oc-nav"), top: r(".glmap-top"), tot: r(".glmap-tot"), canvas: r(".glmap-canvas"), attrib: r(".glmap-attrib"), dock: r(".glmap-dock"),
       editor: !!document.querySelector(".editwrap"), right: !!document.querySelector(".glmap-right, .gm-total") };
   });
   ok(m.sh <= m.vh + 1, `${label}: no page scroll (${m.sh}/${m.vh})`);
-  ok(!!m.canvas && Math.abs(m.canvas.b - m.vh) <= 1 && !!m.attrib && Math.abs(m.attrib.b - m.vh) <= 1, `${label}: full-height map to the screen bottom, nothing below it`);
-  ok(!!m.tot && m.tot.r >= m.vw - 64 && !!m.top && m.tot.t >= m.top.b - 0.5 && m.tot.t <= m.top.b + 16, `${label}: totals card top-right under the hole header`);
-  ok(!!m.canvas && !!m.head && m.canvas.h >= Math.min(280, m.vh * 0.42), `${label}: the map keeps the height (${Math.round(m.canvas?.h || 0)}px; banner ${Math.round(m.head?.h || 0)}px)`);
-  // compact: <= 150px (120 in landscape) at default text; larger text may grow it to 32% of the screen height
-  const budget = Math.max(m.vh < 500 ? 120 : 150, big ? m.vh * 0.32 : 0);
-  if (!open) ok(!!m.head && m.head.h <= budget, `${label}: banner stays compact (${Math.round(m.head?.h || 0)}px <= ${Math.round(budget)})`);
+  ok(!!m.canvas && Math.abs(m.canvas.t) <= 1 && Math.abs(m.canvas.b - m.vh) <= 1 && !!m.attrib && m.attrib.b <= m.vh + 0.5 && !!m.nav && m.nav.b <= m.vh + 0.5, `${label}: the map is the whole screen, with the attribution and the navigation on it`); // P16 B-2
+  ok(!!m.tot && m.tot.r >= m.vw - 64 && !!m.top && m.tot.t <= m.top.b + 16 && (m.tot.t >= m.top.b - 0.5 || m.tot.l >= m.top.r), `${label}: totals card top-right, under the hole panel or (on a phone on its side) beside it`);
+  // P16 B-2: the match banner is gone from the hole; what is left of it is one line in the hole panel. It was held to
+  // 150px at default text; the whole hole panel, line included, is held to 96 (64 on a phone on its side, where the line
+  // stands beside the hole number and may take two).
+  ok(!!m.head && !!m.top && (m.vh < 500 || m.head.h <= (big ? 60 : 24)) && m.top.h <= (big ? Math.max(120, m.vh * 0.32) : m.vh < 500 ? 64 : 96), `${label}: the match is one line in the hole panel (line ${Math.round(m.head?.h || 0)}px, panel ${Math.round(m.top?.h || 0)}px)`);
   ok(!m.right && !m.editor, `${label}: no side rail, no editor open`);
 }
 const MATRIX = QUICK ? [[390, 844], [320, 568]] : [[320, 568], [375, 667], [390, 844], [430, 932]];
@@ -432,7 +432,7 @@ async function bannerSuite(format, appearance) {
     const bad = await overlaps(pg);
     ok(bad.length === 0, `${label}: no overlap (${bad.slice(0, 5).join(" | ")})`);
     if (bad.length) fails.push(label);
-    await shapeChecks(label, pg, { open, big });
+    if (!open) await shapeChecks(label, pg, { big });
   };
   for (const [w, h] of MATRIX) {
     await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(350);
@@ -449,8 +449,9 @@ async function bannerSuite(format, appearance) {
   }
   // the match details disclosure, opened, still overlap-free
   await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(250);
-  await pg.click(".hx-ms-tap").catch(() => {}); await check(`banner ${format} ${appearance} details open`, { open: true });
-  await pg.click(".hx-ms-tap").catch(() => {});
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); // P16 B-2: the match's details are on the Scorecard
+  await pg.click(".hx-ms-tap"); await check(`banner ${format} ${appearance} details open`, { open: true });
+  await pg.click(".hx-ms-tap"); await pg.locator(".oc-nav button", { hasText: "Hole" }).click(); await pg.waitForTimeout(300);
   // notch safe areas: portrait (47 top, 34 home indicator) and landscape (47 sides, 21 bottom)
   await setInsets(pg, { t: 47, r: 0, b: 34, l: 0 }); await check(`banner ${format} ${appearance} 390x844 notch insets`);
   if (appearance === "coastal") {
@@ -513,7 +514,7 @@ if (want("audit")) {
 // (b) the Cup hub's header actions are 44px targets that don't touch each other or the title
 if (want("audit")) for (const w of [320, 390]) {
   const { ctx, pg } = await open("cup", { format: "singles", width: w });
-  await pg.click(".hx-ms-back").catch(() => {}); await pg.waitForSelector(".cupx .cup-head-btns", { timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(400);
+  await pg.locator(".oc-nav button", { hasText: "Leave" }).click(); await pg.waitForSelector(".cupx .cup-head-btns", { timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(400);
   const bs = await pg.evaluate(() => { const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
     return { btns: [...document.querySelectorAll(".cupx > .dash-head .cup-head-btns > button")].map(r), h2: (() => { const e = document.querySelector(".cupx > .dash-head > h2"); return e ? r(e) : null; })() }; });
   ok(bs.btns.length >= 2 && bs.btns.every((b) => b.w >= 44 && b.h >= 44), `${w}px Cup hub header actions are >= 44x44 (${bs.btns.map((b) => `${Math.round(b.w)}x${Math.round(b.h)}`).join(", ")})`);
@@ -529,7 +530,7 @@ if (want("audit")) {
   await sleep(500); try { ws.close(); } catch {}
   for (const ap of ["coastal", "apex", "lowpower"]) {
     const { ctx, pg } = await open("everyday", { appearance: ap, hole: 1 });
-    await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click().catch(() => {});
+    await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.locator(".oc-seg [data-sec=net]").click();
     await pg.waitForSelector(".row.lead", { timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(400);
     const cr = await pg.evaluate(() => {
       const rgb = (s) => { const k = s.match(/color\(srgb ([^)]+)\)/); if (k) { const p = k[1].split(/[ /]+/).filter(Boolean).map(Number); return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p.length > 3 ? p[3] : 1 }; }

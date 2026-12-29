@@ -46,12 +46,17 @@ const card = PARS.map((par, i) => ({ num: i + 1, par, yards: par === 3 ? 170 : p
 const players = [{ id: "p1", name: "Sam Golfer", hcp: 10 }, { id: "p2", name: "Bo Birdie", hcp: 4 }, { id: "p3", name: "Cy Bogey", hcp: 18 }, { id: "p4", name: "Di Double", hcp: 27 }];
 const newRound = async () => { const r = await A.post("/api/round", null, { name: "Saturday", courseName: "Heron Point GC", customCard: { reason: "test scorecard" }, course: card, formats: { gross: true }, games: { wolf: true, bbb: true }, players }); return r; };
 const seedFor = (r) => ({ [`gs:me:${r.code}`]: "p1", [`gs:claimed:${r.code}`]: "1", [`gs:creator:${r.code}`]: "1", [`gs:admin:${r.code}`]: r.adminToken });
-const pill = async (pg) => (await pg.locator(".live").first().innerText({ timeout: 2000 }).catch(() => "")).replace(/\s+/g, " ").trim();
+// P16 B-2: a round that is in order says nothing (the LIVE label is gone). The header still records what the connection is
+// doing; "live" there, with nothing drawn, is what LIVE used to say. Anything drawn is returned as the golfer reads it.
+const pill = async (pg) => pg.evaluate(() => { const t = document.querySelector(".oc-head .topbar, .topbar"), l = document.querySelector(".oc-head .live"); return l ? l.innerText.replace(/\s+/g, " ").trim() : t?.dataset.sync === "live" ? "LIVE" : t ? "\u00b7\u00b7\u00b7" : ""; }).catch(() => "");
 const holeNo = async (pg) => Number(((await pg.locator(".hnum:visible").first().innerText().catch(() => "")).match(/Hole (\d+)/) || [])[1]);
-const toPlay = async (pg) => { await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await until(async () => await pg.locator(".pcard").count() === 4); if (await pg.locator("button.seg-btn:visible", { hasText: /^Hole$/ }).count()) await pg.locator("button.seg-btn:visible", { hasText: /^Hole$/ }).click(); };
+const toPlay = async (pg) => { await pg.locator("nav.tabs button", { hasText: "Hole" }).click(); await until(async () => await pg.locator(".pcard").count() === 4); if (await pg.locator("button.seg-btn:visible", { hasText: /^Hole$/ }).count()) await pg.locator("button.seg-btn:visible", { hasText: /^Hole$/ }).click(); };
 const gotoHole = async (pg, h) => { for (let i = 0; i < 20; i++) { const c = await holeNo(pg); if (c === h) return true; await pg.getByLabel(c < h ? "Next hole" : "Previous hole").click(); await sleep(150); } return false; };
-const wolfOn = async (pg) => (await pg.locator(".wolfbar .wolf-picks button.on").allInnerTexts()).join(",");
-const bbbOn = async (pg) => (await pg.locator(".bbbbar .bbbrow .wolf-picks button.on").allInnerTexts()).join(",");
+// P16 B-2: the trays above the score bar say short names and carry the full ones for a screen reader; Bingo Bango Bongo asks one point at a time.
+const wolfOn = async (pg) => (await pg.locator(".wolfbar .wolf-picks button.on").evaluateAll((l) => l.map((b) => b.getAttribute("aria-label")))).join(",");
+const wolfIs = (pg) => pg.locator(".wolfbar").getAttribute("aria-label");
+const bbbOn = async (pg) => (await pg.locator(".bbb-keys button").evaluateAll((l) => l.map((b) => b.getAttribute("aria-label").split(": ").pop()).filter((x) => x !== "nobody yet"))).join(",");
+const bbbPick = async (pg, i, name) => { const k = pg.locator(".bbb-keys button").nth(i); if ((await k.getAttribute("aria-expanded")) !== "true") await k.click(); await pg.locator(`.bbbbar .bbbrow button[aria-label="${name}"]`).click(); };
 
 try {
   // ================= 1 + 2. first visit, then no signal; side-game picks made offline =================
@@ -59,8 +64,8 @@ try {
   const P = await phone(seedFor(r)); let pg = P.pg;
   await pg.goto(`${A.base}/#/r/${code}`, { waitUntil: "domcontentloaded" });      // the ONLY load of the app on this phone
   await toPlay(pg);
-  ok(await holeNo(pg) === 1 && /Wolf this hole: Sam Golfer/.test(await pg.locator(".wolfbar").innerText()), "the round opens on hole 1; Sam is the wolf");
-  await pg.locator(".wolfbar .wolf-picks button", { hasText: "Bo Birdie" }).click();
+  ok(await holeNo(pg) === 1 && /Wolf this hole: Sam Golfer/.test(await wolfIs(pg)), "the round opens on hole 1; Sam is the wolf");
+  await pg.locator(".wolfbar .wolf-picks button[aria-label='Bo Birdie']").click();
   ok(await until(async () => (await A.get(`/api/round/${code}`)).wolf?.["1"] === "p2"), "online: the wolf pick on hole 1 reaches the round");
   ok(await until(async () => await pill(pg) === "LIVE", 6000), `online, nothing waiting: the pill reads LIVE (${await pill(pg)})`);
   // the offline worker has now stored the files this page loaded, although it never controlled their requests
@@ -70,10 +75,9 @@ try {
   await P.L.goDown();
   ok(await until(async () => /^(···|Saved)/.test(await pill(pg)), 5000), `no signal: the pill stops reading LIVE (${await pill(pg)})`);
   await gotoHole(pg, 2);
-  ok(/Wolf this hole: Bo Birdie/.test(await pg.locator(".wolfbar").innerText()), "hole 2: Bo is the wolf");
-  await pg.locator(".wolfbar .wolf-picks button", { hasText: "Lone Wolf" }).click();
-  const rows = pg.locator(".bbbbar .bbbrow");
-  await rows.nth(0).locator("button", { hasText: "Sam Golfer" }).click(); await rows.nth(1).locator("button", { hasText: "Cy Bogey" }).click(); await rows.nth(2).locator("button", { hasText: "Di Double" }).click();
+  ok(/Wolf this hole: Bo Birdie/.test(await wolfIs(pg)), "hole 2: Bo is the wolf");
+  await pg.locator(".wolfbar .wolf-picks button[aria-label='Lone Wolf']").click();
+  await bbbPick(pg, 0, "Sam Golfer"); await bbbPick(pg, 1, "Cy Bogey"); await bbbPick(pg, 2, "Di Double");
   ok(await wolfOn(pg) === "Lone Wolf" && await bbbOn(pg) === "Sam Golfer,Cy Bogey,Di Double", `offline: the four picks show as selected (${await wolfOn(pg)} / ${await bbbOn(pg)})`);
   ok(await until(async () => await pill(pg) === "Saved · 4 offline", 4000), `offline: the pill counts the four picks waiting ("${await pill(pg)}")`);
   await shot(pg, "explore_golfer_picks_offline_390");
@@ -82,7 +86,7 @@ try {
   // the tab is closed and the round reopened, still with no signal
   await pg.close(); pg = await P.ctx.newPage(); pg.setDefaultTimeout(10000);
   await pg.goto(`${A.base}/#/r/${code}`, { waitUntil: "domcontentloaded" }).catch(() => {});
-  const reopened = await until(async () => await pg.locator("nav.tabs button", { hasText: "Play" }).count() === 1, 8000);
+  const reopened = await until(async () => await pg.locator("nav.tabs button", { hasText: "Hole" }).count() === 1, 8000);
   ok(!!reopened, "tab closed and reopened with no signal after a single visit: the round renders (it used to be a blank page)");
   await shot(pg, "explore_golfer_reopen_offline_390");
   if (reopened) {
@@ -99,7 +103,7 @@ try {
   // un-picking offline is kept too (a pick is a value, including "none")
   if (reopened) {
     await P.L.goDown(); await sleep(300);
-    await pg.locator(".wolfbar .wolf-picks button", { hasText: "Lone Wolf" }).click();
+    await pg.locator(".wolfbar .wolf-picks button[aria-label='Lone Wolf']").click();
     ok(await wolfOn(pg) === "", "offline: tapping the selected pick clears it on screen");
     await P.L.goUp();
     ok(await until(async () => (await A.get(`/api/round/${code}`)).wolf?.["2"] == null, 12000), "signal back: the round no longer has a wolf pick on hole 2");
@@ -116,7 +120,7 @@ try {
   const me = pg.locator(".pcard", { has: pg.locator(".pn", { hasText: "Sam Golfer" }) });
   await me.getByLabel("set score 5", { exact: true }).click();
   ok(await until(async () => (await A.get(`/api/round/${code}`)).scores?.p1?.["1"] === 5), "the round receives the score");
-  ok(await until(async () => P.L.dropped >= 1, 4000) && /^Saving 1/.test(await pill(pg)), `its answer is lost: the phone still reads "Saving 1…" (${await pill(pg)})`);
+  ok(await until(async () => P.L.dropped >= 1, 4000) && await until(async () => /^Saving 1/.test(await pill(pg)), 4000), `its answer is lost: the phone still reads "Saving 1…" (${await pill(pg)})`);
   P.L.dropAcks = false;                                             // later answers get through; the lost one is never re-sent by the round
   ok(await until(async () => await pill(pg) === "LIVE", 20000), `without a reload the phone asks again and settles on LIVE (${await pill(pg)})`);
   { const s = await A.get(`/api/round/${code}`); ok(s.scores?.p1?.["1"] === 5 && Object.keys(s.scores?.p1 || {}).length === 1 && Number(s.cellMeta?.["score:p1:1"]?.rev) === 1, `the round holds the one score once (rev ${s.cellMeta?.["score:p1:1"]?.rev})`); }

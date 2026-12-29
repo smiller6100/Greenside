@@ -161,15 +161,15 @@ try {
   const code = pg.url().match(/#\/r\/([A-Z0-9]+)/)[1];
   await pg.waitForSelector(".tabbar, nav", { timeout: 15000 }).catch(() => {});
   await sleep(1200);
-  ok(await pg.locator("button.on", { hasText: "Play" }).count() >= 1, "start: the round opens on its Play tab (the ordinary hole experience)");
+  ok(await pg.locator("button.on", { hasText: "Hole" }).count() >= 1, "start: the round opens on the Hole (the ordinary hole experience)");
   const st = (await api(`/api/round/${code}`)); const rs = st.state || st;
   ok(rs.courseName === "Wanaki Golf Course" && rs.teeName === "White" && rs.course.length === 18 && rs.lgStart?.eventId === W5.id && rs.players.map((p) => p.name).join("|") === "Amy Day|Cy Young|Guest Gary", "start: the week's course, White tees, 18 holes; me, my partner and the guest");
   const seat = await pg.evaluate((c) => ({ me: localStorage.getItem(`gs:me:${c}`), sk: localStorage.getItem(`gs:sk:${c}:p1`), host: localStorage.getItem(`gs:admin:${c}`) }), code);
   ok(seat.me === "p1" && seat.sk?.length >= 16 && !!seat.host, "start: my seat (p1) and its key are installed on this phone, as for any round");
   await shot(pg, "round_play", ["coastal"]);
-  await pg.locator(".tabbar button, nav button", { hasText: "Leaderboard" }).first().click().catch(() => {}); await sleep(500);
+  await pg.locator(".tabbar button, nav button", { hasText: "Scorecard" }).first().click().catch(() => {}); await sleep(500);
   const link = pg.locator("[data-testid=lg9-roundlink]");
-  ok(await link.count() === 1 && /Wanaki League/.test(await link.innerText()), "round: the Leaderboard has one way back to the league week");
+  ok(await link.count() === 1 && /Wanaki League/.test(await link.innerText()), "round: the Scorecard has one way back to the league week");
   await shot(pg, "round_leaguelink", ["coastal"]);
   // back to the league: Resume My Round, a second tap resumes (no new round)
   await openLeague(pg);

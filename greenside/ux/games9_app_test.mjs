@@ -153,17 +153,17 @@ for (let h = 1; h <= 18; h++) {
 await sleep(900);
 await pg.goto(`${base}/#/`, { waitUntil: "load" }); await sleep(400);
 await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load" }); await sleep(2200);
-await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click().catch(() => {}); await sleep(600);
-const tabs = await pg.locator(".seg.wrap .seg-btn").allInnerTexts();
-ok(tabs[0] === "Quota" && tabs.includes("Skins (net)") && tabs.includes("Net"), `C2 leaderboard tabs: Quota first, Net, Skins (net) (${tabs.join(" | ")})`);
-ok((await pg.locator(".seg.wrap .seg-btn.on").innerText()) === "Quota", "C2 the round opens on its own format");
+await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.locator(".oc-seg [data-sec=games]").click(); await sleep(600);
+const secs = await pg.locator(".oc-seg .seg-btn").allInnerTexts(), GT = "main.body .seg.wrap:not(.oc-seg) .seg-btn", tabs = await pg.locator(GT).allInnerTexts(); // P16 B-2: Net is a section of its own; the games are in Games
+ok(tabs[0] === "Quota" && tabs.includes("Skins (net)") && secs.includes("Net"), `C2 Quota first, Skins (net), and a Net section (${secs.join(" | ")}: ${tabs.join(" | ")})`);
+ok((await pg.locator(GT + ".on").innerText()) === "Quota", "C2 the round opens on its own format");
 // hand-computed: Sam 17 pars x 2 + birdie 4 = 38 points, quota 39 - 12 = 27 -> +11; Alex 18 bogeys = 18, quota 39 -> -21
 const vals = await pg.locator(".gb .board .row .val").allInnerTexts();
 ok(vals[0] === "+11" && vals[1] === "\u221221", `C3 Quota board: Sam +11, Alex -21 (${vals.join(", ")})`);
 ok(/38 pts · quota 27/.test(await pg.locator(".gb .board .row .mt").first().innerText()), "C3 points and quota are shown");
 ok(/100% of Course Handicap/.test(await pg.locator(".gb-foot").innerText()), "C3 the allowance is stated");
 if (SHOT) await pg.screenshot({ path: join(SHOTS, "games9_board_quota_390_signature.png") });
-await pg.locator(".seg.wrap .seg-btn", { hasText: "Skins (net)" }).click(); await sleep(300);
+await pg.locator(GT, { hasText: "Skins (net)" }).click(); await sleep(300);
 ok((await pg.locator(".gb .board .row .val").first().innerText()) === "18 skins", "C4 net skins: Sam wins all 18 (net par or better against bogeys)");
 await pg.locator(".gb-holes-btn").click(); await sleep(150);
 ok((await pg.locator(".gb-holes li").count()) === 18, "C4 hole by hole opens on demand");
@@ -182,10 +182,10 @@ await pg.getByText("Save changes", { exact: true }).click(); await sleep(900);
 st = await getState(code);
 ok(st.gameId === "stableford" && st.sideGames?.[0]?.gameId === "skins-net", `D2 Edit round stores Stableford and keeps the side game (${st.gameId})`);
 await sleep(400);
-const tabs2 = await pg.locator(".seg.wrap .seg-btn").allInnerTexts();
+const tabs2 = await pg.locator(GT).allInnerTexts();
 ok(tabs2[0] === "Stableford", `D2 the board follows (${tabs2.join(" | ")})`);
 // Sam: 36 + (72 - (71 - 12)) = 49; Alex 36 - 18 = 18
-await pg.locator(".seg.wrap .seg-btn", { hasText: "Stableford" }).click(); await sleep(300);
+await pg.locator(GT, { hasText: "Stableford" }).click(); await sleep(300);
 const v2 = await pg.locator(".gb .board .row .val").allInnerTexts();
 ok(v2[0] === "49 pts" && v2[1] === "18 pts", `D2 Stableford board: 49 / 18 (${v2.join(", ")})`);
 // old client + forged values over the socket

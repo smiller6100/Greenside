@@ -126,7 +126,7 @@ const playable = async (pg) => {
   return { legend: (await pg.locator(".holemap-legend").count()) + (/From mapped tee|From the tee/.test(txt) ? 1 : 0), empty: ((await pg.locator(".holemap-empty").first().textContent().catch(() => "")) || "").trim() };
 };
 const diagram = async (pg) => { // open Play, then the diagram view (it renders without WebGL) if a switch is offered
-  const play = pg.getByRole("button", { name: /^Play$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.waitForTimeout(600);
+  const play = pg.getByRole("button", { name: /^Hole$/ }).last(); await play.waitFor({ timeout: 10000 }).catch(() => {}); await play.click().catch(() => {}); await pg.waitForTimeout(600);
   const sw = pg.getByRole("button", { name: /Diagram/i }).first(); if (await sw.isVisible().catch(() => false)) await sw.click();
 };
 // 1. first round at the course
