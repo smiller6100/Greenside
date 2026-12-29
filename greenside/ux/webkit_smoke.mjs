@@ -202,7 +202,7 @@ try {
     // somebody else's phone
     const st = await state(), sock = new wspkg.WebSocket(`${base.replace("http", "ws")}/api/round/${code}/connect`); const said = []; sock.on("message", (m) => said.push(JSON.parse(String(m)))); await new Promise((r, j) => { sock.on("open", r); sock.on("error", j); });
     sock.send(JSON.stringify({ type: "op", op: { opId: "wk" + Date.now(), kind: "score", player: cal(st), hole: 1, value: 3, scorer: "dev", seq: 1, basis: 0 } })); await until(() => said.some((m) => m.type === "opAck" || m.type === "opConflict"));
-    await A.tap(".oc-nav button", "Scorecard"); await A.tap(".oc-seg button", "Net"); ok(await A.says(".app, body", /Cal.{0,40}(−|-)1/), "C: a score entered on another phone appears without a reload"); sock.close();
+    await A.tap(".oc-nav button", "Scorecard"); await A.tap(".oc-seg button", "Gross"); ok(await A.says(".app, body", /Cal.{0,40}(−|-)1/), "C: a score entered on another phone appears without a reload"); sock.close();
     await A.reload(); await A.has("nav.tabs"); await A.tap("nav.tabs button", "Hole"); await until(async () => (await A.count(".glmap-dock")) > 0); await A.tap(".oc-nav button", "Scorecard");
     ok(await A.has(".scard-tap"), "D: the scorecard opens"); const cells = () => A.js(() => [...document.querySelectorAll(".scard-tap")].map((x) => x.getAttribute("aria-label")).filter((x) => /Hole [123],/.test(x)).join(" | ")); const want = "Edit Hole 1, Ana Ruiz, 5 | Edit Hole 2, Ana Ruiz, 5 | Edit Hole 3, Ana Ruiz, no score";
     ok(await until(async () => (await cells()).startsWith(want)), `D: after a reload the scores are still there (${await cells()})`); await A.screen("D scorecard");

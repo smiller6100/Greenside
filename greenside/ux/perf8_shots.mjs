@@ -61,9 +61,9 @@ for (const ap of ["coastal", "apex", "lowpower"]) for (const [w, h] of [[390, 84
   { const { ctx, pg } = await page(w, h, ap, { openScore: true }); await pg.goto(base + `/#/r/${r.code}`); await pg.locator(".glmap-dock").waitFor({ timeout: 15000 }).catch(() => {}); await sleep(1500);
     await pg.screenshot({ path: join(OUT, `round_hole_${tag}.png`) });
     const id0 = await pg.evaluate(() => { const m = document.querySelector(".maplibregl-map").__gsMap; m.__ps = "first"; return m.__ps; }).catch(() => null);
-    await pg.locator("main.body .seg .seg-btn").nth(1).click(); await sleep(500);
+    await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await sleep(500);
     ok(await pg.locator(".scard").isVisible(), `Full Card shows (${tag})`); await pg.screenshot({ path: join(OUT, `round_card_${tag}.png`) });
-    await pg.locator("main.body .seg .seg-btn").nth(0).click(); await sleep(700);
+    await pg.locator(".oc-nav button", { hasText: "Hole" }).click(); await sleep(700);
     const same = await pg.evaluate(() => document.querySelector(".maplibregl-map")?.__gsMap?.__ps === "first").catch(() => false);
     ok(id0 === "first" && same, `back to the hole: the SAME map instance (no rebuild) (${tag})`);
     const fill = await pg.evaluate(() => { const c = document.querySelector(".glmap-canvas"); const r = c.getBoundingClientRect(); return { h: Math.round(r.height), bottom: Math.round(r.bottom), vh: innerHeight, scroll: document.scrollingElement.scrollHeight - innerHeight }; });

@@ -65,7 +65,7 @@ for (const mode of ["coastal", "apex", "lowpower"]) {
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/r/${made.code}?nomap=1`, { waitUntil: "load", timeout: 20000 });
   await pg.waitForTimeout(1600);
-  await pg.getByText("Leaderboard", { exact: true }).last().click().catch(() => {});
+  await pg.locator(".oc-nav button", { hasText: "Scorecard" }).click(); await pg.locator(".oc-seg [data-sec=net]").click(); // P16 B-2: the net standing is the Scorecard's Net section
   await pg.waitForTimeout(900);
   const rows = await pg.locator(".row").evaluateAll((els) => els.map((e) => ({ text: e.innerText.replace(/\s+/g, " ").trim(), op: getComputedStyle(e).opacity, vis: getComputedStyle(e).visibility, h: e.getBoundingClientRect().height })));
   const populated = rows.length >= 2 && rows.every((r) => parseFloat(r.op) >= 0.99 && r.vis !== "hidden" && r.h > 0);
