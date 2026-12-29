@@ -6,7 +6,7 @@ import type { Club } from "../lib/bag";
 import { bagEnd, carryOf } from "../lib/caddie";
 import { fromYards, unitLabel, type DistUnit } from "../lib/prefs";
 import { LEVEL_WORD, levelWhy, worthOffering, type ClubDist, type ShotRow } from "../lib/shotRules";
-import { claimable, claimShots, deleteAllShots, deleteShot, deleteStrays, myClubs, refuseClaim, shotTotal, shotsVersion, strays, subscribeShots, syncShots } from "../lib/shotStore";
+import { claimable, claimShots, countEarly, deleteAllShots, deleteEarly, deleteShot, early, deleteStrays, myClubs, refuseClaim, shotTotal, shotsVersion, strays, subscribeShots, syncShots } from "../lib/shotStore";
 import { askConfirm, askNotice } from "./ui/ask9";
 
 export const useShotsVersion = () => useSyncExternalStore(subscribeShots, shotsVersion, shotsVersion);
@@ -48,14 +48,16 @@ export function ShotsPanel({ c, d, unit, taken, onTake, onKeep }: { c: Club; d: 
 
 /** At the foot of the bag: the shots as a whole. Nothing is shown to a golfer who has none. */
 export function ShotsFoot() {
-  const v = useShotsVersion(), [busy, setBusy] = useState(false); const { total, offer, lost } = useMemo(() => ({ total: shotTotal(), offer: claimable(), lost: strays() }), [v]);
+  const v = useShotsVersion(), [busy, setBusy] = useState(false); const { total, offer, lost, before } = useMemo(() => ({ total: shotTotal(), offer: claimable(), lost: strays(), before: early() }), [v]);
   useEffect(() => { void syncShots(); }, []); // shots marked on their other phone
   const all = async () => { if (!(await askConfirm(`Delete all ${shots(total)} you have tracked? The distances in your bag stay as they are.`, { confirmLabel: "Delete", danger: true }))) return; setBusy(true); const r = await deleteAllShots(); setBusy(false); if (r === "failed") await askNotice(FULL); else if (r === "pending") await askNotice("Deleted on this phone. Your account and other phones follow when you have signal.", { title: "Deleted" }); };
   const loose = async () => { if (await askConfirm(`Delete ${shots(lost)} that are not counted?`, { confirmLabel: "Delete", danger: true })) deleteStrays(); };
+  const dropEarly = async () => { if (await askConfirm(`Delete ${shots(before)} that are not counted?`, { confirmLabel: "Delete", danger: true })) deleteEarly(); };
   return (<>
     {offer.shots > 0 && <div className="bag-claim" data-testid="bag-claim"><p><b>{shots(offer.shots)} marked while you were signed out,</b> in {offer.rounds === 1 ? "a round" : `${offer.rounds} rounds`} saved to your account. Are they yours?</p><div><button className="ghostbtn" onClick={refuseClaim}>Not mine</button><button className="primary" data-testid="bag-claim-yes" onClick={() => claimShots()}>Add them</button></div></div>}
-    {(total > 0 || lost > 0) && <details className="bag-shots" data-testid="bag-shots"><summary>Tracked shots<ChevronDown size={18} aria-hidden="true" /></summary>
+    {(total > 0 || lost > 0 || before > 0) && <details className="bag-shots" data-testid="bag-shots"><summary>Tracked shots<ChevronDown size={18} aria-hidden="true" /></summary>
       {total > 0 && <div><span>{shots(total)}, seen only by you</span><button className="ghostbtn" disabled={busy} onClick={() => void all()}>Delete all</button></div>}
+      {before > 0 && <div className="bag-early" data-testid="bag-early"><span>{shots(before)} on this phone may be from before you deleted all. Not counted.</span><button className="ghostbtn" onClick={() => { if (!countEarly()) void askNotice("Not changed. This phone's storage is full."); }}>Count {before === 1 ? "it" : "them"}</button><button className="ghostbtn" onClick={() => void dropEarly()}>Delete</button></div>}
       {lost > 0 && <div data-testid="bag-strays"><span>{shots(lost)} on this phone could not be matched to your golf. Not counted.</span><button className="ghostbtn" onClick={() => void loose()}>Delete</button></div>}
     </details>}
   </>);

@@ -14,7 +14,8 @@ GitHub's machine; both reproduced, both corrected on development. Checked live, 
 
 First part (B1, B2, B3, B5) built 2026-12-29 on `claude/cool-gates-flb7v7`; fixes S3 there. Rules, proof and open decisions:
 `docs/review/p16/PACKAGE16_PHASE_B.md`. The independent review of `6ac17d3` accepted it in principle and asked for four groups of corrections (deletion and late answers, exact
-limits and expiry, test rounds, carry against total); all done on development, same document, "Independent review". **Rollback: `38b5b68`, then `fab7f60`.** Its release
+limits and expiry, test rounds, carry against total); all done on development, same document, "Independent review". The review of `b5608e6` found two more (an upload
+delayed past Delete all, the limit on deletion records); both corrected, same document, "Second review". **Rollback: `38b5b68`, then `fab7f60`.** Its release
 needs the owner's own authorization. B8 (hazard list on demand) and B4 with B7 wait until this round is accepted.
 
 ## Package 16 Phase A: premium golf and course intelligence, LIVE since 2026-12-29 00:56 UTC (`38b5b68`)

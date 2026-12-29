@@ -42,4 +42,4 @@
 | 10 | Sign in on a second phone | The same distances |
 | 11 | On the first phone, let someone else sign in | None of your distances. Sign in again: yours are back |
 | 12 | If you ever tracked shots on the GS2 Test Golf Club, look at My Bag | They are not in your distances |
-| 13 | Last, only if you want to start over: airplane mode, My Bag, Tracked shots, Delete all, then airplane mode off | It says they are deleted on this phone and the account follows. They are gone on both phones, and your bag keeps its numbers |
+| 13 | Last, only if you want to start over: airplane mode, My Bag, Tracked shots, Delete all, then airplane mode off | It says they are deleted on this phone and the account follows. They are gone on both phones, and your bag keeps its numbers. A shot the second phone had not sent yet may stay there: My Bag, Tracked shots says it is not counted |

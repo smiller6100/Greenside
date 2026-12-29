@@ -54,8 +54,14 @@ shots cannot come back from another phone.
 
 - **Deleting** is written down on the phone before anything is removed or sent, and stays written until the account confirms it. "Delete all" without
   a signal says "Deleted on this phone. Your account and other phones follow when you have signal." Shots marked after it are kept.
+- **What came before Delete all** is decided by a number the account keeps, never by a clock. Each Delete all adds one. A phone sends the number it knew when its shots were
+  marked; new shots with an older number are not taken, however long the request was on its way. Requests are safe to repeat, in any order. The phone that sent
+  them keeps such shots, uncounted; under Tracked shots, which stays closed, the golfer can count or delete them. Nothing is sent again by itself.
+- **Delete all said without a signal** removes everything that phone knew of or had sent. Shots another phone sent meanwhile are kept on that phone, uncounted, the same way. The one use of a
+  clock is to spare: golf the account received more than an hour after it was said stays counted.
 - **Late answers.** Every answer carries the account's revision; one older than an answer already seen is ignored.
-- **Limits, exact:** 400 shots a round, 40 a hole, 10,000 an account, 200 KB a request, and 400 ids of deleted shots a round (10,000 an account). What is stored keeps
+- **Limits, exact:** 400 shots a round, 40 a hole, 10,000 an account, 200 KB a request, and 400 ids of deleted shots a round (10,000 an account), one check for every request that writes. When ids must make
+  room, the oldest rounds' are replaced by a date in that round, and nothing from before it returns; no stored shot is lost for them. What is stored keeps
   its place. What is not taken is named in the answer: it stays on the phone, uncounted, and My Bag says how many. The tracker stops at 40 and 400 and says so. At 10,000
   the account's oldest rounds make room for newer golf.
 - **A deleted round's** shots stop counting at once, return if it is restored within 30 days, and are erased after that: at every request, and by the
@@ -81,6 +87,18 @@ them does no harm, and shots marked while they were live are found and sent afte
 Found by us on the way: more than 200 deletions without a signal were forgotten; shots a phone could not send were lost at sign-out; a phone with a slow clock lost shots marked
 after Delete all; shots marked while an older version was live again would have been replaced by the account's copy.
 
+## Second review, of `b5608e6`
+
+The same file, sections 7 and 8. On `b5608e6` 32 checks fail; on this version all 117 pass.
+
+| Finding | Cause | Now |
+|---|---|---|
+| An upload prepared before Delete all and received after it was accepted and counted | The time a request spent on its way was taken for a difference between two clocks | The account's own number decides, as above. The clock estimate is gone |
+| 26 deletions of 400 shots stored 10,400 records | Only saving checked the account's limit, not deleting | One check for both; 10,000 at most |
+
+Found by us on the way: a round too big for the account's 10,000 shots removed older rounds before it was turned away; the shots another phone had not sent yet were erased there by Delete all;
+a phone closed in the middle of Delete all could have kept some of its copies.
+
 ## Proof
 
 `worker/p16b_shots_test.mjs` and `worker/p16b_sync_test.mjs` (real server, several phones), `worker/p16b_rollback_test.mjs` (Phase A) and `worker/p16_rollback_test.mjs` (`fab7f60`), `ux/p16_shots_app_test.mjs` (running app: marking, both golfers, second phone,
@@ -102,4 +120,6 @@ signed-out shots, an upgraded phone with a test round, Delete all without a sign
 - Shots of a round that is no longer on the server and not saved to the account cannot be proven real. They stay on the phone, uncounted.
 - A carry worked out from a total uses the usual roll of such a club, not the ground of the day.
 - If Phase A is live when a deleted round's 30 days end, its shots are erased at the golfer's first request after coming forward again, not on the day itself. Phase A never shows them.
+- A phone that has not heard of a Delete all cannot say whether what it marked is older or newer. Those shots wait on that phone, uncounted, until the golfer counts or deletes them.
+- After more than 10,000 deletions, unsent shots older than a round's newest forgotten deletion are not taken in that round. They stay on the phone and are named.
 - A golfer without a bag tracks by club name; those shots do not move to a club added later.
