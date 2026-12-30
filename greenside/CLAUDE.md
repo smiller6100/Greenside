@@ -148,6 +148,8 @@ A screenshot the owner sends is an example of a problem, not its boundary: fix t
   A service that did not answer is never "no such course". Nine or eighteen valid mapped holes are not proof of a nine- or eighteen-hole course: a card off
   OpenStreetMap is saved only when the map also states the hole count or total par and it agrees (`worker/osmCourse.ts`). Otherwise the course still opens with its maps, unconfirmed, and a golfer's scan completes it
   under the course that was picked. Par from the map never serves an event, never enters a handicap, never replaces a card. A scan gives what is printed or nothing, each value under its own hole (`worker/scanCard.ts`, `src/lib/cardRows.ts`). A facility is not a course: a card that names another course, or has other holes, is never saved to the one that was picked (`cardFor`). Contradicting map tags prove nothing.
+- **A scorecard row belongs to the tees or the category its label names** (`src/lib/cardScope.ts`), never to women because it is the second or the lowest one. Two values in one box ("4/5") are both kept until a person
+  or the golfer picks. A rating printed for eighteen is never given to nine. A printed total that is not the sum of its holes: both are kept. Prepared cards (`src/courses/<state>.json`) go in only through the previewed, reversible package.
 - **The handicap is a GS2 estimate, never called an official index.** It takes exactly nine or eighteen holes on the golfer's own
   tee card with every par known. Everything else stays in History and Stats. A card that looks right is not a verified card.
 

@@ -3,21 +3,33 @@
 Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
 (requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
 
-## Live now: `9d89e81` (Phase B, second part, below). Before it: `340eaa9` (first part), `38b5b68` (Phase A), then `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
+## Live now: `87bffc1` (2026-12-30 18:24 UTC): mapped water, Course Data Admin, Wisconsin survey. Rollback: `75bb797`
+
+## Wisconsin course expansion (owner, 2026-12-30): built on `claude/cool-gates-flb7v7`, NOT live, nothing imported
+
+- **Scorecard rows.** A handicap or par row belongs to the tees or the category its label names; without a label, to the group of tees it is printed with; never women's by position. Two values in one box are both kept.
+  Scan, editor, checks, storage and play use one rule (`src/lib/cardScope.ts`).
+- **Four words** (Discovered, Mapped, Playable, Verified) in the existing workspace, map and scorecard apart (`src/lib/courseReady.ts`).
+- **Prepared scorecards**: `src/courses/wi.json`, 34 facilities, 37 courses. Preview, add once, take back, one listing per course in search (`worker/coursePackage.ts`, `POST /api/admin/courses/package`). Inside Statewide Imports, no new screen.
+- **Needs Review** opens the scorecard at the hole a question is about, and names each state that was read with what is left.
+- Results, readiness of the first ten, open questions: `docs/review/p16/wisconsin/README.md`. No migration, key, cost or new storage. **Rollback: `87bffc1`.**
+- **Open, owner:** release of this software; then the first import (eight courses at once, Hayward and Brown County after one answer each). They are two decisions.
+
+## Before that: `9d89e81` (Phase B, second part, below). Before it: `340eaa9` (first part), `38b5b68` (Phase A), then `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
 
 `fab7f60` = `bb26492` and S1 alone (`GS2_STABILIZATION.md`). Release run 52374813376, success on the third attempt; nothing was
 published before every test passed. The first two attempts each stopped at a different test that relied on the speed of
 GitHub's machine; both reproduced, both corrected on development. Checked live, read only, signed out: `tools/verify_live.sh`
 13 / 0, six screens on phone and desktop without an error. Rollback from here: `bb26492` (brings the privacy defect back). A later release rolls back to `fab7f60`.
 
-## Course search (owner, 2026-12-29: "build both search fixes, don't deploy"): built on `claude/cool-gates-flb7v7`, NOT live
+## Course search (owner, 2026-12-29: "build both search fixes, don't deploy"): live since 2026-12-30 (`75bb797`)
 
 S14, S16 and the map search in `GS2_STABILIZATION.md`, one commit of its own after the Hole View refinements. No migration, no key, no new cost. **Rollback: `9d89e81`**; courses found on the map stay in the catalog as ordinary unverified
 courses. **Review of `3ac3e3c` (2026-12-29):** S15, S17, S18 and S19 corrected on the same branch, still NOT live. "OSM builds the course, the scorecard completes it": a course opens with its maps before its card is known, and the golfer's scan
 completes that one record (tees, yardages, par, stroke index, ratings, slopes, printed totals, a women's row). Limits: ratings and totals depend on what the vision models read off a real photo, tested here with set replies only; a map that says nothing about its hole count
 is never saved by itself; a card scanned while adding a past round still names its course from the card. Picture: `docs/review/p16/course/course_scan.jpg`. Open: the owner's release; the owner's GolfCourseAPI and GolfCore accounts (limit or key). Picture: `docs/review/p16/course/course_search.jpg`.
 
-## Hole View refinements (owner, 2026-12-29): built on `claude/cool-gates-flb7v7`, NOT live
+## Hole View refinements (owner, 2026-12-29): live since 2026-12-30 (`75bb797`)
 
 Three findings from the owner's iPhone, S11 to S13 in `GS2_STABILIZATION.md`: 67,624 yards away from the course, the white strip behind the clock, the shot panel over the hole. Rules, limits and the changed
 test expectations: `docs/review/p16/PACKAGE16_PHASE_B.md`, "Hole View refinements". No server change, no new cost. **Rollback: `9d89e81`.** Open: the owner's release, then D9 on a physical iPhone.

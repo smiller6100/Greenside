@@ -123,7 +123,7 @@ A course holds 9, 18, 27 or 36 holes; a club with more goes in as its separate c
 |---|---|---|
 | Find every course | `/api/admin/osm-import`, Course Data Admin, Imports: a **survey** that only reads (`worker/stateSurvey.ts`). The list comes from the state's own boundary, with no limit per area | Nothing. Read once, live: 490 courses, as counted before |
 | Read each one | The survey asks for one course at a time, whole, with its lakes and rivers, by the rules a golfer's request is read by. No answer or part of one: asked again, after three times named under "Not read", never dropped; it can be stopped and continued | Nothing |
-| Open each one | `osmCourse()`: outline, neighbours, contradictions, one record per map id | Stage 2: the step that writes. The survey refuses to import; writing is built when the owner has seen its list |
+| Open each one | `osmCourse()`: outline, neighbours, contradictions, one record per map id | Built, not run: prepared scorecards are added one by one, previewed first (`worker/coursePackage.ts`). The survey itself still never writes |
 | Holes | `parseHoleMap`, `savemap` with `ifAbsent` | Nothing: a map that is there is never replaced |
 | Water and shapes | `holeShapes.ts`; the survey counts the courses with a shape to check and names them | Nothing |
 | Identity, duplicates | `/upsert` evidence rules, `course_ext`, reconciliation list | Nothing |

@@ -1,7 +1,7 @@
-# Wisconsin: survey, first ten courses, scorecard evidence (2026-12-30)
+# Wisconsin: survey, first import, scorecard evidence (2026-12-30)
 
 Nothing here is in the live GS2. No course, map or scorecard was written to production. Everything ran against a private copy on the development machine.
-Map data (c) OpenStreetMap contributors, ODbL. Scorecard facts are from each club's own published card, with its link in `scorecards_batch_1.md`.
+Map data (c) OpenStreetMap contributors, ODbL. Scorecard facts are from each club's own published card, with its link in `scorecards_batch_1.md` and `scorecards_batch_2.md`.
 
 ## 1. The survey
 The survey engine that an administrator starts with "Read Wisconsin" (`worker/stateSurvey.ts`), run over the whole state. To spare the volunteer map servers the
@@ -18,8 +18,8 @@ ground was recorded first, in larger areas where they allowed it, then the engin
 | Only the outline | 190 |
 | Need mapping by a person (part + only the outline) | 321 |
 | Complete scorecard on OpenStreetMap | 0: it never has yardages. 8 have par and stroke index for every hole |
-| Scorecards prepared from the clubs' own cards | 19 |
-| Still need a scorecard, before counting what GS2 already has | 471 |
+| Scorecards prepared from the clubs' own cards | 34 facilities, 37 courses |
+| Still need a scorecard, before counting what GS2 already has | 456 |
 | Unnamed outlines | 36 |
 | Possible duplicates (same name within a kilometre) | 4 outlines |
 | With a shape a person must look at | 3 |
@@ -29,51 +29,62 @@ the first time an administrator opens Statewide Imports on the live site after a
 
 Interrupted surveys go on where they stopped; one course is asked for at a time; a course nobody answered for is asked three times, then listed, never dropped.
 
-## 2. The first ten courses
-Each one was taken through the real app: found on OpenStreetMap, started, scorecard saved, map checked, published, found by a golfer, round started, Hole View opened.
-"Lengths" compares the line drawn on the map with the printed yards of the tee it fits best.
+### In the four words GS2 uses
+Discovered 490. Mapped 169 (every hole drawn on OpenStreetMap). Playable, prepared and not imported: 32 whole scorecards. Verified by a person: 0.
+Map and scorecard are counted apart: a whole scorecard can be scored without a map, and a whole map without a scorecard is not playable.
 
-| Course | Holes | Scorecard | Lengths: median difference, within 5%, within 10% | Playable |
+### Mapping left for people
+190 courses have only an outline: 9 or 18 holes to draw. 131 are drawn in part: 60 have 18 or more holes with something missing or contradictory, 56 have 9 to 17, 15 have fewer.
+In 46 of the 131 nine holes are whole and only the scorecard is missing. Statewide Imports puts played courses first, then what is nearest to done.
+
+## 2. The first import: prepared, not run
+In the app: Course Data Admin, Statewide Imports, Prepared scorecards. Each row says what adding it would do now; the server decides again when it writes.
+Taken through the real app on a private copy with recorded OpenStreetMap ground: added, found by a golfer, round started, Hole View opened.
+
+| | Course | Scorecard | Map | What happens |
 |---|---|---|---|---|
-| Monona Golf Course | 9 | 4 tees, ratings none that fit nine or 18 holes as printed | White: 3.2%, 7 of 9, 7 of 9 | yes |
-| The Glen Golf Park | 9 | 4 tees, ratings saved | Sumac: 1.6%, 7 of 9, 9 of 9 | yes |
-| Hayward Golf Club | 18 | 7 tees, ratings saved | Black: 0.8%, 17 of 18, 17 of 18 | yes |
-| Washington County Golf Course | 18 | 5 tees, ratings saved | Black: 2.0%, 14 of 18, 17 of 18 | yes |
-| Majestic Oaks at Lake Lawn Resort | 18 | 3 tees, ratings saved | Blue: 1.4%, 15 of 18, 16 of 18 | yes |
-| Two Oaks North Golf Club | 18 | 4 tees, ratings saved | Black: 1.2%, 15 of 18, 17 of 18 | yes |
-| Odana Hills Golf Course | 18 | 4 tees, ratings saved | Blue: 2.3%, 14 of 18, 17 of 18 | yes |
-| Brown County Golf Course | 18 | 4 tees, ratings saved | White: 1.3%, 16 of 18, 18 of 18 | yes |
-| Mee-Kwon Park Golf Course | 18 | 4 tees, ratings saved | White: 0.3%, 17 of 18, 18 of 18 | yes |
-| Mascoutin Golf Club | 27 | 5 tees, ratings printed for pairs of nines only | Blue: 2.6%, 12 of 18, 17 of 18 | yes |
+| 1 | Odana Hills | whole | whole | Ready |
+| 2 | Two Oaks North | whole | whole | Ready |
+| 3 | Monona | whole, nine holes | whole | Ready |
+| 4 | Mee-Kwon Park | whole, no ratings | whole | Ready |
+| 5 | The Glen | hole 5 is 4/5 for Sumac and Pine: the golfer picks | whole | Ready |
+| 6 | Hayward | hole 18 is 4/5 on every tee | whole | A draft until somebody says 4 or 5 |
+| 7 | Washington County | whole | whole | Ready |
+| 8 | Brown County | hole 2 is 5/4 on every tee | whole | A draft until somebody says 5 or 4 |
+| 9 | Mascoutin | whole, three nines | whole, its nines not linked | Ready to score. No distances until a person links the three nines, once |
+| 10 | Majestic Oaks | whole | whole, old numbers | Ready to score. No distances until a person corrects the numbers (map 1 to 5 are the card's 10 to 14 and the reverse) |
 
-**In reserve, equally proven:**
+Eight can be published at once, two after one answer, none is held.
 
-| Course | Holes | Scorecard | Lengths | Playable |
-|---|---|---|---|---|
-| The Oaks Golf Course | 18 | 5 tees, ratings none printed | Scarlet: 1.0%, 17 of 18, 18 of 18 | yes |
-| Bridges Golf Course | 18 | 5 tees, ratings saved | Blue: 3.2%, 10 of 18, 16 of 18 | yes |
-| Peninsula State Park Golf Course | 18 | 4 tees, ratings saved | Blue: 3.0%, 11 of 18, 15 of 18 | yes |
-| Reid Municipal Golf Course | 18 | 3 tees, ratings none printed | White: 1.5%, 15 of 18, 17 of 18 | yes |
+**Against the live catalog** (19 ordinary searches, read only): none of the first 19 facilities is a GS2 course yet. For most a card service lists something of the same name; its number is stored
+with the course, so golfers see one listing. Drafts and archived courses cannot be seen from outside: the preview checks them when it is opened. The 15 facilities of batch 2 have not been compared yet.
 
-**Rolling Meadows (27 holes) was one of the ten and is not ready.** Its red nine prints men's stroke index 2 on holes 1 and 8 and has no 7. GS2 refuses the card and nothing was guessed: the club must say which.
-**Brighton Dale Links (45 holes)** has a complete card and map, but one GS2 course holds at most 36 holes. It goes in as its separate courses, which is the club's own way of printing it.
+**Safety.** Adding twice changes nothing. A verified scorecard is kept even when asked otherwise. A different one is shown value by value and replaced only when chosen. Saved maps are not touched.
+Undo takes back what this added, as long as nobody changed it since; a course is archived, never deleted, and rounds keep the scorecard they were played on.
 
-### What a person should look at
+## 3. What the clubs' cards say, and what is open
 
-- **Monona Golf Course.** The card prints ratings for two loops (18 holes), not for nine; GS2 holds none rather than half of one. Holes 4 (215 drawn, 192 printed; it is the Blue tee's 215); 9 (154 drawn, 137 printed; it is the Blue tee's 158).
-- **Hayward Golf Club.** The map says par 4 on hole 5, the card par 5. The card is used. Hole 8 (158 drawn, 186 printed; NOT explained).
-- **Washington County Golf Course.** Hole 11 (355 drawn, 395 printed; NOT explained).
-- **Majestic Oaks at Lake Lawn Resort.** OpenStreetMap still has the old numbering: its 1 to 5 are the card's 10 to 14 and the reverse. Renumbered by hand in the workspace, as a person would; then the lengths fit, except on 9 and 18. Hole 18: the map says par 4, the card par 5 (403 yards drawn, 463 printed): look at it. Holes 9 (353 drawn, 291 printed; NOT explained); 18 (403 drawn, 463 printed; it is the Red tee's 395).
-- **Two Oaks North Golf Club.** Hole 18 (458 drawn, 514 printed; it is the Gold tee's 451).
-- **Odana Hills Golf Course.** Hole 3 (370 drawn, 435 printed; it is the White tee's 373).
-- **Mascoutin Golf Club.** Three nines, six ways to combine them. Each nine was linked to its loop on the map by hand, once. The map has 2 bunkers and one or two tee boxes a hole: Auto-generate has nothing more to bring, the rest is drawing. Red And White: 4 (158 drawn, 140 printed; it is the Gold tee's 154). White And Blue: 15 (136 drawn, 166 printed; it is the Green tee's 141); 16 (308 drawn, 348 printed; it is the Red tee's 315). Blue And Red: 4 (138 drawn, 197 printed; it is the Blue tee's 144); 6 (136 drawn, 176 printed; it is the Green tee's 141); 7 (308 drawn, 446 printed; it is the Red tee's 315); 11 (489 drawn, 557 printed; it is the Blue tee's 500); 16 (381 drawn, 426 printed; it is the White tee's 377); 18 (348 drawn, 415 printed; it is the Green tee's 345).
-- **Bridges Golf Course.** Holes 1 (311 drawn, 354 printed; NOT explained); 16 (129 drawn, 176 printed; it is the White tee's 134).
-- **Peninsula State Park Golf Course.** Holes 1 (429 drawn, 384 printed; NOT explained); 5 (390 drawn, 437 printed; it is the White tee's 390); 15 (106 drawn, 130 printed; it is the Gold tee's 105).
-- **Reid Municipal Golf Course.** Hole 9 (294 drawn, 384 printed; it is the Red tee's 293).
+| Course | On the card | In GS2 | Still open |
+|---|---|---|---|
+| Hayward | Hole 4 is par 5 and hole 5 par 4 (an earlier version of this report had hole 5 wrong: my reading error, not the card's). Second handicap row belongs to White/Gold, Gold, Red, Red/Green | As printed | 18: par 4 or 5. Hole 8: White is 147 and Blue 174; 157 is White on hole 3. The drawn 158 lies between the two tees, so the line starts between boxes |
+| Mee-Kwon | Gold and Red have their own handicap row | Both rows; no rating | The page (Blue 70.8/122) and the 2025 coaches' guide (71.4/124) differ: ask the club |
+| The Glen | Hole 5 is 4/5 for Sumac and Pine (32/33); Lake and Oak 32 | Each tee its own par | Nothing: the golfer picks |
+| Brown County | Hole 2 is 5/4 (72/71). The second row is labelled Ladies' | As printed; Red's rating is left out | Hole 2; whose rating 70.2/121 is |
+| Majestic Oaks | Blue 3 prints 502 and 613; 18 is par 5 | Both yardages | Map numbers; 9 (353 drawn, 291 printed) and 18 (403 drawn, 463 printed) on the satellite picture |
+| Monona | Ratings are for the nine played twice | Kept as that, never given to nine | Nothing |
+| Mascoutin | Ratings for each pair of nines | Every printed pair | Blue and Red for the Red tee is cut off in the file |
+| Rolling Meadows | Red nine: index 2 on two holes, no 7 | Held | The club has to say |
+| The Oaks | Green has its own par (70) and handicap row | As printed | Nothing |
+| Peninsula | Red and Gold: own handicap row, 5/4 on 2, 6, 16 and 18 (72/68) | As printed | Nothing: the golfer picks |
+| Yahara Hills | Oak prints 6,886; its holes add to 6,889 | Both | Which hole is misprinted |
+| Brighton Dale | Three courses at one place | Three courses | Nothing |
+| The Rock | Red and Gold: own handicap rows. White 3 prints 168 and 139 | As printed | Nothing |
+| Bridges | Readable card, dated 2016 | Entered; one rating the card does not assign left out | A newer card |
+| Reid | Readable card, dated 2015, women's par row, no ratings | Entered | A newer card, ratings |
+| Brown Deer | Hole 13 is "4/5" in a row labelled Men/Women | Men 4, women 5 | Nothing |
+| Oakwood, Turtleback, Petrifying Springs | Four totals that are not the sum of their holes | Both numbers | Which hole or total is misprinted |
 
-23 holes differ by more than 10%. On 18 the drawn line is simply another tee's length; the other 5 need a look at the satellite picture before anyone verifies the map. No yardage was changed to fit a map or the reverse.
-
-## 3. OpenGolfAPI against 19 independently checked cards
+## 4. OpenGolfAPI against 19 independently checked cards
 
 | | Result |
 |---|---|
@@ -86,9 +97,14 @@ Each one was taken through the real app: found on OpenStreetMap, started, scorec
 
 **Not a source of scorecards.** Useful as a lead: which course it is, its website and telephone. ([schema](https://github.com/opengolfapi/schema), [OpenStreetMap wiki](https://wiki.openstreetmap.org/wiki/User:Opengolfapi))
 
-## 4. Scorecard batch 1
-`scorecards_batch_1.md`: 19 facilities, 25 layouts, every hole and tee, for an independent second reading. A full batch is 25 courses: the other 6 need club sites this work environment may not open yet, or publish no readable card.
-Sums were checked against every printed total. Two misprints, left as printed: Yahara Hills, Oak tees, back nine adds to 3,447 and prints 3,444; Rolling Meadows, red nine, as above.
+## 5. Scorecards read so far
+Batch 1: 19 facilities, 21 courses. Batch 2: 15 of 25 facilities, 16 courses (`scorecards_batch_1.md`, `scorecards_batch_2.md`), for an independent second reading.
+Every sum was compared with the printed total. 32 of 37 are whole. Older cards, worth a newer one: Edgewood (2006), Reid (2015), Wild Rock (2015), Bridges (2016), Ledgeview (2019).
+Not finished in batch 2: Songbird Hills prints no handicap row. SentryWorld, Lake Arrowhead, Naga-Waukee and Wanaki keep their cards on addresses this work environment may not open.
+No readable card was found on the sites of Lake Park, Wild Ridge, Mill Run, The Bull and Door Creek.
 
-## 5. The next states
-The same button does Michigan, Illinois and Minnesota: the engine takes a state's ISO code, no course has code of its own. A further state is one line in `STATES`.
+## 6. The next states
+Michigan, Illinois and Minnesota are in the same list as Wisconsin and use the same engine; no state or course has code of its own. None of the three has been read. That starts with a tap, after the Wisconsin import is proven.
+
+## 7. How sure each result is
+Automated: the import, the maps against the cards, the screens (Chromium). Read from the clubs' cards by the developer: 37 courses. Read a second time by somebody else: none yet. Checked at the course: none.
