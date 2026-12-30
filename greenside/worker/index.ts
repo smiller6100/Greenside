@@ -514,7 +514,7 @@ function mcObserve(env: any, ctx: any, ident: IdentAt | null, L: MapLoad, src: "
   const renew = src === "golfer" || src === "warm" ? L.renew : undefined;
   const p = (async () => {
     if (!wait) await new Promise((r) => setTimeout(r, 0)); // after the response is on its way
-    if (renew) await renewMap(renew).catch(() => null);
+    if (renew && await renewMap(renew).catch(() => false)) return null; // a sound map took its place: nothing about the old one is worth a person's time (the next load reports on the new one)
     const rep = buildReport({ cid: ident.cid, layout: ident.layout || null, src, map: L.map, card: L.card, cardRev: L.cardRev, idKey: L.idKey, cardState: L.cardState, verified: L.verified, resolved: Array.isArray(L.integ?.resolved) ? L.integ.resolved : [], stamp: L.integ?.stamp });
     if (!rep.issues.length && !(L.tasks && L.tasks > 0)) return null;
     return await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "report", report: rep }) })).json();
@@ -523,9 +523,9 @@ function mcObserve(env: any, ctx: any, ident: IdentAt | null, L: MapLoad, src: "
   return p;
 }
 // A stored automatic map from older shape rules is built again once, never while a golfer waits: a day's rest for the course whatever comes of it.
-async function renewMap(r: NonNullable<MapLoad["renew"]>): Promise<void> {
-  const seen = new Request(`https://cache/maprenew/2/${encodeURIComponent(r.key)}`), c = (caches as any).default; if (await c.match(seen)) return;
-  await c.put(seen, new Response("1", { headers: { "cache-control": "max-age=86400" } })); await r.run();
+async function renewMap(r: NonNullable<MapLoad["renew"]>): Promise<boolean> {
+  const seen = new Request(`https://cache/maprenew/2/${encodeURIComponent(r.key)}`), c = (caches as any).default; if (await c.match(seen)) return false;
+  await c.put(seen, new Response("1", { headers: { "cache-control": "max-age=86400" } })); return r.run();
 }
 // Ask the map provider again for courses whose last lookup found no source reachable. Bounded and backed off by the
 // catalog (`due` hands each outage out at most MC_MAX_RETRY times, with a doubling wait); THIS function is driven by an

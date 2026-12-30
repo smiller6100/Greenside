@@ -937,3 +937,15 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
   frame with slow answers: loading, then the right hole, never a wrong number. The test now waits for the first hole named; its check is unchanged.
 - Deployed on the owner's word ("Deploy"). GitHub release run 52668366646: success, first attempt. `verify_live.sh`: 13 of 13. Roll back to `9d89e81`.
   With it went the Hole View refinements and course search from the same branch (S11 to S19). Open: the owner's iPhone checks, real scorecard photos above all.
+
+### Mapped water, on every course (NOT deployed, 2026-12-30)
+- Reported: Glen Erin 15 blue all over. Reproduced with the live version on the real map data: not the satellite picture, WebGL, the iPhone or an old shape
+  left behind. A piece of river bank was closed into a false lake (S23). Same picture on 17.
+- Read-only audit, live builder against the new one, 80 maps and 1,279 holes. Reference courses (12): false water on Glen Erin, Blackwolf Run, TPC Sawgrass and
+  Coeur d'Alene, 9 holes. Forty random Wisconsin courses: false water on one (Glen Erin, drawn by chance), 2 of 653 holes; real water missing on 54 holes
+  of 21 courses. Wanaki, Merrill Hills, Brandybrook, Greywalls and Ironwood: no false shape; water added on Wanaki 3 and 4, Brandybrook 1 and 3, Ironwood 2
+  and 6, Marquette Golf Club 3 (the facility of Greywalls). After: nothing in doubt on any of the 80, no real shape lost; 1,147 holes are byte for byte the
+  same, the others gained water, lost a false lake or an outline of rough that never closed (Paraparaumu).
+- Saved maps were made by the same builder, so they carry the same shapes. Production's own cannot be read from here without an administrator: once live, Course
+  Data Admin, Mapping Center, stored-map check (dry run) names every one.
+- The state import holds to the same rule; its plan now asks for water per course (`GSS_COURSE_DATA_QA.md`).

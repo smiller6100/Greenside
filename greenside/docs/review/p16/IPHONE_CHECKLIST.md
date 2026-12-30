@@ -70,6 +70,18 @@
 | 8 | Undo | The last shot goes, the club stays |
 | 9 | Hit one far off the fairway | Your distances are still from you |
 
+## Water on the map
+
+**Not live yet.** Everything here can be done at home.
+
+| # | Do this | It passes if |
+|---|---|---|
+| 1 | Open a round at Glen Erin and go to hole 15, then 16 and 17, then back | The satellite picture in its own colors on all three. No blue wash |
+| 2 | Pinch in and out on 15, turn the map, turn the phone on its side | Still clear |
+| 3 | A hole with a pond you know | The pond is blue where the water is, nowhere else |
+| 4 | A hole that runs along a lake or river | The water along it is marked, light enough to see the picture |
+| 5 | A course you played before this version: open it twice | First time nothing false; the second time its lakes are there too |
+
 ## Course search and scorecard photos
 
 **Live since 2026-12-30 03:26 UTC (`75bb797`).**
