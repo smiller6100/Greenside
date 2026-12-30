@@ -92,13 +92,14 @@ const own = await newPage(OWNER);
 { const pg = own.pg; await openMenu(pg);
   const n0 = sent.length;
   await pg.locator('[data-nav="course-admin"]').first().click();
-  await pg.locator('[data-testid="cda-dashboard"]').waitFor({ timeout: 15000 });
+  await pg.locator('[data-testid="cda-find"]').waitFor({ timeout: 15000 });
   ok((await pg.locator(".admin-pw").count()) === 0, "the owner's menu has the entry and the workspace opens without a password prompt");
-  const who = await pg.locator('[data-testid="cda-who"]').innerText();
+  await pg.locator('[data-testid="cda-more"] > button').click(); const who = await pg.locator('[data-testid="mor-head"]').innerText(); // on a phone the header's menu says who is signed in
   ok(/r3owner/.test(who) && /Owner/.test(who), `the header shows who is signed in (${who})`);
   const reqs = sent.slice(n0).filter(([, p]) => p.startsWith("/api/admin/courses"));
   ok(reqs.length > 0 && reqs.every(([, , k]) => k.startsWith("gsa1.")) && !sent.some(([, , k]) => k === "K"), "every workspace request carried the account's session; the shared password was never sent");
   ok((await pg.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes("gsa1.") === false, "the session token is not written to browser storage");
+  await pg.locator('[data-testid="cda-more"]').getByRole("button", { name: "System" }).click();
   const panel = pg.locator('[data-testid="cda-administrators"]'); await panel.waitFor({ timeout: 10000 });
   ok(/You/.test(await panel.innerText()) && (await panel.locator(`[data-admin="${OWNER.id}"] button`).count()) === 0, "the Administrators panel lists the owner (set in configuration, no Remove button)");
   await panel.locator('input[aria-label="Username to add"]').fill("r3data");
@@ -121,12 +122,13 @@ const own = await newPage(OWNER);
 const dat = await newPage(DATA);
 { const pg = dat.pg; await openMenu(pg);
   await pg.locator('[data-nav="course-admin"]').first().click();
-  await pg.locator('[data-testid="cda-dashboard"]').waitFor({ timeout: 15000 });
-  const who = await pg.locator('[data-testid="cda-who"]').innerText();
+  await pg.locator('[data-testid="cda-find"]').waitFor({ timeout: 15000 });
+  await pg.locator('[data-testid="cda-more"] > button').click(); const who = await pg.locator('[data-testid="mor-head"]').innerText();
   ok((await pg.locator(".admin-pw").count()) === 0 && /r3data/.test(who) && /Data admin/.test(who), `the data admin's workspace opens without a password and names the account (${who})`);
+  await pg.locator('[data-testid="cda-more"]').getByRole("button", { name: "System" }).click(); await pg.locator('[data-testid="cda-dashboard"]').waitFor();
   ok((await pg.locator('[data-testid="cda-administrators"]').count()) === 0, "a data admin is shown no Administrators panel");
   await pg.evaluate((id) => { location.hash = `#/admin/course/${id}`; }, C1.id);
-  const arch = pg.getByRole("button", { name: /Archive/ }).first(); await arch.waitFor({ timeout: 10000 }); await arch.click(); { const q = pg.locator("[data-m9-ask]"); await q.getByRole("button", { name: "Archive" }).click(); }
+  await pg.locator('[data-testid="cws-more"] > button').click(); const arch = pg.locator('[data-testid="cws-more"]').getByRole("button", { name: /Archive/ }); await arch.waitFor({ timeout: 10000 }); await arch.click(); { const q = pg.locator("[data-m9-ask]"); await q.getByRole("button", { name: "Archive" }).click(); }
   const row = await until(async () => ((await adminGet(`/api/admin/courses/activity?id=${C1.id}`)).activity || []).find((x) => x.op === "course-archive"));
   ok(row && row.by === `acct:${DATA.id}` && row.reason === "Archived" && row.byName === "r3data", `the archive is recorded with the data admin's account (${row && row.by}, shown as ${row && row.byName})`);
   await pg.evaluate(() => { location.hash = "#/admin/activity"; });

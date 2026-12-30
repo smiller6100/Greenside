@@ -402,7 +402,7 @@ if (ONLY.includes(1)) {
       try {
         await pg.goto(`${base}/#/admin`, { waitUntil: "load" });
         if (o.sw) { await pg.evaluate(() => navigator.serviceWorker.ready.then(() => true)); await pg.reload({ waitUntil: "load" }); controlled = await until(() => pg.evaluate(() => !!navigator.serviceWorker.controller), 8000); }
-        await pg.locator(".cda-authcard").waitFor(); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.locator('[data-testid="cda-dashboard"], .cda-main').first().waitFor();
+        await pg.locator(".cda-authcard").waitFor(); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.locator('[data-testid="cda-find"], .cda-main').first().waitFor();
         await pg.evaluate((i) => { location.hash = `#/admin/course/${i}/map`; }, o.noloc ? NOLOC.id : o.bare ? BARE.id : HOME.id); await pg.locator(".mw-canvas").waitFor({ timeout: 15000 });
       } catch (e) { opened = false; chk(1, false, `${tag}: the mapping workspace opens (${String(e).split("\n")[0].slice(0, 100)}; page errors: ${D.errs.join(" | ").slice(0, 120)})`); }
       if (opened) {

@@ -97,10 +97,11 @@ try {
   const O = await device(OWNER, 390, 844);
   await fresh(O.pg, "#/admin"); await O.pg.locator(T("cda-auth")).waitFor();
   await O.pg.getByLabel("Admin password").fill("K"); await O.pg.getByRole("button", { name: "Log in" }).click();
-  await O.pg.locator(T("cda-dashboard")).waitFor(); await O.pg.locator(T("cda-system")).waitFor();
+  await O.pg.locator(T("cda-find")).waitFor();
   { const nav = (await O.pg.locator(".cda-nav button").evaluateAll((els) => els.map((e) => e.getAttribute("title")))).join("|");
-    ok(nav === "Dashboard|Courses|Mapping Center|Review|Duplicates|Imports|Activity|Issues", `h: Course Data Admin has its eight sections (Issues: Package 16); System is not a navigation entry (${nav})`);
-    ok((await O.pg.locator(T("sys-toggle")).getAttribute("aria-expanded")) === "false" && (await O.pg.locator(T("sys-readiness")).count()) === 0 && (await settledBox(O.pg.locator(T("sys-toggle")))).height >= 44, "h: System sits on the dashboard, collapsed, behind one 44px row"); }
+    ok(nav === "Find a Course|Course Database|Needs Review|Statewide Imports", `h: Course Data Admin has its four sections; System is not a navigation entry (${nav})`);
+    await O.pg.locator(T("cda-more") + " > button").click(); await O.pg.locator(T("cda-more")).getByRole("button", { name: "System" }).click(); await O.pg.locator(T("cda-dashboard")).waitFor(); await O.pg.locator(T("cda-system")).waitFor();
+    ok((await O.pg.locator(T("sys-toggle")).getAttribute("aria-expanded")) === "false" && (await O.pg.locator(T("sys-readiness")).count()) === 0 && (await settledBox(O.pg.locator(T("sys-toggle")))).height >= 44, "h: System is in the header's menu, its readiness collapsed behind one 44px row"); }
   await O.pg.locator(T("sys-toggle")).click(); await O.pg.locator(T("sys-readiness")).waitFor(); await O.pg.locator(T("sys-health")).waitFor();
   { const checks = await O.pg.locator(T("sys-readiness") + " li").evaluateAll((els) => els.map((e) => e.getAttribute("data-check") + "=" + e.getAttribute("data-pass")));
     const api = await app.api("/api/admin/readiness", null, null, "GET", { "x-admin-key": "K" });

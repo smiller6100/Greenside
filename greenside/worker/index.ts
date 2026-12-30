@@ -49,6 +49,7 @@ import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } 
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
 import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, identityKey, identityFor, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
+import { fillMap } from "./mapFill"; // Course Workspace: Auto-generate map
 import { STATES, groundQuery, nextRow, readCourse, stateQuery, surveyCounts, surveyRows, type SurveyJob } from "./stateSurvey";
 import { SHAPES, closedRing, endsApart, nearPart, toLine, type Whole } from "../src/lib/holeShapes";
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
@@ -199,7 +200,7 @@ async function newerCard(env: any, view: any): Promise<{ card: any; changes: { h
     return { changes, card: { courseName: view.current.courseName || rec.name, courseWhere: rec.where || "", courseId: cid, course: holes, teeName: tee, teeCategory: view.card.category, rating: own ? own.rating ?? null : null, slope: own ? own.slope ?? null : null, lat: rec.lat ?? null, lng: rec.lng ?? null, tees: list.length ? list : null } };
   } catch { return null; }
 }
-const ADMIN_SELF_AUDITED = new Set(["/api/admin/account-deletions", "/api/admin/course-claims", "/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task", "/api/admin/entitlements"]);
+const ADMIN_SELF_AUDITED = new Set(["/api/admin/account-deletions", "/api/admin/courses/create", "/api/admin/courses/publish", "/api/admin/course-claims", "/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task", "/api/admin/entitlements"]);
 /** Returns the authorized principal, or the Response to send. Also answers the three sign-in routes itself. */
 async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path: string): Promise<AdminPrincipal | Response> {
   const cfg = adminCfg(env), method = request.method;
@@ -383,6 +384,12 @@ async function osmPlace(env: Env, id: string): Promise<{ hit: OsmHit; outline: a
   return { hit, outline: l[0].geojson, tags: l[0].extratags || {} };
 }
 const osmPlaceKey = (id: string) => new Request(`https://cache/osmplace/v1/${id}`);
+/** What the map says about one course: where it is, its holes and its card. null = nobody answered, false = no course has this id. */
+async function osmLook(env: Env, id: string): Promise<{ hit: OsmHit; tags: any; card: ReturnType<typeof osmCard>; mapped: number } | false | null> {
+  const place = await osmPlace(env, id); if (!place) return place;
+  const { hit, outline, tags } = place, box = outlineBox(outline), els = box ? await osmHoleWays(box) : []; if (!els) return null;
+  const card = osmCard(outline, els, { tags, others: otherCourses(els, id.slice(4)), name: hit.name }); return { hit, tags, card, mapped: card.ok ? card.holes.length : card.mapped };
+}
 /** The course a golfer picked from the map: the record GS2 already has for it, or a new, unverified one when the map holds the whole card and says so.
  *  Otherwise it still opens, `unconfirmed`: its name, place and the holes known so far. Nothing is kept from that, and why it could not be confirmed
  *  goes to the people who keep the course data. 503 = nobody answered. */
@@ -393,9 +400,8 @@ async function osmCourse(env: Env, ctx: ExecutionContext, request: Request, id: 
   try {
     const known = await cat("extid", { provider: "osm", id: ext }); if (known.id) return await saved(known.id);
     if (await provOver(env, request)) return busy(); provCount(env, ctx, request);
-    const place = await osmPlace(env, id); if (place === null) return busy(); if (!place) return Response.json({ error: "not-found" }, { status: 404 });
-    const { hit, outline, tags } = place, box = outlineBox(outline), els = box ? await osmHoleWays(box) : []; if (!els) return busy();
-    const card = osmCard(outline, els, { tags, others: otherCourses(els, ext), name: hit.name });
+    const look = await osmLook(env, id); if (look === null) return busy(); if (!look) return Response.json({ error: "not-found" }, { status: 404 });
+    const { hit, card, tags } = look;
     if (!card.ok) {
       ctx.waitUntil(cat("mc", { op: "missing", seen: true, why: osmWhy(card, tags), name: hit.name, where: hit.where, lat: hit.lat, lng: hit.lng }).catch(() => {}));
       return Response.json({ id, name: hit.name, where: hit.where, lat: hit.lat, lng: hit.lng, holes: card.holes, tees: [], defaultTee: null, provenance: "osm", verified: false, unconfirmed: card.reason }, { headers: { "cache-control": "no-store" } });
@@ -1362,7 +1368,7 @@ function normalizeHoleMap(map: any, sourceProvenance?: string): any {
       };
       h.coverage = {};
       for (const k of ["green", "fairway", "tee", "bunker", "water"]) {
-        h.coverage[k] = { status: has[k] ? "present" : "unknown", provenance: prov, confidence: has[k] ? baseConf : 0 };
+        h.coverage[k] = { status: has[k] ? "present" : Array.isArray(h.none) && h.none.includes(k) ? "absent-confirmed" : "unknown", provenance: prov, confidence: has[k] ? baseConf : 0 };
       }
     }
   }
@@ -2280,7 +2286,7 @@ const app = {
         // P12R3 — a card recorded in metres is compared with the mapped yards in yards (the alert text states yards)
         const qUnit = declaredUnit(tRow) || declaredUnit(rec);
         const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(qUnit === "m" ? (tRow.holes || []).map((h: any) => (Number(h?.yards) > 0 ? { ...h, yards: Math.round(Number(h.yards) * 1.0936133) } : h)) : tRow.holes || [], map.holes) : [];
-        return Response.json({ ok: true, version: rec.version, checked: rec.checked || null, cardFull: { holes: rec.holes || [], tees: rec.tees || [], defaultTee: rec.defaultTee || null }, scanIssues: Array.isArray(rec.scanIssues) ? rec.scanIssues.length : 0, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info"), notes: trust.issues.filter((i) => i.severity === "info" && (i.code === "source-conflict" || i.code === "map-par-conflict")).map((i) => i.msg) }, yardageAlerts: ydAlerts, cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+        return Response.json({ ok: true, version: rec.version, checked: rec.checked || null, name: rec.name, where: rec.where, unit: rec.unit || null, draft: !!rec.draft, archived: !!rec.archived, cardDraft: rec.cardDraft || null, sources: rec.ext || {}, cardFull: { holes: rec.holes || [], tees: rec.tees || [], defaultTee: rec.defaultTee || null }, scanIssues: Array.isArray(rec.scanIssues) ? rec.scanIssues.length : 0, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info"), notes: trust.issues.filter((i) => i.severity === "info" && (i.code === "source-conflict" || i.code === "map-par-conflict")).map((i) => i.msg) }, yardageAlerts: ydAlerts, cardUnit: rec.unit || null, cardUnitRecorded: !!rec.unitRecorded, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
           candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
           card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
       }
@@ -2361,6 +2367,54 @@ const app = {
       if (path === "/api/admin/courses/suggestions" && request.method === "GET") { const k = url.searchParams.get("key"), sc = url.searchParams.get("cid"); return new Response(await (await catalog(env).fetch(`https://do/suggestions${k ? `?key=${encodeURIComponent(k)}` : sc ? `?cid=${encodeURIComponent(sc)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/suggestion" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); const r = await catalog(env).fetch("https://do/suggestion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, action: b.action, reason: b.reason, acceptStale: b.acceptStale === true, cardRev: b.cardRev ?? null, geoSig: b.geoSig ?? null, evidence: typeof b.evidence === "string" ? b.evidence : "", geoOverride: typeof b.geoOverride === "string" ? b.geoOverride : "", by: clientBy(b.by, "admin", 80) }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/dashboard" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/admindash")).text(), { headers: { "content-type": "application/json" } });
+      // One search for the administrator: every course GS2 has (drafts and archived ones too), then OpenStreetMap by name. A mapped course GS2 has is one
+      // result, its record. The name service is asked when the administrator searches, never while they type.
+      if (path === "/api/admin/courses/find" && request.method === "GET") {
+        const q = (url.searchParams.get("q") || "").replace(/\s+/g, " ").trim().slice(0, 80), at = validLatLng(url.searchParams.get("lat"), url.searchParams.get("lng")); if (q.length < 2) return Response.json({ ok: true, courses: [] });
+        const low = (v: any) => String(v || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), toks = low(q).split(" ").filter(Boolean);
+        const all: any[] = ((await (await catalog(env).fetch("https://do/adminlist")).json()) as any).courses || [], hit = (n: string, w: string) => { const t = low(`${n} ${w}`); return toks.every((x) => t.includes(x)); };
+        const gs2 = all.filter((c) => hit(c.name, c.where)).slice(0, 40), byExt = new Map(all.filter((c) => c.ext?.osm).map((c) => [`osm_${c.ext.osm}`, c]));
+        const jobs: any[] = await Promise.all(Object.keys(STATES).map(async (s) => (await catalog(env).fetch(`https://do/import-get?region=${s}`)).json().catch(() => null)));
+        const map = new Map<string, any>(); for (const job of jobs) for (const r of Array.isArray(job?.rows) ? job.rows : []) if (r.name && hit(r.name, "")) map.set(r.id, { id: r.id, name: r.name, where: job.name, lat: r.lat, lng: r.lng, ...(r.st === "done" ? { holes: r.holes || 0, whole: !!r.whole, geo: r.geo || null } : {}) });
+        let unavailable = false;
+        if (url.searchParams.get("map") === "1") {
+          const key = `https://cache/osmname/v1/${encodeURIComponent(q.toLowerCase())}`;
+          const r = await cachedJson(key, 86400, async () => { const out = new Map<string, any>(); for (const words of osmQueries(q)) { const l = await osmNames(env, "search", { q: words, limit: "20" }); if (!l) return new Response(null, { status: 503 }); for (const p of l) { const h = osmHit(p); if (h && !out.has(h.id)) out.set(h.id, h); } if (out.size) break; } return Response.json({ courses: [...out.values()].slice(0, 12) }); }).catch(() => null);
+          if (r?.ok) for (const h of ((await r.json()) as any).courses || []) { const was = map.get(h.id); map.set(h.id, { ...(was || {}), id: h.id, name: h.name, where: h.where || was?.where || "", lat: h.lat, lng: h.lng }); } else unavailable = true;
+        }
+        const near = (h: any) => all.find((c) => c.lat != null && low(c.name) === low(h.name) && hmHav([c.lat, c.lng], [h.lat, h.lng]) < 3000), osm: any[] = [], seen = new Set(gs2.map((c) => c.id));
+        for (const h of map.values()) { const c = byExt.get(h.id) || near(h); if (c) { if (!seen.has(c.id)) { seen.add(c.id); gs2.push(c); } } else osm.push(h); }
+        const rank = (n: string) => { const a = low(n), b = low(q); return a === b ? 0 : a.startsWith(b) ? 1 : 2; }, far = (c: any) => (at && c.lat != null ? hmHav([at.lat, at.lng], [c.lat, c.lng]) : 0), by = (a: any, b: any) => rank(a.name) - rank(b.name) || far(a) - far(b);
+        return Response.json({ ok: true, courses: gs2.sort(by).slice(0, 40), osm: osm.sort(by).slice(0, 30), ...(unavailable ? { unavailable: true } : {}) });
+      }
+      // What the map has of one course that is not in GS2: every hole, some, or only its outline.
+      if (path === "/api/admin/courses/osmlook" && request.method === "GET") {
+        const id = url.searchParams.get("id") || ""; if (!OSM_ID.test(id)) return Response.json({ ok: false, error: "bad-id" }, { status: 400 });
+        const l = await osmLook(env, id).catch(() => null); if (!l) return Response.json({ ok: false, error: l === false ? "not-found" : "unavailable" }, { status: l === false ? 404 : 503 });
+        return Response.json({ ok: true, id, holes: l.mapped, whole: l.card.ok, why: l.card.ok ? "" : osmWhy(l.card, l.tags) });
+      }
+      // A course is started: from the map (its place, and its card when the map holds the whole card and says so) or by hand. Always a draft.
+      if (path === "/api/admin/courses/create" && request.method === "POST") {
+        const b: any = await request.json().catch(() => ({})), osm = String(b.osm || ""), start = async (x: any) => { const r = await catalog(env).fetch("https://do/draftcourse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...x, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); };
+        if (!osm) return start({ name: b.name, where: b.where, lat: b.lat, lng: b.lng });
+        if (!OSM_ID.test(osm)) return Response.json({ ok: false, error: "bad-id" }, { status: 400 });
+        const known: any = await (await catalog(env).fetch("https://do/extid", { method: "POST", body: JSON.stringify({ provider: "osm", id: osm.slice(4) }) })).json().catch(() => null); if (known?.id) return Response.json({ ok: true, id: known.id, existing: true });
+        const l = await osmLook(env, osm).catch(() => null); if (!l) return Response.json({ ok: false, error: l === false ? "not-found" : "unavailable" }, { status: l === false ? 404 : 503 });
+        return start({ name: l.hit.name, where: l.hit.where, lat: l.hit.lat, lng: l.hit.lng, ext: { osm: osm.slice(4) }, holes: l.card.ok ? l.card.holes : [] });
+      }
+      if (path === "/api/admin/courses/publish" && request.method === "POST") { const b: any = await request.json().catch(() => ({})), r = await catalog(env).fetch("https://do/publishcourse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/carddraft" && request.method === "POST") { const b: any = await request.json().catch(() => ({})), r = await catalog(env).fetch("https://do/carddraft", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, op: b.op, card: b.card, baseVersion: b.baseVersion, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+      // "Auto-generate map": what OpenStreetMap has, laid into the draft that was sent. Only what is empty is filled; nothing is saved here (./mapFill.ts).
+      if (path === "/api/admin/courses/mapfill" && request.method === "POST") {
+        const b: any = await request.json().catch(() => ({})), rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(String(b.id || ""))}`)).json().catch(() => null);
+        if (!rec?.found) return Response.json({ ok: false, error: "not-found" }, { status: 404 }); const at = validLatLng(rec.lat, rec.lng); if (!at) return Response.json({ ok: false, error: "no-location" }, { status: 400 });
+        if (!Array.isArray(b.holes) || b.holes.length > 36) return Response.json({ ok: false, error: "bad-draft" }, { status: 400 });
+        const raw = await osmRawFor(at.lat, at.lng); if (!raw.elements) return Response.json({ ok: false, error: raw.answered ? "no-geometry" : "provider-unavailable" }, { status: raw.answered ? 404 : 503 });
+        const nines = b.layout ? String(b.layout).slice(2).split("+") : null, card = (rec.holes || []).filter((h: any) => !nines || nines.includes(String(h?.nine || "").toLowerCase().replace(/[^a-z0-9]/g, ""))), want: number[] = nines ? card.map((_: any, i: number) => i + 1) : [...new Set<number>(card.map((h: any) => Number(h.num)))], ext = /^[wr]\d+$/.test(String(rec.ext?.osm || "")) ? String(rec.ext.osm) : null;
+        const one = (els: any[], byHand: boolean) => { if (byHand) return parseHoleMap({ elements: els }, at.lat, at.lng, 0, null); const p = ext && !nines ? parseHoleMap({ elements: els }, at.lat, at.lng, 0, null, null, { pickOsm: ext }) : null; return p?.available ? p : parseHoleMap({ elements: els }, at.lat, at.lng, want.length, rec.name); };
+        const out = fillMap(raw.elements, { lat: at.lat, lng: at.lng, name: rec.name }, b.holes, { only: Number.isInteger(b.only) ? b.only : null, want: nines || !rec.holes?.length ? (nines ? want : []) : want, keep: b.keep && typeof b.keep === "object" ? b.keep : {} }, one);
+        return Response.json({ ...out, ...(out.error === "partial" ? { error: "provider-unavailable" } : {}) }, { status: out.ok ? 200 : out.error === "partial" ? 503 : 404 });
+      }
       if (path === "/api/admin/courses/list" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/adminlist")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }
       // P12 round 3 — resolve (or re-open) individual contradicted holes of a VERIFIED map: reason + evidence, bound to
@@ -2538,7 +2592,7 @@ const app = {
         const by = adm.actor; // audit identity comes from the authorization actually presented (account id, or a fingerprint of the key), never the body
         if (wfOp === "draft") {
           const op = b.op === "discard" ? "discard" : b.op === "get" ? "get" : "save";
-          const r = await doPost("mapdraft", { coordkey: dkey, op, holes: b.holes, baseVersion: b.baseVersion, noRef: b.noRef === true, by });
+          const r = await doPost("mapdraft", { coordkey: dkey, op, holes: b.holes, ...(b.boundary !== undefined ? { boundary: b.boundary } : {}), baseVersion: b.baseVersion, noRef: b.noRef === true, by });
           return Response.json(r.j, { status: r.status });
         }
         if (wfOp === "preview") {
@@ -2639,11 +2693,16 @@ const app = {
       // A state, course by course (worker/stateSurvey.ts): what OpenStreetMap has, and what GS2 has of it. One request per step, one server at a time. It
       // only reads; the one thing kept is the list itself. Writing courses is a stage of its own that the owner decides on, so it is refused here.
       if (path === "/api/admin/osm-import") {
-        const getJob = async () => (await (await catalog(env).fetch("https://do/import-get")).json()) as any;
+        const getJob = async () => (await (await catalog(env).fetch(`https://do/import-get?region=${encodeURIComponent(url.searchParams.get("region") || "")}`)).json()) as any;
         const putJob = async (j: any) => { j.updatedAt = Date.now(); await catalog(env).fetch("https://do/import-put", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(j) }); };
         const show = (j: any, more: any = {}) => { if (!Array.isArray(j?.rows)) return Response.json({ status: "idle", build: BUILD }); const { rows, ...x } = j; return Response.json({ ...x, counts: surveyCounts(rows), ...more, build: BUILD }); }; // (a job of the earlier kind, by areas, is no list)
         const action = url.searchParams.get("action") || "status", post = request.method === "POST";
-        if (action === "status") { const j = await getJob(); return show(j, { rows: j?.rows }); }
+        const states = Object.entries(STATES).map(([id, s]) => ({ id, name: s.name }));
+        if (action === "status") { const j = await getJob(); if (!Array.isArray(j?.rows)) return Response.json({ status: "idle", states, build: BUILD });
+          // each course as GS2 has it now: a record made from this list, or by a golfer, since it was read
+          const now: any[] = ((await (await catalog(env).fetch("https://do/adminlist")).json()) as any).courses || [], byId = new Map(now.map((c) => [c.id, c])), byExt = new Map(now.filter((c) => c.ext?.osm).map((c) => [`osm_${c.ext.osm}`, c]));
+          const rows = j.rows.map((r: any) => { const c = byExt.get(r.id) || (r.cid ? byId.get(r.cid) : null); const { cid: _c, card: _k, conf: _f, ...x } = r; if (!c) return x; const done = c.card.level === "complete" || c.card.level === "verified"; return { ...x, cid: c.id, ...(done ? { card: 1 } : {}), ...(c.card.verified ? { conf: 1 } : {}), ...(c.draft ? { draft: 1 } : c.archived ? { off: 1 } : {}), ...(c.map.status === "verified" || c.map.status === "complete" ? { map: 1 } : {}), ...(c.plays ? { plays: c.plays } : {}) }; });
+          return show({ ...j, rows }, { rows, states }); }
         if (action === "cancel") { const j = await getJob(); if (j && j.status === "running") { j.status = "stopped"; await putJob(j); } return show(j); }
         if (action === "resume" && post) { const j = await getJob(); if (!Array.isArray(j?.rows)) return show(null); for (const r of j.rows) if (r.st === "failed" && r.half) r.tries = 0; j.status = "running"; await putJob(j); return show(j); }
         if (action === "start" && post) {

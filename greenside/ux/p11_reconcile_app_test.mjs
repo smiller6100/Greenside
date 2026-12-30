@@ -57,7 +57,7 @@ async function page(w, h) {
   if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click();
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click();
-  await pg.locator(".cda-nav button", { hasText: "Duplicates" }).click(); // P12 §3: its own section of the full-screen workspace
+  await pg.evaluate(() => { location.hash = "#/admin/review?view=duplicates"; }); // a list of Needs Review
   await pg.locator('[data-testid="course-reconcile"]').waitFor({ timeout: 8000 }).catch(() => {});
   return { ctx, pg, errs };
 }

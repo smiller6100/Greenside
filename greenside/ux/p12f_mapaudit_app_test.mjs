@@ -32,6 +32,7 @@ const until = async (f, ms = 10000) => { const t = Date.now(); for (;;) { const 
 const browser = await chromium.launch();
 const BLOCK = /fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|workers\.dev/; // never the production site, never a real provider
 
+const listMenu = async (ap, name) => { await ap.locator('[data-testid="mc-menu"] > button').click(); await ap.locator('[data-testid="mc-menu"]').getByRole("button", { name }).click(); }; // the lists that are seldom needed are in the menu of Needs Review
 async function run(W, Hh, PORT, dark) {
   const tag = `${W}${dark ? " dark" : ""}`; console.log(`-- ${W}x${Hh}${dark ? " (dark appearance)" : ""}`);
   const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
@@ -77,13 +78,13 @@ async function run(W, Hh, PORT, dark) {
   ap.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 200)); }); ap.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
   await ap.goto(`${base}/#/admin`, { waitUntil: "load" });
   await ap.locator(".cda-authcard").waitFor({ timeout: 8000 }); await ap.locator(".admin-pw").fill("K"); await ap.getByRole("button", { name: "Log in" }).click();
-  await ap.locator(".cda-nav button", { hasText: "Mapping Center" }).click(); await ap.locator('[data-testid="mc-counts"]').waitFor({ timeout: 10000 });
+  await ap.locator(".cda-nav button", { hasText: "Needs Review" }).click(); await ap.locator('[data-testid="mc-counts"]').waitFor({ timeout: 10000 });
   const shot = (name) => ap.screenshot({ path: join(SHOTS, `${name}_${W}${dark ? "_dark" : ""}.png`) });
   const fit = () => ap.evaluate(() => ({ over: document.documentElement.scrollWidth - window.innerWidth, small: [...document.querySelectorAll('[data-testid="mapping-center"] button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && (r.height < 44 || r.width < 44); }).map((b) => `${(b.textContent || b.getAttribute("aria-label") || "").trim().slice(0, 24)} ${Math.round(b.getBoundingClientRect().width)}x${Math.round(b.getBoundingClientRect().height)}`) }));
   if (dark) { const bg = await ap.evaluate(() => getComputedStyle(document.body).backgroundColor); const m = /(\d+), (\d+), (\d+)/.exec(bg) || []; ok(Number(m[1]) + Number(m[2]) + Number(m[3]) < 200, `${tag}: the dark appearance is on (${bg})`); }
 
-  await ap.locator(".cda-filters button", { hasText: "Stored maps check" }).click(); await ap.locator('[data-testid="mc-audit"]').waitFor({ timeout: 8000 });
-  ok((await ap.evaluate(() => location.hash)) === "#/admin/mapping?view=audit" && (await ap.locator('[data-testid="mc-audit-result"]').count()) === 0, `${tag}: the Stored maps check view has its own address, and nothing runs until it is asked for`);
+  await listMenu(ap, "Stored maps check"); await ap.locator('[data-testid="mc-audit"]').waitFor({ timeout: 8000 });
+  ok((await ap.evaluate(() => location.hash)) === "#/admin/review?view=audit" && (await ap.locator('[data-testid="mc-audit-result"]').count()) === 0, `${tag}: the Stored maps check view has its own address, and nothing runs until it is asked for`);
   ok(/Checks every stored map against its scorecard\. No map is changed\./.test(await ap.locator('[data-testid="mc-audit"]').innerText()), `${tag}: the view says what the check does and that it only reads`);
   await ap.getByRole("button", { name: "Check stored maps" }).click();
   await ap.locator('[data-testid="mc-audit-result"][data-done="1"]').waitFor({ timeout: 20000 });
@@ -103,28 +104,28 @@ async function run(W, Hh, PORT, dark) {
   await shot("p12f_audit_result");
   // ---- 4. to the workspace and back
   await ap.locator(`[data-testid="mc-audit-rows"] li[data-cid="${MISS.id}"] button`).click(); await ap.locator('[data-testid="cda-back-mapping"]').waitFor({ timeout: 10000 });
-  ok((await ap.evaluate(() => location.hash)) === `#/admin/course/${MISS.id}/map?from=mapping.audit` && (await ap.locator(".cda-coursename h1").textContent()) === "Missing Seventh Golf Club", `${tag}: Open map lands in that course's mapping workspace (${await ap.evaluate(() => location.hash)})`);
+  ok((await ap.evaluate(() => location.hash)) === `#/admin/course/${MISS.id}/map?from=mapping.audit` && (await ap.locator(".cws-name h1").textContent()) === "Missing Seventh Golf Club", `${tag}: Open map lands in that course's mapping workspace (${await ap.evaluate(() => location.hash)})`);
   await ap.locator('[data-testid="cda-back-mapping"]').click(); await ap.locator('[data-testid="mc-audit"]').waitFor({ timeout: 10000 });
-  ok((await ap.evaluate(() => location.hash)) === "#/admin/mapping?view=audit" && /Last run/.test(await ap.locator('[data-testid="mc-audit-last"]').innerText()), `${tag}: Back returns to the Stored maps check, which shows when it last ran`);
+  ok((await ap.evaluate(() => location.hash)) === "#/admin/review?view=audit" && /Last run/.test(await ap.locator('[data-testid="mc-audit-last"]').innerText()), `${tag}: Back returns to the Stored maps check, which shows when it last ran`);
   // ---- 5. the tasks are in the working queue; a second check files nothing
   await ap.locator(".cda-filters button", { hasText: "Outstanding" }).click();
   const t7 = ap.locator(`.mc-course[data-course="${MISS.id}"] .mc-task[data-code="hole-missing"][data-hole="7"]`); await t7.waitFor({ timeout: 8000 });
   ok((await t7.count()) === 1 && /Found by a check/.test(await t7.locator('[data-testid="mc-task-meta"]').innerText()), `${tag}: Outstanding has ONE hole-missing task on hole 7 of that course, marked as found by a check (no golfer met it)`);
   ok((await ap.locator(`.mc-course[data-course="${VER.id}"] .mc-task[data-code="verified-conflict"]`).count()) === 1 && (await ap.locator(`.mc-course[data-course="${GOOD.id}"]`).count()) === 0, `${tag}: the verified conflict is a task; the healthy course has none`);
-  await ap.locator(".cda-filters button", { hasText: "Stored maps check" }).click(); await ap.getByRole("button", { name: "Check stored maps" }).click();
+  await listMenu(ap, "Stored maps check"); await ap.getByRole("button", { name: "Check stored maps" }).click();
   await ap.locator('[data-testid="mc-audit-result"][data-done="1"]').waitFor({ timeout: 20000 });
   ok(/ · 0 tasks filed, 0 reopened, 0 resolved\.$/.test((await ap.locator(".mc-audit-sum").innerText()).replace(/\s+/g, " ").trim()) && (await tasks(MISS.id)).length + (await tasks(VER.id)).length === active, `${tag}: a second check files nothing new (${(await ap.locator(".mc-audit-sum").innerText()).replace(/\s+/g, " ").trim().slice(-48)})`);
   ok(JSON.stringify(await rawMaps()) === JSON.stringify(before), `${tag}: and the stored maps are still byte-identical`);
   // ---- 6. not in the catalog
-  const mb = ap.locator(".cda-filters button", { hasText: "Not in the catalog" });
-  ok((await mb.locator("i").textContent()) === "1", `${tag}: the Not in the catalog filter carries its count (1)`);
+  const mb = ap.locator(".cda-filters button", { hasText: "Not in GS2" });
+  ok((await mb.locator("i").textContent()) === "1", `${tag}: the Not in GS2 list carries its count (1)`);
   await mb.click(); await ap.locator('[data-testid="mc-missing"] li').first().waitFor({ timeout: 8000 });
   const mr = await ap.locator('[data-testid="mc-missing"] li').evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, " ")));
   ok(mr.length === 1 && /^Typed Meadows Golf Course/.test(mr[0]) && /Nowhere, WI · played 2 times · last /.test(mr[0]), `${tag}: two rounds at one typed course are one row with its count (${mr.join(" | ")})`);
   { const f = await fit(); ok(f.over <= 0 && f.small.length === 0, `${tag}: no sideways scroll, every control at least 44px (${f.over}; ${f.small.join(", ")})`); }
   await shot("p12f_not_in_catalog");
-  await ap.locator('[data-testid="mc-missing"] li button').click(); await ap.locator(".cda-coursename h1").waitFor({ timeout: 8000 });
-  ok(/^#\/admin\/course\/c_/.test(await ap.evaluate(() => location.hash)) && /typed meadows golf course/i.test(await ap.locator(".cda-coursename h1").textContent()), `${tag}: Open record opens the golfer-entered record of that course`);
+  await ap.locator('[data-testid="mc-missing"] li button').click(); await ap.locator(".cws-name h1").waitFor({ timeout: 8000 });
+  ok(/^#\/admin\/course\/c_/.test(await ap.evaluate(() => location.hash)) && /typed meadows golf course/i.test(await ap.locator(".cws-name h1").textContent()), `${tag}: Open record opens the golfer-entered record of that course`);
   ok(dialogs.length === 0 && net.attempts().length === 0, `${tag}: no native dialog; the production site was never contacted (${net.attempts().length})`);
   await ctx.close(); await new Promise((r) => server.close(r)); await mf.dispose();
 }

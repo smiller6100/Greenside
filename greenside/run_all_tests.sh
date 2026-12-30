@@ -521,6 +521,7 @@ run "Hole View: at the course or away from it" "node" worker/p16d_range_test.mjs
 run "Course search: services that do not answer, courses found on the map" "node" worker/course_search_test.mjs
 run "Mapped shapes: whole lakes and rivers, islands, what is held back, saved and verified maps" "node" worker/map_shapes_test.mjs
 run "A state on OpenStreetMap, course by course: whole list, asked again, read only" "node" worker/state_survey_test.mjs
+run "Course builder: found or made by hand, drafts, filled from the map, published once" "node" worker/course_builder_test.mjs
 run "A photographed scorecard: every value read or unknown; link code; map cards and handicaps" "node" worker/scan_card_test.mjs
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "P13 privacy across upgrade, the prepared rollback and forward recovery" "node" worker/p13_rollback_test.mjs

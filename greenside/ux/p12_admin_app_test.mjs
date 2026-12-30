@@ -93,6 +93,9 @@ const htMap = await (await api(`/api/holemap?lat=${CLUB.lat}&lng=${CLUB.lng}&hol
 await CAT.fetch("https://do/savemap", { method: "POST", body: JSON.stringify({ coordkey: `cid:${GW.id}`, name: "osm", map: { available: true, holes: htMap.holes, osmName: "Marquette Golf Club" }, force: true }) });
 const adm = async (p) => (await (await mf.dispatchFetch(base + p, { headers: { "x-admin-key": "K" } })).json());
 const P3 = Number(Object.keys(GW_PAR).find((k) => GW_PAR[k] === 3));
+const mapMenu = async (pg, name) => { await pg.locator('[data-testid="mw-more"] > button').click(); await pg.locator('[data-testid="mw-more"]').getByRole("button", { name }).click(); }; // the map's own menu
+const dirtyHoles = async (pg) => ((await pg.locator('[data-testid="mw-draft"]').count()) ? Number(await pg.locator('[data-testid="mw-draft"]').getAttribute("data-dirty")) : 0); // holes changed and not published
+const courseMenu = async (pg, name) => { await pg.locator('[data-testid="cws-more"] > button').click(); await pg.locator('[data-testid="cws-more"]').getByRole("button", { name }).click(); }; // the course's own menu
 const overflowX = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name + ".png") }); };
 const yes = async (pg, re) => { const d = pg.locator('[data-testid="m9-ask-confirm"]').last(); await d.waitFor({ timeout: 10000 }); const t = (await d.innerText()).replace(/\s+/g, " "); if (re && !re.test(t)) { FAIL++; console.log("  FAIL: the question reads: " + t); } await d.locator("button.primary, button.dangerbtn").click(); await d.waitFor({ state: "detached", timeout: 6000 }).catch(() => {}); return t; }; // P13: one plain question, nothing to write
@@ -114,20 +117,19 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
   await pg.getByText("Wrong password.").waitFor({ timeout: 5000 }).catch(() => {});
   ok(await pg.getByText("Wrong password.").isVisible() && !(await pg.locator('[data-testid="course-data-admin"]').count()), `${tag}: a wrong password shows nothing`);
   await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click();
-  await pg.locator('[data-testid="cda-dashboard"]').waitFor({ timeout: 8000 });
+  await pg.locator('[data-testid="cda-find"]').waitFor({ timeout: 8000 });
   const box = await pg.locator('[data-testid="course-data-admin"]').boundingBox();
   ok(box.width >= W - 1 && box.height >= Hh - 1, `${tag}: the workspace fills the screen (${Math.round(box.width)}x${Math.round(box.height)})`);
   ok(!(await pg.evaluate(() => Object.keys(localStorage).concat(Object.keys(sessionStorage)).some((k) => /admin/i.test(k) && k !== "__s"))), `${tag}: the admin password is not stored on the device`);
   // dashboard = database
   const dash = await adm("/api/admin/courses/dashboard"), list = await adm("/api/admin/courses/list");
-  const tile = async (label) => Number(await pg.locator(".cda-tile", { hasText: label }).first().locator("b").textContent());
-  ok(await tile("Courses needing attention") === list.courses.filter((c) => c.review.length).length && await tile("Maps that do not match the scorecard") === dash.counts.mapMismatch && dash.counts.mapMismatch >= 0, `${tag}: dashboard numbers are the stored counts (review ${await tile("Courses needing attention")}, mismatch ${await tile("Maps that do not match the scorecard")})`);
-  ok(!(await overflowX(pg)), `${tag}: dashboard has no sideways scroll`);
-  await shot(pg, `admin_dashboard_${tag}`);
-  // tile -> filtered database
-  await pg.locator(".cda-tile", { hasText: "Courses with no location" }).click();
-  await pg.locator('[data-testid="cda-courses"]').waitFor({ timeout: 5000 });
-  ok(await pg.locator(".cda-row").count() === dash.counts.noLocation, `${tag}: a dashboard tile opens exactly those courses (${await pg.locator(".cda-row").count()} = ${dash.counts.noLocation})`);
+  await pg.locator(".cda-nav button", { hasText: "Course Database" }).click(); await pg.locator('[data-testid="cda-courses"]').waitFor({ timeout: 5000 });
+  const pick = async (label) => { const b = pg.locator(".cda-filters button", { hasText: label }).first(); await b.click(); await pg.locator('.cda-filters button[aria-pressed="true"]', { hasText: label }).waitFor({ timeout: 5000 }); return Number(await b.locator("i").textContent()); }; // the filter's own count
+  const nAtt = await pick("Needs attention"), nMis = await pick("Map does not match");
+  ok(nAtt === list.courses.filter((c) => c.review.length).length && nMis === dash.counts.mapMismatch && dash.counts.mapMismatch >= 0, `${tag}: the database's counts are the stored counts (attention ${nAtt}, mismatch ${nMis})`);
+  ok(!(await overflowX(pg)), `${tag}: the database has no sideways scroll`);
+  await pick("No location");
+  ok(await pg.locator(".cda-row").count() === dash.counts.noLocation, `${tag}: a filter lists exactly those courses (${await pg.locator(".cda-row").count()} = ${dash.counts.noLocation})`);
   await pg.locator(".cda-filters button", { hasText: /^All/ }).click();
   await pg.waitForFunction((n) => document.querySelectorAll(".cda-row").length === n, list.courses.length, { timeout: 5000 }).catch(() => {});
   // the owner's layout complaints
@@ -146,7 +148,7 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
   ok(await pg.locator(".cda-row").count() === 1 && /Does not match|No map|Map/.test(await pg.locator(".cda-row").first().textContent()), `${tag}: search narrows the database to the course`);
   await pg.locator(".cda-row").first().click();
   await pg.locator('[data-testid="cda-course"]').waitFor({ timeout: 5000 });
-  ok((await pg.locator(".cda-coursename h1").textContent()) === "Marquette Gc — Greywalls" && /Marquette, MI · 18 holes/.test(await pg.locator(".cda-coursename p").textContent()), `${tag}: selecting a result opens that course (name once, then place and layout)`);
+  ok((await pg.locator(".cws-name h1").textContent()) === "Marquette Gc — Greywalls" && /Marquette, MI · 18 holes/.test(await pg.locator(".cws-name p").textContent()), `${tag}: selecting a result opens that course (name once, then place and layout) (${(await pg.locator(".cws-name").textContent())})`);
   await pg.getByRole("tab", { name: "Map" }).click();
   await pg.locator('[data-testid="mw-table"] tbody tr').first().waitFor({ timeout: 10000 });
   if (tag === "390") {
@@ -155,7 +157,7 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     ok(/Does not fit/.test(await pg.locator('[data-testid="mw-table"] tbody tr').nth(6).textContent()), "hole 7's row says the mapped hole does not fit the card");
     await shot(pg, "admin_map_mismatch_390");
     await pg.locator(".mw-hbtn.all").click(); // P12F: "All" on the hole strip is the whole-course view
-    await pg.getByRole("button", { name: /OpenStreetMap courses here/ }).click();
+    await mapMenu(pg, "OpenStreetMap courses here");
     await pg.locator('[data-testid="mw-osm"] .mw-osmrow').first().waitFor({ timeout: 10000 });
     const rows = pg.locator('[data-testid="mw-osm"] .mw-osmrow');
     ok(await rows.count() === 2 && /Does not match/.test(await rows.filter({ hasText: /^Marquette Golf Club\d/ }).textContent().catch(() => "") || await rows.nth(0).textContent() + await rows.nth(1).textContent()), "both OpenStreetMap courses at the facility are listed with their fit");
@@ -169,14 +171,14 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     // swap by number
     const sel13 = pg.locator('[data-testid="mw-table"] tbody tr').nth(12).locator("select");
     await sel13.selectOption(String(P3));
-    ok(/swapped numbers/.test(await pg.locator(".mw-msg").textContent()) && /2 unsaved holes/.test(await pg.locator('[data-testid="mw-dirty"]').textContent()), "choosing another hole's number swaps the two (draft only)");
+    ok(/swapped numbers/.test(await pg.locator(".mw-msg").textContent()) && await dirtyHoles(pg) === 2, "choosing another hole's number swaps the two (draft only)");
     await pg.locator('[data-testid="mw-suggest"]').waitFor({ timeout: 5000 });
     ok(/swapped/.test(await pg.locator('[data-testid="mw-suggest"]').textContent()), `the draft is re-judged at once and the swap is named (${(await pg.locator('[data-testid="mw-suggest"]').textContent()).slice(0, 70)})`);
     await pg.getByRole("button", { name: "Undo" }).click();
-    ok(!(await pg.locator('[data-testid="mw-dirty"]').count()) && !(await pg.locator('[data-testid="mw-suggest"]').count()), "Undo puts the numbers back");
+    ok(!(await pg.locator('[data-testid="mw-draft"]').count()) && !(await pg.locator('[data-testid="mw-suggest"]').count()), "Undo puts the numbers back");
     await pg.getByRole("button", { name: "Redo" }).click();
     await pg.getByRole("button", { name: "Apply suggested numbering" }).click();
-    ok(!(await pg.locator('[data-testid="mw-dirty"]').count()), "applying the suggestion returns the draft to the saved numbering");
+    ok(!(await pg.locator('[data-testid="mw-draft"]').count()), "applying the suggestion returns the draft to the saved numbering");
     ok((await adm(`/api/admin/courses/mapview?id=${GW.id}`)).saved.version === v1.saved.version, "none of that touched the saved map");
     // edit hole 7: move the green centre by dragging, draw a bunker, review, save
     await pg.locator('[data-testid="mw-table"] tbody tr').nth(6).click(); await pg.waitForTimeout(300);
@@ -184,7 +186,7 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     const pin = pg.locator('.mw-handle.pin'); const pb = await pin.boundingBox();
     if (process.env.V) console.log("  dbg pin", JSON.stringify(pb), await pg.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName}.${e.getAttribute("class")} h=${e.getAttribute("data-h")}` : "none"; }, [pb.x + pb.width / 2, pb.y + pb.height / 2]), await pg.evaluate(() => `${innerWidth}x${innerHeight}`));
     await pg.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2); await pg.mouse.down(); await pg.mouse.move(pb.x + 30, pb.y + 26, { steps: 4 }); await pg.mouse.up();
-    ok(/1 unsaved hole/.test(await pg.locator('[data-testid="mw-dirty"]').textContent()), "dragging the flag moves the green centre in the draft");
+    ok(await dirtyHoles(pg) === 1, "dragging the flag moves the green centre in the draft");
     await pg.getByRole("button", { name: /^Bunker$/ }).click();
     const sv = await pg.locator(".mw-svg").boundingBox();
     for (const [dx, dy] of [[0.3, 0.3], [0.4, 0.3], [0.35, 0.4]]) await pg.mouse.click(sv.x + sv.width * dx, sv.y + sv.height * dy);
@@ -202,20 +204,20 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     const v2 = await adm(`/api/admin/courses/mapview?id=${GW.id}`); const h7 = v2.saved.map.holes.find((h) => h.ref === 7);
     ok(v2.saved.version === v1.saved.version + 1 && h7.adminEdited && h7.hazards.some((z) => z.kind === "bunker") && JSON.stringify(h7.greenC) !== JSON.stringify(v1.saved.map.holes.find((h) => h.ref === 7).greenC), "the hole edit is saved as one new version");
     // verify
-    await pg.getByRole("button", { name: /^Verify$/ }).click();
+    await mapMenu(pg, "Verify");
     await pg.locator(".mw-msg", { hasText: /^Marked as verified\./ }).waitFor({ timeout: 10000 });
     ok(/Verified/.test(await pg.locator('[data-testid="mw-state"]').textContent()) && (await adm(`/api/admin/courses/mapview?id=${GW.id}`)).saved.verified, "Verify is one tap: the map is verified");
     // history
-    await pg.getByRole("tab", { name: "History" }).click();
+    await pg.getByRole("tab", { name: "Overview" }).click(); await pg.locator("details.cws-more > summary").click();
     await pg.locator(".cda-activity li").first().waitFor({ timeout: 5000 });
     const hist = await pg.locator(".cda-activity").textContent();
     ok(/Map verified/.test(hist) && /Map replaced from OpenStreetMap/.test(hist) && /OpenStreetMap course chosen/.test(hist) && /admin-key/.test(hist), "History says by itself who changed what");
     await shot(pg, "admin_course_history_390");
     // archive / restore
-    await pg.getByRole("button", { name: /Archive/ }).click(); await yes(pg);
+    await courseMenu(pg, "Archive"); await yes(pg);
     await pg.getByText("Course archived.").waitFor({ timeout: 5000 });
     ok(((await (await api("/api/courses/search?q=greywalls")).json()).courses || []).filter((c) => c.saved).length === 0, "an archived course leaves golfer search");
-    await pg.getByRole("button", { name: /Restore/ }).click(); if (await pg.locator('[data-testid="m9-ask-confirm"]').count()) await yes(pg);
+    await courseMenu(pg, "Restore"); if (await pg.locator('[data-testid="m9-ask-confirm"]').count()) await yes(pg);
     await pg.getByText("Course restored.").waitFor({ timeout: 5000 });
     ok(((await (await api("/api/courses/search?q=greywalls")).json()).courses || []).filter((c) => c.saved).length === 1, "restoring returns it to search");
   } else {
@@ -236,22 +238,26 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await pg.locator(".mw-hbtn.all").click(); await pg.waitForTimeout(250);
     await shot(pg, `admin_map_course_${tag}`);
     // review + activity + imports sections render
-    await pg.locator(".cda-nav button", { hasText: "Review" }).click(); await pg.locator('[data-testid="cda-review"]').waitFor({ timeout: 5000 });
-    await pg.getByRole("button", { name: "Check all maps" }).click();
+    if (!(await pg.locator(".cda-nav").isVisible())) await pg.locator(".cda-back").click(); // below desktop width the map has the screen; Back leads out
+    await pg.locator(".cda-nav button", { hasText: "Needs Review" }).click(); await pg.locator('[data-testid="mapping-center"]').waitFor({ timeout: 5000 });
+    await pg.locator('[data-testid="mc-menu"] > button').click(); await pg.locator('[data-testid="mc-geoqa"]').click();
     await pg.getByText(/Checked \d+ saved maps?\./).waitFor({ timeout: 10000 });
-    ok(true, `${tag}: the geometry check runs from Review`);
+    ok(true, `${tag}: the geometry check runs from Needs Review`);
     await shot(pg, `admin_review_${tag}`);
-    await pg.locator(".cda-nav button", { hasText: "Activity" }).click(); await pg.locator(".cda-activity li").first().waitFor({ timeout: 5000 });
+    await pg.locator('[data-testid="cda-more"] > button').click(); await pg.locator('[data-testid="cda-more"]').getByRole("button", { name: "Activity" }).click(); await pg.locator(".cda-activity li").first().waitFor({ timeout: 5000 });
     ok(/Marquette Gc — Greywalls/.test(await pg.locator(".cda-activity").textContent()), `${tag}: Activity lists the changes across courses`);
-    await pg.locator(".cda-nav button", { hasText: "Imports" }).click(); await pg.locator('[data-testid="cda-imports"]').waitFor({ timeout: 5000 });
-    const imp = pg.locator('[data-testid="cda-imports"]'); ok(!/import(ed)? (now|all)|run import/i.test(await imp.innerText()) && /Nothing is imported/.test(await imp.innerText()), `${tag}: Imports reads and lists; there is no button that imports`);
-    const read = pg.getByRole("button", { name: "Read the state", exact: true });
-    if (await read.count()) { // the first phone runs it; the others find the list
+    await pg.locator(".cda-nav button", { hasText: "Statewide Imports" }).click(); await pg.locator('[data-testid="cda-imports"]').waitFor({ timeout: 5000 });
+    const imp = pg.locator('[data-testid="cda-imports"]'); ok(!/import(ed)? (now|all)|run import/i.test(await imp.innerText()), `${tag}: Statewide Imports reads and lists; there is no button that imports`);
+    const known0 = (await adm("/api/admin/courses/list")).courses.length;
+    const read = pg.getByRole("button", { name: "Read Wisconsin", exact: true }); await imp.locator(".stw-run button:enabled").waitFor({ timeout: 8000 });
+    if (await read.count()) { // the first width runs it; the others find the list
       await read.click(); await pg.getByRole("button", { name: "Stop" }).waitFor({ timeout: 5000 }); await imp.getByRole("status").filter({ hasText: /^Done/ }).waitFor({ timeout: 40000 }); ok(true, `${tag}: the state is read course by course to the end`);
-    } else await imp.locator(".cda-activity li").first().waitFor({ timeout: 5000 });
-    const it = (await imp.innerText()).replace(/\s+/g, " "); ok(it.includes(`${STATE.length} Found`) && it.includes("1 Not read"), `${tag}: found and not read are counted (${it.slice(0, 200)})`); ok(await imp.locator(".cda-activity li").count() === STATE.length, `${tag}: every course is in the list`);
-    await imp.getByRole("button", { name: /^Not read/ }).click(); ok(await imp.locator(".cda-activity li").count() === 1 && /Remarkably Long Name/.test(await imp.locator(".cda-activity li").innerText()), `${tag}: the filter leaves the one not read, with why`);
-    ok(await imp.getByRole("button", { name: "Ask again for those not read" }).isVisible(), `${tag}: and it can be asked for again`); ok(!(await overflowX(pg)), `${tag}: Imports has no sideways scroll`); await imp.getByRole("button", { name: /^All/ }).click(); const was = pg.viewportSize(); for (const [w, h] of [[390, 844], [320, 568], [844, 390]]) { await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(200); ok(!(await overflowX(pg)), `${tag}: Imports at ${w}x${h}: no sideways scroll`); ok((await imp.locator("button").evaluateAll((l) => l.filter((b) => b.offsetHeight < 44).map((b) => b.innerText))).length === 0, `${tag}: Imports at ${w}x${h}: every button is a 44 px target`); if (w === 390) await shot(pg, `admin_imports_390_${tag}`); } await pg.setViewportSize(was); await pg.waitForTimeout(200);
+    }
+    await imp.getByRole("button", { name: /^All/ }).click(); await imp.locator(".cda-row").first().waitFor({ timeout: 5000 });
+    const it = (await imp.locator('[data-testid="stw-counts"]').innerText()).replace(/\s+/g, " "); ok(it.includes(`${STATE.length} Courses found`) && it.includes("1 Not read"), `${tag}: found and not read are counted (${it.slice(0, 200)})`); ok(await imp.locator(".cda-row").count() === STATE.length, `${tag}: every course is in the list`);
+    ok((await adm("/api/admin/courses/list")).courses.length === known0, `${tag}: reading the state adds no course to GS2`);
+    await imp.getByRole("button", { name: /^Not read/ }).click(); ok(await imp.locator(".cda-row").count() === 1 && /Remarkably Long Name/.test(await imp.locator(".cda-row").innerText()), `${tag}: the filter leaves the one not read, with why`);
+    ok(await imp.getByRole("button", { name: "Ask again for those not read" }).isVisible(), `${tag}: and it can be asked for again`); ok(!(await overflowX(pg)), `${tag}: Statewide Imports has no sideways scroll`); await imp.getByRole("button", { name: /^All/ }).click(); const was = pg.viewportSize(); for (const [w, h] of [[390, 844], [320, 568], [844, 390]]) { await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(200); ok(!(await overflowX(pg)), `${tag}: Imports at ${w}x${h}: no sideways scroll`); ok((await imp.locator("button").evaluateAll((l) => l.filter((b) => b.offsetHeight < 44).map((b) => b.innerText))).length === 0, `${tag}: Imports at ${w}x${h}: every button is a 44 px target`); if (w === 390) await shot(pg, `admin_imports_390_${tag}`); } await pg.setViewportSize(was); await pg.waitForTimeout(200);
   }
   // exit clears the session
   await pg.getByRole("button", { name: "Exit Course Data Admin" }).click();

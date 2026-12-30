@@ -91,7 +91,8 @@ const footer = (pg) => pg.evaluate(() => { const r = (s) => { const e = document
   const ctl = [...document.querySelectorAll(".mw-ctl button")].map((b) => { const x = b.getBoundingClientRect(); return { w: x.width, h: x.height, inside: x.left >= c.left - 0.5 && x.right <= c.right + 0.5 && x.top >= c.top - 0.5 && x.bottom <= c.bottom + 0.5, name: b.getAttribute("aria-label") }; });
   const ctlHit = (() => { const bs = [...document.querySelectorAll(".mw-ctl button")].map((b) => b.getBoundingClientRect()); for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) { const a = bs[i], b = bs[j]; if (!(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) return true; } return false; })();
   return { hit, scale: sc && { w: sc.width, inside: sc.left >= c.left && sc.right <= c.right && sc.bottom <= c.bottom }, attr: at && { text: document.querySelector('[data-testid="mw-attr"]').textContent, inside: at.left >= c.left && at.right <= c.right + 0.5 && at.bottom <= c.bottom + 0.5 && at.top >= c.top, w: at.width }, ctl, ctlHit, ctlArea: ctl.reduce((a, b) => a + b.w * b.h, 0) / (c.width * c.height), canvas: { w: c.width, h: c.height, x: c.left, y: c.top } }; });
-const login = async (pg) => { await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.locator('[data-testid="cda-dashboard"]').waitFor({ timeout: 10000 }); };
+const mapMenu = async (pg, name) => { await pg.locator('[data-testid="mw-more"] > button').click(); await pg.locator('[data-testid="mw-more"]').getByRole("button", { name }).click(); }; // the map's own menu
+const login = async (pg) => { await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.locator('[data-testid="cda-find"]').waitFor({ timeout: 10000 }); };
 const account = async (u, name) => { const a = await (await api("/api/account/signup", { username: u, password: "secret123", name })).json(); return { id: a.accountId, secret: a.secret, name: a.name, username: a.username }; };
 
 for (const [W, Hh] of [[390, 844], [1280, 800]]) {
@@ -106,13 +107,14 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.goto(`${base}/#/admin`, { waitUntil: "load" }); await login(pg);
   { const s = await shell(pg);
     ok(s.title === "Course Data Admin" && !s.titleClip, `${tag}: the header title is whole ("${s.title}")`);
+    if (!desktop) { await pg.locator('[data-testid="cda-more"] > button').click(); const hd = await pg.locator('[data-testid="mor-head"]').evaluate((e) => ({ t: e.textContent, clip: e.scrollWidth > e.clientWidth + 1 })); s.whoShown = !s.whoShown; s.whoClip = hd.clip; s.whoText = hd.t; await pg.keyboard.press("Escape"); } // a phone says it in the header's menu
     ok(s.whoShown && !s.whoClip && s.whoText === "Admin password", `${tag}: the signed-in line is whole, not cut with an ellipsis ("${s.whoText}")`);
     ok(s.exit[0] >= 44 && s.exit[1] >= 44 && s.exit[2] <= W, `${tag}: the exit control is a full touch target inside the screen`);
-    ok(s.nav.length === 8 && s.nav.every((n) => n.l >= 0 && n.rt <= W + 0.5 && n.h >= 44 && n.w >= 44 && !n.clip) && !s.navOver, `${tag}: all eight sections are visible at once, none clipped, no sideways scrolling (${s.nav.filter((n) => n.rt > W || n.clip).map((n) => n.name).join(",") || "all in view"})`);
+    ok(s.nav.length === 4 && s.nav.every((n) => n.l >= 0 && n.rt <= W + 0.5 && n.h >= 44 && n.w >= 44 && !n.clip) && !s.navOver, `${tag}: all four sections are visible at once, none clipped, no sideways scrolling (${s.nav.filter((n) => n.rt > W || n.clip).map((n) => n.name).join(",") || "all in view"})`);
     ok(!s.docOver, `${tag}: the page does not scroll sideways`); }
 
   // ---- 2. search the database for the unmapped course
-  await pg.locator(".cda-nav button", { hasText: "Courses" }).click(); await pg.locator(".cda-search input").fill(`cedar hollow ${W}`);
+  await pg.locator(".cda-nav button", { hasText: "Course Database" }).click(); await pg.locator(".cda-search input").fill(`cedar hollow ${W}`);
   const row = pg.locator(`.cda-row[data-course="${C.id}"]`); await row.waitFor({ timeout: 8000 });
   { const t = (await row.textContent()).replace(/\s+/g, " "); ok(await pg.locator(".cda-row").count() === 1 && /No map/.test(t) && /No location/.test(t), `${tag}: the search finds exactly that course, shown as having no map and no location (${t.slice(0, 90)})`); }
   await row.click(); await pg.getByRole("tab", { name: "Map" }).click(); await pg.locator('[data-testid="map-workspace"]').waitFor({ timeout: 8000 });
@@ -151,7 +153,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     const f = await footer(pg);
     ok(f.hit === false && f.scale.inside && f.attr.inside, `${tag}: the scale bar and the attribution do not overlap and both sit inside the map`);
     ok(/Esri/.test(f.attr.text) && /OpenStreetMap contributors/.test(f.attr.text), `${tag}: imagery and map data are attributed (${f.attr.text})`);
-    ok(f.ctl.length === 8 && f.ctl.every((c) => c.inside && c.w >= 44 && c.h >= 44 && c.w <= 46 && c.h <= 46) && !f.ctlHit && f.ctlArea < 0.09, `${tag}: eight compact map controls (44px), inside the map, not overlapping, covering ${(f.ctlArea * 100).toFixed(1)}% of it`);
+    ok(f.ctl.length === 9 && f.ctl.every((c) => c.inside && c.w >= 44 && c.h >= 44 && c.w <= 46 && c.h <= 46) && !f.ctlHit && f.ctlArea < 0.09 * 9 / 8, `${tag}: nine compact map controls (44px), inside the map, not overlapping, covering ${(f.ctlArea * 100).toFixed(1)}% of it`);
     await shot(pg, `workspace_imagery_${tag}`); }
 
   // ---- 6. create hole 1
@@ -251,14 +253,14 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   { const m = await pg.locator(".mw-msg").textContent(); ok(await asking(pg) === 0 && await pg.locator('[data-testid="m9-ask-confirm"]').count() === 0 && dialogs.length === 0, `${tag}: published with one tap; nothing was asked (${m})`);
     const v = await adm(`/api/admin/courses/mapview?id=${C.id}`); const h = v.saved && v.saved.map.holes.find((x) => x.ref === 1);
     ok(v.saved.version === 1 && v.draft === null && !!h && h.line.length === 3 && yds(h.greenC, S.G) < 4, `${tag}: version 1 is the published map; the draft is gone`);
-    ok((await pg.locator('[data-testid="mw-state"]').textContent()).trim() === "Not verified · version 1" && await pg.locator('[data-testid="mw-dirty"]').count() === 0, `${tag}: the workspace shows it`); }
-  await pg.getByRole("button", { name: "History" }).last().click(); await pg.locator('[data-testid="mw-revs"]').waitFor({ timeout: 8000 });
+    ok((await pg.locator('[data-testid="mw-state"]').textContent()).trim() === "Not verified" && await pg.locator('[data-testid="mw-state"]').getAttribute("data-version") === "1" && await pg.locator('[data-testid="mw-draft"]').count() === 0, `${tag}: the workspace shows it`); }
+  await mapMenu(pg, "History"); await pg.locator('[data-testid="mw-revs"]').waitFor({ timeout: 8000 });
   ok(/Version 1 \(published\)/.test(await pg.locator('[data-testid="mw-revs"]').textContent()) && /hole 1/i.test(await pg.locator('[data-testid="mw-revs"]').textContent()), `${tag}: the revision history has it and says by itself what changed (${(await pg.locator('[data-testid="mw-revs"]').textContent()).slice(0, 160)})`);
   await pg.getByRole("button", { name: "Close history" }).click();
   // P13: what the administrator published is what golfers get, at once; Verify is a separate, optional statement
   { const pre = await (await api(`/api/holemap?lat=${S.G[0]}&lng=${S.G[1]}&holes=9&hv=1&cid=${C.id}&course=${encodeURIComponent(NAME)}`)).json();
     ok(pre.available === true && pre.guidance !== "withheld" && pre.trusted !== true && pre.holes.length === 1 && Array.isArray(pre.holes[0].greenC), `${tag}: the published hole reaches golfers with no second step, and is not called verified (${pre.guidance || "shown"}/${pre.geoState})`);
-    await pg.getByRole("button", { name: "Verify", exact: true }).click();
+    await mapMenu(pg, "Verify");
     await pg.locator(".mw-msg", { hasText: /^Marked as verified/ }).waitFor({ timeout: 10000 });
     ok((await pg.locator('[data-testid="mw-state"]').textContent()).trim().startsWith("Verified") && dialogs.length === 0, `${tag}: the administrator verifies it with one tap (${(await pg.locator('[data-testid="mw-state"]').textContent()).trim()})`); }
   await ctx.close();
@@ -358,7 +360,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await op.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 });
   { const rv = await adm(`/api/admin/courses/maprevs?id=${O.id}`); const r1 = (rv.revisions || []).find((r) => r.version === 1);
     ok(!!r1 && /^placed without imagery/.test(r1.override) && !/survey|yardage|imagery and/.test(r1.override), `${tag}: that it was placed without imagery is recorded on the published revision (${r1 && r1.override})`);
-    await op.getByRole("button", { name: "History" }).last().click(); await op.locator('[data-testid="mw-revs"]').waitFor({ timeout: 8000 });
+    await mapMenu(op, "History"); await op.locator('[data-testid="mw-revs"]').waitFor({ timeout: 8000 });
     ok(/placed without imagery/.test(await op.locator('[data-testid="mw-revs"]').textContent()), `${tag}: and shown in the revision history`); await shot(op, `workspace_published_without_imagery_${tag}`); }
   await octx.close();
 }

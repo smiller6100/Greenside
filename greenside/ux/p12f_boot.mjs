@@ -13,20 +13,20 @@ const DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true })
 export const OSM = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/osm/marquette_gc.json"), "utf8"));
 export const CLUB = { lat: 46.5336581, lng: -87.4238937 };
 
-export async function boot(port, { nominatim } = {}) {
+export async function boot(port, { nominatim, overpass } = {}) {
   const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
     bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
     outboundService: async (req) => {
       const u = new URL(req.url);
-      if (/overpass/.test(u.hostname)) { const q = decodeURIComponent(u.search + (await req.clone().text().catch(() => ""))); const here = /46\.5[0-9]/.test(q); return new Response(JSON.stringify({ elements: here ? OSM.elements : [] }), { headers: { "content-type": "application/json" } }); }
-      if (u.hostname === "nominatim.openstreetmap.org" && nominatim) return new Response(JSON.stringify(nominatim(u.searchParams.get("q") || "")), { headers: { "content-type": "application/json" } });
+      if (/overpass/.test(u.hostname)) { const q = decodeURIComponent(u.search + (await req.clone().text().catch(() => ""))); if (overpass) { const els = overpass(q); return new Response(els ? JSON.stringify({ elements: els }) : "busy", { status: els ? 200 : 504, headers: { "content-type": "application/json" } }); } const here = /46\.5[0-9]/.test(q); return new Response(JSON.stringify({ elements: here ? OSM.elements : [] }), { headers: { "content-type": "application/json" } }); }
+      if (u.hostname === "nominatim.openstreetmap.org" && nominatim) return new Response(JSON.stringify(nominatim(u.searchParams.get("q") || "", u)), { headers: { "content-type": "application/json" } });
       if (u.hostname === "api.openstreetmap.org") return new Response("down", { status: 503 });
       return new Response("no network in test", { status: 599 });
     },
     durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
   await mf.ready;
   const created = [], maps = [];
-  const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
+  const CT = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
   const server = createServer(async (req, res) => {
     try {
       const u = new URL(req.url, `http://127.0.0.1:${port}`);

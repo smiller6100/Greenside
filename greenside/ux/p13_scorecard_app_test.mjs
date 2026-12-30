@@ -121,7 +121,7 @@ ok(!!round.code && before.length > 20 && await roundPar() === before && JSON.par
 ok(ctx._dialogs.length === 0, "no browser pop-up appeared"); await ctx.close();
 
 { const w = await app.newCtx(browser, 1280, 900, {}); const p = await open(w, C.id); const s2 = await small(p, `${T("scorecard-editor")} button`);
-  ok(!(await wide(p)) && !s2.length && (await p.locator(".sce-tbl").first().boundingBox()).width <= 640, "1280: the table keeps a readable width and nothing runs off the screen"); await shot(p, "scorecard_1280"); await w.close(); }
+  ok(!(await wide(p)) && !s2.length && (await p.locator(".sce-tbl").first().evaluate((e) => e.getBoundingClientRect().width / e.querySelectorAll("thead th").length)) <= 110, "1280: every tee has its column and the columns keep a readable width and nothing runs off the screen"); await shot(p, "scorecard_1280"); await w.close(); }
 await browser.close(); await app.stop();
 console.log(`P13 scorecard editor (running app): ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

@@ -175,7 +175,7 @@ const distUi = (pg) => pg.evaluate(() => document.querySelectorAll(".holemap-leg
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/admin`, { waitUntil: "load", timeout: 20000 });
   await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click();
-  await pg.locator(".cda-nav button", { hasText: "Mapping Center" }).click();
+  await pg.locator(".cda-nav button", { hasText: "Needs Review" }).click();
   await pg.locator('[data-testid="mapping-center"]').waitFor({ timeout: 8000 }).catch(() => {});
   const seenUi = await pg.waitForFunction(() => { const t = (document.querySelector('[data-testid="mapping-center"]') || document.body).innerText; return /WCA Wrong Nine/.test(t) && /Map not confirmed yet/.test(t); }, null, { timeout: 15000 }).then(() => true).catch(() => false);
   ok(seenUi, `an administrator sees it in the Mapping Center as "Map not confirmed yet" (${(await pg.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 160)))})`);

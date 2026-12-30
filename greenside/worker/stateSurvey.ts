@@ -4,11 +4,11 @@
 // The list comes from the state's own boundary, so no neighbouring state is in it and no number per area limits it. Then each course is asked for by
 // itself, whole, with its lakes and rivers, and read by the rules a golfer's request is read by (osmCard, parseHoleMap, holeShapes). A course nobody
 // answered for, or answered only in part, stays on the list and is asked for again; after three times it is named, never dropped.
-import { lostOuter, otherCourses, osmCard, osmWhy, outlineBox } from "./osmCourse";
+import { lostOuter, osmDeclared, otherCourses, osmCard, osmWhy, outlineBox } from "./osmCourse";
 import { holeDoubts } from "../src/lib/holeShapes";
 import { tidyCourseName } from "../src/lib/courseAlias";
 
-export const STATES: Record<string, { iso: string; name: string }> = { wi: { iso: "US-WI", name: "Wisconsin" } };
+export const STATES: Record<string, { iso: string; name: string }> = { wi: { iso: "US-WI", name: "Wisconsin" }, mi: { iso: "US-MI", name: "Michigan" }, il: { iso: "US-IL", name: "Illinois" }, mn: { iso: "US-MN", name: "Minnesota" } };
 /** Every course that lies in the state (its own boundary, by its ISO code): tags and the square around the outline, no lines. */
 export const stateQuery = (iso: string): string => `[out:json][timeout:60];area["ISO3166-2"="${iso}"]["admin_level"="4"]->.s;(way["leisure"="golf_course"](area.s);relation["leisure"="golf_course"](area.s););out tags bb;`;
 /** Everything one course needs, in the square around it: holes, greens, sand, every outline, and all water with its whole relations. */
@@ -18,10 +18,22 @@ export function groundQuery({ lat, lng, half }: { lat: number; lng: number; half
 }
 
 /** One course: `st` todo, done, or failed (asked `tries` times, `why`). Read: `holes` mapped, `whole` the map has the complete card and says so, `code` and
- *  `why` when not, `held` shapes a person must look at. From the catalog: `cid` the record GS2 has, `card` a scorecard, `conf` confirmed by a person. */
-export interface SurveyRow { id: string; name: string; lat: number; lng: number; half: number; web?: 1; st: "todo" | "done" | "failed"; tries: number; holes?: number; drawn?: number; whole?: 1; code?: string; why?: string; held?: number; twice?: string; cid?: string; card?: 1; conf?: 1 }
+ *  `why` when not, `geo` how much of the course is drawn (geoOf), `held` shapes a person must look at. From the catalog: `cid` the record GS2 has, `card` a scorecard, `conf` confirmed by a person. */
+export interface SurveyRow { id: string; name: string; lat: number; lng: number; half: number; web?: 1; st: "todo" | "done" | "failed"; tries: number; holes?: number; drawn?: number; whole?: 1; geo?: Geo; code?: string; why?: string; held?: number; twice?: string; cid?: string; card?: 1; conf?: 1; /** added when the list is shown: a draft, archived, a map golfers get, rounds played */ draft?: 1; off?: 1; map?: 1; plays?: number }
 export interface SurveyJob { status: string; region: string; name: string; dryRun: true; rows: SurveyRow[]; listed: boolean; asked: number; startedAt: number; updatedAt: number; lastMessage: string }
 export const TRIES = 3;
+
+/** How much of a course can be played from the map alone. complete: 9 or 18 holes numbered from 1 without a gap, each with a tee, a green and its outline, and
+ *  nothing held back; nine of them only when the course itself says nine (they can be the half of an eighteen somebody has drawn so far). layouts: every hole
+ *  of a bigger course is drawn that way and a person has to say which ones make a layout. partial: something is drawn. none: no hole is. */
+export type Geo = "complete" | "layouts" | "partial" | "none";
+export function geoOf(n: number, holes: any[], held: number, said: { holes: number | null }, code?: string): Geo {
+  if (!n) return "none"; const whole = holes.length === n && !held && holes.every((h) => h.tee && h.greenC && h.green);
+  if (!whole || code === "contradictory" || (said.holes != null && said.holes !== n)) return "partial";
+  if (n > 18 && n % 9 === 0) return "layouts";
+  const nums = holes.map((h) => Number(h.ref)).sort((a, b) => a - b); if ((n !== 9 && n !== 18) || nums.some((v, i) => v !== i + 1)) return n === 18 && code === "several-courses" ? "layouts" : "partial";
+  return n === 18 || said.holes === 9 ? "complete" : "partial";
+}
 
 export function surveyRows(elements: any[]): SurveyRow[] {
   const rows: SurveyRow[] = [];
@@ -44,7 +56,7 @@ export function readCourse(r: SurveyRow, elements: any[], build: (els: any[], la
   const card = osmCard(outline, elements, { tags: me.tags, others: otherCourses(elements, ext), name: r.name }), n = card.ok ? card.holes.length : card.mapped;
   let map: any = null; try { map = n ? build(elements, r.lat, r.lng, ext) : null; if (map && !map.available) map = build(elements, r.lat, r.lng, null); /* an outline in several rings has one id for each */ } catch { map = null; } if (map?.partial) return null;
   const hs: any[] = map?.available && Array.isArray(map.holes) ? map.holes : [], held = hs.reduce((s, h) => s + holeDoubts(h).length, 0);
-  return { holes: n, drawn: hs.filter((h) => h.green).length, ...(card.ok ? { whole: 1 as const } : { code: card.reason, why: osmWhy(card, me.tags) }), ...(held ? { held } : {}) };
+  return { holes: n, drawn: hs.filter((h) => h.green).length, geo: geoOf(n, hs, held + (map?.ambiguous && n <= 18 ? 1 : 0), osmDeclared(me.tags), card.ok ? undefined : card.reason), ...(card.ok ? { whole: 1 as const } : { code: card.reason, why: osmWhy(card, me.tags) }), ...(held ? { held } : {}) };
 }
 
 /** The next course to ask for: those not asked yet, then the failed ones again. null = nothing left to ask. */
@@ -53,5 +65,5 @@ export const nextRow = (rows: SurveyRow[]): SurveyRow | null => rows.find((r) =>
 /** The counts a state is judged by. `holes`: opens with nine or more. `whole`: the map alone gives the complete par and stroke index and says so. */
 export function surveyCounts(rows: SurveyRow[]) {
   const n = (f: (r: SurveyRow) => any) => rows.filter(f).length;
-  return { found: rows.length, named: n((r) => r.name), read: n((r) => r.st === "done"), left: n((r) => r.st === "todo" || (r.st === "failed" && r.tries < TRIES)), failed: n((r) => r.st === "failed"), holes: n((r) => (r.holes || 0) >= 9), some: n((r) => (r.holes || 0) > 0 && (r.holes || 0) < 9), none: n((r) => r.st === "done" && !r.holes), whole: n((r) => r.whole), held: n((r) => r.held), twice: n((r) => r.twice), known: n((r) => r.cid), card: n((r) => r.card), confirmed: n((r) => r.conf) };
+  return { found: rows.length, named: n((r) => r.name), read: n((r) => r.st === "done"), left: n((r) => r.st === "todo" || (r.st === "failed" && r.tries < TRIES)), failed: n((r) => r.st === "failed"), holes: n((r) => (r.holes || 0) >= 9), some: n((r) => (r.holes || 0) > 0 && (r.holes || 0) < 9), none: n((r) => r.st === "done" && !r.holes), whole: n((r) => r.whole), complete: n((r) => r.geo === "complete"), layouts: n((r) => r.geo === "layouts"), partial: n((r) => r.geo === "partial"), needCard: n((r) => !r.card), needMap: n((r) => r.st === "done" && r.geo !== "complete" && !r.map), held: n((r) => r.held), twice: n((r) => r.twice), known: n((r) => r.cid), card: n((r) => r.card), confirmed: n((r) => r.conf) };
 }

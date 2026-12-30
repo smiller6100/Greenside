@@ -183,12 +183,15 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const ap = await actx.newPage(); ap.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 300)); });
   await ap.goto(`${base}/#/admin`, { waitUntil: "load" });
   await ap.locator(".cda-authcard").waitFor({ timeout: 8000 }); await ap.locator(".admin-pw").fill("K"); await ap.getByRole("button", { name: "Log in" }).click();
-  await ap.locator(".cda-nav button", { hasText: "Mapping Center" }).click();
+  await ap.locator(".cda-nav button", { hasText: "Needs Review" }).click();
   await ap.locator('[data-testid="mc-counts"]').waitFor({ timeout: 10000 });
-  ok(/#\/admin\/mapping/.test(await ap.evaluate(() => location.hash)) && await ap.locator('[data-testid="course-data-admin"] [data-testid="mapping-center"]').count() === 1, `${tag}: the Mapping Center is a section inside Course Data Admin`);
+  ok(/#\/admin\/review/.test(await ap.evaluate(() => location.hash)) && await ap.locator('[data-testid="course-data-admin"] [data-testid="mapping-center"]').count() === 1, `${tag}: the review queue is a section inside Course Data Admin`);
   const cnt = async (k) => Number(await ap.locator(`[data-testid="mc-counts"] [data-count="${k}"] b`).textContent());
   const all0 = await adm("/api/admin/courses/mapcenter");
-  ok(await cnt("courses") === all0.counts.affectedCourses && await cnt("holes") === all0.counts.affectedHoles && await cnt("outstanding") === all0.counts.outstanding && await cnt("completed") === all0.counts.completed && all0.counts.outstanding >= 1, `${tag}: dashboard counts: ${await cnt("courses")} course(s), ${await cnt("holes")} hole(s), ${await cnt("outstanding")} outstanding, ${await cnt("completed")} completed`);
+  // the queue also lists what a course's own record lacks (no location, no scorecard): each is one more line to do, and a course with only such lines is one more course
+  const own = () => ap.evaluate(() => ({ lines: document.querySelectorAll(".mc-lack").length, courses: [...document.querySelectorAll(".mc-course[data-course]")].filter((e) => !e.querySelector(".mc-task[data-task]")).length }));
+  const own0 = await own();
+  ok(await cnt("courses") === all0.counts.affectedCourses + own0.courses && await cnt("holes") === all0.counts.affectedHoles && await cnt("outstanding") === all0.counts.outstanding + own0.lines && await cnt("completed") === all0.counts.completed && all0.counts.outstanding >= 1, `${tag}: dashboard counts: ${await cnt("courses")} course(s), ${await cnt("holes")} hole(s), ${await cnt("outstanding")} outstanding, ${await cnt("completed")} completed`);
   const row = ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-code="hole-fails-card"][data-hole="${K}"]`);
   await row.waitFor({ timeout: 8000 });
   { const tx = (await row.textContent()).replace(/\s+/g, " "); const head = (await ap.locator(`.mc-course[data-course="${C.id}"] .mc-course-h`).textContent()).replace(/\s+/g, " ");
@@ -211,14 +214,14 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await ap.locator('[data-testid="mw-issue"]').waitFor({ timeout: 12000 });
   await ap.waitForFunction((k) => new RegExp(`Hole ${k} map editor`).test(document.querySelector(".mw-svg")?.getAttribute("aria-label") || ""), K, { timeout: 8000 }).catch(() => {});
   { const hash = await ap.evaluate(() => location.hash), it = (await ap.locator('[data-testid="mw-issue"]').textContent()).replace(/\s+/g, " ");
-    ok(hash.startsWith(`#/admin/course/${C.id}/map?`) && new RegExp(`hole=${K}&`).test(hash) && /issue=hole-fails-card/.test(hash) && (await ap.locator(".cda-coursename h1").textContent()) === NAME && new RegExp(`Hole ${K} map editor`).test(await ap.locator(".mw-svg").getAttribute("aria-label")), `${tag}: clicking the task opens the mapping editor on that course and hole (${hash.slice(0, 70)})`);
+    ok(hash.startsWith(`#/admin/course/${C.id}/map?`) && new RegExp(`hole=${K}&`).test(hash) && /issue=hole-fails-card/.test(hash) && (await ap.locator(".cws-name h1").textContent()) === NAME && new RegExp(`Hole ${K} map editor`).test(await ap.locator(".mw-svg").getAttribute("aria-label")), `${tag}: clicking the task opens the mapping editor on that course and hole (${hash.slice(0, 70)})`);
     ok(new RegExp(`Hole ${K}`).test(it) && !/hole-fails-card/.test(it) && await ap.locator('[data-testid="mw-issue"]').getAttribute("data-code") === "hole-fails-card" && /Hole does not fit the scorecard/.test(it) && await ap.locator(".mw-hbtn.issue.on").textContent() === String(K) && await ap.locator('[data-testid="mw-issue-ring"]').count() === 1 && await ap.locator(".mw-table tbody tr.issue").count() === 1, `${tag}: the issue is highlighted: banner, hole strip, map ring, scorecard row (${it.slice(0, 100)})`);
     const hc = (await ap.locator('[data-testid="mw-holecard"]').textContent()).replace(/\s+/g, " ");
     ok(new RegExp(`Hole ${K}`).test(hc) && new RegExp(`Par ${CARD_K.par}`).test(hc) && /Stroke index \d+/.test(hc) && new RegExp(`${CARD_K.yards} yds`).test(hc) && new RegExp(`Mapped: ${Math.round(yds(BAD_TEE, GREEN))} yds`).test(hc) && /Does not fit/.test(hc), `${tag}: the scorecard and the measurement sit beside the map (${hc.slice(0, 130)})`);
     const is = (await ap.locator('[data-testid="mw-issues"]').textContent()).replace(/\s+/g, " "); ok(new RegExp(`Hole ${K}`).test(is), `${tag}: the workspace lists the open problems of the published map`); }
   // (review) opened from the Mapping Center, the editor's back control leads back there, and the nav says so
   { const back = ap.locator('[data-testid="cda-back-mapping"]');
-    ok(/[?&]from=mapping(&|$)/.test(await ap.evaluate(() => location.hash)) && await back.count() === 1 && /Mapping Center/.test(await back.textContent()) && await ap.locator(".cda-back", { hasText: /^\s*Courses\s*$/ }).count() === 0 && /Mapping Center/.test(await ap.locator(".cda-nav button.on").textContent()), `${tag}: the editor opened from a task offers "Mapping Center" as its way back (not "Courses")`); }
+    ok(/[?&]from=mapping(&|$)/.test(await ap.evaluate(() => location.hash)) && await back.count() === 1 && /Needs Review/.test(await back.textContent()) && await ap.locator(".cda-back", { hasText: /^\s*Courses\s*$/ }).count() === 0 && /Needs Review/.test(await ap.locator(".cda-nav button.on").textContent()), `${tag}: the editor opened from a task offers "Needs Review" as its way back (not "Course Database")`); }
   await ap.locator('[data-testid="mw-issue"]').scrollIntoViewIfNeeded(); await shot(ap, `mapcenter_editor_${tag}`);
 
   // ---- 5. correct the tee, preview, publish
@@ -237,7 +240,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   ok(!!target, `${tag}: the real tee position is on the editor's map`);
   await ap.getByRole("button", { name: /^Tee$/ }).click();
   if (target) await ap.mouse.click(target[0], target[1]);
-  await ap.locator('[data-testid="mw-dirty"]').waitFor({ timeout: 6000 });
+  await ap.locator('[data-testid="mw-draft"]').waitFor({ timeout: 6000 });
   await ap.locator('[data-testid="mw-draft"][data-state="saved"]').waitFor({ timeout: 8000 });
   const dv = await until(async () => { const v = await adm(`/api/admin/courses/mapview?id=${C.id}`); return v.draft ? v : null; });
   const draftTee = dv?.draft?.holes.find((h) => h.ref === K)?.tee;
@@ -259,11 +262,12 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const done = (await tasks(C.id, "resolved")).find((t) => t.id === t1.id);
   ok(done && done.status === "resolved" && done.resolvedBy === "system" && (await tasks(C.id)).length === 0, `${tag}: publishing resolved the task automatically (${done?.resolution})`);
   ok(!(await ap.locator('[data-testid="mw-issues"]').count()), `${tag}: the workspace no longer lists a problem`);
-  await ap.locator(".cda-nav button", { hasText: "Mapping Center" }).click();
+  await ap.locator('[data-testid="cda-back-mapping"]').click();
   await ap.locator('[data-testid="mc-counts"]').waitFor({ timeout: 10000 });
   const all1 = await adm("/api/admin/courses/mapcenter");
-  ok(await cnt("outstanding") === all0.counts.outstanding - 1 && await cnt("completed") === all0.counts.completed + 1 && await cnt("courses") === all0.counts.affectedCourses - 1 && all1.counts.outstanding === all0.counts.outstanding - 1 && !(await ap.locator(`.mc-course[data-course="${C.id}"]`).count()), `${tag}: the counts moved: ${await cnt("outstanding")} outstanding, ${await cnt("completed")} completed; the course left the outstanding list`);
-  await ap.locator(".cda-filters button", { hasText: "Completed" }).click();
+  const own1 = await own();
+  ok(await cnt("outstanding") === all1.counts.outstanding + own1.lines && await cnt("completed") === all0.counts.completed + 1 && all1.counts.affectedCourses === all0.counts.affectedCourses - 1 && await cnt("courses") === all1.counts.affectedCourses + own1.courses && all1.counts.outstanding === all0.counts.outstanding - 1 && !(await ap.locator(`.mc-course[data-course="${C.id}"]`).count()), `${tag}: the counts moved: ${await cnt("outstanding")} outstanding, ${await cnt("completed")} completed; the course left the outstanding list`);
+  await ap.locator('[data-testid="mc-menu"] > button').click(); await ap.locator('[data-testid="mc-view-resolved"]').click();
   const drow = ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-task="${t1.id}"][data-status="resolved"]`); await drow.waitFor({ timeout: 8000 });
   await drow.locator(".mc-more").click(); await drow.locator('[data-testid="mc-more"] > summary').click(); await ap.locator('[data-testid="mc-history"] li').first().waitFor({ timeout: 8000 });
   { const h = (await ap.locator('[data-testid="mc-history"]').textContent()).replace(/\s+/g, " ");
@@ -274,22 +278,22 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   ok(/from=mapping\.resolved/.test(await ap.evaluate(() => location.hash)), `${tag}: the link from the Completed view remembers that view`);
   await ap.locator('[data-testid="cda-back-mapping"]').click(); await ap.locator('[data-testid="mc-counts"]').waitFor({ timeout: 10000 });
   await ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-task="${t1.id}"][data-status="resolved"]`).waitFor({ timeout: 8000 });
-  ok(/^#\/admin\/mapping\?view=resolved$/.test(await ap.evaluate(() => location.hash)) && await ap.locator('.cda-filters button[aria-pressed="true"]').textContent().then((t) => /Completed/.test(t)), `${tag}: Back returns to the Mapping Center with the Completed view still selected (${await ap.evaluate(() => location.hash)})`);
+  ok(/^#\/admin\/review\?view=resolved$/.test(await ap.evaluate(() => location.hash)) && await ap.locator('.cda-filters button[aria-pressed="true"]').textContent().then((t) => /Completed/.test(t)), `${tag}: Back returns to the Mapping Center with the Completed view still selected (${await ap.evaluate(() => location.hash)})`);
   // (review) a provider outage is not something to map: its row opens its own details, with "check again" and no editor / work actions
   { const rp = await (await CAT.fetch("https://do/mc", { method: "POST", body: JSON.stringify({ op: "report", report: { cid: C.id, layout: null, src: "system", basis: { map: false, outage: true, none: false, card: true, cardState: "authoritative", verified: false, refs: [] }, issues: [{ code: "provider-outage", hole: 0, severity: "info", detail: "no geometry source could be reached; this says nothing about the course" }] } }) })).json();
     // (review) the outage note and its "Show" control; every view filter and that control are full-size touch targets
-    await ap.locator(".cda-filters button", { hasText: "Dismissed" }).click(); // any other view: the list is read again
+    await ap.locator('[data-testid="mc-menu"] > button').click(); await ap.locator('[data-testid="mc-view-dismissed"]').click(); // any other view: the list is read again
     const note = ap.locator('[data-testid="mc-outage-note"]'); await note.waitFor({ timeout: 8000 });
     const sizes = await ap.evaluate(() => ({ filters: [...document.querySelectorAll(".cda-filters button")].map((b) => [b.textContent.trim().replace(/\s*\d+$/, ""), Math.round(b.getBoundingClientRect().height)]), show: (() => { const r = document.querySelector('[data-testid="mc-outage-note"] button').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })(), over: document.documentElement.scrollWidth - window.innerWidth }));
     ok(sizes.filters.length >= 5 && sizes.filters.every(([, h]) => h >= 44) && sizes.show[0] >= 44 && sizes.show[1] >= 44 && sizes.over <= 0, `${tag}: the view filters and the outage note's "Show" are at least 44px to touch (${sizes.filters.map((f) => f.join(" ")).join(", ")}; Show ${sizes.show.join("x")})`);
-    ok(/when the Mapping Center is opened, or when a golfer next opens that course\. Nothing runs in between/.test(await note.innerText()), `${tag}: the note says exactly what triggers a re-check, and that nothing runs in between`);
+    ok(/when this list is opened, or when a golfer next opens that course\. Nothing runs in between/.test(await note.innerText()), `${tag}: the note says exactly what triggers a re-check, and that nothing runs in between`);
     await note.getByRole("button", { name: "Show" }).click();
     const orow = ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-code="provider-outage"]`); await orow.waitFor({ timeout: 8000 });
     const h0 = await ap.evaluate(() => location.hash); await orow.locator(".mc-task-main").click(); await ap.locator('[data-testid="mc-detail"]').waitFor({ timeout: 8000 });
     const dt = (await ap.locator('[data-testid="mc-detail"]').textContent()).replace(/\s+/g, " ");
     ok(rp.ok && rp.created === 1 && await ap.evaluate(() => location.hash) === h0 && /view=outage/.test(h0) && await ap.locator('[data-testid="mw-issue"]').count() === 0, `${tag}: clicking a provider-outage row opens its details in place; it does not open the mapping editor (${h0})`);
     ok(await orow.getByRole("button", { name: "Check again now" }).count() === 1 && await orow.getByRole("button", { name: "Start work" }).count() === 0 && await orow.getByRole("button", { name: /Assign to me/ }).count() === 0 && await orow.getByRole("button", { name: /Open in the mapping editor/ }).count() === 0 && await orow.locator("select.mc-assign").count() === 0, `${tag}: an outage offers "Check again now" and none of the mapping-work actions`);
-    ok(/Next automatic check: the first time the Mapping Center is opened, or a golfer opens this course, after/.test(dt) && /0 of \d+ automatic checks used/.test(dt) && /Nothing checks in between/.test(dt) && !/provider-outage/.test(dt), `${tag}: it says honestly when the next automatic check can happen (${dt.slice(0, 200)})`);
+    ok(/Next automatic check: the first time this list is opened, or a golfer opens this course, after/.test(dt) && /0 of \d+ automatic checks used/.test(dt) && /Nothing checks in between/.test(dt) && !/provider-outage/.test(dt), `${tag}: it says honestly when the next automatic check can happen (${dt.slice(0, 200)})`);
     await orow.getByRole("button", { name: "Check again now" }).click();
     const gone = await until(async () => (await tasks(C.id, "outage")).length === 0, 10000);
     ok(gone === true, `${tag}: "Check again now" with the provider reachable clears the outage`); }
@@ -308,7 +312,8 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     await ap.waitForFunction((id) => decodeURIComponent(location.hash).includes(`#/admin/course/${id}`), NL.id, { timeout: 8000 });
     const tabs = ap.locator(".cda-tabs button"); await tabs.first().waitFor({ timeout: 10000 });
     const page = await ap.evaluate(() => ({ hash: decodeURIComponent(location.hash), editor: !!document.querySelector('[data-testid="mw-issue"], [data-testid="map-workspace"]'), tabs: [...document.querySelectorAll(".cda-tabs button")].map((b) => [b.textContent.trim(), Math.round(b.getBoundingClientRect().height)]), over: document.documentElement.scrollWidth - window.innerWidth }));
-    ok(!/\/map/.test(page.hash) && page.tabs.length >= 3 && page.tabs.every(([, h]) => h >= 44) && page.over <= 0, `${tag}: it opens the course page, not the map editor, and the page's tabs are at least 44px to touch (${page.tabs.map((x) => x.join(" ")).join(", ")})`);
+    const place = ap.locator('[data-testid="mw-noloc"]'); await place.waitFor({ timeout: 8000 }).catch(() => {});
+    ok(await place.isVisible() && await ap.locator('[data-testid="mw-loc-find"]').isVisible() && page.tabs.length >= 3 && page.tabs.every(([, h]) => h >= 44) && page.over <= 0, `${tag}: it opens that course where its location is set, and the tabs are at least 44px to touch (${page.tabs.map((x) => x.join(" ")).join(", ")})`);
     const raw = await cat(`getraw?id=${NL.id}`);
     const fix = await adm("/api/admin/courses/location", { id: NL.id, lat: AT.lat + 0.03, lng: AT.lng, reason: "location from the club's site", evidence: "club website contact page, checked on the map", expect: null, baseVersion: raw.version });
     const closed = await until(async () => (await tasks(NL.id)).length === 0, 8000);
@@ -390,7 +395,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   const ap = await actx.newPage(); ap.on("pageerror", (e) => { FAIL++; console.log("  PAGEERR", String(e).slice(0, 300)); });
   await ap.goto(`${base}/#/admin`, { waitUntil: "load" });
   await ap.locator(".cda-authcard").waitFor({ timeout: 8000 }); await ap.locator(".admin-pw").fill("K"); await ap.getByRole("button", { name: "Log in" }).click();
-  await ap.locator(".cda-nav button", { hasText: "Mapping Center" }).click(); await ap.locator('[data-testid="mc-counts"]').waitFor({ timeout: 10000 });
+  await ap.locator(".cda-nav button", { hasText: "Needs Review" }).click(); await ap.locator('[data-testid="mc-counts"]').waitFor({ timeout: 10000 });
   const row = ap.locator(`.mc-course[data-course="${C.id}"] .mc-task[data-code="hole-fails-card"][data-hole="${L}"]`); await row.waitFor({ timeout: 8000 });
   await row.locator(".mc-more").click(); await ap.locator('[data-testid="mc-facts"]').waitFor({ timeout: 8000 });
   { const f = (await ap.locator('[data-testid="mc-facts"]').textContent()).replace(/\s+/g, " ");
@@ -401,7 +406,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await ap.waitForFunction((k) => new RegExp(`Hole ${k} map editor`).test(document.querySelector(".mw-svg")?.getAttribute("aria-label") || ""), L, { timeout: 8000 }).catch(() => {});
   { const it = (await ap.locator('[data-testid="mw-issue"]').textContent()).replace(/\s+/g, " "), lv = (await ap.locator('[data-testid="mw-live"]').textContent()).replace(/\s+/g, " ");
     ok(new RegExp(`Hole ${L}`).test(it) && /Hole does not fit the scorecard/.test(it) && !/not mapped yet/.test(it), `${tag}: the banner names the hole and does not claim it is unmapped (${it.slice(0, 120)})`);
-    ok(await ap.locator('[data-testid="mw-live"]').getAttribute("data-state") === "served" && /Nothing is published for this course\. This is the OpenStreetMap build golfers are served now/.test(lv) && /18 holes, all distances withheld/.test(lv) && /It is not saved/.test(lv), `${tag}: the editor says what is on screen: the build golfers are served, not saved (${lv.slice(0, 160)})`);
+    ok(await ap.locator('[data-testid="mw-live"]').getAttribute("data-state") === "served" && /OpenStreetMap build golfers are served now, not saved/.test(lv) && /18 holes, all distances withheld/.test(lv), `${tag}: the editor says what is on screen: the build golfers are served, not saved (${lv.slice(0, 160)})`);
     ok(new RegExp(`Hole ${L} map editor`).test(await ap.locator(".mw-svg").getAttribute("aria-label")) && await ap.locator(".mw-hbtn.issue.on").textContent() === String(L) && await ap.locator('[data-testid="mw-issue-ring"]').count() === 1 && await ap.locator(".mw-table tbody tr.issue").count() === 1 && await ap.locator(".mw-handle.tee").count() >= 1 && await ap.locator(".mw-handle.pin").count() >= 1, `${tag}: that hole is opened and highlighted on its OpenStreetMap geometry: hole strip, map ring, scorecard row, tee and flag`);
     const hc = (await ap.locator('[data-testid="mw-holecard"]').textContent()).replace(/\s+/g, " "); const mp = Number(/Mapped: (\d+) yds/.exec(hc)?.[1]);
     ok(new RegExp(`Hole ${L}`).test(hc) && /Par 3/.test(hc) && /140 yds/.test(hc) && Math.abs(mp - mappedYds) <= 30 && /Does not fit/.test(hc), `${tag}: the official card and the estimate sit beside it (card 140 yds, mapped ${mp} yds; ${hc.slice(0, 120)})`);
@@ -409,7 +414,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     ok(/Open problems with the map golfers are served \(OpenStreetMap build, not saved\)/.test(is) && new RegExp(`Hole ${L}`).test(is) && !/no map for this course/.test(is), `${tag}: the problem list is the served build's, and does not say the course has no map (${is.slice(0, 140)})`); }
   await ap.waitForTimeout(1600); // longer than the draft autosave delay
   { const v = await adm(`/api/admin/courses/mapview?id=${C.id}`);
-    ok(v.draft === null && v.saved === null && await ap.locator('[data-testid="mw-dirty"]').count() === 0 && await ap.locator('[data-testid="mw-draft"]').count() === 0, `${tag}: looking at the build creates no draft and publishes nothing`); }
+    ok(v.draft === null && v.saved === null && await ap.locator('[data-testid="mw-draft"]').count() === 0, `${tag}: looking at the build creates no draft and publishes nothing`); }
   await ap.locator('[data-testid="mw-live"]').scrollIntoViewIfNeeded(); await shot(ap, "mapcenter_live_build_390");
   // the administrator's remedy works from here: preview what golfers would get, then publish it as this course's map
   await ap.getByRole("button", { name: "Preview" }).click(); await ap.locator('[data-testid="mw-review"]').waitFor({ timeout: 8000 });

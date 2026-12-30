@@ -136,8 +136,8 @@ async function adminQA(w, h) {
   if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click(); // P7: INTEL-NAV label await pg.waitForTimeout(300);
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
-  await pg.locator(".cda-nav button", { hasText: "Courses" }).click(); await pg.locator(".cda-search input").fill("Fixture Legends"); await pg.locator(".cda-row", { hasText: "Fixture Legends" }).first().click(); // P12 §3: the full-screen workspace (database -> course -> Scorecard tab)
-  await pg.locator('[data-testid="course-qa"]').waitFor({ timeout: 6000 }).catch(() => {});
+  await pg.locator(".cda-nav button", { hasText: "Course Database" }).click(); await pg.locator(".cda-search input").fill("Fixture Legends"); await pg.locator(".cda-row", { hasText: "Fixture Legends" }).first().click(); // P12 §3: the full-screen workspace (database -> course -> Scorecard tab)
+  await pg.getByRole("tab", { name: "Scorecard" }).click(); await pg.locator('[data-testid="course-qa"]').waitFor({ timeout: 6000 }).catch(() => {});
   await pg.locator('[data-testid="course-advanced"] > summary').click(); // P13: the technical parts are one tap away
   await pg.locator(".cqa-tees button", { hasText: "White" }).click(); await pg.waitForTimeout(900);
   return { ctx, pg, errs };

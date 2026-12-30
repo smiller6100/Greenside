@@ -64,23 +64,26 @@ async function page(w, h) {
   if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click();
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click();
-  await pg.locator('[data-testid="cda-dashboard"]').waitFor({ timeout: 8000 }).catch(() => {});
+  await pg.locator('[data-testid="cda-find"]').waitFor({ timeout: 8000 }).catch(() => {});
   return { ctx, pg, errs };
 }
 // P12 §3 — the mapper is the Map tab of a course in the full-screen Course Data Admin workspace (this journey was
 // written for the P11 popup panel; the same assertions now run against the workspace).
 const noOverflow = async (pg) => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
-const openMap = async (pg, name) => { await pg.locator(".cda-nav button", { hasText: "Courses" }).click(); await pg.locator(".cda-search input").fill(name); await pg.locator(".cda-row", { hasText: name }).first().click(); await pg.getByRole("tab", { name: "Map" }).click(); await pg.locator('[data-testid="mw-state"]').waitFor({ timeout: 8000 }); };
+const openMap = async (pg, name) => { if (!(await pg.locator(".cda-nav").isVisible())) await pg.locator(".cda-back").click(); await pg.locator(".cda-nav button", { hasText: "Course Database" }).click(); await pg.locator(".cda-search input").fill(name); await pg.locator(".cda-row", { hasText: name }).first().click(); await pg.getByRole("tab", { name: "Map" }).click(); await pg.locator('[data-testid="mw-state"]').waitFor({ timeout: 8000 }); };
 const yes = async (pg, re) => { const d = pg.locator('[data-testid="m9-ask-confirm"]').last(); await d.waitFor({ timeout: 10000 }); const t = (await d.innerText()).replace(/\s+/g, " "); if (re && !re.test(t)) { FAIL++; console.log("  FAIL: the question reads: " + t); } await d.locator("button.primary, button.dangerbtn").click(); await d.waitFor({ state: "detached", timeout: 6000 }).catch(() => {}); return t; }; // P13: one plain question, nothing to write
 const typing = (pg) => pg.locator('[data-testid="m9-ask-text"]').count(); // P13: no course-administration action asks for text
+const mapMenu = async (pg, name) => { await pg.locator('[data-testid="mw-more"] > button').click(); await pg.locator('[data-testid="mw-more"]').getByRole("button", { name }).click(); }; // the map's own menu
+const dirtyHoles = async (pg) => Number(await pg.locator('[data-testid="mw-draft"]').getAttribute("data-dirty"));
+const ver = async (pg) => { const e = pg.locator('[data-testid="mw-state"]'), n = await e.getAttribute("data-version"); return `${(await e.textContent()).trim()}${n ? ` · version ${n}` : ""}`; }; // the chip, and the version it stands for (shown in the map's history)
 let first = true;
 for (const [w, h] of [[390, 844], [1280, 900]]) {
   const { ctx, pg, errs } = await page(w, h);
   await openMap(pg, "The Legends of Brandybrook");
-  ok((await pg.locator(".cda-coursename h1").textContent()) === "The Legends of Brandybrook", `${w}: the course opens in the mapping workspace from the database`);
+  ok((await pg.locator(".cws-name h1").textContent()) === "The Legends of Brandybrook", `${w}: the course opens in the mapping workspace from the database`);
   if (first) {
-    ok(/^Not verified · version 1/.test((await pg.locator('[data-testid="mw-state"]').textContent()).trim()), `${w}: P13: opening the course already found and saved its map, and does not call it verified (${await pg.locator('[data-testid="mw-state"]').textContent()})`);
-    await pg.getByRole("button", { name: /OpenStreetMap courses here/ }).click();
+    ok(await ver(pg) === "Not verified · version 1", `${w}: P13: opening the course already found and saved its map, and does not call it verified (${await pg.locator('[data-testid="mw-state"]').textContent()})`);
+    await mapMenu(pg, "OpenStreetMap courses here");
     await pg.locator('[data-testid="mw-osm"] .mw-osmrow').first().waitFor({ timeout: 20000 });
     await pg.locator('[data-testid="mw-osm"] .mw-osmrow').first().getByRole("button", { name: "Use this course" }).click();
     await pg.locator(".mw-msg", { hasText: /^Saved\./ }).waitFor({ timeout: 15000 }).catch(() => {});
@@ -98,19 +101,19 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
     ok(await pg.locator(".mw-svg").getAttribute("aria-label") === "Hole 5 map editor", `${w}: tapping a hole opens its own view`);
     await pg.getByRole("button", { name: /^Green centre$/ }).click();
     const bx = await pg.locator(".mw-svg").boundingBox(); await pg.mouse.click(bx.x + bx.width * 0.5, bx.y + bx.height * 0.45);
-    ok(/1 unsaved hole/.test(await pg.locator('[data-testid="mw-dirty"]').textContent()), `${w}: a placed green is a pending change`);
+    ok(await dirtyHoles(pg) === 1, `${w}: a placed green is a pending change`);
     if (SHOT) await pg.screenshot({ path: join(SHOTS, `mapper_hole5_${w}.png`) });
     await pg.getByRole("button", { name: /^Publish$/ }).click(); await yes(pg, /no satellite picture or map on screen/); // P12F: imagery is blocked in this browser, so the publish asks once // P12R3: Save became Publish (the draft is autosaved)
     await pg.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 8000 }).catch(() => {});
-    const st2 = await pg.locator('[data-testid="mw-state"]').textContent(), m2 = (await pg.locator(".mw-msg").textContent().catch(() => "")) || "";
+    const st2 = await ver(pg), m2 = (await pg.locator(".mw-msg").textContent().catch(() => "")) || "";
     ok(/^Published\. Golfers see it now/.test(m2) && /version 3/.test(st2) && await typing(pg) === 0, `${w}: Publish writes the next version and says golfers see it (${m2} | ${st2})`);
-    await pg.getByRole("button", { name: /^Verify$/ }).click();
+    await mapMenu(pg, "Verify");
     await pg.locator(".mw-msg", { hasText: /^Marked as verified/ }).waitFor({ timeout: 8000 }).catch(() => {});
     ok(/^Verified/.test(await pg.locator('[data-testid="mw-state"]').textContent()), `${w}: Verify, one tap, marks the map verified`);
     // any catalog course opens from the database; an OSM outage reads as an outage and saves nothing
     osmDown = true;
     await openMap(pg, "Outage Valley GC");
-    await pg.getByRole("button", { name: /OpenStreetMap courses here/ }).click();
+    await mapMenu(pg, "OpenStreetMap courses here");
     await pg.locator(".mw-msg").waitFor({ timeout: 30000 }).catch(() => {});
     ok(/Couldn't reach OpenStreetMap/.test(await pg.locator(".mw-msg").textContent()) && /No map yet/.test(await pg.locator('[data-testid="mw-state"]').textContent()), `${w}: an OSM outage says so and saves nothing`);
     osmDown = false;

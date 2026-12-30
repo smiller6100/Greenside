@@ -87,7 +87,7 @@ export default function PinReview({ adminKey, onChanged, cid, go }: { adminKey: 
     } catch { setNote("That did not go through. Check the connection."); }
     setBusy(null); load(); onChanged();
   };
-  if (cid && (!rows || !rows.length) && !note) return null; // inside a course page: nothing to show when no pin waits
+  if ((!rows || !rows.length) && !note) return null; // nothing to show when no pin waits
   const yd = (v: any) => (v == null ? "" : `${v} yds`);
   return (
     <div className="cda-panel" data-testid="cda-suggestions">

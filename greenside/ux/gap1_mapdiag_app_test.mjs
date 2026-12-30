@@ -35,7 +35,7 @@ const serve = async (ctx) => { const net = { n: 0, mode: "ok" };
     if (net.mode === "status") return r.fulfill({ status: 503, body: "down" }); if (net.mode === "refuse") return r.abort("connectionrefused");
     const m = /tile\/(\d+)\/(\d+)\/(\d+)/.exec(r.request().url()); const t = await fetch(`${TS.url}/sat/${m[1]}/${m[2]}/${m[3]}`); return r.fulfill({ status: t.status, contentType: "image/png", body: Buffer.from(await t.arrayBuffer()) }); });
   await blockProduction(ctx); return net; };
-const login = async (pg) => { await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.locator('[data-testid="cda-dashboard"]').waitFor({ timeout: 10000 }); };
+const login = async (pg) => { await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.locator('[data-testid="cda-find"]').waitFor({ timeout: 10000 }); };
 const openMap = async (pg, id) => { await pg.goto(`${base}/#/admin`, { waitUntil: "load" }); await login(pg); await pg.evaluate((i) => { location.hash = `#/admin/course/${i}/map`; }, id); await pg.locator(".mw-canvas").waitFor({ timeout: 10000 }); };
 const waitImg = (pg, st, ms = 15000) => pg.locator(`.mw-canvas[data-img="${st}"]`).waitFor({ timeout: ms }).then(() => true).catch(() => false);
 const tilesIn = (pg) => pg.waitForFunction(() => { const t = [...document.querySelectorAll(".mw-tile")]; return t.length > 0 && t.every((i) => i.complete && i.naturalWidth > 0 && i.getAttribute("data-st") === "ok"); }, null, { timeout: 15000 }).then(() => true).catch(() => false);
@@ -45,7 +45,8 @@ const markerOffset = async (pg) => { const b = await box(pg); const img = decode
   let n = 0, sx = 0, sy = 0; const cx = img.w / 2, cy = img.h / 2;
   for (let y = Math.max(0, Math.round(cy - 60)); y < Math.min(img.h, cy + 60); y++) for (let x = Math.max(0, Math.round(cx - 60)); x < Math.min(img.w, cx + 60); x++) { const [r, g, bl] = img.px(x, y); if (r > 190 && g < 110 && bl > 190) { n++; sx += x; sy += y; } }
   return n >= 12 ? { dx: sx / n - cx, dy: sy / n - cy, n } : null; };
-const report = async (pg) => { await pg.locator('[data-testid="mw-diag-open"]').click(); const d = pg.locator('[data-testid="mw-diag"]'); await d.waitFor({ timeout: 5000 }); await pg.waitForFunction(() => { const t = document.querySelector('[data-testid="mw-diag-text"]'); return t && !t.getAttribute("data-busy") && /Reading of the probe|Tile probe: not run/.test(t.value); }, null, { timeout: 25000 }); return pg.locator('[data-testid="mw-diag-text"]').inputValue(); };
+const openMore = async (pg) => { if (!(await pg.locator('[data-testid="mw-diag-open"]').count())) await pg.locator('[data-testid="mw-more"] > button').click(); }; // diagnostics are in the map's menu
+const report = async (pg) => { await openMore(pg); await pg.locator('[data-testid="mw-diag-open"]').click(); const d = pg.locator('[data-testid="mw-diag"]'); await d.waitFor({ timeout: 5000 }); await pg.waitForFunction(() => { const t = document.querySelector('[data-testid="mw-diag-text"]'); return t && !t.getAttribute("data-busy") && /Reading of the probe|Tile probe: not run/.test(t.value); }, null, { timeout: 25000 }); return pg.locator('[data-testid="mw-diag-text"]').inputValue(); };
 const line = (txt, k) => { const l = txt.split("\n").find((x) => x.startsWith(k + ":")); return l ? l.slice(k.length + 2) : null; };
 const closeDiag = async (pg) => { await pg.locator('[data-testid="mw-diag"] button[aria-label="Close"]').click(); await pg.locator('[data-testid="mw-diag"]').waitFor({ state: "detached", timeout: 5000 }); };
 
@@ -74,7 +75,7 @@ for (const [W, H, dpr] of [[390, 844, 3], [1280, 800, 1]]) {
   await pg.locator('.mw-ctl-rot button[aria-label="North up"]').click(); await tilesIn(pg);
 
   // ---- 2. the report
-  const btn = await pg.locator('[data-testid="mw-diag-open"]').boundingBox();
+  await openMore(pg); const btn = await pg.locator('[data-testid="mw-diag-open"]').boundingBox();
   ok(btn && btn.height >= 44 && btn.width >= 44 && btn.x >= 0 && btn.x + btn.width <= W, `${tag}: "Map diagnostics" is a full touch target inside the screen`);
   const b0 = await pg.locator(".mw-canvas").boundingBox(); const want = await pg.evaluate(() => ({ ua: navigator.userAgent, tiles: document.querySelectorAll(".mw-tile").length }));
   const txt = await report(pg);

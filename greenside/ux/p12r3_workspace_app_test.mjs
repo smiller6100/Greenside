@@ -68,6 +68,9 @@ const browser = await chromium.launch();
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name + ".png") }); };
 const yes = async (pg, re) => { const d = pg.locator('[data-testid="m9-ask-confirm"]').last(); await d.waitFor({ timeout: 10000 }); const t = (await d.innerText()).replace(/\s+/g, " "); if (re && !re.test(t)) { FAIL++; console.log("  FAIL: the question reads: " + t); } await d.locator("button.primary, button.dangerbtn").click(); await d.waitFor({ state: "detached", timeout: 6000 }).catch(() => {}); return t; }; // P13: one plain question, nothing to write
 const typing = (pg) => pg.locator('[data-testid="m9-ask-text"]').count(); // P13: no course-administration action asks for text
+const mapMenu = async (pg, name) => { await pg.locator('[data-testid="mw-more"] > button').click(); await pg.locator('[data-testid="mw-more"]').getByRole("button", { name }).click(); }; // the map's own menu
+const dirtyHoles = async (pg) => ((await pg.locator('[data-testid="mw-draft"]').count()) ? Number(await pg.locator('[data-testid="mw-draft"]').getAttribute("data-dirty")) : 0); // holes changed and not published
+const ver = async (pg) => { const e = pg.locator('[data-testid="mw-state"]'), n = await e.getAttribute("data-version"); return `${(await e.textContent()).trim()}${n ? ` · version ${n}` : ""}`; }; // the chip, and the version it stands for (shown in the map's history)
 const login = async (pg) => { await pg.locator(".cda-authcard").waitFor({ timeout: 8000 }); await pg.locator(".admin-pw").fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); };
 const label = (pg) => pg.locator(".mw-svg").getAttribute("aria-label");
 const canvas = async (pg) => { await pg.locator(".mw-canvas").scrollIntoViewIfNeeded(); await pg.evaluate(() => document.querySelector(".mw-canvas").scrollIntoView({ block: "center" })); return pg.locator(".mw-svg").boundingBox(); };
@@ -96,7 +99,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await pg.waitForFunction(() => /Hole 7 map editor/.test(document.querySelector(".mw-svg")?.getAttribute("aria-label") || ""), null, { timeout: 8000 }).catch(() => {});
   const issueTxt = await pg.locator('[data-testid="mw-issue"]').textContent();
   ok(/Hole 7/.test(issueTxt) && !/distance-suspicious/.test(issueTxt) && await pg.locator('[data-testid="mw-issue"]').getAttribute("data-code") === "distance-suspicious" && issueTxt.includes(MSG), `${tag}: the deep link shows the hole and the readable message; the internal issue code is not printed (it stays an attribute) (${issueTxt.trim().slice(0, 70)})`);
-  ok(/Hole 7 map editor/.test(await label(pg)) && (await pg.locator(".cda-coursename h1").textContent()) === C.name, `${tag}: it opens that course on hole 7`);
+  ok(/Hole 7 map editor/.test(await label(pg)) && (await pg.locator(".cws-name h1").textContent()) === C.name, `${tag}: it opens that course on hole 7`);
   ok(await pg.locator('.mw-hbtn.issue.on').textContent() === "7" && await pg.locator('[data-testid="mw-issue-ring"]').count() === 1 && await pg.locator(".mw-table tbody tr.issue").count() === 1, `${tag}: hole 7 is marked in the hole strip, on the map and in the scorecard table`);
   { const hc = await pg.locator('[data-testid="mw-holecard"]').textContent(); const want = C.pars[7];
     ok(/Hole 7/.test(hc) && new RegExp(`Par ${want}`).test(hc) && /Stroke index \d+/.test(hc) && /White/.test(hc) && /Mapped: \d+ yds · \d+ m/.test(hc), `${tag}: the hole's scorecard sits beside the map: par, stroke index, each tee, mapped length in yards and metres (${hc.slice(0, 90)})`);
@@ -137,7 +140,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   sv = await canvas(pg);
   { const pb = await pg.locator(".mw-handle.pin").boundingBox(); const x = pb.x + pb.width / 2, y = pb.y + pb.height / 2;
     await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + 14, y + 10, { steps: 4 }); await pg.mouse.move(x + 26, y + 18, { steps: 4 }); await pg.mouse.up(); }
-  ok(/1 unsaved hole/.test(await pg.locator('[data-testid="mw-dirty"]').textContent()), `${tag}: dragging the flag moves the green in the draft`);
+  ok(await dirtyHoles(pg) === 1, `${tag}: dragging the flag moves the green in the draft`);
   await draftSaved(pg);
   const d1 = await until(async () => { const v = await adm(`/api/admin/courses/mapview?id=${C.c.id}`); return v.draft ? v : null; });
   const moved = d1?.draft?.holes.find((h) => h.ref === 3).greenC;
@@ -147,7 +150,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
 
   // ---- 5. undo / redo
   if (desktop) await pg.keyboard.press("Control+z"); else await pg.getByRole("button", { name: "Undo" }).click();
-  ok(!(await pg.locator('[data-testid="mw-dirty"]').count()), `${tag}: Undo${desktop ? " (Ctrl+Z)" : ""} puts the green back`);
+  ok(!(await pg.locator('[data-testid="mw-draft"]').count()), `${tag}: Undo${desktop ? " (Ctrl+Z)" : ""} puts the green back`);
   ok(await until(async () => (await adm(`/api/admin/courses/mapview?id=${C.c.id}`)).draft === null), `${tag}: a draft that equals the published map is removed from the server`);
   await pg.getByRole("button", { name: "Redo" }).click();
   await draftSaved(pg);
@@ -156,8 +159,8 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   // ---- 6. the draft survives leaving: a fresh load asks for the password, then shows the draft
   await pg.goto(`${base}/#/admin/course/${C.c.id}/map?hole=3`, { waitUntil: "load" }); await pg.reload({ waitUntil: "load" });
   await login(pg);
-  await pg.locator('[data-testid="mw-dirty"]').waitFor({ timeout: 10000 });
-  ok(/1 unsaved hole/.test(await pg.locator('[data-testid="mw-dirty"]').textContent()) && /Draft saved/.test(await pg.locator('[data-testid="mw-draft"]').textContent()) && /Hole 3 map editor/.test(await label(pg)), `${tag}: after a reload the autosaved draft is back, on the linked hole (${await pg.locator('[data-testid="mw-dirty"]').textContent()} | ${await pg.locator('[data-testid="mw-draft"]').textContent()} | ${await label(pg)})`);
+  await pg.locator('[data-testid="mw-draft"]').waitFor({ timeout: 10000 });
+  ok(await dirtyHoles(pg) === 1 && /Draft saved/.test(await pg.locator('[data-testid="mw-draft"]').textContent()) && /Hole 3 map editor/.test(await label(pg)), `${tag}: after a reload the autosaved draft is back, on the linked hole (${await pg.locator('[data-testid="mw-draft"]').textContent()} | ${await pg.locator('[data-testid="mw-draft"]').textContent()} | ${await label(pg)})`);
 
   // ---- 7. preview: what golfers would get
   await pg.getByRole("button", { name: "Preview" }).click();
@@ -176,12 +179,12 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
   await yes(pg, /no satellite picture or map/);
   await pg.locator(".mw-msg", { hasText: /^Published\./ }).waitFor({ timeout: 10000 });
   { const v = await adm(`/api/admin/courses/mapview?id=${C.c.id}`); const g = await golfer(C.c, C.name);
-    ok(v.saved.version === 2 && v.draft === null && same(v.saved.map.holes.find((h) => h.ref === 3).greenC, moved) && !(await pg.locator('[data-testid="mw-dirty"]').count()), `${tag}: the draft is published as version 2 and the draft is gone`);
+    ok(v.saved.version === 2 && v.draft === null && same(v.saved.map.holes.find((h) => h.ref === 3).greenC, moved) && !(await pg.locator('[data-testid="mw-draft"]').count()), `${tag}: the draft is published as version 2 and the draft is gone`);
     ok(same(g.holes.find((h) => h.ref === 3).greenC, moved), `${tag}: golfers now receive the published green`);
-    ok(/version 2/.test(await pg.locator('[data-testid="mw-state"]').textContent()), `${tag}: the workspace shows version 2`); }
+    ok(/version 2/.test(await ver(pg)), `${tag}: the workspace shows version 2`); }
 
   // ---- 9. history, and restoring a revision
-  await pg.getByRole("button", { name: "History" }).click();
+  await mapMenu(pg, "History");
   await pg.locator('[data-testid="mw-revs"] .mw-rev').first().waitFor({ timeout: 8000 });
   { const rows = await pg.locator('[data-testid="mw-revs"] .mw-rev').allTextContents();
     ok(rows.length === 2 && /Version 2 \(published\)/.test(rows[0]) && /hole 3/i.test(rows[0]) && /admin-key:/.test(rows[0]) && /Version 1/.test(rows[1]) && /setup: the OSM course/.test(rows[1]), `${tag}: history lists both revisions with who, when and why`);
@@ -214,7 +217,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
 
   // ---- 11. a course with NO OpenStreetMap geometry: scorecard + empty map, hand-mapped, published
   await pg.evaluate((id) => { location.hash = `#/admin/course/${id}/map`; }, N.c.id);
-  await pg.waitForFunction((n) => document.querySelector(".cda-coursename h1")?.textContent === n, N.name, { timeout: 8000 });
+  await pg.waitForFunction((n) => document.querySelector(".cws-name h1")?.textContent === n, N.name, { timeout: 8000 });
   await pg.locator('[data-testid="mw-strip"]').waitFor({ timeout: 10000 });
   ok(/No map yet/.test(await pg.locator('[data-testid="mw-state"]').textContent()) && await pg.locator(".mw-num").count() === 0 && await pg.locator(".mw-hbtn.none").count() === 9 && await pg.locator('[data-testid="mw-table"] tbody tr').count() === 9, `${tag}: a course with no geometry opens with its scorecard, nine unmapped holes and an empty map`);
   ok(await pg.locator('[data-testid="mw-scale"]').isVisible() && !(await pg.locator(".mw-tile").evaluateAll((els) => els.some((e) => e.naturalWidth > 0))) && await pg.locator('[data-testid="mw-grid"]').count() === 1 , `${tag}: the empty map is usable without imagery (scale bar; ${tiles} imagery tile requests were blocked in this browser)`);
