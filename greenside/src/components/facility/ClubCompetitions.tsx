@@ -8,7 +8,7 @@ import { Trophy, Swords, Medal, Flag, Plus, Lock, AlertTriangle } from "lucide-r
 import { listClubCompetitions, clubCompsVersion, createClubLeague, openClubConsole, consoleErr, type ClubComp, type CompSummaryLeague, type CompSummaryCup } from "../../lib/facilityComp";
 import { eventHash } from "../../lib/navRoutes"; // P13-NAV
 import type { EventSection } from "./CmNav";
-import ArchivedFold from "../ui/ArchivedFold"; import { learnArchived } from "../../lib/archive"; // P15
+import ArchivedFold from "../ui/ArchivedFold"; import { learnArchived, sinceRead } from "../../lib/archive"; // P15
 import { EventRow, type EventChipTone } from "../desk8/EventRow"; // [DESK8] one event row
 
 export type CompSection = "tournaments" | "leagues" | "cups";
@@ -17,7 +17,7 @@ export type CompSection = "tournaments" | "leagues" | "cups";
 const CACHE = new Map<string, { at: number; ver: number; v: ClubComp[]; canManage: boolean }>();
 export function useClubComps(orgId: string, tick = 0) {
   const c = CACHE.get(orgId);
-  const [state, setState] = useState<{ list: ClubComp[] | null; canManage: boolean; err: string; known: boolean }>({ list: c ? c.v : null, canManage: c?.canManage ?? false, err: "", known: !!c }); // known: the server answered (an empty list is then a real zero)
+  const [state, setState] = useState<{ list: ClubComp[] | null; canManage: boolean; err: string; known: boolean }>({ list: c ? sinceRead(c.v, c.ver) : null, canManage: c?.canManage ?? false, err: "", known: !!c }); // known: the server answered (an empty list is then a real zero)
   useEffect(() => {
     if (!orgId) return;
     let live = true;

@@ -261,7 +261,7 @@ gate	ux/p3_course_test.mjs	26	43
 gate	ux/p11_tee_flow_test.mjs	43	62
 gate	ux/p11_osm_journey_app_test.mjs	70	6
 gate	ux/p12_greywalls_app_test.mjs	7	13
-gate	ux/p12_admin_app_test.mjs	13	86
+gate	ux/p12_admin_app_test.mjs	21	110
 gate	ux/p12_history_app_test.mjs	49	43
 gate	ux/hist_entry_app_test.mjs	97	133
 gate	ux/p12e_integrity_app_test.mjs	28	93
@@ -369,7 +369,7 @@ gate	ux/intel8_app_test.mjs	12	51
 gate	ux/intelnav_app_test.mjs	35	82
 gate	ux/lgcid_readiness_app_test.mjs	11	21
 gate	ux/lgdash9_app_test.mjs	29	52
-gate	ux/load9_app_test.mjs	47	67
+gate	ux/load9_app_test.mjs	55	73
 gate	ux/mybag_dnd_edit_test.mjs	22	107
 gate	ux/p10a_account_gate_test.mjs	3	29
 gate	ux/p5_pace_test.mjs	84	106
@@ -406,7 +406,7 @@ suite	worker/p15_review_test.mjs	14	277
 suite	worker/p15_consent_test.mjs	8	34
 suite	worker/s1_pace_scores_test.mjs	5	3
 suite	worker/p15_data_test.mjs	1	52
-gate	ux/p15_archive_app_test.mjs	32	32
+gate	ux/p15_archive_app_test.mjs	32	33
 suite	worker/p15_release_test.mjs	28	197
 gate	ux/p16_report_app_test.mjs	32	51
 gate	ux/p16_intel_app_test.mjs	14	57
@@ -425,6 +425,6 @@ suite	worker/course_search_test.mjs	14	112
 gate	ux/p16d_hole_app_test.mjs	240	463
 gate	ux/course_search_app_test.mjs	75	91
 suite	worker/scan_card_test.mjs	6	93
-suite	worker/map_shapes_test.mjs	11	153
+suite	worker/map_shapes_test.mjs	11	152
 suite	worker/state_survey_test.mjs	4	31
 gate	ux/map_shapes_app_test.mjs	45	47

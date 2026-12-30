@@ -13,9 +13,8 @@ export type ClubComp = { type: "league"; code: string; name: string; env: string
 const json = { "content-type": "application/json", "x-gs-ctx": "9" }; // CTX9: this client proves its account on every grant use
 
 // P13-NAV — the club's list is kept for a few seconds; creating an event, or coming back from running one, makes it stale.
-let compsVer = 0;
-export const clubCompsVersion = () => compsVer;
-export const staleClubComps = () => { compsVer++; }; // P15-E: one was deleted
+import { listsVersion, staleLists } from "./archive";
+export const clubCompsVersion = listsVersion;
 export async function listClubCompetitions(orgId: string): Promise<{ ok: boolean; canManage?: boolean; competitions?: ClubComp[]; error?: string }> {
   try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/competitions`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return r.ok ? d : { ok: false, error: d.error || "unavailable" }; }
   catch { return { ok: false, error: "offline" }; }
@@ -26,7 +25,7 @@ export async function createClubLeague(orgId: string, name: string): Promise<{ o
   try {
     const d: any = await (await fetch(`/api/org/${encodeURIComponent(orgId)}/league`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ name, tz }) })).json();
     if (!d.ok) return { ok: false, error: d.error };
-    keepStaffGrant("league", d.code, d.name || name, d.adminSecret, orgId); enterMgmt("league", d.code); compsVer++; // CTX9: staff authority, not membership
+    keepStaffGrant("league", d.code, d.name || name, d.adminSecret, orgId); enterMgmt("league", d.code); staleLists(); // CTX9: staff authority, not membership
     return { ok: true, code: d.code };
   } catch { return { ok: false, error: "offline" }; }
 }
@@ -34,7 +33,7 @@ export async function createClubLeague(orgId: string, name: string): Promise<{ o
 export async function createClubCup(orgId: string, cfg: Record<string, unknown>): Promise<{ ok: boolean; code?: string; adminToken?: string; error?: string }> {
   try {
     const d: any = await (await fetch(`/api/org/${encodeURIComponent(orgId)}/cup`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ cfg }) })).json();
-    if (d.ok) { keepStaffGrant("cup", d.code, String(cfg?.name || ""), d.adminToken, orgId); enterMgmt("cup", d.code); compsVer++; } // CTX9
+    if (d.ok) { keepStaffGrant("cup", d.code, String(cfg?.name || ""), d.adminToken, orgId); enterMgmt("cup", d.code); staleLists(); } // CTX9
     return d.ok ? { ok: true, code: d.code, adminToken: d.adminToken } : { ok: false, error: d.error };
   } catch { return { ok: false, error: "offline" }; }
 }
@@ -59,7 +58,7 @@ export async function getClubConsole(orgId: string, kind: "league" | "cup", code
 /** The same, then open the event's screen run from Course Management. */
 export async function openClubConsole(orgId: string, kind: "league" | "cup", code: string): Promise<{ ok: boolean; error?: string }> {
   const r = await getClubConsole(orgId, kind, code);
-  if (r.ok) location.hash = eventHash(kind, code, orgId); else if (r.error === "deleted") compsVer++;
+  if (r.ok) location.hash = eventHash(kind, code, orgId); else if (r.error === "deleted") staleLists();
   return r;
 }
 
@@ -83,7 +82,7 @@ export const consoleErr = (e?: string) => (e && CONSOLE_ERR[e]) || "Couldn't ope
 // Management, and a club event always returns to its own section and club. Returns true when it navigated there.
 export function backToCourseMgmt(): boolean {
   const to = cmBackOf(location.hash); if (!to) return false;
-  rememberClub(cmOrgOf(location.hash)); compsVer++; location.hash = to; return true;
+  rememberClub(cmOrgOf(location.hash)); staleLists(); location.hash = to; return true;
 }
 /** The club Course Management opens next for this account (it re-checks membership). */
 export function rememberClub(orgId: string) { const a = currentAcct(); try { if (a && orgId) localStorage.setItem(`gs:cm:lastOrg:${a}`, orgId); } catch { /* */ } }

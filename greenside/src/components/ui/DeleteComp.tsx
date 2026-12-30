@@ -4,8 +4,7 @@ import { useState } from "react";
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { askConfirm, askNotice } from "./ask9";
 import { archiveText, askDelete, deleteText, forgetDeleted, type CompRef } from "../../lib/compDelete";
-import { isArchived, setArchived } from "../../lib/archive";
-import { staleClubComps } from "../../lib/facilityComp";
+import { isArchived, noteList, setArchived } from "../../lib/archive";
 
 const NOUN = { league: "league", cup: "Ryder Cup", outing: "outing", tournament: "tournament" };
 type Done = "deleted" | "archived" | "restored" | null;
@@ -18,7 +17,7 @@ export async function deleteComp(c: CompRef, name: string, onStart?: (what: stri
     if (!back && !p.archived && !(await askConfirm(archiveText(c.kind), { title: `Archive ${nm}?`, confirmLabel: "Archive" }))) return null;
     onStart?.(back ? "Restoring…" : "Archiving…");
     const d = await askDelete(c, back ? "restore" : "archive"); if (!d.ok) return no(d.message, d.unsure ? "Not confirmed" : back ? "Not restored" : "Not archived");
-    setArchived(c.kind, c.code, !back); staleClubComps(); return back ? "restored" : "archived";
+    setArchived(c.kind, c.code, !back); noteList(c.kind, c.code, back ? "restored" : "archived"); return back ? "restored" : "archived";
   }
   if (p.preview) {
     if (!p.deleted && !(await askConfirm(deleteText(c.kind, p.counts), { title: `Delete ${nm}?`, confirmLabel: "Delete", danger: true }))) return null; // already deleted: this only finishes it

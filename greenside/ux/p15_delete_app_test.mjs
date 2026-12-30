@@ -157,8 +157,11 @@ try {
   await shot(pg, "delete_league_confirm_390_signature");
   await press(pg, "Cancel");
   ok((await lAdm(L1, MGR, grant, { op: "league.settings" }, { "x-gs-ctx": "mgmt" })).error !== "deleted" && /Set up season/.test(await txt(pg)), "1: Cancel keeps the league");
+  // the club's list is shown from memory until the server answers: what was just deleted is not in it, however slow the answer
+  const COMPS = /\/api\/org\/[^/]+\/competitions$/; let waiting = 0; await pg.route(COMPS, async (r) => { waiting++; await new Promise((x) => setTimeout(x, 2500)); waiting--; await r.continue().catch(() => {}); });
   await pg.getByTestId("delete-league").click(); await ask(pg); await press(pg, "Delete");
-  await pg.waitForURL(/#\/org/); await pg.waitForSelector(".cc-switch");
+  await pg.waitForURL(/#\/org/); await pg.waitForSelector(".cc-switch"); await until(async () => waiting > 0);
+  { const row = await pg.locator("button.cc-row", { hasText: LN }).count(); ok(waiting > 0 && row === 0, `1: a deleted league is gone at once, before the club's list is read again (rows ${row}, reads waiting ${waiting})`); await pg.unroute(COMPS); }
   await until(async () => (await pg.locator("button.cc-row", { hasText: LN }).count()) === 0 && /No club leagues|No leagues/i.test(await txt(pg)));
   ok(await pg.locator("button.cc-row", { hasText: LN }).count() === 0, "1: back in Course Management, the league is gone from the list");
   await shot(pg, "club_list_after_390_signature");

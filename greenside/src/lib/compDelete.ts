@@ -1,9 +1,8 @@
 // P15-E — client side of deleting a whole competition (worker/compDelete.ts decides everything). A deleted competition
 // answers "deleted" for good, so any screen or list that hears it drops what this device kept.
 import { authHeaders, removeAccountCup } from "./account";
-import { setArchived } from "./archive";
+import { noteList, setArchived } from "./archive";
 import { dropStaffGrant, leaveMgmt } from "./compContext";
-import { staleClubComps } from "./facilityComp";
 import { dropLeagueHere } from "./leagues";
 import { forgetTournament } from "./tournamentApi";
 import * as outbox from "./outbox";
@@ -47,7 +46,7 @@ export function forgetDeleted(c: CompRef): void {
   if (c.kind === "league" || c.kind === "cup") { dropStaffGrant(c.kind, C); leaveMgmt(c.kind, C); }
   if (c.kind === "league") dropLeagueHere(C); else if (c.kind === "cup") dropCupHere(C); else if (c.kind === "tournament") forgetTournament(C);
   else try { localStorage.removeItem("gs:admin:" + C); } catch { /* */ }
-  setArchived(c.kind, C, false); staleClubComps();
+  setArchived(c.kind, C, false); noteList(c.kind, C, "deleted");
 }
 
 const n = (x: any, one: string, many = one + "s") => (Number(x) > 0 ? `${Number(x)} ${Number(x) === 1 ? one : many}` : "");

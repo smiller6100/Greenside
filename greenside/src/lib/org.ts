@@ -3,7 +3,7 @@
 // no client-side authority here — the UI only hides controls the server would refuse anyway.
 
 import type { CourseIntel } from "./courseIntel";
-import { learnArchived } from "./archive";
+import { learnArchived, listsVersion } from "./archive";
 import { authHeaders } from "./account";
 
 const hj = () => ({ ...authHeaders(), "content-type": "application/json" });
@@ -14,6 +14,7 @@ export type OrgView = {
   members: Record<string, OrgRole>;
   events: { type: string; code: string; name: string; env: string; createdAt: number; archivedAt?: number }[];
   role: OrgRole;
+  readAt?: number; // set here: which version of the lists this answer knows (lib/archive sinceRead)
   pace?: any;                                            // P5 — org pace targets (normalized server-side)
   ranger?: Record<string, { at: number; by: string }>;   // P5 — ranger contact marks
   seen?: Record<string, { hole: number; at: number; by?: string }>; // WS-F — ranger sightings (observed)
@@ -46,7 +47,8 @@ export async function createOrg(name: string): Promise<{ ok: boolean; orgId?: st
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 export async function getOrg(orgId: string): Promise<OrgView | null> {
-  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/get`, { headers: authHeaders() }); if (!r.ok) return null; const d: any = await r.json(); if (d.ok) learnArchived(null, d.events || []); return d.ok ? d : null; }
+  const readAt = listsVersion(); // see sinceRead (lib/archive)
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/get`, { headers: authHeaders() }); if (!r.ok) return null; const d: any = await r.json(); if (d.ok) learnArchived(null, d.events || []); return d.ok ? { ...d, readAt } : null; }
   catch { return null; }
 }
 export async function inviteStaff(orgId: string, role: OrgRole): Promise<{ ok: boolean; code?: string; error?: string }> {

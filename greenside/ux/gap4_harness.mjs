@@ -103,5 +103,6 @@ export const settledBox = async (loc, ms = 8000) => {
     prev = b; await new Promise((r) => setTimeout(r, 80));
   }
 };
-export const text = (pg) => pg.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+// (a page that is being loaded again has no body for an instant: wait for it, do not stop)
+export const text = async (pg) => { for (let i = 0; ; i++) { const t = await pg.evaluate(() => (document.body ? document.body.innerText.replace(/\s+/g, " ") : null)); if (t !== null) return t; if (i > 100) throw new Error("the page has no body after 5 s"); await new Promise((r) => setTimeout(r, 50)); } };
 export const noHScroll = (pg) => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);

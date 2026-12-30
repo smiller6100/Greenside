@@ -1,8 +1,8 @@
 import { openReport } from "../lib/diag"; // P16
 import { testRoundState } from "../lib/testRound";
-import ArchivedFold from "../components/ui/ArchivedFold"; import { learnArchived } from "../lib/archive"; // P15
+import ArchivedFold from "../components/ui/ArchivedFold"; import { listsVersion, sinceRead } from "../lib/archive"; // P15
 import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useMediaQuery } from "../lib/useScrollLock";
 import { NavDrawer } from "../components/NavDrawer";
 import { MessageSquareWarning,
@@ -124,7 +124,8 @@ export default function CourseMgmt() {
   const [platformOwner, setPlatformOwner] = useState(false); // told by the server about this account only; the test-club route re-checks it
   const [orgId, setOrgId] = useState<string>("");
   const orgRef = useRef("");
-  const [view, setView] = useState<OrgView | null>(null);
+  const [viewRead, setView] = useState<OrgView | null>(null), listsVer = listsVersion();
+  const view = useMemo(() => (viewRead ? { ...viewRead, events: sinceRead(viewRead.events || [], viewRead.readAt ?? listsVer) } : null), [viewRead, listsVer]); // what was just archived or deleted is gone from the lists at once
   const [msg, setMsg] = useState("");
   // P13 (workstream D) — simulated course activity controls (test club only)
   const [simGroups, setSimGroups] = useState(8);
