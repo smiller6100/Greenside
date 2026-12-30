@@ -12,7 +12,7 @@ export const OPS_FAIL_KINDS = new Set(["safe-area", "popup-no-close", "popup-scr
 export function opsAudit(opts) {
   const o = opts || {}; const W = window.innerWidth, H = window.innerHeight; const out = [];
   const vis = (e) => { if (!e || !e.isConnected) return false; const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; if (r.bottom <= 0 || r.right <= 0 || r.top >= H || r.left >= W) return false;
-    for (let n = e; n && n !== document.documentElement; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === "none" || c.visibility === "hidden" || Number(c.opacity) === 0) return false; } return true; };
+    for (let n = e; n && n !== document.documentElement; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === "none" || c.visibility === "hidden" || Number(c.opacity) === 0) return false; if (n.tagName === "DETAILS" && !n.open && n !== e && e.closest("summary")?.parentElement !== n) return false; /* inside a closed list: only its own summary shows */ } return true; };
   const sig = (e) => { const cls = typeof e.className === "string" ? e.className.trim().split(/\s+/).filter(Boolean).slice(0, 2).join(".") : ""; return e.tagName.toLowerCase() + (cls ? "." + cls : "") + (e.getAttribute("data-testid") ? `[${e.getAttribute("data-testid")}]` : ""); };
   const name = (e) => (e.getAttribute("aria-label") || e.innerText || e.getAttribute("title") || e.value || "").replace(/\s+/g, " ").trim().slice(0, 60);
   const ins = o.inset;

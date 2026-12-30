@@ -237,6 +237,7 @@ admin("mapping_uncatalogued", "mapping?view=uncat");
 admin("review", "review");
 admin("duplicates", "duplicates");
 admin("imports", "imports");
+admin("imports_prepared", "imports", { act: async (p) => { const l = p.locator('[data-testid="pkg"]'); await l.locator("summary").first().click(); await l.locator(".pkg-c > summary").nth(5).click(); await l.locator(".pkg-c > summary").last().scrollIntoViewIfNeeded(); } });
 admin("activity", "activity");
 admin("loading", "courses", { slow: /\/api\/admin\/courses\/(list|dashboard)/ });
 admin("error", "courses", { fail: /\/api\/admin\/courses\/(list|dashboard)/, expect4xx: true });

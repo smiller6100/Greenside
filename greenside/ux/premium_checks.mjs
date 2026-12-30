@@ -100,7 +100,7 @@ export function inPageAudit(opts) {
   // PREM — the iPhone safe-area insets the harness emulated, { top, bottom, left, right } in CSS px (see SAFE_INSETS)
   const SAFE = (opts && opts.safe) || null;
   const cssOf = (el) => getComputedStyle(el);
-  const visible = (el) => { if (!el.isConnected) return false; const cs = cssOf(el); if (cs.visibility === "hidden" || cs.display === "none") return false; for (let n = el; n; n = n.parentElement) { const c = cssOf(n); if (Number(c.opacity) === 0) return false; if (n.tagName === "DETAILS" && !n.open && n !== el && !el.closest("summary")) return false; } const r = el.getBoundingClientRect(); return r.width > 1.5 && r.height > 1.5; };
+  const visible = (el) => { if (!el.isConnected) return false; const cs = cssOf(el); if (cs.visibility === "hidden" || cs.display === "none") return false; for (let n = el; n; n = n.parentElement) { const c = cssOf(n); if (Number(c.opacity) === 0) return false; if (n.tagName === "DETAILS" && !n.open && n !== el && el.closest("summary")?.parentElement !== n) return false; /* (only its own summary shows; one of a closed list inside it does not) */ } const r = el.getBoundingClientRect(); return r.width > 1.5 && r.height > 1.5; };
   const sig = (el) => { let s = el.tagName.toLowerCase(); const cl = [...el.classList].filter((c) => !/^(on|active|sel|selected|is-|open)$/.test(c)).slice(0, 2); if (cl.length) s += "." + cl.join("."); return s; };
   const label = (el) => (el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || el.getAttribute("placeholder") || el.value || "").trim().replace(/\s+/g, " ").slice(0, 32);
   const inView = (r) => r.bottom > 0 && r.top < H && r.right > 0 && r.left < W;
