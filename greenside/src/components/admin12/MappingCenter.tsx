@@ -44,10 +44,10 @@ const LOCAL = new Set(["missing", "audit", "duplicates"]);
 /** What a course record lacks, as lines of the queue. `have`: the codes the server already has a task for on this course. */
 type Lack = { code: string; label: string; say: string; to: string; bad?: boolean };
 export function lacks(c: any, have: Set<string>): Lack[] {
-  if (c.archived) return []; const out: Lack[] = [], any = (...k: string[]) => k.some((x) => have.has(x)), at = `course/${c.id}`, map = c.map || {}, card = c.card || {};
-  if (c.draft) { const need = [!c.located && "its location", card.level !== "complete" && card.level !== "verified" && "its scorecard", map.status !== "complete" && map.status !== "verified" && "its map"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1"); return [{ code: "draft", label: "Not published yet", say: need ? `Still needs ${need}.` : "Ready to publish.", to: `${at}/overview` }]; }
+  if (c.archived) return []; const out: Lack[] = [], q = c.card?.ask, sc = `course/${c.id}/scorecard${q ? `?${q.nine ? `layout=${encodeURIComponent(`n:${String(q.nine).toLowerCase()}`)}&` : ""}hole=${q.hole}` : ""}`, any = (...k: string[]) => k.some((x) => have.has(x)), at = `course/${c.id}`, map = c.map || {}, card = c.card || {};
+  if (c.draft) { const need = [!c.located && "its location", card.level !== "complete" && card.level !== "verified" && "its scorecard", map.status !== "complete" && map.status !== "verified" && "its map"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1"); return [{ code: "draft", label: "Not published yet", say: q ? card.missing[0] : need ? `Still needs ${need}.` : "Ready to publish.", to: q ? sc : `${at}/overview` }]; }
   if (!c.located && !any("location-missing", "location-state")) out.push({ code: "location", label: "No location", say: "Golfers get no map until the course has a place.", to: `${at}/map` });
-  if ((card.level === "attention" || card.level === "usable") && !any("card-absent", "card-incomplete", "card-par-doubt", "card-conflict", "report-card")) out.push({ code: "card", label: !c.holes ? "No scorecard" : card.level === "usable" ? "Scorecard not complete" : "Scorecard needs attention", say: (card.missing || [])[0] || "", to: `${at}/scorecard`, bad: card.level === "attention" });
+  if ((card.level === "attention" || card.level === "usable") && !any("card-absent", "card-incomplete", "card-par-doubt", "card-conflict", "report-card")) out.push({ code: "card", label: !c.holes ? "No scorecard" : card.level === "usable" ? "Scorecard not complete" : "Scorecard", say: (card.missing || [])[0] || "", to: sc, bad: card.level === "attention" });
   if (c.located && !any(...MAPPY)) { if (map.assoc === "mismatch") out.push({ code: "mismatch", label: "Map does not match the scorecard", say: map.assocNote || "", to: `${at}/map`, bad: true }); else if (map.status === "none") out.push({ code: "nomap", label: "No saved map", say: "Generate it from OpenStreetMap, or draw it.", to: `${at}/map` }); else if (map.status === "partial") out.push({ code: "partial", label: "Map not complete", say: `${map.holes} of ${map.want} holes.`, to: `${at}/map` }); else if (map.assoc === "review") out.push({ code: "check", label: "Some holes do not fit the scorecard", say: map.assocNote || "", to: `${at}/map` }); }
   if (c.conflicts > 0 && !any("identity-duplicate")) out.push({ code: "twin", label: "Possible duplicate", say: "Two records may be the same course.", to: "review?view=duplicates" });
   return out;
@@ -131,13 +131,16 @@ export default function MappingCenter({ adminKey, go, list, onChanged }: { admin
   const checkAll = async () => { let after = "", done = 0; setGeo("Checking…");
     try { do { const x: any = await (await fetch("/api/admin/courses/geoqa", { method: "POST", headers: H, body: JSON.stringify({ after, limit: 10 }) })).json(); if (!x.ok) break; done += x.checked.length; after = x.next || ""; setGeo(`Checking… ${done}/${x.total}`); } while (after); setGeo(`Checked ${done} saved map${done === 1 ? "" : "s"}.`); } catch { setGeo("The check stopped. Check the connection and run it again."); }
     onChanged?.(); };
+  // the states whose courses were read, with what GS2 does not have yet: worked through where the state is
+  const [states, setStates] = useState<any[]>([]);
+  useEffect(() => { let on = true; void (async () => { try { const j: any = await (await fetch("/api/admin/osm-import?action=left", { headers: H })).json(); if (on && Array.isArray(j.states)) setStates(j.states); } catch { /* the list below stands on its own */ } })(); return () => { on = false; }; /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [adminKey]);
   const c = d?.counts, caps = d?.caps;
   const [more, setMore] = useState(30);
   const codes = new Map<string, Set<string>>(); if (view === "active") for (const co of d?.courses || []) codes.set(co.cid, new Set(co.layouts.flatMap((l: any) => l.holes.flatMap((h: any) => h.tasks.map((t: any) => t.code)))));
   const lack = new Map<string, Lack[]>(); if (d && view === "active") for (const x of list || []) { const l = lacks(x, codes.get(x.id) || new Set()); if (l.length) lack.set(x.id, l); }
   const own = (list || []).filter((x) => lack.has(x.id) && !codes.has(x.id)).sort((a, b) => (b.plays || 0) - (a.plays || 0) || (lack.get(b.id)!.some((l) => l.bad) ? 1 : 0) - (lack.get(a.id)!.some((l) => l.bad) ? 1 : 0) || String(a.name).localeCompare(b.name));
   const lackN = [...lack.values()].reduce((n, l) => n + l.length, 0);
-  const lackRow = (l: Lack) => <button key={l.code} className="mc-task mc-lack" data-lack={l.code} onClick={() => (l.code === "twin" ? setView("duplicates") : go(`${l.to}?from=mapping`))}><span className="mc-task-t"><b>{l.label}</b>{l.bad && <span className="cda-chip bad">Needs attention</span>}</span>{l.say && <span className="mc-task-d">{l.say}</span>}<ChevronRight size={20} aria-hidden /></button>;
+  const lackRow = (l: Lack) => <button key={l.code} className="mc-task mc-lack" data-lack={l.code} onClick={() => (l.code === "twin" ? setView("duplicates") : go(`${l.to}${l.to.includes("?") ? "&" : "?"}from=mapping`))}><span className="mc-task-t"><b>{l.label}</b>{l.bad && <span className="cda-chip bad">Needs attention</span>}</span>{l.say && <span className="mc-task-d">{l.say}</span>}<ChevronRight size={20} aria-hidden /></button>;
   const who = (a: string | null) => !a ? "" : a === d?.me ? "you" : (d?.admins || []).find((x: any) => x.actor === a)?.label || a;
 
   const factsFor = (t: any) => {
@@ -222,7 +225,7 @@ export default function MappingCenter({ adminKey, go, list, onChanged }: { admin
               {aud.rows.length > 200 && <p className="hint left">Showing the first 200 of {aud.rows.length}. Every problem is filed under Outstanding.</p>}
             </div>)}
         </section>)}
-      {d && !LOCAL.has(view) && !d.courses.length && !own.length && <p className="hint left" data-testid="mc-empty">{view === "active" ? "Nothing is outstanding." : view === "outage" ? "No provider outage is open." : "No tasks in this view."}</p>}
+      {d && !LOCAL.has(view) && !d.courses.length && !own.length && !(view === "active" && states.length) && <p className="hint left" data-testid="mc-empty">{view === "active" ? "Nothing is outstanding." : view === "outage" ? "No provider outage is open." : "No tasks in this view."}</p>}
       {d && !LOCAL.has(view) && d.total > d.shown && <p className="hint left">Showing the {d.shown} highest-priority tasks of {d.total}.</p>}
       {view === "active" && <PinReview adminKey={adminKey} onChanged={() => { void load(view); onChanged?.(); }} go={go} />}
       <div className="mc-list">
@@ -291,6 +294,7 @@ export default function MappingCenter({ adminKey, go, list, onChanged }: { admin
         ))}
         {own.slice(0, more).map((x) => <section key={x.id} className="mc-course" data-course={x.id}><header className="mc-course-h"><div><b>{x.name}</b><span>{[x.where, x.plays ? `played ${x.plays} time${x.plays === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</span></div><button className="ghostbtn" onClick={() => go(`course/${x.id}/overview?from=mapping`)}>Open course</button></header><div className="mc-tasks mc-lacks">{lack.get(x.id)!.map(lackRow)}</div></section>)}
       </div>
+      {d && view === "active" && states.length > 0 && <section className="mc-course" data-testid="mc-states"><header className="mc-course-h"><div><b>Not in GS2 yet</b></div></header><div className="mc-tasks mc-lacks">{states.map((s) => <button key={s.id} className="mc-task mc-lack" data-state={s.id} onClick={() => go(`imports?state=${s.id}`)}><span className="mc-task-t"><b>{s.name}</b></span><span className="mc-task-d">{s.left} course{s.left === 1 ? "" : "s"} to finish</span><ChevronRight size={20} aria-hidden /></button>)}</div></section>}
       {own.length > more && <button className="ghostbtn" onClick={() => setMore(more + 60)}>Show more ({own.length - more})</button>}
       {caps && <details className="mc-extra-d"><summary>How this list works</summary><p className="hint left cda-foot">One task per course, layout, hole and problem; repeats are counted, not duplicated. A completed task is kept {caps.resolvedDays} days; a dismissed task is kept for as long as golfers still meet the problem, and {caps.resolvedDays} days after the last time (at most {caps.keepResolved} closed tasks). Limits: {caps.maxActive} open tasks, {caps.perCourse} per course, {caps.newPerHour} new per hour.</p></details>}
     </div>

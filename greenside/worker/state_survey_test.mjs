@@ -49,6 +49,8 @@ await go("start", { region: "wi" }); await go("step", {}); await go("step", {});
 
 console.log("D. in GS2 already"); { const r1 = await row(1), r3 = await row(3), r4 = await row(4); eq([r1.cid, r1.card], [own.id, 1], "by its map id, with its scorecard"); eq([r3.cid, r3.card], [twin.id, undefined], "by name and place; a card without yardages is no scorecard"); eq([r4.cid, r4.card, r4.conf], [undefined, undefined, undefined], "the others are not there"); eq([j.counts.known, j.counts.card], [2, 1], "counted"); }
 
+eq((await go("left")).states, [{ id: "wi", name: "Wisconsin", left: 4 }], "Needs Review is told what GS2 does not have yet, for the states that were read");
+
 console.log("E. it only reads"); { const after = await cat("mc", { op: "rawmaps", after: "", limit: 60 }), list1 = (await cat("listfull")).courses; eq(list1, list0, "the courses are as they were"); eq([after.rows, after.revs, after.drafts], [mark.rows, mark.revs, mark.drafts], "no map is stored"); eq((await cat("extid", { provider: "osm", id: idOf(3).slice(4) })).id ?? null, null, "nothing is linked, not even the one it recognized"); }
 } catch (x) { ok(false, "stopped: " + (x.stack || x).toString().slice(0, 500)); }
 await Promise.race([mf.dispose(), new Promise((r) => setTimeout(r, 3000))]); console.log(`\nstate survey: ${PASS} passed, ${FAIL} failed`); process.exit(FAIL ? 1 : 0);

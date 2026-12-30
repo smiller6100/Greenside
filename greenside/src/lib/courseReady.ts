@@ -38,6 +38,9 @@ export const isPlayable = (c: Ready) => c.card.level === "complete" || c.card.le
 export const isVerified = (c: Ready) => c.card.level === "verified" && c.map.status === "verified" && c.map.assoc !== "mismatch";
 export const courseStage = (c: Ready): Stage => (isVerified(c) ? "verified" : isPlayable(c) ? "playable" : isMapped(c) ? "mapped" : "discovered");
 
+/** A course of a state's list that still needs work: its scorecard, or holes the map has only in part. A course the map has only as an outline can still be scored. */
+export const toFinish = (r: any): boolean => r.st === "done" && !(r.card && (r.map || r.geo === "none"));
+
 /** What is known of a course that is on OpenStreetMap only, in four words. */
 export const OSM_SAY: Record<string, [string, string]> = { complete: ["Every hole on the map", "ok"], layouts: ["Several layouts on the map", "ok"], partial: ["Part of the holes on the map", "warn"], none: ["Only the outline on the map", ""] };
 export const osmSay = (r: { geo?: string | null; holes?: number; whole?: boolean }): [string, string] | null => (r.geo && OSM_SAY[r.geo] ? OSM_SAY[r.geo] : r.holes === undefined ? null : r.whole ? OSM_SAY.complete : r.holes ? [`${r.holes} holes on the map`, r.holes >= 9 ? "ok" : "warn"] : OSM_SAY.none);

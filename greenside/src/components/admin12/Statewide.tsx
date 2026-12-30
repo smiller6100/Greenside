@@ -4,9 +4,9 @@ import { useRefresh } from "../../lib/refresh";
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Tile, go } from "./shared";
-import { osmSay } from "../../lib/courseReady";
+import { osmSay, toFinish } from "../../lib/courseReady";
 import Prepared from "./Prepared";
-const LEFT: [string, string, (r: any) => any][] = [["next", "To finish", (r) => r.st === "done" && !(r.card && (r.map || r.geo === "none"))], ["card", "Needs a scorecard", (r) => r.st === "done" && !r.card], ["part", "Needs mapping", (r) => r.st === "done" && r.geo !== "complete" && !r.map], ["held", "Shapes to check", (r) => r.held], ["twice", "Possible duplicates", (r) => r.twice || !r.name], ["failed", "Not read", (r) => r.st === "failed"], ["gs2", "In GS2", (r) => r.cid], ["all", "All", () => true]];
+const LEFT: [string, string, (r: any) => any][] = [["next", "To finish", toFinish], ["card", "Needs a scorecard", (r) => r.st === "done" && !r.card], ["part", "Needs mapping", (r) => r.st === "done" && r.geo !== "complete" && !r.map], ["held", "Shapes to check", (r) => r.held], ["twice", "Possible duplicates", (r) => r.twice || !r.name], ["failed", "Not read", (r) => r.st === "failed"], ["gs2", "In GS2", (r) => r.cid], ["all", "All", () => true]];
 /** Courses golfers play come first; then what is nearest to done: every hole drawn, then the most holes drawn, then the ones to draw by hand. */
 const nearDone = (r: any) => (r.map || r.geo === "complete" ? 100 : r.geo === "layouts" ? 90 : r.geo === "partial" ? 10 + Math.min(18, Number(r.drawn) || 0) : 0) + (r.card ? 5 : 0);
 export default function Statewide({ adminKey, onChanged }: { adminKey: string; onChanged: () => void }) {

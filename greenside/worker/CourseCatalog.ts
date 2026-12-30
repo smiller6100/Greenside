@@ -10,6 +10,7 @@ import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
+import { openPars } from "../src/lib/cardScope";
 import { cardLevel } from "../src/lib/cardLevel"; // P13
 import { cardMark, planCourse, type HaveCourse } from "./coursePackage"; // courses prepared from the clubs' own cards
 import { clubCard, clubCourses, clubKey, type ClubCard } from "../src/lib/clubCard";
@@ -323,6 +324,8 @@ export class CourseCatalog implements DurableObject {
     const cardStatus = !n || !parsOk || ![9, 18, 27, 36].includes(n) ? "incomplete" : st === "review" || st === "invalid" || scan.length ? "review" : yardsOk ? "complete" : "incomplete";
     // P13 — the one status people read (Verified / Complete / Usable / Needs attention) and what is missing
     const cl = cardLevel({ holes, tees, verified: !!Number(r.verified), status: st, doubt: (audit?.holes || []).map((h: any) => Number(h.num)), scan: scan.length });
+    // the hole the first open question is about: a box with two pars, or a par that is missing. Needs Review opens the scorecard there.
+    const q = tees.flatMap((t: any) => openPars(t?.holes))[0] || openPars(holes)[0] || (n && !parsOk ? holes.find((h: any) => !(Number(h?.par) >= 3 && Number(h?.par) <= 6)) : null), ask = q ? { hole: Number(q.num), ...(q.nine ? { nine: String(q.nine) } : {}) } : null;
     const whole = maps.find((m) => !m.layout) || null, best = whole || maps[0] || null;
     const want = nines.length ? 18 : n;
     const mapStatus = !best ? "none" : best.verified ? "verified" : best.holes != null && want && best.holes < want ? "partial" : "complete";
@@ -335,7 +338,7 @@ export class CourseCatalog implements DurableObject {
     return { id: r.id, name: r.name, where: r.where_txt || "", plays: Number(r.plays) || 0, version: Number(r.version) || 1, archived: Number(r.archived) === 1, draft: Number(r.archived) === 2, ext: ext || {},
       holes: n, nines, tees: teeN, layout: nines.length ? `${nines.length} nines` : n ? `${n} holes` : "no holes",
       located, coordSrc: r.coord_src || null, lat: r.lat ?? null, lng: r.lng ?? null, providers: Object.keys(ext || {}),
-      card: { status: cardStatus, level: cl.level, missing: cl.missing.slice(0, 4), verified: !!Number(r.verified), trust: st, provenance: r.provenance || null, issues: (audit?.codes || []).length + scan.length },
+      card: { status: cardStatus, level: cl.level, missing: cl.missing.slice(0, 4), ...(ask ? { ask } : {}), verified: !!Number(r.verified), trust: st, provenance: r.provenance || null, issues: (audit?.codes || []).length + scan.length },
       map: { status: mapStatus, holes: best?.holes ?? null, want, verified: !!best?.verified, provenance: best?.provenance || null, version: best?.version || null, updated: best?.updated || null, layouts: maps.length, assoc: best?.assoc?.status && best.assoc.status !== "unknown" ? best.assoc.status : null, assocNote: best?.assoc?.summary || null },
       conflicts, review };
   }

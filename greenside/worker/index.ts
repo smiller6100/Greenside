@@ -57,7 +57,7 @@ import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
 import { projectDisplayMap, displayStateOf, displayMarkerHoles, displayCourseKey, layoutLabel, type DisplayCourseRef } from "./displayCourse"; // DISPLAY-B
 import { guestTag, validCoord, PIN_RATES } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
-import { isMapped, isPlayable } from "../src/lib/courseReady"; // the four words for how ready a course is
+import { isMapped, isPlayable, toFinish } from "../src/lib/courseReady"; // the four words for how ready a course is
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi, syncTournamentHistory } from "./tournamentRoutes";
 import { goneRes, handleCompDelete, healIndex, listRefusal } from "./compDelete"; // P15-E
@@ -2703,10 +2703,13 @@ const app = {
         const show = (j: any, more: any = {}) => { if (!Array.isArray(j?.rows)) return Response.json({ status: "idle", build: BUILD }); const { rows, ...x } = j; return Response.json({ ...x, counts: surveyCounts(rows), ...more, build: BUILD }); }; // (a job of the earlier kind, by areas, is no list)
         const action = url.searchParams.get("action") || "status", post = request.method === "POST";
         const states = Object.entries(STATES).map(([id, s]) => ({ id, name: s.name }));
+        // each course as GS2 has it now: a record made from this list, or by a golfer, since it was read
+        const nowRows = async (all: any[]) => { const now: any[] = ((await (await catalog(env).fetch("https://do/adminlist")).json()) as any).courses || [], byId = new Map(now.map((c) => [c.id, c])), byExt = new Map(now.filter((c) => c.ext?.osm).map((c) => [`osm_${c.ext.osm}`, c]));
+          return all.map((r: any) => { const c = byExt.get(r.id) || (r.cid ? byId.get(r.cid) : null); const { cid: _c, card: _k, conf: _f, map: _m, mapConf: _n, ...x } = r; if (!c) return x; const done = isPlayable(c); return { ...x, cid: c.id, ...(done ? { card: 1 } : {}), ...(c.card.verified ? { conf: 1 } : {}), ...(c.draft ? { draft: 1 } : c.archived ? { off: 1 } : {}), ...(isMapped(c) ? { map: 1 } : {}), ...(c.map.status === "verified" ? { mapConf: 1 } : {}), ...(c.plays ? { plays: c.plays } : {}) }; }); };
+        // for Needs Review: the states that were read, and how many of their courses GS2 does not have yet
+        if (action === "left") { const l: any[] = []; for (const s of states) { const j: any = await (await catalog(env).fetch(`https://do/import-get?region=${s.id}`)).json().catch(() => null); if (Array.isArray(j?.rows) && j.rows.length) l.push({ ...s, left: (await nowRows(j.rows)).filter((r: any) => toFinish(r) && !r.cid).length }); } return Response.json({ ok: true, states: l.filter((s) => s.left) }); }
         if (action === "status") { const j = await getJob(); if (!Array.isArray(j?.rows)) return Response.json({ status: "idle", states, build: BUILD });
-          // each course as GS2 has it now: a record made from this list, or by a golfer, since it was read
-          const now: any[] = ((await (await catalog(env).fetch("https://do/adminlist")).json()) as any).courses || [], byId = new Map(now.map((c) => [c.id, c])), byExt = new Map(now.filter((c) => c.ext?.osm).map((c) => [`osm_${c.ext.osm}`, c]));
-          const rows = j.rows.map((r: any) => { const c = byExt.get(r.id) || (r.cid ? byId.get(r.cid) : null); const { cid: _c, card: _k, conf: _f, map: _m, mapConf: _n, ...x } = r; if (!c) return x; const done = isPlayable(c); return { ...x, cid: c.id, ...(done ? { card: 1 } : {}), ...(c.card.verified ? { conf: 1 } : {}), ...(c.draft ? { draft: 1 } : c.archived ? { off: 1 } : {}), ...(isMapped(c) ? { map: 1 } : {}), ...(c.map.status === "verified" ? { mapConf: 1 } : {}), ...(c.plays ? { plays: c.plays } : {}) }; });
+          const rows = await nowRows(j.rows);
           return show({ ...j, rows }, { rows, states }); }
         if (action === "cancel") { const j = await getJob(); if (j && j.status === "running") { j.status = "stopped"; await putJob(j); } return show(j); }
         if (action === "resume" && post) { const j = await getJob(); if (!Array.isArray(j?.rows)) return show(null); for (const r of j.rows) if (r.st === "failed" && r.half) r.tries = 0; j.status = "running"; await putJob(j); return show(j); }
