@@ -36,9 +36,10 @@ import MapDiagnostics, { type DiagSnapshot } from "./MapDiagnostics"; // GAP1(b)
 import { openOverlayCount } from "../../lib/overlay9"; // MODAL9: the one registry of open popups
 import { assocReport, measureHole, geoYards, geoMeters, bearingDeg, type CardHole } from "../../lib/holeAssoc";
 import { moveTee, moveGreenC } from "../../lib/mapEnds";
+import { framePts } from "../../lib/holeShapes";
 
 type Pt = [number, number];
-type Hz = { kind: "bunker" | "water"; poly: Pt[] };
+type Hz = { kind: "bunker" | "water"; poly: Pt[]; /** islands */ holes?: Pt[][] };
 type Mk = { kind: "bunker" | "water" | "fairway"; pts: Pt[] };   // P12R3: a single point or a polyline (optional in the stored map)
 type DHole = { uid: string; o: number | null; ref: number; par?: number | null; line: Pt[]; tee?: Pt | null; greenC?: Pt | null; green?: Pt[] | null; tees: Pt[][]; fairways: Pt[][]; hazards: Hz[]; marks: Mk[]; teePts: Record<string, Pt> };
 type ShapeKind = "green" | "teebox" | "fairway" | "bunker" | "water";
@@ -77,9 +78,9 @@ const toDraft = (holes: any[], fromDraft = false): DHole[] => (holes || []).filt
   uid: `h${i}_${h.ref}`, o: fromDraft ? (h.o == null ? null : Number(h.o)) : Number(h.ref), ref: Number(h.ref),
   marks: (Array.isArray(h.marks) ? h.marks : []).filter((m: any) => m && ["bunker", "water", "fairway"].includes(m.kind)).map((m: any) => ({ kind: m.kind, pts: ring(m.pts) })).filter((m: Mk) => m.pts.length >= 1), teePts: teePtsOf(h, fromDraft), par: h.par ?? null, line: ring(h.line), tee: okPt(h.tee) ? llOf(h.tee) : null, greenC: okPt(h.greenC) ? llOf(h.greenC) : null,
   green: Array.isArray(h.green) && h.green.length >= 3 ? ring(h.green) : null, tees: (h.tees || []).map(ring).filter((r: Pt[]) => r.length >= 3), fairways: (h.fairways || []).map(ring).filter((r: Pt[]) => r.length >= 3),
-  hazards: (h.hazards || []).filter((z: any) => z && (z.kind === "bunker" || z.kind === "water") && Array.isArray(z.poly)).map((z: any) => ({ kind: z.kind, poly: ring(z.poly) })).filter((z: Hz) => z.poly.length >= 3) }));
+  hazards: (h.hazards || []).filter((z: any) => z && (z.kind === "bunker" || z.kind === "water") && Array.isArray(z.poly)).map((z: any) => ({ kind: z.kind, poly: ring(z.poly), ...(Array.isArray(z.holes) && z.holes.length ? { holes: z.holes.map(ring) } : {}) })).filter((z: Hz) => z.poly.length >= 3) }));
 const geomKey = (h: DHole) => JSON.stringify([h.line, h.tee, h.greenC, h.green, h.tees, h.fairways, h.hazards, h.marks, Object.keys(h.teePts).sort().map((k) => [k, h.teePts[k]])]);
-const holePts = (h: DHole): Pt[] => [...h.line, ...(h.tee ? [h.tee] : []), ...(h.greenC ? [h.greenC] : []), ...(h.green || []), ...h.tees.flat(), ...h.fairways.flat(), ...h.hazards.flatMap((z) => z.poly), ...h.marks.flatMap((m) => m.pts), ...Object.values(h.teePts)];
+const holePts = (h: DHole): Pt[] => [...h.line, ...(h.tee ? [h.tee] : []), ...(h.greenC ? [h.greenC] : []), ...(h.green || []), ...h.tees.flat(), ...h.fairways.flat(), ...h.hazards.flatMap((z) => framePts(z.poly, h.line) as Pt[]), ...h.marks.flatMap((m) => m.pts), ...Object.values(h.teePts)];
 // what the server keeps as the draft: every hole, `o` = its number in the published map it started from
 const serDraft = (hs: DHole[]) => hs.map((h) => ({ ref: h.ref, o: h.o, par: h.par ?? null, tee: h.tee || null, greenC: h.greenC || null, line: h.line.length >= 2 ? h.line : [], green: h.green && h.green.length >= 3 ? h.green : null, tees: h.tees, fairways: h.fairways, hazards: h.hazards, marks: h.marks, teePts: h.teePts }));
 const dirtyOf = (hs: DHole[], base: DHole[]) => { const b = new Map(base.map((h) => [h.o, h])); const seen = new Set<number>(); let n = 0; for (const h of hs) { const o = h.o != null ? b.get(h.o) : null; if (h.o != null) seen.add(h.o); if (!o || o.ref !== h.ref || geomKey(o) !== geomKey(h)) n++; } for (const h of base) if (h.o != null && !seen.has(h.o)) n++; return n; };
@@ -744,7 +745,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
               {shown.map((h) => (
                 <g key={h.uid} className={`mw-hole ${cur ? "on" : ""}`}>
                   {h.fairways.map((f, i) => <path key={`f${i}`} d={path(f)} className={`mw-fw ${cur && sel?.kind === "fairway" && sel.idx === i ? "sel" : ""}`} data-s={cur ? `fairway:${i}` : undefined} data-hole={cur ? undefined : h.uid} />)}
-                  {(() => { let b = -1, w = -1; return h.hazards.map((zz, i) => { const idx = zz.kind === "bunker" ? ++b : ++w; return <path key={`z${i}`} d={path(zz.poly)} className={`mw-${zz.kind} ${cur && sel?.kind === zz.kind && sel.idx === idx ? "sel" : ""}`} data-s={cur ? `${zz.kind}:${idx}` : undefined} data-hole={cur ? undefined : h.uid} />; }); })()}
+                  {(() => { let b = -1, w = -1; return h.hazards.map((zz, i) => { const idx = zz.kind === "bunker" ? ++b : ++w; return <path key={`z${i}`} d={[zz.poly, ...(zz.holes || [])].map((r) => path(r)).join(" ")} fillRule="evenodd" className={`mw-${zz.kind} ${cur && sel?.kind === zz.kind && sel.idx === idx ? "sel" : ""}`} data-s={cur ? `${zz.kind}:${idx}` : undefined} data-hole={cur ? undefined : h.uid} />; }); })()}
                   {h.tees.map((t, i) => <path key={`t${i}`} d={path(t)} className={`mw-teebox ${cur && sel?.kind === "teebox" && sel.idx === i ? "sel" : ""}`} data-s={cur ? `teebox:${i}` : undefined} data-hole={cur ? undefined : h.uid} />)}
                   {h.green && <path d={path(h.green)} className={`mw-green ${cur && sel?.kind === "green" ? "sel" : ""}`} data-s={cur ? "green:0" : undefined} data-hole={cur ? undefined : h.uid} />}
                   {h.line.length > 1 && <><path d={path(h.line, false)} className="mw-linehit" data-hole={cur ? undefined : h.uid} /><path d={path(h.line, false)} className="mw-line" /></>}

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { authHeaders } from "./account";
 
 export type LL = [number, number];
-export type DisplayHole = { n: number; par: number | null; line: LL[]; tee: LL | null; green: LL | null; greenPoly: LL[]; fairways: LL[][]; tees: LL[][]; bunkers: LL[][]; water: LL[][] };
+export type DisplayHole = { n: number; par: number | null; line: LL[]; tee: LL | null; green: LL | null; greenPoly: LL[]; fairways: LL[][]; tees: LL[][]; bunkers: LL[][]; water: LL[][]; /** large water: each its outline, then its islands */ lakes?: LL[][][] };
 export type CourseMapState = "mapped" | "checking" | "unmapped" | "unavailable" | "unset";
 export type CourseDisplay = {
   ok: boolean; state: CourseMapState; canSet?: boolean;

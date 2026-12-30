@@ -103,12 +103,25 @@ link and date. 4. A golfer's photo. OpenStreetMap gives holes, never yardages. M
 to a published database built from it is a question for counsel before a nationwide release. OpenGolfAPI (ODbL, about 16,000 US courses, free download) is a
 candidate to compare on ten known courses; its accuracy is unknown.
 
+### Shapes that can be trusted (2026-12-30; one rule for every map: `src/lib/holeShapes.ts`)
+- **Built whole.** A lake or river mapped in pieces is joined end to end and its islands are cut out. Of a very large one each hole keeps the part within
+  600 m. Water belongs to a hole when its middle is within 55 m of the line of play or its shore within 32 m (the 35 yards the caddie looks at).
+- **Held back** (not drawn, not used by the caddie, displays or diagrams): an outline that does not close; water or sand over tee, green and nine tenths of
+  the way between them; an outline that crosses itself for more than 15% of its area. The same shape mapped twice is drawn once. **Never for size alone.**
+- **For a person.** One `shape-doubt` task per course and hole in the Mapping Center; it closes when the shape is right. The read-only audit of saved maps
+  (Course Data Admin, Mapping Center, dry run) finds the same in every stored map, verified ones too.
+- **Stored maps are not edited by this.** An automatic, unverified map from older rules is built again once after a golfer opens it, saved only if it fits
+  the course as surely as the old one did, and the old one stays restorable. A verified, edited or pinned map is never touched.
+- **Before any course is imported at scale:** the dry run must report `shapes` (courses with something held back) and every one is looked at; such a course is
+  never "complete"; a map with a lake the service sent only in part is not saved; water is asked for per course.
+
 ### How a state is done, with what exists
 | Step | Reused | Missing today |
 |---|---|---|
 | Find every course | Overpass, `/api/admin/osm-import` (job, cursor, dry run) | Its `wi` region is a rectangle that takes in parts of the neighbouring states; use the state's own boundary. It skips a cell that failed and stops at 30 courses a cell: both must be listed and retried |
 | Open each one | `osmCourse()`: outline, neighbours, contradictions, one record per map id | The import saves a map under coordinates and starts no course, so a search does not find it. Each course must go through `osmCourse()` |
 | Holes | `parseHoleMap`, `savemap` with `ifAbsent` | Nothing: a map that is there is never replaced |
+| Water and shapes | `holeShapes.ts` (below) | The import's own question leaves out `natural=water`, so its maps lack lakes and rivers. Ask per course, with its water and whole relations, as a golfer's request does |
 | Identity, duplicates | `/upsert` evidence rules, `course_ext`, reconciliation list | Nothing |
 | Card against holes | `scorecardTrust`, the hole association engine | Nothing |
 | Gaps | `mc_missing`, Mapping Center | A course without holes found by an import, not by a golfer, goes in with no demand, so real demand stays on top |

@@ -26,7 +26,7 @@ export type DisplayHole = {
   n: number; par: number | null;
   line: [number, number][]; tee: [number, number] | null; green: [number, number] | null;
   greenPoly: [number, number][]; fairways: [number, number][][]; tees: [number, number][][];
-  bunkers: [number, number][][]; water: [number, number][][];
+  bunkers: [number, number][][]; water: [number, number][][]; /** large water: each its outline, then its islands */ lakes?: [number, number][][][];
 };
 export type DisplayState = "mapped" | "checking" | "unmapped" | "unavailable" | "unset";
 export type DisplayMap = { holes: DisplayHole[]; held: number[]; missing: number[]; bounds: [number, number, number, number] | null };
@@ -42,6 +42,8 @@ const ring = (poly: any, cap = 120): [number, number][] => {
 };
 const rings = (l: any, max: number): [number, number][][] => (Array.isArray(l) ? l : []).map((x: any) => ring(x && !Array.isArray(x) && Array.isArray(x.poly) ? x.poly : x)).filter((x) => x.length >= 3).slice(0, max);
 
+/** Water with islands, or a lake or river of which each hole keeps its own part (`cut`): drawn without an edge line, so the parts read as one. */
+const lake = (x: any) => !!x && x.kind === "water" && (x.cut === true || (Array.isArray(x.holes) && x.holes.length > 0));
 /** The drawing of a served hole map (after stampAssoc + enforceHolds(map, false)): held holes are listed, not drawn. */
 export function projectDisplayMap(map: any, cardHoles: number): DisplayMap {
   const out: DisplayMap = { holes: [], held: [], missing: [], bounds: null };
@@ -61,14 +63,14 @@ export function projectDisplayMap(map: any, cardHoles: number): DisplayMap {
     out.holes.push({
       n, par: Number.isInteger(Number(h.par)) && Number(h.par) >= 3 && Number(h.par) <= 6 ? Number(h.par) : null,
       line: useLine, tee, green, greenPoly: ring(h.green, 60), fairways: rings(h.fairways, 6), tees: rings(h.tees, 6),
-      bunkers: rings(hz.filter((x: any) => x && x.kind === "bunker"), 12), water: rings(hz.filter((x: any) => x && x.kind === "water"), 8),
+      bunkers: rings(hz.filter((x: any) => x && x.kind === "bunker"), 12), water: rings(hz.filter((x: any) => x && x.kind === "water" && !lake(x)), 8), ...(hz.some(lake) ? { lakes: hz.filter(lake).slice(0, 6).map((x: any) => [ring(x.poly, 160), ...rings(x.holes, 12)]) } : {}),
     });
   }
   out.holes.sort((a, b) => a.n - b.n); out.held = [...new Set(out.held)].sort((a, b) => a - b);
   const want = Number.isInteger(cardHoles) && cardHoles > 0 ? cardHoles : 0;
   for (let i = 1; i <= want; i++) if (!seen.has(i) && !out.held.includes(i)) out.missing.push(i);
   let s = 90, w = 180, n = -90, e = -180;
-  for (const h of out.holes) for (const p of [...h.line, ...(h.green ? [h.green] : []), ...h.greenPoly, ...h.fairways.flat(), ...h.water.flat(), ...h.bunkers.flat(), ...h.tees.flat()]) { if (p[0] < s) s = p[0]; if (p[0] > n) n = p[0]; if (p[1] < w) w = p[1]; if (p[1] > e) e = p[1]; }
+  for (const h of out.holes) for (const p of [...h.line, ...(h.green ? [h.green] : []), ...h.greenPoly, ...h.fairways.flat(), ...h.bunkers.flat(), ...h.tees.flat()]) { if (p[0] < s) s = p[0]; if (p[0] > n) n = p[0]; if (p[1] < w) w = p[1]; if (p[1] > e) e = p[1]; }
   if (out.holes.length) out.bounds = [r6(s), r6(w), r6(n), r6(e)];
   return out;
 }

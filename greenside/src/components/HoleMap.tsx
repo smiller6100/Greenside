@@ -2,6 +2,7 @@
 // `hole` shape comes from the worker /api/holemap response.
 import { playsLike as caddiePlays } from "../lib/caddie";
 import { diagramHazards } from "../lib/diagramHazards";
+import { framePts } from "../lib/holeShapes";
 import { useState, useEffect } from "react";
 
 const ctr = (ring: number[][]) => {
@@ -34,7 +35,7 @@ type Hole = {
   fairways?: number[][][];
   rough?: number[][][];
   tees?: number[][][];
-  hazards: { kind: string; poly: number[][]; c: number[]; yards: number }[];
+  hazards: { kind: string; poly: number[][]; /** islands */ holes?: number[][][]; c: number[]; yards: number }[];
   teeToGreenYds: number;
 };
 
@@ -66,7 +67,7 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
   if (hole.green) all.push(...hole.green);
   fairways.forEach((f) => all.push(...f));
   tees.forEach((t) => all.push(...t));
-  hazards.forEach((h) => all.push(...h.poly));
+  hazards.forEach((h) => all.push(...framePts(h.poly, hole.line)));
   if (all.length < 2) return null;
 
   const lats = all.map((p) => p[0]);
@@ -156,7 +157,7 @@ export default function HoleMap({ hole, me, others, weather, shots }: { hole: Ho
         <polygon key={"f" + i} className="hm-fairway" points={poly(f)} />
       ))}
       {hazards.filter((h) => h.kind === "water").map((h, i) => (
-        <polygon key={"w" + i} className="hm-water" points={poly(h.poly)} />
+        h.holes ? <path key={"w" + i} className="hm-water" fillRule="evenodd" d={[h.poly, ...h.holes].map((r) => `M${r.map(pt).join("L")}Z`).join("")} /> : <polygon key={"w" + i} className="hm-water" points={poly(h.poly)} />
       ))}
       {hazards.filter((h) => h.kind === "bunker").map((h, i) => (
         <polygon key={"b" + i} className="hm-bunker" points={poly(h.poly)} />

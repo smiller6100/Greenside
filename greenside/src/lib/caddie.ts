@@ -76,7 +76,8 @@ const inside = (p: [number, number], ring: [number, number][]): boolean => { let
 const edgeDist = (p: [number, number], ring: [number, number][]): number => { let d = Infinity; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [ax, ay] = ring[j], [bx, by] = ring[i]; const L = (bx - ax) ** 2 + (by - ay) ** 2, t = L ? Math.max(0, Math.min(1, ((p[0] - ax) * (bx - ax) + (p[1] - ay) * (by - ay)) / L)) : 0; d = Math.min(d, Math.hypot(p[0] - ax - t * (bx - ax), p[1] - ay - t * (by - ay))); } return d; };
 const okRing = (r: any): r is LL[] => Array.isArray(r) && r.length >= 3 && r.every((p: any) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
 /** A yard-accurate view of the mapped shapes the caddie uses; anything malformed is ignored. */
-export type HoleShapes = { tee?: LL | null; tees?: LL[][]; fairways?: LL[][]; rough?: LL[][]; green?: LL[] | null; greenC?: LL | null; line?: LL[]; hazards?: { kind: string; poly: LL[] }[] };
+export type HoleShapes = { tee?: LL | null; tees?: LL[][]; fairways?: LL[][]; rough?: LL[][]; green?: LL[] | null; greenC?: LL | null; line?: LL[]; hazards?: { kind: string; poly: LL[]; /** islands: dry ground inside it */ holes?: LL[][] }[] };
+const islands = (z: { holes?: LL[][] }): LL[][] => (Array.isArray(z.holes) ? z.holes.filter(okRing) : []);
 
 export type LieGuess = { lie: Lie; sure: boolean; why: string };
 /** Where the ball probably is. `accYds`: the GPS error radius. Inside a shape by more than that radius = sure. */
@@ -99,12 +100,12 @@ const NORMAL: Width = { left: (d) => Math.min(16, 5 + d * 0.05), right: (d) => M
 export function hazardsOnLine(from: LL, to: LL, h: HoleShapes, w: Width = NORMAL): Hazard[] {
   const f = local(from), [tx, ty] = f(to), L = Math.hypot(tx, ty); if (L < 20) return []; const ux = tx / L, uy = ty / L, out: Hazard[] = [];
   for (const [i, z] of (h.hazards || []).entries()) {
-    if ((z?.kind !== "water" && z?.kind !== "bunker") || !okRing(z.poly)) continue; const pts = z.poly.map((p) => { const [x, y] = f(p); return [x * ux + y * uy, x * uy - y * ux] as [number, number]; }); // [along, across: + right]
+    if ((z?.kind !== "water" && z?.kind !== "bunker") || !okRing(z.poly)) continue; const all = [z.poly, ...islands(z)].map((r) => r.map((p) => { const [x, y] = f(p); return [x * ux + y * uy, x * uy - y * ux] as [number, number]; })), pts = all[0]; // [along, across: + right]
     // Yard by yard along the shot: is any of it within the width there? Dry ground of 10 yards or more between two parts makes them two
     // (a lake short of a green and again behind it does not lie across the green).
     const as = pts.map((p) => p[0]), hi = Math.ceil(Math.max(...as)); let start = -1, last = -1; const close = () => { if (start >= 0) out.push({ kind: z.kind as Hazard["kind"], from: start, to: last, i }); start = -1; };
     for (let d = Math.max(0, Math.floor(Math.min(...as))); d <= hi && (d < L + 40 || start >= 0); d++) {
-      const xs: number[] = []; for (let k = 0, j = pts.length - 1; k < pts.length; j = k++) { const [p, q] = [pts[j], pts[k]]; if ((p[0] > d) !== (q[0] > d)) xs.push(p[1] + ((q[1] - p[1]) * (d - p[0])) / (q[0] - p[0])); }
+      const xs: number[] = []; for (const r of all) for (let k = 0, j = r.length - 1; k < r.length; j = k++) { const [p, q] = [r[j], r[k]]; if ((p[0] > d) !== (q[0] > d)) xs.push(p[1] + ((q[1] - p[1]) * (d - p[0])) / (q[0] - p[0])); }
       xs.sort((x, y) => x - y); let on = false; for (let k = 0; k + 1 < xs.length; k += 2) if (xs[k] <= w.right(d) && xs[k + 1] >= -w.left(d)) on = true;
       if (start >= 0 && d - last > 10) close(); if (!on || d >= L + 40 && start < 0) continue; if (start < 0) start = d; last = d;
     }
@@ -114,8 +115,8 @@ export function hazardsOnLine(from: LL, to: LL, h: HoleShapes, w: Width = NORMAL
 }
 
 /** Where the straight line to the target really enters and leaves a mapped shape: points ON its outline. Dry ground of 10 yards or more makes two parts. */
-function crossings(q: [number, number][], dir: [number, number], max: number): [number, number][] {
-  const p = q.map(([x, y]) => [x * dir[0] + y * dir[1], x * dir[1] - y * dir[0]]), at: number[] = []; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[j][1] > 0) !== (p[i][1] > 0)) at.push(p[j][0] + ((p[i][0] - p[j][0]) * -p[j][1]) / (p[i][1] - p[j][1]));
+function crossings(rings: [number, number][][], dir: [number, number], max: number): [number, number][] {
+  const at: number[] = []; for (const q of rings) { const p = q.map(([x, y]) => [x * dir[0] + y * dir[1], x * dir[1] - y * dir[0]]); for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[j][1] > 0) !== (p[i][1] > 0)) at.push(p[j][0] + ((p[i][0] - p[j][0]) * -p[j][1]) / (p[i][1] - p[j][1])); }
   at.sort((a, b) => a - b); const out: [number, number][] = []; for (let i = 0; i + 1 < at.length; i += 2) { if (at[i + 1] <= 0 || at[i] >= max) continue; const a = Math.max(0, at[i]), l = out[out.length - 1]; if (l && a - l[1] < 10) l[1] = at[i + 1]; else out.push([a, at[i + 1]]); } return out;
 }
 /** B8 — one hazard of the hole as the golfer asks about it. Every number is a straight line from where they stand to a point ON its MAPPED outline
@@ -134,18 +135,18 @@ export function hazardList(from: LL, aim: LL, h: HoleShapes, green: LL | null, l
   const off = (p: [number, number]): number | null => { let best: number | null = null, bd = Infinity; for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i], vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy; if (!l2) continue; const raw = ((p[0] - ax) * vx + (p[1] - ay) * vy) / l2; if (i === 1 && raw < 0) continue; const t = Math.max(0, Math.min(1, raw)), dx = p[0] - ax - t * vx, dy = p[1] - ay - t * vy, d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = (dx * vy - dy * vx) >= 0 ? d : -d; } } return best; };
   const land = landing ? f(landing) : null, G = f(end);
   for (const [i, z] of (h.hazards || []).entries()) {
-    if ((z?.kind !== "water" && z?.kind !== "bunker") || !okRing(z.poly)) continue; const q = z.poly.map(f), pts: [[number, number], number][] = [];
-    for (let a = 0, b = q.length - 1; a < q.length; b = a++) { const n = Math.max(1, Math.ceil(Math.hypot(q[a][0] - q[b][0], q[a][1] - q[b][1]) / 3)); for (let k = 0; k < n; k++) { const p: [number, number] = [q[b][0] + ((q[a][0] - q[b][0]) * k) / n, q[b][1] + ((q[a][1] - q[b][1]) * k) / n], w = off(p); if (w != null && Math.abs(w) <= REACH_W) pts.push([p, w]); } }
+    if ((z?.kind !== "water" && z?.kind !== "bunker") || !okRing(z.poly)) continue; const all = [z.poly, ...islands(z)].map((r) => r.map(f)), pts: [[number, number], number][] = [];
+    for (const q of all) for (let a = 0, b = q.length - 1; a < q.length; b = a++) { const n = Math.max(1, Math.ceil(Math.hypot(q[a][0] - q[b][0], q[a][1] - q[b][1]) / 3)); for (let k = 0; k < n; k++) { const p: [number, number] = [q[b][0] + ((q[a][0] - q[b][0]) * k) / n, q[b][1] + ((q[a][1] - q[b][1]) * k) / n], w = off(p); if (w != null && Math.abs(w) <= REACH_W) pts.push([p, w]); } }
     const aimL = Math.hypot(...f(aim)), dir: [number, number] = [f(aim)[0] / aimL, f(aim)[1] / aimL], d = (p: [number, number]) => Math.hypot(p[0], p[1]), toG = (p: [number, number]) => Math.hypot(p[0] - G[0], p[1] - G[1]);
     // where the line crosses it; then the parts of it close beside the line (a lake short of the green and again behind it is two); else all of it that is near the way to the green
-    const cross = crossings(q, dir, aimL + 40), parts: { line: boolean; near: [number, number]; far: [number, number] }[] = cross.map(([a, b]) => ({ line: true, near: [dir[0] * a, dir[1] * a], far: [dir[0] * b, dir[1] * b] }));
+    const cross = crossings(all, dir, aimL + 40), parts: { line: boolean; near: [number, number]; far: [number, number] }[] = cross.map(([a, b]) => ({ line: true, near: [dir[0] * a, dir[1] * a], far: [dir[0] * b, dir[1] * b] }));
     const ends = (l: [number, number][]) => { if (l.length) parts.push({ line: false, near: l.reduce((a, b) => (d(b) < d(a) ? b : a)), far: l.reduce((a, b) => (d(b) > d(a) ? b : a)) }); };
     const beside = on.filter((x) => x.i === i && !cross.some(([a, b]) => x.from < b + 10 && x.to > a - 10));
     for (const x of beside) ends(pts.map((y) => y[0]).filter((y) => { const al = y[0] * dir[0] + y[1] * dir[1], ac = y[0] * dir[1] - y[1] * dir[0]; return al >= x.from - 3 && al <= x.to + 3 && Math.abs(ac) <= 19; })); if (!parts.length) ends(pts.map((y) => y[0]));
     for (const { line, near, far } of parts) {
       const reach = Math.round(d(near)), clear = Math.round(d(far));
       const ws = pts.filter(([p]) => !line || (d(p) >= reach - 5 && d(p) <= clear + 5)).map((p) => p[1]), across = line && !ws.length ? true : Math.min(...ws) < -1 && Math.max(...ws) > 1, behind = reach >= L, greenside = behind || (z.kind === "bunker" && Math.min(...pts.map(([p]) => toG(p))) <= 35);
-      let spot: HazardRow["spot"] = null, by = 0; if (land) { const l = d(land), gap = Math.round(edgeDist(land, q)); if (inside(land, q)) spot = "in"; else if (reach >= l) { spot = "short"; by = Math.round(line ? reach - l : gap); } else if (clear <= l) { spot = "past"; by = Math.round(line ? l - clear : gap); } else { spot = "beside"; by = gap; } }
+      let spot: HazardRow["spot"] = null, by = 0; if (land) { const l = d(land), gap = Math.round(Math.min(...all.map((q) => edgeDist(land, q)))); if (inside(land, all[0]) && !all.slice(1).some((q) => inside(land, q))) spot = "in"; else if (reach >= l) { spot = "short"; by = Math.round(line ? reach - l : gap); } else if (clear <= l) { spot = "past"; by = Math.round(line ? l - clear : gap); } else { spot = "beside"; by = gap; } }
       out.push({ i, n: 1, kind: z.kind, side: across ? "across" : ws.reduce((s, w) => s + w, 0) < 0 ? "left" : "right", reach, clear, left: greenside || clear >= L ? null : Math.round(toG(far)), greenside, behind, onLine: line, near: g(near), far: g(far), spot, by });
     }
   }

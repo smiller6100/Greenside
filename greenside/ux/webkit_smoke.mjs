@@ -113,6 +113,7 @@ async function device() { // one WebKitWebDriver holds one browser, so every dev
     reload: async () => { await wd("POST", S + "/refresh", {}); await until(() => d.js(() => document.readyState === "complete" && !document.getElementById("boot")).catch(() => false)); },
     hash: () => d.js(() => location.hash),
     signIn: async (a) => { await d.go("#/"); await d.js((x) => localStorage.setItem("gs:account", x), JSON.stringify({ id: a.id, secret: a.secret, name: a.name, username: a.username })); await d.reload(); },
+    shotData: () => wd("GET", S + "/screenshot"),
     shot: async (n) => { if (OUT) writeFileSync(join(OUT, n + ".png"), Buffer.from(await wd("GET", S + "/screenshot"), "base64")); },
     /** what must be true of every screen: nothing wider than the phone, and no page error */
     screen: async (name) => { await sleep(350); await d.shot(name.replace(/\W+/g, "_"));
@@ -137,6 +138,8 @@ const FRIEND = await app.signup("ben_golf", "Ben Ross");
 const box = (n, e, h, w) => [[up(n - h), side(e - w)], [up(n + h), side(e - w)], [up(n + h), side(e + w)], [up(n - h), side(e + w)]];
 const MAP = { available: true, trusted: true, counts: { holes: 18 }, holes: card.map((h, i) => { const e = i * 90, L = h.yards; return { ref: h.num, par: h.par, tee: [up(0), side(e)], greenC: [up(L), side(e)], green: box(L, e, 14, 12), line: [[up(0), side(e)], [up(L), side(e)]], fairways: [box(L / 2, e, L / 2 - 40, 18)], rough: [], tees: [box(0, e, 6, 6)], hazards: [{ kind: "bunker", poly: box(L - 20, e + 25, 8, 8) }], teeToGreenYds: L }; }) };
 await api("/api/round", FRIEND, { name: "Seed", courseName: "Pine Hollow Golf Course", courseWhere: "Testville, WI", lat: LAT, lng: LNG, course: card, tees: [{ name: "White", total: 7000, holes: card }], defaultTee: "White", teeName: "White", players: [{ id: "p1", name: "Ben", hcp: 8 }] });
+// hole 2: a lake far larger than the hole along its left side, with an island in it
+MAP.holes[1].hazards.push({ kind: "water", cut: true, poly: box(200, 90 - 330, 700, 300), holes: [box(200, 90 - 60, 25, 25)] });
 writeFileSync(join(DIST, "wk_holemap.json"), JSON.stringify(MAP));
 const COURSE_ID = (await until(async () => ((await api("/api/courses/search?q=pine", FRIEND)).courses || []).find((c) => /Pine Hollow/.test(c.name))))?.id;
 const day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -244,6 +247,18 @@ try {
     const r = await app.catalog(`getraw?id=${COURSE_ID}`); ok(r.holes?.find((h) => h.num === 9)?.par === 5 && r.holes?.find((h) => h.num === 8)?.par === 4, "J: the server has par 5 on hole 9 and nothing else changed"); await A.screen("J saved");
   });
 
+  await part("M", "the satellite picture stays a picture", async () => {
+    if (!facts.webgl) return note("M: no WebGL here: the tint on the picture could not be checked");
+    const at = async (l) => { const png = await A.shotData(); await A.js((b) => { window.__im = new Image(); window.__im.src = "data:image/png;base64," + b; }, png); await until(() => A.js(() => window.__im.complete && window.__im.naturalWidth > 0));
+      return A.js((ll) => { const c = document.createElement("canvas"); c.width = innerWidth; c.height = innerHeight; const x = c.getContext("2d"); x.drawImage(window.__im, 0, 0, innerWidth, window.__im.naturalHeight * innerWidth / window.__im.naturalWidth); const cv = document.querySelector(".glmap-canvas"), R = cv.getBoundingClientRect(), m = cv.__gsMap; return ll.map((p) => { const q = m.project([p[1], p[0]]); return [...x.getImageData(Math.round(q.x + R.left), Math.round(q.y + R.top), 1, 1).data].slice(0, 3); }); }, l); };
+    const hole = async (n) => { await until(async () => { const c = Number((await A.text(".gm-hn b")).trim()); if (c === n) return true; await A.tap(`.gm-navbtn[aria-label="${c < n ? "next" : "previous"} hole"]`); return false; }, 12000); await until(() => A.js(() => { const m = document.querySelector(".glmap-canvas")?.__gsMap; return m && m.loaded() && !m.isMoving(); }), 12000); await sleep(400); }, isBlue = (c) => c[2] - c[0] > 25;
+    await A.go(`#/r/${code}`); await A.has("nav.tabs"); await A.tap("nav.tabs button", "Hole"); await A.has(".glmap-canvas"); await hole(1); const clear = [[up(200), side(-45)], [up(200), side(45)], [up(300), side(-40)]], [g] = await at(clear); ok(!isBlue(g), `M: hole 1 without water is the picture's own colour (${g})`);
+    await hole(2); const [w, isl, right] = await at([[up(300), side(90 - 60)], [up(200), side(90 - 60)], [up(300), side(90 + 45)]]); ok(isBlue(w) && String(isl) === String(g) && String(right) === String(g), `M: hole 2: the lake is drawn, its island and the other side are clear (${w} / ${isl} / ${right})`); await A.screen("M lake");
+    await hole(1); ok((await at(clear)).every((c) => String(c) === String(g)), "M: back on hole 1 nothing of the lake is left");
+    // the phone's own copy, from a version that stored a piece of river bank as a lake; the course answer does not come
+    const bank = Array.from({ length: 60 }, (_, i) => [up(-3000 + i * 100), side(-250 + 200 * Math.sin(i / 4))]); const n = await A.js((b) => { let k = 0; for (const key of Object.keys(localStorage).filter((x) => x.startsWith("gs:holemap:"))) { const m = JSON.parse(localStorage.getItem(key)); if (!m?.holes) continue; m.holes[0].hazards.push({ kind: "water", poly: b }, { kind: "water", poly: [[b[0][0], b[0][1] - 0.02], [b[59][0], b[59][1] - 0.02], [b[59][0], b[59][1] + 0.02], [b[0][0], b[0][1] + 0.02]] }); localStorage.setItem(key, JSON.stringify(m)); k++; } return k; }, bank); ok(n > 0, "M: the phone keeps a copy of the map");
+    writeFileSync(join(DIST, "wk_holemap.json"), "no signal"); try { await A.reload(); await A.has("nav.tabs"); await A.tap(".oc-nav button, nav.tabs button", "Hole"); await A.has(".glmap-canvas"); await hole(1); ok((await at(clear)).every((c) => String(c) === String(g)), `M: a false lake in the phone's copy is not drawn (${await at(clear)})`); await A.screen("M phone copy"); } finally { writeFileSync(join(DIST, "wk_holemap.json"), JSON.stringify(MAP)); }
+  });
   await part("K", "no signal: the installed page and the round", async () => {
     if (!facts.sw) { note("this build has no service worker: reopening without signal could not be checked"); return; }
     ok(await until(() => A.js(() => !!navigator.serviceWorker.controller)), "K: the service worker controls the page"); const kept = await until(() => A.jsa(async () => { const n = (await caches.keys()).filter((k) => k.startsWith("gss-")); const u = n.length ? (await (await caches.open(n[0])).keys()).map((r) => new URL(r.url).pathname) : []; return u.includes("/index.html") && u.some((x) => x.endsWith(".js")) && !u.some((x) => x.startsWith("/api")) ? u.length : 0; }), 12000); ok(kept > 0, `K: the page and its files are kept, and nothing from the server's data (${kept} files)`);

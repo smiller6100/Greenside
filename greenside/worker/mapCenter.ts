@@ -32,6 +32,7 @@ export type McSeverity = "block" | "review" | "info";
 export type McIssue = { code: string; severity: McSeverity; hole: number; detail: string };
 export type McBasis = {
   /** a map with holes was in hand */ map: boolean;
+  /** the map service left out part of a lake or river: what was in doubt may still be */ partial?: boolean;
   /** no geometry source could be reached (says nothing about the course) */ outage: boolean;
   /** the provider answered and has no golf holes here */ none: boolean;
   /** the authoritative scorecard judged the map hole by hole */ card: boolean;
@@ -47,7 +48,7 @@ export type McReport = { cid: string; layout: string | null; src: "golfer" | "wa
 /** Issue codes that become a task. Context-only codes (unbanked, validation-stale, layout-unvalidated,
  *  verified-conflict-resolved, card-not-authoritative) do not: none of them is a correction an administrator can make
  *  in the mapping workspace, and the last one would file a task for every golfer-created course. */
-export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "card-par-doubt", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "map-unvalidated", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing", "edit-check", "location-state", "report-map", "report-card"]);
+export const MC_CODES = new Set(["map-missing", "provider-outage", "card-absent", "card-incomplete", "card-par-doubt", "hole-missing", "hole-unnumbered", "tee-missing", "green-missing", "hole-fails-card", "duplicate-number", "ambiguous-build", "course-mismatch", "map-unvalidated", "numbering-suggestion", "verified-conflict", "routing-break", "hole-outside", "reversed-suspect", "shape-doubt", "swap-suspect", "shift-suspect", "loop-unassigned", "pin-suggestion", "location-missing", "card-conflict", "identity-duplicate", "provider-failing", "edit-check", "location-state", "report-map", "report-card"]);
 /** Codes whose tasks are kept from the catalog's own records (mcDirect), not from a map report: a report neither files
  *  nor resolves them. `pin-suggestion`: a golfer's pin waiting for review is an outstanding correction.
  *  `location-missing`: golfers start rounds at a catalog course that has no saved location, so no map can be asked for
@@ -79,7 +80,7 @@ function buildReport0(i: { cid: string; layout: string | null; src: McReport["sr
   const cs = (["authoritative", "not-authoritative", "absent", "layout"] as const).find((x) => x === i.cardState) || null;
   const card = (cs === "authoritative" || cs === "not-authoritative") && Array.isArray(i.card) && i.card.length >= 3 ? i.card : null;
   const refs: number[] = avail ? m.holes.map((h: any) => Number(h?.ref)).filter((n: number) => Number.isInteger(n) && n >= 1 && n <= 99).slice(0, 80) : [];
-  const basis: McBasis = { map: avail, outage, none, card: avail && !!card, cardState: cs, verified: !!i.verified, refs };
+  const basis: McBasis = { map: avail, outage, none, card: avail && !!card, cardState: cs, verified: !!i.verified, refs, ...(avail && m.partial ? { partial: true } : {}) };
   const out: McIssue[] = []; const seen = new Set<string>();
   const add = (code: string, severity: McSeverity, detail: string, hole?: number | null) => { const h = Number.isInteger(Number(hole)) && Number(hole) >= 1 && Number(hole) <= 99 ? Number(hole) : 0; const k = `${code}|${h}`; if (seen.has(k) || !MC_CODES.has(code) || out.length >= 120) return; seen.add(k); out.push({ code, severity, hole: h, detail: String(detail || "").slice(0, 240) }); };
   if (outage) { add("provider-outage", "info", "no geometry source could be reached; this says nothing about the course"); return { cid: i.cid, layout: i.layout || null, src: i.src, basis, issues: out }; }
@@ -141,6 +142,7 @@ export function gone(code: string, hole: number, b: McBasis): string | null {
     case "course-mismatch": case "numbering-suggestion": return b.map && b.card ? "the map now fits the scorecard" : null;
     case "loop-unassigned": return b.map ? (b.verified ? "the map was verified by a person" : "the loop this course plays is now identified") : null;
     case "ambiguous-build": case "hole-unnumbered": return b.map ? "no longer detected in the map" : null;
+    case "shape-doubt": return b.map && has > 0 && !b.partial ? "every shape mapped on the hole can be trusted now" : null;
     case "routing-break": case "hole-outside": case "reversed-suspect": case "swap-suspect": case "shift-suspect": return b.map ? (b.verified ? "the map was verified by a person" : "no longer detected in the map") : null;
     default: return null;
   }

@@ -25,7 +25,7 @@ type Hole = {
   ref: number | null; par: number | null;
   line: number[][]; tee: number[]; green: number[][] | null; greenC: number[];
   fairways: number[][][]; rough: number[][][]; tees: number[][][];
-  hazards: { kind: string; poly: number[][]; c: number[] }[];
+  hazards: { kind: string; poly: number[][]; /** islands */ holes?: number[][][]; /** a lake or river far larger than the hole */ cut?: boolean; c: number[] }[];
   teeToGreenYds: number;
   derived?: boolean;   // endpoint-derived hole (worker/holeMerge.ts): its green outline is synthetic, never measured to
 };
@@ -92,7 +92,7 @@ function PlainHole({ fc }: { fc: any }) {
   const end = (p: LL) => str([p]).split(",").map(Number);
   return (
     <svg className="glmap-plain" viewBox={`0 0 ${w.toFixed(1)} ${h.toFixed(1)}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Hole outline">
-      {feats.filter((f) => f.geometry.type === "Polygon").map((f, i) => { const k = f.properties.kind, st = fill[k] || ["#9aa4b2", 0.4]; return <polygon key={i} className={`pl-${k}`} points={str(f.geometry.coordinates[0])} fill={st[0]} fillOpacity={st[1]} stroke={st[0]} strokeWidth={sw * 0.7} />; })}
+      {feats.filter((f) => f.geometry.type === "Polygon").map((f, i) => { const k = f.properties.kind, st = fill[k] || ["#9aa4b2", 0.4]; return <path key={i} className={`pl-${k}`} fillRule="evenodd" d={f.geometry.coordinates.map((c: LL[]) => `M${str(c).replace(/ /g, "L")}Z`).join("")} fill={st[0]} fillOpacity={st[1]} stroke={st[0]} strokeWidth={sw * 0.7} />; })}
       {line && <polyline className="pl-center" points={str(line)} fill="none" stroke="currentColor" strokeWidth={sw} strokeDasharray={`${sw * 3} ${sw * 3}`} strokeOpacity={0.7} />}
       {line && <circle className="pl-teept" cx={end(line[0])[0]} cy={end(line[0])[1]} r={sw * 2.4} fill="#4da3ff" stroke="currentColor" strokeWidth={sw * 0.6} />}
       {line && <circle className="pl-greenpt" cx={end(line[line.length - 1])[0]} cy={end(line[line.length - 1])[1]} r={sw * 2} fill="#ffd60a" stroke="currentColor" strokeWidth={sw * 0.6} />}
@@ -256,7 +256,7 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
     (hole.tees || []).forEach(eat); sep(7);
     // Hazards carry a kind (water/bunker/…) — fold the type in, with separators, so a kind change or a
     // feature moved between arrays (same coords) still changes the signature.
-    (hole.hazards || []).forEach((hz) => { mixStr(String(hz?.kind || "")); eat(hz?.poly); });
+    (hole.hazards || []).forEach((hz) => { mixStr(String(hz?.kind || "")); eat(hz?.poly); (hz?.holes || []).forEach(eat); });
     sep(8);
     return h >>> 0;
   }, [hole]);
@@ -296,7 +296,7 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
     addPolys(hole.fairways, "fairway");
     if (hole.green) { const r = safeRing(hole.green); if (r) feats.push({ type: "Feature", properties: { kind: "green" }, geometry: { type: "Polygon", coordinates: [r] } }); }
     addPolys(hole.tees, "tee");
-    (hole.hazards || []).forEach((h) => { const r = safeRing(h.poly); if (r) feats.push({ type: "Feature", properties: { kind: h.kind }, geometry: { type: "Polygon", coordinates: [r] } }); });
+    (hole.hazards || []).forEach((h) => { const r = safeRing(h.poly); if (r) feats.push({ type: "Feature", properties: { kind: h.kind, ...(h.cut ? { wide: 1 } : {}) }, geometry: { type: "Polygon", coordinates: [r, ...(h.holes || []).map(safeRing).filter((x): x is LL[] => !!x)] } }); }); // (the rest: islands, left clear)
     const line = (hole.line || []).map(toLL).filter(okLL);
     if (line.length >= 2) feats.push({ type: "Feature", properties: { kind: "center" }, geometry: { type: "LineString", coordinates: line } });
     return { type: "FeatureCollection", features: feats };
@@ -419,12 +419,12 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
       judge(false);
       // Empty sources + static layers, added once. Hole geometry arrives via setData in the per-hole effect.
       map.addSource("hole", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-      const fill = (id: string, kind: string, color: string, opacity: number) => {
+      const fill = (id: string, kind: string, color: string, opacity: any) => {
         map.addLayer({ id, type: "fill", source: "hole", filter: ["==", ["get", "kind"], kind], paint: { "fill-color": color, "fill-opacity": opacity } });
         map.addLayer({ id: id + "-o", type: "line", source: "hole", filter: ["==", ["get", "kind"], kind], paint: { "line-color": color, "line-width": 1.3, "line-opacity": 0.9 } });
       };
       fill("fw", "fairway", "#8ed081", 0.20);
-      fill("water", "water", "#2f80ed", 0.45);
+      fill("water", "water", "#2f80ed", ["case", ["==", ["get", "wide"], 1], 0.28, 0.45]); // a lake can fill the screen: lighter, so the picture stays a picture
       fill("bunker", "bunker", "#efe2b0", 0.55);
       fill("tee", "tee", "#4da3ff", 0.55);
       fill("green", "green", "#2ecc71", 0.42);

@@ -23,6 +23,7 @@
 import { assocReport, assocSummary, identityFor, guidanceWithheld, withheldWhy, adminTied, adminAccepted, adminPublished, wholeCourseMap, holesToHold, geoStateOf, geoSigOf, structuralEvidence, structSummary, structuralHolds, ASSOC_ENGINE, type CardHole } from "../src/lib/holeAssoc";
 import { idMapKey, validCourseId, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { mapScope, legacyMapKey, scopedMapKey } from "../src/lib/teeAssoc";
+import { SHAPES, withholdShapes } from "../src/lib/holeShapes";
 
 /** A catalog-confirmed identity with everything a shared map is built from. */
 /** An administrator's assignment of a catalog nine ("" = the whole course) to one OpenStreetMap loop of the ground. */
@@ -108,6 +109,8 @@ export type MapLoad = {
   cardState: "authoritative" | "not-authoritative" | "absent" | "layout" | null; tasks: number | null;
   /** QA4 — the catalog identity key this load was made for (see holeAssoc identityFor); null = none */
   idKey: string | null;
+  /** the stored automatic map was built by older shape rules: build it again after the answer (at most once a day for a course; for `key`) */
+  renew?: { key: string; run: () => Promise<boolean> };
 };
 
 /** Load the map for a request. Everything shared is decided from catalog answers only. */
@@ -135,6 +138,13 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
     out.cardState = ident && s && ["authoritative", "not-authoritative", "absent", "layout"].includes(s.cardState) ? s.cardState : null; out.tasks = ident && s && Number.isInteger(s.mc) ? s.mc : null; };
   readCard(sm);
 
+  // Does a live build positively fit this course, so that it may be stored for everyone? (/savemap asks the same again, beside the scorecard)
+  const fits = (m: any): boolean => bankable && out.catalogOk && !m.ambiguous && !m.partial && (out.card ? assocReport(m.holes, out.card, { numberedFromCard: !!(m.numbering && m.numbering.by === "card"), identity: identityFor(m, out.idKey) }).validated === true : wholeCourseMap(m, identityFor(m, out.idKey)));
+  const build = async (): Promise<any> => { let m: any = null; try { m = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout, ident ? ident.loops || null : null, ident ? idMapKey(ident) : null)).json(); } catch { return null; }
+    // Unnumbered OSM holes may be numbered for everyone only from the catalog's card.
+    if (m && m.available && Array.isArray(m.holes) && out.card && deps.number && m.holes.some((h: any) => !Number.isFinite(h?.ref))) { try { deps.number(m, out.card.map((c) => ({ num: c.num, par: c.par, yards: c.yardsMax ?? c.yards ?? c.yardsMin }))); } catch { /* */ } } return m; };
+  const save = async (m: any, more: any = {}): Promise<boolean> => { const sv = await catJson(deps.cat, "savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map: m, cardRev: out.cardRev, by: "system", ...more }) }); return !!(sv && sv.ok === true); };
+  let renew = false; // a stored automatic map from before lakes and rivers were joined up
   let fallback: any = null, fbInteg: any = null;
   const take = (s: any, source: MapLoad["source"]) => { out.map = s.map; out.verified = source === "saved" && s.verified === true; out.prov = s.provenance || (s.name && s.name !== "osm" ? "crowd" : "osm"); out.integ = s.integrity || null; out.source = source; };
   if (sm && sm.found && sm.map && sm.map.available && Array.isArray(sm.map.holes)) {
@@ -156,7 +166,7 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
       // A saved automatic map is reused only while it is positively validated against the CURRENT scorecard revision.
       if (out.card && auto && !(sm.integrity && sm.integrity.validated === true)) { fallback = sm; fbInteg = sm.integrity || null; }
       else {
-        take(sm, "saved");
+        take(sm, "saved"); if (auto && (sm.provenance || "osm") === "osm" && !(Number(sm.map.shapes) >= SHAPES)) renew = true;
         // The stored stamp was made for another scorecard revision / geometry / engine: it was judged again for this
         // answer; renew the stamp so the record says what it now stands on.
         if (sm.integrity && sm.integrity.stamp !== "current" && out.catalogOk) await catJson(deps.cat, "revalidate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: mk.key }) });
@@ -165,21 +175,17 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
   }
 
   if (!out.map) {
-    let lm: any = null;
-    try { lm = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout, ident ? ident.loops || null : null, ident ? idMapKey(ident) : null)).json(); } catch { lm = null; }
+    const lm: any = await build();
     if (deps.metric) deps.metric(lm);
     if (lm && lm.available && Array.isArray(lm.holes)) {
       out.map = lm; out.source = "live"; out.verified = false; out.prov = "osm"; out.integ = null;
-      // Unnumbered OSM holes may be numbered for everyone only from the catalog's card.
-      if (out.card && deps.number && lm.holes.some((h: any) => !Number.isFinite(h?.ref))) { try { deps.number(lm, out.card.map((c) => ({ num: c.num, par: c.par, yards: c.yardsMax ?? c.yards ?? c.yardsMin }))); } catch { /* */ } }
-      // (a map numbered from this card is never validated by it: not banked)
-      if (bankable && out.catalogOk && !lm.ambiguous && (out.card ? assocReport(lm.holes, out.card, { numberedFromCard: !!(lm.numbering && lm.numbering.by === "card"), identity: identityFor(lm, out.idKey) }).validated === true : wholeCourseMap(lm, identityFor(lm, out.idKey)))) {
-        const sv = await catJson(deps.cat, "savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map: lm, cardRev: out.cardRev, by: "system" }) });
-        out.banked = !!(sv && sv.ok === true);
-      }
+      if (fits(lm)) out.banked = await save(lm); // (a map numbered from this card is never validated by it: not banked)
     } else if (fallback) { take(fallback, fallback.unadopted ? "earlier" : "fallback"); out.integ = fbInteg; out.source = "fallback"; }
     else out.map = lm;
   }
+  // The golfer has the stored map at once (a shape in doubt is held back below). The caller builds it again AFTER the answer, once: a build that fits this
+  // course as surely as the stored one did takes its place, and the earlier map stays restorable. A verified, edited or pinned map is never touched.
+  if (renew && bankable && out.catalogOk) out.renew = { key: mk.key, run: async () => { const m = await build(); return !!(m && m.available && Array.isArray(m.holes) && Number(m.shapes) >= SHAPES && fits(m)) && await save(m, { mend: true }); } };
   return out;
 }
 
@@ -196,8 +202,11 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
  *  - VERIFIED map: geometry untouched; the holes the authoritative scorecard contradicts are listed in `conflict` and
  *    their guidance withheld (`holdHoles`) unless an administrator resolved them for exactly this scorecard revision
  *    and geometry (`resolvedHoles`, from the catalog). */
-export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean, opt: { authCard?: boolean; integ?: any; cardRev?: string | null; banked?: boolean; idKey?: string | null } = {}) {
+export function stampAssoc(map: any, card: CardHole[] | null, verified: boolean, opt: { authCard?: boolean; integ?: any; cardRev?: string | null; banked?: boolean; idKey?: string | null; /** the mapping workspace: every shape as it is stored, for the person who corrects it */ asDrawn?: boolean } = {}) {
   if (!map || !map.available || !Array.isArray(map.holes)) return;
+  // A shape no golf hole can have (src/lib/holeShapes.ts) is not drawn and not used for advice, on every map from every source, verified ones too. Only
+  // this answer changes: what is stored stays as it is, and the Mapping Center asks a person to look (mapIssues, `shape-doubt`).
+  if (!opt.asDrawn) withholdShapes(map);
   for (const k of ["assoc", "guidance", "guidanceWhy", "guidanceEngine", "trusted", "holdHoles", "geoState", "conflict", "resolvedHoles", "validation"]) delete map[k];
   if (verified) map.trusted = true; // a person verified this geometry: devices keep it without re-deriving
   // Structural evidence (numbering, routing continuity, containment, missing tee/green), card or no card. A report,

@@ -11,6 +11,7 @@ import { mapScope } from "../../lib/teeAssoc";
 import { assocReport, holesToHold, selectedTeeRows, adminPublished, ASSOC_ENGINE } from "../../lib/holeAssoc"; // P12 §2
 import { pinOwner, readPins, writePins } from "../../lib/pinStore"; // P12R3 — own pins are per account
 import { authHeaders } from "../../lib/account"; // P12R §3 — the test course's map is for eligible accounts only
+import { withholdShapes } from "../../lib/holeShapes";
 import { courseMapIdent, idCacheKey, mapFitsIdent, type MapIdent } from "../../lib/courseMapIdentity";
 
 /** P12R3 (review) — the unit the course's scorecard is RECORDED in, as the server reports it with the hole map (only a
@@ -50,9 +51,9 @@ export function cacheHoleMap(key: string, data: any) {
 export const holeMapCacheKey = (lat: number, lng: number, n: number, scope?: string | null) => `gs:holemap:${lat.toFixed(4)},${lng.toFixed(4)}:${n}${scope ? ":" + scope : ""}`;
 // WS-CID: with a catalog identity the offline key is "gs:holemap:cid:<id>[/n:..]:<n>". Older entries (WS-G name-scoped,
 // then coordinate-only) are read as a fallback only when the cached map is not stamped for another course / nines;
-// they are never rewritten (the LRU index evicts them in time).
+// they are never rewritten (the LRU index evicts them in time). A copy kept from an earlier version is held to the same shape rule as a new map.
 export function readCachedHoleMap(lat: number, lng: number, n: number, scope: string | null, ident: MapIdent | null = null): any | null {
-  const rd = (k: string) => { try { const raw = localStorage.getItem(k); return raw ? JSON.parse(raw) : null; } catch { return null; } };
+  const rd = (k: string) => { try { const raw = localStorage.getItem(k), m = raw ? JSON.parse(raw) : null; withholdShapes(m); return m; } catch { return null; } };
   if (ident) { const mine = rd(idCacheKey(ident, n)); if (mine && mine.available && mapFitsIdent(mine, ident, scope)) return mine; }
   const own = scope ? rd(holeMapCacheKey(lat, lng, n, scope)) : null;
   if (own && own.available && (!ident || mapFitsIdent(own, ident, scope))) return own;

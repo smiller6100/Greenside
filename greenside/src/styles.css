@@ -6423,6 +6423,7 @@ path.mw-mk-bunker { stroke: #f7e7b4; } path.mw-mk-water { stroke: #56a0ff; } pat
 .dsp-map { position:absolute; inset:0; }
 .dsp-map svg { display:block; }
 .dsp-water path { fill:color-mix(in srgb, #3d8fd1 62%, var(--card)); stroke:color-mix(in srgb, #2a6ea8 70%, var(--card)); stroke-width:1; }
+.dsp-lakes path { stroke:none; }
 .dsp-fw path { fill:color-mix(in srgb, #3f8a4f 44%, var(--card)); }
 .dsp-bunker path { fill:color-mix(in srgb, #e2cf8a 82%, var(--card)); stroke:color-mix(in srgb, #9c8440 60%, var(--card)); stroke-width:.8; }
 .dsp-tee path { fill:color-mix(in srgb, #3f8a4f 70%, var(--ink)); }

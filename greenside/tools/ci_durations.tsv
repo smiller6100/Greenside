@@ -425,3 +425,5 @@ suite	worker/course_search_test.mjs	14	112
 gate	ux/p16d_hole_app_test.mjs	240	463
 gate	ux/course_search_app_test.mjs	75	91
 suite	worker/scan_card_test.mjs	6	93
+suite	worker/map_shapes_test.mjs	5	100
+gate	ux/map_shapes_app_test.mjs	45	47

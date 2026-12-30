@@ -463,7 +463,7 @@ export class CourseCatalog implements DurableObject {
       const fairways = rings(h.fairways, 12); if (!fairways) return bad("fairways");
       if (h.hazards != null && (!Array.isArray(h.hazards) || h.hazards.length > 60)) return bad("hazards");
       const hazards: any[] = [];
-      for (const z of h.hazards || []) { const poly = pts(z?.poly, 3, 400); if (!poly || (z.kind !== "bunker" && z.kind !== "water")) return bad("hazards"); hazards.push({ kind: z.kind, poly }); }
+      for (const z of h.hazards || []) { const poly = pts(z?.poly, 3, 400); if (!poly || (z.kind !== "bunker" && z.kind !== "water")) return bad("hazards"); const holes = z.holes == null ? [] : rings(z.holes, 40); if (!holes) return bad("hazards"); hazards.push({ kind: z.kind, poly, ...(holes.length ? { holes } : {}) }); }
       if (h.marks != null && (!Array.isArray(h.marks) || h.marks.length > 60)) return bad("marks");
       const marks: any[] = [];
       for (const m of h.marks || []) { const mp = pts(m?.pts, 1, 60); if (!mp || !["bunker", "water", "fairway"].includes(m.kind)) return bad("marks"); marks.push({ kind: m.kind, geom: mp.length === 1 ? "point" : "line", pts: mp }); }
@@ -498,7 +498,7 @@ export class CourseCatalog implements DurableObject {
       if (J(r7(Array.isArray(h.green) && h.green.length >= 3 ? h.green : null)) !== J(d.green)) { changes.push({ ref, field: "green-shape", to: d.green ? `${d.green.length} points` : "removed" }); h.green = d.green; touched = true; }
       if (J(r7(Array.isArray(h.tees) ? h.tees : [])) !== J(d.tees)) { changes.push({ ref, field: "tee-boxes", to: d.tees.length }); h.tees = d.tees; touched = true; }
       if (J(r7(Array.isArray(h.fairways) ? h.fairways : [])) !== J(d.fairways)) { changes.push({ ref, field: "fairways", to: d.fairways.length }); h.fairways = d.fairways; touched = true; }
-      if (J(r7((Array.isArray(h.hazards) ? h.hazards : []).map((z: any) => ({ kind: z.kind, poly: z.poly })))) !== J(d.hazards)) { changes.push({ ref, field: "hazards", to: d.hazards.length }); h.hazards = d.hazards.map((z: any) => ({ kind: z.kind, poly: z.poly, c: cen(z.poly) })); touched = true; }
+      if (J(r7((Array.isArray(h.hazards) ? h.hazards : []).map((z: any) => ({ kind: z.kind, poly: z.poly, ...(z.holes?.length ? { holes: z.holes } : {}) })))) !== J(d.hazards)) { changes.push({ ref, field: "hazards", to: d.hazards.length }); h.hazards = d.hazards.map((z: any) => ({ ...z, c: cen(z.poly) })); touched = true; }
       if (J(r7(Array.isArray(h.marks) ? h.marks : [])) !== J(d.marks)) { changes.push({ ref, field: "marks", to: d.marks.length }); if (d.marks.length) h.marks = d.marks; else delete h.marks; touched = true; }
       const curT: Record<string, any> = h.teeSets && typeof h.teeSets === "object" ? h.teeSets : {}; const curPts: Record<string, any> = {};
       for (const [k, v] of Object.entries(curT)) if (v && Array.isArray((v as any).c)) curPts[k] = r7((v as any).c);
@@ -1115,6 +1115,7 @@ export class CourseCatalog implements DurableObject {
       // (b.force bypasses, e.g. an explicit admin re-map.)
       const prev = sql.exec("SELECT confidence, verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
       let replacedFailing = false;
+      if (prev && b.mend && !Number(prev.verified)) { try { this.revBaseline(coordkey); } catch { /* history only */ } b.reason = "built again with whole lakes and rivers (the earlier map stays restorable)"; }
       // Additive-only mode (bulk import): never touch a course that already has a saved map.
       if (prev && b.ifAbsent) return Response.json({ ok: false, skipped: "exists" });
       // P12R3 (acceptance) — an administrator's whole-map save (the Course Mapper export) is held to the far-from-course rule.
@@ -1685,7 +1686,7 @@ export class CourseCatalog implements DurableObject {
         if (e.hazards !== undefined) {
           if (!Array.isArray(e.hazards) || e.hazards.length > 60) return bad("bad-shape", { ref, field: "hazards" });
           const hz: any[] = [];
-          for (const z of e.hazards) { const poly = pts(z?.poly, 3, 400); if (!poly || (z.kind !== "bunker" && z.kind !== "water")) return bad("bad-shape", { ref, field: "hazards" }); hz.push({ kind: z.kind, poly, c: centroid(poly) }); }
+          for (const z of e.hazards) { const poly = pts(z?.poly, 3, 400); if (!poly || (z.kind !== "bunker" && z.kind !== "water")) return bad("bad-shape", { ref, field: "hazards" }); const isl = z.holes == null ? [] : rings(z.holes, 40); if (!isl) return bad("bad-shape", { ref, field: "hazards" }); hz.push({ kind: z.kind, poly, ...(isl.length ? { holes: isl } : {}), c: centroid(poly) }); }
           changes.push({ ref, field: "hazards", to: hz.length }); h.hazards = hz; touched = true;
         }
         if (Array.isArray(h.tee) && Array.isArray(h.greenC)) h.teeToGreenYds = Math.round(haversineM(h.tee[0], h.tee[1], h.greenC[0], h.greenC[1]) * 1.09361);

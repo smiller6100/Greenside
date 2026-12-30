@@ -49,6 +49,7 @@ import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } 
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
 import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, identityKey, identityFor, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
+import { SHAPES, holeDoubts, nearPart, openGap, toLine, type Whole } from "../src/lib/holeShapes";
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
 import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
 import { projectDisplayMap, displayStateOf, displayMarkerHoles, displayCourseKey, layoutLabel, type DisplayCourseRef } from "./displayCourse"; // DISPLAY-B
@@ -291,7 +292,7 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
   let nh = 2166136261, nh2 = 5381; if (rawName) for (const ch of rawName.normalize("NFKC").toLowerCase()) { const cp = ch.codePointAt(0) as number; nh ^= cp; nh = Math.imul(nh, 16777619); nh2 = (Math.imul(nh2, 33) ^ cp) >>> 0; }
   if (nl) { sc0 = true; }
   const ns = identNs && /^[A-Za-z0-9_:+\/-]{1,120}$/.test(identNs) ? `,i${identNs.replace(/\//g, "~")}` : ",u";
-  const hmKey = (sc ? `https://cache/holemap/v19s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v19/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`) + (rawName ? `,h${(nh >>> 0).toString(36)}${nh2.toString(36)}` : "") + ns + (cs ? `,c${cs}` : "") + (lay ? `,l${lay}` : "") + (loopMap ? `,m${(lh >>> 0).toString(36)}` : "");
+  const hmKey = (sc ? `https://cache/holemap/v20s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v20/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`) + (rawName ? `,h${(nh >>> 0).toString(36)}${nh2.toString(36)}` : "") + ns + (cs ? `,c${cs}` : "") + (lay ? `,l${lay}` : "") + (loopMap ? `,m${(lh >>> 0).toString(36)}` : "");
   // GAP-4f — over the provider budget: only an already-cached build is served; the provider is not asked.
   if (gate?.over) { const hit = await cachedOnly(hmKey); if (hit) return hit; throw new Error("provider-throttled"); }
   return cachedJson(hmKey, 7 * 86400, async () => {
@@ -510,14 +511,21 @@ const depsWithoutProvider = (deps: MapDeps, reason: string): MapDeps => ({ ...de
 //  - a healthy course with nothing open costs no call at all (`tasks` came back with the map read).
 function mcObserve(env: any, ctx: any, ident: IdentAt | null, L: MapLoad, src: "golfer" | "warm" | "system" | "display", wait = false): Promise<any> | null {
   if (!ident || ident.sandbox !== false || !validCourseId(ident.cid) || !L.catalogOk || !L.cardState) return null;
+  const renew = src === "golfer" || src === "warm" ? L.renew : undefined;
   const p = (async () => {
     if (!wait) await new Promise((r) => setTimeout(r, 0)); // after the response is on its way
+    if (renew) await renewMap(renew).catch(() => null);
     const rep = buildReport({ cid: ident.cid, layout: ident.layout || null, src, map: L.map, card: L.card, cardRev: L.cardRev, idKey: L.idKey, cardState: L.cardState, verified: L.verified, resolved: Array.isArray(L.integ?.resolved) ? L.integ.resolved : [], stamp: L.integ?.stamp });
     if (!rep.issues.length && !(L.tasks && L.tasks > 0)) return null;
     return await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "report", report: rep }) })).json();
   })().catch(() => null);
   if (!wait) { try { ctx.waitUntil(p); } catch { /* */ } }
   return p;
+}
+// A stored automatic map from older shape rules is built again once, never while a golfer waits: a day's rest for the course whatever comes of it.
+async function renewMap(r: NonNullable<MapLoad["renew"]>): Promise<void> {
+  const seen = new Request(`https://cache/maprenew/2/${encodeURIComponent(r.key)}`), c = (caches as any).default; if (await c.match(seen)) return;
+  await c.put(seen, new Response("1", { headers: { "cache-control": "max-age=86400" } })); await r.run();
 }
 // Ask the map provider again for courses whose last lookup found no source reachable. Bounded and backed off by the
 // catalog (`due` hands each outage out at most MC_MAX_RETRY times, with a doubling wait); THIS function is driven by an
@@ -599,8 +607,8 @@ function tileCells(bbox: [number, number, number, number], deg = 0.25): number[]
 async function overpassBbox(s: number, w: number, n: number, e: number): Promise<any> {
   // Golf features only — no broad natural=water: a cell touching a large lake (e.g. Lake Michigan)
   // would try to pull the whole lake and time out. Course water tagged golf=water_hazard still comes
-  // through golf=*; ponds tagged only natural=water are omitted on import (a minor visual gap; the
-  // greens/fairways/bunkers/tees that drive GPS yardage are unaffected).
+  // through golf=*; water tagged only natural=water is NOT in this answer, so a map built from it is not whole
+  // (docs/GSS_COURSE_DATA_QA.md, statewide development: ask per course, with its water, before anything is saved at scale).
   const q = `[out:json][timeout:25];(way["leisure"="golf_course"](${s},${w},${n},${e});relation["leisure"="golf_course"](${s},${w},${n},${e});way["golf"](${s},${w},${n},${e});relation["golf"](${s},${w},${n},${e}););out geom;`;
   let lastErr = "overpass-failed";
   // Public mirrors are flaky (503/521/overload), so try each a few times across all of them with
@@ -837,6 +845,20 @@ function hmHav(a: number[], b: number[]): number { // meters between [lat,lng]
 }
 function hmRing(geom: any[]): number[][] { return geom.map((g) => [g.lat, g.lon]); }
 function hmCentroid(geom: any[]): number[] { let la = 0, lo = 0; geom.forEach((g) => { la += g.lat; lo += g.lon; }); return [la / geom.length, lo / geom.length]; }
+const ringMean = (r: number[][]): number[] => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
+const WATER_BY_M = 32; // metres from the line of play to the shore: the 35 yards either side that the caddie looks at (REACH_W)
+/** Far larger than the hole it lies on: its shore, not its middle, says whether it is on this hole. */
+const isVast = (r: number[][], line: number[][]) => r.length > 380 || r.some((p) => hmHav(p, line[0]) > 1000);
+/** One mapped feature as whole shapes. A large one is mapped as a relation: many pieces of shore that are joined end to end here, and islands that are cut
+ *  out. A piece that never joins up is `open`: closed with a straight line it would be a lake that is not there. */
+function wholeShapes(e: any): Whole[] {
+  const one = (poly: number[][], part = false): Whole => (openGap(poly) ? { poly, open: true, ...(part ? { part } : {}) } : { poly });
+  if (e.type === "way") return Array.isArray(e.geometry) && e.geometry.length >= 4 ? [one(hmRing(e.geometry))] : [];
+  if (e.type !== "relation" || !Array.isArray(e.members)) return [];
+  const mem = e.members.filter((m: any) => m.type == null || m.type === "way"), has = (m: any) => Array.isArray(m.geometry) && m.geometry.length >= 2, join = (l: any[]) => hmStitch(l.filter(has).map((m: any) => hmRing(m.geometry)));
+  const outer = mem.filter((m: any) => m.role === "outer" || !m.role), part = outer.some((m: any) => !has(m)), islands = join(mem.filter((m: any) => m.role === "inner")).filter((x) => x.closed).map((x) => x.ring);
+  return join(outer).filter((x) => x.ring.length >= 4).map((x) => { const w = one(x.ring, part), mine = w.open ? [] : islands.filter((r) => hmInside(r[0], x.ring)); return mine.length ? { ...w, holes: mine } : w; });
+}
 function hmYds(m: number): number { return Math.round(m * 1.09361); }
 
 // ---- Number unlabeled OSM holes from the scorecard (no guessing) ----
@@ -968,10 +990,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     const out: any[] = [];
     els.forEach((e: any) => {
       if (!e.tags || e.tags.golf !== tag) return;
-      if (e.type === "way" && Array.isArray(e.geometry) && e.geometry.length >= 4) out.push({ poly: hmRing(e.geometry), c: hmCentroid(e.geometry) });
-      else if (e.type === "relation" && Array.isArray(e.members)) e.members.forEach((m: any) => {
-        if ((m.role === "outer" || !m.role) && Array.isArray(m.geometry) && m.geometry.length >= 4) out.push({ poly: hmRing(m.geometry), c: hmCentroid(m.geometry) });
-      });
+      for (const x of wholeShapes(e)) if (!x.open) out.push({ poly: x.poly, c: ringMean(x.poly) }); // (fairway and rough are drawn faintly: a piece that never closes is simply not drawn)
     });
     return out;
   };
@@ -990,14 +1009,11 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
       const t = e.tags || {};
       if (!(t.golf === "water_hazard" || t.golf === "lateral_water_hazard" || t.natural === "water" || t.water || t.landuse === "reservoir")) return;
       const golf = t.golf === "water_hazard" || t.golf === "lateral_water_hazard";
-      if (e.type === "way" && Array.isArray(e.geometry) && e.geometry.length >= 4) out.push({ poly: hmRing(e.geometry), c: hmCentroid(e.geometry), kind: "water", golf });
-      else if (e.type === "relation" && Array.isArray(e.members)) e.members.forEach((m: any) => {
-        if ((m.role === "outer" || !m.role) && Array.isArray(m.geometry) && m.geometry.length >= 4) out.push({ poly: hmRing(m.geometry), c: hmCentroid(m.geometry), kind: "water", golf });
-      });
+      for (const x of wholeShapes(e)) out.push({ ...x, c: ringMean(x.poly), kind: "water", golf });
     });
     return out;
   };
-  let water = gatherWater();
+  let water = gatherWater(), partial = false;
 
   // Course boundaries (to isolate ONE course when several are nearby). Ways + relation outers.
   // P12R3 — a boundary is a closed way OR a relation (type=multipolygon/boundary/site); a relation's outer members are
@@ -1312,9 +1328,17 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     // (drops a neighbouring hole's greenside sand that merely sits beside this tee).
     const teeToGreenM = hmHav(tee, greenC);
     const hazBunkers = bunkers.filter((h) => hmPerpToPath(h.c, line) < 35 && hmAlong(h.c, tee, gEnd) > 25 && hmAlong(h.c, tee, gEnd) < teeToGreenM + 35);
-    const hazWater = water.filter((h) => hmPerpToPath(h.c, line) < 55); // forced tee carries are legit
+    // Water is this hole's when its middle or its shore lies near the line (forced tee carries are legit): the middle of a lake says nothing about the hole
+    // that runs along it. Of a lake or river far larger than the hole only the part around the hole is kept.
+    const hazWater: any[] = [], withheld: any[] = [];
+    for (const h of water) {
+      if (h.open) { if (toLine(h.poly, undefined, line, false) < WATER_BY_M) { if (h.part) partial = true; else withheld.push({ kind: "water", code: "open", detail: `Water: the outline does not close (a gap of ${openGap(h.poly)} m)` }); } continue; }
+      const vast = isVast(h.poly, line); if (!(toLine(h.poly, h.holes, line) < WATER_BY_M || (!vast && hmPerpToPath(h.c, line) < 55))) continue;
+      const near = vast ? nearPart(h.poly, h.holes, line) : h;
+      if (near) hazWater.push(near === h ? h : { ...h, ...near, holes: near.holes, cut: true, c: ringMean(near.poly) });
+    }
     const hazards = [...hazBunkers, ...hazWater]
-      .map((h) => ({ kind: h.kind, poly: h.poly, c: h.c, yards: hmYds(hmHav(tee, h.c)) }));
+      .map((h) => ({ kind: h.kind, poly: h.poly, ...(h.holes?.length ? { holes: h.holes } : {}), ...(h.cut ? { cut: true } : {}), c: h.c, yards: hmYds(hmHav(tee, h.c)) }));
     // P12R3 — how this hole's geometry was obtained (reported, never hidden): g/t = green / tee from an outline
     // ("area"), a point ("node") or only the end of the hole line ("end"); two = a straight two-point line;
     // rev = drawn green-to-tee and turned round; in = tee and green inside the chosen course boundary (1/0).
@@ -1325,7 +1349,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
       // P12R3 — HOW FAR outside (metres from the nearest boundary edge, the farther of tee and green; `og` = the green's
       // own distance). A boundary drawn a little tight is common; a hole far outside it is not this course's hole.
       if (!q.in) { const far = (pt: number[]) => Math.round(Math.min(...chosenRings.map((r) => hmPerpToPath(pt, r)))); const ot = inT ? 0 : far(tee), og = inG ? 0 : far(greenC); q.out = Math.max(ot, og); q.og = og; } }
-    return { ref: ref != null && isFinite(ref) ? ref : null, par, line, tee, green: green ? green.poly : null, greenC, fairways: holeFairways, rough: holeRough, tees: holeTees, hazards, teeToGreenYds: hmYds(hmHav(tee, greenC)), q };
+    return { ref: ref != null && isFinite(ref) ? ref : null, par, line, tee, green: green ? green.poly : null, greenC, fairways: holeFairways, rough: holeRough, tees: holeTees, hazards, ...(withheld.length ? { withheld: withheld.filter((x, i) => withheld.findIndex((y) => y.detail === x.detail) === i) } : {}), teeToGreenYds: hmYds(hmHav(tee, greenC)), q };
   }).sort((a: any, b: any) => (a.ref || 99) - (b.ref || 99));
 
   // Safety net: if duplicate hole numbers remain, keep the first of each.
@@ -1343,7 +1367,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   if (openBoundaries) (counts as any).openBoundaries = openBoundaries; if (stitched) (counts as any).stitchedBoundaries = stitched;
 
   if (idev) { idev.single = !loops && !ambiguous && !byCard && holes.length === idev.n; delete idev.n; }
-  return { available: true, counts, holes, ...(osmName ? { osmName } : {}), ...(idev ? { idev } : {}), ...(ambiguous ? { ambiguous } : {}), ...(byCard ? { numbering: { ...byCard, holes: holes.length, how: "loop" } } : {}),
+  return { available: true, shapes: SHAPES, counts, holes, ...(partial ? { partial: true } : {}), ...(osmName ? { osmName } : {}), ...(idev ? { idev } : {}), ...(ambiguous ? { ambiguous } : {}), ...(byCard ? { numbering: { ...byCard, holes: holes.length, how: "loop" } } : {}),
     ...(loops ? { loops, ...(selected ? { loop: selected, loopBy: selHow } : {}), ...(grouping.notes.length ? { loopNotes: grouping.notes.slice(0, 6) } : {}) } : {}) };
 }
 
@@ -2515,7 +2539,7 @@ const app = {
                 liveMap = L.map;
                 if (L.map && L.map.available && Array.isArray(L.map.holes) && L.map.holes.length) {
                   const m: any = JSON.parse(JSON.stringify(L.map)); normalizeHoleMap(m, L.prov);
-                  stampAssoc(m, L.card, false, { authCard: !!L.card, integ: null, cardRev: L.cardRev, idKey: L.idKey, banked: false });
+                  stampAssoc(m, L.card, false, { authCard: !!L.card, integ: null, cardRev: L.cardRev, idKey: L.idKey, banked: false, asDrawn: true });
                   liveState = "served";
                   live = { holes: m.holes, osmName: m.osmName || null, hold: Array.isArray(m.holdHoles) ? m.holdHoles : [], guidance: m.guidance || null, geoState: m.geoState || null, ambiguous: !!m.ambiguous, source: L.source };
                 } else liveState = L.map && L.map.reason === "provider-unavailable" ? "unreachable" : "none";
@@ -2659,7 +2683,7 @@ const app = {
           const bbox = IMPORT_REGIONS[region];
           if (!bbox) return Response.json({ ok: false, error: "unknown region" });
           const job = { status: "running", region, dryRun: b.dryRun !== false, cells: tileCells(bbox, 0.4), cursor: 0,
-            counts: { discovered: 0, complete: 0, partial: 0, boundary: 0, saved: 0, failed: 0, skipped: 0 }, startedAt: Date.now(), updatedAt: Date.now(), lastMessage: "" };
+            counts: { discovered: 0, complete: 0, partial: 0, boundary: 0, shapes: 0, saved: 0, failed: 0, skipped: 0 }, startedAt: Date.now(), updatedAt: Date.now(), lastMessage: "" };
           await putJob(job);
           return Response.json(job);
         }
@@ -2681,14 +2705,16 @@ const app = {
               const cc = (map && map.counts) || {};
               let cls = "boundary";
               if (map && map.available && hasGreens) cls = (holes.length >= 9 && (cc.bunkers > 0) && holes.every((h: any) => Array.isArray(h.greenC))) ? "complete" : "partial";
+              // A shape that cannot be trusted was held back by the builder: such a course is never called complete, and it is counted and named for a person.
+              const doubts = holes.flatMap((h: any) => holeDoubts(h).map((d) => ({ hole: h.ref, code: d.code, detail: d.detail }))); if (doubts.length || (map && map.partial)) { j.counts.shapes = (j.counts.shapes || 0) + 1; if (cls === "complete") cls = "partial"; }
               if (cls === "complete") j.counts.complete++; else if (cls === "partial") j.counts.partial++; else j.counts.boundary++;
-              if (!j.dryRun && map && map.available && hasGreens) {
+              if (!j.dryRun && map && map.available && hasGreens && !map.partial) {
                 const ck = `${ctr.lat.toFixed(4)},${ctr.lng.toFixed(4)}`;
                 map.osmId = ctr.osmId; map.acquired = new Date().toISOString().slice(0, 10); map.attribution = "© OpenStreetMap contributors (ODbL)";
                 const sv: any = await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: ck, name: "osm", map, provenance: "osm", confidence: 0.6, ifAbsent: true }) }).then((r) => r.json()).catch(() => ({}));
                 if (sv.ok) j.counts.saved++; else j.counts.skipped++;
               }
-              if (sample.length < 8) sample.push({ name: ctr.name || (map && map.name) || "", osmId: ctr.osmId, cls, holes: holes.length });
+              if (sample.length < 8) sample.push({ name: ctr.name || (map && map.name) || "", osmId: ctr.osmId, cls, holes: holes.length, ...(doubts.length ? { doubts: doubts.slice(0, 6) } : {}) });
             }
             j.lastMessage = `cell ${j.cursor + 1}/${j.cells.length}: ${centers.length} course(s)`;
           } catch (e: any) { j.counts.failed++; j.lastMessage = `cell ${j.cursor + 1} failed: ${String((e && e.message) || e)}`; }

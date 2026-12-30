@@ -18,6 +18,7 @@
 // Nothing here assigns hole numbers from yardage or par alone: a suggestion is only ever a suggestion for an
 // administrator, and it is only offered when the stored numbering clearly fails and another one clearly fits.
 
+import { holeDoubts } from "./holeShapes.ts";
 export type LL = [number, number]; // [lat, lng]
 export type CardHole = { num: number; par?: number | null; yards?: number | null; yardsMin?: number | null; yardsMax?: number | null;
   /** P12R3 — the yardage of every tee for this hole, in the card's tee order (null where a tee prints none). Always YARDS. */
@@ -726,6 +727,7 @@ export const activeResolutions = (list: HoleResolution[] | null | undefined, car
 // shown as it stands · "review" = a person should look · "info" = context.
 export type MapIssueCode =
   | "map-missing"            // no map: OpenStreetMap answered and has no golf geometry here (genuinely absent)
+  | "shape-doubt"            // a mapped shape no golf hole can have (holeShapes.ts): held back from golfers, for a person to redraw or remove
   | "provider-outage"        // no map: no geometry source could be reached (retry; says nothing about the course)
   | "card-absent"            // the catalog has no scorecard for this course
   | "card-not-authoritative" // a scorecard exists that no provider or administrator stands behind: used as it is, and worth a look (P13)
@@ -794,6 +796,8 @@ export function mapIssues(i: MapIssueInput): MapIssue[] {
     const ms = measureHole(h); if (ms.ref == null) continue;
     if (!ms.hasGreen) add("green-missing", "review", "no green mapped", ms.ref);
     if (!ms.hasTee) add("tee-missing", "review", "no tee mapped", ms.ref);
+    // a shape nobody can play (holeShapes.ts): held back from golfers, one line for the hole whatever the number of shapes, for a person to redraw or remove
+    const odd = holeDoubts(h); if (odd.length) add("shape-doubt", "review", `not shown to golfers: ${odd.slice(0, 3).map((d) => d.detail).join("; ")}${odd.length > 3 ? ` and ${odd.length - 3} more` : ""}`, ms.ref);
   }
   if (!card || card.length < 3) {
     const un = m.holes.filter((h: any) => !Number.isFinite(Number(h?.ref)) || h?.ref == null).length;

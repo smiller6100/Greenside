@@ -229,6 +229,7 @@ bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
 bundle worker/_stats9_entry.ts       stats9_bundle.mjs   # STATS9
 bundle worker/_p16_entry.ts          p16_bundle.mjs      # Package 16
 bundle worker/_p16b_entry.ts         p16b_bundle.mjs --external:react     # Package 16 Phase B
+bundle worker/_shapes_entry.ts       shapes_bundle.mjs --external:react     # mapped shapes: the one rule
 bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
 bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle src/lib/gs2Link.ts           gs2link_bundle.mjs   # Workstream G
@@ -518,6 +519,7 @@ run "P16B-2 hazard distances, recorded aim, spread, room from it" "node" worker/
 run "P16B-2 distance arcs: geometry, units, zoom" "node" worker/p16c_arcs_test.mjs
 run "Hole View: at the course or away from it" "node" worker/p16d_range_test.mjs
 run "Course search: services that do not answer, courses found on the map" "node" worker/course_search_test.mjs
+run "Mapped shapes: whole lakes and rivers, islands, what is held back, saved and verified maps" "node" worker/map_shapes_test.mjs
 run "A photographed scorecard: every value read or unknown; link code; map cards and handicaps" "node" worker/scan_card_test.mjs
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "P13 privacy across upgrade, the prepared rollback and forward recovery" "node" worker/p13_rollback_test.mjs

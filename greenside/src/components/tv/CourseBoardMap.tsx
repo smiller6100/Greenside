@@ -87,6 +87,7 @@ export default function CourseBoardMap({ holes, markers, label, dots, selected, 
     <div className="dsp-map" ref={wrap} data-testid="dsp-map" data-holes={holes.length} data-rot={view?.rot ? "1" : "0"}>
       {view && (
         <svg width={view.w} height={view.h} viewBox={`0 0 ${view.w} ${view.h}`} role={onPick ? "group" : "img"} aria-label={label}>
+          <g className="dsp-water dsp-lakes">{holes.flatMap((h) => (h.lakes || []).map((l, i) => <path key={`k${h.n}-${i}`} fillRule="evenodd" d={l.map((p) => path(p, view.T)).join(" ")} />))}</g>
           <g className="dsp-water">{holes.flatMap((h) => h.water.map((p, i) => <path key={`w${h.n}-${i}`} d={path(p, view.T)} />))}</g>
           <g className="dsp-fw">{holes.flatMap((h) => h.fairways.map((p, i) => <path key={`f${h.n}-${i}`} d={path(p, view.T)} />))}</g>
           {holes.map((h) => { const l = h.line.map(view.T); return l.length >= 2 ? <polyline key={`l${h.n}`} className="dsp-line" points={l.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")} strokeWidth={Math.max(1.5, view.u * 0.1)} strokeDasharray={`${(view.u * 0.34).toFixed(1)} ${(view.u * 0.3).toFixed(1)}`} /> : null; })}
