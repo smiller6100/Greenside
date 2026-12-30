@@ -539,7 +539,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   // What the reference layer is doing, in words the screen shows. Never an unexplained blank:
   //   noloc: nothing to centre on · grid: the plain grid was chosen · ok: tiles are painted · loading / slow: on
   //   their way · unavailable: every tile in view failed (the grid is drawn instead, with the way out).
-  const imgState: "noloc" | "grid" | "ok" | "loading" | "slow" | "unavailable" = !view ? "loading" : !mapOn ? "noloc" : layer === "grid" ? "grid" : tOk > 0 ? "ok" : tiles.length > 0 && tErr === tiles.length ? "unavailable" : slow && slow === tSig ? "slow" : "loading";
+  // Once every tile in view has failed it stays "unavailable" until one arrives or a person asks again: the bar that says so makes the map smaller, which
+  // asks for other tiles; going back to "loading" took the bar away again, and the map jumped between two sizes for as long as nothing came.
+  const raw: "noloc" | "grid" | "ok" | "loading" | "slow" | "unavailable" = !view ? "loading" : !mapOn ? "noloc" : layer === "grid" ? "grid" : tOk > 0 ? "ok" : tiles.length > 0 && tErr === tiles.length ? "unavailable" : slow && slow === tSig ? "slow" : "loading";
+  const [lost, setLost] = useState(""), lostKey = `${layer}|${tileGen}`; useEffect(() => { if (raw === "unavailable") setLost(lostKey); else if (raw === "ok") setLost(""); }, [raw, lostKey]);
+  const imgState = (raw === "loading" || raw === "slow") && lost === lostKey ? "unavailable" : raw;
   const refOk = imgState === "ok";
   refOkRef.current = refOk;
   useEffect(() => { if (!tSig || tOk > 0) return; const t = setTimeout(() => setSlow(tSig), 8000); return () => clearTimeout(t); }, [tSig, tOk > 0]); // eslint-disable-line react-hooks/exhaustive-deps

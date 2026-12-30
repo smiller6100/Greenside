@@ -103,6 +103,8 @@ const typing = (pg) => pg.locator('[data-testid="m9-ask-text"]').count(); // P13
 
 for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, "820"]]) {
   const ctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1 });
+  // every size and picture state the map goes through, frame by frame, from the moment it opens
+  await ctx.addInitScript(() => { window.__mw = []; const f = () => { const c = document.querySelector(".mw-canvas"); if (c) { const v = `${Math.round(c.getBoundingClientRect().height)} ${c.dataset.img}`; if (window.__mw.at(-1) !== v) window.__mw.push(v); } requestAnimationFrame(f); }; requestAnimationFrame(f); });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
   await blockProduction(ctx); // the production site: HTTP and WebSocket (ux/p12_netguard.mjs)
   await ctx.addInitScript((a) => { try { if (sessionStorage.getItem("__s")) return; sessionStorage.setItem("__s", "1"); localStorage.clear(); localStorage.setItem("gs:account", JSON.stringify(a)); } catch {} }, ACCOUNT);
@@ -226,6 +228,9 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     else ok(sd.y >= cv.y + cv.height - 2 && cv.width > W * 0.9, `${tag}: the map uses the full width with the table beneath`);
     ok(/Verified/.test(await pg.locator('[data-testid="mw-state"]').textContent()) && /Matches the scorecard|Check against/.test(await pg.locator('[data-testid="mw-assoc"]').textContent()), `${tag}: the corrected, verified map opens`);
     ok(await pg.locator(".mw-green").count() >= 18 && await pg.locator(".mw-num").count() === 18, `${tag}: whole-course view draws every hole with its number`);
+    // No picture arrives in this browser: the map says so once and then stands still under a tap. (Watched from the moment it opens: `jumps`, below.)
+    await pg.locator('.mw-canvas[data-img="unavailable"]').waitFor({ timeout: 8000 }); await pg.waitForTimeout(300);
+    const seen = await pg.evaluate(() => window.__mw), from = seen.findIndex((x) => x.endsWith("unavailable")); ok(from >= 0 && seen.length - from <= 2 && !seen.slice(from).some((x) => x.endsWith("loading")), `${tag}: with no picture coming the map settles at once and does not jump (${seen.join(" | ").slice(0, 300)})`);
     await pg.locator(".mw-num").nth(6).click({ force: true }); await pg.waitForTimeout(300);
     ok(/Hole \d+ map editor/.test(await pg.locator(".mw-svg").getAttribute("aria-label")), `${tag}: tapping a hole on the map opens it`);
     const before = await pg.locator(".mw-line").first().getAttribute("d");
