@@ -176,6 +176,10 @@ const KEY = [
 // review), each in all three appearances (the WS-H screens above stay as they were).
 const clickText = (sel, text, ms = 500) => async (page) => { await page.locator(sel, { hasText: text }).first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(ms); };
 const cmSection = (label) => async (page) => { await page.locator(".cm-side .cm-nav button", { hasText: label }).first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); };
+// Course Data Admin, signed in: a section, and there the first course at one of its three tabs.
+const cdaIn = (section, tab) => async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(1200);
+  if (section) { await page.locator(".cda-nav button", { hasText: section }).click(); await page.waitForTimeout(900); }
+  if (tab) { await page.locator(".cda-row").first().click(); await page.getByRole("tab", { name: tab }).click(); await page.waitForTimeout(1500); } };
 KEY.push(
   ["stats (filtered: tournament)", "#/stats", { init: histInit, wait: 1400, before: async (page) => { await page.getByLabel("Format").selectOption("tournament").catch(() => {}); await page.waitForTimeout(300); }, expect: { sel: ".st-fw-tend", text: "Most common miss appears" } }],
   ["stats (no-match state)", "#/stats", { init: histInit, wait: 1400, before: async (page) => { await page.getByLabel("Format").selectOption("tournament").catch(() => {}); await page.getByLabel("Course").selectOption("Blackwolf Run").catch(() => {}); await page.waitForTimeout(300); }, expect: { sel: ".st-nomatch" } }],
@@ -192,9 +196,13 @@ KEY.push(
   ["history (round review)", "#/history", { init: histInit, wait: 1300, before: async (page) => { await page.locator(".hist-open").first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); }, expect: { sel: ".rd-title" } }],  // P12 — the new History actions and the full-screen Course Data Admin workspace
   ["history (delete confirmation)", "#/history", { init: histInit, wait: 1300, before: async (page) => { await page.locator(".hist-act").last().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(500); }, expect: { sel: '[data-testid="m9-ask-confirm"]' } }],
   ["Course Data Admin (sign in)", "#/admin", { wait: 1200, expect: { sel: ".cda-authcard" } }],
-  ["Course Data Admin (dashboard)", "#/admin", { wait: 1200, before: async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(1200); }, expect: { sel: '[data-testid="cda-dashboard"]' } }],
-  ["Course Data Admin (course database)", "#/admin", { wait: 1200, before: async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(900); await page.locator(".cda-nav button", { hasText: "Courses" }).click(); await page.waitForTimeout(900); }, expect: { sel: ".cda-search" } }],
-  ["Course Data Admin (review)", "#/admin", { wait: 1200, before: async (page) => { await page.locator(".admin-pw").first().fill("k"); await page.getByRole("button", { name: "Log in" }).click(); await page.waitForTimeout(900); await page.locator(".cda-nav button", { hasText: "Review" }).click(); await page.waitForTimeout(900); } }],
+  ["Course Data Admin (find a course)", "#/admin", { wait: 1200, before: cdaIn(), expect: { sel: '[data-testid="cda-find"]' } }],
+  ["Course Data Admin (course database)", "#/admin", { wait: 1200, before: cdaIn("Database"), expect: { sel: ".cda-search" } }],
+  ["Course Data Admin (review)", "#/admin", { wait: 1200, before: cdaIn("Review"), expect: { sel: ".cda-nav button.on", text: "Review" } }],
+  ["Course Data Admin (statewide)", "#/admin", { wait: 1200, before: cdaIn("Statewide"), expect: { sel: ".cda-nav button.on", text: "Statewide" } }],
+  ["Course Data Admin (course overview)", "#/admin", { wait: 1200, before: cdaIn("Database", "Overview"), expect: { sel: '[data-testid="cws-overview"]' } }],
+  ["Course Data Admin (course scorecard)", "#/admin", { wait: 1200, before: cdaIn("Database", "Scorecard"), expect: { sel: ".sce, [data-testid='card-file'], .cqa" } }],
+  ["Course Data Admin (course map) 1280", "#/admin", { w: 1280, h: 900, wait: 1200, before: cdaIn("Course Database", "Map"), expect: { sel: '[data-testid="map-workspace"]' } }],
 );
 // Package 13 — planned rounds and their invitation sheet, an invitation's landing page, simulator entry, Friends with a
 // request waiting, the live club dashboard's events, and the Smart Caddie with its reasons.
