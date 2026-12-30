@@ -933,3 +933,5 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
   complete scan could not fill the cells an earlier one had left open. Both work; a scan never replaces a number that was read before.
 - Wisconsin: plan only, in `GSS_COURSE_DATA_QA.md`. Nothing imported. GolfCourseAPI works; GolfCore has no key on the live site.
 - Scan tests use set replies. Accuracy on a real photograph is a separate, owner-side check (iPhone checklist).
+- `51038be` failed one check of 13,015 in one group on GitHub: `wsf_cup_final_app_test` read a Cup match while it still said "Loading hole". Recorded frame by
+  frame with slow answers: loading, then the right hole, never a wrong number. The test now waits for the first hole named; its check is unchanged.

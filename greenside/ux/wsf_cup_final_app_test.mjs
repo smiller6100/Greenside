@@ -126,6 +126,7 @@ try {
   ok(new RegExp(`YOUR MATCH · UP NEXT Tee off vs ${oppName} Reds Singles · Singles Start match`, "i").test(await txt(pg.locator(".cuph-next"))), `the Cup's one next action is now his own match (${await txt(pg.locator(".cuph-next"))})`);
   ok(/REDS 0 VS .*BLUES 0/i.test(await txt(pg.locator("body"))) && /1½ to win/.test(await txt(pg.locator("body"))), "scoreboard: 0 - 0, 1½ to win");
   await pg.locator(".cuph-next").click(); await pg.waitForSelector(".oc-nav"); const dest = (name) => pg.locator(".oc-nav button", { hasText: name }).click(); // P16 B-2: the full match status stands on the Scorecard
+  await until(async () => /\bHole \d+\b/.test(await txt(pg.locator("body")))); // "Loading hole" stands until the card is here; the first hole named must be the right one
   ok(/Hole 1 Par 4 · SI 7/.test(await txt(pg.locator("body"))), "his match opens on hole 1 of the Cup's card (par 4, SI 7)");
   await pg.getByRole("button", { name: "Dana Captain score down" }).click(); // from blank: one under par
   const oppFull = st.roster.find((p) => p.id === opp).name;
