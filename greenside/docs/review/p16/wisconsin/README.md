@@ -5,24 +5,24 @@ Map data (c) OpenStreetMap contributors, ODbL. Scorecard facts are from each clu
 
 ## 1. The survey
 The survey engine that an administrator starts with "Read Wisconsin" (`worker/stateSurvey.ts`), run over the whole state. To spare the volunteer map servers the
-ground was recorded in larger areas first, then the engine read every course from that recording. The full list: `survey.csv`.
+ground was recorded first, in larger areas where they allowed it, then the engine read every course from that recording. The full list: `survey.csv`.
 
 | | Courses |
 |---|---|
 | Golf courses found (outlines inside the state's own boundary) | 490 |
-| Read | 428 |
-| Not read: the public map servers refused the request each time | 62 |
-| Every hole drawn (tee, green, number 1 to 9 or 1 to 18) | 147 |
-| Part of the holes, or something contradictory | 112 |
-| - of which nine holes fully drawn, but nothing says the course has nine: one tap for a person | 39 |
-| Only the outline | 169 |
-| Need mapping by a person (part + only the outline) | 281 |
-| Complete scorecard on OpenStreetMap | 0: it never has yardages. 7 have par and stroke index for every hole |
+| Read | 490 |
+| Not read (the public map servers were often busy; asked again until each one answered) | 0 |
+| Every hole drawn (tee, green, number 1 to 9 or 1 to 18) | 169 |
+| Part of the holes, or something contradictory | 131 |
+| - of which nine holes fully drawn, but nothing says the course has nine: its scorecard settles it | 46 |
+| Only the outline | 190 |
+| Need mapping by a person (part + only the outline) | 321 |
+| Complete scorecard on OpenStreetMap | 0: it never has yardages. 8 have par and stroke index for every hole |
 | Scorecards prepared from the clubs' own cards | 19 |
 | Still need a scorecard, before counting what GS2 already has | 471 |
 | Unnamed outlines | 36 |
 | Possible duplicates (same name within a kilometre) | 4 outlines |
-| With a shape a person must look at | 2 |
+| With a shape a person must look at | 3 |
 
 **Already in GS2: not counted here.** That needs the live catalog, which this work does not read in bulk. The survey counts it by itself, course by course,
 the first time an administrator opens Statewide Imports on the live site after a release.
