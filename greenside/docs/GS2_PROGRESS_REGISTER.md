@@ -938,7 +938,7 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 - Deployed on the owner's word ("Deploy"). GitHub release run 52668366646: success, first attempt. `verify_live.sh`: 13 of 13. Roll back to `9d89e81`.
   With it went the Hole View refinements and course search from the same branch (S11 to S19). Open: the owner's iPhone checks, real scorecard photos above all.
 
-### Mapped water, on every course (NOT deployed, 2026-12-30)
+### Mapped water, on every course (LIVE, 2026-12-30 18:24 UTC, `87bffc1`)
 - Reported: Glen Erin 15 blue all over. Reproduced with the live version on the real map data: not the satellite picture, WebGL, the iPhone or an old shape
   left behind. A piece of river bank was closed into a false lake (S23). Same picture on 17.
 - Read-only audit, live builder against the new one, 80 maps and 1,279 holes. Reference courses (12): false water on Glen Erin, Blackwolf Run, TPC Sawgrass and
@@ -950,7 +950,7 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
   Data Admin, Mapping Center, stored-map check (dry run) names every one.
 - The state import holds to the same rule; its plan now asks for water per course (`GSS_COURSE_DATA_QA.md`).
 
-### Review of `ed9b5cf`: three findings, satellite loading, Wisconsin (NOT deployed, 2026-12-30)
+### Review of `ed9b5cf`: three findings, satellite loading, Wisconsin (LIVE, 2026-12-30 18:24 UTC, `87bffc1`)
 - **Closed means closed.** A ring counts only when it ends in its own first point; never by tolerance. Missing pieces make a map unfinished (shown, kept ten
   minutes, never stored, no task); a gap in what was sent whole goes to a person. Hand-drawn shapes keep their tolerance. In the 80 recorded maps every real
   outline closes, so nothing was lost by it.
@@ -965,7 +965,7 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 - **Wisconsin.** The import job is now a survey (`worker/stateSurvey.ts`): `GSS_COURSE_DATA_QA.md`. The list was read once, live: 490 courses. The survey itself
   has not been run.
 
-### Course Data Admin made simple, and Wisconsin (NOT deployed, 2026-12-30)
+### Course Data Admin made simple, and Wisconsin (LIVE, 2026-12-30 18:24 UTC, `87bffc1`)
 - **One place per course.** Four sections (Find a Course, Course Database, Needs Review, Statewide Imports) and one Course Workspace (Overview, Scorecard, Map)
   replace dashboard, database, review list, mapping center, duplicates, imports and activity as separate screens. What an administrator could do before is still
   there, where it is needed: history on the course, checks and service state behind the menu.
