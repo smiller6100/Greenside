@@ -4,7 +4,7 @@
 // The list comes from the state's own boundary, so no neighbouring state is in it and no number per area limits it. Then each course is asked for by
 // itself, whole, with its lakes and rivers, and read by the rules a golfer's request is read by (osmCard, parseHoleMap, holeShapes). A course nobody
 // answered for, or answered only in part, stays on the list and is asked for again; after three times it is named, never dropped.
-import { otherCourses, osmCard, osmWhy, outlineBox } from "./osmCourse";
+import { lostOuter, otherCourses, osmCard, osmWhy, outlineBox } from "./osmCourse";
 import { holeDoubts } from "../src/lib/holeShapes";
 import { tidyCourseName } from "../src/lib/courseAlias";
 
@@ -39,7 +39,7 @@ export function surveyRows(elements: any[]): SurveyRow[] {
 
 /** What the answer for one course says about it. `build` is the worker's own map builder. null = the answer is not all of it. */
 export function readCourse(r: SurveyRow, elements: any[], build: (els: any[], lat: number, lng: number, osmId: string | null) => any): Partial<SurveyRow> | null {
-  const ext = r.id.slice(4), type = ext[0] === "w" ? "way" : "relation", me = (elements || []).find((e) => e?.type === type && String(e.id) === ext.slice(1)); if (!me) return null;
+  const ext = r.id.slice(4), type = ext[0] === "w" ? "way" : "relation", me = (elements || []).find((e) => e?.type === type && String(e.id) === ext.slice(1)); if (!me || lostOuter(me)) return null;
   const outline = otherCourses([me], "")[0]?.outline; if (!outline) return { holes: 0, code: "no-outline", why: "The outline of the course does not close." };
   const card = osmCard(outline, elements, { tags: me.tags, others: otherCourses(elements, ext), name: r.name }), n = card.ok ? card.holes.length : card.mapped;
   let map: any = null; try { map = n ? build(elements, r.lat, r.lng, ext) : null; if (map && !map.available) map = build(elements, r.lat, r.lng, null); /* an outline in several rings has one id for each */ } catch { map = null; } if (map?.partial) return null;

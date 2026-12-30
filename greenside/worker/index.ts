@@ -29,7 +29,7 @@ import { CupEvent } from "./CupEvent";
 import { AccountCred } from "./AccountCred";
 import { RateLimit, rateLimited, rateOver } from "./ratelimit";
 import { addExtras, buildCard, buildNines, extrasPrompt, extrasSchema, placeRow, reconcileSI, siReadings } from "./scanCard";
-import { OSM_ID, hmStitch, osmCard, osmHit, osmQueries, osmWhy, otherCourses, outlineBox, type OsmHit } from "./osmCourse";
+import { OSM_ID, hmStitch, lostOuter, osmCard, osmHit, osmQueries, osmWhy, otherCourses, outlineBox, type OsmHit } from "./osmCourse";
 import { Organization } from "./Organization";
 import { deriveGeom } from "./holeMerge";
 import type { Env } from "./GolfRound";
@@ -457,7 +457,7 @@ async function osmMapElements(lat: number, lng: number, half: number): Promise<a
   for (const e of els) if (e.type === "node" && e.tags && (e.tags.golf === "pin" || e.tags.golf === "green" || e.tags.golf === "tee")) out.push({ type: "node", id: e.id, lat: e.lat, lon: e.lon, tags: e.tags });
   for (const e of els) {
     if (e.type === "relation" && Array.isArray(e.members)) {
-      const members = e.members.map((m: any) => ({ role: m.role, type: m.type, ref: m.ref, geometry: m.type === "way" ? wayGeom.get(m.ref) || [] : [], ...(short.has(m.ref) && m.type === "way" ? { part: true } : {}) }));
+      const members = e.members.map((m: any) => ({ role: m.role, type: m.type, ref: m.ref, geometry: m.type === "way" ? wayGeom.get(m.ref) || [] : [], ...(m.type === "way" && !wayGeom.has(m.ref) ? { away: true } : {}) /* this service sends every way with a point in the square */, ...(short.has(m.ref) && m.type === "way" ? { part: true } : {}) }));
       out.push({ type: "relation", id: e.id, members, tags: e.tags || {} });
     }
   }
@@ -940,10 +940,12 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   let greens = area("green").filter(whole);
   // Collect a golf-tagged area from both plain ways and relation outers (fairway/rough are often multipolygons).
   const unfinished: number[][][] = []; // shapes the map service sent only in part
+  let partial = !!(data && data.remark); // (the service itself says that it stopped early); also a relation with an outer piece that never came
   const gatherArea = (tag: string) => {
     const out: any[] = [];
     els.forEach((e: any) => {
       if (!e.tags || e.tags.golf !== tag) return;
+      if (lostOuter(e)) partial = true;
       for (const x of wholeShapes(e)) { if (x.part) unfinished.push(x.poly); if (!x.open) out.push({ poly: x.poly, c: ringMean(x.poly), ...(x.holes ? { holes: x.holes } : {}) }); } // (fairway and rough are drawn faintly: a piece that never closes is simply not drawn)
     });
     // (an outer way that carries the tag itself as well: one shape, the one that knows its islands)
@@ -966,11 +968,12 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
       const t = e.tags || {};
       if (!(t.golf === "water_hazard" || t.golf === "lateral_water_hazard" || t.natural === "water" || t.water || t.landuse === "reservoir")) return;
       const golf = t.golf === "water_hazard" || t.golf === "lateral_water_hazard";
+      if (lostOuter(e)) partial = true;
       for (const x of wholeShapes(e)) out.push({ ...x, c: ringMean(x.poly), kind: "water", golf });
     });
     return out;
   };
-  let water = gatherWater(), partial = !!(data && data.remark); // (the service itself says that it stopped early)
+  let water = gatherWater();
 
   // Course boundaries (to isolate ONE course when several are nearby). Ways + relation outers.
   // P12R3 — a boundary is a closed way OR a relation (type=multipolygon/boundary/site); a relation's outer members are
@@ -992,6 +995,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     if (e.type === "way" && e.id != null && relOuter.has(e.id) && (!nm || nm === relOuter.get(e.id))) return;
     if (e.type === "way" && Array.isArray(e.geometry) && e.geometry.length >= 4) { const r = hmRing(e.geometry); boundaries.push(r); if (nm) bName.set(r, nm); bId.set(r, `w${e.id}`); }
     else if (e.type === "relation" && Array.isArray(e.members)) {
+      if (lostOuter(e)) partial = true; // (holes may lie in the piece that is missing)
       const mem = e.members.filter((m: any) => Array.isArray(m.geometry) && m.geometry.length >= 2 && (m.type == null || m.type === "way"));
       const outerM = mem.filter((m: any) => m.role === "outer" || !m.role), innerM = mem.filter((m: any) => m.role === "inner");
       const inners = hmStitch(innerM.map((m: any) => hmRing(m.geometry))).filter((x) => x.closed).map((x) => x.ring);

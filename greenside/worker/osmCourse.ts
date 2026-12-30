@@ -70,6 +70,10 @@ export function hmStitch(parts: number[][][], least = 8): { ring: number[][]; cl
   return out;
 }
 
+/** A relation whose outer shore is named but was not sent at all: what came may close perfectly and is still not the whole shape, and nobody can say where
+ *  the rest lies. `away`: the source itself says that the piece is outside the square that was asked for (osmMapElements), so it is on no hole here. */
+export const lostOuter = (e: any): boolean => e?.type === "relation" && Array.isArray(e.members) && e.members.some((m: any) => (m.type == null || m.type === "way") && (m.role === "outer" || !m.role) && !m.away && (Array.isArray(m.geometry) ? m.geometry.filter(Boolean).length : 0) < 2);
+
 /** `piece`: part of the course asked for, so never another course; what it says about itself still counts. */
 export interface OsmArea { name: string; outline: any; tags?: any; piece?: boolean }
 const low = (v: any) => String(v ?? "").normalize("NFKC").trim().toLowerCase(), closed = (g: any[]) => g.length >= 4 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon;
