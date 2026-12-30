@@ -232,6 +232,7 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await pg.getByRole("button", { name: "Rotate right" }).click(); await pg.getByRole("button", { name: "Zoom in" }).click();
     ok(before !== await pg.locator(".mw-line").first().getAttribute("d"), `${tag}: rotate and zoom move the view`);
     // P12F: imagery is blocked in this browser: the editor says so and credits only what it shows (the map data). The imagery credit beside painted imagery is asserted in ux/p12f_workspace_journey_app_test.mjs.
+    await pg.locator('.mw-canvas[data-img="unavailable"]').waitFor({ timeout: 8000 }).catch(() => {}); // (the zoom asked for new pictures: "loading" until each has failed)
     ok(await pg.locator('.mw-canvas').getAttribute("data-img") === "unavailable" && await pg.locator('[data-testid="mw-imgbar"]').isVisible() && (await pg.locator(".mw-attr").textContent()).trim() === "Map data © OpenStreetMap contributors", `${tag}: with imagery blocked the editor says so; the map data is attributed and no imagery is credited`);
     ok(!(await overflowX(pg)), `${tag}: the mapping workspace has no sideways scroll`);
     await shot(pg, `admin_map_hole_${tag}`);
