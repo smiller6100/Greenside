@@ -13,7 +13,13 @@
 //   printed    tee.printed {out,in,tot} keeps the card's PRINTED totals exactly as printed (never recomputed, never
 //              "fixed"). A difference from the hole sum is reported by printedTotalNotes, not refused: the source is kept.
 //   category   a hole may carry per-category par / SI on the SAME tee (byCat: {F:{par,si}}). Each category row is
-//              validated on its own (par 3..6, SI permutation). A rating category never implies a par or SI row.
+//              validated on its own (par 3..6, SI permutation). A rating category never implies a par or SI row, and a card
+//              that prints only a women's handicap row has no women's par: each kind is whole or not there at all.
+//   alt        hole.alt {par:[4,5], yards:[502,613]}: both printed values. An empty par beside alt.par is "par-choice":
+//              the card is stored as it is printed, and that tee cannot be verified until someone says which is played.
+//   pairs      tee.pairs [{nines:[a,b], rating, slope, ratings?}]: the 18-hole rating of two of the card's nines.
+//   twice      tee.twice {rating, slope, ratings?, si?, printed?}: a nine-hole course printed as 18. Its rating is for 18
+//              holes; a nine-hole tee never carries a rating of 50 or more as its own.
 export type CardIssue = { code: string; tee?: string; hole?: number; nine?: string | null; detail?: string };
 type H = { num: any; nine?: any; par?: any; si?: any; yards?: any };
 
@@ -40,6 +46,7 @@ export function siRowIssues(holes: H[], requireAll: boolean): CardIssue[] {
   return out;
 }
 
+const altOk = (l: any, lo: number, hi: number) => l == null || (Array.isArray(l) && l.length >= 2 && l.length <= 3 && new Set(l).size === l.length && l.every((v) => isInt(v) && v >= lo && v <= hi));
 function ratingIssues(o: any, tee: string, cat?: string): CardIssue[] {
   const r = o?.rating, s = o?.slope;
   if (r == null && s == null) return [];
@@ -77,7 +84,8 @@ export function validateCard(card: { holes: H[]; tees: any[] | null; defaultTee?
     const tk = th.map(hk);
     if (th.length !== holes.length || new Set(tk).size !== tk.length || tk.some((k) => !seen.has(k))) { out.push({ code: "tee-holes-mismatch", tee: name }); continue; }
     for (const h of th) {
-      if (h.par == null || Number(h.par) === 0) { if (complete) out.push({ code: "par-missing", tee: name, hole: h.num, nine: h.nine ?? null }); }
+      const a = (h as any).alt; if (a != null && (typeof a !== "object" || !altOk(a.par, 3, 6) || !altOk(a.yards, 50, 800) || (h.par && a.par && !a.par.includes(h.par)))) out.push({ code: "alt-shape", tee: name, hole: h.num, nine: h.nine ?? null });
+      if (h.par == null || Number(h.par) === 0) { if (complete) out.push({ code: a?.par?.length > 1 ? "par-choice" : "par-missing", tee: name, hole: h.num, nine: h.nine ?? null, ...(a?.par?.length > 1 ? { detail: a.par.join(" or ") } : {}) }); }
       else if (!isInt(h.par) || h.par < 3 || h.par > 6) out.push({ code: "par-invalid", tee: name, hole: h.num, nine: h.nine ?? null });
       if (h.yards != null) {
         if (h.yards === 0) out.push({ code: "yards-zero", tee: name, hole: h.num, detail: "use null for unknown" });
@@ -94,8 +102,9 @@ export function validateCard(card: { holes: H[]; tees: any[] | null; defaultTee?
     const cats = new Set<string>(); for (const h of th) for (const c of Object.keys((h as any).byCat || {})) cats.add(c);
     for (const c of cats) {
       const row = th.map((h: any) => ({ num: h.num, nine: h.nine, par: h.byCat?.[c]?.par ?? null, si: h.byCat?.[c]?.si ?? null }));
-      for (const h of row) { if (h.par == null) { if (complete) out.push({ code: "par-missing", tee: name, hole: h.num, detail: `category ${c}` }); } else if (!isInt(h.par) || h.par < 3 || h.par > 6) out.push({ code: "par-invalid", tee: name, hole: h.num, detail: `category ${c}` }); }
-      for (const i of siRowIssues(row, complete)) out.push({ ...i, tee: name, detail: `category ${c}` });
+      const any = (f: "par" | "si") => row.some((h: any) => h[f] != null);
+      if (any("par")) for (const h of row) { if (h.par == null) { if (complete) out.push({ code: "par-missing", tee: name, hole: h.num, detail: `category ${c}` }); } else if (!isInt(h.par) || h.par < 3 || h.par > 6) out.push({ code: "par-invalid", tee: name, hole: h.num, detail: `category ${c}` }); }
+      if (any("si")) for (const i of siRowIssues(row, complete)) out.push({ ...i, tee: name, detail: `category ${c}` });
     }
     if (t.printed != null && (typeof t.printed !== "object" || Object.values(t.printed).some((v) => v != null && !isInt(v)))) out.push({ code: "printed-shape", tee: name });
     out.push(...ratingIssues(t, name));
@@ -105,6 +114,19 @@ export function validateCard(card: { holes: H[]; tees: any[] | null; defaultTee?
         if (!["M", "F"].includes(cat)) out.push({ code: "ratings-category", tee: name, detail: cat });
         else out.push(...ratingIssues(v, name, cat));
       }
+    }
+    if (holes.length === 9 && Number(t.rating) >= 50) out.push({ code: "rating-holes", tee: name, detail: "an 18-hole rating on nine holes" });
+    if (t.pairs != null) {
+      const nines = new Set(holes.map((h) => String(h.nine || "")).filter(Boolean)), seenP = new Set<string>();
+      for (const p of Array.isArray(t.pairs) ? t.pairs : [null]) {
+        const k = Array.isArray(p?.nines) ? [...p.nines].map(String).sort().join("|") : "";
+        if (!k || p.nines.length !== 2 || p.nines[0] === p.nines[1] || p.nines.some((x: any) => !nines.has(String(x))) || seenP.has(k)) { out.push({ code: "pair-shape", tee: name, detail: k }); continue; }
+        seenP.add(k); out.push(...ratingIssues(p, name, k)); if (p.ratings != null) for (const [cat, v] of Object.entries(p.ratings)) out.push(...ratingIssues(v, name, `${k} ${cat}`));
+      }
+    }
+    if (t.twice != null) {
+      const w = t.twice; if (typeof w !== "object" || holes.length !== 9 || (w.rating != null && Number(w.rating) < 50)) out.push({ code: "twice-shape", tee: name });
+      else { out.push(...ratingIssues(w, name, "18 holes")); if (w.ratings != null) for (const [cat, v] of Object.entries(w.ratings)) out.push(...ratingIssues(v, name, `18 holes ${cat}`)); if (w.si != null && (!Array.isArray(w.si) || w.si.length !== 18 || new Set(w.si).size !== 18 || w.si.some((v: any) => !isInt(v) || v < 1 || v > 18))) out.push({ code: "twice-shape", tee: name, detail: "si" }); }
     }
     if (t.gender != null && !["M", "F"].includes(t.gender)) out.push({ code: "tee-gender", tee: name });
   }

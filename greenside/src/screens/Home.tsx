@@ -239,6 +239,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   const siEstimated = siGuess.length > 0 || !!(ninesRaw && ninePick.some((i) => ninesRaw[i] && !cleanNine(ninesRaw[i].si)));
   const mapCard = onlyMap(fromMap, scanned, course);
   const [editing, setEditing] = useState(false);
+  const [rowsOpen, setRowsOpen] = useState(false);                // the card prints several handicap rows and the photo does not say which tees each is for
   const debounce = useRef<ReturnType<typeof setTimeout>>();
   const fileIn = useRef<HTMLInputElement>(null);
 
@@ -267,7 +268,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     const estSi = guessSi(holes); holes.forEach((h) => { if (estSi[h.num]) h.si = estSi[h.num]; });
     // Tee categories — a tee's printed category rows (women's par / stroke index, per-category rating) travel with it.
     const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, ...(t.gender ? { gender: t.gender } : {}), ...(t.ratings && typeof t.ratings === "object" ? { ratings: t.ratings } : {}),
-      holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: Number(h.si) >= 1 ? h.si : (estSi[h.num] || 0), ...(h.byCat && typeof h.byCat === "object" ? { byCat: h.byCat } : {}) })) }));
+      holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: Number(h.si) >= 1 ? h.si : (estSi[h.num] || 0), ...(h.byCat && typeof h.byCat === "object" ? { byCat: h.byCat } : {}), ...(h.alt ? { alt: h.alt } : {}) })) }));
     const tfinal = tlist.length ? tlist : [{ name: "Tees", total: holes.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes }];
     setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
     setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || ""); setCourseId(cid);
@@ -330,7 +331,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       } else {
         const data: any = await r.json();
         if (data.multiNine && Array.isArray(data.nines) && data.nines.length) {
-          const raw = data.nines.map((n: any) => ({ name: String(n.name || "Nine"), par: n.par || [], si: n.si || [], tees: (n.tees || []).map((t: any) => ({ name: t.name, yards: t.yards || [] })) }));
+          const raw = data.nines.map((n: any) => ({ name: String(n.name || "Nine"), par: n.par || [], si: n.si || [], tees: (n.tees || []).map((t: any) => ({ name: t.name, yards: t.yards || [], ...((data.pairs || []).some((p: any) => p.tee === t.name) ? { pairs: data.pairs.filter((p: any) => p.tee === t.name).map(({ tee: _t, ...p }: any) => p) } : {}) })) }));
           const pick = raw.length >= 2 ? [0, 1] : raw.map((_: any, i: number) => i);
           setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
           setSiGuess([]); setScanned(true); setScanRead(true); setLoaded(true); setEditing(raw.some((n: NineRaw) => n.par.some((p) => !p)));
@@ -339,11 +340,11 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
         const holes: Hole[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })), est = guessSi(holes); // a stroke index that was not read: worked out for this round, and marked
         holes.forEach((h) => { if (est[h.num]) h.si = est[h.num]; });
         const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, ...(t.ratings ? { ratings: t.ratings } : {}), ...(t.printed ? { printed: t.printed } : {}),
-          holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: est[h.num] || h.si, ...(h.byCat ? { byCat: h.byCat } : {}) })) }));
+          holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: est[h.num] || h.si, ...(h.byCat ? { byCat: h.byCat } : {}), ...(h.alt ? { alt: h.alt } : {}) })) }));
         const base = holes.length ? holes : DEFAULT_COURSE;
         const tfinal = tlist.length ? tlist : [{ name: "Tees", total: base.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes: base }];
         setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
-        setNinesRaw(null); setNinePick([]); setCourse(base); setPrintedPar(data.printedPar || null); setSiGuess(Object.keys(est).map(Number)); setScanned(true); setScanRead(true); setLoaded(true); setEditing(true);
+        setNinesRaw(null); setNinePick([]); setCourse(base); setPrintedPar(data.printedPar || null); setRowsOpen(!!data.rowsOpen?.includes("handicap")); setSiGuess(Object.keys(est).map(Number)); setScanned(true); setScanRead(true); setLoaded(true); setEditing(true);
         await place(String(data.name || "").trim(), holes);
         }
       }
@@ -422,7 +423,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   };
   const parTotal = course.reduce((s, h) => s + h.par, 0);
   const selTee = tees.find((t) => t.name === teeName) || tees[0];
-  const catOpts = loaded && selTee && !(ninesRaw && ninesRaw.length) ? categoryOptions(selTee) : [];
+  const catOpts = loaded && selTee ? categoryOptions(selTee) : [];
+  const wrongRating = selTee?.rating != null && (course.length !== 18 && selTee.rating >= 50); // an 18-hole rating is never a nine's
   const catDef = catOpts.length ? (defaultCategory(selTee) || "") : "";
   const catOf = (v: string | null | undefined) => (catOpts.length ? (v != null && catOpts.some((o) => o.value === v) ? v : catDef) : "");
 
@@ -452,6 +454,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     if (!Object.values(formats).some(Boolean)) { setErr("Pick at least one format."); return; }
     // P11-A — a card's unknown par stays unknown (never assumed 4). Scoring needs it, so name the holes and open the card.
     { const part = course.length === 18 && !ninesRaw?.length && playNine !== "18" ? (playNine === "front" ? course.slice(0, 9) : course.slice(9)) : course, miss = (part || []).filter((h: any) => !(Number(h.par) >= 3 && Number(h.par) <= 6)).map((h: any) => h.num);
+      const two = part.find((h: any) => miss.includes(h.num) && h.alt?.par?.length > 1) as any;
+      if (two && miss.length === 1) { setEditing(true); setErr(`Hole ${two.num} is printed par ${two.alt.par.join(" or ")}. Choose the one you are playing below to start.`); return; }
       if (course?.length && miss.length) { setEditing(true); setErr(`The scorecard has no par for hole${miss.length > 1 ? "s" : ""} ${miss.join(", ")}. Enter it below to start.`); return; } }
     pendingPayload.current = null;
     if (last.code) { setConfirmNew(true); return; }
@@ -480,8 +484,9 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       let names = lists[0] || []; for (const a of lists.slice(1)) names = names.filter((nm) => a.includes(nm));
       if (!names.length) names = lists[0] || [];
       catalogTees = names.map((tn) => {
-        const holes = ninesRaw.flatMap((n) => { const tee = n.tees.find((t) => t.name === tn); return n.par.map((p, k) => ({ num: k + 1, par: Number(p) || typed(ninesRaw.indexOf(n), k), yards: tee ? Number(tee.yards[k]) || 0 : 0, si: Number(n.si[k]) || 0, nine: n.name })); });
-        return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes };
+        const holes = ninesRaw.flatMap((n) => { const tee = n.tees.find((t) => t.name === tn), w = tee?.women; return n.par.map((p, k) => ({ num: k + 1, par: Number(tee?.par?.[k]) || Number(p) || typed(ninesRaw.indexOf(n), k), yards: tee ? Number(tee.yards[k]) || 0 : 0, si: Number(tee?.si?.[k]) || Number(n.si[k]) || 0, nine: n.name, ...(tee?.alt?.[k] ? { alt: tee.alt[k] } : {}), ...(w && (w.par[k] || w.si) ? { byCat: { F: { ...(w.par[k] ? { par: Number(w.par[k]) } : {}), ...(w.si ? { si: w.si[k] } : {}) } } } : {}) })); });
+        const pairs = ninesRaw[0].tees.find((t) => t.name === tn)?.pairs; // the ratings printed for two nines stay with the course
+        return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes, ...(pairs ? { pairs } : {}) };
       });
     }
     // B3 — front-nine / back-nine play on a standard 18-hole course. The round uses the chosen 9 holes
@@ -517,7 +522,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       // B3 — the selected tee's published COURSE RATING / SLOPE travel with the round (for a future
       // rating-based handicap). NEVER attach the full-18 rating/slope to a front/back-9 round — a 9-hole
       // course rating is a separate published value we don't have, so a 9-hole round carries none.
-      rating: range ? null : rcCard ? rcCard.rating : (selTee?.rating ?? null), slope: range ? null : rcCard ? rcCard.slope : (selTee?.slope ?? null), holesPlayed: playedCourse.length,
+      rating: range || wrongRating ? null : rcCard ? rcCard.rating : (selTee?.rating ?? null), slope: range || wrongRating ? null : rcCard ? rcCard.slope : (selTee?.slope ?? null), holesPlayed: playedCourse.length,
       catalogHoles, catalogTees,
       // P11-A — an estimated stroke index is for THIS round only: the worker banks it as unknown in the shared catalog.
       siEstimated: !!siEstimated, ...(siGuess.length && !ninesRaw ? { siGuessed: siGuess } : {}),
@@ -717,7 +722,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                       <textarea className="cc-nameinput" rows={1} aria-label="Course name" value={courseName} onChange={(e) => setCourseName(e.target.value.replace(/[\r\n]+/g, " "))} placeholder="Course name"
                         ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }} />{/* PREM — a long course name wraps; it was cut off in a one-line field */}
                       <div className="cc-meta">{course.length} holes{parTotal ? ` · Par ${parTotal}` : ""}{teeName && teeName !== "Tees" && (parTotal || courseId) ? ` · ${teeName}` : ""}{selTee?.total ? ` · ${selTee.total.toLocaleString()} yds` : ""}</div>
-                      {(selTee?.rating != null || selTee?.slope != null) && (
+                      {(selTee?.rating != null || selTee?.slope != null) && !wrongRating && (
                         // B3 — surface the published COURSE RATING / SLOPE for the selected tee. These are the
                         // full-18 figures; for a front/back-9 round we say so rather than halving them (a 9-hole
                         // course rating is a separate published value we don't fabricate).
@@ -742,6 +747,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                   )}
                   {ninesRaw && ninesRaw.length >= 2 && <NineChips nines={ninesRaw} pick={ninePick} onToggle={toggleNine} />}
                   {scanned && scanRead && !scanning && <p className="hint left warn">Scanned. Tap a tee name to use it, and check the numbers against the card.</p>}
+                  {scanned && rowsOpen && !ninesRaw && hcpMode !== "gross" && <p className="hint left warn" data-testid="si-rows">This card prints more than one handicap row. Check the stroke index for the {teeName} tees.</p>}
                   {siEstimated && <p className="hint left warn" data-testid="si-guess">{siGuess.length && siGuess.length < course.length ? `The stroke index of hole${siGuess.length > 1 ? "s" : ""} ${siGuess.join(", ")} was estimated for this round.` : "The stroke index was estimated for this round."}</p>}
                   {!siEstimated && hcpMode !== "gross" && Object.entries(formats).some(([k, on]) => on && k !== "gross") && course.some((h) => !h.si) && <p className="hint left warn" data-testid="si-unknown">{course.some((h) => h.si) ? `The stroke index of hole${course.filter((h) => !h.si).length > 1 ? "s" : ""} ${course.filter((h) => !h.si).map((h) => h.num).join(", ")} is not known: no extra handicap stroke there.` : "The stroke index is not known: no extra handicap strokes are given."}</p>}
                   {mapCard && <p className="hint left" data-testid="map-card">Par is from the map{course.some((h) => !h.par) ? ", where known" : ""}. Scan the scorecard to confirm the course and count the round in your handicap.</p>}

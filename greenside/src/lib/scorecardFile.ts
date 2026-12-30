@@ -2,9 +2,10 @@
 // reader could see: an unread par, stroke index or yardage stays empty, never guessed. The PDF reader is loaded when a PDF is chosen, not before.
 import { fileToJpeg } from "./imageFile";
 import { askText } from "../components/ui/ask9";
+import { foldTwice, sameNineTwice } from "./cardScope";
 
 type H = { num: number; nine?: string | null; par?: number | null; si?: number | null; yards?: number | null; [k: string]: any };
-export type ReadCard = { name: string; holes: H[]; tees: { name: string; holes: H[]; [k: string]: any }[]; defaultTee: string | null };
+export type ReadCard = { name: string; holes: H[]; tees: { name: string; holes: H[]; [k: string]: any }[]; defaultTee: string | null; rowsOpen?: string[]; twice?: boolean };
 export const isPdf = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 
 /** One page of a PDF as a picture. null = the person closed the question. */
@@ -28,9 +29,11 @@ export async function readScorecard(file: File, kind: "18" | "9" | "nines"): Pro
   if (d.multiNine && Array.isArray(d.nines)) {
     const nines = d.nines.map((n: any, i: number) => ({ ...n, name: String(n.name || `Nine ${i + 1}`).trim() })), names: string[] = [...new Set<string>(nines.flatMap((n: any) => (n.tees || []).map((x: any) => String(x.name))))];
     const rows = (f: (n: any, i: number) => number | null): H[] => nines.flatMap((n: any) => Array.from({ length: 9 }, (_, i) => ({ num: i + 1, nine: n.name, par: n0(n.par?.[i]), si: n0(n.si?.[i]), yards: f(n, i) })));
-    return { name: String(d.name || ""), holes: rows(() => null), tees: names.map((nm) => ({ name: nm, holes: rows((n, i) => n0((n.tees || []).find((x: any) => String(x.name) === nm)?.yards?.[i])) })), defaultTee: names[0] || null };
+    return { name: String(d.name || ""), holes: rows(() => null), tees: names.map((nm) => ({ name: nm, ...((d.pairs || []).some((p: any) => p.tee === nm) ? { pairs: d.pairs.filter((p: any) => p.tee === nm).map(({ tee: _t, ...p }: any) => p) } : {}), holes: rows((n, i) => n0((n.tees || []).find((x: any) => String(x.name) === nm)?.yards?.[i])) })), defaultTee: names[0] || null };
   }
-  const row = (h: any): H => ({ num: h.num, nine: h.nine ?? null, par: n0(h.par), si: n0(h.si), yards: n0(h.yards), ...(h.byCat ? { byCat: h.byCat } : {}) });
-  const tees = (d.tees || []).map((x: any) => ({ name: String(x.name), ...(x.rating != null ? { rating: x.rating } : {}), ...(x.slope != null ? { slope: x.slope } : {}), ...(x.ratings ? { ratings: x.ratings } : {}), holes: (x.holes || []).map(row) }));
-  return { name: String(d.name || ""), holes: (d.holes || []).map(row), tees, defaultTee: d.defaultTee || tees[0]?.name || null };
+  const row = (h: any): H => ({ num: h.num, nine: h.nine ?? null, par: n0(h.par), si: n0(h.si), yards: n0(h.yards), ...(h.byCat ? { byCat: h.byCat } : {}), ...(h.alt ? { alt: h.alt } : {}) });
+  const tees = (d.tees || []).map((x: any) => ({ name: String(x.name), ...(x.rating != null ? { rating: x.rating } : {}), ...(x.slope != null ? { slope: x.slope } : {}), ...(x.ratings ? { ratings: x.ratings } : {}), ...(x.printed ? { printed: x.printed } : {}), holes: (x.holes || []).map(row) }));
+  const read: ReadCard = { name: String(d.name || ""), holes: (d.holes || []).map(row), tees, defaultTee: d.defaultTee || tees[0]?.name || null, ...(d.rowsOpen?.length ? { rowsOpen: d.rowsOpen } : {}) };
+  if (!sameNineTwice(read)) return read; // an 18-column card of a nine-hole course: nine holes, and what is printed for 18 kept as that
+  const f = foldTwice(read); return { ...f, holes: f.holes.map(row), tees: f.tees.map((t) => ({ ...t, holes: t.holes.map(row) })), twice: true };
 }

@@ -29,7 +29,8 @@ async function wsRound(code, drive) {
   const ws = res.webSocket; const inbox = [];
   ws.accept(); ws.addEventListener("message", (e) => { try { inbox.push(JSON.parse(e.data)); } catch { /* */ } });
   await sleep(20);
-  await drive(ws, inbox);
+  const before = inbox.length; await drive(ws, inbox);
+  for (let i = 0; i < 40 && inbox.length === before; i++) await sleep(10); // the answer takes longer on a busy machine; where none comes, this is how long silence is listened to
   await sleep(20);
   try { ws.close(); } catch { /* */ }
   return inbox;

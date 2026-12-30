@@ -2107,7 +2107,8 @@ export class CourseCatalog implements DurableObject {
           src = e.previous;
         }
         const tl = Array.isArray(src.tees) ? src.tees : [];
-        const iss = validateCard({ holes: src.holes, tees: tl, defaultTee: src.defaultTee }, { complete: mode === "replace" });
+        // (a box that prints two pars is kept as it is printed: the card can be stored, and is not verified until somebody says which is played)
+        const iss = validateCard({ holes: src.holes, tees: tl, defaultTee: src.defaultTee }, { complete: mode === "replace" }).filter((i) => i.code !== "par-choice");
         if (iss.length) return Response.json({ ok: false, error: "replacement-invalid", issues: iss.slice(0, 40) });
         holes = src.holes; tees = tl; defaultTee = src.defaultTee || null;
         // a replacement / an earlier card states its own unit when it has one; otherwise the recorded unit stays
@@ -2168,14 +2169,22 @@ export class CourseCatalog implements DurableObject {
           const row = ck ? base.map((h: any) => ({ num: h.num, nine: h.nine, si: h.byCat?.[ck]?.si ?? null })) : base;
           const bad = siRowIssues(row, false);
           if (bad.length) return Response.json({ ok: false, error: "si-not-permutation", tee: tn, issues: bad });
+          if (ck && row.some((h: any) => h.si == null)) return Response.json({ ok: false, error: "row-incomplete", tee: tn, category: ck }); // half a women's index row would mix two rankings
         }
         // A tee's printed course rating and slope (a women's pair beside it where the card prints one). null takes a value away.
         for (const e of (Array.isArray(b.ratings) ? b.ratings : []).slice(0, 32)) {
           const t = tees.find((x) => x.name === e?.tee); if (!t) return Response.json({ ok: false, error: "no-such-tee", tee: e?.tee });
-          const w = e.category === "F", at = w ? { ...(t.ratings?.F || {}) } : t;
-          for (const f of ["rating", "slope"] as const) { if (e[f] === undefined) continue; const v = e[f] === null ? null : Number(e[f]); if (v != null && !(f === "rating" ? v >= 25 && v <= 85 && Math.abs(v * 10 - Math.round(v * 10)) < 1e-6 : Number.isInteger(v) && v >= 55 && v <= 155)) return Response.json({ ok: false, error: "bad-rating", tee: t.name, field: f }, { status: 400 });
-            if ((at[f] ?? null) !== v) { changes.push({ field: f, tee: t.name, ...(w ? { category: "F" } : {}), from: at[f] ?? null, to: v }); at[f] = v; } }
-          if (w) { const { F: _f, ...o } = t.ratings || {}; t.ratings = at.rating != null || at.slope != null ? { ...o, F: at } : o; if (!Object.keys(t.ratings).length) delete t.ratings; }
+          // where it is printed for: the tee itself, two of the card's nines together (e.nines), or a nine-hole course played twice (e.twice)
+          const nk = (l: any[]) => l.map(String).sort().join("|"), pair = Array.isArray(e.nines) && e.nines.length === 2 && e.nines[0] !== e.nines[1] && e.nines.every((x: any) => holes.some((h) => h.nine === x)) ? e.nines.map(String) : null, twice = e.twice === true && holes.length === 9, part = pair ? pair.join(" + ") : twice ? "18 holes" : null;
+          if ((e.nines && !pair) || (e.twice && !twice)) return Response.json({ ok: false, error: "bad-rating", tee: t.name }, { status: 400 });
+          const own: any = pair ? { nines: pair, ...((t.pairs || []).find((x: any) => nk(x.nines) === nk(pair)) || {}) } : twice ? { ...(t.twice || {}) } : t;
+          const w = e.category === "F", at = w ? { ...(own.ratings?.F || {}) } : own;
+          for (const f of ["rating", "slope"] as const) { if (e[f] === undefined) continue; const v = e[f] === null ? null : Number(e[f]); if (v != null && !(f === "rating" ? v >= (part ? 50 : 25) && v <= 85 && Math.abs(v * 10 - Math.round(v * 10)) < 1e-6 && !(holes.length === 9 && !part && v >= 50) : Number.isInteger(v) && v >= 55 && v <= 155)) return Response.json({ ok: false, error: "bad-rating", tee: t.name, field: f, ...(f === "rating" && holes.length === 9 && !part && Number(v) >= 50 ? { nine: true } : {}) }, { status: 400 });
+            if ((at[f] ?? null) !== v) { changes.push({ field: f, tee: t.name, ...(part ? { part } : {}), ...(w ? { category: "F" } : {}), from: at[f] ?? null, to: v }); at[f] = v; } }
+          if (w) { const { F: _f, ...o } = own.ratings || {}; own.ratings = at.rating != null || at.slope != null ? { ...o, F: at } : o; if (!Object.keys(own.ratings).length) delete own.ratings; }
+          const bare = own.rating == null && own.slope == null && !own.ratings;
+          if (pair) { const rest = (t.pairs || []).filter((x: any) => nk(x.nines) !== nk(pair)); t.pairs = bare ? rest : [...rest, own]; if (!t.pairs.length) delete t.pairs; }
+          else if (twice) { if (bare) { delete own.rating; delete own.slope; } t.twice = own; if (!Object.keys(own).length) delete t.twice; }
         }
         if (wantUnit !== undefined && wantUnit !== unit) { changes.push({ field: "unit", from: unit, to: wantUnit }); unit = wantUnit; }
         if (!changes.length && !b.verify) return Response.json({ ok: false, error: "no-change" });

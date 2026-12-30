@@ -7214,8 +7214,17 @@ button.sim-cell { cursor: pointer; }
 .sce-tbl .ch { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); font-weight: 700; }
 .sce-tbl tr.bad select { border-color: var(--error); box-shadow: inset 0 0 0 1px var(--error); }
 .sce-dot { display: inline-block; width: 6px; height: 6px; margin-left: 4px; border-radius: 50%; background: var(--pine); vertical-align: middle; }
-.sce-solo { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
-.sce-solo input { width: 20px; height: 20px; }
+.sce-scope > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; font-size: 14px; color: var(--mut); list-style: none; } .sce-scope > summary::-webkit-details-marker { display: none; }
+.sce-scope > summary b { color: var(--ink); font-weight: 700; min-width: 0; overflow-wrap: anywhere; } .sce-scope > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 4px 3px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); } .sce-scope[open] > summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+.sce-scope > .ghostbtn { display: inline-flex; align-items: center; gap: 6px; width: auto; margin-top: 8px; }
+.sce-seg { display: inline-flex; align-self: flex-start; justify-self: start; width: fit-content; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); }
+.sce-seg button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; font-size: 14px; }
+.sce-seg button.on { background: var(--card); box-shadow: 0 0 0 1px var(--pine); font-weight: 700; }
+.sce-also { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--mut); }
+.sce-also button { min-height: 44px; min-width: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; }
+.sce-also button.on { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); font-weight: 700; }
+.sce-tbl input.two { font-size: 14px; padding: 0 4px; } .sce-tbl select.open { border-color: var(--warn); }
+.sce-prt { display: block; font-weight: 500; font-size: 12px; color: var(--mut); }
 .sce-acts { display: flex; flex-wrap: wrap; gap: 10px; }
 .sce-acts button { min-height: 44px; }
 .sce-note { display: flex; gap: 8px; margin: 0; font-size: 14px; color: var(--ink); }

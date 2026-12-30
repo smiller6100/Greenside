@@ -8,8 +8,10 @@
 //   authority   the catalog's record of the course, when the round is on that record's card (the round's own tee row
 //               equals the catalog's). Otherwise the round's own tee list (a scanned / typed / edited card is the
 //               round's card, exactly as its course row already is). A test-course round reads its own tees only.
+//   nines       two nines of a larger course are put together for the round, so the round's own tee list (each tee with its own par, stroke
+//               index and women's row for this pair) is the card; the catalog holds the nines apart.
 //   never       refused: an everyday round always starts. A choice that cannot be resolved (a tee or category the
-//               card does not print, a composed layout) is dropped and that golfer plays the round's card.
+//               card does not print) is dropped and that golfer plays the round's card.
 //   competitions (outing / league / tournament) carry ONE tee and category per round, checked by the competition
 //               gate (worker/compGate.ts); a per-golfer choice is never accepted there.
 import { resolveTeeCard, cleanCat, type TeeCard } from "../src/lib/teeCat";
@@ -44,12 +46,12 @@ export async function applyTeeCards(cfg: any, compcheck: ((body: any) => Promise
   for (const w of want) { delete w.p.tee; delete w.p.cat; }
   const composed = cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length > 0);
   const differs = want.filter((w) => w.tee && (w.tee !== roundTee || (w.cat || null) !== (roundCat || null)));
-  if (!course.length || !roundTee || composed || (!roundCat && !differs.length)) { delete cfg.teeCategory; return; }
+  if (!course.length || !roundTee || (!roundCat && !differs.length)) { delete cfg.teeCategory; return; }
   const played = course.map((h) => ({ num: Number(h.num), nine: h.nine || null }));
   const picks = [{ tee: roundTee, category: null }, { tee: roundTee, category: roundCat }, ...differs.map((w) => ({ tee: w.tee, category: w.cat }))];
   // The catalog is the authority only when this round is on its card (the tee's own row is the catalog's row).
   let cat: (TeeCard | null)[] | null = null;
-  if (compcheck && cfg.courseSource !== "custom" && (cfg.courseId || cfg.courseName)) {
+  if (compcheck && !composed && cfg.courseSource !== "custom" && (cfg.courseId || cfg.courseName)) {
     let r: any = null;
     try { r = await compcheck({ courseId: cfg.courseId || null, name: cfg.courseName || "", where: cfg.courseWhere || "", teeName: roundTee, category: null, picks, played }); } catch { r = null; }
     const base = r && r.found === true && !r.sandbox && !r.needsReview && Array.isArray(r.picked) ? r.picked[0] : null;

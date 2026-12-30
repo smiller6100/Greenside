@@ -1,0 +1,30 @@
+// A club's own card, written down as the lines it prints (worker/fixtures/club_cards/*.json), as the card GS2 stores. PURE. Which tees a par or handicap line
+// belongs to is decided by cardScope alone, the same rules a scan goes through; nothing here knows any course.
+import { applyChoices, applyRows, splitShared, type Line } from "./cardScope.ts";
+
+export type ClubTee = { name: string; yards: string; printed?: any; rating?: number; slope?: number; ratingW?: number; slopeW?: number };
+export type ClubLayout = { name: string; lines: (Omit<Line, "values"> & { values?: string })[]; tees: ClubTee[] };
+export type ClubCard = { id: string; name: string; town?: string; url: string; kind?: string; dated?: string; layouts: ClubLayout[]; separate?: boolean; hold?: string;
+  pairs?: { nines: string[]; tee: string; rating: number; slope: number; ratingW?: number; slopeW?: number }[]; twice?: { si: number[]; tot: Record<string, number> } };
+const nums = (s: string) => s.trim().split(/\s+/).map(Number);
+const rate = (t: { rating?: number; slope?: number; ratingW?: number; slopeW?: number }) => ({ ...(t.rating != null ? { rating: t.rating, slope: t.slope } : {}), ...(t.ratingW != null ? { ratings: { F: { rating: t.ratingW, slope: t.slopeW } } } : {}) });
+
+export function clubCard(c: ClubCard): { card: { holes: any[]; tees: any[]; defaultTee: string }; open: string[] } {
+  const parts = c.layouts.map((l) => {
+    const n = nums(l.tees[0].yards).length, lines = l.lines.map((x) => ({ ...x, ...(x.values ? { values: nums(x.values) } : {}) })) as Line[];
+    const all = splitShared(l.tees.map((t) => { const y = nums(t.yards); return { name: t.name, src: t, holes: Array.from({ length: n }, (_, i) => ({ num: i + 1, ...(l.name ? { nine: l.name } : {}), par: 0, si: 0, yards: y[i] || 0 })) }; }), lines);
+    const open = applyRows(all, lines); applyChoices(all, lines); return { all, open };
+  });
+  const tees = parts[0].all.map((t) => {
+    const mine = parts.map((p) => p.all.find((x) => x.name === t.name)!), holes = mine.flatMap((x) => x.holes || []).map((h: any) => ({ ...h, par: h.par || null, si: h.si || null, yards: h.yards || null }));
+    const total = holes.every((h: any) => h.yards) ? holes.reduce((s: number, h: any) => s + h.yards, 0) : null, base = { name: t.name, holes, ...(total ? { total } : {}), ...(parts.length === 1 && t.src.printed ? { printed: t.src.printed } : {}) };
+    if (c.twice) return { ...base, twice: { ...rate(t.src), si: c.twice.si, ...(c.twice.tot[t.name] ? { printed: { tot: c.twice.tot[t.name] } } : {}) } };
+    const pairs = (c.pairs || []).filter((p) => p.tee === t.name).map((p) => ({ nines: p.nines, ...rate(p) }));
+    return { ...base, ...rate(t.src), ...(pairs.length ? { pairs } : {}) };
+  });
+  // the card opens on the middle tee that has everything
+  const len = [...tees].sort((a: any, b: any) => (b.total || 0) - (a.total || 0)), whole = len.filter((t) => t.holes.every((h: any) => h.par && h.si && h.yards)), from = whole.length ? whole : len, def = from[Math.floor((from.length - 1) / 2)];
+  return { card: { holes: def.holes.map(({ byCat: _b, ...h }: any) => ({ ...h })), tees, defaultTee: def.name }, open: parts.flatMap((p) => p.open) };
+}
+/** One facility with courses of its own ("White Birch", "Blue Spruce"): each is a course, chosen on its own. */
+export const clubCourses = (c: ClubCard): ClubCard[] => (c.separate ? c.layouts.map((l) => ({ ...c, name: `${c.name} \u2014 ${l.name}`, layouts: [{ ...l, name: "" }] })) : [c]);

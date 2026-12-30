@@ -1,6 +1,6 @@
 import { holesFor } from "./teeCat.ts";
 // ---- Types ----
-export interface Hole { num: number; par: number; yards: number; si: number; nine?: string }
+export interface Hole { num: number; par: number; yards: number; si: number; nine?: string; alt?: { par?: number[]; yards?: number[] } /* both printed values of one box */; byCat?: Record<string, { par?: number; si?: number }> }
 export interface Player { id: string; name: string; hcp: number; hcpSet?: boolean; group?: string; tee?: string; cat?: string }
 // Tee categories — a golfer on another tee or scoring category (women's par / stroke index on a shared tee) is scored
 // on THEIR card: the server-resolved rows in state.playerCards (worker/teeCards.ts), aligned to state.course.

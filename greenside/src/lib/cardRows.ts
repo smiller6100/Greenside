@@ -2,9 +2,12 @@
 export const numArr = (a: any): number[] => (Array.isArray(a) ? a.map((v) => Number(v) || 0) : []);
 export const clampPar = (p: number) => (Number.isInteger(p) && p >= 3 && p <= 6 ? p : 0); // P11-A: an unreadable par is unknown (0), never 4
 
+/** A whole stroke index row: 1 to n, or on nine holes the odd or the even numbers of an eighteen (7 9 5 15 3 13 11 1 17). */
+export const isSiRow = (a: number[], n: number): boolean => a.length === n && new Set(a).size === n && a.every((v) => Number.isInteger(v) && v >= 1) && (a.every((v) => v <= n) || (n === 9 && a.every((v) => v <= 18 && v % 2 === a[0] % 2)));
+
 export type Kind = "par" | "yards" | "si" | "score";
 /** One value of one hole, or unknown. */
-const cell = (k: Kind, v: number, n: number): number => (k === "par" ? clampPar(v) : Number.isInteger(v) && (k === "si" ? v >= 1 && v <= n : k === "score" ? v >= 1 && v <= 20 : v >= 30 && v <= 800) ? v : 0);
+const cell = (k: Kind, v: number, n: number): number => (k === "par" ? clampPar(v) : Number.isInteger(v) && (k === "si" ? v >= 1 && v <= Math.max(n, 18) /* a nine can print the odd or the even numbers of an eighteen */ : k === "score" ? v >= 1 && v <= 20 : v >= 30 && v <= 800) ? v : 0);
 /** Too much for any hole, and what a nine adds up to: only looked at where a card prints a subtotal. */
 const nineSum = (k: Kind, v: number) => v >= (k === "par" ? 24 : k === "yards" ? 1000 : 27);
 export interface Placed { cells: number[]; out?: number; in?: number; tot?: number; sure: boolean; weak?: boolean }

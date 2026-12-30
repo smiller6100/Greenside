@@ -28,7 +28,7 @@ import { League } from "./League";
 import { CupEvent } from "./CupEvent";
 import { AccountCred } from "./AccountCred";
 import { RateLimit, rateLimited, rateOver } from "./ratelimit";
-import { addExtras, buildCard, buildNines, extrasPrompt, extrasSchema, placeRow, reconcileSI, siReadings } from "./scanCard";
+import { addExtras, addPairs, buildCard, buildNines, extrasPrompt, extrasSchema, pairsPrompt, pairsSchema, placeRow, reconcileSI, siReadings } from "./scanCard";
 import { OSM_ID, hmStitch, lostOuter, osmCard, osmHit, osmQueries, osmWhy, otherCourses, outlineBox, type OsmHit } from "./osmCourse";
 import { Organization } from "./Organization";
 import { deriveGeom } from "./holeMerge";
@@ -57,6 +57,7 @@ import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
 import { projectDisplayMap, displayStateOf, displayMarkerHoles, displayCourseKey, layoutLabel, type DisplayCourseRef } from "./displayCourse"; // DISPLAY-B
 import { guestTag, validCoord, PIN_RATES } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
+import { isMapped, isPlayable } from "../src/lib/courseReady"; // the four words for how ready a course is
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi, syncTournamentHistory } from "./tournamentRoutes";
 import { goneRes, handleCompDelete, healIndex, listRefusal } from "./compDelete"; // P15-E
@@ -2072,7 +2073,7 @@ const app = {
           const siPrompt =
             `Look ONLY at the single row on this golf scorecard labelled Handicap, Hcp, HDCP, H.C.P, S.I., SI, Index or Stroke. ` +
             `Return STRICT JSON only: {"handicap":[${nH} numbers]} — the stroke-index rank for holes 1 to ${nH} in order, left to right. ` +
-            `It is a difficulty ranking where the numbers 1 to ${nH} EACH APPEAR EXACTLY ONCE. Read each cell carefully, column by column. ` +
+            `It is a difficulty ranking where no number appears twice: ${nH === 9 ? "the numbers 1 to 9, or only odd or only even numbers up to 18" : `the numbers 1 to ${nH} EACH APPEAR EXACTLY ONCE`}. Read each cell carefully, column by column. ` +
             `Ignore the Par row, every yardage row, the course name and the OUT / IN / TOTAL columns. Return only the JSON.`;
           const siSchema = { type: "object", properties: { handicap: { type: "array", items: { type: "number" } } }, required: ["handicap"] };
           const readHcp = async (runner: (p: string, s?: any) => Promise<string>) => {
@@ -2091,6 +2092,9 @@ const app = {
             if (si.every((v) => v > 0)) delete best.payload.siUnread; else best.payload.siUnread = true;
           }
           addExtras(best.payload, [e1, e2]);
+        } else if (wantNines && best.payload?.nines?.length > 1) { // the ratings of two nines together, read twice like the other printed values
+          const read = async (runner: (p: string, s?: any) => Promise<string>) => { try { return extractJson(await runner(pairsPrompt, pairsSchema)); } catch { return null; } };
+          addPairs(best.payload, await Promise.all([read(runScout), read(runMoondream)]));
         }
         return Response.json(best.payload);
       } catch (e: any) {
@@ -2701,7 +2705,7 @@ const app = {
         if (action === "status") { const j = await getJob(); if (!Array.isArray(j?.rows)) return Response.json({ status: "idle", states, build: BUILD });
           // each course as GS2 has it now: a record made from this list, or by a golfer, since it was read
           const now: any[] = ((await (await catalog(env).fetch("https://do/adminlist")).json()) as any).courses || [], byId = new Map(now.map((c) => [c.id, c])), byExt = new Map(now.filter((c) => c.ext?.osm).map((c) => [`osm_${c.ext.osm}`, c]));
-          const rows = j.rows.map((r: any) => { const c = byExt.get(r.id) || (r.cid ? byId.get(r.cid) : null); const { cid: _c, card: _k, conf: _f, ...x } = r; if (!c) return x; const done = c.card.level === "complete" || c.card.level === "verified"; return { ...x, cid: c.id, ...(done ? { card: 1 } : {}), ...(c.card.verified ? { conf: 1 } : {}), ...(c.draft ? { draft: 1 } : c.archived ? { off: 1 } : {}), ...(c.map.status === "verified" || c.map.status === "complete" ? { map: 1 } : {}), ...(c.plays ? { plays: c.plays } : {}) }; });
+          const rows = j.rows.map((r: any) => { const c = byExt.get(r.id) || (r.cid ? byId.get(r.cid) : null); const { cid: _c, card: _k, conf: _f, map: _m, mapConf: _n, ...x } = r; if (!c) return x; const done = isPlayable(c); return { ...x, cid: c.id, ...(done ? { card: 1 } : {}), ...(c.card.verified ? { conf: 1 } : {}), ...(c.draft ? { draft: 1 } : c.archived ? { off: 1 } : {}), ...(isMapped(c) ? { map: 1 } : {}), ...(c.map.status === "verified" ? { mapConf: 1 } : {}), ...(c.plays ? { plays: c.plays } : {}) }; });
           return show({ ...j, rows }, { rows, states }); }
         if (action === "cancel") { const j = await getJob(); if (j && j.status === "running") { j.status = "stopped"; await putJob(j); } return show(j); }
         if (action === "resume" && post) { const j = await getJob(); if (!Array.isArray(j?.rows)) return show(null); for (const r of j.rows) if (r.st === "failed" && r.half) r.tries = 0; j.status = "running"; await putJob(j); return show(j); }

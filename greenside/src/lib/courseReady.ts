@@ -26,6 +26,18 @@ export const placeStep = (at: { lat?: number | null; lng?: number | null }): Ste
 /** The next thing to do, or null when all three are done. */
 export const nextStep = (steps: Step[]): Step | null => steps.find((s) => s.state !== "done") || null;
 
+/** How ready a course is, in four words. The map and the scorecard are judged apart: a valid scorecard is playable with no map (scores, no GPS), and a
+ *  whole map without a valid scorecard is mapped, never playable.
+ *    discovered  GS2 knows the course and its place     mapped    every hole of the scorecard has a usable map
+ *    playable    the scorecard is whole and nothing on it is in doubt     verified  a person confirmed both */
+export type Stage = "discovered" | "mapped" | "playable" | "verified";
+export const STAGE_LABEL: Record<Stage, string> = { discovered: "Discovered", mapped: "Mapped", playable: "Playable", verified: "Verified" };
+type Ready = { card: { level?: string | null }; map: { status?: string | null; assoc?: string | null } };
+export const isMapped = (c: Ready) => (c.map.status === "complete" || c.map.status === "verified") && c.map.assoc !== "mismatch";
+export const isPlayable = (c: Ready) => c.card.level === "complete" || c.card.level === "verified";
+export const isVerified = (c: Ready) => c.card.level === "verified" && c.map.status === "verified" && c.map.assoc !== "mismatch";
+export const courseStage = (c: Ready): Stage => (isVerified(c) ? "verified" : isPlayable(c) ? "playable" : isMapped(c) ? "mapped" : "discovered");
+
 /** What is known of a course that is on OpenStreetMap only, in four words. */
 export const OSM_SAY: Record<string, [string, string]> = { complete: ["Every hole on the map", "ok"], layouts: ["Several layouts on the map", "ok"], partial: ["Part of the holes on the map", "warn"], none: ["Only the outline on the map", ""] };
 export const osmSay = (r: { geo?: string | null; holes?: number; whole?: boolean }): [string, string] | null => (r.geo && OSM_SAY[r.geo] ? OSM_SAY[r.geo] : r.holes === undefined ? null : r.whole ? OSM_SAY.complete : r.holes ? [`${r.holes} holes on the map`, r.holes >= 9 ? "ok" : "warn"] : OSM_SAY.none);

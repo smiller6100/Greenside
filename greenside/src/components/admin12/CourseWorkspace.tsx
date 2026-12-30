@@ -9,7 +9,7 @@ import More from "./More";
 import { askConfirm } from "../ui/ask9";
 import { ActivityList, go, type Row } from "./shared";
 import { cardLevel } from "../../lib/cardLevel";
-import { cardStep, mapStep, placeStep, nextStep, type Step } from "../../lib/courseReady";
+import { cardStep, courseStage, mapStep, placeStep, nextStep, STAGE_LABEL, type Step } from "../../lib/courseReady";
 
 export type From = { to: string; label: string; state?: string } | null;
 const TABS: [string, string][] = [["overview", "Overview"], ["scorecard", "Scorecard"], ["map", "Map"]];
@@ -41,6 +41,7 @@ export default function CourseWorkspace({ id, tab, row, adminKey, onChanged, lin
   const lvl = qa ? cardLevel({ holes: qa.cardFull?.holes, tees: qa.cardFull?.tees, verified: !!qa.course?.verified, status: qa.trust?.status, doubt: (qa.trust?.holes || []).filter((h: any) => h.status === "suspect").map((h: any) => h.num), scan: qa.scanIssues || 0 }) : null;
   const card = qa?.cardFull?.holes || [], nines = new Set(card.map((h: any) => h.nine || "")).size > 1, want = nines ? [] : card.map((h: any) => Number(h.num)), drawn = mv?.draft?.holes?.length ? mv.draft.holes : mv?.saved?.map?.holes?.length ? mv.saved.map.holes : mv?.live?.holes || [];
   const steps: Step[] = qa && lvl ? [placeStep({ lat: qa.course?.lat, lng: qa.course?.lng }), cardStep(lvl.level, lvl.missing, card.length, !!qa.cardDraft), mv ? mapStep(drawn, want, { mismatch: !mv.draft && (mv.assoc?.status === "mismatch" || row?.map?.assoc === "mismatch"), verified: !!mv.saved?.verified && !mv.draft, draft: !!mv.draft, live: !mv.draft && !mv.saved }) : { id: "map", label: "Map", state: "part", say: "The map could not be loaded." }] : [];
+  const mapDone = steps[2]?.state === "done" && !mv?.draft, stage = lvl && steps.length ? courseStage({ card: { level: lvl.level }, map: { status: mapDone ? (mv?.saved?.verified ? "verified" : "complete") : "none" } }) : null;
   const todo = nextStep(steps), ready = steps.length > 0 && steps[0].state === "done" && lvl!.level !== "attention", off = (qa?.yardageAlerts || []).filter((a: any) => a.level === "alert"), src = Object.keys(qa?.sources || {}).map((k) => (k === "osm" ? "OpenStreetMap" : k)), at = `course/${id}`, tail = fromQ ? `?from=${encodeURIComponent(fromQ)}` : "", show = tab === "history" ? "overview" : tab;
   const goStep = (s: Step) => go(s.id === "card" ? `${at}/scorecard${tail}` : `${at}/map${tail}`);
   const back = from || { to: "courses", label: "Course Database" };
@@ -57,7 +58,7 @@ export default function CourseWorkspace({ id, tab, row, adminKey, onChanged, lin
         {!qa && !msg && <p className="hint left"><span className="spin xs" /> Loading the course…</p>}
         {qa && <>
           <div className="cda-panel cws-steps">
-            <div className="cws-top"><span className={`cda-chip ${draft || archived ? "" : "ok"}`} data-testid="cws-state">{archived ? "Archived" : draft ? "Not published" : "Published"}</span>
+            <div className="cws-top"><span className="cda-chips"><span className={`cda-chip ${draft || archived ? "" : "ok"}`} data-testid="cws-state">{archived ? "Archived" : draft ? "Not published" : "Published"}</span>{stage && <span className={`cda-chip ${stage === "verified" || stage === "playable" ? "ok" : ""}`} data-testid="cws-stage" data-stage={stage}>{STAGE_LABEL[stage]}</span>}</span>
               <More id="cws-more" label="Course actions" items={[{ label: "Rename", icon: <Pencil size={16} aria-hidden />, on: () => { setName(title); setWhere(place); setEdit(true); } }, { label: archived ? "Restore" : "Archive", icon: archived ? <ArchiveRestore size={16} aria-hidden /> : <Archive size={16} aria-hidden />, on: () => void archive(), bad: !archived }]} /></div>
             {edit && <div className="cda-rename">
               <input className="admin-pw" value={name} onChange={(e) => setName(e.target.value)} placeholder="Course name" aria-label="Course name" /><input className="admin-pw" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="City, State" aria-label="City and state" />

@@ -19,6 +19,7 @@ import More from "../components/admin12/More";
 import Issues from "../components/admin12/Issues"; // P16
 import SystemPanel from "../components/admin12/SystemPanel"; // GAP-4h
 import { Chips, Tile, ActivityList, OP_LABEL, when, go, type Row } from "../components/admin12/shared";
+import { courseStage, isMapped, isPlayable, isVerified } from "../lib/courseReady";
 import { askConfirm } from "../components/ui/ask9";
 import { adminSessionEnd, adminKeyGet, adminKeySet, adminKeyClear, adminAccess, adminSignIn, adminWhoGet, adminWhoClear, type AdminAccess, type AdminWho } from "../lib/adminSession";
 
@@ -26,7 +27,10 @@ import { adminSessionEnd, adminKeyGet, adminKeySet, adminKeyClear, adminAccess, 
 const NAV: [string, string, any, string][] = [["", "Find a Course", Search, "Find"], ["courses", "Course Database", Database, "Database"], ["review", "Needs Review", ClipboardCheck, "Review"], ["imports", "Statewide Imports", DownloadCloud, "Statewide"]];
 const FILTERS: [string, string, (c: Row) => boolean][] = [
   ["all", "All", (c) => !c.archived],
-  ["playable", "Complete scorecard and map", (c) => !c.archived && !c.draft && (c.card.level === "complete" || c.card.level === "verified") && (c.map.status === "complete" || c.map.status === "verified") && c.map.assoc !== "mismatch"],
+  ["discovered", "Discovered", (c) => !c.archived && courseStage(c) === "discovered"],
+  ["mapped", "Mapped", (c) => !c.archived && isMapped(c)],
+  ["playable", "Playable", (c) => !c.archived && isPlayable(c)],
+  ["both", "Verified", (c) => !c.archived && isVerified(c)],
   ["draft", "Not published", (c) => c.draft],
   ["review", "Needs attention", (c) => !c.archived && c.review.length > 0],
   ["mismatch", "Map does not match", (c) => !c.archived && c.map.assoc === "mismatch"],

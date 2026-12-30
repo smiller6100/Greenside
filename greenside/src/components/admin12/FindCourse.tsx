@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, X, ChevronRight, Plus } from "lucide-react";
 import { Chips, go, type Row } from "./shared";
-import { osmSay } from "../../lib/courseReady";
+import { isPlayable, osmSay } from "../../lib/courseReady";
 
 export default function FindCourse({ adminKey, list, counts, onChanged }: { adminKey: string; list: Row[] | null; counts: any; onChanged: () => void }) {
   const H = { "x-admin-key": adminKey, "content-type": "application/json" };
@@ -56,7 +56,7 @@ export default function FindCourse({ adminKey, list, counts, onChanged }: { admi
       {!d && drafts.length > 0 && <><h2>Not published yet</h2><div className="cda-list" role="list" data-testid="find-drafts">{drafts.map((c) => <button key={c.id} role="listitem" className="cda-row" data-course={c.id} onClick={() => go(`course/${c.id}/overview?from=find`)}><span className="cda-row-main"><b>{c.name}</b><span className="cda-row-sub">{[c.where, c.holes ? c.layout : ""].filter(Boolean).join(" · ")}</span></span><Chips c={c} /><ChevronRight size={18} className="cda-row-go" aria-hidden /></button>)}</div></>}
       {!d && counts && <div className="cda-tiles fnd-sum">
         <button className="cda-tile" onClick={() => go("courses")}><b>{counts.courses}</b><span>Courses in GS2</span></button>
-        <button className="cda-tile" onClick={() => go("courses?f=playable")}><b>{(list || []).filter((c) => !c.archived && !c.draft && (c.card.level === "complete" || c.card.level === "verified") && (c.map.status === "complete" || c.map.status === "verified") && c.map.assoc !== "mismatch").length}</b><span>Complete scorecard and map</span></button>
+        <button className="cda-tile" onClick={() => go("courses?f=playable")}><b>{(list || []).filter((c) => !c.archived && isPlayable(c)).length}</b><span>Playable</span></button>
         <button className={`cda-tile ${counts.needsReview ? "warn" : ""}`} onClick={() => go("review")}><b>{counts.needsReview}</b><span>Need review</span></button>
       </div>}
     </div>

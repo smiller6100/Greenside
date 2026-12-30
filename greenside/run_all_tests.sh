@@ -193,6 +193,11 @@ bundle worker/providerCards.ts     provider_cards_bundle.mjs
 bundle worker/osmCourse.ts         worker/osmcourse_bundle.mjs
 bundle worker/scanCard.ts          worker/scancard_bundle.mjs
 bundle src/lib/courseSetup.ts       worker/coursesetup_bundle.mjs
+bundle src/lib/cardScope.ts         worker/cardscope_bundle.mjs
+bundle src/lib/courseReady.ts       worker/courseready_bundle.mjs
+bundle src/lib/clubCard.ts          worker/clubcard_bundle.mjs
+bundle src/lib/cardLevel.ts         worker/cardlevel_bundle.mjs
+bundle worker/cardValidate.ts        worker/cardvalidate_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
 bundle src/lib/account.ts           acct_bundle.mjs
 bundle src/lib/outbox.ts            outbox_bundle.mjs
@@ -523,6 +528,7 @@ run "Mapped shapes: whole lakes and rivers, islands, what is held back, saved an
 run "A state on OpenStreetMap, course by course: whole list, asked again, read only" "node" worker/state_survey_test.mjs
 run "Course builder: found or made by hand, drafts, filled from the map, published once" "node" worker/course_builder_test.mjs
 run "A photographed scorecard: every value read or unknown; link code; map cards and handicaps" "node" worker/scan_card_test.mjs
+run "Scorecard rows: a tee's own, the women's, two printed values, pairs of nines; 19 club cards" "node" worker/card_scope_test.mjs
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "P13 privacy across upgrade, the prepared rollback and forward recovery" "node" worker/p13_rollback_test.mjs
 run "P14 Ryder Cup golfers without a handicap" "node" worker/p14_cuphcp_test.mjs

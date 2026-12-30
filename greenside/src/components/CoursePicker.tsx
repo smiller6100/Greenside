@@ -7,6 +7,7 @@ import { recordCourse, recentlySearched, guestCourseCandidates, confirmGuestCour
 import { composeNines, ninesFromHoles, type Hole } from "../lib/golf";
 import { validateCard, geometryVsCard, type CardReport, type GeoReport } from "../lib/courseQA";
 import { assessCard } from "../lib/scorecardTrust"; // PAR9
+import { pairRating } from "../lib/cardScope"; // the rating two nines are printed with
 import { categoryOptions, defaultCategory, resolveTeeCard } from "../lib/teeCat"; // tee categories
 
 // R-SHARED-3 — ONE shared course picker for every place a golfer chooses a course:
@@ -52,8 +53,8 @@ export type CoursePick = {
 };
 export type CourseHit = { id: string; name: string; where: string; lat: number | null; lng: number | null; saved?: boolean; distance?: number };
 // One nine of a multi-nine (27-hole) course, in the raw per-nine shape Home's round setup and catalog save use.
-export type NineRaw = { name: string; par: number[]; si: number[]; tees: { name: string; yards: number[] }[] };
-export type ComposedTee = { name: string; total: number; holes: Hole[]; rating?: number | null; slope?: number | null };
+export type NineRaw = { name: string; par: number[]; si: number[]; tees: { name: string; yards: number[]; par?: (number | null)[]; si?: (number | null)[]; women?: { par: (number | null)[]; si: number[] | null }; alt?: any[]; pairs?: any[] }[] };
+export type ComposedTee = { name: string; total: number; holes: Hole[]; rating?: number | null; slope?: number | null; ratings?: Record<string, { rating: number; slope: number }> };
 
 type CourseHole = { num: number; par: number | null; si: number | null; nine?: string | null };
 // P11-3 — a tee carries its OWN holes (par, stroke index, hole numbers) when the card has them: women's tees and
@@ -97,33 +98,32 @@ export function ninesRawFromCatalog(data: any): NineRaw[] | null {
   const labels = new Set(rawHoles.map((h) => h.nine).filter(Boolean));
   if (labels.size < 2) return null;
   const grouped = ninesFromHoles(rawHoles as any);
-  const teesIn = (data.tees || []).map((t: any) => ({ name: t.name, holes: (t.holes || []).map((h: any) => ({ ...h })) }));
+  const teesIn = (data.tees || []).map((t: any) => ({ name: t.name, pairs: t.pairs, holes: (t.holes || []).map((h: any) => ({ ...h })) }));
   return grouped.map((g) => ({
     name: g.name,
     par: g.holes.map((h) => h.par),
     si: g.holes.map((h) => (h as any).si),
-    tees: teesIn.map((t: any) => ({ name: t.name, yards: t.holes.filter((h: any) => h.nine === g.name).map((h: any) => h.yards) })).filter((t: any) => t.yards.length === g.holes.length),
+    tees: teesIn.map((t: any) => { const th: any[] = t.holes.filter((h: any) => h.nine === g.name), w = th.length > 0 && th.every((h) => h.byCat?.F?.si >= 1); return { name: t.name, yards: th.map((h) => h.yards), par: th.map((h) => h.par), si: th.map((h) => h.si), ...(t.pairs ? { pairs: t.pairs } : {}), ...(th.some((h) => h.byCat?.F) ? { women: { par: th.map((h) => h.byCat?.F?.par ?? null), si: w ? th.map((h) => h.byCat.F.si) : null } } : {}), ...(th.some((h) => h.alt) ? { alt: th.map((h) => h.alt || null) } : {}) }; }).filter((t: any) => t.yards.length === g.holes.length),
   }));
 }
 
 // Compose the chosen nines (in play order) into one round course per tee: holes renumbered 1..N with a combined
 // stroke index (composeNines), per-tee yardages from each nine, and only the tee names every chosen nine has.
+// A tee keeps its own par and stroke index, its women's row, and the rating the card prints for that pair of nines.
 export function composeNineTees(raw: NineRaw[], pick: number[]): { tees: ComposedTee[]; teeName: string } {
-  const structNines = pick.map((i) => ({ name: raw[i].name, holes: raw[i].par.map((p, k) => ({ num: k + 1, par: Number(p) || 0, yards: 0, si: Number(raw[i].si[k]) || 0 })) }));
-  const composed = composeNines(structNines);
+  const at = (i: number, tn: string | null) => raw[i].tees.find((t) => t.name === tn), full = (l: any, n: number): any[] | null => (Array.isArray(l) && l.length === n && l.some((v) => Number(v) > 0) ? l : null);
+  const compose = (tn: string | null, women = false) => composeNines(pick.map((i) => { const t = at(i, tn), n = raw[i].par.length, par = full(t?.par, n) || raw[i].par, si = (women && t?.women?.si) || full(t?.si, n) || raw[i].si;
+    return { name: raw[i].name, holes: raw[i].par.map((_, k) => ({ num: k + 1, par: Number((women && t?.women?.par?.[k]) || par[k]) || 0, yards: Number(t?.yards[k]) || 0, si: Number(si[k]) || 0, ...(!women && t?.alt?.[k] ? { alt: t.alt[k] } : {}) })) }; }));
   const lists = pick.map((i) => raw[i].tees.map((t) => t.name));
   let names = lists[0] || [];
   for (const a of lists.slice(1)) names = names.filter((nm) => a.includes(nm));
   if (!names.length) names = lists[0] || ["Tees"];
   const composedTees = names.map((tn) => {
-    const holes = composed.map((h, k) => {
-      const ni = Math.floor(k / 9), hi = k % 9;
-      const tee = raw[pick[ni]].tees.find((t) => t.name === tn);
-      return { ...h, yards: tee ? (Number(tee.yards[hi]) || 0) : 0 };
-    });
-    return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes };
+    const own = compose(tn), w = pick.some((i) => at(i, tn)?.women) ? compose(tn, true) : null, holes = own.map((h, k) => (w && (w[k].par !== h.par || w[k].si !== h.si) ? { ...h, byCat: { F: { par: w[k].par, si: w[k].si } } } : h));
+    const src = at(pick[0], tn), two = pick.map((i) => raw[i].name), r = pairRating(src, two), f = pairRating(src, two, "F");
+    return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes, ...(r || {}), ...(f ? { ratings: { F: f } } : {}) };
   });
-  return { tees: composedTees.length ? composedTees : [{ name: "Tees", total: 0, holes: composed }], teeName: composedTees[0]?.name || "Tees" };
+  return { tees: composedTees.length ? composedTees : [{ name: "Tees", total: 0, holes: compose(null) }], teeName: composedTees[0]?.name || "Tees" };
 }
 
 // Which nines are being played, in play order (tap order). Shared by Home's course card and the import sheet.
@@ -410,7 +410,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     const ys = lh.map((h) => (ti ? ti.yardsByNum[h.num] : null));
     const yds = ys.length && ys.every((y) => typeof y === "number" && y > 0) ? ys.reduce((a: number, y) => a + (y || 0), 0) : null;
     const par = lh.length && lh.every((h) => h.par != null) ? lh.reduce((a, h) => a + (h.par || 0), 0) : null;
-    const rated = (holesFor(t.name).length === 9) || layout === "18";
+    const rated = holesFor(t.name).length === 9 ? !(Number(t.rating) >= 50) : layout === "18";
     return { yds, par, rs: rated && t.rating != null && t.slope != null ? `${t.rating}/${t.slope}` : null };
   };
 
@@ -424,8 +424,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       const raw = detail.nines;
       const { tees: ct } = composeNineTees(raw, ninePick);
       const teeC = ct.find((t) => t.name === tee) || ct[0];
-      const pars = ninePick.flatMap((i) => raw[i].par.map(validPar));
-      const allSi = ninePick.every((i) => raw[i].si.length === raw[i].par.length && raw[i].si.every((s) => Number.isInteger(s) && s >= 1 && s <= 9));
+      const pars = teeC ? teeC.holes.map((h) => validPar(h.par)) : [];
+      const allSi = ninePick.every((i) => { const own = raw[i].tees.find((x) => x.name === teeC?.name)?.si, l = own?.some((v) => Number(v) > 0) ? own : raw[i].si; return l.length === raw[i].par.length && l.every((v) => Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 9); });
       const composedSi = teeC ? teeC.holes.map((h) => h.si) : [];
       const yardsRaw = ninePick.flatMap((i) => { const t = raw[i].tees.find((x) => x.name === teeC?.name); return raw[i].par.map((_, k) => (t && typeof t.yards[k] === "number" && t.yards[k] > 0 ? t.yards[k] : null)); });
       const holeNums = pars.map((_, k) => k + 1);
@@ -433,7 +433,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
         id: detail.id, version: detail.version, name: detail.name, where: detail.where,
         holeNums, pars: pars.some((p) => p != null) ? pars : null, parsComplete: pars.length > 0 && pars.every((p) => p != null),
         si: allSi ? composedSi : null, yards: yardsRaw.some((y) => y != null) ? yardsRaw : null,
-        teeName: teeC?.name, rating: null, slope: null,   // a combo's rating/slope isn't in the catalog — never borrowed
+        teeName: teeC?.name, rating: teeC?.rating ?? null, slope: teeC?.slope ?? null,   // only what the card prints for this pair of nines; never one nine's, never another pair's
         layout: ninePick.length === 1 ? "9" : "nines", nines: ninePick.map((i) => raw[i].name), holes: holeNums.length,
         lat: detail.lat, lng: detail.lng, teeTotal: yardsRaw.every((y) => y != null) ? yardsRaw.reduce((a: number, y) => a + (y || 0), 0) : null,
         catalogTees: detail.raw?.tees || null, qa: qaSummary(),
@@ -458,7 +458,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     // A tee's rating/slope describes the WHOLE rated layout. It is valid for a full 18 or a natively-rated
     // nine, but NOT for a front/back nine carved out of an 18-hole course — don't present an 18-hole
     // rating/slope as a nine-hole rating/slope.
-    const ratingValid = layoutFinal === "18" || ordered.length === 9;
+    const ratingValid = layoutFinal === "18" || (ordered.length === 9 && !(Number(teeInfo?.rating) >= 50)); // (an 18-hole rating on a nine-hole card belongs to the nine played twice)
     // A chosen category brings ITS par, stroke index, rating and slope (the server checks them against the catalog).
     const tc = cat ? resolveTeeCard(detail.raw?.tees || [], tee, cat, slice.map((h) => ({ num: h.num, nine: h.nine || null }))) : null;
     if (tc) return {
