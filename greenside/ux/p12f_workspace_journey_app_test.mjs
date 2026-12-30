@@ -114,7 +114,7 @@ for (const [W, Hh] of [[390, 844], [1280, 800]]) {
     ok(!s.docOver, `${tag}: the page does not scroll sideways`); }
 
   // ---- 2. search the database for the unmapped course
-  await pg.locator(".cda-nav button", { hasText: "Course Database" }).click(); await pg.locator(".cda-search input").fill(`cedar hollow ${W}`);
+  await pg.locator(".cda-nav button", { hasText: "Course Database" }).click(); await pg.locator('[data-testid="cda-courses"] .cda-search input').fill(`cedar hollow ${W}`);
   const row = pg.locator(`.cda-row[data-course="${C.id}"]`); await row.waitFor({ timeout: 8000 });
   { const t = (await row.textContent()).replace(/\s+/g, " "); ok(await pg.locator(".cda-row").count() === 1 && /No map/.test(t) && /No location/.test(t), `${tag}: the search finds exactly that course, shown as having no map and no location (${t.slice(0, 90)})`); }
   await row.click(); await pg.getByRole("tab", { name: "Map" }).click(); await pg.locator('[data-testid="map-workspace"]').waitFor({ timeout: 8000 });
