@@ -69,31 +69,37 @@ export function hmStitch(parts: number[][][]): { ring: number[][]; closed: boole
   return out;
 }
 
-export interface OsmArea { name: string; outline: any }
+/** `piece`: part of the course asked for, so never another course; what it says about itself still counts. */
+export interface OsmArea { name: string; outline: any; tags?: any; piece?: boolean }
 const low = (v: any) => String(v ?? "").normalize("NFKC").trim().toLowerCase(), closed = (g: any[]) => g.length >= 4 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon;
 /** The other courses drawn on the same ground, as outlines. The course asked for (`self`, "w123" or "r45") and the pieces it is made of are not others. */
 export function otherCourses(elements: any[], self: string): OsmArea[] {
   const golf = (elements || []).filter((e) => e?.tags?.leisure === "golf_course" && !(e.type === "way" && self === `w${e.id}`) && !(e.type === "relation" && self === `r${e.id}`));
   const mine = new Set<any>((elements || []).filter((e) => e?.type === "relation" && self === `r${e.id}` && Array.isArray(e.members)).flatMap((e) => e.members.map((m: any) => m.ref))), ring = (g: any[]) => g.map((p: any) => [p.lon, p.lat]);
   return golf.flatMap((e): OsmArea[] => {
-    if (e.type === "way") return Array.isArray(e.geometry) && closed(e.geometry) && !mine.has(e.id) ? [{ name: String(e.tags.name || ""), outline: { type: "Polygon", coordinates: [ring(e.geometry)] } }] : [];
+    if (e.type === "way") return Array.isArray(e.geometry) && closed(e.geometry) ? [{ name: String(e.tags.name || ""), tags: e.tags, ...(mine.has(e.id) ? { piece: true } : {}), outline: { type: "Polygon", coordinates: [ring(e.geometry)] } }] : [];
     if (e.type !== "relation" || !Array.isArray(e.members)) return [];
     const rings = (role: string) => hmStitch(e.members.filter((m: any) => (m.role || "outer") === role && Array.isArray(m.geometry)).map((m: any) => ring(m.geometry))).filter((x) => x.closed).map((x) => x.ring), inner = rings("inner");
-    const outer = rings("outer"); return outer.length ? [{ name: String(e.tags.name || ""), outline: { type: "MultiPolygon", coordinates: outer.map((o) => [o, ...inner]) } }] : [];
+    const outer = rings("outer"); return outer.length ? [{ name: String(e.tags.name || ""), tags: e.tags, outline: { type: "MultiPolygon", coordinates: outer.map((o) => [o, ...inner]) } }] : [];
   });
 }
 
 /** How many holes the course itself says it has, and its total par, from the tags on its outline ("golf:course=18_hole", "holes=18", "golf:par=72").
- *  null = it does not say, or says two different things. */
-export function osmDeclared(tags: any): { holes: number | null; par: number | null } {
-  const read = (keys: string[], re: RegExp, ok: (n: number) => boolean) => { const v = keys.map((k) => String(tags?.[k] ?? "").trim()).filter(Boolean); if (!v.length) return null; const n = v.map((x) => Number(re.exec(x.toLowerCase())?.[1] ?? NaN)); return n.every((x) => x === n[0] && ok(x)) ? n[0] : null; };
-  return { holes: read(["golf:course", "golf:holes", "holes"], /^(\d{1,2})(?:[ _-]?holes?)?$/, (n) => n >= 1 && n <= 72), par: read(["golf:par", "par"], /^(\d{2})$/, (n) => n >= 27 && n <= 108) };
+ *  null = it does not say. `clash`: it says two different things, or something that is no one number ("9;18"); `same` are the tags of other outlines of
+ *  the same ground, which can contradict it and never speak for it. */
+export function osmDeclared(tags: any, same: any[] = []): { holes: number | null; par: number | null; clash: string[] } {
+  const clash: string[] = [];
+  const read = (keys: string[], re: RegExp, ok: (n: number) => boolean) => { const said = (t: any) => keys.map((k) => String(t?.[k] ?? "").trim()).filter(Boolean), num = (x: string) => { const n = Number(re.exec(x.toLowerCase())?.[1] ?? NaN); return ok(n) ? n : NaN; };
+    const v = said(tags), n = v.map(num), all = [...v, ...same.flatMap(said)].filter((x) => /\d/.test(x)); // a word ("championship") is no count
+    if (all.some((x) => Number.isNaN(num(x)) || num(x) !== num(all[0]))) { clash.push(...new Set(all)); return null; }
+    return n.length && n.every((x) => x === n[0]) ? n[0] : null; };
+  return { holes: read(["golf:course", "golf:holes", "holes"], /^(\d{1,2})(?:[ _-]?holes?)?$/, (n) => n >= 1 && n <= 72), par: read(["golf:par", "par"], /^(\d{2})$/, (n) => n >= 27 && n <= 108), clash };
 }
 
 export interface MapHole { num: number; par: number; yards: number; si: number }
-export type OsmReason = "no-holes" | "several-courses" | "incomplete" | "count-differs" | "count-unknown";
+export type OsmReason = "no-holes" | "several-courses" | "contradictory" | "incomplete" | "count-differs" | "count-unknown";
 /** ok = this course's whole card, and the map says it is whole. Otherwise `holes` is what is known so far: nine or eighteen rows, unknown values 0. */
-export type OsmCard = { ok: true; holes: MapHole[] } | { ok: false; reason: OsmReason; holes: MapHole[]; mapped: number };
+export type OsmCard = { ok: true; holes: MapHole[] } | { ok: false; reason: OsmReason; holes: MapHole[]; mapped: number; clash?: string[] };
 
 /** Three places on a hole's line: its start, halfway along it, its end. */
 function places(g: any[]): { lat: number; lng: number }[] {
@@ -106,19 +112,23 @@ const areaOf = (g: any) => polysOf(g).reduce((s, p) => s + Math.abs(p[0].reduce(
 /** The holes of this course, and whether they are its whole card. A hole is this course's when most of it (two of: start, middle, end) is inside the
  *  outline, and it is not more another course's: a small course inside a big one keeps its own holes, and the same ground drawn twice is one course. */
 export function osmCard(outline: any, elements: any[], opt: { tags?: any; others?: OsmArea[]; name?: string } = {}): OsmCard {
-  const count = (g: any, at: { lat: number; lng: number }[]) => at.filter((q) => inOutline(g, q.lat, q.lng)).length, size = areaOf(outline), said = osmDeclared(opt.tags);
-  const others = (opt.others || []).filter((o) => !(low(o.name) && low(o.name) === low(opt.name))).map((o) => ({ g: o.outline, size: areaOf(o.outline) }));
+  const count = (g: any, at: { lat: number; lng: number }[]) => at.filter((q) => inOutline(g, q.lat, q.lng)).length, size = areaOf(outline);
+  const others = (opt.others || []).filter((o) => !o.piece && !(low(o.name) && low(o.name) === low(opt.name))).map((o) => ({ g: o.outline, size: areaOf(o.outline) }));
   const hs = (elements || []).filter((e) => { if (e?.type !== "way" || e.tags?.golf !== "hole" || !Array.isArray(e.geometry) || !e.geometry.length) return false;
     const at = places(e.geometry), n = count(outline, at); return n >= 2 && !others.some((o) => { const m = count(o.g, at); return m > n || (m >= 2 && m === n && o.size < size * 0.9); }); });
+  // The same ground outlined twice: both outlines speak about this one course.
+  const twins = (opt.others || []).filter((o) => { const s = areaOf(o.outline); return s >= size * 0.9 && s <= size / 0.9 && hs.length > 0 && hs.filter((e) => count(o.outline, places(e.geometry)) >= 2).length >= hs.length * 0.9; });
+  const said = osmDeclared(opt.tags, twins.map((o) => o.tags));
   const whole = (v: any) => (/^\d{1,2}$/.test(String(v ?? "").trim()) ? Number(v) : 0);
   const read = hs.map((h) => ({ num: whole(h.tags.ref), par: whole(h.tags.par), yards: 0, si: whole(h.tags.handicap) })).sort((a, b) => a.num - b.num), n = read.length;
   const several = new Set(hs.map((h) => low(h.tags["golf:course:name"]))).size > 1 || read.some((h, i) => h.num > 0 && h.num === read[i - 1]?.num), named = read.length > 0 && read.every((h, i) => h.num === i + 1);
   // What to show when it is not proven: the count the course states; else nine only for exactly the holes 1 to 9 with no stroke index above 9.
   const rows = said.holes === 9 || said.holes === 18 ? said.holes : !several && n === 9 && named && read.every((h) => h.si <= 9) ? 9 : 18, once = (f: (h: MapHole) => number, v: number) => read.filter((h) => f(h) === v).length === 1;
   const show = (): MapHole[] => Array.from({ length: rows }, (_, i) => { const h = several || (said.holes || 0) > 18 ? undefined : read.find((x) => x.num === i + 1); return { num: i + 1, par: h && h.par >= 3 && h.par <= 6 ? h.par : 0, yards: 0, si: h && h.si >= 1 && h.si <= rows && once((x) => x.si, h.si) ? h.si : 0 }; });
-  const no = (reason: OsmReason): OsmCard => ({ ok: false, reason, holes: show(), mapped: n });
+  const no = (reason: OsmReason): OsmCard => ({ ok: false, reason, holes: show(), mapped: n, ...(said.clash.length ? { clash: said.clash } : {}) });
   if (!n) return no("no-holes");
   if (several) return no("several-courses");
+  if (said.clash.length) return no("contradictory"); // whatever else fits: a total par never settles which of two counts is true
   if (said.holes != null && said.holes !== n) return no("count-differs");
   if ((n !== 9 && n !== 18) || !named || read.some((h) => h.par < 3 || h.par > 6) || !validateSiRow(read.map((h) => ({ ...h })))) return no("incomplete");
   if (said.par != null && said.par !== read.reduce((a, h) => a + h.par, 0)) return no("count-differs");
@@ -128,6 +138,7 @@ export function osmCard(outline: any, elements: any[], opt: { tags?: any; others
 export function osmWhy(c: Extract<OsmCard, { ok: false }>, tags: any): string {
   const d = osmDeclared(tags), k = `${c.mapped} mapped hole${c.mapped === 1 ? "" : "s"}`;
   return c.reason === "no-holes" ? "The map has the course and none of its holes." : c.reason === "several-courses" ? `${k}, and a number or a course name appears twice: more than one course or layout shares this outline.`
+    : c.reason === "contradictory" ? `${k}; the map contradicts itself about the course (${(c.clash || []).join(", ").slice(0, 80)}), so none of it is taken as the hole count.`
     : c.reason === "count-differs" ? `${k}; the course says ${[d.holes ? `${d.holes} holes` : "", d.par ? `par ${d.par}` : ""].filter(Boolean).join(", ")}, which does not match.`
     : c.reason === "incomplete" ? `${k}; a number, par or stroke index is missing or does not fit.` : `${k} with par and stroke index, and nothing says how many holes the course has.`;
 }

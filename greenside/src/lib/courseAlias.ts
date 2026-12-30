@@ -26,7 +26,9 @@ export function tidyCourseName(name: unknown): string {
 export function courseAliasKey(name: unknown): string {
   const words = tidyCourseName(name).toLowerCase().replace(/&/g, " and ").replace(/['\u2019]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ");
   const kept = words.filter((w) => w && !FILLER.has(w)).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
-  return kept.join(" ");
+  // "Lawsonia — Links" is one course of a facility, not the facility: a named part keeps the word that names it.
+  const part = kept.length ? tidyCourseName(name).split(/\s+[\u2014\u2013-]\s+/).slice(1).filter((p) => !partKey(p)).flatMap((p) => p.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w === "links" || w === "country")) : [];
+  return [...kept, ...part].join(" ");
 }
 
 export function townKey(where: unknown): string {

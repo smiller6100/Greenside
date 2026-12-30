@@ -28,7 +28,7 @@ import { League } from "./League";
 import { CupEvent } from "./CupEvent";
 import { AccountCred } from "./AccountCred";
 import { RateLimit, rateLimited, rateOver } from "./ratelimit";
-import { addExtras, buildCard, buildNines, extrasPrompt, extrasSchema, numArr, reconcileSI } from "./scanCard";
+import { addExtras, buildCard, buildNines, extrasPrompt, extrasSchema, placeRow, reconcileSI, siReadings } from "./scanCard";
 import { OSM_ID, hmStitch, osmCard, osmHit, osmQueries, osmWhy, otherCourses, outlineBox, type OsmHit } from "./osmCourse";
 import { Organization } from "./Organization";
 import { deriveGeom } from "./holeMerge";
@@ -1487,7 +1487,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   }
   const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
   const { save: osmSave } = isTest ? { save: null } : await roundMapCourse(env, cfg);
-  const onFile = cfg.cardScanned === true;
+  const onFile = cfg.cardScanned === true, doubt = onFile && cfg.cardDoubt && typeof cfg.cardDoubt === "object" ? { read: String(cfg.cardDoubt.read || "").slice(0, 80), by: cfg.cardDoubt.by === "holes" ? "holes" : "name" } : null;
   /** What this round's course card says, for the shared record (`more`: the map's own name and place for a course found there). */
   const saveCard = async (more: any): Promise<string | null> => {
     let catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
@@ -1499,7 +1499,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
       catHoles = z(catHoles); if (Array.isArray(catTees)) catTees = catTees.map((t: any) => (t && typeof t === "object" ? { ...t, holes: z(t.holes) } : t));
     }
     const up: any = await (await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, courseId: cfg.courseId || null, source: "round", coordsFromName: geocoded, ...(onFile ? { scanned: true } : {}), ...more }) })).json().catch(() => null);
+      body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, courseId: cfg.courseId || null, source: "round", coordsFromName: geocoded, ...(onFile ? { scanned: true } : {}), ...(doubt ? { doubt } : {}), ...more }) })).json().catch(() => null);
     return up && typeof up.id === "string" ? up.id : null;
   };
   const fromPlace = (h: OsmHit) => ({ name: h.name, where: h.where, lat: h.lat, lng: h.lng, coordSrc: "geometry", coordsFromName: false, ext: { osm: h.id.slice(4) } });
@@ -1510,7 +1510,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
   }
   // Tee categories — the card each golfer is scored on is resolved here (worker/teeCards.ts), never taken from the client.
   if (cfg && typeof cfg === "object") await applyTeeCards(cfg, isTest ? null : (body: any) => catalog(env).fetch("https://do/compcheck", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => (r.ok ? r.json() : null)));
-  const { lgTag: _dropTag, creatorAcct: _dropCreator, cardScanned: _dropScan, siGuessed: _dropGuess, ...clean } = cfg || {}; // a client can never plant a tag (or a creator account: P12E)
+  const { lgTag: _dropTag, creatorAcct: _dropCreator, cardScanned: _dropScan, cardDoubt: _dropDoubt, siGuessed: _dropGuess, ...clean } = cfg || {}; // a client can never plant a tag (or a creator account: P12E)
   // P12R3 (review, SB5) — an event of the SANDBOX organisation on the test course is a test-course round like any other:
   // readable and joinable only by an authorised tester account (the round object's account-bound gate). Decided here
   // from server facts (the event's organisation, the catalog's answer for the course id, the test course's own name and
@@ -2078,7 +2078,7 @@ const app = {
             `Ignore the Par row, every yardage row, the course name and the OUT / IN / TOTAL columns. Return only the JSON.`;
           const siSchema = { type: "object", properties: { handicap: { type: "array", items: { type: "number" } } }, required: ["handicap"] };
           const readHcp = async (runner: (p: string, s?: any) => Promise<string>) => {
-            try { const j = extractJson(await runner(siPrompt, siSchema)); const a = numArr(j?.handicap).map((v) => Math.round(v)).slice(0, nH); return a.length === nH ? a : null; }
+            try { const j = extractJson(await runner(siPrompt, siSchema)); return placeRow(j?.handicap, nH, "si"); }
             catch { return null; }
           };
           const cands: number[][] = [];
@@ -2086,8 +2086,7 @@ const app = {
           // At the same time: the printed values that are no hole's own (ratings, slopes, totals) and a women's row. Two readers, and only what they do not disagree on is kept.
           const readExtras = async (runner: (p: string, s?: any) => Promise<string>) => { try { return extractJson(await runner(extrasPrompt(nH), extrasSchema)); } catch { return null; } };
           const [f1, f2, e1, e2] = await Promise.all([readHcp(runScout), readHcp(runMoondream), readExtras(runScout), readExtras(runMoondream)]);
-          if (f1) cands.push(f1); if (f2) cands.push(f2);
-          const si = reconcileSI(cands, nH);
+          const si = reconcileSI(siReadings([...cands.map((cells) => ({ cells, sure: true })), f1, f2]), nH);
           if (si) {
             best.payload.holes.forEach((h: any, i: number) => { h.si = si[i]; });
             (best.payload.tees || []).forEach((t: any) => (t.holes || []).forEach((h: any, i: number) => { if (i < nH) h.si = si[i]; }));

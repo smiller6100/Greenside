@@ -739,6 +739,12 @@ export class CourseCatalog implements DurableObject {
   /** STRICT scoring-card identity: same physical holes, every par and stroke index known and equal, and (when both
    *  carry tees) the same tee names with identical par / SI rows. Unknown values never count as a match. Yardages may
    *  differ (a typo or a moved tee box): that card then goes to the review candidates, never over the stored one. */
+  /** Does the incoming card say everything this one says, and something it leaves open? */
+  static fillsIn(exHoles: string, exTees: any[] | null, holes: any[], tees: any[] | null): boolean {
+    let a: any[] = [], more = 0; try { a = JSON.parse(exHoles || "[]"); } catch { return false; }
+    const row = (x: any[], y: any[], f: string[]) => Array.isArray(y) && x.length === y.length && x.every((h, i) => String(h.nine || "") === String(y[i].nine || "") && Number(h.num) === Number(y[i].num) && f.every((k) => { const p = Number(h[k]) || 0, q = Number(y[i][k]) || 0; if (!p && q) more++; return !p || p === q; }));
+    return a.length > 0 && row(a, holes, ["par", "si"]) && (exTees || []).every((t) => { const u = (tees || []).find((z) => z?.name === t.name); return !!u && row(t.holes || [], u.holes, ["par", "si", "yards"]); }) && more > 0;
+  }
   static cardIdentical(aHoles: any[], aTees: any[] | null, bHoles: any[], bTees: any[] | null): boolean {
     const row = (hs: any[]) => (hs || []).map((h: any) => `${h.nine || ""}#${Number(h.num)}:${Number(h.par) || 0}:${Number(h.si) || 0}`);
     const ra = row(aHoles), rb = row(bHoles);
@@ -2486,6 +2492,13 @@ export class CourseCatalog implements DurableObject {
         }
       }
       if (existing.length) { const rid = this.resolveId(existing[0].id); if (rid !== existing[0].id) existing = sql.exec(`${SEL} WHERE id = ?`, rid).toArray() as any[]; } // P11-1
+      // A scanned card that names another course, or whose holes are not this course's: the round is played on it, and nobody else gets it as this
+      // course's card. No record is started or changed; the card waits beside the record it was scanned for, and the question goes to the reconciliation list.
+      if (c.doubt && typeof c.doubt === "object") {
+        const ex: any = existing[0] || null; if (ex) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: "scan-user", at: Date.now() }, refused: "another-course" });
+        this.logConflict("scan-other-course", { ...(ex ? { id: ex.id } : {}), name: ex?.name || c.name, where: ex?.where_txt || c.where || "", read: String(c.doubt.read || "").slice(0, 80), differs: c.doubt.by === "holes" ? "holes" : "name" });
+        return Response.json({ id: ex?.id || null, kept: true, reason: "another-course" });
+      }
       if (existing.length) {
         const ex: any = existing[0];
         if (Object.keys(inExt).length) this.mapExt(ex.id, inExt);
@@ -2540,7 +2553,8 @@ export class CourseCatalog implements DurableObject {
         // fills a course that has no yardage yet; a differing card from a round becomes a reviewable candidate.
         // P12R3 (review) — nor may a round replace the card or the provenance of an AUTHORITATIVE (provider / admin /
         // verified) record, even a par-only one: its differing card is a reviewable candidate.
-        if (source === "round" && (exYards > 0 || exAuth)) {
+        // The one thing a scan may do to a card another golfer scanned: fill what that photo did not give, when everything that was read agrees.
+        if (source === "round" && (exYards > 0 || exAuth) && !(from === "scan-user" && exRowP.provenance === "scan-user" && CourseCatalog.fillsIn(ex.holes, exTees, c.holes, c.tees))) {
           if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: "round", at: Date.now() } });
           return Response.json({ id: ex.id, kept: true });
         }
@@ -2552,7 +2566,9 @@ export class CourseCatalog implements DurableObject {
           const exTrust = CourseCatalog.trustOf(ex.holes, ex.tees, exRow.provenance, exRow.verified);
           const inTrust = CourseCatalog.trustOf(c.holes, c.tees || null, source, 0);
           const dec = cardPrecedence(exYards > 0 ? { trust: exTrust } : { trust: { ...exTrust, confidence: 0 } }, { trust: inTrust, source });
-          if (!dec.replace) {
+          // The first scorecard of a course that has only the map's par: a stroke index cell the photo did not give is unknown, not a reason to keep no card at all.
+          const first = from === "scan-user" && exRow.provenance === "osm" && !Number(exRow.verified) && exYards === 0 && inYards > 0 && c.holes.every((h: any) => Number(h.par) >= 3);
+          if (!dec.replace && !first) {
             if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: source || "unknown", at: Date.now() }, refused: dec.reason });
               this.stampAudit(ex.id);
             return Response.json({ id: ex.id, kept: true, reason: dec.reason });

@@ -6,6 +6,7 @@
 // the REVIEWED values. Nothing here fabricates a score — an unreadable cell stays blank for the golfer.
 
 import { sanitizePrinted, type CardSignature } from "./courseIdentify";
+import { rowOnHoles } from "./cardRows.ts";
 
 // Reading a photo is a trial feature: it has been checked with made-up pictures and a stand-in for the reader only.
 export const PHOTO_TRIAL = "Reading a photo is experimental and can get numbers wrong. Check every number against the card, or enter it by hand.";
@@ -260,7 +261,7 @@ export function visionReplyToScan(parsed: any, holes: number): { score: number; 
   const playersIn = Array.isArray(parsed?.players) ? parsed.players : [];
   const players = playersIn.slice(0, 8).map((p: any) => ({
     name: String(p?.name || "").slice(0, 40).trim(),
-    scores: (Array.isArray(p?.scores) ? p.scores : []).slice(0, holes).map((v: any) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 20 ? n : 0; }),
+    scores: rowOnHoles(p?.scores, holes, "score"),
   })).filter((p: any) => p.scores.length);
   if (!players.length) return null;
   const cells = players.reduce((s: number, p: any) => s + p.scores.filter((v: number) => v > 0).length, 0);

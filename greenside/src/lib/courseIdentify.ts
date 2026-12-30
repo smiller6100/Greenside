@@ -1,3 +1,4 @@
+import { rowOnHoles, type Kind } from "./cardRows.ts";
 // P3 — automatic course identification from an uploaded scorecard (pure, unit-tested; used by the worker's
 // /api/courses/identify route and by ImportRound). The vision model only READS printed text (same Workers AI
 // call as the score read — no new service); everything here is deterministic matching of that text against the
@@ -51,14 +52,14 @@ function whereSimilarity(a: string | null | undefined, b: string | null | undefi
 // dropped to null — never clamped into something plausible-looking.
 export function sanitizePrinted(p: any, holes: number): CardSignature | null {
   if (!p || typeof p !== "object") return null;
-  const arr = (a: any, ok: (v: number) => boolean) => (Array.isArray(a) ? a.slice(0, holes).map((v: any) => { const n = Number(v); return Number.isFinite(n) && ok(n) ? n : null; }) : []);
-  const pars = arr(p.par, (v) => Number.isInteger(v) && v >= 3 && v <= 6);
-  const si = arr(p.handicap ?? p.si, (v) => Number.isInteger(v) && v >= 1 && v <= 18);
+  const arr = (a: any, kind: Kind, ok: (v: number) => boolean) => (Array.isArray(a) ? rowOnHoles(a, holes, kind).map((n) => (ok(n) ? n : null)) : []);
+  const pars = arr(p.par, "par", (v) => Number.isInteger(v) && v >= 3 && v <= 6);
+  const si = arr(p.handicap ?? p.si, "si", (v) => Number.isInteger(v) && v >= 1 && v <= 18);
   const tees: PrintedTee[] = (Array.isArray(p.tees) ? p.tees : []).slice(0, 8).map((t: any) => {
     const rating = Number(t?.rating), slope = Number(t?.slope);
     return {
       name: String(t?.name || "").trim().slice(0, 30) || null,
-      yards: arr(t?.yards, (v) => Number.isInteger(v) && v >= 40 && v <= 800),
+      yards: arr(t?.yards, "yards", (v) => Number.isInteger(v) && v >= 40 && v <= 800),
       rating: Number.isFinite(rating) && rating >= 25 && rating <= 82 ? Math.round(rating * 10) / 10 : null,
       slope: Number.isInteger(slope) && slope >= 55 && slope <= 155 ? slope : null,
     };

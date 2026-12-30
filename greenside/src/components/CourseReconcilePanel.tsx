@@ -101,7 +101,7 @@ export default function CourseReconcilePanel({ adminKey, onOpen }: { adminKey: s
       )) : <p className="hint left">No merges yet.</p>)}
       {tab === "conflicts" && conflicts && (conflicts.length ? conflicts.map((c) => (
         <div className="crq-row" key={c.id} data-testid="conflict-row">
-          <div><b>{c.kind.replace(/-/g, " ")}</b><em>{JSON.stringify(c.detail).slice(0, 160)}{c.resolved ? ` · resolved: ${(() => { try { return JSON.parse(c.resolution).note; } catch { return ""; } })()}` : ""}</em></div>
+          <div><b>{c.kind.replace(/-/g, " ")}</b><em>{c.kind === "scan-other-course" ? `${c.detail?.name || "A course"}: ${c.detail?.differs === "holes" ? "the holes on a scanned card do not match it" : `a scanned card reads "${c.detail?.read || "no name"}"`}. The card was not saved to it.` : JSON.stringify(c.detail).slice(0, 160)}{c.resolved ? ` · resolved: ${(() => { try { return JSON.parse(c.resolution).note; } catch { return ""; } })()}` : ""}</em></div>
           {!c.resolved && <button className="editbtn" onClick={() => resolve(c)}>Resolve</button>}
         </div>
       )) : <p className="hint left">No identity conflicts.</p>)}

@@ -82,6 +82,8 @@
 | 6 | On a course that says "Par is from the map", tap Scan its scorecard and photograph the real card | The name you picked stays. Every tee, yardage, par and stroke index matches the card; ratings and slopes too, or they are blank |
 | 7 | Change one number that was read wrong, start the round, then search the course again | It opens with its tees |
 | 8 | Settings, Security & devices, Get a link code; then again in airplane mode | "Getting a code…", then the code. In airplane mode it says why not, with Try again |
+| 9 | **Real photos, the one thing no test here can show.** Scan three real cards: a nine, an eighteen, and a club with two courses | Every number stands under its own hole. A cell it could not read is blank and named, and the holes after it are right. Write down how many cells were wrong or blank on each |
+| 10 | At a club with two courses, pick one and photograph the other one's card | It asks which course this is. "Keep" plays your round on that card and does not change the course for anyone else |
 
 ## Phase B: tracked shots
 

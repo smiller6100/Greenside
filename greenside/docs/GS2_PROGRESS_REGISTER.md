@@ -926,3 +926,10 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 - Deploy gate: 21 tampered-manifest cases all refused. Still never run on GitHub Actions.
 - Open, low: if a phone loses its outbox storage but keeps its device id, its next pick on a key it used before can be
   answered "overtaken" until "Try again" passes the remembered number.
+
+### Course data corrections after the review of 285e96a (NOT deployed; development branch)
+- Three findings reproduced and corrected: S20 (contradictory map tags), S21 (scan columns), S22 (course and layout identity) in `GS2_STABILIZATION.md`.
+- Two connections found missing on the way: a first scan with one unread stroke index was refused by a course that had only the map's card; and a later,
+  complete scan could not fill the cells an earlier one had left open. Both work; a scan never replaces a number that was read before.
+- Wisconsin: plan only, in `GSS_COURSE_DATA_QA.md`. Nothing imported. GolfCourseAPI works; GolfCore has no key on the live site.
+- Scan tests use set replies. Accuracy on a real photograph is a separate, owner-side check (iPhone checklist).

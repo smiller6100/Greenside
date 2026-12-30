@@ -2,10 +2,22 @@
 //
 // A value nobody could read is 0 and stays unknown: a par is never assumed, a stroke index is never worked out from the yardage, and a rating, slope or
 // printed total that two readings disagree on is left out. What the card says and what GS2 works out for one round are never the same field.
-export const numArr = (a: any): number[] => (Array.isArray(a) ? a.map((v) => Number(v) || 0) : []);
-const flat = (one: any, f: any, b: any): number[] => (Array.isArray(one) && one.length ? numArr(one) : [...numArr(f), ...numArr(b)]);
-const clampPar = (p: number) => (Number.isInteger(p) && p >= 3 && p <= 6 ? p : 0); // P11-A: an unreadable par is unknown (0), never 4
+import { clampPar, numArr, placeRow, type Kind, type Placed } from "../src/lib/cardRows.ts";
+export { placeRow };
 const isRow = (a: number[], n: number) => a.length === n && new Set(a).size === n && a.every((v) => Number.isInteger(v) && v >= 1 && v <= n);
+/** The stroke index readings that can be put together. A card prints nothing under OUT in this row, so a blank by the turn is an unread hole or that empty
+ *  column with a hole left out before it: such a reading counts only when another one agrees with it. */
+export function siReadings(rows: (Placed | null)[]): number[][] {
+  const r = rows.filter((x): x is Placed => !!x && x.sure);
+  return r.filter((x) => !x.weak || r.some((o) => o !== x && x.cells.every((v, i) => !v || !o.cells[i] || v === o.cells[i]))).map((x) => x.cells);
+}
+/** A row given whole, or as its front and its back nine. null = the reply has no such row. */
+function rowOf(one: any, f: any, b: any, n: number, kind: Kind): Placed | null {
+  if (Array.isArray(one) && one.length) return placeRow(one, n, kind);
+  const F = Array.isArray(f) && f.length ? f : null, B = Array.isArray(b) && b.length ? b : null; if (!F && !B) return null;
+  const x = F ? placeRow(F, 9, kind) : null, y = B && n === 18 ? placeRow(B, 9, kind) : null, nil = Array(9).fill(0);
+  return { cells: n === 18 ? [...(x?.cells || nil), ...(y?.cells || nil)] : x?.cells || nil, sure: n === 18 ? !!x?.sure && !!y?.sure : !!x?.sure };
+}
 type Built = { score: number; siOk: boolean; payload: any } | null;
 
 /** A {nines:[...]} reply for a 27-hole card: each nine's own par, stroke index 1 to 9 and tees. */
@@ -13,9 +25,9 @@ export function buildNines(parsed: any): Built {
   const ninesIn = Array.isArray(parsed?.nines) ? parsed.nines : []; if (!ninesIn.length) return null;
   let read = true; // every nine's stroke index read as a clean 1..9
   const nn = ninesIn.slice(0, 4).map((nine: any, idx: number) => {
-    const par = numArr(nine.par).filter((v) => v <= 7).slice(0, 9), hcp = numArr(nine.handicap).filter((v) => v >= 1 && v <= 9).slice(0, 9), clean = isRow(hcp, 9); if (!clean) read = false;
-    const tees = (Array.isArray(nine.tees) ? nine.tees : []).map((t: any) => ({ name: String(t.name || "Tee").trim() || "Tee", yards: numArr(t.yards).filter((v) => v < 800).slice(0, 9).map((y) => Math.max(0, y)) })).filter((t: any) => t.yards.some((y: number) => y > 0));
-    return { name: String(nine.name || `Nine ${idx + 1}`).trim() || `Nine ${idx + 1}`, par: Array.from({ length: 9 }, (_, i) => clampPar(par[i])), si: clean ? hcp : Array(9).fill(0), tees };
+    const par = placeRow(nine.par, 9, "par").cells, hcp = placeRow(nine.handicap, 9, "si").cells, clean = isRow(hcp, 9); if (!clean) read = false;
+    const tees = (Array.isArray(nine.tees) ? nine.tees : []).map((t: any) => ({ name: String(t.name || "Tee").trim() || "Tee", yards: placeRow(t.yards, 9, "yards").cells })).filter((t: any) => t.yards.some((y: number) => y > 0));
+    return { name: String(nine.name || `Nine ${idx + 1}`).trim() || `Nine ${idx + 1}`, par, si: clean ? hcp : Array(9).fill(0), tees };
   }).filter((n: any) => n.tees.length || n.par.some((p: number) => p > 0));
   if (!nn.length) return null;
   const cells = nn.reduce((s: number, n: any) => s + n.tees.reduce((a: number, t: any) => a + t.yards.filter((y: number) => y > 0).length, 0), 0);
@@ -25,25 +37,26 @@ export function buildNines(parsed: any): Built {
 /** One reply for a nine- or eighteen-hole card as tees and holes, with a quality score; null when nothing is usable. */
 export function buildCard(parsed: any, HOLES: number): Built {
   if (!parsed) return null;
-  const strip = (arr: number[], isTotal: (v: number) => boolean): number[] => arr.filter((v) => !isTotal(v)).slice(0, HOLES);
-  const par = strip(flat(parsed.par, parsed.par_front, parsed.par_back), (v) => v > 7), hcp = strip(flat(parsed.handicap, parsed.hcp_front, parsed.hcp_back), (v) => v > 18); // 36/72 subtotals removed
-  let teesIn: any[] = Array.isArray(parsed.tees) ? parsed.tees : [];
-  if (!teesIn.length && Array.isArray(parsed.holes)) { teesIn = [{ name: "Tees", yards: parsed.holes.map((h: any) => Number(h.yards) || 0) }]; parsed.holes.forEach((h: any, i: number) => { if (!par[i]) par[i] = Number(h.par) || 0; }); }
-  const teeYards = (t: any): number[] => strip(flat(t.yards, t.front, t.back), (v) => v >= 800); // no single hole is 800+, so totals drop out
-  const n = Math.max(par.length, hcp.length, ...teesIn.map((t) => teeYards(t).length), 0); if (!n) return null;
-  const rows = (y: number[]) => Array.from({ length: n }, (_, i) => ({ num: i + 1, par: clampPar(par[i]), yards: Math.max(0, y[i] || 0), si: 0 }));
-  let teeData = teesIn.map((t) => { const holes = rows(teeYards(t)); return { name: String(t.name || "Tee").trim() || "Tee", total: holes.reduce((s, h) => s + h.yards, 0), holes }; });
+  let teesIn: any[] = Array.isArray(parsed.tees) ? parsed.tees : []; const each: any[] | null = Array.isArray(parsed.holes) ? parsed.holes : null;
+  if (!teesIn.length && each) teesIn = [{ name: "Tees", yards: each.map((h: any) => h?.yards) }];
+  const parIn = [Array.isArray(parsed.par) && parsed.par.length ? parsed.par : each?.map((h: any) => h?.par), parsed.par_front, parsed.par_back], siIn = [parsed.handicap, parsed.hcp_front, parsed.hcp_back];
+  const len = (one: any, f: any, b: any) => (Array.isArray(one) && one.length ? one.length : (f?.length ? 9 : 0) + (b?.length ? 9 : 0)), most = Math.max(0, len(parIn[0], parIn[1], parIn[2]), len(siIn[0], siIn[1], siIn[2]), ...teesIn.map((t) => len(t?.yards, t?.front, t?.back)));
+  if (!most) return null; const n = HOLES === 9 || most <= 12 ? 9 : 18; // a nine is at most nine holes and its totals
+  const par = rowOf(parIn[0], parIn[1], parIn[2], n, "par"), hcp = rowOf(siIn[0], siIn[1], siIn[2], n, "si")?.cells || [];
+  const rows = (y: number[]) => Array.from({ length: n }, (_, i) => ({ num: i + 1, par: par?.cells[i] || 0, yards: y[i] || 0, si: 0 }));
+  let teeData: any[] = teesIn.map((t) => { const y = rowOf(t?.yards, t?.front, t?.back, n, "yards"), holes = rows(y?.cells || []); return { ...(y?.tot ? { printed: { out: y.out, in: y.in, tot: y.tot } } : {}), name: String(t?.name || "Tee").trim() || "Tee", total: holes.reduce((s: number, h: any) => s + h.yards, 0), given: numArr(t?.yards?.length ? t.yards : [...(t?.front || []), ...(t?.back || [])]).filter(Boolean).length, holes }; });
   if (!teeData.length) teeData = [{ name: "Scanned", total: 0, holes: rows([]) }];
   // Drop partial/stray rows (e.g. a lone "124" in an unfinished row) once we have a real tee.
   const filledOf = (t: any) => t.holes.filter((h: any) => h.yards > 0).length;
-  if (Math.max(0, ...teeData.map(filledOf)) >= Math.ceil(n / 2)) teeData = teeData.filter((t) => filledOf(t) >= Math.ceil(n / 2) || t.total === 0);
+  if (Math.max(0, ...teeData.map(filledOf)) >= Math.ceil(n / 2)) teeData = teeData.filter((t) => filledOf(t) >= Math.ceil(n / 2) || t.given >= Math.ceil(n / 2)); // a full row whose columns could not be told apart stays, to be filled in
+  teeData.forEach((t) => { delete t.given; });
   // Number unlabeled or duplicate tees (cards often label only the first row), longest first.
   const nm = teeData.map((t) => t.name);
   if (teeData.length > 1 && (nm.some((x) => !x || /^(tee|tees|scanned|yards?|yardage)$/i.test(x)) || new Set(nm).size !== nm.length)) [...teeData].sort((a, b) => b.total - a.total).forEach((t, i) => { t.name = `Tee ${i + 1}`; });
-  const siOk = isRow(hcp, n); if (siOk) teeData.forEach((t) => t.holes.forEach((h, i) => { h.si = hcp[i]; }));
-  const sorted = [...teeData].sort((a, b) => b.total - a.total), def = sorted[Math.floor(sorted.length / 2)] || teeData[0], cells = teeData.reduce((s, t) => s + filledOf(t), 0);
+  const siOk = isRow(hcp, n); if (siOk) teeData.forEach((t) => t.holes.forEach((h: any, i: number) => { h.si = hcp[i]; }));
+  const full = teeData.filter((t) => t.total > 0), sorted = [...(full.length ? full : teeData)].sort((a, b) => b.total - a.total), def = sorted[Math.floor(sorted.length / 2)] || teeData[0], cells = teeData.reduce((s, t) => s + filledOf(t), 0);
   return { score: teeData.filter((t) => t.total > 0).length * 1000 + cells + (siOk ? 3000 : 0), siOk, // yardages, and a clean 1..N stroke index read off the card
-    payload: { name: typeof parsed.name === "string" ? parsed.name : "", holes: def.holes, tees: teeData, defaultTee: def.name, ...(siOk ? {} : { siUnread: true }) } };
+    payload: { name: typeof parsed.name === "string" ? parsed.name : "", holes: def.holes, tees: teeData, defaultTee: def.name, ...(par?.tot ? { printedPar: { out: par.out, in: par.in, tot: par.tot } } : {}), ...(siOk ? {} : { siUnread: true }) } };
 }
 
 export const extrasPrompt = (n: number) =>

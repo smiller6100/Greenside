@@ -38,7 +38,7 @@ import { getLeagues } from "../lib/leagues"; // ROUND8 (#27)
 import RoundSnapshot from "../components/RoundSnapshot";
 import { DEFAULT_COURSE, type Hole, HCP_DEFS, } from "../lib/golf";
 import { askConfirm } from "../components/ui/ask9";
-import { cleanNine, guessSi, namesClash, onlyMap, printedTotalNotes } from "../lib/courseSetup";
+import { cardFor, cleanNine, guessSi, onlyMap, printedTotalNotes } from "../lib/courseSetup";
 import GamesField from "../components/games/GamesField"; // GAMES9 — format picker
 import { payloadFromGames, gamesFromRound, type RoundGames } from "../lib/games/round"; // GAMES9
 import { gameDef } from "../lib/games/catalog"; // GAMES9
@@ -194,6 +194,8 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   // course
   const [courseId, setCourseId] = useState<string | null>(null); // R-SHARED-3 — stable catalog id of the picked course
   const [scanning, setScanning] = useState(false);
+  const onRecord = useRef<{ id: string | null; pars: number[]; holes: number | null } | null>(null); // the picked course as GS2 has it, for the card that is scanned
+  const [cardDoubt, setCardDoubt] = useState<{ read: string; by: string } | null>(null); // the golfer kept a card that names another course, or whose holes are not this course's
   const [msg, setMsg] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [scanned, setScanned] = useState(false);
@@ -243,11 +245,12 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   // R-SHARED-3 — course search / favorites / recents / nearby live in the shared CoursePicker (inline variant).
   // It hands back the catalog scorecard; Home applies it to its course card exactly as before.
   function applyCatalogCourse(data: any, hit: CourseHit) {
-    setMsg("");
+    setMsg(""); setCardDoubt(null);
     const rawHoles: any[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si, nine: h.nine }));
     const cid = data.id != null && String(data.id) ? String(data.id) : (hit.id ? String(hit.id) : null);
     // A saved 27-hole / three-nines course: rebuild the nine picker instead of a flat load.
     const raw = ninesRawFromCatalog(data);
+    onRecord.current = { id: cid, pars: raw ? [] : rawHoles.map((h) => Number(h.par) || 0), holes: raw || (data.provenance === "osm" && !data.verified) ? null : rawHoles.length || null };
     if (raw) {
       const pick = raw.length >= 2 ? [0, 1] : raw.map((_, i) => i);
       setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
@@ -297,9 +300,11 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
     const file = e.target.files?.[0]; if (!file) return;
     setScanning(true); setMsg(""); setScanErr("");
     // The scorecard completes the course that was picked: its name, place and record stay, whatever the photo makes of the name.
-    const picked = courseName.trim() && (courseId || loc.lat != null) ? { name: courseName.trim() } : null;
-    const place = async (read: string) => {
-      const mine = !!picked && (!namesClash(read, picked.name) || await askConfirm(`The card reads "${read}". You picked "${picked.name}".`, { title: "Which course is this?", confirmLabel: `Keep ${picked.name}`, cancelLabel: `Use ${read}` }));
+    const rec = onRecord.current?.id === courseId ? onRecord.current : null, picked = courseName.trim() && (courseId || loc.lat != null) ? { name: courseName.trim(), where: courseWhere, pars: rec?.pars, holes: rec?.holes } : null;
+    const place = async (read: string, holes: { par?: number | null }[]) => {
+      const fit = picked && cardFor(read, holes, picked), byHoles = fit?.by === "holes";
+      const mine = !!picked && (fit!.is === "same" || await askConfirm(byHoles ? `The holes on this card do not match ${picked.name}.` : read ? `The card reads "${read}". You picked "${picked.name}".` : `The card's name could not be read. You picked "${picked.name}".`, { title: "Which course is this?", confirmLabel: `Keep ${picked.name}`, cancelLabel: read && !byHoles ? `Use ${read}` : "Another course" }));
+      setCardDoubt(mine && fit!.is === "differs" ? { read, by: fit!.by! } : null);
       if (!mine) { setCourseName(read); setCourseWhere(""); setCourseId(null); setLoc({ lat: null, lng: null }); }
       if (!nameTouched && (mine ? picked!.name : read)) setRoundName(mine ? picked!.name : read);
     };
@@ -329,7 +334,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
           const pick = raw.length >= 2 ? [0, 1] : raw.map((_: any, i: number) => i);
           setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
           setSiGuess([]); setScanned(true); setScanRead(true); setLoaded(true); setEditing(raw.some((n: NineRaw) => n.par.some((p) => !p)));
-          await place(String(data.name || "").trim());
+          await place(String(data.name || "").trim(), []);
         } else {
         const holes: Hole[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })), est = guessSi(holes); // a stroke index that was not read: worked out for this round, and marked
         holes.forEach((h) => { if (est[h.num]) h.si = est[h.num]; });
@@ -339,7 +344,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
         const tfinal = tlist.length ? tlist : [{ name: "Tees", total: base.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes: base }];
         setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
         setNinesRaw(null); setNinePick([]); setCourse(base); setPrintedPar(data.printedPar || null); setSiGuess(Object.keys(est).map(Number)); setScanned(true); setScanRead(true); setLoaded(true); setEditing(true);
-        await place(String(data.name || "").trim());
+        await place(String(data.name || "").trim(), holes);
         }
       }
     } catch (err: any) {
@@ -350,7 +355,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
   }
 
   function clearCourse() {
-    setLoaded(false); setScanned(false); setScanRead(false); setScanErr(""); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere(""); setCourseSrc(null); setCourseId(null);
+    setLoaded(false); setScanned(false); setScanRead(false); setScanErr(""); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere(""); setCourseSrc(null); setCourseId(null); setCardDoubt(null); onRecord.current = null;
     setTees([]); setTeeName(""); setNinesRaw(null); setNinePick([]); setFromMap(false); setPrintedPar(null); setScanChoose(false);
     setLoc({ lat: null, lng: null }); setSiGuess([]); setEditing(false); setMsg("");
   }
@@ -505,7 +510,7 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
       // R-SHARED-3 — the stable catalog id of the course picked through the shared CoursePicker (null for a
       // typed/custom card or the demo course), plus the played layout, so the round snapshot is traceable. A scanned card
       // belongs to the course that was picked: the server keeps it on that course's one record.
-      courseId: loaded ? courseId : null, ...(loaded && scanned && scanRead ? { cardScanned: true } : {}), ...(loaded && mapCard ? { cardFrom: "map" } : {}),
+      courseId: loaded ? courseId : null, ...(loaded && scanned && scanRead ? { cardScanned: true, ...(cardDoubt ? { cardDoubt } : {}) } : {}), ...(loaded && mapCard ? { cardFrom: "map" } : {}),
       courseLayout: range ? (playNine === "front" ? "front9" : "back9") : (ninesRaw && ninesRaw.length ? "nines" : (loaded ? (playedCourse.length === 9 ? "9" : "18") : null)),
       ...(ninesRaw && ninesRaw.length && ninePick.length ? { nines: ninePick.map((i) => ninesRaw[i]?.name).filter(Boolean) } : {}),
       tees: playedTees, defaultTee: loaded ? teeName : "",
@@ -764,11 +769,15 @@ export default function Home({ endedLink = null, onEndedLinkDone }: { endedLink?
                           <div className="si-check bad">
                             <div className="si-check-h"><AlertTriangle size={14} /> Par looks off — please verify</div>
                             {pr.issues.map((h, i) => (
-                              <div key={i} className="si-check-line">Hole {h.num}: {h.reason} — fix it below if the card differs.</div>
+                              <div key={i} className="si-check-line">{course.find((x) => x.num === h.num)?.par ? `Hole ${h.num}: ${h.reason} — fix it below if the card differs.` : `Hole ${h.num}: no par. Enter it below.`}</div>
                             ))}
                             {pr.totalNote && <div className="si-check-line">{pr.totalNote}</div>}
                           </div>
                         );
+                      })()}
+                      {scanned && scanRead && !ninesRaw && (() => {
+                        const open = tees.map((t) => ({ name: t.name, at: t.holes.filter((h) => !(h.yards > 0)).map((h) => h.num), n: t.holes.length })).filter((t) => t.at.length);
+                        return open.length > 0 && <div className="si-check bad" data-testid="cells-unread"><div className="si-check-h"><AlertTriangle size={14} /> Some yardages could not be read</div>{open.map((t) => <div key={t.name} className="si-check-line">{t.name}: {t.at.length === t.n ? "every hole" : `hole${t.at.length > 1 ? "s" : ""} ${t.at.join(", ")}`}.</div>)}</div>;
                       })()}
                       {(() => {
                         const off = printedTotalNotes({ holes: course, tees: selTee ? [selTee] : [] }), pn = (p: number, a: number, b: number) => course.slice(a, b).reduce((s, h) => s + (h.par || 0), 0) !== p, half = course.length === 18;

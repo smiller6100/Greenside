@@ -66,3 +66,67 @@ rounds pinned to their course-data version). No averaging away weak fields.
 ## Release gates (permanent)
 Comprehensive QA/QC is a **mandatory acceptance gate** for any new mapping provider and the AutoMapper: a
 provider is not accepted until its data passes structural + cross-source validation and carries provenance.
+
+## Statewide course development, Wisconsin first (plan, 2026-12-30; nothing imported, nothing authorized)
+
+**Goal:** a golfer in the state searches any course and gets its holes at once, and its scorecard as soon as one person has supplied it. One catalog, the
+existing record per course, the existing Course Data Admin. No second site, database or paid service.
+
+### Where Wisconsin stands on OpenStreetMap (one read-only count, 2026-12-30)
+| | Courses |
+|---|---|
+| Outlined | 490 (454 with a name, 313 with a website) |
+| Nine or more holes drawn | 286 (46 nine, 14 ten to seventeen, 189 eighteen, 37 more than eighteen) |
+| Nine or eighteen holes, every one with its number and par | 198 |
+| No hole drawn | 189 |
+| State their own hole count | 15 |
+
+So about three in five can open with holes now; almost none can be called complete without a scorecard; about two in five need drawing first. Holes were
+counted by each outline's bounding box, so neighbours can be counted twice: the dry run below replaces these numbers.
+
+### The two card services
+| | GolfCourseAPI | GolfCore |
+|---|---|---|
+| Live, 2026-12-30 01:05 UTC | **Works**: an unknown id answers 404, "Pinehurst" returns nine courses | **Not set up**: GS2 answers "Not configured", so the live site has no `GOLFCORE_KEY` |
+| 2026-12-29 | New searches came back empty | The same |
+| Cause | Not an outage or a refused key today. Most likely the free plan's 35 requests a day were used up; not proven, because the live version does not record why. The next release counts each refusal by its code (401 or 403 key, 429 quota, 5xx outage, 0 unreachable) | Configuration |
+| Published limits | Free 35 a day; Pro 10,000 a day (its pages show two prices) | Free 100 a month, 10 a minute; $10 a month for 10,000 |
+| Published terms that bind us | Storing what our own golfers' requests return is allowed; **requests made to build a full or substantial copy are not** | Credit on every screen; **not for a competing course database**; course coordinates and shapes deleted when the subscription ends |
+
+Read through web search, because this work environment cannot open either site: the owner or counsel reads the originals before anything depends on them.
+**Consequence: neither service may fill a state in bulk.** They stay what they are: asked when a golfer picks a course, saved once, never asked again.
+GolfCourseAPI also matches words literally ("Pinehurst No. 2" finds nothing, "Pinehurst" finds it).
+
+### Sources, in order
+1. The catalog's own verified card. 2. A card service, only when a golfer asks. 3. The club's own published scorecard, entered in Course Data Admin with its
+link and date. 4. A golfer's photo. OpenStreetMap gives holes, never yardages. Map data keeps "(c) OpenStreetMap contributors, ODbL"; how share-alike applies
+to a published database built from it is a question for counsel before a nationwide release. OpenGolfAPI (ODbL, about 16,000 US courses, free download) is a
+candidate to compare on ten known courses; its accuracy is unknown.
+
+### How a state is done, with what exists
+| Step | Reused | Missing today |
+|---|---|---|
+| Find every course | Overpass, `/api/admin/osm-import` (job, cursor, dry run) | Its `wi` region is a rectangle that takes in parts of the neighbouring states; use the state's own boundary. It skips a cell that failed and stops at 30 courses a cell: both must be listed and retried |
+| Open each one | `osmCourse()`: outline, neighbours, contradictions, one record per map id | The import saves a map under coordinates and starts no course, so a search does not find it. Each course must go through `osmCourse()` |
+| Holes | `parseHoleMap`, `savemap` with `ifAbsent` | Nothing: a map that is there is never replaced |
+| Identity, duplicates | `/upsert` evidence rules, `course_ext`, reconciliation list | Nothing |
+| Card against holes | `scorecardTrust`, the hole association engine | Nothing |
+| Gaps | `mc_missing`, Mapping Center | A course without holes found by an import, not by a golfer, goes in with no demand, so real demand stays on top |
+| Progress | Course Data Admin's database list and its filters | One state filter, and four counts: found, holes, scorecard, confirmed |
+
+Safeguards: one state at a time, one course at a time, about one request a second to the volunteer map servers, everything cached; a stop button; every write
+additive, tagged with its import, and removable by that tag; no verified card or map touched; no card service called.
+
+### Stages, each needing the owner's own go-ahead
+1. **Dry run of Wisconsin.** Lists and counts only, no write. Ends with the exact number per row above and every discrepancy.
+2. **Ten courses, written.** Of every kind: nine, eighteen, 27 and 36 holes, two courses at one club, one without holes. Checked by a person against satellite.
+3. **The rest of the state, holes only.**
+4. **Scorecards.** ChatGPT and Claude prepare batches of 25 from clubs' own published cards: value, link, date. Two independent readings must agree;
+   whatever does not goes to a person. Golfers' scans fill the rest.
+5. **The next state** only when Wisconsin's confirmed count and error rate are known.
+
+### Owner actions
+1. GolfCourseAPI: sign in, look at the plan and the requests used on December 29.
+2. GolfCore: decide whether to use it. If yes, put its key in Cloudflare (Workers, greenside, Settings, Variables and Secrets, `GOLFCORE_KEY`, as a Secret).
+   If its subscription ended, ask what must be removed: GS2 keeps cards, with coordinates, that it gave earlier.
+3. Read both services' terms, or have them read, before stage 1.
