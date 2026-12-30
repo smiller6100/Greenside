@@ -1,4 +1,4 @@
-// Rows that belong to tees, in the RUNNING app, with cards as the clubs print them (worker/fixtures/club_cards).
+// Rows that belong to tees, in the RUNNING app, with cards as the clubs print them (src/courses).
 //   A  a par printed "4/5" stays open until somebody chooses; choosing it for one group of tees leaves the others open; both printed values stay on file
 //   B  two tees that share a row are given rows of their own; the women's row is added, half of it is not saved, and it is taken away again
 //   C  "502/613" typed as printed; the ratings of two nines; an 18-hole rating is refused on nine holes
@@ -11,7 +11,7 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.
 const ROOT = process.cwd(); await build({ entryPoints: [join(ROOT, "src/lib/clubCard.ts")], bundle: true, format: "esm", outfile: join(ROOT, "worker/clubcard_bundle.mjs"), logLevel: "silent" }); const { clubCard, clubCourses } = await import("../worker/clubcard_bundle.mjs");
 const SHOT = process.env.SHOTS !== "0", OUT = evidenceDir(ROOT, "p16", "cards"); if (SHOT) mkdirSync(OUT, { recursive: true });
 const app = await startApp(await freePort(process.env.CARDROWS_PORT)), browser = await chromium.launch();
-const cards = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/club_cards/wisconsin.json"), "utf8")).flatMap(clubCourses), id = {};
+const cards = JSON.parse(readFileSync(join(ROOT, "src/courses/wi.json"), "utf8")).flatMap(clubCourses), id = {};
 for (const [i, n] of ["Hayward", "Mascoutin", "Monona", "Majestic", "Two Oaks"].entries()) { const c = cards.find((x) => x.name.startsWith(n)), r = await app.catalog("upsert", { name: c.name, where: `${c.town}, WI`, lat: 44 + i, lng: -90, source: "user", ...clubCard(c).card }); id[n] = r.id; }
 const raw = (n) => app.catalog(`getraw?id=${id[n]}`), flat = (s) => String(s || "").replace(/\s+/g, " ").trim(), tee = (r, t) => r.tees.find((x) => x.name === t);
 const wide = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), small = (pg) => pg.evaluate(() => [...document.querySelectorAll('[data-testid="scorecard-editor"] :is(button, summary, select, input)')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height < 43.5 || r.width < 43.5); }).map((e) => e.getAttribute("aria-label") || e.textContent));

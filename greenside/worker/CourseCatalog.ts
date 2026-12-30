@@ -11,6 +11,8 @@ import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/cou
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
 import { cardLevel } from "../src/lib/cardLevel"; // P13
+import { cardMark, planCourse, type HaveCourse } from "./coursePackage"; // courses prepared from the clubs' own cards
+import { clubCard, clubCourses, clubKey, type ClubCard } from "../src/lib/clubCard";
 import { geoMeters, assocReport, identityKey, identityFor, cardFromRecord, measureHole, holesToHold, wholeCourseMap, adminPublished, cardRevOf, geoSigOf, geoSigV1Of, geoSigMatches, validationCurrent, activeResolutions, ASSOC_ENGINE, declaredUnit, type CardHole, type HoleResolution } from "../src/lib/holeAssoc"; // P12 §2/§3 + round 3
 import { pinPlausibility, samePin, PIN_CAPS, farNewGeometry, validCoord, GEO_OVERRIDE_MIN, type FarGeo } from "./pinSuggest"; // P12R3 — golfer pin suggestions
 import { adminAuthDO } from "./adminAuth"; // P12R3
@@ -802,6 +804,8 @@ export class CourseCatalog implements DurableObject {
     let h = 0x811c9dc5; for (let i = 0; i < sig.length; i++) { h ^= sig.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return h.toString(36) + "." + sig.length.toString(36);
   }
+  /** What else golfers may see this course listed as: its ids at the card services, and its own nines. Used by the search to show one listing. */
+  static sameAs(r: any): { ext?: Record<string, string>; nines?: string[] } { const { osm: _o, ...ext } = CourseCatalog.extOf(r.ext_ids); let nines: string[] = []; try { nines = [...new Set((JSON.parse(r.holes || "[]") as any[]).map((h) => String(h?.nine || "")).filter(Boolean))]; } catch { /* */ } return { ...(Object.keys(ext).length ? { ext } : {}), ...(nines.length > 1 ? { nines } : {}) }; }
   static extOf(v: any): Record<string, string> { try { const o = typeof v === "string" ? JSON.parse(v) : v; return o && typeof o === "object" ? Object.fromEntries(Object.entries(o).filter(([k, x]) => /^[a-z]{2,12}$/.test(k) && typeof x === "string" && x.length <= 80)) as any : {}; } catch { return {}; } }
 
   // ---- P12R3 — Mapping Center (./mapCenter.ts) ---------------------------------------------------------------------
@@ -1886,7 +1890,7 @@ export class CourseCatalog implements DurableObject {
       if (q.length < 2) return Response.json({ courses: [] });
       const like = `%${q}%`;
       const rows = sql.exec(
-        "SELECT id,name,where_txt,lat,lng,holes,tees,provenance,verified,scan_issues FROM courses WHERE (lower(name) LIKE ?1 OR lower(where_txt) LIKE ?1 OR lower(COALESCE(aliases,'')) LIKE ?1) AND merged_into IS NULL AND COALESCE(archived,0)=0 AND COALESCE(sandbox,0)=0 ORDER BY plays DESC LIMIT 8",
+        "SELECT id,name,where_txt,lat,lng,holes,tees,provenance,verified,scan_issues,ext_ids FROM courses WHERE (lower(name) LIKE ?1 OR lower(where_txt) LIKE ?1 OR lower(COALESCE(aliases,'')) LIKE ?1) AND merged_into IS NULL AND COALESCE(archived,0)=0 AND COALESCE(sandbox,0)=0 ORDER BY plays DESC LIMIT 8",
         like
       ).toArray();
       // P11 — each saved hit carries its card confidence so the worker can prefer a trustworthy listing when
@@ -1895,7 +1899,7 @@ export class CourseCatalog implements DurableObject {
         const sc = sanitizeCard(pj(r.holes) || [], pj(r.tees), null); if (pj(r.scan_issues)?.length) sc.structural = true; return { c: CourseCatalog.trustOf(sc.holes, sc.tees, r.provenance, r.verified && !sc.structural ? 1 : 0).confidence, bad: sc.structural }; } catch { return { c: 0, bad: true }; } };
       // P11-E — a verified card that has structural defects is NOT presented as verified (it needs review).
       return Response.json({
-        courses: rows.map((r: any) => { const t = conf(r); return { id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, saved: true, verified: !!Number(r.verified) && !t.bad, needsReview: t.bad, confidence: t.c }; }),
+        courses: rows.map((r: any) => { const t = conf(r); return { id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, saved: true, verified: !!Number(r.verified) && !t.bad, needsReview: t.bad, confidence: t.c, ...CourseCatalog.sameAs(r) }; }),
       });
     }
 
@@ -2109,7 +2113,8 @@ export class CourseCatalog implements DurableObject {
         const tl = Array.isArray(src.tees) ? src.tees : [];
         // (a box that prints two pars is kept as it is printed: the card can be stored, and is not verified until somebody says which is played)
         const iss = validateCard({ holes: src.holes, tees: tl, defaultTee: src.defaultTee }, { complete: mode === "replace" }).filter((i) => i.code !== "par-choice");
-        if (iss.length) return Response.json({ ok: false, error: "replacement-invalid", issues: iss.slice(0, 40) });
+        if (iss.length && !(mode === "revert" && b.asStored === true)) // (taking a prepared card back puts there what was there, a course without tees or without a card too)
+          return Response.json({ ok: false, error: "replacement-invalid", issues: iss.slice(0, 40) });
         holes = src.holes; tees = tl; defaultTee = src.defaultTee || null;
         // a replacement / an earlier card states its own unit when it has one; otherwise the recorded unit stays
         const su = mode === "revert" ? ("unit" in src ? src.unit ?? null : unit) : wantUnit !== undefined ? wantUnit : declaredUnit(src) || unit;
@@ -2832,7 +2837,7 @@ export class CourseCatalog implements DurableObject {
       const id = "c_" + crypto.randomUUID().slice(0, 8), key = `${(name + "|" + where).toLowerCase().replace(/[^a-z0-9]/g, "")}~${id.slice(2)}`, holes = Array.isArray(b?.holes) ? b.holes : [];
       sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version,archived,merged_into) VALUES (?,?,?,?,NULL,NULL,?,NULL,NULL,0,?,?,0,1,2,'~draft')", id, key, name, where, JSON.stringify(holes), Date.now(), holes.length ? "osm" : "admin");
       if (at) this.writeCoords(id, at.lat, at.lng, Object.keys(ext).length ? "geometry" : "admin"); if (Object.keys(ext).length) this.mapExt(id, ext); if (holes.length) this.stampAudit(id);
-      try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "course-start", `cid:${id}`, "admin", by, JSON.stringify({ reason: "Course started" })); } catch { /* */ }
+      try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), "course-start", `cid:${id}`, "admin", by, JSON.stringify({ reason: "Course started", ...(typeof b?.pkg === "string" ? { pkg: b.pkg.slice(0, 80) } : {}) })); } catch { /* */ }
       return Response.json({ ok: true, id, draft: true });
     }
     // Publish: golfers find the course from now on. It needs a name, a place and a scorecard that can be played; everything else is said, not demanded.
@@ -2854,6 +2859,28 @@ export class CourseCatalog implements DurableObject {
       sql.exec("UPDATE courses SET card_draft = ? WHERE id = ?", txt, id); return Response.json({ ok: true, at: Date.now() });
     }
 
+    // Prepared courses. `preview` reads: what each would do to GS2 now. `add` writes ONE course, through the same audited steps an administrator uses by
+    // hand (start, scorecard with its source, publish), after deciding again from what is stored at that moment. `undo` takes back what `add` did and
+    // nothing else. A map is never written or removed here, and rounds already played keep the card they were played on.
+    if (url.pathname.endsWith("/coursepackage") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({})), op = String(b?.op || "preview"), by = String(b?.by || "admin").slice(0, 60), list: ClubCard[] = (Array.isArray(b?.courses) ? b.courses : []).slice(0, 60).flatMap((c: any) => { try { return c && typeof c.id === "string" && Array.isArray(c.layouts) ? clubCourses(c).filter((x) => !!clubCard(x).card.holes.length) : []; } catch { return []; } });
+      const pj = (t: any, d: any) => { try { return t ? JSON.parse(t) ?? d : d; } catch { return d; } }, post = async (p: string, x: any): Promise<any> => (await this.fetch(new Request(`https://do/${p}`, { method: "POST", body: JSON.stringify({ ...x, by }) }))).json();
+      const maps = new Map<string, any>(); for (const m of sql.exec("SELECT coordkey, verified FROM holemaps WHERE coordkey LIKE 'cid:%'").toArray() as any[]) { const c = CourseCatalog.identOf(String(m.coordkey))?.cid; if (c) { const o = maps.get(c) || { n: 0, v: false }; o.n++; o.v = o.v || !!Number(m.verified); maps.set(c, o); } }
+      const read = (): HaveCourse[] => (sql.exec("SELECT id,name,where_txt,lat,lng,holes,tees,default_tee,verified,provenance,archived,version,plays,ext_ids FROM courses WHERE (merged_into IS NULL OR merged_into IN ('~archived','~draft')) AND COALESCE(sandbox,0)=0").toArray() as any[]).map((r) => ({ id: r.id, name: r.name, where: r.where_txt || "", lat: r.lat ?? null, lng: r.lng ?? null, holes: pj(r.holes, []), tees: pj(r.tees, []), defaultTee: r.default_tee || null, verified: !!Number(r.verified), provenance: r.provenance || null, archived: Number(r.archived) === 1, draft: Number(r.archived) === 2, version: Number(r.version) || 1, plays: Number(r.plays) || 0, maps: maps.get(r.id)?.n || 0, mapVerified: !!maps.get(r.id)?.v, osm: pj(r.ext_ids, {})?.osm || null, listing: pj(r.ext_ids, {})?.gca || null }));
+      const logOf = (id: string, key: string) => { const r: any = sql.exec("SELECT corrlog FROM courses WHERE id = ?", id).toArray()[0], l = pj(r?.corrlog, []); return Array.isArray(l) ? [...l].reverse().find((e: any) => String(e?.opId || "").startsWith(`pkg:${key}:`)) || null : null; };
+      const startedBy = (id: string, key: string) => (sql.exec("SELECT detail FROM mapaudit WHERE op='course-start' AND key=?", `cid:${id}`).toArray() as any[]).some((r) => pj(r.detail, {})?.pkg === key);
+      const show = (c: ClubCard, have: HaveCourse[]) => { const { card, ...p } = planCourse(c, have), e = p.id ? logOf(p.id, p.key) : null, me = p.id ? have.find((x) => x.id === p.id) : null; return { ...p, holes: card.holes.length, tees: card.tees.length, ...(me ? { draft: me.draft, plays: me.plays } : {}), ...(e && me && !me.archived && me.version === Number(e.fromVersion) + 1 ? { undo: true } : {}) }; };
+      if (op === "preview") { const have = read(); return Response.json({ ok: true, at: Date.now(), rows: list.map((c) => show(c, have)) }); }
+      const c = list.find((x) => clubKey(x) === String(b?.key || "")); if (!c) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const key = clubKey(c), p = planCourse(c, read()), answer = (more: any = {}, status = 200) => Response.json({ ok: status === 200, row: show(c, read()), ...more }, { status });
+      if (op === "undo") { const e = p.id ? logOf(p.id, key) : null, me = p.id ? read().find((x) => x.id === p.id) : null; if (!e || !me || me.archived) return answer({ error: "nothing-to-undo" }, 409); if (me.version !== Number(e.fromVersion) + 1) return answer({ error: "changed-since" }, 409);
+        const r = startedBy(me.id, key) ? await post("archive", { id: me.id, reason: "Prepared course taken back" }) : await post("correctcard", { id: me.id, baseVersion: me.version, revertTo: Number(e.fromVersion), asStored: true, reason: "Prepared scorecard taken back" }); return r?.ok ? answer({ undone: true }) : answer({ error: r?.error || "failed" }, 409); }
+      if (op !== "add") return Response.json({ ok: false, error: "bad-op" }, { status: 400 });
+      const agreed = p.act === "add" || p.act === "card" || (p.act === "done" && !!read().find((x) => x.id === p.id)?.draft) || (p.act === "differs" && b?.use === true) || (p.act === "look" && b?.another === String(p.near?.id)); if (!agreed) return answer({ error: p.act }, p.act === "done" ? 200 : 409);
+      let id = p.id || ""; if (!id) { const r = await post("draftcourse", { name: c.name, where: [c.town, c.state].filter(Boolean).join(", "), lat: c.lat, lng: c.lng, ext: { ...(c.course ? {} : { osm: c.id }), ...(c.listing ? { gca: c.listing } : {}) }, pkg: key }); if (!r?.ok) return answer({ error: r?.error || "failed" }, 409); id = r.id; }
+      if (p.act !== "done") { const v = Number((sql.exec("SELECT version FROM courses WHERE id = ?", id).toArray()[0] as any)?.version) || 1, src = `Scorecard published by the club: ${c.url}`.slice(0, 240); const r = await post("correctcard", { id, baseVersion: v, replace: p.card, opId: `pkg:${key}:${cardMark(p.card)}:${v}`, reason: "Prepared scorecard added", evidence: `${src}${c.dated ? ` (card of ${c.dated})` : ""}` }); if (!r?.ok) return answer({ error: r?.error || "failed" }, 409); }
+      const live = await post("publishcourse", { id }); return answer({ id, published: !!live?.ok, ...(live?.ok ? {} : { waits: (live?.missing || [])[0] || live?.error || "" }) });
+    }
     if (url.pathname.endsWith("/archive") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const id = String(b?.id || ""), on = b?.restore ? 0 : 1, reason = CourseCatalog.note(b?.reason, on ? "Archived" : "Restored");

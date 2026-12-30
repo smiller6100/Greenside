@@ -1,11 +1,13 @@
-// A club's own card, written down as the lines it prints (worker/fixtures/club_cards/*.json), as the card GS2 stores. PURE. Which tees a par or handicap line
+// A club's own card, written down as the lines it prints (src/courses/*.json), as the card GS2 stores. PURE. Which tees a par or handicap line
 // belongs to is decided by cardScope alone, the same rules a scan goes through; nothing here knows any course.
 import { applyChoices, applyRows, splitShared, type Line } from "./cardScope.ts";
 
 export type ClubTee = { name: string; yards: string; printed?: any; rating?: number; slope?: number; ratingW?: number; slopeW?: number };
 export type ClubLayout = { name: string; lines: (Omit<Line, "values"> & { values?: string })[]; tees: ClubTee[] };
-export type ClubCard = { id: string; name: string; town?: string; url: string; kind?: string; dated?: string; layouts: ClubLayout[]; separate?: boolean; hold?: string;
+export type ClubCard = { id: string; name: string; town?: string; url: string; kind?: string; dated?: string; layouts: ClubLayout[]; separate?: boolean; /** one course of several at this facility */ course?: string; /** the same course's id at GolfCourseAPI, so that golfers see one listing and one record */ listing?: string; listings?: Record<string, string>; hold?: string; note?: string; state?: string; lat?: number; lng?: number; batch?: number; map?: string; mapHoles?: number;
   pairs?: { nines: string[]; tee: string; rating: number; slope: number; ratingW?: number; slopeW?: number }[]; twice?: { si: number[]; tot: Record<string, number> } };
+/** What names one prepared course for good: its outline on OpenStreetMap, and the course's own name where one facility has several. */
+export const clubKey = (c: ClubCard): string => `${c.id}${c.course ? `:${c.course.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : ""}`;
 const nums = (s: string) => s.trim().split(/\s+/).map(Number);
 const rate = (t: { rating?: number; slope?: number; ratingW?: number; slopeW?: number }) => ({ ...(t.rating != null ? { rating: t.rating, slope: t.slope } : {}), ...(t.ratingW != null ? { ratings: { F: { rating: t.ratingW, slope: t.slopeW } } } : {}) });
 
@@ -27,4 +29,4 @@ export function clubCard(c: ClubCard): { card: { holes: any[]; tees: any[]; defa
   return { card: { holes: def.holes.map(({ byCat: _b, ...h }: any) => ({ ...h })), tees, defaultTee: def.name }, open: parts.flatMap((p) => p.open) };
 }
 /** One facility with courses of its own ("White Birch", "Blue Spruce"): each is a course, chosen on its own. */
-export const clubCourses = (c: ClubCard): ClubCard[] => (c.separate ? c.layouts.map((l) => ({ ...c, name: `${c.name} \u2014 ${l.name}`, layouts: [{ ...l, name: "" }] })) : [c]);
+export const clubCourses = (c: ClubCard): ClubCard[] => (c.separate ? c.layouts.map((l) => ({ ...c, name: `${c.name} \u2014 ${l.name}`, course: l.name, separate: undefined, listing: c.listings?.[l.name], layouts: [{ ...l, name: "" }] })) : [c]);

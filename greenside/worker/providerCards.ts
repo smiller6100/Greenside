@@ -121,6 +121,12 @@ export function gcToHoles(gc: any) {
 
 
 // P11-B — merge search results from the catalog (saved), GolfCore and GolfCourseAPI into one list.
+/** The listing names a facility GS2 holds with all its nines, and after it nothing but names of those nines. */
+function nineOf(p: any, c: any): boolean {
+  if (!Array.isArray(p.nines) || p.nines.length < 2) return false; const cut = String(c.name).split(/\s+[\u2014\u2013-]\s+/); if (cut.length !== 2) return false;
+  const has = new Set(p.nines.map((x: string) => x.toLowerCase())), said = cut[1].toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w && !["course", "nine", "nines", "and"].includes(w));
+  return said.length > 0 && said.length <= 3 && said.every((w) => has.has(w)) && sameForDisplay(p, { ...c, name: cut[0] });
+}
 export function poolListings(saved: any[], gc: any[], online: any[]): any[] {
   const norm = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   // Pool all sources (saved first, then GolfCore, then GolfCourseAPI, so a banked card wins a tie).
@@ -140,14 +146,16 @@ export function poolListings(saved: any[], gc: any[], online: any[]): any[] {
     // (display only, both kept as aliases) when the alias evidence below holds; they stay separate records.
     const other = (p: any) => !(src !== "saved" && srcOf.get(p) === src && String(p.id) !== String(c.id));
     const exact = pool.findIndex((p) => other(p) && norm(p.name) === norm(c.name) && townKey(p.where) === townKey(c.where) && (kmApart(p, c) == null || (kmApart(p, c) as number) <= CORROBORATE_KM));
-    const dup = exact >= 0 ? exact : pool.findIndex((p) => other(p) && sameForDisplay(p, c));
+    // GS2 holds this very listing already, or the listing is one or two of the nines of a course GS2 holds whole ("Mascoutin — Blue/Red")
+    const PV: Record<string, string> = { gc: "golfcore", gca: "gca" }, held = src === "saved" ? -1 : pool.findIndex((p) => srcOf.get(p) === "saved" && ((p.ext?.[PV[src]] != null && p.ext[PV[src]] === String(c.id).replace(/^gc_/, "")) || nineOf(p, c)));
+    const dup = held >= 0 ? held : exact >= 0 ? exact : pool.findIndex((p) => other(p) && sameForDisplay(p, c));
     if (dup >= 0) {
       const p = pool[dup];
-      if (qual(c) > qual(p)) { const n = { ...c, aliases: [...(p.aliases || []), { id: p.id, name: p.name }] }; srcOf.set(n, src); pool[dup] = n; }
+      if (held < 0 && qual(c) > qual(p)) { const n = { ...c, aliases: [...(p.aliases || []), { id: p.id, name: p.name }] }; srcOf.set(n, src); pool[dup] = n; }
       else p.aliases = [...(p.aliases || []), { id: c.id, name: c.name }];
       continue;
     }
     srcOf.set(c, src); pool.push(c);
   }
-  return pool;
+  return pool.map(({ ext: _e, nines: _n, ...c }: any) => c);
 }

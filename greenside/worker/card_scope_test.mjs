@@ -1,4 +1,4 @@
-// Which tees a printed par or handicap row belongs to. The rules are general; the nineteen Wisconsin club cards in fixtures/club_cards are what they are
+// Which tees a printed par or handicap row belongs to. The rules are general; the nineteen Wisconsin club cards in src/courses are what they are
 // checked against, written down line by line as each club prints them.
 import { readFileSync } from "node:fs";
 import { applyChoices, applyRows, foldTwice, labelScope, openPars, pairRating, rowGroups, rowScopes, sameNineTwice, splitShared } from "./cardscope_bundle.mjs";
@@ -29,7 +29,7 @@ const y = (...n) => n.map((label) => ({ label, kind: "yards" })), h = (label, va
   const w = N.map((name) => ({ name, holes: P.map((_, i) => ({ num: i + 1, par: 0, si: 0, yards: 300 })) })); applyRows(w, [...y(...N), p("Par"), h("Men's HCP"), h("Women's HCP", I)]); ok(w.every((x) => x.holes.every((q) => !q.byCat)), "a women's row that repeats the tee's own is no row of its own"); }
 
 // ---- 3. the clubs' cards
-const club = JSON.parse(readFileSync(new URL("./fixtures/club_cards/wisconsin.json", import.meta.url))), all = club.flatMap(clubCourses).map((c) => ({ c, ...clubCard(c) })), of = (n) => all.find((x) => x.c.name.startsWith(n)), tee = (n, t) => of(n).card.tees.find((x) => x.name === t);
+const club = JSON.parse(readFileSync(new URL("../src/courses/wi.json", import.meta.url))), all = club.flatMap(clubCourses).map((c) => ({ c, ...clubCard(c) })), of = (n) => all.find((x) => x.c.name.startsWith(n)), tee = (n, t) => of(n).card.tees.find((x) => x.name === t);
 const si = (n, t) => tee(n, t).holes.map((q) => q.si).join(" "), wsi = (n, t) => tee(n, t).holes.map((q) => q.byCat?.F?.si ?? "-").join(" "), par = (n, t) => tee(n, t).holes.map((q) => q.par ?? "?").join(" "), codes = (n) => [...new Set(validateCard(of(n).card).map((i) => i.code))], groups = (n) => rowGroups(of(n).card.tees, "si").map((g) => g.join("+"));
 ok(club.length === 19 && all.length === 21, "nineteen facilities, twenty-one courses (Brighton Dale is three)");
 ok(all.every((x) => x.card.tees.every((t) => t.holes.every((q) => q.yards > 0))) && all.every((x) => !x.open.length), "every yardage is there and every row found its tees");
@@ -76,5 +76,5 @@ eq(codes("Rolling"), ["si-missing"], "Rolling Meadows: the Red nine prints 2 twi
 // ---- 7. how ready a course is: the map and the scorecard are judged apart
 { const c = (level, status, assoc) => ({ card: { level }, map: { status, assoc } }), st = (...a) => courseStage(c(...a)); eq([st("attention", "none"), st("attention", "partial"), st("attention", "complete"), st("complete", "none"), st("complete", "partial"), st("complete", "complete"), st("verified", "complete"), st("verified", "verified")], ["discovered", "discovered", "mapped", "playable", "playable", "playable", "playable", "verified"], "discovered, mapped, playable, verified");
   ok(st("verified", "verified", "mismatch") === "playable" && !isMapped(c("complete", "complete", "mismatch")) && st("attention", "complete", "mismatch") === "discovered", "a map that does not match its scorecard is no map of this course"); ok(!isPlayable(c("usable", "complete")) && st("usable", "complete") === "mapped", "a scorecard with something open is not counted as playable");
-  eq(all.filter((x) => isPlayable(c(cardLevel(x.card).level, "none"))).length, 16, "of the 21 club cards, 16 are whole and five wait for an answer from the club"); eq(all.filter((x) => !isPlayable(c(cardLevel(x.card).level, "none"))).map((x) => x.c.name.split(" ")[0]), ["The", "Hayward", "Brown", "Rolling", "Peninsula"], "The Glen, Hayward, Brown County, Rolling Meadows, Peninsula"); }
+  eq(all.filter((x) => isPlayable(c(cardLevel(x.card).level, "none"))).length, 16, "of the 21 club cards, 16 are whole and five wait for an answer from the club"); eq(all.filter((x) => !isPlayable(c(cardLevel(x.card).level, "none"))).map((x) => x.c.name.split(" ")[0]), ["The", "Hayward", "Brown", "Peninsula", "Rolling"], "The Glen, Hayward, Brown County, Rolling Meadows, Peninsula"); }
 console.log(`card_scope: ${PASS} passed, ${FAIL} failed`); process.exit(FAIL ? 1 : 0);

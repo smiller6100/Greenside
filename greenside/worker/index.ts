@@ -201,7 +201,7 @@ async function newerCard(env: any, view: any): Promise<{ card: any; changes: { h
     return { changes, card: { courseName: view.current.courseName || rec.name, courseWhere: rec.where || "", courseId: cid, course: holes, teeName: tee, teeCategory: view.card.category, rating: own ? own.rating ?? null : null, slope: own ? own.slope ?? null : null, lat: rec.lat ?? null, lng: rec.lng ?? null, tees: list.length ? list : null } };
   } catch { return null; }
 }
-const ADMIN_SELF_AUDITED = new Set(["/api/admin/account-deletions", "/api/admin/courses/create", "/api/admin/courses/publish", "/api/admin/course-claims", "/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task", "/api/admin/entitlements"]);
+const ADMIN_SELF_AUDITED = new Set(["/api/admin/account-deletions", "/api/admin/courses/create", "/api/admin/courses/publish", "/api/admin/courses/package", "/api/admin/course-claims", "/api/admin/courses/archive", "/api/admin/courses/geoqa", "/api/admin/courses/mapedit", "/api/admin/courses/merge", "/api/admin/courses/unmerge", "/api/admin/courses/correct", "/api/admin/courses/location", "/api/admin/courses/conflicts/resolve", "/api/admin/courses/suggestion", "/api/admin/courses/claimmap", "/api/admin/courses/mapresolve", "/api/admin/courses/mappublish", "/api/admin/courses/maprestore", "/api/admin/courses/mapdraft", "/api/admin/courses/mappreview", "/api/admin/courses/looplink", "/api/admin/administrators", "/api/admin/courses/mapcenter/task", "/api/admin/entitlements"]);
 /** Returns the authorized principal, or the Response to send. Also answers the three sign-in routes itself. */
 async function adminGate(env: Env, request: Request, ctx: ExecutionContext, path: string): Promise<AdminPrincipal | Response> {
   const cfg = adminCfg(env), method = request.method;
@@ -2407,6 +2407,7 @@ const app = {
         return start({ name: l.hit.name, where: l.hit.where, lat: l.hit.lat, lng: l.hit.lng, ext: { osm: osm.slice(4) }, holes: l.card.ok ? l.card.holes : [] });
       }
       if (path === "/api/admin/courses/publish" && request.method === "POST") { const b: any = await request.json().catch(() => ({})), r = await catalog(env).fetch("https://do/publishcourse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
+      if (path === "/api/admin/courses/package" && request.method === "POST") { const b: any = await request.json().catch(() => ({})), r = await catalog(env).fetch("https://do/coursepackage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: b.op, courses: b.courses, key: b.key, use: b.use === true, another: b.another, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/carddraft" && request.method === "POST") { const b: any = await request.json().catch(() => ({})), r = await catalog(env).fetch("https://do/carddraft", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.id, op: b.op, card: b.card, baseVersion: b.baseVersion, by: adm.actor }) }); return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } }); }
       // "Auto-generate map": what OpenStreetMap has, laid into the draft that was sent. Only what is empty is filled; nothing is saved here (./mapFill.ts).
       if (path === "/api/admin/courses/mapfill" && request.method === "POST") {
@@ -2650,7 +2651,7 @@ const app = {
       // PAR9 — admin card correction with reason + evidence (append-only log, version bump, provenance "admin").
       if (path === "/api/admin/courses/correct" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
-        const r = await catalog(env).fetch("https://do/correctcard", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: admBy("admin") }) });
+        const r = await catalog(env).fetch("https://do/correctcard", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, asStored: false, by: admBy("admin") }) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       // P11-1 — reconciliation tool: duplicate candidates with evidence; preview / admin-approved merge; undo; history.

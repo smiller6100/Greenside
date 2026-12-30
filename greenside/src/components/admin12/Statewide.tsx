@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Tile, go } from "./shared";
 import { osmSay } from "../../lib/courseReady";
+import Prepared from "./Prepared";
 const LEFT: [string, string, (r: any) => any][] = [["next", "To finish", (r) => r.st === "done" && !(r.card && (r.map || r.geo === "none"))], ["card", "Needs a scorecard", (r) => r.st === "done" && !r.card], ["part", "Needs mapping", (r) => r.st === "done" && r.geo !== "complete" && !r.map], ["held", "Shapes to check", (r) => r.held], ["twice", "Possible duplicates", (r) => r.twice || !r.name], ["failed", "Not read", (r) => r.st === "failed"], ["gs2", "In GS2", (r) => r.cid], ["all", "All", () => true]];
 /** Courses golfers play come first; then what is nearest to done: every hole drawn, then the most holes drawn, then the ones to draw by hand. */
 const nearDone = (r: any) => (r.map || r.geo === "complete" ? 100 : r.geo === "layouts" ? 90 : r.geo === "partial" ? 10 + Math.min(18, Number(r.drawn) || 0) : 0) + (r.card ? 5 : 0);
@@ -33,6 +34,7 @@ export default function Statewide({ adminKey, onChanged }: { adminKey: string; o
       <div className="stw-run">{running ? <button className="ghostbtn" onClick={() => void stop()}>Stop</button> : <button className={!c || going ? "primary" : "ghostbtn"} disabled={!job} onClick={() => void run(!c ? "start" : going || c.failed ? "resume" : "start")}>{!c ? `Read ${nm}` : going ? "Continue" : c.failed ? "Ask again for those not read" : "Read again"}</button>}
         {c && <span role="status">{running ? "Reading" : job.status === "done" ? "Done" : "Stopped"} · {c.read} of {c.found}{running && job.lastMessage ? ` · ${job.lastMessage}` : ""}</span>}</div>
       {msg && <p className="err" role="alert">{msg}</p>}
+      <Prepared st={st} adminKey={adminKey} onChanged={() => { onChanged(); void load(); }} />
       {rows.length > 0 && <>
         <div className="cda-filters" role="group" aria-label="Which courses">{LEFT.map(([k, label, f]) => <button key={k} className={left === k ? "on" : ""} aria-pressed={left === k} onClick={() => { setLeft(k); setMore(40); }}>{label} <i>{rows.filter(f).length}</i></button>)}</div>
         <div className="cda-list" role="list">{shown.slice(0, more).map((r) => { const s = osmSay(r); return <button key={r.id} role="listitem" className="cda-row" data-osm={r.id} disabled={!!open} onClick={() => void pick(r)}><span className="cda-row-main"><b>{r.name || "Unnamed course"}</b><span className="cda-row-sub">{[r.st === "todo" ? "Not read yet" : r.st === "failed" ? r.why : r.held ? `${r.held} shape${r.held > 1 ? "s" : ""} to check` : "", r.twice ? "Drawn twice, or inside another of the same name" : "", r.plays ? `Played ${r.plays} times` : ""].filter(Boolean).join(" · ")}</span></span>
