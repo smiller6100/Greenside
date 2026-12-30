@@ -429,4 +429,4 @@ suite	worker/map_shapes_test.mjs	11	162
 suite	worker/state_survey_test.mjs	4	31
 gate	ux/map_shapes_app_test.mjs	45	47
 suite	worker/course_builder_test.mjs	6	57
-gate	ux/course_builder_app_test.mjs	95	116
+gate	ux/course_builder_app_test.mjs	95	123

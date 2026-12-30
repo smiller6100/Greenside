@@ -7606,7 +7606,7 @@ html { overscroll-behavior-y:contain; } /* no browser reload under the app's own
   .cda-top .cda-who { display: none; } .cda-top .mor { margin-left: auto; }
   .mw-acts { flex-wrap: nowrap; width: 100%; overflow: visible; gap: 6px; } .mw-acts > .primary { flex: 1 1 auto; min-width: 0; padding: 0 8px; } .mw-acts .mw-l { display: none; } .mw-acts .mw-s { display: inline; } .mw-acts .ghostbtn { flex: none; padding: 0 12px; } .mw-acts .mw-pvb { width: 44px; padding: 0; justify-content: center; }
 }
-@media (max-width: 359px) { .mw-acts { gap: 4px; } .mw-acts .mw-auto { width: 44px; padding: 0; justify-content: center; } .mw-acts .mw-auto .mw-s { display: none; } }
+@media (max-width: 359px) { .sce { grid-template-columns: minmax(0, 1fr); } .mw-acts { flex-wrap: wrap; gap: 4px; } .mw-acts > .primary { flex: 1 1 72px; min-width: 72px; padding: 0 6px; font-size: 15px; } .mw-acts [aria-label="Redo"]:disabled { display: none; } .sce-tees .sce-scan .ghostbtn { padding: 0 10px; font-size: 14px; } .mw-acts .mw-auto { width: 44px; padding: 0; justify-content: center; } .mw-acts .mw-auto .mw-s { display: none; } }
 @media (min-width: 960px) {
   .cda.cda-map { grid-template-rows: minmax(0, 1fr); } .cda.cda-map .cda-top { display: none; }
   .cda.cda-map .mw-strip-nums { flex-wrap: nowrap; overflow-x: auto; gap: 4px; } .cda.cda-map .mw-strip-nums .mw-hbtn { flex: 1 0 44px; min-width: 44px; width: auto; padding: 0; }

@@ -964,3 +964,16 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
   Nothing is stored or fetched ahead. Phones on real networks: open, on the checklist.
 - **Wisconsin.** The import job is now a survey (`worker/stateSurvey.ts`): `GSS_COURSE_DATA_QA.md`. The list was read once, live: 490 courses. The survey itself
   has not been run.
+
+### Course Data Admin made simple, and Wisconsin (NOT deployed, 2026-12-30)
+- **One place per course.** Four sections (Find a Course, Course Database, Needs Review, Statewide Imports) and one Course Workspace (Overview, Scorecard, Map)
+  replace dashboard, database, review list, mapping center, duplicates, imports and activity as separate screens. What an administrator could do before is still
+  there, where it is needed: history on the course, checks and service state behind the menu.
+- **New:** courses started from OpenStreetMap or by hand, unpublished until ready; Auto-generate (one hole or all, never over a person's work); rough and course
+  outline tools; PDF scorecards; drafts of unfinished scorecards.
+- **Proof.** `ux/course_builder_app_test.mjs`: the seven workflows of the request at 1280, 768 and 390 wide, with pictures in `docs/review/p16/builder/`.
+  `worker/course_builder_test.mjs`: the server half. Twenty older admin tests were moved to the new screens with their checks kept.
+- **Wisconsin:** survey, ten courses taken through the real app on a private copy, 19 clubs' scorecards, OpenGolfAPI compared: `docs/review/p16/wisconsin/`.
+- An OpenStreetMap relation with a whole outer ring and one that never came is unfinished, never complete (`7a80cdd`).
+- Open: which Wisconsin courses GS2 already has (the live survey says); six more scorecards for a batch of 25; recognizing holes from satellite pictures: not
+  started, no licensed imagery for it; a real iPhone.

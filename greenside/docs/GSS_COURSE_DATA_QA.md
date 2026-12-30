@@ -72,17 +72,9 @@ provider is not accepted until its data passes structural + cross-source validat
 **Goal:** a golfer in the state searches any course and gets its holes at once, and its scorecard as soon as one person has supplied it. One catalog, the
 existing record per course, the existing Course Data Admin. No second site, database or paid service.
 
-### Where Wisconsin stands on OpenStreetMap (one read-only count, 2026-12-30)
-| | Courses |
-|---|---|
-| Outlined | 490 (454 with a name, 313 with a website) |
-| Nine or more holes drawn | 286 (46 nine, 14 ten to seventeen, 189 eighteen, 37 more than eighteen) |
-| Nine or eighteen holes, every one with its number and par | 198 |
-| No hole drawn | 189 |
-| State their own hole count | 15 |
-
-So about three in five can open with holes now; almost none can be called complete without a scorecard; about two in five need drawing first. Holes were
-counted by each outline's bounding box, so neighbours can be counted twice: the dry run below replaces these numbers.
+### Where Wisconsin stands on OpenStreetMap
+The survey has been run over all 490 courses. Counts, the full list, the first ten courses and the first scorecards: `docs/review/p16/wisconsin/`.
+Nothing of it is in the live GS2.
 
 ### The two card services
 | | GolfCourseAPI | GolfCore |
@@ -100,8 +92,15 @@ GolfCourseAPI also matches words literally ("Pinehurst No. 2" finds nothing, "Pi
 ### Sources, in order
 1. The catalog's own verified card. 2. A card service, only when a golfer asks. 3. The club's own published scorecard, entered in Course Data Admin with its
 link and date. 4. A golfer's photo. OpenStreetMap gives holes, never yardages. Map data keeps "(c) OpenStreetMap contributors, ODbL"; how share-alike applies
-to a published database built from it is a question for counsel before a nationwide release. OpenGolfAPI (ODbL, about 16,000 US courses, free download) is a
-candidate to compare on ten known courses; its accuracy is unknown.
+to a published database built from it is a question for counsel before a nationwide release. OpenGolfAPI (ODbL) was compared with 19 clubs' own cards: a third of
+its pars and two thirds of its stroke indexes that are there are wrong, and it has no yardages. A lead to a club's website, not a scorecard.
+
+### One course, from nothing to playable (Course Data Admin)
+Find a Course searches GS2 and OpenStreetMap at once, or starts a course by hand. Every result, task and statewide row opens the same Course Workspace:
+Overview (what is done, what is missing, Publish), Scorecard (typed, photo or PDF, all tees) and Map (drawn, or Auto-generated from OpenStreetMap). In any order.
+A course that is not published is a draft that only administrators see. Auto-generate adds what is missing and never moves what a person drew
+(`worker/mapFill.ts`). Publishing refuses a course without a place or a whole scorecard, and one GS2 already has. A map that is not finished is said to be so.
+A course holds 9, 18, 27 or 36 holes; a club with more goes in as its separate courses.
 
 ### Shapes that can be trusted (2026-12-30; one rule for every map: `src/lib/holeShapes.ts`)
 - **Built whole.** A lake or river mapped in pieces is joined end to end and its islands are cut out. Of a very large one each hole keeps the part within
@@ -136,8 +135,8 @@ Safeguards: one state at a time, one course at a time, about one request a secon
 additive, tagged with its import, and removable by that tag; no verified card or map touched; no card service called.
 
 ### Stages, each needing the owner's own go-ahead
-1. **Dry run of Wisconsin.** Lists and counts only, no write. Ends with the exact number per row above and every discrepancy.
-2. **Ten courses, written.** Of every kind: nine, eighteen, 27 and 36 holes, two courses at one club, one without holes. Checked by a person against satellite.
+1. **Dry run of Wisconsin.** Done. An administrator repeats it on the live site with "Read Wisconsin"; that run also says which courses GS2 already has.
+2. **Ten courses, written.** Prepared and proven on a private copy (`docs/review/p16/wisconsin/`). Written only on the owner's word; a person compares each with satellite.
 3. **The rest of the state, holes only.**
 4. **Scorecards.** ChatGPT and Claude prepare batches of 25 from clubs' own published cards: value, link, date. Two independent readings must agree;
    whatever does not goes to a person. Golfers' scans fill the rest.
