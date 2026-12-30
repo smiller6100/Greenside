@@ -92,6 +92,7 @@ await bad({ course: other.map((h, i) => (i === 3 ? { ...h, par: 7 } : h)) }, "pa
 await bad({ course: other.map((h, i) => (i === 3 ? { ...h, si: other[4].si } : h)) }, "si-duplicate", "C4 a duplicated stroke index is refused");
 await bad({ course: other.map((h, i) => (i === 3 ? { ...h, si: 0 } : h)) }, "si-partial", "C5 a partly unknown stroke index row is refused");
 await bad({ course: other.map((h, i) => (i === 3 ? { ...h, yards: 12 } : h)) }, "yards-range", "C6 a 12-yard hole is refused");
+await bad({ course: other.map((h, i) => (i === 3 ? { ...h, par: 4, yards: 46 } : h)) }, "yards-range", "C6 a par 4 of 46 yards as well (a par 3 can be that short)");
 await bad({ courseName: "  " }, "course-name", "C7 a card with no course name is refused");
 eq((await get(`/api/round/${code}`)).courseName, "Pine Hollow", "C8 nothing changed after the refused cards");
 const c2 = await cc(card(), null);

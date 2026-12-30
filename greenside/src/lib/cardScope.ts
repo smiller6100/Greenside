@@ -78,11 +78,17 @@ const has = (l: unknown): l is number[] => Array.isArray(l) && l.length >= 2;
 /** Holes whose card prints two pars for this tee and nobody has said which one is played. */
 export const openPars = (holes: any[] | null | undefined): { num: number; nine?: string | null; options: number[] }[] => (holes || []).filter((h) => h && !clampPar(Number(h.par)) && has(h.alt?.par)).map((h) => ({ num: Number(h.num), nine: h.nine ?? null, options: h.alt.par }));
 
+/** A label that names men and women, one after the other: which comes first. */
+const sidesOf = (label: unknown): "MF" | "FM" | null => { const m = /\b(men'?s?|m)\b\s*(?:[\/&,]|and)\s*\b(women'?s?|ladies'?|w|l)\b/i.test(String(label)), f = /\b(women'?s?|ladies'?|w|l)\b\s*(?:[\/&,]|and)\s*\b(men'?s?|m)\b/i.test(String(label)); return m && !f ? "MF" : f && !m ? "FM" : null; };
 /** Boxes that print two values ("4/5" on 18, "502/613" on 3), put on the tees of their line. A par read as one of the two is open again: which one is
  *  played is not for a reader to decide. A yardage keeps the first one printed. */
 export function applyChoices(tees: Tee[], lines: Line[]): void {
   const names = tees.map((t) => String(t.name)), rows = lines.filter((l) => l.kind === "par"), sc = rowScopes(lines, "par", names), own = new Set(sc.flatMap((x) => (x && !x.cat ? x.tees || [] : [])));
-  for (const l of lines) for (const c of l.two || []) {
+  // "Par Men/Women" with "4/5" in a box: not a choice, the men's par and the women's, in the order the label names them.
+  const both = new Set(rows.filter((l) => l.two?.length && l.two.every((c) => c.options?.length === 2) && sidesOf(l.label)));
+  for (const l of both) { const s = sc[rows.indexOf(l)], f = sidesOf(l.label) === "FM" ? 1 : 0, at = new Map(l.two!.map((c) => [Number(c.hole) - 1, numArr(c.options).map((v) => clampPar(v))])); if (!s || s.cat || [...at.values()].some((o) => o.length !== 2 || o.some((v) => !v))) continue;
+    for (const t of tees) if (s.tees ? s.tees.includes(t.name) : !own.has(t.name)) t.holes = (t.holes || []).map((h, i) => { const o = at.get(i); return { ...h, ...(o ? { par: o[f] } : {}), byCat: { ...(h.byCat || {}), F: { ...(h.byCat?.F || {}), par: o ? o[1 - f] : h.par } } }; }); }
+  for (const l of lines) if (!both.has(l)) for (const c of l.two || []) {
     const i = Number(c.hole) - 1, opt = [...new Set(numArr(c.options))].filter(Boolean); if (opt.length < 2 || opt.length > 3) continue;
     if (l.kind === "yards") { const y = tees.find((t) => teeKey(t.name) === teeKey(l.label)); if (y?.holes?.[i] && opt.every((v) => v >= 50 && v <= 800)) y.holes[i] = { ...y.holes[i], yards: opt[0], alt: { ...(y.holes[i].alt || {}), yards: opt } }; continue; }
     const s = l.kind === "par" ? sc[rows.indexOf(l)] : null; if (!s || s.cat || !opt.every((v) => clampPar(v) > 0)) continue;

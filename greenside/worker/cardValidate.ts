@@ -7,7 +7,7 @@
 //   par        integer 3..6 on every hole of every tee (required for a verifiable card).
 //   SI         every tee row a permutation: 1..N for N <= 18; for 27/36-hole cards (nines) distinct within each nine
 //              and in 1..18. Values are never copied between tees.
-//   yards      integer 50..800, or null (unknown). 0 is rejected: unknown must be stated as unknown.
+//   yards      integer 50..800 (a par 3 from 30), or null (unknown). 0 is rejected: unknown must be stated as unknown.
 //   total      a printed tee total must equal the hole sum when every hole yardage is known.
 //   rating     25..85 with slope 55..155, both or neither; optional per-category ratings {M:{rating,slope},F:{...}}.
 //   printed    tee.printed {out,in,tot} keeps the card's PRINTED totals exactly as printed (never recomputed, never
@@ -89,7 +89,7 @@ export function validateCard(card: { holes: H[]; tees: any[] | null; defaultTee?
       else if (!isInt(h.par) || h.par < 3 || h.par > 6) out.push({ code: "par-invalid", tee: name, hole: h.num, nine: h.nine ?? null });
       if (h.yards != null) {
         if (h.yards === 0) out.push({ code: "yards-zero", tee: name, hole: h.num, detail: "use null for unknown" });
-        else if (!isInt(h.yards) || h.yards < 50 || h.yards > 800) out.push({ code: "yards-invalid", tee: name, hole: h.num });
+        else if (!isInt(h.yards) || h.yards < (Number(h.par) === 3 ? 30 : 50) || h.yards > 800) out.push({ code: "yards-invalid", tee: name, hole: h.num });
       }
     }
     for (const i of siRowIssues(th, complete)) out.push({ ...i, tee: name });

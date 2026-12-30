@@ -12,7 +12,7 @@
 //              Scores, putts and fairways are never touched: strokes received, net scores and statistics are all
 //              DERIVED from the card and the handicaps, so they recalculate everywhere from the corrected card.
 //   safety     the replacement must cover exactly the holes that were played (same numbers), par 3..6 on every hole,
-//              stroke indexes distinct in 1..18 (or all unknown), yardages 0 (unknown) or 50..800. Nothing is repaired:
+//              stroke indexes distinct in 1..18 (or all unknown), yardages 0 (unknown) or 50..800 (a par 3 from 30). Nothing is repaired:
 //              a bad card is refused with the reason.
 //   history    the card AS PLAYED is kept the first time a round is corrected (storage "cardOrig") and every
 //              correction is appended to an audit list (storage "cardAudit": who, when, from, to, reason). The public
@@ -38,7 +38,7 @@ export function cleanHoles(input: any, played: any[]): { ok: true; holes: Hole[]
     if (!Number.isInteger(num) || num !== want[i]) return { ok: false, reason: "hole-numbers" };
     if (!Number.isInteger(par) || par < 3 || par > 6) return { ok: false, reason: "par-range" };
     if (!Number.isInteger(si) || si < 0 || si > 18) return { ok: false, reason: "si-range" };
-    if (!Number.isFinite(yards) || !(yards === 0 || (yards >= 50 && yards <= 800))) return { ok: false, reason: "yards-range" };
+    if (!Number.isFinite(yards) || !(yards === 0 || (yards >= (par === 3 ? 30 : 50) && yards <= 800))) return { ok: false, reason: "yards-range" };
     const row: Hole = { num, par, si, yards: Math.round(yards) };
     if (typeof h.nine === "string" && h.nine) row.nine = h.nine.slice(0, 40);
     out.push(row);
