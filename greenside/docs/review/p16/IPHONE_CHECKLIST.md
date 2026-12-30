@@ -56,7 +56,7 @@
 
 ## Hole View refinements
 
-**Not live yet.** For after the owner's release. 1 to 4 can be done at home, 5 to 9 need a course.
+**Live since 2026-12-30 03:26 UTC (`75bb797`).** Load the new version first, as above. 1 to 4 can be done at home, 5 to 9 need a course.
 
 | # | Do this | It passes if |
 |---|---|---|
@@ -70,7 +70,9 @@
 | 8 | Undo | The last shot goes, the club stays |
 | 9 | Hit one far off the fairway | Your distances are still from you |
 
-## Course search, once it is live
+## Course search and scorecard photos
+
+**Live since 2026-12-30 03:26 UTC (`75bb797`).**
 
 | # | Do this | It passes if |
 |---|---|---|

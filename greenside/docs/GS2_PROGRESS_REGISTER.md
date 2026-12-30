@@ -927,7 +927,7 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 - Open, low: if a phone loses its outbox storage but keeps its device id, its next pick on a key it used before can be
   answered "overtaken" until "Try again" passes the remembered number.
 
-### Course data corrections after the review of 285e96a (NOT deployed; development branch)
+### Course data corrections after the review of 285e96a (LIVE, 2026-12-30 03:26 UTC, `75bb797`)
 - Three findings reproduced and corrected: S20 (contradictory map tags), S21 (scan columns), S22 (course and layout identity) in `GS2_STABILIZATION.md`.
 - Two connections found missing on the way: a first scan with one unread stroke index was refused by a course that had only the map's card; and a later,
   complete scan could not fill the cells an earlier one had left open. Both work; a scan never replaces a number that was read before.
@@ -935,3 +935,5 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 - Scan tests use set replies. Accuracy on a real photograph is a separate, owner-side check (iPhone checklist).
 - `51038be` failed one check of 13,015 in one group on GitHub: `wsf_cup_final_app_test` read a Cup match while it still said "Loading hole". Recorded frame by
   frame with slow answers: loading, then the right hole, never a wrong number. The test now waits for the first hole named; its check is unchanged.
+- Deployed on the owner's word ("Deploy"). GitHub release run 52668366646: success, first attempt. `verify_live.sh`: 13 of 13. Roll back to `9d89e81`.
+  With it went the Hole View refinements and course search from the same branch (S11 to S19). Open: the owner's iPhone checks, real scorecard photos above all.
