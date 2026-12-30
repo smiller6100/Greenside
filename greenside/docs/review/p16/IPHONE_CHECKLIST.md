@@ -81,6 +81,7 @@
 | 3 | A hole with a pond you know | The pond is blue where the water is, nowhere else |
 | 4 | A hole that runs along a lake or river | The water along it is marked, light enough to see the picture |
 | 5 | A course you played before this version: open it twice | First time nothing false; the second time its lakes are there too |
+| 6 | On mobile data, open a hole, then tap to the next ones | A soft picture almost at once, sharp a moment later; no blank map between holes |
 
 ## Course search and scorecard photos
 

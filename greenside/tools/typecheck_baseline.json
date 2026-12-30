@@ -33,7 +33,6 @@
   "worker/GolfRound.ts TS2322 Type 'string' is not assignable to type 'WalkupMode | undefined'.": 1,
   "worker/GolfRound.ts TS2345 Argument of type 'string | undefined' is not assignable to parameter of type 'string'.": 1,
   "worker/index.ts TS2322 Type '{ \"x-cup-acct\": string; \"content-type\": string; } | { \"x-cup-acct\"?: undefined; \"content-type\": string; }' is not assignable to type 'HeadersInit | undefined'.": 1,
-  "worker/index.ts TS7006 Parameter 'h' implicitly has an 'any' type.": 1,
   "worker/security.ts TS2345 Argument of type 'Uint8Array<ArrayBuffer>' is not assignable to parameter of type 'ArrayBuffer'.": 1,
   "worker/tourT6.ts TS2532 Object is possibly 'undefined'.": 1,
   "worker/tournament.ts TS2345 Argument of type 'Record<string, Record<string, number>> | null' is not assignable to parameter of type 'Record<string, Record<string, number>>'.": 1,

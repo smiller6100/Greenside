@@ -93,14 +93,15 @@ const acctOf = (a, name) => ({ id: a.accountId, secret: a.secret, name, username
 
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const pageErrors = [];
-/** tiles: "ok" | "slow" (1.5 s each) | "fail" (503) | "abort" | "stall" */
+const until = async (f, ms) => { for (const t = Date.now(); Date.now() - t < ms; ) { if (await f().catch(() => false)) return true; await sleep(60); } return false; };
+/** tiles: "ok" | "slow" (1.5 s each) | "fail" (503) | "abort" | "stall" | "far" (only the overview, zoom 15 and out, answers) */
 async function page({ w = 390, h = 844, acct = null, round = null, openScore = false, tiles = "ok", sw = false, extra = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: sw ? "allow" : "block" });
   await blockProduction(ctx); // the production site is never contacted from a test: HTTP and the live-socket fallback (ux/p12_netguard.mjs)
-  const T = { mode: tiles, n: 0 };
+  const T = { mode: tiles, n: 0, far: 0 }, zoomOf = (r) => Number(/tile\/(\d+)\//.exec(r.request().url())?.[1]);
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|nominatim|\/api\/weather|\/api\/geocode/, (r) => r.abort());
   await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(HOLEMAP) }));
-  await ctx.route(/server\.arcgisonline\.com/, async (r) => { T.n++; const m = T.mode; if (m === "stall") return; if (m === "abort") return r.abort("failed"); if (m === "slow") await sleep(1500); else await sleep(30); if (m === "fail") return r.fulfill({ status: 503, body: "no" }).catch(() => {}); return r.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: TILE }).catch(() => {}); });
+  await ctx.route(/server\.arcgisonline\.com/, async (r) => { if (zoomOf(r) <= 15) T.far++; else T.n++; const m = T.mode; if (m === "stall" || (m === "far" && zoomOf(r) > 15)) return; if (m === "abort") return r.abort("failed"); if (m === "slow") await sleep(1500); else await sleep(30); if (m === "fail") return r.fulfill({ status: 503, body: "no" }).catch(() => {}); return r.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: TILE }).catch(() => {}); });
   await ctx.addInitScript(([a, rd, os, ex]) => {
     if (sessionStorage.getItem("__l9")) return; sessionStorage.setItem("__l9", "1");
     try { localStorage.clear(); if (a) localStorage.setItem("gs:account", JSON.stringify(a));
@@ -180,7 +181,7 @@ const R1 = await mkRound();
   ok(await pg.evaluate(() => { const l = [...document.querySelectorAll(".maplibregl-map")].find((e) => e.__gsMap)?.__gsMap; return !!l && !!l.getLayer("gsl-bg"); }), "a plain background layer sits under the imagery");
   await pg.screenshot({ path: join(SHOTS, "hole_usable_tiles_arriving_390.png") });
   await pg.waitForFunction(() => { const m = [...document.querySelectorAll(".maplibregl-map")].find((e) => e.__gsMap)?.__gsMap; return m && m.loaded() && m.areTilesLoaded(); }, null, { timeout: 30000 }).catch(() => {});
-  ok(T.n > 0 && T.n <= 16, `tiles requested for one view only (${T.n})`);
+  ok(T.n > 0 && T.n <= 16, `sharp tiles requested for one view only (${T.n})`); ok(T.far > 0 && T.far <= 4, `and at most four of the overview under it (${T.far})`);
   ok(!(await pg.locator(".holehead").isVisible().catch(() => false)), "no diagram header flashed in satellite view");
   const cls = await pg.evaluate(() => window.__l9cls);
   ok(cls < 0.03, `round open layout shift ${cls.toFixed(3)} (< 0.03; PERF8 measured ~0.08)`);
@@ -211,6 +212,13 @@ const R1 = await mkRound();
   ok(await pg.evaluate(() => !document.querySelector(".maplibregl-map")), "…and no map is built under the Scorecard");
   await ctx.close();
 }
+
+{ // the sharp tiles have not come yet: the overview is the picture, on this hole and at once on the next
+  const { ctx, pg, T } = await page({ acct: acctOf(SAM, "Sam Rivera"), round: [R1.code, R1.adminToken], openScore: true, tiles: "far" }); await pg.goto(base + `/#/r/${R1.code}`); ok(await usable(pg, 12000), "sharp tiles still on their way: the hole is usable");
+  const pic = () => pg.evaluate(() => { const m = [...document.querySelectorAll(".maplibregl-map")].find((e) => e.__gsMap).__gsMap; const c = m.style.sourceCaches, st = (id) => Object.values(c[id]?._tiles || {}).filter((t) => t.state === "loaded").length; return { far: st("esri-far"), whole: !!m.getSource("esri-far") && m.isSourceLoaded("esri-far"), sharp: st("esri"), credit: /Esri/.test(document.querySelector(".glmap-attrib")?.textContent || ""), order: m.getStyle().layers.map((l) => l.id).filter((x) => /^(esri|gsl)/.test(x)) }; });
+  await until(async () => (await pic()).credit, 5000); const a = await pic(); ok(a.far > 0 && a.whole && a.sharp === 0 && a.credit, `the overview fills the view and is credited (${JSON.stringify(a)})`); ok(JSON.stringify(a.order) === '["gsl-bg","esri-far","esri"]', "it lies under the sharp picture");
+  const n = T.far; await pg.locator(".gm-navbtn[aria-label='next hole']").first().click(); await sleep(250); const b = await pic(); ok(b.whole && b.credit, `the next hole has its picture a quarter second after the tap (${T.far - n} more overview tiles)`);
+  T.mode = "ok"; await pg.locator(".gm-navbtn[aria-label='next hole']").first().click(); ok(await until(async () => (await pic()).sharp > 0, 8000), "and the sharp picture takes over when it comes"); await ctx.close(); }
 
 console.log("4. unavailable tiles");
 for (const mode of ["fail", "abort", "stall"]) {

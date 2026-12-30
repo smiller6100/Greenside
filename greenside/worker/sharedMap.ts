@@ -143,7 +143,9 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
   const build = async (): Promise<any> => { let m: any = null; try { m = await (await deps.live(at[0], at[1], want, name, out.card, loopLayout, ident ? ident.loops || null : null, ident ? idMapKey(ident) : null)).json(); } catch { return null; }
     // Unnumbered OSM holes may be numbered for everyone only from the catalog's card.
     if (m && m.available && Array.isArray(m.holes) && out.card && deps.number && m.holes.some((h: any) => !Number.isFinite(h?.ref))) { try { deps.number(m, out.card.map((c) => ({ num: c.num, par: c.par, yards: c.yardsMax ?? c.yards ?? c.yardsMin }))); } catch { /* */ } } return m; };
-  const save = async (m: any, more: any = {}): Promise<boolean> => { const sv = await catJson(deps.cat, "savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map: m, cardRev: out.cardRev, by: "system", ...more }) }); return !!(sv && sv.ok === true); };
+  // Every save says which stored version it was built against (0 = none); the catalog refuses it when that is no longer the one there (`moved`).
+  const at0 = (s: any) => (s && s.found === true && !s.unadopted ? Number(s.version) || 1 : 0); const seen = at0(sm); let moved = false;
+  const save = async (m: any, more: any = {}): Promise<boolean> => { const sv = await catJson(deps.cat, "savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map: m, cardRev: out.cardRev, by: "system", expect: seen, ...more }) }); if (sv && (sv.skipped === "changed" || sv.skipped === "person-made" || sv.prevVerified === true)) moved = true; return !!(sv && sv.ok === true); };
   let renew = false; // a stored automatic map from before lakes and rivers were joined up
   let fallback: any = null, fbInteg: any = null;
   const take = (s: any, source: MapLoad["source"]) => { out.map = s.map; out.verified = source === "saved" && s.verified === true; out.prov = s.provenance || (s.name && s.name !== "osm" ? "crowd" : "osm"); out.integ = s.integrity || null; out.source = source; };
@@ -180,6 +182,8 @@ export async function loadCourseMap(deps: MapDeps, q: { lat: number; lng: number
     if (lm && lm.available && Array.isArray(lm.holes)) {
       out.map = lm; out.source = "live"; out.verified = false; out.prov = "osm"; out.integ = null;
       if (fits(lm)) out.banked = await save(lm); // (a map numbered from this card is never validated by it: not banked)
+      // Somebody stored a map for this course while this one was being built: that one is the course's map, also for this golfer.
+      if (moved) { const s = await catJson(deps.cat, `getmap?${mk.q}`); if (s && s.found === true && !s.unadopted && s.map && s.map.available && Array.isArray(s.map.holes) && (s.verified === true || s.provenance === "admin" || !s.card || s.integrity?.validated === true)) { readCard(s); take(s, "saved"); } }
     } else if (fallback) { take(fallback, fallback.unadopted ? "earlier" : "fallback"); out.integ = fbInteg; out.source = "fallback"; }
     else out.map = lm;
   }

@@ -88,12 +88,12 @@ console.log("A. a Package 11 banked map that fails the scorecard, with a Package
     const mc = (await W.call(`/api/admin/courses/mapcenter?id=${GW.id}`, { admin: true })).j;
     ok((mc.courses || []).every((c) => c.cid !== GW.id), "the Mapping Center lists nothing for the course, and now that is true of the stored record");
     // a verified map is not replaced by any automatic build
-    const k0 = await W.saved(`cid:${KEEP.id}`); const tryV = await W.cat("savemap", { coordkey: `cid:${KEEP.id}`, name: "osm", map: { available: true, holes: vh.map((h) => ({ ...h, tee: [h.tee[0] + 0.00001, h.tee[1]] })) }, by: "system" });
+    const k0 = await W.saved(`cid:${KEEP.id}`); const tryV = await W.cat("savemap", { coordkey: `cid:${KEEP.id}`, name: "osm", map: { available: true, holes: vh.map((h) => ({ ...h, tee: [h.tee[0] + 0.00001, h.tee[1]] })) }, by: "system", expect: k0.version });
     const k1 = await W.saved(`cid:${KEEP.id}`);
     ok(k0.verified === true && tryV.ok === false && tryV.skipped === "lower-confidence" && k1.version === k0.version && k1.verified === true, `(control) an automatic build never replaces a verified map (${tryV.skipped})`);
     // nor an unverified person-touched map that DOES fit the scorecard
     const acc = await W.call("/api/savehole", { admin: true, body: { ...CLUB, holeNum: 4, par: GW_CARD[3].par, courseId: GW.id, holes: 18, mapCourse: NAME, green: { lat: post.map.holes.find((h) => h.ref === 4).greenC[0] + 0.00002, lng: post.map.holes.find((h) => h.ref === 4).greenC[1], src: "tap" }, reason: "green centre from imagery" } });
-    const withPin = await W.saved(`cid:${GW.id}`); const tryU = await W.cat("savemap", { coordkey: `cid:${GW.id}`, name: "osm", map: { available: true, holes: g2.holes, osmName: g2.osmName, idev: g2.idev /* QA4: an automatic build as the worker sends it, with its identity evidence (this card prints two yardages) */ }, by: "system" });
+    const withPin = await W.saved(`cid:${GW.id}`); const tryU = await W.cat("savemap", { coordkey: `cid:${GW.id}`, name: "osm", map: { available: true, holes: g2.holes, osmName: g2.osmName, idev: g2.idev /* QA4: an automatic build as the worker sends it, with its identity evidence (this card prints two yardages) */ }, by: "system", expect: withPin.version });
     ok(acc.j.ok && withPin.version === post.version + 1 && withPin.integrity.validated === true && tryU.ok === false && tryU.skipped === "lower-confidence" && (await W.saved(`cid:${GW.id}`)).version === withPin.version, `(control) an unverified map a person changed that still fits the scorecard is not replaced by an automatic build (${tryU.skipped})`);
     await W.st.mf.dispose(); } }
 

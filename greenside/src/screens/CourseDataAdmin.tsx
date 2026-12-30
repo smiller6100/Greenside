@@ -12,7 +12,7 @@
 //   #/admin/activity             the audit trail
 // Nothing here deletes data: a course is archived (hidden from golfer search, restorable), merged or corrected.
 import { useRefresh } from "../lib/refresh"; // [P15-REFRESH]
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LayoutDashboard, Database, ClipboardCheck, GitMerge, DownloadCloud, History as HistoryIcon, X, Search, ChevronLeft, ChevronRight, Archive, ArchiveRestore, Pencil, MapPinned, MessageSquareWarning } from "lucide-react";
 import { LogoMark } from "../components/Logo";
 import CourseQAPanel from "../components/CourseQAPanel";
@@ -237,7 +237,7 @@ function Dashboard({ dash, adminKey, onReset, owner }: { owner: boolean; dash: a
         <ul className="cda-svc" data-testid="cda-search">{p.search.map((s: any) => <li key={`${s.service}${s.status}`}><b>{s.service}</b><span>{s.status === 429 ? "Limit reached" : s.status === 401 || s.status === 403 ? "Key not accepted" : "No answer"}{s.status ? ` (${s.status})` : ""} · {s.n} {s.n === 1 ? "time" : "times"}, last on {s.last}</span></li>)}</ul>
       </>}
       <h2>Imports</h2>
-      {imp && imp.counts ? <p className="hint left">Last OpenStreetMap import: {imp.status}{imp.dryRun ? " (dry run)" : ""} · {imp.counts.saved || 0} saved · {(imp.counts.failed || 0) + (imp.counts.skipped || 0)} failed or skipped. <button className="cda-link" onClick={() => go("imports")}>Open imports</button></p> : <p className="hint left">No import has been run. <button className="cda-link" onClick={() => go("imports")}>Open imports</button></p>}
+      {imp && imp.counts ? <p className="hint left">{imp.name} on OpenStreetMap: {imp.counts.read} of {imp.counts.found} courses read, {imp.counts.holes} with nine or more holes. <button className="cda-link" onClick={() => go("imports")}>Open imports</button></p> : <p className="hint left">No state has been read. <button className="cda-link" onClick={() => go("imports")}>Open imports</button></p>}
       <p className="hint left cda-foot">{dash.lastMapEdit ? `Last map change ${when(dash.lastMapEdit)}. ` : ""}<button className="cda-link" onClick={() => void resetUsage()}>Reset usage counts</button></p>
     </div>
   );
@@ -363,36 +363,49 @@ function Review({ list, adminKey, onChanged }: { list: Row[] | null; adminKey: s
   );
 }
 
+const LEFT: [string, string, (r: any) => boolean][] = [["all", "All", () => true], ["none", "No holes", (r) => r.st === "done" && !r.holes], ["part", "Not complete", (r) => r.st === "done" && r.holes > 0 && !r.whole], ["held", "Shapes to check", (r) => !!r.held], ["twice", "Drawn twice", (r) => !!r.twice], ["failed", "Not read", (r) => r.st === "failed"], ["card", "No scorecard", (r) => r.st === "done" && !r.card]];
+// What OpenStreetMap has of a whole state, course by course. It reads and lists; nothing is imported from here.
 function Imports({ adminKey }: { adminKey: string }) {
   const [job, setJob] = useState<any>(null);
-  const [dry, setDry] = useState(true);
+  const [rows, setRows] = useState<any[]>([]);
   const [running, setRunning] = useState(false);
-  const hdr = { "x-admin-key": adminKey };
-  const load = async () => { try { setJob(await (await fetch("/api/admin/osm-import", { headers: hdr })).json()); } catch { /* */ } };
+  const [left, setLeft] = useState("all");
+  const [more, setMore] = useState(40);
+  const live = useRef(false);
+  const ask = async (action: string, body?: any): Promise<any> => { const r = await fetch(`/api/admin/osm-import${action ? `?action=${action}` : ""}`, body === undefined ? { headers: { "x-admin-key": adminKey } } : { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify(body) }); if (!r.ok) throw new Error("http"); return r.json(); };
+  const load = async () => { try { const j = await ask(""); setJob(j); if (Array.isArray(j.rows)) setRows(j.rows); } catch { /* the last answer stays */ } };
   useRefresh(load);
-  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-  const start = async () => {
-    if (!dry && !(await askConfirm("Run a real import? Maps found in OpenStreetMap are saved for courses that have none. Existing maps are never replaced.", { confirmLabel: "Run import" }))) return;
-    setRunning(true); let live = true; (start as any).stop = () => { live = false; };
+  useEffect(() => { void load(); return () => { live.current = false; }; /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const go2 = async (action: "start" | "resume" | "") => {
+    if (live.current) return; live.current = true; setRunning(true); let bad = 0;
     try {
-      let j: any = await (await fetch("/api/admin/osm-import?action=start", { method: "POST", headers: { ...hdr, "content-type": "application/json" }, body: JSON.stringify({ region: "wi-pilot", dryRun: dry }) })).json(); setJob(j);
-      while (live && j && j.status === "running") { await new Promise((r) => setTimeout(r, 2500)); if (!live) break; try { j = await (await fetch("/api/admin/osm-import?action=step", { method: "POST", headers: hdr })).json(); setJob(j); } catch { break; } }
+      let j: any = action ? await ask(action, action === "start" ? { region: "wi" } : {}) : job; setJob(j); if (action === "start") setRows([]);
+      while (live.current && j?.status === "running") {
+        await new Promise((r) => setTimeout(r, 1500)); if (!live.current) break;
+        try { j = await ask("step", {}); bad = 0; setJob(j); if (j.row) setRows((l) => (l.length ? l.map((x) => (x.id === j.row.id ? j.row : x)) : l)); else await load(); } catch { if (++bad >= 5) break; }
+      }
+      await load();
     } catch { /* */ }
-    setRunning(false);
+    live.current = false; setRunning(false);
   };
-  const stop = async () => { (start as any).stop?.(); try { setJob(await (await fetch("/api/admin/osm-import?action=cancel", { headers: hdr })).json()); } catch { /* */ } setRunning(false); };
-  const c = job?.counts;
+  const stop = async () => { live.current = false; try { setJob(await ask("cancel")); } catch { /* */ } setRunning(false); };
+  const c = job?.counts, on = LEFT.find((x) => x[0] === left)!, shown = rows.filter(on[2]), open = job?.status === "running" || job?.status === "stopped";
   return (
     <div data-testid="cda-imports">
       <div className="cda-h"><h1>Imports</h1></div>
       <div className="cda-panel">
-        <h2>OpenStreetMap course maps · Wisconsin pilot region</h2>
-        <p className="hint left">A dry run saves nothing. Existing maps are never replaced.</p>
-        <label className="cda-check"><input type="checkbox" checked={dry} onChange={(e) => setDry(e.target.checked)} disabled={running || job?.status === "running"} /> Dry run (save nothing)</label>
-        {c && <div className="cda-tiles"><Tile n={c.discovered || 0} label="Found" /><Tile n={c.complete || 0} label="Complete" /><Tile n={c.partial || 0} label="Partial" /><Tile n={c.boundary || 0} label="Boundary only" /><Tile n={c.saved || 0} label="Saved" /><Tile n={(c.failed || 0) + (c.skipped || 0)} label="Failed or skipped" tone={(c.failed || 0) ? "warn" : ""} /></div>}
-        {job?.cells && <p className="hint left">{job.status}{job.dryRun ? " · dry run" : ""} · area {Math.min(job.cursor || 0, job.cells.length)} of {job.cells.length}{job.lastMessage ? ` · ${job.lastMessage}` : ""}</p>}
-        {running || job?.status === "running" ? <button className="ghostbtn" onClick={() => void stop()}>Stop</button> : <button className="primary" onClick={() => void start()}>{dry ? "Start dry run" : "Run import"}</button>}
+        <h2>Wisconsin on OpenStreetMap</h2>
+        <p className="hint left">Reads and lists. Nothing is imported.</p>
+        {c && <div className="cda-tiles"><Tile n={c.found} label="Found" /><Tile n={c.holes} label="Nine or more holes" /><Tile n={c.card} label="Scorecard" /><Tile n={c.confirmed} label="Confirmed" /><Tile n={c.held} label="Shapes to check" tone={c.held ? "warn" : ""} /><Tile n={c.failed} label="Not read" tone={c.failed ? "warn" : ""} /></div>}
+        {c && <p className="hint left" role="status">{running ? "Reading" : job.status === "done" ? "Done" : "Stopped"} · {c.read} of {c.found} read{running && job.lastMessage ? ` · ${job.lastMessage}` : ""}</p>}
+        {running ? <button className="ghostbtn" onClick={() => void stop()}>Stop</button> : <button className="primary" onClick={() => void go2(!c ? "start" : open || c.failed ? "resume" : "start")}>{!c ? "Read the state" : open ? "Continue" : c.failed ? "Ask again for those not read" : "Read the state again"}</button>}
       </div>
+      {rows.length > 0 && <>
+        <div className="cda-filters" role="group" aria-label="Which courses">{LEFT.map(([k, label, f]) => <button key={k} className={left === k ? "on" : ""} aria-pressed={left === k} onClick={() => { setLeft(k); setMore(40); }}>{label} <i>{rows.filter(f).length}</i></button>)}</div>
+        <ul className="cda-activity">{shown.slice(0, more).map((r) => <li key={r.id}><div><b>{r.name || "Unnamed course"}</b></div><p>{r.st === "todo" ? "Not read yet" : r.why || "The map has its whole card."}{r.held ? ` ${r.held} shape${r.held > 1 ? "s" : ""} to check.` : ""}{r.twice ? " Drawn twice, or inside another of the same name." : ""}</p><span>{[r.holes ? `${r.holes} holes` : "", r.card ? "scorecard" : "", r.conf ? "confirmed" : ""].filter(Boolean).join(" · ") || "Not in GS2"}</span></li>)}</ul>
+        {shown.length > more && <button className="ghostbtn" onClick={() => setMore(more + 100)}>Show more</button>}
+        {!shown.length && <p className="hint left">None.</p>}
+      </>}
     </div>
   );
 }

@@ -49,7 +49,8 @@ import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } 
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
 import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, identityKey, identityFor, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
-import { SHAPES, holeDoubts, nearPart, openGap, toLine, type Whole } from "../src/lib/holeShapes";
+import { STATES, groundQuery, nextRow, readCourse, stateQuery, surveyCounts, surveyRows, type SurveyJob } from "./stateSurvey";
+import { SHAPES, closedRing, endsApart, nearPart, toLine, type Whole } from "../src/lib/holeShapes";
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
 import { buildReport } from "./mapCenter"; // P12R3 — Mapping Center
 import { projectDisplayMap, displayStateOf, displayMarkerHoles, displayCourseKey, layoutLabel, type DisplayCourseRef } from "./displayCourse"; // DISPLAY-B
@@ -314,10 +315,12 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
         body: "data=" + encodeURIComponent(q),
       }).then(async (r) => {
         if (!r.ok) throw new Error("overpass-" + r.status + "@" + host);
-        return await r.json();
+        const j: any = await r.json(); if (!Array.isArray(j?.elements)) throw new Error("overpass-unread@" + host);
+        if (j.remark) { if (j.elements.length > (early?.elements.length || 0)) early = j; throw new Error("overpass-early@" + host); } // it ran out of time or memory: some of the course is missing, and nothing says what
+        return j;
       }).finally(() => clearTimeout(timer));
     };
-    const errs: string[] = [];
+    const errs: string[] = []; let early: any = null; const soon = (m: any) => Response.json(m, m.partial ? { headers: { "x-keep": "600" } } : undefined); // an unfinished map is kept ten minutes, not a week
     // P11 §7 — did ANY OSM source actually answer? "No holes mapped here" (OSM answered, nothing to draw) and "OSM
     // couldn't be reached" (retry later) are different outcomes for the golfer and the admin.
     let answered = false; let detail: any = null; // P12R3: why the parser declined (e.g. the course asked for has no mapped holes)
@@ -328,7 +331,7 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
       const data: any = await Promise.any(servers.map((ep) => fetchOne(ep, qFull)));
       answered = true;
       const result: any = parseHoleMap(data, lat, lng, wantHoles, sc0 ? courseName : null, card, pOpt); note(result);
-      if (result && result.available) return Response.json(result);
+      if (result && result.available) return soon(result);
       errs.push("overpass-empty");
     } catch { errs.push("overpass-failed"); }
 
@@ -341,10 +344,12 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
       if (els) answered = true;
       if (els && els.length) {
         const result: any = parseHoleMap({ elements: els }, lat, lng, wantHoles, sc0 ? courseName : null, card, pOpt); note(result);
-        if (result && result.available) return Response.json(result);
+        if (result && result.available) return soon(result);
       }
     }
     errs.push(answered ? "osm-api-empty" : "osm-api-failed");
+    // 3) Nothing better came: what a service sent before it gave up, for this golfer now. `partial`: it is never saved, and asked again soon.
+    if (early) { const result: any = parseHoleMap(early, lat, lng, wantHoles, sc0 ? courseName : null, card, pOpt); if (result && result.available) return soon(result); }
     // Neither answer is cached (non-2xx): a course mapped tomorrow, or a mirror back up, is picked up on the next visit.
     return new Response(JSON.stringify({ available: false, reason: answered ? "no-geometry" : "provider-unavailable", error: errs.join("; "), ...(detail || {}) }), { status: answered ? 404 : 503, headers: { "content-type": "application/json" } });
   });
@@ -439,30 +444,31 @@ async function osmMapElements(lat: number, lng: number, half: number): Promise<a
   const els = (data && data.elements) || [];
   const nodes = new Map<number, { lat: number; lon: number }>();
   for (const e of els) if (e.type === "node") nodes.set(e.id, { lat: e.lat, lon: e.lon });
-  const wayGeom = new Map<number, { lat: number; lon: number }[]>();
+  const wayGeom = new Map<number, { lat: number; lon: number }[]>(), short = new Set<number>(); // short: some of its points were not sent
   const out: any[] = [];
   for (const e of els) {
     if (e.type === "way" && Array.isArray(e.nodes)) {
       const geometry = e.nodes.map((id: number) => nodes.get(id)).filter(Boolean) as { lat: number; lon: number }[];
-      wayGeom.set(e.id, geometry);
-      out.push({ type: "way", id: e.id, geometry, tags: e.tags || {} });
+      wayGeom.set(e.id, geometry); const part = geometry.length < e.nodes.length; if (part) short.add(e.id);
+      out.push({ type: "way", id: e.id, geometry, ...(part ? { part } : {}), tags: e.tags || {} });
     }
   }
   // P12R3: greens / tees / pins mapped as single points
   for (const e of els) if (e.type === "node" && e.tags && (e.tags.golf === "pin" || e.tags.golf === "green" || e.tags.golf === "tee")) out.push({ type: "node", id: e.id, lat: e.lat, lon: e.lon, tags: e.tags });
   for (const e of els) {
     if (e.type === "relation" && Array.isArray(e.members)) {
-      const members = e.members.map((m: any) => ({ role: m.role, type: m.type, ref: m.ref, geometry: m.type === "way" ? wayGeom.get(m.ref) || [] : [] }));
+      const members = e.members.map((m: any) => ({ role: m.role, type: m.type, ref: m.ref, geometry: m.type === "way" ? wayGeom.get(m.ref) || [] : [], ...(short.has(m.ref) && m.type === "way" ? { part: true } : {}) }));
       out.push({ type: "relation", id: e.id, members, tags: e.tags || {} });
     }
   }
   return out;
 }
-async function overpassJson(q: string): Promise<any | null> {
+/** One question to one map server at a time, the next only when that one has no whole answer. null = none had. */
+async function overpassJson(q: string, ms = 30000): Promise<any | null> {
   for (const ep of OVERPASS_EPS) {
     try {
-      const r = await fetch(ep, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "accept": "application/json", "user-agent": GS_UA }, body: "data=" + encodeURIComponent(q) });
-      if (r.ok) return await r.json();
+      const r = await fetch(ep, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "accept": "application/json", "user-agent": GS_UA }, body: "data=" + encodeURIComponent(q), signal: AbortSignal.timeout(ms) });
+      if (r.ok) { const j: any = await r.json(); if (Array.isArray(j?.elements) && !j.remark) return j; } // (a remark: it stopped early, so what is there cannot be trusted to be all)
     } catch { /* next mirror */ }
   }
   return null;
@@ -584,64 +590,6 @@ function osmSig(holes: any[]): string {
   let h = 2166136261 >>> 0; const eat = (n: number) => { h ^= n & 0xffff; h = Math.imul(h, 16777619) >>> 0; h ^= (n >>> 16) & 0xffff; h = Math.imul(h, 16777619) >>> 0; };
   for (const x of holes || []) { eat(Number(x.ref) || 0); for (const p of x.line || []) { eat(Math.round(p[0] * 1e5)); eat(Math.round(p[1] * 1e5)); } }
   return `${(holes || []).length}-${h.toString(16)}`;
-}
-
-// ---- Bulk OSM import (admin) ----
-const OVERPASS_SERVERS = [
-  "https://overpass.private.coffee/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass-api.de/api/interpreter",
-];
-// Named regions, bbox = [south, west, north, east]. Start with the owner's metro; expand later.
-const IMPORT_REGIONS: Record<string, [number, number, number, number]> = {
-  "wi-pilot": [42.80, -88.40, 43.35, -87.70], // Milwaukee / Waukesha metro
-  "wi": [42.49, -92.89, 47.08, -86.80],       // full state (post-pilot)
-};
-function tileCells(bbox: [number, number, number, number], deg = 0.25): number[][] {
-  const [s, w, n, e] = bbox; const cells: number[][] = [];
-  for (let la = s; la < n; la += deg) for (let lo = w; lo < e; lo += deg) cells.push([la, lo, Math.min(la + deg, n), Math.min(lo + deg, e)]);
-  return cells;
-}
-// One bounded Overpass query (golf + water in a bbox), with Retry-After + jittered backoff. Polite to
-// the free mirrors: this is called at most once per cell per step, never per course.
-async function overpassBbox(s: number, w: number, n: number, e: number): Promise<any> {
-  // Golf features only — no broad natural=water: a cell touching a large lake (e.g. Lake Michigan)
-  // would try to pull the whole lake and time out. Course water tagged golf=water_hazard still comes
-  // through golf=*; water tagged only natural=water is NOT in this answer, so a map built from it is not whole
-  // (docs/GSS_COURSE_DATA_QA.md, statewide development: ask per course, with its water, before anything is saved at scale).
-  const q = `[out:json][timeout:25];(way["leisure"="golf_course"](${s},${w},${n},${e});relation["leisure"="golf_course"](${s},${w},${n},${e});way["golf"](${s},${w},${n},${e});relation["golf"](${s},${w},${n},${e}););out geom;`;
-  let lastErr = "overpass-failed";
-  // Public mirrors are flaky (503/521/overload), so try each a few times across all of them with
-  // growing backoff before giving up on a cell.
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const ep = OVERPASS_SERVERS[attempt % OVERPASS_SERVERS.length];
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 28000);
-      const r = await fetch(ep, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": GS_UA }, body: "data=" + encodeURIComponent(q) });
-      clearTimeout(timer);
-      if (r.status === 429 || r.status >= 500) { const ra = parseInt(r.headers.get("retry-after") || "0") || 0; lastErr = "overpass-" + r.status; await sleep((ra ? ra * 1000 : 0) + 1600 * (attempt + 1) + Math.random() * 600); continue; }
-      if (!r.ok) throw new Error("overpass-" + r.status);
-      return await r.json();
-    } catch (err: any) { lastErr = String((err && err.message) || err); await sleep(1300 * (attempt + 1) + Math.random() * 500); }
-  }
-  throw new Error(lastErr);
-}
-// Every golf_course in a bounded result, with a seed center (bbox-center is enough — parseHoleMap
-// re-derives the real geometry from the shared elements).
-function golfCourseCenters(data: any): { lat: number; lng: number; osmId: string; name: string }[] {
-  const els = (data && data.elements) || [];
-  const out: { lat: number; lng: number; osmId: string; name: string }[] = [];
-  for (const el of els) {
-    if (!el.tags || el.tags.leisure !== "golf_course") continue;
-    let lat: number | null = null, lng: number | null = null;
-    if (el.bounds) { lat = (el.bounds.minlat + el.bounds.maxlat) / 2; lng = (el.bounds.minlon + el.bounds.maxlon) / 2; }
-    else if (Array.isArray(el.geometry) && el.geometry.length) { let sl = 0, sn = 0, c = 0; for (const g of el.geometry) { if (g && isFinite(g.lat)) { sl += g.lat; sn += g.lon; c++; } } if (c) { lat = sl / c; lng = sn / c; } }
-    else if (isFinite(el.lat) && isFinite(el.lon)) { lat = el.lat; lng = el.lon; }
-    if (lat == null || lng == null) continue;
-    out.push({ lat, lng, osmId: `${el.type}/${el.id}`, name: (el.tags && el.tags.name) || "" });
-  }
-  return out;
 }
 
 // Resolve a course to coordinates, returning debug on failure so we can see what OSM returned.
@@ -821,7 +769,7 @@ async function cachedJson(cacheUrl: string, ttl: number, produce: () => Promise<
   const hit = await cache.match(key);
   if (hit) return hit;
   const fresh = await produce();
-  if (fresh.ok) { const c = fresh.clone(); c.headers.set("Cache-Control", `max-age=${ttl}`); await cache.put(key, c); }
+  if (fresh.ok) { const c = fresh.clone(); c.headers.set("Cache-Control", `max-age=${Math.min(ttl, Number(fresh.headers.get("x-keep")) || ttl)}`); await cache.put(key, c); }
   return fresh;
 }
 
@@ -850,14 +798,18 @@ const WATER_BY_M = 32; // metres from the line of play to the shore: the 35 yard
 /** Far larger than the hole it lies on: its shore, not its middle, says whether it is on this hole. */
 const isVast = (r: number[][], line: number[][]) => r.length > 380 || r.some((p) => hmHav(p, line[0]) > 1000);
 /** One mapped feature as whole shapes. A large one is mapped as a relation: many pieces of shore that are joined end to end here, and islands that are cut
- *  out. A piece that never joins up is `open`: closed with a straight line it would be a lake that is not there. */
+ *  out. Only a ring that closes in its own first point is a shape (the joiner says so, never a tolerance): any other piece is `open`, and closed with a
+ *  straight line it would be a lake that is not there. `part`: the map service left some of it out (a member without its points), which is no mistake
+ *  in the map. */
 function wholeShapes(e: any): Whole[] {
-  const one = (poly: number[][], part = false): Whole => (openGap(poly) ? { poly, open: true, ...(part ? { part } : {}) } : { poly });
-  if (e.type === "way") return Array.isArray(e.geometry) && e.geometry.length >= 4 ? [one(hmRing(e.geometry))] : [];
+  const all = (m: any) => Array.isArray(m.geometry) && m.geometry.length >= 2 && !m.part && m.geometry.every(Boolean), pts = (m: any) => hmRing((m.geometry || []).filter(Boolean));
+  if (e.type === "way") { const poly = pts(e); return poly.length < 2 ? [] : !all(e) ? [{ poly, open: true, part: true }] : [closedRing(poly) ? { poly } : { poly, open: true }]; }
   if (e.type !== "relation" || !Array.isArray(e.members)) return [];
-  const mem = e.members.filter((m: any) => m.type == null || m.type === "way"), has = (m: any) => Array.isArray(m.geometry) && m.geometry.length >= 2, join = (l: any[]) => hmStitch(l.filter(has).map((m: any) => hmRing(m.geometry)));
-  const outer = mem.filter((m: any) => m.role === "outer" || !m.role), part = outer.some((m: any) => !has(m)), islands = join(mem.filter((m: any) => m.role === "inner")).filter((x) => x.closed).map((x) => x.ring);
-  return join(outer).filter((x) => x.ring.length >= 4).map((x) => { const w = one(x.ring, part), mine = w.open ? [] : islands.filter((r) => hmInside(r[0], x.ring)); return mine.length ? { ...w, holes: mine } : w; });
+  const mem = e.members.filter((m: any) => m.type == null || m.type === "way"), outer = mem.filter((m: any) => m.role === "outer" || !m.role), inner = mem.filter((m: any) => m.role === "inner");
+  const join = (l: any[]) => hmStitch(l.map(pts), 2), part = !outer.every(all), isles = join(inner), cut = !inner.every(all); // (a piece that came with some of its points still says where it lies)
+  return join(outer).map((x): Whole => { if (!x.closed) return { poly: x.ring, open: true, ...(part ? { part } : {}) };
+    const mine = isles.filter((r) => hmInside(r.ring[0], x.ring)), holes = mine.filter((r) => r.closed).map((r) => r.ring), loose = mine.filter((r) => !r.closed).map((r) => r.ring);
+    return { poly: x.ring, ...(holes.length ? { holes } : {}), ...(cut ? { part: true } : loose.length ? { loose } : {}) }; });
 }
 function hmYds(m: number): number { return Math.round(m * 1.09361); }
 
@@ -984,23 +936,28 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   const ways = els.filter((e: any) => e.type === "way" && Array.isArray(e.geometry) && e.geometry.length);
   const g = (v: string) => ways.filter((w: any) => w.tags && w.tags.golf === v);
   let holeWays = g("hole").filter((w: any) => w.geometry.length >= 2);
-  let greens = g("green").map((w: any) => ({ poly: hmRing(w.geometry), c: hmCentroid(w.geometry) }));
+  const area = (v: string) => g(v).map((w: any) => ({ poly: hmRing(w.geometry), c: hmCentroid(w.geometry) })), whole = (x: any) => closedRing(x.poly);
+  let greens = area("green").filter(whole);
   // Collect a golf-tagged area from both plain ways and relation outers (fairway/rough are often multipolygons).
+  const unfinished: number[][][] = []; // shapes the map service sent only in part
   const gatherArea = (tag: string) => {
     const out: any[] = [];
     els.forEach((e: any) => {
       if (!e.tags || e.tags.golf !== tag) return;
-      for (const x of wholeShapes(e)) if (!x.open) out.push({ poly: x.poly, c: ringMean(x.poly) }); // (fairway and rough are drawn faintly: a piece that never closes is simply not drawn)
+      for (const x of wholeShapes(e)) { if (x.part) unfinished.push(x.poly); if (!x.open) out.push({ poly: x.poly, c: ringMean(x.poly), ...(x.holes ? { holes: x.holes } : {}) }); } // (fairway and rough are drawn faintly: a piece that never closes is simply not drawn)
     });
-    return out;
+    // (an outer way that carries the tag itself as well: one shape, the one that knows its islands)
+    const at = new Map<string, any>(); for (const x of out as any[]) { const k = `${x.poly.length}/${x.c[0].toFixed(6)}/${x.c[1].toFixed(6)}`, y = at.get(k); if (!y || (x.holes && !y.holes)) at.set(k, x); }
+    return [...at.values()];
   };
   let fairways = gatherArea("fairway");
   let rough = gatherArea("rough");
-  let tees = g("tee").map((w: any) => ({ poly: hmRing(w.geometry), c: hmCentroid(w.geometry) }));
+  let tees = area("tee").filter(whole);
   // P12R3: greens / pins / tees mapped as single points (no outline) still say where the green or the tee is.
   const nodePts = (v: string[]) => els.filter((e: any) => e.type === "node" && e.tags && v.includes(e.tags.golf) && Number.isFinite(e.lat) && Number.isFinite(e.lon)).map((e: any) => ({ c: [e.lat, e.lon] as number[] }));
-  const greenPts = nodePts(["pin", "green"]), teePts = nodePts(["tee"]);
-  let bunkers = g("bunker").map((w: any) => ({ poly: hmRing(w.geometry), c: hmCentroid(w.geometry), kind: "bunker" }));
+  // (a green or tee outline that never closes is no outline, but it does say where the green or the tee is)
+  const place = (v: string) => area(v).filter((x: any) => !whole(x)).map((x: any) => ({ c: x.c })), greenPts = [...nodePts(["pin", "green"]), ...place("green")], teePts = [...nodePts(["tee"]), ...place("tee")];
+  let bunkers = gatherArea("bunker").map((x: any) => ({ ...x, kind: "bunker" })); // (sand around islands of grass is mapped as a relation, like a lake)
   // Water: golf-tagged hazards AND plain lakes/ponds (often mapped only as natural=water, with no
   // golf tag), from both ways and relation outers (large ponds are frequently multipolygons).
   const gatherWater = () => {
@@ -1013,7 +970,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     });
     return out;
   };
-  let water = gatherWater(), partial = false;
+  let water = gatherWater(), partial = !!(data && data.remark); // (the service itself says that it stopped early)
 
   // Course boundaries (to isolate ONE course when several are nearby). Ways + relation outers.
   // P12R3 — a boundary is a closed way OR a relation (type=multipolygon/boundary/site); a relation's outer members are
@@ -1178,18 +1135,20 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     fairways = fairways.filter((x: any) => keepX(x));
     rough = rough.filter((x: any) => keepX(x));
     tees = tees.filter((x: any) => keepC(x.c));
-    bunkers = bunkers.filter((x: any) => keepC(x.c));
-    water = water.filter((x: any) => keepX(x));
+    bunkers = bunkers.map((x: any) => (keepC(x.c) ? x : { ...x, out: true })); // (judged at the holes, like the water below)
+    // Water is judged at the holes themselves (below). The outline only says which ponds are taken by their middle: it is often drawn along the shore, so
+    // the lake beside a hole, or a river between two points of it, lies outside with every point it has.
+    water = water.map((x: any) => (keepX(x) ? x : { ...x, out: true }));
   } else {
-    // No course outline to filter against — keep only explicitly golf-tagged water so we don't
+    // No course outline to filter against: a pond without a golf tag counts only when a hole runs along or across it, so we don't
     // render every neighborhood pond that happened to be within range.
-    water = water.filter((x: any) => x.golf);
+    water = water.map((x: any) => (x.golf ? x : { ...x, out: true }));
   }
 
   // WS-G: the OSM name of the (first) chosen course boundary, so a saved map records which course it is.
   const osmName = chosenGroups.length ? (bName.get(chosenGroups[0].ring) || null) : null;
   const osmNameOf = () => osmName || "";
-  const counts = { found: g("hole").length, courses: boundaries.length, holes: holeWays.length, greens: greens.length, fairways: fairways.length, rawFairways, rough: rough.length, rawRough, tees: tees.length, bunkers: bunkers.length, water: water.length };
+  const counts = { found: g("hole").length, courses: boundaries.length, holes: holeWays.length, greens: greens.length, fairways: fairways.length, rawFairways, rough: rough.length, rawRough, tees: tees.length, bunkers: bunkers.filter((x: any) => !x.out).length, water: water.filter((x: any) => !x.out).length };
   if (!holeWays.length) return { available: false, counts };
 
   const nearest = (c: number[], arr: any[]) => { let best: any = null, bd = 1e12; for (const a of arr) { const d = hmHav(c, a.c); if (d < bd) { bd = d; best = a; } } return { best, bd }; };
@@ -1327,16 +1286,21 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
     // Bunkers attach only if close to the tee->green corridor AND well past the tee
     // (drops a neighbouring hole's greenside sand that merely sits beside this tee).
     const teeToGreenM = hmHav(tee, greenC);
-    const hazBunkers = bunkers.filter((h) => hmPerpToPath(h.c, line) < 35 && hmAlong(h.c, tee, gEnd) > 25 && hmAlong(h.c, tee, gEnd) < teeToGreenM + 35);
+    // Sand belongs to a hole by its middle; a long waste area the hole runs through has its middle anywhere, and one just past the course outline
+    // is as much on the hole as one just inside it.
+    const hazBunkers = bunkers.filter((h: any) => { const al = hmAlong(h.c, tee, gEnd); return (hmPerpToPath(h.c, line) < 35 && al > 25 && al < teeToGreenM + 35) || toLine(h.poly, h.holes, line) === 0; }); for (const h of hazBunkers as any[]) if (h.out) { h.out = false; counts.bunkers++; }
     // Water is this hole's when its middle or its shore lies near the line (forced tee carries are legit): the middle of a lake says nothing about the hole
     // that runs along it. Of a lake or river far larger than the hole only the part around the hole is kept.
     const hazWater: any[] = [], withheld: any[] = [];
+    const open = (what: string, r: number[][]) => withheld.push({ kind: "water", code: "open", detail: `Water: ${what} (a gap of ${endsApart(r)} m)` });
     for (const h of water) {
-      if (h.open) { if (toLine(h.poly, undefined, line, false) < WATER_BY_M) { if (h.part) partial = true; else withheld.push({ kind: "water", code: "open", detail: `Water: the outline does not close (a gap of ${openGap(h.poly)} m)` }); } continue; }
-      const vast = isVast(h.poly, line); if (!(toLine(h.poly, h.holes, line) < WATER_BY_M || (!vast && hmPerpToPath(h.c, line) < 55))) continue;
+      if (h.open) { if (toLine(h.poly, undefined, line, false) < WATER_BY_M) { if (h.part) partial = true; else open("the outline does not close", h.poly); } continue; }
+      const by = toLine(h.poly, h.holes, line) < WATER_BY_M, vast = isVast(h.poly, line); if (!(by || (!h.out && !vast && hmPerpToPath(h.c, line) < 55))) continue;
+      if (h.part) partial = true; for (const r of h.loose || []) if (toLine(r, undefined, line, false) < 60) open("an island in it does not close", r);
       const near = vast ? nearPart(h.poly, h.holes, line) : h;
-      if (near) hazWater.push(near === h ? h : { ...h, ...near, holes: near.holes, cut: true, c: ringMean(near.poly) });
+      if (near) { if (h.out) { h.out = false; counts.water++; } hazWater.push(near === h ? h : { ...h, ...near, holes: near.holes, cut: true, c: ringMean(near.poly) }); }
     }
+    if (!partial && unfinished.some((r) => toLine(r, undefined, line, false) < WATER_BY_M)) partial = true;
     const hazards = [...hazBunkers, ...hazWater]
       .map((h) => ({ kind: h.kind, poly: h.poly, ...(h.holes?.length ? { holes: h.holes } : {}), ...(h.cut ? { cut: true } : {}), c: h.c, yards: hmYds(hmHav(tee, h.c)) }));
     // P12R3 — how this hole's geometry was obtained (reported, never hidden): g/t = green / tee from an outline
@@ -2610,7 +2574,7 @@ const app = {
           if (typeof want.loop === "string" && want.loop && !(Array.isArray(built.loop) && built.loop.length === 1 && built.loop[0] === want.loop)) return Response.json({ ok: false, error: "osm-changed", message: "OpenStreetMap no longer has that loop as previewed. Reload the list." }, { status: 409 });
           const bh = built.holes.filter((h: any) => Number.isFinite(h.ref));
           if (osmSig(bh) !== want.sig) return Response.json({ ok: false, error: "osm-changed", message: "OpenStreetMap's data for that course changed since the preview. Reload the list and check it again." }, { status: 409 });
-          replace = { holes: bh, osmName: built.osmName || null };
+          replace = { holes: bh, osmName: built.osmName || null, ...(built.partial ? { partial: true } : {}) };
         }
         if (!saved && !b.create && !replace) return Response.json({ ok: false, error: "no-map", message: "This course has no map yet." }, { status: 404 });
         const r = await catalog(env).fetch("https://do/mapedit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: saved ? saved.key : mk.key, baseVersion: b.baseVersion, edits: b.edits, renumber: b.renumber, replace, create: !saved, verify: !!b.verify, reason: b.reason, evidence: b.evidence, geoOverride: b.geoOverride, preview: !!b.preview, by }) });
@@ -2668,60 +2632,35 @@ const app = {
         return new Response(await r.text(), { headers: { "content-type": "application/json" } });
       }
 
-      // Bulk OSM import (regional-first pilot). One bounded cell per step; dry-run by default.
-      // Reuses parseHoleMap + savemap (Phase 0 guard protects verified/hand-mapped). Extract-compatible:
-      // the same parse/classify/bank path will later accept prefiltered Geofabrik data.
+      // A state, course by course (worker/stateSurvey.ts): what OpenStreetMap has, and what GS2 has of it. One request per step, one server at a time. It
+      // only reads; the one thing kept is the list itself. Writing courses is a stage of its own that the owner decides on, so it is refused here.
       if (path === "/api/admin/osm-import") {
         const getJob = async () => (await (await catalog(env).fetch("https://do/import-get")).json()) as any;
-        const putJob = async (j: any) => catalog(env).fetch("https://do/import-put", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(j) });
-        const action = url.searchParams.get("action") || "status";
-        if (action === "status") return Response.json({ ...(await getJob()), build: BUILD });
-        if (action === "cancel") { const j = await getJob(); if (j && j.status) { j.status = "cancelled"; j.updatedAt = Date.now(); await putJob(j); } return Response.json(j || { status: "idle" }); }
-        if (action === "start" && request.method === "POST") {
-          const b = await request.json<any>().catch(() => ({}));
-          const region = String(b.region || "wi-pilot");
-          const bbox = IMPORT_REGIONS[region];
-          if (!bbox) return Response.json({ ok: false, error: "unknown region" });
-          const job = { status: "running", region, dryRun: b.dryRun !== false, cells: tileCells(bbox, 0.4), cursor: 0,
-            counts: { discovered: 0, complete: 0, partial: 0, boundary: 0, shapes: 0, saved: 0, failed: 0, skipped: 0 }, startedAt: Date.now(), updatedAt: Date.now(), lastMessage: "" };
-          await putJob(job);
-          return Response.json(job);
+        const putJob = async (j: any) => { j.updatedAt = Date.now(); await catalog(env).fetch("https://do/import-put", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(j) }); };
+        const show = (j: any, more: any = {}) => { if (!Array.isArray(j?.rows)) return Response.json({ status: "idle", build: BUILD }); const { rows, ...x } = j; return Response.json({ ...x, counts: surveyCounts(rows), ...more, build: BUILD }); }; // (a job of the earlier kind, by areas, is no list)
+        const action = url.searchParams.get("action") || "status", post = request.method === "POST";
+        if (action === "status") { const j = await getJob(); return show(j, { rows: j?.rows }); }
+        if (action === "cancel") { const j = await getJob(); if (j && j.status === "running") { j.status = "stopped"; await putJob(j); } return show(j); }
+        if (action === "resume" && post) { const j = await getJob(); if (!Array.isArray(j?.rows)) return show(null); for (const r of j.rows) if (r.st === "failed" && r.half) r.tries = 0; j.status = "running"; await putJob(j); return show(j); }
+        if (action === "start" && post) {
+          const b = await request.json<any>().catch(() => ({})), region = String(b.region || "wi"), st = Object.prototype.hasOwnProperty.call(STATES, region) ? STATES[region] : null;
+          if (!st) return Response.json({ ok: false, error: "unknown region" }, { status: 400 });
+          if (b.dryRun === false) return Response.json({ ok: false, error: "reading-only", message: "This lists what is there. Nothing is imported from here." }, { status: 409 });
+          const j: SurveyJob = { status: "running", region, name: st.name, dryRun: true, rows: [], listed: false, asked: 0, startedAt: Date.now(), updatedAt: Date.now(), lastMessage: "" }; await putJob(j); return show(j);
         }
-        if (action === "step" && request.method === "POST") {
-          const j = await getJob();
-          if (!j || j.status !== "running") return Response.json(j || { status: "idle" });
-          if (j.cursor >= j.cells.length) { j.status = "done"; j.updatedAt = Date.now(); await putJob(j); return Response.json(j); }
-          const cell = j.cells[j.cursor];
-          const sample: any[] = [];
-          try {
-            const data = await overpassBbox(cell[0], cell[1], cell[2], cell[3]);
-            const centers = golfCourseCenters(data).slice(0, 30); // bounded per invocation
-            j.counts.discovered += centers.length;
-            for (const ctr of centers) {
-              let map: any = null;
-              try { map = parseHoleMap(data, ctr.lat, ctr.lng, 0); } catch { /* one bad course never stops the sweep */ }
-              const holes = map && Array.isArray(map.holes) ? map.holes : [];
-              const hasGreens = holes.some((h: any) => Array.isArray(h.greenC));
-              const cc = (map && map.counts) || {};
-              let cls = "boundary";
-              if (map && map.available && hasGreens) cls = (holes.length >= 9 && (cc.bunkers > 0) && holes.every((h: any) => Array.isArray(h.greenC))) ? "complete" : "partial";
-              // A shape that cannot be trusted was held back by the builder: such a course is never called complete, and it is counted and named for a person.
-              const doubts = holes.flatMap((h: any) => holeDoubts(h).map((d) => ({ hole: h.ref, code: d.code, detail: d.detail }))); if (doubts.length || (map && map.partial)) { j.counts.shapes = (j.counts.shapes || 0) + 1; if (cls === "complete") cls = "partial"; }
-              if (cls === "complete") j.counts.complete++; else if (cls === "partial") j.counts.partial++; else j.counts.boundary++;
-              if (!j.dryRun && map && map.available && hasGreens && !map.partial) {
-                const ck = `${ctr.lat.toFixed(4)},${ctr.lng.toFixed(4)}`;
-                map.osmId = ctr.osmId; map.acquired = new Date().toISOString().slice(0, 10); map.attribution = "© OpenStreetMap contributors (ODbL)";
-                const sv: any = await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: ck, name: "osm", map, provenance: "osm", confidence: 0.6, ifAbsent: true }) }).then((r) => r.json()).catch(() => ({}));
-                if (sv.ok) j.counts.saved++; else j.counts.skipped++;
-              }
-              if (sample.length < 8) sample.push({ name: ctr.name || (map && map.name) || "", osmId: ctr.osmId, cls, holes: holes.length, ...(doubts.length ? { doubts: doubts.slice(0, 6) } : {}) });
-            }
-            j.lastMessage = `cell ${j.cursor + 1}/${j.cells.length}: ${centers.length} course(s)`;
-          } catch (e: any) { j.counts.failed++; j.lastMessage = `cell ${j.cursor + 1} failed: ${String((e && e.message) || e)}`; }
-          j.cursor++; j.updatedAt = Date.now();
-          if (j.cursor >= j.cells.length) j.status = "done";
-          await putJob(j);
-          return Response.json({ ...j, sample });
+        if (action === "step" && post) {
+          const j = (await getJob()) as SurveyJob; if (!j || !Array.isArray(j.rows) || j.status !== "running") return show(j);
+          if (!j.listed) {
+            const data = await overpassJson(stateQuery(STATES[j.region].iso), 65000), rows = surveyRows(data?.elements); j.asked++;
+            if (rows.length) { j.rows = rows; j.listed = true; j.lastMessage = `${rows.length} courses in ${j.name}`; } else { j.lastMessage = "No map server sent the list."; if (j.asked >= 5) j.status = "stopped"; }
+            await putJob(j); return show(j);
+          }
+          const r = nextRow(j.rows); if (!r) { j.status = "done"; await putJob(j); return show(j); }
+          const box = { lat: r.lat, lng: r.lng, half: r.half }, data = await overpassJson(groundQuery(box), 30000), els = data?.elements || (await osmMapElements(box.lat, box.lng, box.half).catch(() => null));
+          const got = els && readCourse(r, els, (e, lat, lng, osmId) => parseHoleMap({ elements: e }, lat, lng, 0, osmId ? null : r.name || null, null, osmId ? { pickOsm: osmId } : undefined)); r.tries++;
+          if (got) { delete r.why; Object.assign(r, got, { st: "done" }); const known: any = await (await catalog(env).fetch("https://do/mc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "surveyed", ext: r.id.slice(4), name: r.name, lat: r.lat, lng: r.lng }) })).json().catch(() => null); if (known?.cid) { r.cid = known.cid; if (known.card) r.card = 1; if (known.confirmed) r.conf = 1; } }
+          else { r.st = "failed"; r.why = els ? "The map servers sent it only in part." : "No map server answered."; }
+          j.lastMessage = `${r.name || "Unnamed course"}: ${got ? `${r.holes} holes` : "not read"}`; if (!nextRow(j.rows)) j.status = "done"; await putJob(j); return show(j, { row: r });
         }
         return Response.json({ ok: false, error: "unknown action" });
       }

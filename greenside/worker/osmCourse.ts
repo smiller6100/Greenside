@@ -51,7 +51,8 @@ export function outlineBox(g: any): { lat: number; lng: number; half: number } |
 // ring is split over several ways (shared with a road, a fence, a neighbouring landuse); each way alone is not a ring.
 // Ways are chained end to end (either direction). A chain that does not close (a member outside the fetched area) is
 // kept only when it is long enough to be an outline, and is reported as open.
-export function hmStitch(parts: number[][][]): { ring: number[][]; closed: boolean; n: number }[] {
+/** Joins pieces end to end. `least`: how many points a piece that never closes must have to be named at all. */
+export function hmStitch(parts: number[][][], least = 8): { ring: number[][]; closed: boolean; n: number }[] {
   const same = (a: number[], b: number[]) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
   const segs = parts.filter((g) => Array.isArray(g) && g.length >= 2).map((g) => g.slice()); const out: { ring: number[][]; closed: boolean; n: number }[] = [];
   while (segs.length) {
@@ -64,7 +65,7 @@ export function hmStitch(parts: number[][][]): { ring: number[][]; closed: boole
         segs.splice(i, 1); n++; grew = true; break; }
     }
     const closed = cur.length >= 4 && same(cur[0], cur[cur.length - 1]);
-    if (closed || cur.length >= 8) out.push({ ring: cur, closed, n });
+    if (closed || cur.length >= least) out.push({ ring: cur, closed, n });
   }
   return out;
 }

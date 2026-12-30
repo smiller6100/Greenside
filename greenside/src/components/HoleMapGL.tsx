@@ -47,18 +47,29 @@ const okLL = (p: LL | null | undefined): p is LL =>
 
 
 const ESRI_SOURCE = { type: "raster", tiles: [ESRI_TILES], tileSize: 256, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" };
+// The same imagery from further out, under the sharp picture: one to four tiles hold the whole view and most of the course around it, so a hole opens on a
+// picture after one round trip and the next hole has one at once, while its own tiles arrive. Only what the view shows is asked for, nothing is stored or
+// fetched ahead by GS2 (Esri's terms). Zoomed out, the sharp picture IS this one, so the layer steps aside.
+const ESRI_FAR = { ...ESRI_SOURCE, maxzoom: 15 };
+const IMAGERY: { id: string; src: any; layer: any }[] = [
+  { id: "esri-far", src: ESRI_FAR, layer: { id: "esri-far", type: "raster", source: "esri-far", minzoom: 14.5, paint: { "raster-fade-duration": 0 } } },
+  { id: "esri", src: ESRI_SOURCE, layer: { id: "esri", type: "raster", source: "esri", paint: { "raster-fade-duration": 100 } } }, // (300 ms of fading in, on every tile, was part of the wait)
+];
+
+// A phone's hole is about 20 tiles; asked for 16 at a time (MapLibre's limit) the last ones waited for a second round trip.
+try { maplibregl.setMaxParallelImageRequests(32); } catch { /* keep its own limit */ }
 
 /** GAP1 — state of the satellite tiles the map currently holds for its view. null when the cache cannot be read. */
-function tileHealth(map: any): { ok: number; failed: number; pending: number; known: boolean } | null {
+function tileHealth(map: any, id = "esri"): { ok: number; failed: number; pending: number; known: boolean } | null {
   try {
-    const sc = map?.style?.sourceCaches?.esri; const tiles = sc && sc._tiles;
+    const sc = map?.style?.sourceCaches?.[id]; const tiles = sc && sc._tiles;
     if (!tiles) return null;
     // Only tiles that lie in the current view count: the cache also keeps tiles of the view just left while they fade.
     const b = map.getBounds(), W = b.getWest(), E = b.getEast(), S = b.getSouth(), N = b.getNorth();
     const lon = (x: number, z: number) => (x / 2 ** z) * 360 - 180, lat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
     let ok = 0, failed = 0, pending = 0;
-    for (const id of Object.keys(tiles)) {
-      const t = tiles[id], c = t && t.tileID && t.tileID.canonical; if (!c) continue;
+    for (const k of Object.keys(tiles)) {
+      const t = tiles[k], c = t && t.tileID && t.tileID.canonical; if (!c) continue;
       if (lon(c.x + 1, c.z) < W || lon(c.x, c.z) > E || lat(c.y, c.z) < S || lat(c.y + 1, c.z) > N) continue;
       const st = t.state; if (st === "loaded" || st === "reloading" || st === "expired") ok++; else if (st === "errored") failed++; else if (st === "loading") pending++;
     }
@@ -349,10 +360,8 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
       ...(initCam ? { center: initCam.center, zoom: initCam.zoom, ...(initCam.bearing != null ? { bearing: initCam.bearing } : {}) } : {}),
       style: {
         version: 8,
-        sources: {
-          esri: ESRI_SOURCE as any,
-        },
-        layers: [...(bg ? [{ id: "gsl-bg", type: "background" as const, paint: { "background-color": bg } }] : []), { id: "esri", type: "raster", source: "esri" }],
+        sources: Object.fromEntries(IMAGERY.map((x) => [x.id, x.src])),
+        layers: [...(bg ? [{ id: "gsl-bg", type: "background" as const, paint: { "background-color": bg } }] : []), ...IMAGERY.map((x) => x.layer)],
       },
     }); } catch (e) {
       // GAP1 — no WebGL (old device, GPU process gone, context limit reached): never an uncaught error, never a blank box.
@@ -397,7 +406,7 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
     const health = () => tileHealth(map) || { ok: winOk, failed: winErr, pending: 0, known: false };
     const judge = (settled: boolean) => {
       const h = health();
-      setImgShown(h.ok > 0);
+      setImgShown(h.ok > 0 || (tileHealth(map, "esri-far")?.ok || 0) > 0);
       if (h.failed > 0 && h.ok === 0 && (h.failed >= 2 || settled)) { setImagery("failed"); return; }
       if (h.pending > 0 && !settled) {
         if (!slowAt) { slowAt = Date.now(); clearTimeout(slowTimer); slowTimer = setTimeout(() => judge(false), 8000); }
@@ -410,7 +419,7 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
       if (h.ok > 0) setImagery("ok");   // nothing held at all (map parked off screen, style just parsed): keep the last verdict
     };
     map.on("error", (e: any) => { if (e && (e.sourceId === "esri" || e.tile)) { winErr++; judge(false); } });
-    map.on("data", (e: any) => { if (e && e.sourceId === "esri" && e.tile) { if (e.tile.state === "loaded") winOk++; judge(false); } });
+    map.on("data", (e: any) => { if (e && e.sourceId === "esri" && e.tile) { if (e.tile.state === "loaded") winOk++; judge(false); } else if (e && e.sourceId === "esri-far" && e.tile && e.tile.state === "loaded") judge(false); }); // (what is on screen is credited, the overview too)
     map.on("dataloading", (e: any) => { if (e && e.sourceId === "esri" && e.tile) judge(false); });
     map.on("idle", () => { judge(true); winErr = 0; winOk = 0; });
     const onStyle = () => {
@@ -475,10 +484,12 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
     // GAP1 — a failed tile is NOT re-requested by setTiles() (MapLibre reloads every tile except errored ones), so the
     // old Retry only hid the chip. The source is replaced, which drops its tile cache and asks again for the view.
     try {
-      if (map.getLayer("esri")) map.removeLayer("esri");
-      if (map.getSource("esri")) map.removeSource("esri");
-      map.addSource("esri", ESRI_SOURCE as any);
-      map.addLayer({ id: "esri", type: "raster", source: "esri" }, map.getLayer("fw") ? "fw" : undefined);
+      for (const x of IMAGERY) {
+        if (map.getLayer(x.id)) map.removeLayer(x.id);
+        if (map.getSource(x.id)) map.removeSource(x.id);
+        map.addSource(x.id, x.src);
+        map.addLayer(x.layer, map.getLayer("fw") ? "fw" : undefined);
+      }
     } catch { /* */ }
     try { map.triggerRepaint(); } catch { /* ignore */ }
     applyPlaying(false);

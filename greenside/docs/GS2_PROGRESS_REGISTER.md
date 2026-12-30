@@ -949,3 +949,18 @@ CI shards and targeted runner (`docs/PROCESS_EFFICIENCY.md`).
 - Saved maps were made by the same builder, so they carry the same shapes. Production's own cannot be read from here without an administrator: once live, Course
   Data Admin, Mapping Center, stored-map check (dry run) names every one.
 - The state import holds to the same rule; its plan now asks for water per course (`GSS_COURSE_DATA_QA.md`).
+
+### Review of `ed9b5cf`: three findings, satellite loading, Wisconsin (NOT deployed, 2026-12-30)
+- **Closed means closed.** A ring counts only when it ends in its own first point; never by tolerance. Missing pieces make a map unfinished (shown, kept ten
+  minutes, never stored, no task); a gap in what was sent whole goes to a person. Hand-drawn shapes keep their tolerance. In the 80 recorded maps every real
+  outline closes, so nothing was lost by it.
+- **Crossing is exact**, down to 40 cm, and the course outline no longer throws away water or sand beside a hole. Against `ed9b5cf`, 1,279 holes: 1,237 the
+  same, no shape lost, 42 changed: water added on 7 (Whistling Straits, TPC Sawgrass, Lake Geneva), the others sand: waste areas and bunkers with islands,
+  which were never drawn (Sand Valley, TPC Sawgrass 11, Harbour Town), some by the outline of a links; the same sand twice is drawn once. Glen Erin unchanged.
+- **Storage guards itself** (S24). Seven races, each held open while a person edits, verifies, pins, drafts, draws or stores: theirs stays.
+- **Satellite picture on Hole View.** Measured with 0.4 s a tile, six at a time and unlimited: whole view on opening 1.5 / 1.2 s before, 0.6 / 0.7 s after; next
+  hole 0.5 to 1.0 s before, under 0.2 s after. How: the same imagery from further out (at most four tiles) under the sharp picture, a shorter fade, all of a
+  view's tiles asked for at once. Fully sharp on opening: 1.2 to 0.85 s with a modern connection; with six at a time one round trip later (1.5 to 1.8 s).
+  Nothing is stored or fetched ahead. Phones on real networks: open, on the checklist.
+- **Wisconsin.** The import job is now a survey (`worker/stateSurvey.ts`): `GSS_COURSE_DATA_QA.md`. The list was read once, live: 490 courses. The survey itself
+  has not been run.

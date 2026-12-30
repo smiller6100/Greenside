@@ -5997,6 +5997,7 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 .cda-h .ghostbtn, .cda-courseacts .ghostbtn, .mw-suggest .ghostbtn, .mw-osmrow .ghostbtn, .mw-acts .ghostbtn, .cda-rename .ghostbtn { background: var(--card-2); color: var(--ink); }
 .cda-count { color: var(--mut); font-size: 14px; font-weight: 600; }
 .cda-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.cda-panel .hint + .cda-tiles { margin: 10px 0; } .cda-panel .hint + .primary, .cda-panel .hint + .ghostbtn { margin-top: 10px; }
 .cda-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 84px; padding: 13px 14px; text-align: left; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); font: inherit; }
 button.cda-tile { cursor: pointer; }
 .cda-tile b { font-size: 26px; line-height: 1; font-weight: 750; font-variant-numeric: tabular-nums; }

@@ -65,7 +65,12 @@ export function withholdShapes(map: any): number {
 /** Which rules built a map (`map.shapes`): 2 = lakes and rivers joined up, their islands kept, and linked to a hole by their shore. */
 export const SHAPES = 2;
 // ---- building: a mapped feature as whole shapes -------------------------------------------------------------------------------------------------
-export type Whole = { poly: P[]; holes?: P[][]; /** the outline never closes: `poly` is the piece there is, for finding the holes it lies on */ open?: boolean; /** the map service left some of it out */ part?: boolean };
+export type Whole = { poly: P[]; holes?: P[][]; /** the outline never closes: `poly` is the piece there is, for finding the holes it lies on */ open?: boolean;
+  /** the map service left some of it out: unfinished, not wrong */ part?: boolean; /** pieces of an island that never close */ loose?: P[][] };
+/** A ring as OpenStreetMap means it: it ends in the very point it began with. (`openGap` is for stored shapes: one drawn by hand may leave out the last side.) */
+export const closedRing = (r: P[]): boolean => r.length >= 4 && same(r[0], r[r.length - 1]);
+/** Metres between the two ends of an outline. */
+export const endsApart = (r: P[]): number => (r.length < 2 ? 0 : Math.round(Math.hypot(...flat(r[0])(r[r.length - 1]))));
 /** Far shores of a lake are not this hole's: the part within `m` metres of the hole, or the shape itself when it is not larger than that. null = none of it. */
 export function nearPart(poly: P[], holes: P[][] | undefined, around: P[], m = 600): { poly: P[]; holes?: P[][] } | null {
   const f = flat(around[0]), k = Math.cos((around[0][0] * Math.PI) / 180) * M, g = around.map(f), box = [Math.min(...g.map((p) => p[0])) - m, Math.min(...g.map((p) => p[1])) - m, Math.max(...g.map((p) => p[0])) + m, Math.max(...g.map((p) => p[1])) + m];
@@ -85,11 +90,13 @@ export function fewer(r: P[], tol: number): P[] {
 }
 /** The points of a shape that count for the frame a hole is shown in: all of a pond, of a lake only what lies near the hole. */
 export function framePts(poly: P[], line: P[], m = 250): P[] { const l = (line || []).filter(okP), r = (poly || []).filter(okP); if (!l.length) return r; const f = flat(l[0]), g = l.map(f); return r.filter((p) => { const q = f(p); return g.some((a) => Math.hypot(a[0] - q[0], a[1] - q[1]) < m); }); }
-/** Metres from a hole's line to a shape: 0 when the line runs through it. */
+/** Metres from a hole's line to a shape: 0 when the line runs through it, however narrow the shape is there. Exact: two stretches that do not cross are
+ *  nearest to each other at an end of one of them. `closed` false: `poly` is a piece of shore, with nothing inside. */
 export function toLine(poly: P[], holes: P[][] | undefined, line: P[], closed = true): number {
   if (line.length < 2) return Infinity; const f = flat(line[0]), l = line.map(f); let best = Infinity;
-  if (closed) { const s = way({ line }); if (s.some((p) => inShape(p, poly, holes))) return 0; }
+  if (closed && line.some((p) => inShape(p, poly, holes))) return 0;
+  const side = (a: P, b: P, p: P) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]), cross = (a: P, b: P, c: P, d: P) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
   const seg = (p: P, a: P, b: P) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
-  for (const r of [poly, ...(holes || [])]) { const q = r.map(f); for (let i = closed ? 0 : 1; i < q.length; i++) { const a = q[(i + q.length - 1) % q.length], b = q[i]; for (let j = 1; j < l.length; j++) best = Math.min(best, seg(b, l[j - 1], l[j]), seg(l[j - 1], a, b), seg(l[j], a, b)); } }
+  for (const r of [poly, ...(holes || [])]) { const q = r.map(f); for (let i = closed ? 0 : 1; i < q.length; i++) { const a = q[(i + q.length - 1) % q.length], b = q[i]; for (let j = 1; j < l.length; j++) if (cross(l[j - 1], l[j], a, b)) return 0; else best = Math.min(best, seg(b, l[j - 1], l[j]), seg(l[j - 1], a, b), seg(l[j], a, b)); } }
   return best;
 }

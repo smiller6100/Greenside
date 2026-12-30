@@ -106,26 +106,31 @@ candidate to compare on ten known courses; its accuracy is unknown.
 ### Shapes that can be trusted (2026-12-30; one rule for every map: `src/lib/holeShapes.ts`)
 - **Built whole.** A lake or river mapped in pieces is joined end to end and its islands are cut out. Of a very large one each hole keeps the part within
   600 m. Water belongs to a hole when its middle is within 55 m of the line of play or its shore within 32 m (the 35 yards the caddie looks at).
+- **Closed or not a shape.** A ring ends in the very point it began with. What the map service sent only in part is unfinished, not wrong: shown for now, never
+  stored, no task. Hand-drawn shapes may leave out their last side.
+- **The course outline does not throw away** water or sand beside a hole: what the line crosses, a shore within 32 m, and sand whose middle is within 35 m.
 - **Held back** (not drawn, not used by the caddie, displays or diagrams): an outline that does not close; water or sand over tee, green and nine tenths of
   the way between them; an outline that crosses itself for more than 15% of its area. The same shape mapped twice is drawn once. **Never for size alone.**
 - **For a person.** One `shape-doubt` task per course and hole in the Mapping Center; it closes when the shape is right. The read-only audit of saved maps
   (Course Data Admin, Mapping Center, dry run) finds the same in every stored map, verified ones too.
 - **Stored maps are not edited by this.** An automatic, unverified map from older rules is built again once after a golfer opens it, saved only if it fits
-  the course as surely as the old one did, and the old one stays restorable. A verified, edited or pinned map is never touched.
+  the course as surely as the old one did, and the old one stays restorable. A verified, edited or pinned map is never touched, also when somebody works on it
+  during those seconds: the storage checks again as it writes.
 - **Before any course is imported at scale:** the dry run must report `shapes` (courses with something held back) and every one is looked at; such a course is
   never "complete"; a map with a lake the service sent only in part is not saved; water is asked for per course.
 
 ### How a state is done, with what exists
 | Step | Reused | Missing today |
 |---|---|---|
-| Find every course | Overpass, `/api/admin/osm-import` (job, cursor, dry run) | Its `wi` region is a rectangle that takes in parts of the neighbouring states; use the state's own boundary. It skips a cell that failed and stops at 30 courses a cell: both must be listed and retried |
-| Open each one | `osmCourse()`: outline, neighbours, contradictions, one record per map id | The import saves a map under coordinates and starts no course, so a search does not find it. Each course must go through `osmCourse()` |
+| Find every course | `/api/admin/osm-import`, Course Data Admin, Imports: a **survey** that only reads (`worker/stateSurvey.ts`). The list comes from the state's own boundary, with no limit per area | Nothing. Read once, live: 490 courses, as counted before |
+| Read each one | The survey asks for one course at a time, whole, with its lakes and rivers, by the rules a golfer's request is read by. No answer or part of one: asked again, after three times named under "Not read", never dropped; it can be stopped and continued | Nothing |
+| Open each one | `osmCourse()`: outline, neighbours, contradictions, one record per map id | Stage 2: the step that writes. The survey refuses to import; writing is built when the owner has seen its list |
 | Holes | `parseHoleMap`, `savemap` with `ifAbsent` | Nothing: a map that is there is never replaced |
-| Water and shapes | `holeShapes.ts` (below) | The import's own question leaves out `natural=water`, so its maps lack lakes and rivers. Ask per course, with its water and whole relations, as a golfer's request does |
+| Water and shapes | `holeShapes.ts`; the survey counts the courses with a shape to check and names them | Nothing |
 | Identity, duplicates | `/upsert` evidence rules, `course_ext`, reconciliation list | Nothing |
 | Card against holes | `scorecardTrust`, the hole association engine | Nothing |
 | Gaps | `mc_missing`, Mapping Center | A course without holes found by an import, not by a golfer, goes in with no demand, so real demand stays on top |
-| Progress | Course Data Admin's database list and its filters | One state filter, and four counts: found, holes, scorecard, confirmed |
+| Progress | The survey's counts (found, nine or more holes, scorecard, confirmed, shapes to check, not read) and one filter for what is left | Nothing |
 
 Safeguards: one state at a time, one course at a time, about one request a second to the volunteer map servers, everything cached; a stop button; every write
 additive, tagged with its import, and removable by that tag; no verified card or map touched; no card service called.

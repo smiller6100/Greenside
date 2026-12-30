@@ -20,11 +20,13 @@ const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = await freePort(pro
 const SHOTS = evidenceDir(ROOT, "p12"); mkdirSync(SHOTS, { recursive: true }); const SHOT = process.env.SHOTS !== "0";
 const OSM = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/osm/marquette_gc.json"), "utf8"));
 let osmDown = false, osmCalls = 0;
+// the courses of a state, for Imports: the recorded ones, and one that is on the list and not in the answer for its ground
+const STATE = [...OSM.elements.filter((e) => e.tags?.leisure === "golf_course").map((e) => { const p = (e.geometry || (e.members || []).flatMap((m) => m.geometry || [])).filter(Boolean), la = p.map((x) => x.lat), lo = p.map((x) => x.lon); return { type: e.type, id: e.id, tags: e.tags, bounds: { minlat: Math.min(...la), maxlat: Math.max(...la), minlon: Math.min(...lo), maxlon: Math.max(...lo) } }; }), { type: "way", id: 999, tags: { leisure: "golf_course", name: "Somewhere With A Remarkably Long Name Golf and Country Club at the Lakes" }, bounds: { minlat: 44, maxlat: 44.01, minlon: -90, maxlon: -89.99 } }];
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   outboundService: async (req) => {
     const u = new URL(req.url);
-    if (/overpass/.test(u.hostname)) { osmCalls++; return osmDown ? new Response("down", { status: 504 }) : new Response(JSON.stringify({ elements: OSM.elements }), { headers: { "content-type": "application/json" } }); }
+    if (/overpass/.test(u.hostname)) { osmCalls++; if (decodeURIComponent(await req.clone().text()).includes("area[")) return new Response(JSON.stringify({ elements: STATE }), { headers: { "content-type": "application/json" } }); return osmDown ? new Response("down", { status: 504 }) : new Response(JSON.stringify({ elements: OSM.elements }), { headers: { "content-type": "application/json" } }); }
     if (u.hostname === "api.openstreetmap.org") return new Response("down", { status: 503 });
     return new Response("no network in test", { status: 599 });
   },
@@ -242,7 +244,14 @@ for (const [W, Hh, tag] of [[390, 844, "390"], [1440, 900, "1440"], [820, 1180, 
     await pg.locator(".cda-nav button", { hasText: "Activity" }).click(); await pg.locator(".cda-activity li").first().waitFor({ timeout: 5000 });
     ok(/Marquette Gc — Greywalls/.test(await pg.locator(".cda-activity").textContent()), `${tag}: Activity lists the changes across courses`);
     await pg.locator(".cda-nav button", { hasText: "Imports" }).click(); await pg.locator('[data-testid="cda-imports"]').waitFor({ timeout: 5000 });
-    ok(await pg.getByRole("button", { name: "Start dry run" }).isVisible(), `${tag}: Imports defaults to a dry run`);
+    const imp = pg.locator('[data-testid="cda-imports"]'); ok(!/import(ed)? (now|all)|run import/i.test(await imp.innerText()) && /Nothing is imported/.test(await imp.innerText()), `${tag}: Imports reads and lists; there is no button that imports`);
+    const read = pg.getByRole("button", { name: "Read the state", exact: true });
+    if (await read.count()) { // the first phone runs it; the others find the list
+      await read.click(); await pg.getByRole("button", { name: "Stop" }).waitFor({ timeout: 5000 }); await imp.getByRole("status").filter({ hasText: /^Done/ }).waitFor({ timeout: 40000 }); ok(true, `${tag}: the state is read course by course to the end`);
+    } else await imp.locator(".cda-activity li").first().waitFor({ timeout: 5000 });
+    const it = (await imp.innerText()).replace(/\s+/g, " "); ok(it.includes(`${STATE.length} Found`) && it.includes("1 Not read"), `${tag}: found and not read are counted (${it.slice(0, 200)})`); ok(await imp.locator(".cda-activity li").count() === STATE.length, `${tag}: every course is in the list`);
+    await imp.getByRole("button", { name: /^Not read/ }).click(); ok(await imp.locator(".cda-activity li").count() === 1 && /Remarkably Long Name/.test(await imp.locator(".cda-activity li").innerText()), `${tag}: the filter leaves the one not read, with why`);
+    ok(await imp.getByRole("button", { name: "Ask again for those not read" }).isVisible(), `${tag}: and it can be asked for again`); ok(!(await overflowX(pg)), `${tag}: Imports has no sideways scroll`); await imp.getByRole("button", { name: /^All/ }).click(); const was = pg.viewportSize(); for (const [w, h] of [[390, 844], [320, 568], [844, 390]]) { await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(200); ok(!(await overflowX(pg)), `${tag}: Imports at ${w}x${h}: no sideways scroll`); ok((await imp.locator("button").evaluateAll((l) => l.filter((b) => b.offsetHeight < 44).map((b) => b.innerText))).length === 0, `${tag}: Imports at ${w}x${h}: every button is a 44 px target`); if (w === 390) await shot(pg, `admin_imports_390_${tag}`); } await pg.setViewportSize(was); await pg.waitForTimeout(200);
   }
   // exit clears the session
   await pg.getByRole("button", { name: "Exit Course Data Admin" }).click();

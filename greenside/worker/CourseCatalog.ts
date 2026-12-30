@@ -4,7 +4,7 @@ import { SANDBOX_NAME, SANDBOX_WHERE, SANDBOX_ORIGIN, sandboxCard, sandboxMap } 
 import { mergeHole } from "./holeMerge";
 import { sanitizeCard } from "./cardSanitize"; // P11
 import { validateCard, siRowIssues, printedTotalNotes } from "./cardValidate"; // P11
-import { courseAliasKey, aliasCandidates, corroborated, kmApart, CORROBORATE_KM, townKey } from "../src/lib/courseAlias"; // P11
+import { courseAliasKey, tidyCourseName, aliasCandidates, corroborated, kmApart, CORROBORATE_KM, townKey } from "../src/lib/courseAlias"; // P11
 import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
@@ -1015,6 +1015,13 @@ export class CourseCatalog implements DurableObject {
       if (b?.op === "rawmaps") return Response.json({ ok: true, rows: this.ctx.storage.sql.exec("SELECT * FROM holemaps WHERE coordkey > ? ORDER BY coordkey LIMIT ?", String(b.after || ""), Math.max(1, Math.min(60, Number(b.limit) || 60))).toArray(),
         revs: Number((this.ctx.storage.sql.exec("SELECT COUNT(*) AS c FROM maprev").toArray()[0] as any).c) || 0, drafts: Number((this.ctx.storage.sql.exec("SELECT COUNT(*) AS c FROM mapdraft").toArray()[0] as any).c) || 0,
         courses: this.ctx.storage.sql.exec("SELECT id,holes,tees,version,verified,lat,lng,provenance,scan_issues,candidates FROM courses ORDER BY id LIMIT 200").toArray() });
+      if (b?.op === "surveyed") { // a state survey asks which record this mapped course is, and how far it is. It reads, and links nothing
+        const q = this.ctx.storage.sql, x: any = q.exec("SELECT course_id FROM course_ext WHERE provider = 'osm' AND ext_id = ?", String(b.ext || "")).toArray()[0], low = (v: any) => String(v || "").trim().toLowerCase(); let id = x ? this.resolveId(String(x.course_id)) : "";
+        if (!id && low(b.name) && Number.isFinite(b.lat) && Number.isFinite(b.lng)) { const near = (q.exec("SELECT id, name FROM courses WHERE merged_into IS NULL AND COALESCE(archived,0) = 0 AND COALESCE(sandbox,0) = 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", b.lat - 0.02, b.lat + 0.02, b.lng - 0.03, b.lng + 0.03).toArray() as any[]).filter((c) => low(tidyCourseName(String(c.name || ""))) === low(b.name)); if (near.length === 1) id = String(near[0].id); }
+        const c: any = id ? q.exec("SELECT verified, holes, tees FROM courses WHERE id = ?", id).toArray()[0] : null; if (!c) return Response.json({ ok: true, cid: null });
+        const yards = (t: any): boolean => { try { const v = JSON.parse(t || "[]"), rows = Array.isArray(v) ? v : []; return rows.some((h: any) => Number(h?.yards) > 0 || (Array.isArray(h?.holes) && h.holes.some((y: any) => Number(y?.yards) > 0))); } catch { return false; } }; // a card built from the map alone has no yardage
+        return Response.json({ ok: true, cid: id, card: yards(c.holes) || yards(c.tees), confirmed: !!Number(c.verified) });
+      }
       if (b?.op === "missing") { // P12F — a round at a course with no authoritative record: demand, never a task per golfer
         const id = b.cid ? this.resolveId(String(b.cid)) : ""; const host = this.mcHost();
         if (id && host.authoritative!(id)) return Response.json({ ok: true, catalogued: true });
@@ -1082,6 +1089,8 @@ export class CourseCatalog implements DurableObject {
       if (!b || !b.coordkey || !b.map) return Response.json({ ok: false });
       const coordkey = String(b.coordkey);
       const name = String(b.name || "");
+      // A map the map service sent only in part is never kept for a course, whoever sends it: what is missing cannot be told from what is not there.
+      if (b.map.partial) return Response.json({ ok: false, skipped: "partial-map" });
       // WS-G — make sure a scoped key has adopted its legacy map before deciding precedence (a verified legacy
       // map must keep protecting the course after the key change).
       // P12 round 3 — a save never copies an earlier map into its key first: geometry moves between keys only through
@@ -1113,11 +1122,23 @@ export class CourseCatalog implements DurableObject {
         : verified ? 0.95 : provenance === "crowd" ? 0.8 : 0.6;
       // Never overwrite a verified or higher-confidence map with lower-confidence, unverified data.
       // (b.force bypasses, e.g. an explicit admin re-map.)
-      const prev = sql.exec("SELECT confidence, verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
+      const prev = sql.exec("SELECT name, provenance, version, confidence, verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
       let replacedFailing = false;
-      if (prev && b.mend && !Number(prev.verified)) { try { this.revBaseline(coordkey); } catch { /* history only */ } b.reason = "built again with whole lakes and rivers (the earlier map stays restorable)"; }
       // Additive-only mode (bulk import): never touch a course that already has a saved map.
       if (prev && b.ifAbsent) return Response.json({ ok: false, skipped: "exists" });
+      // An automatic build takes seconds, and a person may have worked on this map meanwhile. It names the version it was built against (`expect`, 0 = no
+      // map), and it is checked HERE, in the same breath as the write: any other version, or a map that is a person's work by now, and nothing is written.
+      if (isIdKey(coordkey) && !b.force && !adminSave && !b.ifAbsent) {
+        const now = prev ? Number(prev.version) || 1 : 0, person = prev && (Number(prev.verified) || prev.provenance === "admin"); // (holes are confirmed by an administrator on these maps only)
+        if (person) return Response.json({ ok: false, skipped: Number(prev.verified) ? "lower-confidence" : "person-made", version: now, prevVerified: !!Number(prev.verified), prevConfidence: Number(prev.confidence) });
+        if (prev || b.expect != null) { if (!Number.isInteger(b.expect) || b.expect !== now) return Response.json({ ok: false, skipped: "changed", version: now }); }
+        // Building an automatic map again (`mend`): only one that is automatic still, with nobody's pins in it and nobody's draft standing on it.
+        if (b.mend) {
+          if (!prev || String(prev.name || "osm") !== "osm" || String(prev.provenance || "osm") !== "osm") return Response.json({ ok: false, skipped: "not-automatic", version: now });
+          if (sql.exec("SELECT 1 FROM mapdraft WHERE coordkey = ?", coordkey).toArray().length) return Response.json({ ok: false, skipped: "draft-open", version: now });
+          try { this.revBaseline(coordkey); } catch { /* history only */ } b.reason = "built again with whole lakes and rivers (the earlier map stays restorable)";
+        }
+      }
       // P12R3 (acceptance) — an administrator's whole-map save (the Course Mapper export) is held to the far-from-course rule.
       let geoFar: any = null;
       if (b.admin && String(b.by || "").length >= 3 && !b.force) {
@@ -1640,6 +1661,7 @@ export class CourseCatalog implements DurableObject {
       if (creating) changes.push({ field: "map", to: "created" });
       // replace: holes parsed by the Worker from OpenStreetMap for the course the admin chose
       if (b.replace && typeof b.replace === "object") {
+        if (b.replace.partial) return Response.json({ ok: false, error: "provider-unavailable", message: "OpenStreetMap sent this course only in part. Try again in a minute." }, { status: 503 }); // (see /savemap: never kept for a course)
         const rh = Array.isArray(b.replace.holes) ? b.replace.holes.filter((h: any) => h && Number.isInteger(Number(h.ref)) && Number(h.ref) >= 1 && Number(h.ref) <= 36) : [];
         if (!rh.length || rh.length > 36 || new Set(rh.map((h: any) => Number(h.ref))).size !== rh.length) return bad("bad-replace");
         // admin-verified tee associations are carried by hole number only when the numbering is unchanged
