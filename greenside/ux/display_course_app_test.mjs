@@ -8,6 +8,7 @@
 // provider outage fallbacks -> the test club's labelled synthetic course -> staff: choose the course, Live Course with
 // nobody out, TV mode chooser. Screens: 1920x1080, 3840x2160 (geometry only), 1280 and 390.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/display_course_app_test.mjs
+import { openCm } from "./cm_open.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
@@ -411,7 +412,7 @@ for (const [w, h, tag] of [[1280, 800, "1280"], [390, 844, "390"]]) {
   // PREMIUM (operations): on a phone the club switcher is in the menu (in the top bar it pushed the title and the exit off the screen)
   if (w < 720) { await pg.locator(".cm-hamb").click(); }
   const sel = pg.locator('select[aria-label="Club"]'); await sel.waitFor({ timeout: 10000 }); await sel.selectOption(o); await pg.waitForTimeout(600);
-  const openSec = async (name) => { if (w < 720 && name === "Clubhouse") { await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(250); } const b = w >= 720 ? pg.locator(".cm-side button, .cm-side a", { hasText: name }).first() : name === "Clubhouse" ? pg.locator(".navdrawer button, .nd-item, [role=dialog] button", { hasText: name }).first() : pg.locator(".cm-botnav button", { hasText: "Live" }); await b.click(); await pg.waitForTimeout(500); };
+  const openSec = (name) => openCm(pg, name === "Live" ? "Live Course" : name);
   if (w === 1280) {
     await openSec("Live Course");
     await pg.waitForSelector('[data-testid="lc-nocourse"]', { timeout: 10000 });

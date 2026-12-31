@@ -16,6 +16,7 @@
 //   8  Registration screens say so when a request does not get through: a management link (it stayed on Loading for good),
 //      Manage / Cancel registration and the staff CSV import and export (they did nothing), and each works on the next try.
 //   node ux/acc_course_app_test.mjs     (after npx vite build and the worker bundle)
+import { openCm } from "./cm_open.mjs";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { startApp, chromium, until, T, text } from "./gap4_harness.mjs";
@@ -31,7 +32,7 @@ const PAT = await app.signup("accpat", "Pat Manager"), LEE = await app.signup("a
 const browser = await chromium.launch(); const ctxs = []; const errs = [];
 const device = async (acc, w = 390, h = 844) => { const ctx = await app.newCtx(browser, w, h, { acc }); ctxs.push(ctx); const pg = await ctx.newPage(); pg.on("pageerror", (e) => errs.push(String(e).slice(0, 160))); return { ctx, pg }; };
 const sect = async (name, fn) => { try { await fn(); } catch (e) { FAIL++; console.log(`  FAIL: aborted (${name}):`, String(e && e.stack || e).slice(0, 500)); } };
-const nav = async (pg, n) => { await pg.locator(".cm-hamb").click(); await pg.locator(".cm-drawer-panel button", { hasText: new RegExp("^" + n) }).click(); };
+const nav = openCm;
 const flat = (s) => s.replace(/\s+/g, " ");
 
 const ORG = (await app.api("/api/org/create", PAT, { name: "Riverside Golf Club" })).orgId;
@@ -41,7 +42,7 @@ ok(!!ORG && !!ORG2, "setup: two clubs, each with its own owner");
 const P = await device(PAT), L = await device(LEE);
 
 await sect("ownership is not one tap", async () => {
-  await P.pg.goto(app.base + "/#/org"); await P.pg.waitForSelector(".cm-hero"); await nav(P.pg, "Staff");
+  await P.pg.goto(app.base + "/#/org"); await P.pg.waitForSelector(".cmd"); await nav(P.pg, "Staff");
   const sel = P.pg.getByRole("combobox", { name: "Role for Lee Staff" }); await sel.waitFor();
   const opts = await sel.locator("option").allInnerTexts();
   ok(!opts.includes("Owner") && opts.includes("Administrator") && opts.includes("Viewer"), `the role list for a staff member has no Owner choice (${opts.join(", ")})`);
@@ -57,7 +58,7 @@ await sect("ownership is not one tap", async () => {
 });
 
 await sect("removed staff", async () => {
-  await L.pg.goto(app.base + "/#/org"); await L.pg.waitForSelector(".cm-hero");
+  await L.pg.goto(app.base + "/#/org"); await L.pg.waitForSelector(".cmd");
   ok(/Riverside Golf Club/.test(await L.pg.locator(".cm-hero").innerText()), "Lee has the club open");
   const rv = await app.api(`/api/org/${ORG}/revoke`, PAT, { accountId: LEE.id });
   ok(rv.ok === true, `the owner removes Lee (${rv.status})`);

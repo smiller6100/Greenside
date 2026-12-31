@@ -5,6 +5,7 @@
 // the one-time migration of a Package 7/8 phone; an ordinary participant; the Tournaments hub; widths x appearances.
 // Run from greenside/ after building: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node ux/ctx9_app_test.mjs   (CTX9_PORT to pin the port; SHOTS=0 to skip screenshots)
+import { openCm } from "./cm_open.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
@@ -113,7 +114,7 @@ const LNAME = "Owner Test League";
 try {
   // ================================================================ 1. the owner's sequence: create a league in Course Management
   const M = await ctxFor(MGR); const pg = M.pg;
-  await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cm-hero");
+  await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cmd");
   let taps = 0;
   await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); taps++; await pg.waitForSelector(".cc-switch");
   await pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); taps++;
@@ -139,7 +140,7 @@ try {
   { const np = await M.ctx.newPage(); await np.goto(`${base}/#/leagues/${LCODE}`, { waitUntil: "domcontentloaded" }); await bodyHas(np, LNAME);
     ok(!(await isAdminView(np)), "2: the league link opened in a new tab (outside Course Management) carries no organizer power"); await np.close(); }
   // Course Management still lists it
-  await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cm-hero");
+  await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cmd");
   await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.waitForSelector(".cc-switch");
   await pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); await pg.waitForSelector("button.cc-row");
   ok(await pg.locator("button.cc-row", { hasText: LNAME }).count() === 1, "2: Course Management lists the club league");
@@ -151,7 +152,7 @@ try {
   await pg.locator("#lgx-join").fill(LCODE); await pg.getByRole("button", { name: /^Join/ }).click();
   await pg.waitForSelector(".lgx-tabs");
   ok(!(await isAdminView(pg)), "3: joined from My leagues: the golfer view, no organizer controls");
-  await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cm-hero");
+  await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cmd");
   await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.waitForSelector(".cc-switch");
   await pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); await pg.locator("button.cc-row", { hasText: LNAME }).click();
   await pg.waitForSelector(".ctx9-note", { timeout: 8000 }).catch(() => {});
@@ -188,7 +189,7 @@ try {
 
   // ================================================================ 5. two tabs: tab A runs the club Cup, tab B switches account
   const T = await ctxFor(MGR); const ta = T.pg;
-  await ta.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await ta.waitForSelector(".cm-hero");
+  await ta.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await ta.waitForSelector(".cmd");
   await ta.locator(".cm-botnav button", { hasText: "Events" }).click(); await ta.waitForSelector(".cc-switch");
   await ta.locator(".cc-switch button", { hasText: "Ryder Cup" }).click();
   await ta.getByRole("link", { name: /New Ryder Cup/ }).click(); await ta.waitForSelector("h2:has-text('New club Ryder Cup')");
@@ -215,7 +216,7 @@ try {
 
   // ================================================================ 6. revocation: stale grant on the device
   const R = await ctxFor(MGR, { init: { "gs:leagues": mgrLeagues } }); const rp = R.pg; // same device storage as section 1-3
-  await rp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await rp.waitForSelector(".cm-hero");
+  await rp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await rp.waitForSelector(".cmd");
   await rp.locator(".cm-botnav button", { hasText: "Events" }).click(); await rp.waitForSelector(".cc-switch");
   await rp.locator(".cc-switch button", { hasText: "Leagues" }).click(); await rp.waitForSelector("button.cc-row");
   await rp.locator("button.cc-row", { hasText: LNAME }).click(); await rp.waitForSelector(".ctx9-chip");
@@ -255,7 +256,7 @@ try {
   names = await myLeagueNames(gp);
   ok(names.filter((n) => n.includes(LNAME)).length === 1 && names.some((n) => n.includes("My Private Skins")), "7: migration is idempotent (second pass changes nothing)");
   // the moved grant still opens the league from Course Management
-  await gp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await gp.waitForSelector(".cm-hero");
+  await gp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await gp.waitForSelector(".cmd");
   await gp.locator(".cm-botnav button", { hasText: "Events" }).click(); await gp.waitForSelector(".cc-switch");
   await gp.locator(".cc-switch button", { hasText: "Leagues" }).click(); await gp.waitForSelector("button.cc-row");
   await gp.locator("button.cc-row", { hasText: "Legacy Club League" }).click(); await gp.waitForSelector(".ctx9-chip");
@@ -283,8 +284,8 @@ try {
   // ================================================================ 10. screenshots: widths x appearances, premium checks
   for (const [w, h, ap] of [[320, 700, "coastal"], [390, 844, "apex"], [1280, 860, "coastal"], [1280, 860, "apex"]]) {
     const V = await ctxFor(MGR, { w, h, ap }); const p = V.pg;
-    await p.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".cm-hero");
-    if (await p.locator(".cm-side").count()) { await p.locator(".cm-side .cm-nav button", { hasText: "Leagues" }).first().click(); }
+    await p.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".cmd");
+    if (await p.locator(".cm-side").count()) { await openCm(p, "Leagues"); }
     else { await p.locator(".cm-botnav button", { hasText: "Events" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: "Leagues" }).click(); }
     await p.waitForSelector("button.cc-row");
     await p.locator("button.cc-row", { hasText: LNAME }).click(); await p.waitForSelector(".ctx9-chip");

@@ -5,7 +5,7 @@
 // record inside the round's GolfRound object (worker/tournament.ts), which re-checks everything itself.
 //
 //   POST /api/org/:orgId/tournament                 create (manageEvents)
-//   POST /api/org/:orgId/tournament/:code/admin     organizer action (manageEvents; check-in = runBoard)
+//   POST /api/org/:orgId/tournament/:code/admin     organizer action (manageEvents; check-in = checkIn)
 //   GET  /api/tournament/:code                      event view (public, env-gated; + my entry; + staff view)
 //   POST /api/tournament/:code/register             register (account, or guest with a device pass)
 //   POST /api/tournament/:code/play                 one-tap start/resume: scoring credential for MY entry only
@@ -110,7 +110,7 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
     if (!meta.ok || !meta.role) return J({ ok: false, error: "not-a-member" }, 403);
     const b = await request.json<any>().catch(() => ({}));
     const act = String(b.action || "");
-    if (!can(meta.role, act === "checkin" ? "runBoard" : "manageEvents")) return J({ ok: false, error: "forbidden" }, 403);
+    if (!can(meta.role, act === "checkin" ? "checkIn" : "manageEvents")) return J({ ok: false, error: "forbidden" }, 403);
     const st: any = await (await grStub(code).fetch("https://do/")).json().catch(() => null);
     if (!st || !st.tournament || String(st.orgId || "") !== orgId || String(st.env || "prod") !== meta.env) return J({ ok: false, error: "forbidden" }, 403);
     // Trusted context forced LAST — a client body can never override actorId/orgId.
@@ -150,7 +150,7 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
   if (!op && request.method === "GET") {
     const r: any = await (await tour(code, "view", { accountId: viewer?.id || "", ...guest, staff: staff || organizer })).json();
     if (r.ok) {
-      r.role = role; r.canManage = (!!role && can(role as any, "manageEvents")) || organizer; r.canBoard = (!!role && can(role as any, "runBoard")) || organizer; r.orgId = st.orgId || null;
+      r.role = role; r.canManage = (!!role && can(role as any, "manageEvents")) || organizer; r.canBoard = (!!role && can(role as any, "checkIn")) || organizer; r.orgId = st.orgId || null;
       r.owner = publicOwner(tOwner); r.organizer = organizer; // COURSE-COMP
       { const lt = await mintTicket(env, { c: code, p: r.me?.pid || null, s: staff || organizer ? 1 : 0, r: role, o: organizer ? 1 : 0 }, Date.now(), (env as any).TEST_MODE === "1" ? Number(request.headers.get("x-test-ticket-ms")) || 0 : 0).catch(() => null); if (lt) r.live = lt; } // SPECT — ticket for the live board socket
       // An entrant who opens an official result re-syncs their own history record (covers a missed fan-out).

@@ -8,6 +8,7 @@
 // 390 / 820 / 1280 go to docs/review/pace/.
 // Build first (from greenside/):  npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 // Run:                            node ux/p5_pace_test.mjs
+import { openCm } from "./cm_open.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -103,12 +104,7 @@ const ctxFor = async (acc, width, height, mode) => {
   await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); } catch { /* */ } }, { acc: { id: acc.accountId, secret: acc.secret, name: acc.name || "Staff", username: acc.username }, mode });
   return ctx;
 };
-const openSection = async (pg, label) => {
-  const side = pg.locator(".cm-side .cm-nav button", { hasText: label });
-  if (await side.count() && await side.first().isVisible()) { await side.first().click(); }
-  else { await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(250); await pg.locator(".cm-drawer-panel .cm-nav button", { hasText: label }).first().click(); }
-  await pg.waitForTimeout(400);
-};
+const openSection = async (pg, label) => { await openCm(pg, label); await pg.waitForTimeout(400); };
 const openTab = async (pg, label) => { await pg.getByRole("button", { name: label }).first().click(); await pg.waitForTimeout(250); };
 const load = async (pg) => { await pg.goto(`${base}/#/org`, { waitUntil: "load", timeout: 30000 }); await pg.waitForSelector(".cm-main", { timeout: 10000 }); await pg.waitForTimeout(1800); };
 
@@ -277,7 +273,7 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-tvlink .cm-help",
   const st = await pg.evaluate(async (a) => (await fetch(`/api/org/${a.orgId}/ranger`, { method: "POST", headers: { "x-account-id": a.id, "x-account-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ code: a.code, group: "4", action: "contacted" }) })).status, { orgId, id: viewer.accountId, secret: viewer.secret, code });
   ok(st === 403, `viewer's direct ranger request is refused by the server (${st})`);
   await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(250);
-  ok(await pg.locator(".cm-drawer-panel .cm-nav button", { hasText: "Settings" }).count() === 0 && await pg.locator("#pz-targetMin18").count() === 0, "viewer has no settings / pace-target controls");
+  ok(await pg.locator(".cm-drawer-panel .cm-nav button", { hasText: "Management" }).count() === 0 && await pg.locator("#pz-targetMin18").count() === 0, "viewer has no settings / pace-target controls");
   await pg.keyboard.press("Escape");
   await ctx.close();
 }

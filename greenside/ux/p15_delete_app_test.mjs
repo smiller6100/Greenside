@@ -106,7 +106,7 @@ const lAdm = (code, a, key, b, h = {}) => post(`/api/league/${code}/admin`, a, b
 const SEASON = { name: "2026 Season", start: START, end: END, format: "net" };
 const HOLES = LAKE.holes.map((h) => ({ ...h, yards: 380 }));
 const cmTo = async (pg, label) => {
-  await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cm-hero");
+  await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cmd");
   await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.waitForSelector(".cc-switch");
   await pg.locator(".cc-switch button", { hasText: label }).click();
 };

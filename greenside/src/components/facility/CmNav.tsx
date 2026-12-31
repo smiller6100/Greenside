@@ -2,7 +2,7 @@
 // the rail beside a club event being created or run (components/desk8/DesktopShell). The golfer menu is never shown
 // beside a club event, so the two never look like one another.
 import { useEffect, useState } from "react";
-import { LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon, Medal, Swords, ChevronLeft, Landmark } from "lucide-react";
+import { LayoutGrid, Flag, Activity, BarChart3, CalendarDays, Settings as SettingsIcon, ChevronLeft, Landmark } from "lucide-react";
 import { getOrg, type OrgRole } from "../../lib/org";
 import { currentAcct } from "../../lib/compContext";
 import { cmBackOf } from "../../lib/navRoutes";
@@ -11,28 +11,40 @@ import { rememberClub } from "../../lib/facilityComp";
 export type CmSection = "overview" | "outings" | "tournaments" | "leagues" | "cups" | "live" | "clubhouse" | "reports" | "course" | "staff" | "settings";
 export type EventSection = "outings" | "tournaments" | "leagues" | "cups";
 export const EVENT_SECTIONS: CmSection[] = ["outings", "tournaments", "leagues", "cups"];
-export const CM_NAV: { id: CmSection; label: string; icon: any; admin?: boolean; group?: string }[] = [
-  { id: "overview", label: "Overview", icon: LayoutGrid },
-  { id: "outings", label: "Outings", icon: Flag, group: "Events" },
-  { id: "tournaments", label: "Tournaments", icon: Medal },
-  { id: "leagues", label: "Leagues", icon: Trophy },
-  { id: "cups", label: "Ryder Cup", icon: Swords },
-  { id: "live", label: "Live Course", icon: Activity, group: "On the course" },
-  { id: "clubhouse", label: "Clubhouse", icon: Building2 },
-  { id: "reports", label: "Reports", icon: BarChart3 },
-  { id: "course", label: "Course", icon: Landmark, admin: true, group: "Club" },
-  { id: "staff", label: "Staff", icon: Users, admin: true },
-  { id: "settings", label: "Settings", icon: SettingsIcon, admin: true },
+/** Course Management has six places. One that holds several sections opens on the one this person was in last, and a switch on top of it moves between them. */
+export type CmPlace = { id: string; label: string; icon: any; sections: CmSection[]; may?: (r: OrgRole | "") => boolean };
+const admin = (r: OrgRole | "") => r === "owner" || r === "admin", runs = (r: OrgRole | "") => admin(r) || r === "manager" || r === "proshop";
+export const CM_PLACES: CmPlace[] = [
+  { id: "overview", label: "Overview", icon: LayoutGrid, sections: ["overview"] },
+  { id: "live", label: "Live Course", icon: Activity, sections: ["live", "clubhouse"] },
+  { id: "events", label: "Events", icon: CalendarDays, sections: EVENT_SECTIONS },
+  { id: "course", label: "Course Setup", icon: Landmark, sections: ["course"], may: admin },
+  { id: "reports", label: "Intelligence", icon: BarChart3, sections: ["reports"] },
+  { id: "management", label: "Management", icon: SettingsIcon, sections: ["staff", "settings"], may: runs },
 ];
+export const canSee = (s: CmSection, r: OrgRole | "") => (s === "staff" ? admin(r) : CM_PLACES.find((x) => x.sections.includes(s))?.may?.(r) ?? true);
+const lastIn = (): string => { try { return sessionStorage.getItem("gs:cm:comp") || ""; } catch { return ""; } };
+/** The section a place opens on. `counts`: the formats this club uses, for the first visit to Events. */
+export function openingOf(x: CmPlace, r: OrgRole | "", counts?: Partial<Record<CmSection, number>>): CmSection {
+  if (x.id === "events") { const l = lastIn() as CmSection; return EVENT_SECTIONS.includes(l) ? l : EVENT_SECTIONS.find((s) => (counts?.[s] || 0) > 0) ?? "outings"; }
+  return x.sections.find((s) => canSee(s, r)) ?? x.sections[0];
+}
 
-export function CmNavItems({ section, admin, counts, go }: { section: CmSection | null; admin: boolean; counts?: Partial<Record<CmSection, number>>; go: (s: CmSection) => void }) {
+export function CmNavItems({ section, role, counts, go }: { section: CmSection | null; role: OrgRole | ""; counts?: Partial<Record<CmSection, number>>; go: (s: CmSection) => void }) {
   return (
     <div className="cm-nav">
-      {CM_NAV.map((n) => (n.admin && !admin) ? null : (
-        <div key={n.id} style={{ display: "contents" }}>{n.group && <div className="cm-navlbl">{n.group}</div>}
-          <button className={section === n.id ? "on" : ""} aria-current={section === n.id ? "page" : undefined} onClick={() => go(n.id)}><n.icon size={18} /><span>{n.label}</span>{counts?.[n.id] ? <span className="cc-navct">{counts[n.id]}</span> : null}</button></div>
-      ))}
+      {CM_PLACES.filter((x) => x.may?.(role) ?? true).map((x) => { const on = !!section && x.sections.includes(section); return (
+        <button key={x.id} data-place={x.id} className={on ? "on" : ""} aria-current={on ? "page" : undefined} onClick={() => go(on && x.id === "events" ? section! : openingOf(x, role, counts))}><x.icon size={18} /><span>{x.label}</span></button>); })}
     </div>
+  );
+}
+
+/** The switch between the sections of one place. */
+export function SectionSwitch<T extends string>({ label, items, cur, go }: { label: string; items: { id: T; label: string; Icon: any; n?: number }[]; cur: T; go: (s: T) => void }) {
+  return (
+    <div className="cc-wrap-q">{/* [DESK8] container for the switch's width-based layout */}<div className="cc-switch" role="tablist" aria-label={label}>
+      {items.map(({ id, label: l, Icon, n }) => <button key={id} role="tab" aria-selected={cur === id} className={cur === id ? "on" : ""} onClick={() => go(id)}><Icon size={15} /><span>{l}</span>{n ? <em>{n}</em> : null}</button>)}
+    </div></div>
   );
 }
 
@@ -54,7 +66,7 @@ export function CmRail({ orgId, hash }: { orgId: string; hash: string }) {
     <aside className="dk-rail cm-rail" role="navigation" aria-label="Course management menu">
       <div className="cm-brand"><div className="mk"><Flag size={17} aria-hidden="true" /></div>
         <div style={{ minWidth: 0 }}><div className="bn">{club?.name || "Course management"}</div><div className="bm">Course Mgmt</div></div></div>
-      <CmNavItems section={cur} admin={club?.role === "owner" || club?.role === "admin"} go={(s) => { rememberClub(orgId); location.hash = "#/org/" + s; }} />
+      <CmNavItems section={cur} role={club?.role || ""} go={(s) => { rememberClub(orgId); location.hash = "#/org/" + s; }} />
       <div className="cm-side-foot"><button className="cm-backgolf" onClick={() => { location.hash = ""; }}><ChevronLeft size={16} /> Back to GS2 Golf</button></div>
     </aside>
   );

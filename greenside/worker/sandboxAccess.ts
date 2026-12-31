@@ -8,7 +8,7 @@ import { SANDBOX_ORG_ID } from "./sandboxCourse.ts";
 type Ns = { get(id: any): { fetch(input: string, init?: any): Promise<Response> }; idFromName(name: string): any };
 export type SandboxEnv = { USER_PROFILE: Ns; ORG?: Ns; PLATFORM_OWNERS?: string };
 
-const ROLES = ["owner", "admin", "manager", "proshop", "viewer"];
+const ROLES = ["owner", "admin", "manager", "proshop", "starter", "ranger", "viewer"];
 const ID_OK = /^[A-Za-z0-9_-]{4,80}$/;
 
 /** The account id + secret pair is the account's own (checked by the account's object). */

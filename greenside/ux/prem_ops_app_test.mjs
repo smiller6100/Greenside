@@ -23,6 +23,7 @@
 // The gate fails on those and on the shared P0 kinds. Everything else is reported in the JSON for the human register
 // (docs/review/p12/final/PREMIUM_PREM_OPS.md). Production is never contacted (ux/p12_netguard.mjs).
 // Needs dist/ + worker_bundle.mjs. Port: PO_PORT (default 8991).
+import { openCm } from "./cm_open.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { blockProduction } from "./p12_netguard.mjs";
 import { inPageAudit, isConsoleNoise, P0_KINDS } from "./premium_checks.mjs";
@@ -201,7 +202,7 @@ cm("clubhouse_tv_mode", "clubhouse", { preReady: ".pz-tv", act: async (p) => { a
 cm("reports", "reports");
 cm("reports_empty", "reports", { org: orgEmpty });
 cm("staff", "staff", { expect: async (p) => { const t = await p.locator(".cm-content").innerText(); return ["Alexandra Montgomery-Fitzgerald", "Bo Lee", "Christopher Vandenberghe-O'Shaughnessy", "Dee Moss"].every((n) => t.includes(n)) ? null : "the roster does not show each staff member by name"; } });
-cm("staff_remove_from_menu", "overview", { phoneOnly: true, preReady: ".cm-hamb", act: async (p) => { await p.locator(".cm-hamb").click(); await p.waitForTimeout(250); await p.locator(".cm-drawer-panel .cm-nav button", { hasText: "Staff" }).first().click(); await p.waitForTimeout(250); await p.getByRole("button", { name: "Remove Bo Lee" }).click(); await p.waitForTimeout(1500); }, ready: ".cm", expect: async (p) => ((await p.locator('[data-m9-ask] [role="alertdialog"]').count()) === 1 ? null : "the confirmation closed by itself after the menu was used") });
+cm("staff_remove_from_menu", "overview", { phoneOnly: true, preReady: ".cm-hamb", act: async (p) => { await openCm(p, "Staff"); await p.waitForTimeout(250); await p.getByRole("button", { name: "Remove Bo Lee" }).click(); await p.waitForTimeout(1500); }, ready: ".cm", expect: async (p) => ((await p.locator('[data-m9-ask] [role="alertdialog"]').count()) === 1 ? null : "the confirmation closed by itself after the menu was used") });
 cm("staff_remove_confirm", "staff", { preReady: T("cm-staffrow"), act: async (p) => { await p.getByRole("button", { name: "Remove Bo Lee" }).click(); }, ready: '[role="alertdialog"], [role="dialog"]', expect: async (p) => ((await p.locator(T("cm-staffrow")).count()) === 6 ? null : "a staff member was removed before the confirmation was answered") });
 cm("staff_viewer", "staff", { who: "viewer" });
 cm("settings", "settings");

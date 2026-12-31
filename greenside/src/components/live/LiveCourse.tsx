@@ -3,7 +3,7 @@
 // Privacy: a group shared for pace (everyday, league, Ryder Cup) has no names, scores or location here; it is placed on
 // the hole its scores put it on, and drawn as an estimate. Only a golfer's own shared location is drawn as a location.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Maximize2, SlidersHorizontal, X } from "lucide-react";
+import { AlertTriangle, Check, Maximize2, Tv, SlidersHorizontal, X } from "lucide-react";
 import CourseBoardMap, { type MapDot } from "../tv/CourseBoardMap";
 import { ProvTag } from "../PaceProv";
 import GsLoading from "../GsLoading";
@@ -133,6 +133,7 @@ export default function LiveCourse(p: Props) {
         <div className="lc-sum" role="status" data-testid="lc-sum">{p.updated ? <><b>{sum[0]}</b>{sum.slice(1).map((x) => <span key={x}>{x}</span>)}{c.waiting > 0 && <span>{c.waiting} not started</span>}</> : <span>{p.connErr ? "Not available" : "Loading"}</span>}</div>
         <button type="button" className={"lc-upd" + (p.connErr ? " err" : "")} data-testid="lc-refresh" onClick={p.refresh} aria-label={`${p.connErr === "denied" ? "Access removed" : p.connErr ? "Offline" : "Live"}${p.updated ? `, updated ${clock(p.updated)}` : ""}. Refresh`}>{p.connErr === "denied" ? "Access removed" : p.connErr ? `Offline${p.updated ? ` · ${clock(p.updated)}` : ""}` : p.updated ? `Live · ${clock(p.updated)}` : ""}</button>
         {filters.length > 0 && <button type="button" className={"lc-filt" + (active ? " on" : "")} aria-expanded={open} aria-controls="lc-filters" onClick={() => setOpen(!open)}><SlidersHorizontal size={16} aria-hidden="true" /> Filter{active ? <i>{active}</i> : null}</button>}
+        <a className="lc-filt" href="#/org/clubhouse" data-testid="lc-screens"><Tv size={16} aria-hidden="true" /> Screens</a>
       </div>
       {open && filters.length > 0 && <div className="lc-filters" id="lc-filters">{filters}</div>}
       <div className="cm-lctabs lc-tabs" role="group" aria-label="Live Course views">

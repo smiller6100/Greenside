@@ -310,7 +310,7 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["coastal", "
   await pg.locator(".cm-side").evaluate((e) => { e.scrollTop = e.scrollHeight; }); await sleep(200);
   const hit = await pg.evaluate(() => { const b = document.querySelector(".cm-side .cm-backgolf"); const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); });
   ok(hit, "short window: scrolled to the end, \"Back to GS2 Golf\" is the element under its own centre");
-  const cr = await pg.evaluate(CONTRAST, [".cm-brand .bm", ".cm-whoami .rl", ".cm-navlbl"]); const bad = cr.filter((x) => x.r < 4.5);
+  const cr = await pg.evaluate(CONTRAST, [".cm-brand .bm", ".cm-whoami .rl", ".cm-nav button"]); const bad = cr.filter((x) => x.r < 4.5);
   ok(cr.length >= 3 && !bad.length, `CM side labels >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
   await ctx.close();
 }
@@ -324,7 +324,7 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["coastal", "
   await pg.locator(".cm-hamb").click(); await pg.waitForSelector(".cm-drawer-panel .cm-nav button", { timeout: 5000 }); await sleep(400);
   const last = pg.locator(".cm-drawer-panel .cm-nav button").last(); await last.scrollIntoViewIfNeeded(); await sleep(150);
   ok(await last.evaluate((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }), "landscape 844x390: the menu's last row can be reached and nothing covers it");
-  const cr = await pg.evaluate(CONTRAST, [".cm-brand .bm", ".cm-whoami .rl", ".cm-navlbl"]); const bad = cr.filter((x) => x.r < 4.5);
+  const cr = await pg.evaluate(CONTRAST, [".cm-brand .bm", ".cm-whoami .rl", ".cm-nav button"]); const bad = cr.filter((x) => x.r < 4.5);
   ok(cr.length >= 3 && !bad.length, `landscape menu labels >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
   await pg.locator('.cm-drawer-panel button[aria-label^="Close"]').first().click(); await sleep(400);
   await pg.locator(".cm-top .cm-exit").click(); await sleep(600);
@@ -333,9 +333,9 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["coastal", "
 }
 for (const mode of ["coastal", "apex"]) { // #29 / #4: Overview text contrast; redundancy #2: the actions appear once
   const ctx = await ctxFor(owner, 390, 844, mode); const pg = await ctx.newPage();
-  await pg.goto(`${base}/#/org/overview`, { waitUntil: "load" }); await pg.waitForSelector(".cm-hero", { timeout: 15000 }); await sleep(900);
-  ok(await pg.locator(".cm-hero button").count() === 0 && await pg.locator('[data-testid="cmd-card-live"]').count() === 1 && await pg.locator('[data-testid="cmd-card-staff"]').count() === 1, `[${mode}] Overview: Live Course / Invite staff offered once (cards), not again in the header`);
-  const cr = await pg.evaluate(CONTRAST, [".cm-tag.role", ".cmd-card .s", ".cmd-num .lab", ".cmd-num .h"]); const bad = cr.filter((x) => x.r < 4.5);
+  await pg.goto(`${base}/#/org/overview`, { waitUntil: "load" }); await pg.waitForSelector(".cmd", { timeout: 15000 }); await sleep(900);
+  ok(await pg.locator(".cm-hero button").count() === 0 && await pg.locator('.cmd-h .cmd-link').count() === 1 && await pg.getByRole("button", { name: /Invite|Staff/ }).count() === 0, `[${mode}] Overview: Live Course offered once, staff in the menu only`);
+  const cr = await pg.evaluate(CONTRAST, [".cm-tag.role", ".cmd-num .lab", ".cmd-num .h"]); const bad = cr.filter((x) => x.r < 4.5);
   ok(cr.length >= 2 && !bad.length, `[${mode}] Overview role tag / helper text >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
   const tiny = await pg.$$eval(".cm-hamb, .cm-top .cm-btn.ghost, .cm-botnav button, .cm-panel h3 .r", (bs) => bs.filter((b) => b.getBoundingClientRect().height > 0 && b.getBoundingClientRect().height < 44).map((b) => (b.textContent || b.className).trim().slice(0, 20) + " " + Math.round(b.getBoundingClientRect().height)));
   ok(tiny.length === 0, `[${mode}] Course Management header / tab / panel actions are 44 px targets (${tiny.join(", ") || "all"})`);

@@ -8,7 +8,7 @@ import { authHeaders } from "./account";
 
 const hj = () => ({ ...authHeaders(), "content-type": "application/json" });
 
-export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "viewer";
+export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "starter" | "ranger" | "viewer";
 export type OrgView = {
   org: { orgId: string; name: string; env: "test" | "prod"; plan: string; branding: any };
   members: Record<string, OrgRole>;

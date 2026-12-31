@@ -31,7 +31,7 @@ try {
   const O = await device(OWNER);
   await O.pg.goto(app.base + "/#/org");
   await O.pg.getByRole("button", { name: "Set up / open the test club" }).click();
-  await O.pg.waitForSelector(".cm-hero");
+  await O.pg.waitForSelector(".cmd");
   ok(/GS2 Test Golf Club/.test(await O.pg.locator(".cm-hero").innerText()) && await O.pg.locator(T("cm-testclub")).isVisible(), "tester: Course Management opens the GS2 Test Golf Club, marked Test Club");
   // the second tester is a member of the test club (invited the ordinary way; the invite is not what is under test)
   { const inv = await app.api("/api/org/gss-test-club/invite", OWNER, { role: "proshop" }); const acc = await app.api("/api/org/gss-test-club/accept", TESTER, { code: inv.code });
@@ -71,7 +71,7 @@ try {
   await shot(O.pg, "gap4a_tester_outing_390.png");
 
   // ---- league
-  await fresh(O.pg, "#/org"); await O.pg.waitForSelector(".cm-hero");
+  await fresh(O.pg, "#/org"); await O.pg.waitForSelector(".cmd");
   await O.pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await O.pg.waitForSelector(".cc-switch");
   await O.pg.locator(".cc-switch button", { hasText: "Leagues" }).click();
   await O.pg.getByRole("button", { name: "New league" }).click();
@@ -83,7 +83,7 @@ try {
   await shot(O.pg, "gap4a_tester_league_390.png");
 
   // ---- Ryder Cup
-  await fresh(O.pg, "#/org"); await O.pg.waitForSelector(".cm-hero");
+  await fresh(O.pg, "#/org"); await O.pg.waitForSelector(".cmd");
   await O.pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await O.pg.waitForSelector(".cc-switch");
   await O.pg.locator(".cc-switch button", { hasText: "Ryder Cup" }).click();
   await O.pg.getByRole("link", { name: /New Ryder Cup/ }).click();

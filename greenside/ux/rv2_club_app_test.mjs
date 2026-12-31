@@ -31,7 +31,7 @@ ok(!((await app.api("/api/account/me", OWNER)).orgs || []).some((o) => o.orgId =
 const O = await device(OWNER);
 
 await sect("owner opens the test club", async () => {
-  await O.pg.goto(app.base + "/#/org"); await O.pg.waitForSelector(".cm-hero");
+  await O.pg.goto(app.base + "/#/org"); await O.pg.waitForSelector(".cmd");
   ok(/Riverside Golf Club/.test(await O.pg.locator(".cm-hero").innerText()), "the owner's Course Management opens on their real club");
   const panel = O.pg.locator(T("cm-open-testclub"));
   ok(await until(async () => await panel.count() === 1, 4000), "its Overview offers the test club to the platform owner");
@@ -64,11 +64,11 @@ await sect("invite code wording", async () => {
 let ROUND = ""; const TC = await app.api("/api/org/test-club", OWNER, {});
 const Tt = await device(TESTER);
 await sect("viewer's sandbox", async () => {
-  await Tt.pg.goto(app.base + "/#/org"); await Tt.pg.waitForSelector(".cm-hero");
+  await Tt.pg.goto(app.base + "/#/org"); await Tt.pg.waitForSelector(".cmd");
   ok(/GS2 Test Golf Club/.test(await Tt.pg.locator(".cm-hero").innerText()) && /Viewer/.test(await Tt.pg.locator(".cm-hero").innerText()), "the tester opens the test club as a Viewer");
   await Tt.pg.locator(".cm-hamb").click();
   const nav = (await Tt.pg.locator(".cm-drawer-panel .cm-nav button").allInnerTexts()).map((s) => s.replace(/\s+/g, " ").trim());
-  ok(!nav.includes("Settings") && !nav.includes("Staff") && nav.includes("Overview"), `a Viewer's menu has no Settings or Staff (${nav.join(", ")})`);
+  ok(!nav.includes("Management") && !nav.includes("Course Setup") && nav.includes("Overview"), `a Viewer's menu has no Course Setup or Management (${nav.join(", ")})`);
   await Tt.pg.getByRole("button", { name: "Close" }).first().click();
   const box = Tt.pg.locator(T("cm-sandbox"));
   ok(await until(async () => await box.count() === 1, 4000), "the sandbox block is on the Viewer's Overview");

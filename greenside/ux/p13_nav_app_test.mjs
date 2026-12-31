@@ -61,7 +61,7 @@ try {
       if (who === "owner") await shot(p, `personal_${kind}_390`);
       await p.locator("button.backbtn").first().click(); await until(async () => /^#?\/?$/.test(await hash(p)));
     }
-    await menu(p, "course-mgmt"); await p.waitForSelector(".cm-hero"); ok(true, `${who}: Course Management keeps its own entry in the menu`);
+    await menu(p, "course-mgmt"); await p.waitForSelector(".cmd"); ok(true, `${who}: Course Management keeps its own entry in the menu`);
     ok(p.errs.length === 0, `${who}: no page errors ${p.errs[0] || ""}`); await c.close();
   }
 
@@ -139,7 +139,7 @@ try {
       await p.goto(`${base}/${home}`); await p.waitForSelector(".dk-rail"); ok((await rail()) === "GS2 menu", `${kind}: personal golf has the golfer menu beside it`);
       await p.goto(`${base}/${path}${code}?cm=${ORG}`); await p.waitForSelector(".ctx9-chip"); await until(async () => /Lakeside GC/.test(await p.locator("aside").first().innerText()));
       ok((await rail()) === "Course management menu" && await p.locator(".dk-shell > aside").count() === 1, `${kind}: a club event being run has Course Management's menu beside it, and only that`);
-      ok((await p.locator("aside button[aria-current='page']").innerText()).trim().startsWith({ tournament: "Tournaments", league: "Leagues", cup: "Ryder Cup" }[kind]), `${kind}: its section is marked there`);
+      ok((await p.locator("aside button[aria-current='page']").innerText()).trim().startsWith("Events"), `${kind}: its place is marked there`);
       ok(await p.locator("aside", { hasText: "Everyday" }).count() === 0, `${kind}: no golfer menu entries in it`); await shot(p, `managed_${kind}_1280`);
     }
     await p.goto(`${base}/#/org/tournaments`); await p.getByRole("link", { name: /New tournament/ }).first().click(); await at(p, /^#\/tournaments\/new\//); await p.waitForSelector(".dk-rail");

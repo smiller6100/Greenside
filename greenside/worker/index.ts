@@ -3904,7 +3904,7 @@ const app = {
       if (!st || String(st.orgId || "") !== orgId || String(st.env || "prod") !== meta.env || !st.outing) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const canContact = can(meta.role, "viewContact");       // PII + export
       const canManage = can(meta.role, "manageEvents");        // config/corrections/promote/cancel/delete/import/purge
-      const canBoard = can(meta.role, "runBoard");             // check-in
+      const canBoard = can(meta.role, "checkIn");              // check-in
 
       // Trusted context forced LAST (R2-F1) — a client body can never override actorId/orgId/code.
       const sbody = (extra: Record<string, unknown>) => JSON.stringify({ ...extra, orgId, code, actorId: a.id });
@@ -3931,7 +3931,7 @@ const app = {
         if (!r.ok) return Response.json({ ok: false, error: r.error || "forbidden" }, { status: 403, headers: nostore });
         return Response.json({ ...r, canManage, canContact, canBoard, role: meta.role }, { headers: nostore });
       }
-      // Mutations (POST). Check-in needs runBoard; everything else manageEvents. GolfRound re-checks live.
+      // Mutations (POST). Check-in needs checkIn; everything else manageEvents. GolfRound re-checks live.
       if (!suffix && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const act = String(b.action || "");
@@ -4190,7 +4190,7 @@ const app = {
       const intel = { ...intelSummary(rounds as IntelRound[], [...fieldB.groups, ...fieldB.waiting], fieldB.bottlenecks, tv, (rounds0 as any)._dedup || { objects: 0, groups: 0, merged: [] }),
         live: { keys: fieldB.groups.map((g) => g.key), waiting: fieldB.waiting.map((g) => g.key), quiet: fieldB.quiet } };
       // F3 — never cache or retain a GPS board response across org/account changes. Where golfers stand is for the people who run the field; the reading role sees the hole.
-      return Response.json(scrubCodes({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: still.keys(view.ranger), seen: still.keys(view.rangerSeen), tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: still.links(view.paceLinks), rounds: can(view.role, "runBoard") ? clientRounds(rounds) : clientRounds(rounds).map((r: any) => ({ ...r, positions: {}, ...(r.state ? { state: { ...r.state, positions: {} } } : {}) })), intel }, amap), { headers: { "cache-control": "no-store" } });
+      return Response.json(scrubCodes({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: still.keys(view.ranger), seen: still.keys(view.rangerSeen), tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: still.links(view.paceLinks), rounds: can(view.role, "runField") ? clientRounds(rounds) : clientRounds(rounds).map((r: any) => ({ ...r, positions: {}, ...(r.state ? { state: { ...r.state, positions: {} } } : {}) })), intel }, amap), { headers: { "cache-control": "no-store" } });
     }
 
     // F-D — PUBLIC clubhouse TV board. Returns ONLY the minimal TvPayload (anonymous tracking number, hole,

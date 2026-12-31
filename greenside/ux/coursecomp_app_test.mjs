@@ -17,6 +17,7 @@
 //      tap targets >= 44 px, small text >= 4.5:1 in Signature / Daylight / Battery, screenshots 390 + 1280
 // Run from greenside/ after building: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node ux/coursecomp_app_test.mjs        (CC_PORT to pin the port; SHOTS=0 to skip screenshots)
+import { openCm, cmPlaces } from "./cm_open.mjs";
 import { seedCourse } from "../worker/_seed.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
 import { evidenceDir } from "./evidence_dir.mjs";
@@ -109,10 +110,7 @@ async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
 const shot = async (pg, name, full = true) => { if (SHOT) await pg.screenshot({ path: join(name.startsWith("facsec8_") ? EVID8 : EVID, name + ".png"), fullPage: full }); };
 const EVID8 = evidenceDir(ROOT, "facsec8"); mkdirSync(EVID8, { recursive: true }); // FACSEC8 evidence
 const timeTo = async (pg, url, sel) => { const t0 = Date.now(); await pg.goto(url, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(sel); return Date.now() - t0; };
-const navTo = async (pg, label) => {
-  if (await pg.locator(".cm-side").count()) { await pg.locator(".cm-side .cm-nav button", { hasText: label }).first().click(); return; }
-  await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(250); await pg.locator(".cm-drawer-panel .cm-nav button", { hasText: label }).first().click(); await pg.waitForTimeout(250);
-};
+const navTo = openCm;
 const PERF = {};
 // CTX9 — the signed-in account's club staff grant for one event (src/lib/compContext.ts store)
 const staffTok = (pg, a, kind, code) => pg.evaluate(([id, k, c]) => { try { return (JSON.parse(localStorage.getItem("gs:staff9:" + id) || "{}")[k] || {})[c]?.grant || ""; } catch { return ""; } }, [a.id, kind, code]);
@@ -137,16 +135,14 @@ try {
   // ================================================================ 1. overview + nav
   const M = await ctxFor(MGR);
   const pg = M.pg;
-  PERF.overview = await timeTo(pg, `${base}/#/org`, ".cm-hero");
-  await pg.waitForSelector('[data-testid="cmd-card-tournaments"]');
+  PERF.overview = await timeTo(pg, `${base}/#/org`, ".cmd");
   ok(await pg.locator("text=/Planned/").count() === 0, "overview: no 'Planned' placeholder anywhere");
-  ok((await pg.locator(".cmd-card .t").allInnerTexts()).join() === "Outings,Tournaments,Leagues,Ryder Cup,Live Course,Reports", "overview: P13 one equal card per area, every format among them; a manager, who cannot change staff, gets Reports in that place");
+  ok((await cmPlaces(pg)).join() === "overview,live,events,reports,management", "overview: P18 five places for a manager: no Course Setup, and Management without Staff " + await cmPlaces(pg));
   ok(await pg.getByText(/Get started|Run a competition/).count() === 0, "overview: P13 no Get started section");
   await shot(pg, "overview_390_signature");
   await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(300);
   const navTxt = (await pg.locator(".cm-drawer-panel .cm-nav").innerText()).replace(/\s+/g, " ");
-  ok(/Events Outings Tournaments Leagues Ryder Cup/i.test(navTxt), "nav: Events group holds Outings, Tournaments, Leagues, Ryder Cup " + navTxt);
-  ok(/On the course Live Course Clubhouse Reports/i.test(navTxt) && !/Planned/i.test(navTxt), "nav: On the course group; no Planned tag");
+  ok(/^Overview Live Course Events Intelligence Management$/i.test(navTxt.trim()), "nav: each place once " + navTxt);
   await shot(pg, "nav_drawer_390_signature", false);
   await pg.keyboard.press("Escape"); await pg.waitForTimeout(250);
   if (await pg.locator(".cm-drawer-panel").isVisible().catch(() => false)) { await pg.mouse.click(380, 400); await pg.waitForTimeout(250); }
@@ -337,7 +333,7 @@ try {
 
   // ================================================================ 6. viewer: read-only status
   const V = await ctxFor(VIEW);
-  await V.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await V.pg.waitForSelector(".cm-hero");
+  await V.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await V.pg.waitForSelector(".cmd");
   await V.pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await V.pg.waitForSelector(".cc-switch");
   await V.pg.locator(".cc-switch button", { hasText: "Leagues" }).click(); await V.pg.waitForSelector(".cc-row");
   ok(await V.pg.locator(".cc-row.ro").count() === 1 && await V.pg.locator("button.cc-row").count() === 0, "viewer: league row is read-only");
@@ -352,11 +348,11 @@ try {
     for (const w of [320, 390, 1280]) {
       const C = await ctxFor(MGR, { w, h: w > 800 ? 860 : 780, ap });
       const p = C.pg;
-      const ms = await timeTo(p, `${base}/#/org`, ".cm-hero");
+      const ms = await timeTo(p, `${base}/#/org`, ".cmd");
       if (ap === "coastal") PERF[`overview_${w}`] = ms;
       for (const sec of ["Tournaments", "Leagues", "Ryder Cup"]) {
         const t0 = Date.now();
-        if (w > 800) await p.locator(".cm-side .cm-nav button", { hasText: sec }).click();
+        if (w > 800) await openCm(p, sec);
         else { await p.locator(".cm-botnav button", { hasText: "Events" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: sec }).click(); }
         await p.waitForSelector(sec === "Tournaments" ? ".t5-orgtour-row" : ".cc-row");
         if (ap === "coastal") PERF[`${sec}_${w}`] = Date.now() - t0;
@@ -379,7 +375,7 @@ try {
   }
   // larger accessibility text (browser zoom 130%) at 390: nothing clipped, no horizontal scroll
   { const C = await ctxFor(MGR, { w: 390, h: 844 }); const p = C.pg;
-    await p.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".cm-hero");
+    await p.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".cmd");
     await p.evaluate(() => { document.documentElement.style.zoom = "1.3"; });
     await p.locator(".cm-botnav button", { hasText: "Events" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: "Leagues" }).click(); await p.waitForSelector(".cc-row"); await p.waitForTimeout(200);
     const clip = await p.evaluate(() => [...document.querySelectorAll(".cc-switch button, .cc-chip, .cc-head h3, .cc-head .cm-btn")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).length);
@@ -395,7 +391,7 @@ try {
     const R = await member(ORG, OWN, "manager", "Rae Revoked");
     const RM = await ctxFor(R);
     const rp = RM.pg;
-    await rp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await rp.waitForSelector(".cm-hero");
+    await rp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await rp.waitForSelector(".cmd");
     await rp.locator(".cm-botnav button", { hasText: "Events" }).click(); await rp.waitForSelector(".cc-switch");
     await rp.locator(".cc-switch button", { hasText: "Ryder Cup" }).click(); await rp.waitForSelector("button.cc-row");
     await rp.locator("button.cc-row", { hasText: "Lakeside Member Cup" }).click();
@@ -407,14 +403,14 @@ try {
     ok(await rp.locator("button[aria-label='Setup']").count() === 1, "FACSEC8 app: the manager sees the organizer Setup control");
     // second tab on the club league, opened the same way
     const lp = await RM.ctx.newPage(); lp.setDefaultTimeout(9000);
-    await lp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await lp.waitForSelector(".cm-hero");
+    await lp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await lp.waitForSelector(".cmd");
     await lp.locator(".cm-botnav button", { hasText: "Events" }).click(); await lp.waitForSelector(".cc-switch");
     await lp.locator(".cc-switch button", { hasText: "Leagues" }).click(); await lp.waitForSelector("button.cc-row");
     await lp.locator("button.cc-row", { hasText: "Tuesday Men's League" }).click();
     await lp.waitForURL(/#\/leagues\/[A-Z0-9]+/); await lp.waitForSelector(".lgx-season-nm");
     // the owner removes them in Course Management > Staff
     const O = await ctxFor(OWN);
-    await O.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await O.pg.waitForSelector(".cm-hero");
+    await O.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await O.pg.waitForSelector(".cmd");
     await navTo(O.pg, "Staff"); await O.pg.waitForSelector(".cm-roster");
     // PREMIUM (operations): the roster shows the person's NAME (it showed the first ten characters of the account id,
     // which this test used to pin), and removing someone is confirmed first (this gate answers confirmations through ux/m9_ask.mjs).
@@ -445,7 +441,7 @@ try {
     await pg_reopen_check();
     async function pg_reopen_check() {
       const M2 = await ctxFor(MGR); const p2 = M2.pg;
-      await p2.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p2.waitForSelector(".cm-hero");
+      await p2.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p2.waitForSelector(".cmd");
       await p2.locator(".cm-botnav button", { hasText: "Events" }).click(); await p2.waitForSelector(".cc-switch");
       await p2.locator(".cc-switch button", { hasText: "Leagues" }).click(); await p2.waitForSelector("button.cc-row");
       await p2.locator("button.cc-row", { hasText: "Tuesday Men's League" }).click();
@@ -458,7 +454,7 @@ try {
     for (const [w, ap] of [[390, "apex"], [1280, "coastal"], [1280, "apex"]]) {
       const X = await member(ORG, OWN, "manager", "Xan Extra"); await post(`/api/org/${ORG}/league/${LCODE}/console`, X, {});
       const OC = await ctxFor(OWN, { w, h: w > 800 ? 860 : 844, ap });
-      await OC.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await OC.pg.waitForSelector(".cm-hero");
+      await OC.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await OC.pg.waitForSelector(".cmd");
       await navTo(OC.pg, "Staff"); await OC.pg.waitForSelector(".cm-roster");
       await OC.pg.locator(".cm-roster", { hasText: "Xan Extra" }).getByRole("button", { name: "Remove Xan Extra" }).click();
       await OC.pg.waitForSelector(".cm-msg:has-text('Access removed')");

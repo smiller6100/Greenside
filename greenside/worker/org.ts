@@ -8,11 +8,13 @@
 // Authorization is ACTION-based: an explicit action→roles table, not a numeric role-rank comparison.
 // Adding a capability therefore can't silently widen some other role's powers (ChatGPT §5).
 
-export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "viewer";
+export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "starter" | "ranger" | "viewer";
 
 export type OrgAction =
   | "view"               // see dashboards / boards; registration counts, names and status (NO contact PII)
-  | "runBoard"           // run live field board / check-in (per-golfer registration check-in)
+  | "runBoard"           // the club's screens: display link, course on the displays, shared rounds, the test simulation
+  | "checkIn"            // tick a golfer in at the desk or the first tee
+  | "runField"           // the course while it is played: where groups are, a group contacted or seen
   | "manageEvents"       // create/edit outings, leagues, tournaments; configure/cancel/promote/correct/delete registrations
   | "viewContact"        // see registrant contact PII (email/phone) and export registration data (A.2)
   | "editBranding"
@@ -24,8 +26,10 @@ export type OrgAction =
 // where it applies rather than via an implicit "owner can do anything", so no power leaks in by
 // default. Enforced server-side AT THE RESOURCE; the client only hides controls.
 const PERMISSIONS: Record<OrgAction, ReadonlyArray<OrgRole>> = {
-  view:              ["owner", "admin", "manager", "proshop", "viewer"],
+  view:              ["owner", "admin", "manager", "proshop", "starter", "ranger", "viewer"],
   runBoard:          ["owner", "admin", "manager", "proshop"],
+  checkIn:           ["owner", "admin", "manager", "proshop", "starter"],
+  runField:          ["owner", "admin", "manager", "proshop", "starter", "ranger"],
   manageEvents:      ["owner", "admin", "manager"],
   // Contact PII + registration export (A.2). Intentionally the SAME role set as manageEvents, per the
   // A.2 design review ("manageEvents for contact access and export"). It is listed as its OWN action

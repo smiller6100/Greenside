@@ -1343,7 +1343,7 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
 
   if (seg === "admin" && request.method === "POST") {
     const action = String(b.action || "");
-    const deny = await requireStaff(action === "checkin" ? "runBoard" : "manageEvents"); if (deny) return deny;
+    const deny = await requireStaff(action === "checkin" ? "checkIn" : "manageEvents"); if (deny) return deny;
     return locked(async () => {
       const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
       try { return await adminAction(gr, eng, t, b, action, finish); }

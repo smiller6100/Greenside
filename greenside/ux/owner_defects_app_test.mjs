@@ -16,6 +16,7 @@
 //   OWNER_BUILD=/path/to/old/greenside OWNER_PHASE=before node ux/owner_defects_app_test.mjs
 // "before" records what that build does (a defect is REPRODUCED when a check fails) and never fails the run.
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/owner_defects_app_test.mjs
+import { openCm } from "./cm_open.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
@@ -346,8 +347,7 @@ if (ONLY.includes(2)) {
       const hamb = pg.locator(".cm-hamb"), sel = pg.locator('select[aria-label="Club"]:visible').first();
       if (await hamb.isVisible().catch(() => false)) { await hamb.click(); await sleep(300); }
       await sel.waitFor({ timeout: 10000 }); await sel.selectOption(org); await sleep(600);
-      if (await hamb.isVisible().catch(() => false) && !(await pg.locator(".cm-nav button:visible, .cm-nav a:visible", { hasText: "Clubhouse" }).count())) { await hamb.click(); await sleep(300); }
-      await pg.locator(".cm-nav button:visible, .cm-nav a:visible, .cm-side button:visible", { hasText: "Clubhouse" }).first().click();
+      await openCm(pg, "Clubhouse");
       await pg.waitForSelector(".pz-tv-empty, .dsp-map, .pz-tv-table", { timeout: 15000 }); return true; });
     await pg.waitForSelector(".dsp-map g.dsp-hn", { timeout: 8000 }).catch(() => {}); await sleep(400);
     await pg.locator(".dsp-map, .pz-tv-empty").first().scrollIntoViewIfNeeded().catch(() => {});

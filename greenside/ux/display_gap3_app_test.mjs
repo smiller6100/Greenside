@@ -17,6 +17,7 @@
 //   8. provider outage, then recovery by itself once the (test-shortened) negative-cache window has passed
 //   9. revocation: rotating the display link ends the display
 // Run: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs --log-level=error && node ux/display_gap3_app_test.mjs
+import { openCm } from "./cm_open.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProduction } from "./p12_netguard.mjs";
@@ -293,7 +294,7 @@ ok((await post(`/api/org/${org}/display-course`, OWNER, { courseId: SECOND.id, a
   const S = await ctxFor(1440, 900, { account: OWNER }); const pg = S.pg;
   await pg.goto(`${base}/#/org`, { waitUntil: "load" }); await pg.waitForSelector(".cm-side, .cm-botnav", { timeout: 20000 });
   const sel = pg.locator('select[aria-label="Club"]'); await sel.waitFor({ timeout: 10000 }); await sel.selectOption(org); await pg.waitForTimeout(600);
-  await pg.locator(".cm-side button, .cm-side a", { hasText: "Live Course" }).first().click();
+  await openCm(pg, "Live Course");
   await pg.waitForSelector('[data-testid="lc-course"] g.dsp-dot', { timeout: 20000 });
   const lc = await pg.evaluate(() => { const w = document.querySelector('[data-testid="lc-course"]'); const b = w.getBoundingClientRect();
     const dots = [...w.querySelectorAll("g.dsp-dot")].map((g) => { const r = g.getBoundingClientRect(); return { state: g.getAttribute("data-state"), label: g.querySelector("text").textContent, in: r.x >= b.x && r.right <= b.right && r.y >= b.y && r.bottom <= b.bottom }; });
@@ -304,7 +305,7 @@ ok((await post(`/api/org/${org}/display-course`, OWNER, { courseId: SECOND.id, a
   ok(/Riverside Links/.test(lc.tag) && !/no groups out/i.test(lc.tag) && lc.w >= 400 && lc.h >= 280, `the map names the course being played (${lc.tag})`);
   await shot(pg, "gap3_staff_1440_live_course_with_groups.png");
   // staff: the course list, and the layout dialog's course control
-  await pg.locator(".cm-side button, .cm-side a", { hasText: "Clubhouse" }).first().click();
+  await openCm(pg, "Clubhouse");
   await pg.waitForSelector('[data-testid="dsp-courselist"] li', { timeout: 15000 });
   const rows = await pg.locator('[data-testid="dsp-courselist"] li').count(); const rb = await pg.locator('[data-testid="dsp-courselist"] .dsp-courserow').first().boundingBox(), rmb = await pg.locator('[data-testid="dsp-courselist"] .dsp-courserm').first().boundingBox();
   ok(rows === 2 && rb.height >= 44 && rmb.height >= 44, `staff Clubhouse lists both courses with 44px controls (${rows} rows, ${Math.round(rb.height)} / ${Math.round(rmb.height)})`);

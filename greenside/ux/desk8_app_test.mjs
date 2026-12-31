@@ -15,6 +15,7 @@
 //      appearances; no horizontal overflow at 320/390/768/1280/1440 and at 1.3x text; screenshots + render timings.
 // Run from greenside/ after building: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node ux/desk8_app_test.mjs        (D8_PORT to pin the port; SHOTS=0 to skip screenshots)
+import { openCm } from "./cm_open.mjs";
 import { seedCourse } from "../worker/_seed.mjs";
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProductionAll } from "./p12_netguard.mjs";
@@ -211,39 +212,37 @@ try {
   const exits = (pg) => pg.evaluate(() => [...document.querySelectorAll("button, a")].filter((e) => e.offsetParent && /GS2 Golf/.test(e.textContent || "") && getComputedStyle(e).visibility !== "hidden").length);
   {
     const D = await ctxFor(OWN, { w: 1280, h: 860 });
-    PERF.cm_overview_1280 = await timeTo(D.pg, `${base}/#/org`, ".cm-hero");
-    await D.pg.waitForSelector('[data-testid="cmd-card-tournaments"]'); await sleep(400);
+    PERF.cm_overview_1280 = await timeTo(D.pg, `${base}/#/org`, ".cmd");
+    await sleep(400);
     ok(await exits(D.pg) === 1 && await D.pg.locator(".cm-side .cm-backgolf").count() === 1, `desktop CM: exactly one exit (sidebar "Back to GS2 Golf"; the top-bar "GS2 Golf" duplicate is gone) — ${await exits(D.pg)}`);
-    const stats = await D.pg.evaluate(() => [...document.querySelectorAll(".cmd-cards > *")].map((e) => e.tagName));
-    ok(stats.length === 6 && stats.every((t) => t === "BUTTON"), `CM Overview: every summary opens its detail view (${stats.join(",")})`);
-    const cardTxt = async (k) => (await D.pg.locator(`[data-testid="cmd-card-${k}"]`).innerText()).replace(/\s+/g, " ").trim(); // P13: one card per format
-    const ctxt = [await cardTxt("tournaments"), await cardTxt("leagues"), await cardTxt("cups")].join(" | ");
-    ok(/Tournaments 2\b/.test(ctxt) && /Leagues 1\b/.test(ctxt) && /Ryder Cup 1\b/.test(ctxt), `CM Overview: each format shows its own count (${ctxt.replace(/\s+/g, " ")})`);
+    const stats = await D.pg.evaluate(() => [...document.querySelectorAll(".cmd-nums > *")].map((e) => e.tagName));
+    ok(stats.length === 4 && stats.every((t) => t === "BUTTON"), `CM Overview: every figure opens Live Course (${stats.join(",")})`);
     await shot(D.pg, "cm_overview_1280_signature");
-    await D.pg.locator('[data-testid="cmd-card-outings"]').click(); await D.pg.waitForSelector(".od-row");
-    ok(await D.pg.locator(".cm-top h1", { hasText: "Outings" }).count() === 1, "CM Overview: the Outings summary opens Outings");
+    await openCm(D.pg, "Outings"); await D.pg.waitForSelector(".od-row");
+    const ctxt = (await D.pg.locator(".cc-switch").innerText()).replace(/\s+/g, " ");
+    ok(/Tournaments 2\b/.test(ctxt) && /Leagues 1\b/.test(ctxt) && /Ryder Cup 1\b/.test(ctxt), `CM Events: each format shows its own count (${ctxt})`);
     // one event row everywhere
-    ok(await D.pg.locator(".od-row.ev-row").count() >= 1 && await D.pg.locator(".ev-wrap .ev-sec", { hasText: "Live Course" }).count() >= 1, "Outings: the shared event row, Live Course as its own button");
+    ok(await D.pg.locator(".od-row.ev-row").count() >= 1 && await D.pg.locator(".ev-wrap .ev-sec", { hasText: "Live Course" }).count() === 0, "Outings: the shared event row; Live Course is offered only for an outing with groups out");
     await shot(D.pg, "cm_outings_1280_signature");
-    await D.pg.locator(".cm-side .cm-nav button", { hasText: "Tournaments" }).click(); await D.pg.waitForSelector(".t5-orgtour-row");
+    await openCm(D.pg, "Tournaments"); await D.pg.waitForSelector(".t5-orgtour-row");
     await D.pg.waitForFunction(() => document.querySelectorAll(".t5-orgtour-row .cc-chip").length >= 2, null, { timeout: 9000 }).catch(() => {});
     ok(await D.pg.locator(".t5-orgtour-row.ev-row").count() === 2, "Tournaments: the shared event row");
     const chips = await D.pg.locator(".t5-orgtour-row .cc-chip").allInnerTexts();
     ok(chips.includes("Live") && chips.some((c) => /Registration open|Scheduled/.test(c)), `Tournaments: rows use the shared public status words (${chips.join(" / ")})`);
     await shot(D.pg, "cm_tournaments_1280_signature");
-    await D.pg.locator(".cm-side .cm-nav button", { hasText: "Leagues" }).click(); await D.pg.waitForSelector(".cc-row");
+    await openCm(D.pg, "Leagues"); await D.pg.waitForSelector(".cc-row");
     ok(await D.pg.locator(".ev-row", { hasText: "Tuesday League" }).count() === 1, "Leagues: the shared event row");
-    await D.pg.locator(".cm-side .cm-nav button", { hasText: "Ryder Cup" }).click(); await D.pg.waitForSelector(".ev-row");
+    await openCm(D.pg, "Ryder Cup"); await D.pg.waitForSelector(".ev-row");
     ok(await D.pg.locator(".ev-row", { hasText: "Lakeside Member Cup" }).count() === 1, "Ryder Cup: the shared event row");
     await shot(D.pg, "cm_cups_1280_signature");
-    await D.pg.locator(".cm-side .cm-nav button", { hasText: "Settings" }).click(); await sleep(400);
+    await openCm(D.pg, "Settings"); await sleep(400);
     ok(await D.pg.locator(".cm-content", { hasText: "Back to GS2 Golf" }).count() === 0, "CM Settings: no third exit row");
     // club Ryder Cup: staff are not asked to join on the board
-    await D.pg.locator(".cm-side .cm-nav button", { hasText: "Ryder Cup" }).click(); await D.pg.waitForSelector(".ev-row");
+    await openCm(D.pg, "Ryder Cup"); await D.pg.waitForSelector(".ev-row");
     await D.pg.locator(".ev-row", { hasText: "Lakeside Member Cup" }).click(); await D.pg.waitForURL(/#\/cup\//, { timeout: 9000 }); await D.pg.waitForSelector(".cuph, .cupx", { timeout: 12000 }); await sleep(900);
     ok(await D.pg.locator(".cup-join").count() === 0, "club Cup board: non-playing staff are not asked to \"Join this Cup — Playing too?\"");
     await shot(D.pg, "cup_board_staff_1280_signature");
-    const setupBtn = D.pg.getByRole("button", { name: /^Set ?up|Setup|Manage/ }).first();
+    const setupBtn = D.pg.locator('button[aria-label="Setup"]').first();
     if (await setupBtn.count()) { await setupBtn.click(); await sleep(600); }
     // P15-E: the club's staff run the Cup and never join it from Course Management (Package 8 offered "I'm playing too" here)
     ok(await D.pg.locator(".cup-panel").count() === 1 && await D.pg.locator(".d8-playtoo, .cup-join").count() === 0 && await D.pg.locator("text=/playing too/i").count() === 0, "club Cup setup: staff are never offered a seat");
@@ -252,8 +251,8 @@ try {
   }
   for (const [w, h] of [[390, 844], [320, 700]]) {
     const M = await ctxFor(OWN, { w, h });
-    PERF[`cm_overview_${w}`] = await timeTo(M.pg, `${base}/#/org`, ".cm-hero");
-    await M.pg.waitForSelector('[data-testid="cmd-card-tournaments"]'); await sleep(300);
+    PERF[`cm_overview_${w}`] = await timeTo(M.pg, `${base}/#/org`, ".cmd");
+    await sleep(300);
     ok(await exits(M.pg) === 1 && await M.pg.locator(".cm-top .cm-exit").count() === 1, `${w} CM: exactly one exit (top bar)`);
     await M.pg.locator(".cm-hamb").click(); await sleep(300);
     ok(await M.pg.locator(".cm-drawer-panel .cm-backgolf").count() === 0, `${w} CM: the drawer does not repeat the exit`);
@@ -342,7 +341,7 @@ try {
       await sweep("CM outing builder", "#/org/new-outing", ".d8-cta", ".cm-main");
       if (w === 1280) { await sweep("desktop rail + History", "#/history", ".dk-rail", "body"); await sweep("desktop Stats", "#/stats", ".dk-rail", ".dk-main"); }
       if (w === 390 || ap !== "coastal") {
-        await C.pg.goto(`${base}/#/org/overview`); await C.pg.waitForSelector(".cm-hero"); await sleep(400); await shot(C.pg, `cm_overview_${w}_${ap}`);
+        await C.pg.goto(`${base}/#/org/overview`); await C.pg.waitForSelector(".cmd"); await sleep(400); await shot(C.pg, `cm_overview_${w}_${ap}`);
         await C.pg.goto(`${base}/#/org/staff`); await sleep(700); await shot(C.pg, `cm_staff_${w}_${ap}`);
         if (w === 1280) { await C.pg.goto(`${base}/#/history`); await C.pg.waitForSelector(".hist-card"); await C.pg.locator(".hist-open").first().click(); await sleep(400); await shot(C.pg, `history_split_${w}_${ap}`); await C.pg.goto(`${base}/`); await sleep(700); await shot(C.pg, `golfer_home_${w}_${ap}`); }
       }
@@ -351,7 +350,7 @@ try {
   }
   for (const [w, h] of [[390, 844], [1280, 900]]) {
     const Z = await ctxFor(OWN, { w, h, init: INIT, zoom: 1.3 });
-    for (const [lab, url, sel] of [["CM overview", "#/org/overview", ".cm-hero"], ["CM compete", "#/org/tournaments", ".t5-orgtour"], ["History", "#/history", ".hist-card"], ["Stats", "#/stats", ".dash-head"]]) {
+    for (const [lab, url, sel] of [["CM overview", "#/org/overview", ".cmd"], ["CM compete", "#/org/tournaments", ".t5-orgtour"], ["History", "#/history", ".hist-card"], ["Stats", "#/stats", ".dash-head"]]) {
       await Z.pg.goto(`${base}/${url}`); await Z.pg.waitForSelector(sel, { timeout: 12000 }); await sleep(400);
       ok(await hOverflow(Z.pg) <= 1, `1.3x text ${w} ${lab}: no horizontal overflow`);
       if (lab === "CM compete" && w === 390) { const c = await Z.pg.evaluate(() => [...document.querySelectorAll(".cc-switch button")].filter((b) => b.scrollWidth > b.clientWidth + 1).length); ok(c === 0, `1.3x text 390: the Compete switch still fits (${c} clipped)`); }

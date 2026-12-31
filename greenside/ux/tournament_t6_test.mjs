@@ -1,6 +1,7 @@
 // T6 — running-app gate for the T6 tournament slice: name privacy on the event page, golfer concessions from the phone,
 // the live match status in the Round totals card, four-ball pairs, multi-round team snapshots, spectator series
 // standings + revocation, and the Course management journey. Screenshots: docs/review/tournament4 (3 appearances).
+import { openCm } from "./cm_open.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
@@ -281,7 +282,7 @@ try {
     for (const w of [390, 1280]) {
       const O = await ctxFor(OWN, w); const pg = O.pg;
       await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" });
-      await pg.locator('[data-testid="cmd-card-tournaments"]').click(); // P13: its own card on the Course Management overview
+      await openCm(pg, "Tournaments");
       await pg.waitForSelector(".t5-orgtour");
       await pg.waitForFunction(() => document.querySelectorAll(".t6-next").length >= 1, null, { timeout: 9000 }).catch(() => {});
       ok(await pg.locator(".t6-next").count() >= 1, `Tournaments panel shows each event's next step (${w})`);

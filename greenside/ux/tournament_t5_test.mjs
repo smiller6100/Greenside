@@ -6,6 +6,7 @@
 // Screenshots at 390x844 and 1280 in Signature and Daylight into docs/review/tournament3/.
 // Checks: no horizontal scroll, no page errors, small text >= 4.5:1 on the new surfaces.
 // Run from greenside/: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/tournament_t5_test.mjs
+import { openCm } from "./cm_open.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { evidenceDir } from "./evidence_dir.mjs";
 import { createServer } from "node:http";
@@ -212,7 +213,7 @@ try {
     ok(S.errs.length === 0, "bracket pages: no errors " + S.errs.join(" | "));
     // 1d. Course management lists the club's tournaments
     await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" });
-    await pg.locator('[data-testid="cmd-card-tournaments"]').click(); // P13: its own card on the Course Management overview
+    await openCm(pg, "Tournaments");
     await pg.waitForSelector(".t5-orgtour");
     await pg.waitForFunction(() => document.querySelectorAll(".t5-orgtour-row").length >= 4, null, { timeout: 9000 }).catch(() => {});
     ok(await pg.locator(".t5-orgtour-row").count() >= 4, "Course management lists the club's tournaments");
@@ -317,7 +318,7 @@ try {
     await shot(pg, `t5_bracket_organizer_${sfx}`);
     await pg.locator(".t5-bm").filter({ has: pg.getByRole("button", { name: /Record result|Change/ }) }).first().getByRole("button").click().catch(() => {});
     if (await pg.locator(".tn-sheet").count()) { await settle(pg, 300); await shot(pg, `t5_decide_sheet_${sfx}`, false); await pg.keyboard.press("Escape"); }
-    await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.locator('[data-testid="cmd-card-tournaments"]').click(); await pg.waitForSelector(".t5-orgtour-flags"); await settle(pg, 500); // P13: its own card
+    await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await openCm(pg, "Tournaments"); await pg.waitForSelector(".t5-orgtour-flags"); await settle(pg, 500);
     await pg.locator(".t5-orgtour").scrollIntoViewIfNeeded();
     await checkSurface(pg, ".t5-orgtour", `course management tournaments ${sfx}`);
     await pg.locator(".t5-orgtour").screenshot({ path: join(EVID, `t5_coursemgmt_${sfx}.png`) });

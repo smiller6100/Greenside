@@ -710,7 +710,7 @@ export class GolfRound implements DurableObject {
       if (seg === "staff-mutate" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const act = String(b.action || "");
-        const perm: OrgAction = act === "checkin" ? "runBoard" : "manageEvents"; // check-in = runBoard; everything else = manageEvents
+        const perm: OrgAction = act === "checkin" ? "checkIn" : "manageEvents"; // everything else = manageEvents
         const deny = await requireStaff(b, perm); if (deny) return deny;
         const now = Date.now();
         switch (act) {

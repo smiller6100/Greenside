@@ -99,7 +99,7 @@ const bodyHas = (pg, t) => until(async () => (await txt(pg)).includes(t));
 const ask = async (pg) => { const d = pg.locator("[role=alertdialog]"); await d.waitFor(); return { title: await d.locator("h3").innerText(), msg: await d.locator(".m9-msg").innerText(), fields: await d.locator("textarea, input").count(), buttons: (await d.locator("button").allInnerTexts()).map((s) => s.trim()).filter(Boolean) }; };
 const press = async (pg, name) => { await pg.locator("[role=alertdialog]").getByRole("button", { name, exact: true }).click(); await pg.locator("[role=alertdialog]").waitFor({ state: "detached" }); };
 const V2 = { "x-league-client": "2" }, HOLES = LAKE.holes.map((h) => ({ ...h, yards: 380 }));
-const cmTo = async (pg, label) => { await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cm-hero"); await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.waitForSelector(".cc-switch"); await pg.locator(".cc-switch button", { hasText: label }).click(); };
+const cmTo = async (pg, label) => { await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".cmd"); await pg.locator(".cm-botnav button", { hasText: "Events" }).click(); await pg.waitForSelector(".cc-switch"); await pg.locator(".cc-switch button", { hasText: label }).click(); };
 /** Delete / Archive / Restore sits under the roster of a league that has a season. */
 const toBtn = async (pg) => { await pg.getByRole("tab", { name: "Roster" }).click(); await pg.getByTestId("delete-league").waitFor(); };
 const fold = (pg) => pg.getByTestId("archived");

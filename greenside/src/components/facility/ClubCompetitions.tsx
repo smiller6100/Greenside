@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Trophy, Swords, Medal, Flag, Plus, Lock, AlertTriangle } from "lucide-react";
 import { listClubCompetitions, clubCompsVersion, createClubLeague, openClubConsole, consoleErr, type ClubComp, type CompSummaryLeague, type CompSummaryCup } from "../../lib/facilityComp";
 import { eventHash } from "../../lib/navRoutes"; // P13-NAV
-import type { EventSection } from "./CmNav";
+import { SectionSwitch, type EventSection } from "./CmNav";
 import ArchivedFold from "../ui/ArchivedFold"; import { learnArchived, sinceRead } from "../../lib/archive"; // P15
 import { EventRow, type EventChipTone } from "../desk8/EventRow"; // [DESK8] one event row
 
@@ -43,19 +43,9 @@ export function forgetClubComps(orgId: string) { CACHE.delete(orgId); }
 
 // The switch shared by the event sections (same place, same look in each).
 export function CompSwitch({ cur, go, counts }: { cur: EventSection; go: (s: EventSection) => void; counts: Partial<Record<EventSection, number>> }) {
-  const items: { id: EventSection; label: string; Icon: any }[] = [
-    { id: "outings", label: "Outings", Icon: Flag }, // P13-NAV: the four formats side by side
-    { id: "tournaments", label: "Tournaments", Icon: Medal }, { id: "leagues", label: "Leagues", Icon: Trophy }, { id: "cups", label: "Ryder Cup", Icon: Swords },
-  ];
-  return (
-    <div className="cc-wrap-q">{/* [DESK8] container for the switch's width-based layout */}<div className="cc-switch" role="tablist" aria-label="Events">
-      {items.map(({ id, label, Icon }) => (
-        <button key={id} role="tab" aria-selected={cur === id} className={cur === id ? "on" : ""} onClick={() => go(id)}>
-          <Icon size={15} /><span>{label}</span>{counts[id] ? <em>{counts[id]}</em> : null}
-        </button>
-      ))}
-    </div></div>
-  );
+  const items: { id: EventSection; label: string; Icon: any }[] = [ // P13-NAV: the four formats side by side
+    { id: "outings", label: "Outings", Icon: Flag }, { id: "tournaments", label: "Tournaments", Icon: Medal }, { id: "leagues", label: "Leagues", Icon: Trophy }, { id: "cups", label: "Ryder Cup", Icon: Swords }];
+  return <SectionSwitch label="Events" items={items.map((x) => ({ ...x, n: counts[x.id] }))} cur={cur} go={go} />;
 }
 
 // Said once per competition section: what belongs here and what never does.
