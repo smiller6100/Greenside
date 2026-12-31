@@ -1,6 +1,7 @@
 // Package B B-3 — measured COMPLETE journeys: from opening GSS through entering the FIRST score. Reports the
 // tap count and elapsed time for each persona, and confirms the journey actually reaches a recorded first
 // score. (Typing a remembered name is not counted as a tap.)
+import { seedCourse } from "../worker/_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
@@ -128,6 +129,7 @@ async function scoreSelf(pg, t) {
 {
   // Deterministic fixture: a saved catalog course (scorecard present) played with the map off (nomap).
   const holes18 = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 350 }));
+  await seedCourse(mf, { name: "Unmapped Links", where: "Nowhere, WI", holes: holes18, tees: [{ name: "White", total: 6300, holes: holes18 }], defaultTee: "White" });
   await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "seed", players: [{ id: "p1", name: "S", hcp: 0 }], course: holes18, courseName: "Unmapped Links", courseWhere: "Nowhere, WI", tees: [{ name: "White", total: 6300, holes: holes18 }], defaultTee: "White" }) });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());

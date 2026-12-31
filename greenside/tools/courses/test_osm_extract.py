@@ -74,6 +74,7 @@ with tempfile.TemporaryDirectory() as t:
     ok(sh["w11"]["tags"] == {"golf": "hole", "ref": "1", "par": "4"} and sh["w11"]["geometry"][0] == {"lat": 50.501, "lon": 9.501}, "a hole as the map service sends it")
     ok(W[10]["tags"]["website"] == "https://x" and man["source"]["from"] == "made up" and "ODbL" not in man["licence"] and "Open Database License" in man["licence"], "the club's website, the source and the licence"); ok(man["found"] == 5 and man["acrossBorder"] == 1 and man["since"] is None, "counted")
     ok(set(rows(t / "o/xx-we")) and run(t / "a.osm.pbf", t / "p", "--whole", "All of it") and set(rows(t / "p/all-of-it")) == {10, 20, 30, 43, 80}, "a country's own file, whole")
+    run(t / "a.osm.pbf", t / "two", "--area", "XX-EA", "--area", "XX-WE"); ok((t / "two/xx-we/manifest.json").exists() and rows(t / "two/xx-we") == W, "the second area of a run is as whole as the first")
     r = run(t / "a.osm.pbf", t / "o", "--area", "XX-NO", want=2); ok("no whole boundary" in r.stderr, "an area the file does not have is refused, not guessed")
 
     # the same file again, then an edited one

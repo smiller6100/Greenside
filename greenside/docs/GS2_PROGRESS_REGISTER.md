@@ -10,10 +10,19 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 - **Scorecard rows.** A handicap or par row belongs to the tees or the category its label names; without a label, to the group of tees it is printed with; never women's by position. Two values in one box are both kept.
   Scan, editor, checks, storage and play use one rule (`src/lib/cardScope.ts`).
 - **Four words** (Discovered, Mapped, Playable, Verified) in the existing workspace, map and scorecard apart (`src/lib/courseReady.ts`).
-- **Prepared scorecards**: `src/courses/wi.json`, 34 facilities, 37 courses. Preview, add once, take back, one listing per course in search (`worker/coursePackage.ts`, `POST /api/admin/courses/package`). Inside Statewide Imports, no new screen.
+- **Prepared scorecards**: `src/courses/wi.json`, 53 facilities, 58 courses (50 whole scorecards). Nothing is replaced silently; an approval counts only for what was on the screen. Preview, add once, take back, one listing per course in search (`worker/coursePackage.ts`, `POST /api/admin/courses/package`). Inside Statewide Imports, no new screen.
 - **Needs Review** opens the scorecard at the hole a question is about, and names each state that was read with what is left.
 - Results, readiness of the first ten, open questions: `docs/review/p16/wisconsin/README.md`. No migration, key, cost or new storage. **Rollback: `87bffc1`.**
 - **Open, owner:** release of this software; then the first import (eight courses at once, Hayward and Brown County after one answer each). They are two decisions.
+
+## Package 17: course data engine and course authority (owner, 2026-12-31): same branch, NOT live, nothing imported
+
+- **A state from one file.** `tools/courses/` reads OpenStreetMap extracts for any region, whole shapes, resumable, and names what changed since. Wisconsin 489 courses, Michigan 841, Illinois 620, Minnesota 469, listed in Statewide Imports.
+- **Clubs' own scorecards.** A crawler that keeps to robots.txt, asks once, remembers, and marks what it is unsure of. 49 Wisconsin clubs' documents; no value it was sure of was wrong; it reads about half to four fifths of a card, so a person or a second reading completes it.
+- **Who may change a course.** GS2 administrators, and administrators of a club with an approved claim to that course. Golfers never, by no route; removal works at once. Older installed apps keep working, without changing the shared course.
+- **Starting a round** no longer asks for a photo of the course's card. A missing card is one task for GS2. History still takes a golfer's own finished scorecard.
+- Not started: recognizing holes from public aerial pictures, heights, the USGA's vendor programme (research in the report).
+- Report: `docs/review/p17/README.md`. No migration, key, cost or new service. **Rollback: `87bffc1`.**
 
 ## Before that: `9d89e81` (Phase B, second part, below). Before it: `340eaa9` (first part), `38b5b68` (Phase A), then `fab7f60` (2026-12-28): Package 15 plus one privacy fix, owner authorized
 

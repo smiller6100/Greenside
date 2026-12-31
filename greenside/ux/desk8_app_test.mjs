@@ -15,6 +15,7 @@
 //      appearances; no horizontal overflow at 320/390/768/1280/1440 and at 1.3x text; screenshots + render timings.
 // Run from greenside/ after building: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node ux/desk8_app_test.mjs        (D8_PORT to pin the port; SHOTS=0 to skip screenshots)
+import { seedCourse } from "../worker/_seed.mjs";
 import { evidenceDir } from "./evidence_dir.mjs";
 import { blockProductionAll } from "./p12_netguard.mjs";
 import { freePort } from "./free_port.mjs";
@@ -38,6 +39,7 @@ const NUMS = PARS.map((_, i) => i + 1);
 const LAKE = { id: "lake1", name: "Lakeside Golf Club", where: "Lakeside, WI", lat: 43.1, lng: -88.1,
   holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: 380 })),
   tees: [{ name: "Blue", rating: 72.3, slope: 131, total: 6840, holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: 380 })) }], defaultTee: "Blue" };
+await seedCourse(mf, { ...LAKE });
 const TCOURSE = { customCard: { reason: "test scorecard" }, id: "lake1", name: LAKE.name, where: LAKE.where, teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 let ipn = 0;

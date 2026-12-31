@@ -382,7 +382,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     if (!competition || !detail) return "";
     const lh = layoutHoles();
     if (!lh.length) return "This course has no holes on file.";
-    if (detail.raw?.provenance === "osm" && !detail.raw?.verified) return "This course came from the map, without tees or yardages. GS2 needs its scorecard before a match can use it. Everyday rounds can.";
+    if (detail.raw?.provenance === "osm" && !detail.raw?.verified) return "GS2 does not have this course's scorecard yet, so it can't be used for a match. Everyday rounds can still use it.";
     // P11-6 — a card the catalog flagged (structural defects found when it was saved or read) can't be used for a match
     // until course data is reviewed; it is never presented as competition-ready.
     if (detail.raw?.needsReview) return "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet. Everyday rounds can still use it.";

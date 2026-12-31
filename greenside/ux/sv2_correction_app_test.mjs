@@ -329,7 +329,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
   const org = (await post("/api/org/create", { name: "SV2 Club" }, auth(OWN))).orgId;
   const cr = await post(`/api/org/${org}/tournament`, { cfg: { name: "SV2 Championship", startsAt: Date.now() + 3600000, tz: "UTC" } }, auth(OWN));
   const CODE = cr.code; const adm = (b) => post(`/api/org/${org}/tournament/${CODE}/admin`, b, auth(OWN));
-  const COURSE = { id: "sv2c", name: "SV2 GC", where: "", teeName: "White", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 70, slope: 120 };
+  const COURSE = { customCard: { reason: "test scorecard" }, id: "sv2c", name: "SV2 GC", where: "", teeName: "White", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 70, slope: 120 };
   await adm({ action: "config", patch: { course: COURSE, capacity: 8 } }); await adm({ action: "publish" });
   const pid = (await post(`/api/tournament/${CODE}/register`, { name: "Ava Reed", hcpIndex: 10 }, auth(P1))).pid;
   const sk = (await post(`/api/tournament/${CODE}/play`, {}, auth(P1))).sk;

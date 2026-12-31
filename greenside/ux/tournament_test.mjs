@@ -12,6 +12,7 @@
 //   • rendered small-text contrast ≥ 4.5:1 in Signature / Daylight / Battery; no horizontal scroll; no page errors
 //   • screenshots (deviceScaleFactor 1) at 390 / 820 / 1280 → docs/review/tournament/
 // Run from greenside/: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs && node ux/tournament_test.mjs
+import { seedCourse } from "../worker/_seed.mjs";
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -81,6 +82,7 @@ const AVA = await signup("tnava", "Ava Reed");
 const others = [];
 for (const [u, n, idx] of [["tnben", "Ben Cole", 4.2], ["tncal", "Cal Diaz", 12.8], ["tndee", "Dee Park", 21.5], ["tneve", "Eve Lund", 8.1], ["tnfay", "Fay Ito", 15.3], ["tngus", "Gus Mora", 27.0]]) others.push({ ...(await signup(u, n)), idx });
 for (const c of [WANAKI, CEDAR]) {
+await seedCourse(mf, { name: c.name, where: c.courseWhere, lat: c.lat, lng: c.lng, holes: c.course, tees: c.tees, defaultTee: c.teeName });
   const { name, ...card } = c; await api("/api/round", null, { name: "Casual", players: [{ name: "A" }], formats: { gross: true }, ...card });
   const hit = ((await (await fetch(`${base}/api/courses/search?q=${encodeURIComponent(name.split(" ")[0])}`)).json()).courses || []).find((x) => x.name === name);
   ok(!!hit?.id, `${name} is in the shared catalog`);

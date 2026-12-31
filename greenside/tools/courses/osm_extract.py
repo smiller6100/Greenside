@@ -279,10 +279,10 @@ def main() -> int:
                     diff["same"] += 1; continue
                 p, q = old[i]["shapes"], now[i]["shapes"]
                 diff["changed"][i] = {"added": sorted(set(q) - set(p)), "removed": sorted(set(p) - set(q)), "edited": sorted(k for k in set(p) & set(q) if p[k] != q[k])}
-        for name_, lines in (("ground", rows), ("shapes", ({"k": k, **{"e": used[k]}} for k in sorted(used)))):
+        for name_, out in (("ground", rows), ("shapes", ({"k": k, **{"e": used[k]}} for k in sorted(used)))):
             part = home / f"{name_}.part"
             with gzip.open(part, "wt", compresslevel=6) as f:
-                for x in lines:
+                for x in out:
                     f.write(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n")
             part.replace(home / f"{name_}.ndjson.gz")
         man = {"engine": ENGINE, "area": code, "name": name, "boundary": rel, "source": {"file": o.pbf.name, "from": o.source, "bytes": o.pbf.stat().st_size, "mark": mark, "dataUntil": stamp}, "licence": LICENCE,
