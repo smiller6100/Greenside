@@ -73,13 +73,16 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
     try {
       const [sr, rr] = await Promise.all([
         fetch(`/api/org/${orgId}/outing/${code}/scoring`, { headers: authHeaders() }),
-        fetch(`/api/org/${orgId}/outing/${code}/registrations?status=registered&limit=100000`, { headers: authHeaders() }),
+        fetch(`/api/org/${orgId}/outing/${code}/registrations?status=registered&limit=200`, { headers: authHeaders() }),
       ]);
       if (seq !== seqRef.current || !mountedRef.current || key !== ctxKey()) return;
       if (sr.status === 401 || sr.status === 403 || rr.status === 401 || rr.status === 403) { clearPrivileged(); setLoadState("denied"); return false; }
       const sd: any = await sr.json().catch(() => ({})); const rd: any = await rr.json().catch(() => ({}));
       if (seq !== seqRef.current || !mountedRef.current || key !== ctxKey()) return;
       if (!sd.ok) { setLoadState((s) => (s === "ok" ? s : "error")); return false; } // a missed refresh keeps what is on screen
+      // the server answers with at most 200 registrations at a time: a bigger field is read to its end, or the refresh counts as missed
+      const regs: any[] = [...(rd.registrations || [])];
+      while (regs.length < (Number(rd.total) || 0)) { const more: any = await fetch(`/api/org/${orgId}/outing/${code}/registrations?status=registered&limit=200&offset=${regs.length}`, { headers: authHeaders() }).then((r) => r.json()); if (seq !== seqRef.current || !mountedRef.current || key !== ctxKey()) return; if (!more?.ok) throw new Error("registrations"); if (!more.registrations?.length) break; regs.push(...more.registrations); }
       setMembers(sd.members || []);
       setPool(sd.pool || []);
       setGroupNames(sd.groupNames || {});
@@ -94,7 +97,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       if (!sd.canManage) setCards(null);
       // registration-side status: check-in + contact per golfer + authoritative counts + board permission
       const ci: Record<string, string> = {}; const co: Record<string, Contact> = {};
-      for (const r of (rd.registrations || [])) for (const g of r.golfers) { ci[g.id] = g.checkin || "none"; co[g.id] = { email: g.email ?? null, phone: g.phone ?? null }; }
+      for (const r of regs) for (const g of r.golfers) { ci[g.id] = g.checkin || "none"; co[g.id] = { email: g.email ?? null, phone: g.phone ?? null }; }
       setCheckin(ci); setContact(co);
       setCanBoard(!!rd.canBoard); setCanContact(!!rd.canContact);
       if (rd.counts) setCounts({ registered: rd.counts.registered || 0, checkedIn: rd.counts.checkedIn || 0 });

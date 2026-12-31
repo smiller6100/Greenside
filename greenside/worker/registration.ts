@@ -600,9 +600,9 @@ export class RegStore {
   // total for the filtered set. Bounded per outing; offset paging is fine for a ≤few-hundred-golfer
   // event. `includeContact` gates whether email/phone are returned at all (viewContact permission; the
   // Worker passes false for ordinary `view` so PII never leaves the DO for an unauthorized role).
-  listRegistrations(opts: { limit?: number; offset?: number; search?: string; status?: RegStatus; includeContact?: boolean } = {}):
+  listRegistrations(opts: { /** the whole list, for the server's own work (seating, groups, passes); a page sent to a screen never has more than 200 */ all?: boolean; limit?: number; offset?: number; search?: string; status?: RegStatus; includeContact?: boolean } = {}):
     { registrations: (Registration & { kind: string; golfers: Golfer[] })[]; total: number } {
-    const limit = Math.max(1, Math.min(200, opts.limit || 50));
+    const limit = opts.all ? -1 : Math.max(1, Math.min(200, opts.limit || 50)); // (-1: no limit)
     const offset = Math.max(0, opts.offset || 0);
     const where: string[] = []; const args: any[] = [];
     if (opts.status) { where.push("r.status = ?"); args.push(opts.status); }

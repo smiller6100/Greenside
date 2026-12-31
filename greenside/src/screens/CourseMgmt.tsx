@@ -14,7 +14,7 @@ import { askConfirm } from "../components/ui/ask9"; // P12 §4
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret, deleteRound } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
-  transferInitiate, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, testSim, type TestSim, type TestAudit, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
+  transferInitiate, transferAccept, transferApply, resetTestOrg, ensureTestClub, resetTestCourse, testClubActivity, testSim, type TestSim, type TestAudit, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
   type OrgView, type OrgRole,
 } from "../lib/org";
 import { QRCodeSVG } from "qrcode.react";
@@ -355,8 +355,11 @@ export default function CourseMgmt() {
     const d = await revokeStaff(orgId, id); await openOrg(orgId); revNote(d);
   };
   const doBrand = async () => { if (!orgId) return; await setBranding(orgId, { displayName: brandName.trim() }); openOrg(orgId); setMsg("Branding saved."); };
-  const doTransferStart = async (id: string) => { if (!orgId) return; await transferInitiate(orgId, id); setMsg("Transfer offered — it applies once they accept and you confirm."); };
-  const doTransferApply = async () => { if (!orgId) return; const r = await transferApply(orgId); setMsg(r.ok ? "Ownership transferred." : (r.error || "They haven't accepted yet.")); openOrg(orgId); };
+  // Ownership moves in three steps: the owner offers it, that person accepts (they see it on every section of the club), the owner confirms.
+  const offer = view?.offer, moved = (r: any, done: string) => { setMsg(r?.ok ? done : "That didn't go through. Try again."); if (orgId) openOrg(orgId); };
+  const doOffer = async (id: string | null) => { if (!orgId) return; moved(await transferInitiate(orgId, id), id ? `${staffName(id)} can accept the ownership in Course Management.` : "The offer is taken back."); };
+  const doOfferAnswer = async (decline: boolean) => { if (!orgId) return; moved(await transferAccept(orgId, decline), decline ? "You declined the ownership." : "Accepted. The owner confirms it, and then the club is yours."); };
+  const doTransferApply = async (id: string) => { if (!orgId || !(await askConfirm(`${staffName(id)} becomes the owner of this club, and you become an administrator.`, { title: "Hand over the club?", confirmLabel: "Hand over" }))) return; moved(await transferApply(orgId), "Ownership transferred."); };
   // P12 §4 — the sandbox club's own synthetic course: what it is, and an owner-only audited reset.
   const doResetCourse = async () => {
     if (!(await askConfirm("The test course's scorecard and hole map return to the original layout. Rounds and events are not touched.", { title: "Reset the test course?", confirmLabel: "Reset test course", danger: true }))) return;
@@ -574,17 +577,18 @@ export default function CourseMgmt() {
           <div className="cm-panel"><h3><Users size={15} /> Staff roster</h3>
             {Object.entries(view?.members || {}).map(([id, r]) => { const nm = id === acct.id ? (acct.name || "You") : staffName(id); return (
               <div className="cm-roster cm-staffrow" key={id} data-testid="cm-staffrow"><span className="av" aria-hidden="true">{(nm[0] || "?").toUpperCase()}</span>
-                <div className="who"><div className="nm">{nm}{id === acct.id ? " (you)" : ""}</div><div className="sub">{roleLabel[r]}</div></div>
+                <div className="who"><div className="nm">{nm}{id === acct.id ? " (you)" : ""}</div><div className="sub">{roleLabel[r]}{offer?.to === id ? (offer.accepted ? " · accepted the ownership" : " · ownership offered") : ""}</div></div>
                 {/* Owner is not a choice in the role list: ownership moves only through "Make owner" (they accept, the owner
                     confirms). A second owner left by an earlier build can still be given another role or removed by an owner. */}
                 {canStaff && id !== acct.id && (r !== "owner" || role === "owner") && (<div className="acts">
                   <select className="cm-input" aria-label={`Role for ${nm}`} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(r === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
                   <button className="cm-btn ghost sm" aria-label={`Remove ${nm}`} onClick={() => doRevoke(id)}>Remove</button>
-                  {role === "owner" && r !== "owner" && <button className="cm-btn ghost sm" aria-label={`Make ${nm} the owner`} onClick={() => doTransferStart(id)}>Make owner…</button>}
+                  {role === "owner" && r !== "owner" && (offer?.to !== id ? <button className="cm-btn ghost sm" aria-label={`Make ${nm} the owner`} onClick={() => doOffer(id)}>Make owner…</button> : <>
+                    {offer.accepted && <button className="cm-btn primary sm" onClick={() => doTransferApply(id)}>Hand over the club</button>}
+                    <button className="cm-btn ghost sm" onClick={() => doOffer(null)}>Take back the offer</button></>)}
                 </div>)}
               </div>
             ); })}
-            {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={doTransferApply}>Apply a pending ownership transfer</button>}
             {view?.staffRev?.status === "pending" && <p className="cm-help" role="status" data-fs8="pending">Removed staff can no longer run club events. Closing their open sessions in {view.staffRev.pending.length} event{view.staffRev.pending.length === 1 ? "" : "s"} is in progress and retries automatically.</p>}{/* FACSEC8 */}
           </div>
           <div className="cm-panel"><h3>Invite a staff member</h3>
@@ -729,6 +733,9 @@ export default function CourseMgmt() {
           </div>
           <div className="cm-content">
             {msg && <div className="cm-msg">{msg}</div>}
+            {offer?.mine && !offer.accepted && !detail && !builder && (
+              <div className="cm-panel cm-offer" role="status" data-testid="cm-offer"><h3><Users size={15} aria-hidden="true" /> You are offered the ownership of {view?.org?.branding?.displayName || view?.org?.name || "this club"}</h3>
+                <div className="acts"><button className="cm-btn primary" onClick={() => doOfferAnswer(false)}>Accept</button><button className="cm-btn ghost" onClick={() => doOfferAnswer(true)}>Decline</button></div></div>)}
             {/* P13 (workstream D) — simulated groups are never mistaken for golfers: labelled wherever the field shows. */}
             {isTest && (section === "live" || section === "reports" || section === "overview") && rounds.some((r: any) => r && r.simulated) && (
               <div className="cm-simnote" data-testid="cm-sim-ribbon" role="status"><span>Simulation · not real golfers</span>{canBoard && <button className="cm-btn ghost sm" style={{ minHeight: 44 }} onClick={() => doSim(false)} disabled={simBusy}>Stop</button>}</div>)}

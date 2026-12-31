@@ -14,6 +14,7 @@ export type OrgView = {
   members: Record<string, OrgRole>;
   events: { type: string; code: string; name: string; env: string; createdAt: number; archivedAt?: number }[];
   role: OrgRole;
+  offer?: { to?: string; mine?: boolean; accepted: boolean }; // ownership on offer: the owner sees to whom, that person sees that it is theirs, nobody else sees it
   readAt?: number; // set here: which version of the lists this answer knows (lib/archive sinceRead)
   pace?: any;                                            // P5 — org pace targets (normalized server-side)
   ranger?: Record<string, { at: number; by: string }>;   // P5 — ranger contact marks
@@ -71,12 +72,13 @@ export async function setBranding(orgId: string, branding: { displayName?: strin
   try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/branding`, { method: "POST", headers: hj(), body: JSON.stringify(branding) })).json(); }
   catch { return { ok: false }; }
 }
-export async function transferInitiate(orgId: string, toAccountId: string): Promise<any> {
-  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-initiate`, { method: "POST", headers: hj(), body: JSON.stringify({ toAccountId }) })).json(); }
+/** null takes the offer back. */
+export async function transferInitiate(orgId: string, toAccountId: string | null): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-initiate`, { method: "POST", headers: hj(), body: JSON.stringify(toAccountId ? { toAccountId } : { withdraw: true }) })).json(); }
   catch { return { ok: false }; }
 }
-export async function transferAccept(orgId: string): Promise<any> {
-  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-accept`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }
+export async function transferAccept(orgId: string, decline = false): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-accept`, { method: "POST", headers: hj(), body: JSON.stringify(decline ? { decline: true } : {}) })).json(); }
   catch { return { ok: false }; }
 }
 export async function transferApply(orgId: string): Promise<any> {

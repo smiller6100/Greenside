@@ -355,7 +355,9 @@ export class Organization implements DurableObject {
       const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
       const paceWdEpoch = (await this.ctx.storage.get<number>("paceWdEpoch")) || 0; // WS-CID — in-flight re-check baseline
       const displayCourse = (await this.ctx.storage.get<DisplayCourse>("displayCourse")) || null; // DISPLAY-B
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, displayCourses: await this.displayCourses(), staffRev: intentStatus(await this.staffRevIntents()), ...(can(role, "manageEvents") ? { eventAudit: ((await this.ctx.storage.get<any[]>("evAudit")) || []).slice(0, 60) } : {}), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P15-E: who deleted which event; P13: test club only
+      // An offer of ownership is known to the owner who made it and to the person it was made to, and to nobody else in the club.
+      const off = await this.ctx.storage.get<Transfer>("transfer"), me0 = this.actor(request), offer = off && (role === "owner" ? { to: off.toAccountId, accepted: !!off.accepted } : off.toAccountId === me0 ? { mine: true, accepted: !!off.accepted } : null);
+      return Response.json({ ok: true, org: meta, ...(offer ? { offer } : {}), members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, displayCourse, displayCourses: await this.displayCourses(), staffRev: intentStatus(await this.staffRevIntents()), ...(can(role, "manageEvents") ? { eventAudit: ((await this.ctx.storage.get<any[]>("evAudit")) || []).slice(0, 60) } : {}), ...(await this.sbxExtras(meta, true)) }); // FACSEC8; P15-E: who deleted which event; P13: test club only
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -565,7 +567,8 @@ export class Organization implements DurableObject {
     if (path.endsWith("/transfer-accept") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       const t = await this.ctx.storage.get<Transfer>("transfer");
-      if (!t || !b || String(b.accountId) !== t.toAccountId) return this.bad("no-transfer");
+      if (!t || !b || String(b.accountId) !== t.toAccountId || !members[t.toAccountId]) return this.bad("no-transfer");
+      if (b.decline === true) { await this.ctx.storage.delete("transfer"); return Response.json({ ok: true, declined: true }); }
       t.accepted = true;
       await this.ctx.storage.put("transfer", t);
       return Response.json({ ok: true });
@@ -759,8 +762,9 @@ export class Organization implements DurableObject {
     if (path.endsWith("/transfer-initiate") && request.method === "POST") {
       if (!can(actorRole, "transferOwnership")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
+      if (b.withdraw === true) { await this.ctx.storage.delete("transfer"); return Response.json({ ok: true, withdrawn: true }); }
       const to = String(b.toAccountId || "");
-      if (!members[to]) return this.bad("target-not-member");
+      if (!members[to] || to === actor) return this.bad("target-not-member");
       await this.ctx.storage.put("transfer", { toAccountId: to, accepted: false, initiatedAt: Date.now() } as Transfer);
       return Response.json({ ok: true });
     }

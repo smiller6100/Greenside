@@ -402,7 +402,7 @@ export class GolfRound implements DurableObject {
           return Response.json({ ok: false, error: "scoring-requires-claim" }, { status: 403, headers: ncs });
         }
         const reg = new Map<string, { name: string; checkedIn: boolean }>();
-        for (const r of store.listRegistrations({ limit: 100000, offset: 0, status: "registered" }).registrations)
+        for (const r of store.listRegistrations({ all: true, status: "registered" }).registrations)
           for (const gg of r.golfers) reg.set(String(gg.id), { name: String(gg.name), checkedIn: String(gg.checkin || "none") === "checkedin" });
         // A.3 Phase A — account-aware view. "taken" = the slot is claimed or a guest (so a golfer sees which
         // spots are free); it leaks no account identity. "mine" is set only for the slot owned by the
@@ -442,7 +442,7 @@ export class GolfRound implements DurableObject {
         const groupOf = new Map<string, any>();
         for (const p of (state?.players || [])) if (p.gid) groupOf.set(String(p.gid), p.group ?? null);
         const matches: any[] = [];
-        for (const r of store.listRegistrations({ limit: 100000, offset: 0, status: "registered" }).registrations) {
+        for (const r of store.listRegistrations({ all: true, status: "registered" }).registrations) {
           for (const gg of r.golfers) {
             const gid = String(gg.id);
             if (!String(gg.name).toLowerCase().includes(q)) continue;
@@ -1253,7 +1253,7 @@ export class GolfRound implements DurableObject {
           const placed = new Set<string>();
           for (const p of state.players) if (p.gid) placed.add(String(p.gid));
           for (const r of store.assignedClaims()) if (state.players.some((p: any) => p.id === r.pid)) placed.add(String(r.golferId));
-          const page = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
+          const page = store.listRegistrations({ all: true, status: "registered" });
           const teamUnits: { members: { golferId: string; name: string }[]; teamName: string | null; regId: string }[] = [];
           const singles: { golferId: string; name: string }[] = [];
           for (const reg of page.registrations) {
@@ -1328,7 +1328,7 @@ export class GolfRound implements DurableObject {
           for (const p of (state.players || [])) if (p.gid) placedPre.add(String(p.gid));
           for (const r of store.assignedClaims()) if ((state.players || []).some((p: any) => p.id === r.pid)) placedPre.add(String(r.golferId));
           const sizeCapPre = Math.max(1, Math.min(8, parseInt(state.groupSize) || 4));
-          const regsPre = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
+          const regsPre = store.listRegistrations({ all: true, status: "registered" });
           const needs = regsPre.registrations.some((reg: any) => this.autoFormEligible(reg, state, placedPre, sizeCapPre).ok);
           if (needs) { const rec = await this.mutateState((s) => this.reconcileAutoGroups(store, s)); if (rec) { state = rec.state; if (rec.result) this.broadcast({ type: "state", state }); } }
         }
@@ -1354,7 +1354,7 @@ export class GolfRound implements DurableObject {
         });
         // Pool: registered golfers not yet a member of any playing group.
         const placed = new Set(members.map((m) => m.golferId).filter(Boolean) as string[]);
-        const regs = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
+        const regs = store.listRegistrations({ all: true, status: "registered" });
         const pool: any[] = [];
         for (const reg of regs.registrations) for (const gg of reg.golfers) if (!placed.has(String(gg.id))) pool.push({ golferId: String(gg.id), name: gg.name, kind: reg.kind, teamName: reg.teamName || null, regId: reg.id });
         const groupSize = Math.max(1, Math.min(8, parseInt(state?.groupSize) || 4));
@@ -2459,7 +2459,7 @@ export class GolfRound implements DurableObject {
     const placed = new Set<string>();
     for (const p of state.players) if (p.gid) placed.add(String(p.gid));
     for (const r of store.assignedClaims()) if (state.players.some((p: any) => p.id === r.pid)) placed.add(String(r.golferId));
-    const page = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
+    const page = store.listRegistrations({ all: true, status: "registered" });
     let topGroup = 0;
     for (const p of state.players) { const n = parseInt(p.group) || 0; if (n > topGroup) topGroup = n; }
     let changed = false;

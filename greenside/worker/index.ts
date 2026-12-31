@@ -4816,9 +4816,9 @@ const app = {
         return Response.json(r);
       }
       if (action === "transfer-accept") {
-        const r = await orgStub(orgId).fetch("https://do/transfer-accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId: a.id }) });
+        const r = await orgStub(orgId).fetch("https://do/transfer-accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId: a.id, decline: b?.decline === true }) });
         const txt = await r.text(); let dj: any = null; try { dj = JSON.parse(txt); } catch { /* */ }
-        if (dj && dj.ok) staffAudit("transfer-accept", {});
+        if (dj && dj.ok) staffAudit(dj.declined ? "transfer-decline" : "transfer-accept", {});
         return new Response(txt, { status: r.status, headers: { "content-type": "application/json" } });
       }
       // branding | revoke | setrole | transfer-initiate | transfer-apply | event-add | reset | ranger | pace-settings
@@ -4840,7 +4840,7 @@ const app = {
       }
       if (action === "revoke" || action === "setrole" || action === "transfer-initiate" || action === "transfer-apply") { // GAP-4f
         const rc = r0.clone();
-        ctx.waitUntil(rc.json().then((dj: any) => (dj && dj.ok ? adminAuthCall(env, { op: "audit", auditOp: "staff-" + action, key: "org:" + orgId, by: "acct:" + a.id, detail: { target: String(b?.accountId || b?.toAccountId || "").slice(0, 80), ...(action === "setrole" ? { role: String(b?.newRole || ""), was: String(priorRole || "") } : action === "revoke" ? { was: String(priorRole || "") } : {}) } }) : null), () => null));
+        ctx.waitUntil(rc.json().then((dj: any) => (dj && dj.ok ? adminAuthCall(env, { op: "audit", auditOp: "staff-" + action, key: "org:" + orgId, by: "acct:" + a.id, detail: { target: String(b?.accountId || b?.toAccountId || "").slice(0, 80), ...(dj.withdrawn ? { withdrawn: true } : {}), ...(action === "setrole" ? { role: String(b?.newRole || ""), was: String(priorRole || "") } : action === "revoke" ? { was: String(priorRole || "") } : {}) } }) : null), () => null));
       }
       // P12R3 — removed from the test club: every test round forgets the account and closes its sockets before this answers.
       let r = r0;
