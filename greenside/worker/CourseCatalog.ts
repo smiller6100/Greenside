@@ -20,7 +20,7 @@ import { adminAuthDO } from "./adminAuth"; // P12R3
 import { entitlementDO } from "./entitlements"; // P12 final (H)
 import { issuesDO, issuesNext, issuesSweep, openIssues } from "./issues"; // P16
 import { platformReqDO } from "./platformReq"; // GAP-4
-import { clubMayEdit, courseAccessDO } from "./courseAccess";
+import { courseAccessDO, mayNot, staffWord } from "./courseAccess";
 import { opsFlushDO, opsHealthDO } from "./opsHealth"; // P12 final (H)
 import { outsideItsState } from "../src/lib/usStates"; // P15
 import { mcInit, mapCenterDO, mcApply, mcDirect, mcLog, buildReport, mcMetaSet, type McHost } from "./mapCenter"; // P12R3 — Mapping Center
@@ -1116,7 +1116,7 @@ export class CourseCatalog implements DurableObject {
     if (url.pathname === "/adminauth" && request.method === "POST") return adminAuthDO(sql, this.env, await request.json<any>().catch(() => ({})));
     // P12 final (workstream H) — feature entitlements (worker/entitlements.ts) and read-only operational health (worker/opsHealth.ts).
     if (url.pathname === "/issues" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); if (typeof b.shot === "string" && b.op === "file") b.shot = Uint8Array.from(atob(b.shot), (c) => c.charCodeAt(0)); const out = issuesDO(sql, this.mcHost(), b); if (b.op === "file") await this.issuesArm(); return out; } // P16
-    if (url.pathname === "/courseaccess" && request.method === "POST") return courseAccessDO(sql, (x) => this.resolveId(x), await request.json<any>().catch(() => ({})));
+    if (url.pathname === "/courseaccess" && request.method === "POST") return courseAccessDO(sql, (x) => this.resolveId(x), await request.json<any>().catch(() => ({})), this.env);
     if (url.pathname === "/platformreq" && request.method === "POST") return platformReqDO(sql, await request.json<any>().catch(() => ({}))); // GAP-4g/i
     if (url.pathname === "/entitle" && request.method === "POST") return entitlementDO(sql, await request.json<any>().catch(() => ({})));
     if (url.pathname === "/opsflush" && request.method === "POST") return opsFlushDO(sql, await request.json<any>().catch(() => ({})));
@@ -2066,7 +2066,8 @@ export class CourseCatalog implements DurableObject {
       const b = await request.json<any>().catch(() => null);
       const id = String(b?.id || ""), by = String(b?.by || "admin").slice(0, 160); let reason = String(b?.reason || "").trim().slice(0, 200);
       if (!id) return Response.json({ ok: false, error: "not-found" });
-      if (b.org && !clubMayEdit(sql, (x) => this.resolveId(x), id, String(b.org))) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // a club's staff: read again here, in the write itself
+      // A club's staff: the person and the club are both asked again here. From this line to the write nothing is awaited, so neither can end in between.
+      const word = b?.org ? await staffWord(this.env, String(b.org), by) : null, no = b?.org ? mayNot(sql, (x) => this.resolveId(x), id, word, String(b.org)) : null; if (no) return Response.json({ ok: false, error: no }, { status: no === "not-found" ? 404 : no === "forbidden" ? 403 : 409 });
       const r: any = sql.exec("SELECT holes,tees,default_tee,provenance,verified,version,corrlog,scan_issues,card_unit,vinfo,card_draft FROM courses WHERE id = ?", id).toArray()[0];
       if (!r) return Response.json({ ok: false, error: "not-found" });
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
@@ -2834,8 +2835,10 @@ export class CourseCatalog implements DurableObject {
     }
     // The unfinished scorecard: kept as typed, whatever is still missing, and shown to administrators only. Saving the card itself removes it.
     if (url.pathname.endsWith("/carddraft") && request.method === "POST") {
-      const b = await request.json<any>().catch(() => ({})), id = String(b?.id || ""), r: any = sql.exec("SELECT version FROM courses WHERE id = ?", id).toArray()[0]; if (!r) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
-      if (b.org) { let have: any = null; try { have = JSON.parse(String(sql.exec("SELECT card_draft FROM courses WHERE id = ?", id).toArray()[0]?.card_draft || "null")); } catch { /* unreadable: nobody's */ } if (!clubMayEdit(sql, (x) => this.resolveId(x), id, String(b.org))) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); if (have && have.by !== b.by) return Response.json({ ok: false, error: "draft-in-use" }, { status: 409 }); }
+      const b = await request.json<any>().catch(() => ({})), id = String(b?.id || ""), word = b?.org ? await staffWord(this.env, String(b.org), String(b.by || "")) : null; // (as in correctcard: asked first, then nothing awaited up to the write)
+      const no = b?.org ? mayNot(sql, (x) => this.resolveId(x), id, word, String(b.org)) : null; if (no) return Response.json({ ok: false, error: no }, { status: no === "not-found" ? 404 : no === "forbidden" ? 403 : 409 });
+      const r: any = sql.exec("SELECT version FROM courses WHERE id = ?", id).toArray()[0]; if (!r) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (b.org) { let have: any = null; try { have = JSON.parse(String(sql.exec("SELECT card_draft FROM courses WHERE id = ?", id).toArray()[0]?.card_draft || "null")); } catch { /* unreadable: nobody's */ } if (have && have.by !== b.by) return Response.json({ ok: false, error: "draft-in-use" }, { status: 409 }); }
       if (b.op === "discard") { sql.exec("UPDATE courses SET card_draft = NULL WHERE id = ?", id); return Response.json({ ok: true }); }
       const c = b?.card, holes = Array.isArray(c?.holes) ? c.holes : null, tees = Array.isArray(c?.tees) ? c.tees : [], txt = holes && holes.length <= 36 && tees.length <= 16 ? JSON.stringify({ holes, tees, defaultTee: typeof c.defaultTee === "string" ? c.defaultTee.slice(0, 40) : null, ...(typeof c.from === "string" ? { from: c.from.slice(0, 200) } : {}), baseVersion: Number(b.baseVersion) || 0, at: Date.now(), by: String(b.by || "admin").slice(0, 160) }) : "";
       if (!txt || txt.length > 120000) return Response.json({ ok: false, error: "bad-card" }, { status: 400 });

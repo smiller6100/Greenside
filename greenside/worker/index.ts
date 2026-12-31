@@ -2288,7 +2288,7 @@ const app = {
       // when ?live=1). Read-only: it never changes the card, the map or any played snapshot.
       if (path === "/api/admin/courses/qa" && request.method === "GET") return courseQa(env, url.searchParams.get("id") || "", url.searchParams.get("tee"), url.searchParams.get("live") === "1");
       if (path === "/api/admin/courses/scan" && request.method === "POST") return readCourseCard(env, request, ctx);
-      if (path === "/api/admin/courses/access") return handleCourseAccessAdmin(request, env, { catalog: (p, b) => catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }) }, adm.actor); // which clubs may change this course (worker/courseAccess.ts)
+      if (path === "/api/admin/courses/access") return handleCourseAccessAdmin(request, { catalog: (p, b) => catalog(env).fetch(`https://do/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }) }, adm.actor); // which clubs may change this course (worker/courseAccess.ts)
       // WS-G — course QA: confirm or assign the mapped tee box for one card tee on one hole (or clear it). The
       // coordinate is taken from the SAVED map (a box centroid, or the hole line's start for box -1) — never from
       // the request and never computed from a yardage. Verified card data and played snapshots are untouched.

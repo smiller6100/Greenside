@@ -171,7 +171,7 @@ export class Organization implements DurableObject {
   private bad(msg = "bad") { return Response.json({ ok: false, error: msg }); }
 
   // ---- FACSEC8 — staff revocation: generation bump + durable per-event clean-up intent ----
-  _metaFault = ""; _failMeta = 0; _revHold = false; _revLock: Promise<any> = Promise.resolve();
+  _metaFault = ""; _failMeta = 0; _revHold = false; _metaHold = 0; _revLock: Promise<any> = Promise.resolve();
   // Storage writes that go in the SAME put as the membership change (so they commit or fail together).
   private async staffRevWrites(acct: string, prior: OrgRole | null | undefined, next: OrgRole | null): Promise<Record<string, unknown>> {
     if (!losesManagement(prior, next)) return {};
@@ -181,6 +181,20 @@ export class Organization implements DurableObject {
     const intent: RevIntent = { acct, ref: await staffRef(acct), gen, at: Date.now(), tries: 0, next: Date.now(),
       items: events.map((e) => ({ type: e.type as "league" | "cup", code: String(e.code).toUpperCase(), done: false, tries: 0 })) };
     return { staffGen: genMap, [`staffRev:${acct}:${gen}`]: intent };
+  }
+  // Whoever may no longer keep the club's course (worker/courseAccess.ts): the number goes up in the same put as the membership change, and the
+  // catalog has it before this change is confirmed. If the catalog cannot be reached, nobody can write to it either; the alarm tells it again.
+  private async courseRevWrites(prior: OrgRole | null | undefined, next: OrgRole | null): Promise<Record<string, unknown>> {
+    return can(prior, "editCourse") && !can(next, "editCourse") ? { courseRev: ((await this.ctx.storage.get<number>("courseRev")) || 0) + 1, courseRevTold: false } : {};
+  }
+  private async courseRevTell(tries = 3): Promise<boolean> {
+    if ((await this.ctx.storage.get<boolean>("courseRevTold")) !== false) return true;
+    const rev = (await this.ctx.storage.get<number>("courseRev")) || 0, org = (await this.meta())?.orgId; if (!org || !this.env?.COURSE_CATALOG) return true;
+    for (let i = 0; i < tries; i++) {
+      try { const r: any = await (await this.env.COURSE_CATALOG.get(this.env.COURSE_CATALOG.idFromName("global")).fetch("https://do/courseaccess", { method: "POST", body: JSON.stringify({ op: "staff", org, rev }) })).json();
+        if (r?.ok) { if (((await this.ctx.storage.get<number>("courseRev")) || 0) === rev) await this.ctx.storage.put("courseRevTold", true); return true; } } catch { /* again */ }
+    }
+    const at = Date.now() + 15000, had = await this.ctx.storage.getAlarm(); if (had == null || had > at) await this.ctx.storage.setAlarm(at); return false;
   }
   private async staffRevIntents(): Promise<RevIntent[]> { return [...(await this.ctx.storage.list<RevIntent>({ prefix: "staffRev:" })).values()]; }
   private async staffRevArm(): Promise<void> {
@@ -223,7 +237,7 @@ export class Organization implements DurableObject {
     this._revLock = run.catch(() => {});
     return run;
   }
-  async alarm(): Promise<void> { await this.staffRevRun(); } // FACSEC8: retries survive restarts (alarm is durable)
+  async alarm(): Promise<void> { await this.staffRevRun(); await this.courseRevTell(); } // FACSEC8: retries survive restarts (alarm is durable)
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -288,7 +302,8 @@ export class Organization implements DurableObject {
       }
       if (this.env?.TEST_MODE === "1" && this._failMeta > 0) { this._failMeta--; return Response.json({ ok: false, error: "test-unavailable" }, { status: 500 }); } // FACSEC8 seam
       const gen = ((await this.ctx.storage.get<Record<string, number>>("staffGen")) || {})[id] || 0; // FACSEC8 revocation generation
-      return Response.json({ ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null, gen });
+      if (this.env?.TEST_MODE === "1" && this._metaHold > 0) { const ms = this._metaHold; this._metaHold = 0; const answer = { ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null, gen, courseRev: (await this.ctx.storage.get<number>("courseRev")) || 0 }; await new Promise((r) => setTimeout(r, ms)); return Response.json(answer); } // seam: an answer that was true when it was given
+      return Response.json({ ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null, gen, courseRev: (await this.ctx.storage.get<number>("courseRev")) || 0 });
     }
     // FACSEC8 — Worker-internal (never in the public /api/org/:id/<action> allow-list): run the durable staff-revocation
     // clean-up now and report its honest status; TEST_MODE seams for failure injection.
@@ -296,6 +311,7 @@ export class Organization implements DurableObject {
     if (path.endsWith("/staff-rev-status")) return Response.json({ ok: true, ...intentStatus(await this.staffRevIntents()) });
     if (path.endsWith("/__test_meta_fault") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._metaFault = String(b.mode || ""); return Response.json({ ok: true }); } // P12R3
     if (path.endsWith("/__test_fail_meta") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._failMeta = Number(b.n) || 0; return Response.json({ ok: true }); }
+    if (path.endsWith("/__test_meta_hold") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._metaHold = Number(b.ms) || 0; return Response.json({ ok: true }); }
     if (path.endsWith("/__test_rev_hold") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._revHold = !!b.on; return Response.json({ ok: true }); }
 
     // P15-E — Worker-internal: a list read found an entry whose own object says the event was deleted. Nothing else calls it.
@@ -520,6 +536,8 @@ export class Organization implements DurableObject {
       const invites = (await this.ctx.storage.get<Record<string, { role: OrgRole; expiresAt: number; used: boolean }>>("invites")) || {};
       const inv = invites[String(b.code)];
       if (!inv || inv.used || inv.expiresAt < Date.now()) return this.bad("invalid-or-expired");
+      const had = members[String(b.accountId)], order: OrgRole[] = ["owner", "admin", "manager", "proshop", "viewer"];
+      if (had && order.indexOf(had) <= order.indexOf(inv.role)) return Response.json({ ok: true, role: had, orgId: meta.orgId, name: meta.name }); // already here with as much: opening a link takes nothing away (an owner's own link left the club without one) and is not used up
       members[String(b.accountId)] = inv.role;
       inv.used = true;
       await this.ctx.storage.put("members", members);
@@ -689,8 +707,8 @@ export class Organization implements DurableObject {
       if (targetRole === "owner" && actorRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       if (wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
       delete members[target];
-      await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, targetRole, null)) } as any); // FACSEC8: one atomic batch
-      await this.staffRevArm();
+      await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, targetRole, null)), ...(await this.courseRevWrites(targetRole, null)) } as any); // FACSEC8: one atomic batch
+      await this.staffRevArm(); await this.courseRevTell();
       return Response.json({ ok: true });
     }
 
@@ -707,8 +725,8 @@ export class Organization implements DurableObject {
       // Demoting an owner must not drop the last one.
       if (currentRole === "owner" && newRole !== "owner" && wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
       members[target] = newRole;
-      await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, currentRole, newRole)) } as any); // FACSEC8: one atomic batch
-      await this.staffRevArm();
+      await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, currentRole, newRole)), ...(await this.courseRevWrites(currentRole, newRole)) } as any); // FACSEC8: one atomic batch
+      await this.staffRevArm(); await this.courseRevTell();
       return Response.json({ ok: true });
     }
 

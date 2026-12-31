@@ -50,13 +50,13 @@ export function publicOwner(o: CompOwner): { kind: "golfer" | "facility"; facili
 }
 
 // The live staff membership of an account in a facility (authoritative, read from the Org DO on every call; no cache).
-export type FacilityMember = { role: OrgRole | null; env: string; name?: string };
+export type FacilityMember = { role: OrgRole | null; env: string; name?: string; /** the club's latest staff change that took course editing away (worker/courseAccess.ts) */ courseRev?: number };
 export async function facilityMember(env: any, facilityId: string, accountId: string): Promise<FacilityMember | null> {
   if (!env?.ORG || !ORG_ID_RE.test(facilityId) || !accountId) return null;
   try {
     const m: any = await (await env.ORG.get(env.ORG.idFromName(facilityId)).fetch(`https://do/meta?accountId=${encodeURIComponent(accountId)}`)).json();
     if (!m || !m.ok) return null;
-    return { role: (m.role || null) as OrgRole | null, env: String(m.env || "prod"), name: m.name ? String(m.name) : undefined };
+    return { role: (m.role || null) as OrgRole | null, env: String(m.env || "prod"), name: m.name ? String(m.name) : undefined, courseRev: Number(m.courseRev) || 0 };
   } catch { return null; }
 }
 
