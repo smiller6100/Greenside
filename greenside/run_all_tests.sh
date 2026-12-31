@@ -196,6 +196,7 @@ bundle src/lib/courseSetup.ts       worker/coursesetup_bundle.mjs
 bundle src/lib/cardScope.ts         worker/cardscope_bundle.mjs
 bundle src/lib/courseReady.ts       worker/courseready_bundle.mjs
 bundle src/lib/clubCard.ts          worker/clubcard_bundle.mjs
+bundle tools/courses/assemble.ts   worker/assemble_bundle.mjs --platform=node
 bundle src/lib/cardLevel.ts         worker/cardlevel_bundle.mjs
 bundle worker/cardValidate.ts        worker/cardvalidate_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
@@ -532,6 +533,7 @@ run "A photographed scorecard: every value read or unknown; link code; map cards
 run "Course authority: GS2, a linked club's owner and administrators, nobody else; access ends at once" "node" worker/course_access_test.mjs
 run "Scorecard rows: a tee's own, the women's, two printed values, pairs of nines; 19 club cards" "node" worker/card_scope_test.mjs
 run "Prepared courses: preview, one record each, nothing written over, taken back" "node" worker/course_package_test.mjs
+run "Course packages made from a reading: only what is certain, the rest asked" "node" worker/course_assemble_test.mjs
 run "P13 upgrade from the live build, rollback and forward again" "node" worker/p13_upgrade_test.mjs
 run "P13 privacy across upgrade, the prepared rollback and forward recovery" "node" worker/p13_rollback_test.mjs
 run "P14 Ryder Cup golfers without a handicap" "node" worker/p14_cuphcp_test.mjs

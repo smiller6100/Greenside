@@ -5,21 +5,22 @@
 //   done      it already holds all of this card            kept      its scorecard was verified by a person: never written over
 //   differs   something it holds says otherwise: every     look      a course that may be the same one: a person says so first
 //             difference is shown and a person chooses     clash     its names and numbers lead to different records: reconciliation settles it
+//   check     software read it and nobody compared it with the club's card yet: it can only go in as an unfinished scorecard, for a person to save
 //   working   somebody has an unfinished scorecard there   archived  an administrator took it away                held   the card itself has an open question
 //
 // MISSING is not CONTRADICTORY. A value GS2 does not have is filled; a value it has is never replaced without a person who saw both; a value the club's
 // card does not print (a rating somebody added) stays. That goes for pars, stroke indexes, yardages, a women's row, both values of a box that prints two,
 // ratings (of the tee, of two nines, of nine holes played twice) and printed totals alike.
 import { validateCard, type CardIssue } from "./cardValidate";
-import { clubCard, clubKey, type ClubCard } from "../src/lib/clubCard";
+import { clubCard, clubKey, type Ask, type ClubCard } from "../src/lib/clubCard";
 import { cardLevel } from "../src/lib/cardLevel";
 import { kmApart } from "../src/lib/courseAlias";
 
-export type PackAct = "add" | "card" | "done" | "kept" | "differs" | "look" | "clash" | "working" | "archived" | "held";
+export type PackAct = "add" | "card" | "done" | "kept" | "differs" | "look" | "clash" | "working" | "archived" | "held" | "check";
 /** One value GS2 has and the club's card contradicts. */
 export type Diff = { tee: string; what: string; hole?: string; have: string; club: string };
 export type HaveCourse = { id: string; name: string; where: string; lat: number | null; lng: number | null; holes: any[]; tees: any[]; defaultTee: string | null; unit?: string | null; verified: boolean; provenance: string | null; archived: boolean; draft: boolean; version: number; plays: number; maps: number;
-  /** every number it is known by, its merged records' included: "osm:w123", "gca:456"; and "pkg:<key>" once a prepared card was written to it */ ids: string[]; /** an administrator's unfinished scorecard */ unfinished?: { by: string; at: number } | null };
+  /** every number it is known by, its merged records' included: "osm:w123", "gca:456"; and "pkg:<key>" once a prepared card was written to it */ ids: string[]; /** an administrator's unfinished scorecard */ unfinished?: { by: string; at: number; from?: string } | null };
 export type PackPlan = { key: string; act: PackAct; name: string; say: string; id?: string; near?: { id: string; name: string }; records?: { id: string; name: string }[]; why?: string; diff?: Diff[]; adds?: string[]; keepsMap?: boolean; /** its card has a question golfers cannot answer for the whole course: it goes in as a draft */ waits?: boolean; level: string; missing: string[] };
 
 const flat = (s: unknown) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -89,15 +90,25 @@ export function planCourse(c: ClubCard, have: HaveCourse[], same?: string | null
     if (it.archived) return seal({ ...b, act: "archived", say: "It was archived. Restore it first." }, it);
     if (fine) return seal({ ...b, act: "done", say: it.draft ? "In GS2, not published." : "In GS2 with this scorecard." }, it);
     if (it.verified) return seal({ ...b, act: "kept", say: "Its verified scorecard stays.", diff: d, adds: m.adds }, it);
+    if (it.unfinished && c.by === "reader" && it.unfinished.from === c.url.slice(0, 200)) return seal({ ...b, act: "working", say: "Its scorecard waits to be compared with the club's own.", diff: d }, it);
     if (it.unfinished) return seal({ ...b, act: "working", say: "Somebody has an unfinished scorecard there. Save or discard it first.", diff: d }, it);
+    if (c.by === "reader") return seal({ ...b, waits: true, act: c.hold ? "held" : "check", say: c.hold || readBy(c), diff: d, adds: m.adds }, it);
     if (c.hold || bad.length || open.length) return seal({ ...b, act: "held", say: c.hold || held(bad, open), diff: d }, it);
     if (n) return seal({ ...b, act: "differs", say: `In GS2 with another scorecard: ${n} value${n > 1 ? "s" : ""} differ${n > 1 ? "" : "s"}.`, diff: d, adds: m.adds }, it);
     return seal({ ...b, act: "card", say: it.holes.length ? "In GS2. The club's scorecard fills in what is missing." : "In GS2 without a scorecard.", adds: m.adds }, it); }
   const mineW = own(c.name), close = have.filter((x) => !x.archived).map((x) => ({ x, d: km(x) })).filter(({ x, d }) => (c.course && flat(x.name).startsWith(flat(c.name.split(" \u2014 ")[0])) && flat(x.name) !== flat(c.name.split(" \u2014 ")[0]) ? false : d == null ? flat(x.name) === flat(c.name) : d < 0.6 || (d < 8 && own(x.name).some((w) => mineW.includes(w))))).sort((a, b) => (a.d ?? 0) - (b.d ?? 0))[0];
+  if (c.by === "reader" && !c.hold) return close ? seal({ ...base, waits: true, act: "look", why: "near", near: brief(close.x), say: nearBy(close) }, close.x) : seal({ ...base, waits: true, act: "check", say: readBy(c) });
   if (c.hold || iss.length || open.length) return seal({ ...base, act: "held", say: c.hold || held(iss, open) });
-  if (close) return seal({ ...base, act: "look", why: "near", near: brief(close.x), say: `${close.x.name} is ${close.d == null ? "in GS2 without a place" : close.d < 0.6 ? "at the same place" : `${close.d.toFixed(1)} km away`}. Is it the same course?` }, close.x);
+  if (close) return seal({ ...base, act: "look", why: "near", near: brief(close.x), say: nearBy(close) }, close.x);
   return seal({ ...base, act: "add", say: base.waits ? `Not in GS2. ${base.missing[0]}` : "Not in GS2." });
 }
+const nearBy = (c: { x: HaveCourse; d: number | null }) => `${c.x.name} is ${c.d == null ? "in GS2 without a place" : c.d < 0.6 ? "at the same place" : `${c.d.toFixed(1)} km away`}. Is it the same course?`;
+const readBy = (c: ClubCard) => { const n = c.ask?.length || 0; return `Read by software${n ? `, ${n} question${n > 1 ? "s" : ""}` : ""}. Compare it with the club's card.`; };
 const held = (iss: CardIssue[], open: string[]) => (open.length ? "A row of the scorecard has no tee of its own yet." : `The scorecard cannot be stored: ${WORDS[iss[0].code] || iss[0].code}${iss[0].hole ? ` on hole ${iss[0].hole}` : ""}.`);
+/** The questions of a reader, as they are kept beside an unfinished scorecard: only these fields, each short, at most 300. */
+export function asked(l: unknown): Ask[] {
+  const t = (v: any, n: number) => (typeof v === "string" && v ? v.slice(0, n) : undefined);
+  return (Array.isArray(l) ? l : []).slice(0, 300).flatMap((a: any) => { const what = t(a?.what, 12); if (!what) return []; const o: any = { layout: t(a.layout, 40), tee: t(a.tee, 40), row: t(a.row, 60), hole: Number.isInteger(a.hole) && a.hole > 0 && a.hole <= 36 ? a.hole : undefined, what, read: t(a.read, 120), why: t(a.why, 120) }; for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k]; return [o]; });
+}
 /** Names one exact state of anything that can be written down (cyrb53): a prepared card, or everything a person was shown before they agreed. */
 export function mark(v: any): string { const s = JSON.stringify(v); let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36); }

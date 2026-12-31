@@ -5986,6 +5986,11 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 button.cda-tile { cursor: pointer; }
 .cda-tile b { font-size: 26px; line-height: 1; font-weight: 750; font-variant-numeric: tabular-nums; }
 .cda-tile span { font-size: 13px; line-height: 1.3; color: var(--mut); font-weight: 600; padding-right: 14px; }
+.stw-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.stw-steps button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 68px; padding: 10px 12px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+.stw-steps b { font-size: 21px; line-height: 1.05; font-weight: 750; font-variant-numeric: tabular-nums; } .stw-steps span { font-size: 12.5px; line-height: 1.25; font-weight: 600; color: var(--mut); }
+@media (max-width: 640px) { .stw-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .stw-steps button { flex-direction: row; align-items: center; gap: 9px; min-height: 46px; padding: 6px 11px; } .stw-steps b { font-size: 18px; } }
+.stw-steps .warn b { color: var(--warn); } .stw-steps .on { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); } .stw-steps .on span { color: var(--ink); } .stw-steps button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .cda-tile-go { position: absolute; right: 9px; top: 12px; color: var(--mut); }
 .cda-tile.warn b { color: var(--warn); } .cda-tile.bad b { color: var(--error); }
 .cda-search { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 8px 0 13px; border: 1.5px solid var(--line); border-radius: 13px; background: var(--card); color: var(--mut); }
@@ -7212,6 +7217,7 @@ button.sim-cell { cursor: pointer; }
 .sce-acts button { min-height: 44px; }
 .sce-note { display: flex; gap: 8px; margin: 0; font-size: 14px; color: var(--ink); }
 .sce-note svg { flex: none; margin-top: 2px; }
+.sce-asks { display: grid; gap: 8px; } .sce-asks summary { min-height: 44px; display: flex; align-items: center; font-weight: 650; cursor: pointer; } .sce-asks ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .sce-note.bad { color: color-mix(in srgb, var(--error) 72%, var(--ink)); }
 .sce-note.ok { color: color-mix(in srgb, var(--success) 72%, var(--ink)); }
 .mc-extra-d > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; font-weight: 650; color: var(--mut); }

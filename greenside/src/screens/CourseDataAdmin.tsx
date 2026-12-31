@@ -46,7 +46,7 @@ const FILTERS: [string, string, (c: Row) => boolean][] = [
 ];
 const parse = () => { const h = location.hash.replace(/^#\/admin\/?/, ""); const [p, q] = h.split("?"); const seg = p.split("/").filter(Boolean); const qs = new URLSearchParams(q || "");
   // P12R3 — deep link to a hole: #/admin/course/<id>/map?layout=<layout>&hole=<n>&issue=<code>&msg=<text>
-  const hole = Number(qs.get("hole")); const link = qs.has("hole") || qs.has("issue") || qs.has("layout") || qs.has("msg") ? { layout: qs.get("layout") || null, hole: Number.isInteger(hole) && hole >= 1 && hole <= 36 ? hole : null, issue: qs.get("issue"), msg: qs.get("msg") } : null;
+  const hole = Number(qs.get("hole")); const link = qs.has("hole") || qs.has("issue") || qs.has("layout") || qs.has("msg") ? { layout: qs.get("layout") || null, hole: Number.isInteger(hole) && hole >= 1 && hole <= 36 ? hole : null, tee: qs.get("tee"), issue: qs.get("issue"), msg: qs.get("msg") } : null;
   // where the course was opened from: Back returns there, and a state's list goes on to its next course
   const fq = qs.get("from") || "", mc = /^mapping(?:\.([a-z-]{1,20}))?$/.exec(fq), st = /^state\.([a-z]{2})$/.exec(fq);
   const from: From = mc ? { to: `review${mc[1] ? `?view=${mc[1]}` : ""}`, label: "Needs Review" } : st ? { to: `imports?state=${st[1]}`, label: "Statewide Imports", state: st[1] } : fq === "find" ? { to: "", label: "Find a Course" } : null;

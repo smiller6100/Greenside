@@ -18,6 +18,7 @@ import { Check, AlertTriangle, Plus, ShieldCheck, ScanLine } from "lucide-react"
 import { readScorecard } from "../../lib/scorecardFile";
 import { authHeaders } from "../../lib/account";
 import { askText, askConfirm } from "../ui/ask9";
+import type { Ask } from "../../lib/clubCard";
 import { holeOfLayout, normNine } from "../../lib/playedLayout";
 import { rowGroups } from "../../lib/cardScope";
 import { cardLevel, siState, CARD_LEVEL_LABEL, type CardLevel } from "../../lib/cardLevel";
@@ -31,21 +32,22 @@ const TONE: Record<CardLevel, string> = { verified: "ok", complete: "ok", usable
 const FIELD: Record<string, string> = { par: "par", si: "stroke index", yards: "yards", unit: "distances in" };
 
 // A GS2 administrator uses it with `adminKey`; a club that may edit this course with `club` (Course Management). The server decides both, every time.
-export default function ScorecardEditor({ d, id, adminKey, club, onDone, at }: { club?: string; at?: { layout?: string | null; hole?: number | null } | null; d: any; id: string; adminKey?: string; onDone: () => void }) {
+export default function ScorecardEditor({ d, id, adminKey, club, onDone, at }: { club?: string; at?: { layout?: string | null; hole?: number | null; tee?: string | null } | null; d: any; id: string; adminKey?: string; onDone: () => void }) {
   const src: Card = useMemo(() => ({ holes: d.cardFull?.holes || [], tees: d.cardFull?.tees || [], defaultTee: d.cardFull?.defaultTee || null }), [d]);
   const [c, setC] = useState<Card>(src);
   const [tee, setTee] = useState<string>(src.defaultTee && src.tees.some((t) => t.name === src.defaultTee) ? src.defaultTee! : src.tees[0]?.name || "");
   const [who, setWho] = useState<Record<string, boolean>>({}), [women, setWomen] = useState(false), [rated, setRated] = useState("tee"); // which other tees follow; the women's row; what the ratings are printed for
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [asks, setAsks] = useState<Ask[]>([]); // what software could not be certain of, when it read this card
+  const hint = (h: H, what: string, name?: string) => { const a = asks.find((x) => x.hole === h.num && x.what === what && (!x.layout || normNine(x.layout) === normNine(h.nine)) && (!name || !x.tee || x.tee === name)); return a ? (a.read ? `${a.read}?` : "?") : undefined; };
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [kind, setKind] = useState<"18" | "9" | "nines">("18"), [reading, setReading] = useState(false), [from, setFrom] = useState(""), fileIn = useRef<HTMLInputElement>(null);
   const [wide, setWide] = useState(() => window.innerWidth >= 900); useEffect(() => { const on = () => setWide(window.innerWidth >= 900); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on); }, []);
   const kept = useRef(""), [draftAt, setDraftAt] = useState(0), [oldDraft, setOldDraft] = useState<any>(null), base = club ? `/api/org/${encodeURIComponent(club)}/course-data/${encodeURIComponent(id)}` : "/api/admin/courses", who0 = (): Record<string, string> => (club ? authHeaders() : { "x-admin-key": adminKey || "" }) as Record<string, string>, send = (what: string, body: any): Promise<any> => fetch(`${base}/${what}`, { method: "POST", headers: { ...who0(), "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null), putDraft = (body: any): Promise<any> => send("carddraft", { id, ...body });
-  useEffect(() => { const w = d.cardDraft; setC(src); setTee((t) => (src.tees.some((x) => x.name === t) ? t : src.defaultTee && src.tees.some((x) => x.name === src.defaultTee) ? src.defaultTee! : src.tees[0]?.name || "")); setWho({}); setWomen(false); setRated("tee"); setFrom("");
+  useEffect(() => { const w = d.cardDraft; setC(src); setTee((t) => (src.tees.some((x) => x.name === t) ? t : src.defaultTee && src.tees.some((x) => x.name === src.defaultTee) ? src.defaultTee! : src.tees[0]?.name || "")); setWho({}); setWomen(false); setRated("tee"); setFrom(""); setAsks([]);
     kept.current = ""; setDraftAt(0); setOldDraft(null); if (!w || !Array.isArray(w.holes)) return; // an unfinished card: carried on where it was left, or offered when the scorecard has changed since
     if (Number(w.baseVersion) === Number(d.version)) take(w); else setOldDraft(w);
   }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
-  const take = (w: any) => { const x: Card = { holes: w.holes, tees: w.tees || [], defaultTee: w.defaultTee || null }; kept.current = JSON.stringify(x); setC(x); setTee(x.defaultTee && x.tees.some((q) => q.name === x.defaultTee) ? x.defaultTee! : x.tees[0]?.name || ""); setFrom(w.from || ""); setDraftAt(Number(w.at) || 1); setOldDraft(null); };
+  const take = (w: any) => { const x: Card = { holes: w.holes, tees: w.tees || [], defaultTee: w.defaultTee || null }; kept.current = JSON.stringify(x); setC(x); setAsks(Array.isArray(w.ask) ? w.ask : []); setTee(at?.tee && x.tees.some((q) => q.name === at.tee) ? at.tee : x.defaultTee && x.tees.some((q) => q.name === x.defaultTee) ? x.defaultTee! : x.tees[0]?.name || ""); setFrom(w.from || ""); setDraftAt(Number(w.at) || 1); setOldDraft(null); };
   const t = c.tees.find((x) => x.name === tee) || null;
   const F = (h: H | undefined, f: "par" | "si"): number | null => h?.byCat?.F?.[f] ?? null;
   const rowOf = (h: H): H => { const th = t?.holes?.find((x) => k(x) === k(h)); return { num: h.num, nine: h.nine ?? null, par: (th ? th.par : h.par) ?? null, si: (th ? th.si : h.si) ?? null, yards: t ? th?.yards ?? null : h.yards ?? null, alt: (th ? th.alt : h.alt) ?? null, byCat: th?.byCat }; };
@@ -99,7 +101,7 @@ export default function ScorecardEditor({ d, id, adminKey, club, onDone, at }: {
   const emptied = grew ? [] : c.holes.filter((h) => (["par", "si", "yards"] as const).some((f) => (f === "yards" || !women) && old(h, f) != null && rowOf(h)[f] == null)).map((h) => h.num), halfW = c.tees.filter((x) => { const n = (x.holes || []).filter((h) => F(h, "si") != null).length; return n > 0 && n < c.holes.length; }).map((x) => x.name);
   // Every change is kept as a draft a moment later; back to the stored card, the draft goes.
   useEffect(() => { const now = JSON.stringify(c); if (busy || (!touched && !kept.current) || now === kept.current || !c.holes.length) return;
-    const t = setTimeout(() => { if (!touched) { kept.current = ""; setDraftAt(0); void putDraft({ op: "discard" }); return; } void putDraft({ op: "save", baseVersion: d.version, card: { ...c, from } }).then((r) => { if (r?.ok) { kept.current = now; setDraftAt(r.at); } }); }, 800);
+    const t = setTimeout(() => { if (!touched) { kept.current = ""; setDraftAt(0); void putDraft({ op: "discard" }); return; } void putDraft({ op: "save", baseVersion: d.version, card: { ...c, from, ...(asks.length ? { ask: asks } : {}) } }).then((r) => { if (r?.ok) { kept.current = now; setDraftAt(r.at); } }); }, 800);
     return () => clearTimeout(t); }, [c, touched, busy, from]); // eslint-disable-line react-hooks/exhaustive-deps
   const holesChanged = new Set(edits.map((e) => `${e.nine || ""}#${e.num}`)).size;
   const lvl = cardLevel({ holes: src.holes, tees: src.tees, verified: !!d.course?.verified, status: d.trust?.status, doubt: (d.trust?.holes || []).filter((h: any) => h.status === "suspect").map((h: any) => h.num), scan: d.scanIssues || 0 });
@@ -160,13 +162,14 @@ export default function ScorecardEditor({ d, id, adminKey, club, onDone, at }: {
     } catch (e: any) { setMsg({ ok: false, text: e?.message === "busy" ? "Too many scorecards were read just now. Try again in a few minutes." : "That could not be read. Try a flatter, brighter picture, or type the scorecard in." }); } finally { setReading(false); } };
   const pick = <><input ref={fileIn} type="file" accept="image/*,application/pdf" hidden aria-label="Scorecard photo or PDF" data-testid="card-file" onChange={(e) => void scan(e.target.files?.[0])} /><button className="ghostbtn" disabled={reading || busy} onClick={() => fileIn.current?.click()}><ScanLine size={16} aria-hidden /> {reading ? "Reading…" : "Photo or PDF"}</button></>;
   const nines = [...new Set(c.holes.map((h) => h.nine || ""))];
+  const apart = asks.filter((a) => !a.hole);
   const lab = (h: H) => `Hole ${h.num}${h.nine ? ` ${h.nine}` : ""}`;
-  const idx = (h: H) => { const r = rowOf(h), v = women ? F(r, "si") : r.si ?? null; return <input className={v !== (old(h, "si") ?? null) ? "ch" : ""} inputMode="numeric" value={v ?? ""} placeholder={women && r.si ? String(r.si) : undefined} aria-label={`${lab(h)} ${women ? "women's " : ""}stroke index`} onChange={(e) => { const x = Number(e.target.value.replace(/\D/g, "")); if (x <= 18) set(h, "si", x > 0 ? x : null); }} />; };
+  const idx = (h: H) => { const r = rowOf(h), v = women ? F(r, "si") : r.si ?? null; return <input className={v !== (old(h, "si") ?? null) ? "ch" : ""} inputMode="numeric" value={v ?? ""} placeholder={women && r.si ? String(r.si) : hint(h, "handicap")} aria-label={`${lab(h)} ${women ? "women's " : ""}stroke index`} onChange={(e) => { const x = Number(e.target.value.replace(/\D/g, "")); if (x <= 18) set(h, "si", x > 0 ? x : null); }} />; };
   const yds = (h: H, name?: string) => { const other = name != null && name !== tee, th = c.tees.find((x) => x.name === (name ?? tee))?.holes?.find((q) => k(q) === k(h)), v = other ? teeYards(name!, h) : rowOf(h).yards ?? null, was = other ? oldYards(name!, h) : old(h, "yards");
-    return <YardBox v={v} alt={(t ? th?.alt : h.alt)?.yards} ch={(v ?? null) !== (was ?? null)} label={`${lab(h)} ${name && cols.length > 1 && other ? `${name} ` : ""}yards`} put={(x, l) => (other ? setYards(name!, h, x, l) : set(h, "yards", x, l))} />; };
+    return <YardBox v={v} alt={(t ? th?.alt : h.alt)?.yards} ch={(v ?? null) !== (was ?? null)} hint={hint(h, "yards", name ?? tee)} label={`${lab(h)} ${name && cols.length > 1 && other ? `${name} ` : ""}yards`} put={(x, l) => (other ? setYards(name!, h, x, l) : set(h, "yards", x, l))} />; };
   // "4/5": both pars as the card prints them. The par stays open until the one that is played is chosen.
   const parBox = (h: H) => { const r = rowOf(h), w = women, v = w ? F(r, "par") : r.par ?? null, alt = w ? undefined : r.alt?.par, ch = v !== (old(h, "par") ?? null), open = v == null && !!alt; return <select className={[ch ? "ch" : "", open ? "open" : ""].join(" ").trim()} aria-label={`${lab(h)} ${w ? "women's " : ""}par`} title={alt ? `Printed ${alt.join("/")}` : undefined} value={open ? alt!.join("/") : v ?? ""} onChange={(e) => { const l = e.target.value.split("/").map(Number); if (l.length > 1) set(h, "par", null, l); else set(h, "par", l[0] || null); }}>
-    {(v == null && !open) || w ? <option value="">{w && r.par ? `(${r.par})` : "\u2014"}</option> : null}{[3, 4, 5, 6].map((p) => <option key={p} value={p}>{p}</option>)}{w ? null : [...new Set(["3/4", "4/5", "5/6", ...(alt ? [alt.join("/")] : [])])].filter((x) => !alt || x === alt.join("/") || x.split("/").sort().join() !== [...alt].sort().join()).map((x) => <option key={x} value={x}>{x}</option>)}</select>; };
+    {(v == null && !open) || w ? <option value="">{w && r.par ? `(${r.par})` : hint(h, "par") || "\u2014"}</option> : null}{[3, 4, 5, 6].map((p) => <option key={p} value={p}>{p}</option>)}{w ? null : [...new Set(["3/4", "4/5", "5/6", ...(alt ? [alt.join("/")] : [])])].filter((x) => !alt || x === alt.join("/") || x.split("/").sort().join() !== [...alt].sort().join()).map((x) => <option key={x} value={x}>{x}</option>)}</select>; };
   const sum = (l: (number | null | undefined)[]) => (l.length && l.every((v) => Number(v) > 0) ? l.reduce((a: number, v) => a + Number(v), 0) : null), cols = wide && c.tees.length > 1 ? c.tees.map((x) => x.name) : [tee], anyW = c.tees.some((x) => (x.holes || []).some((h) => h.byCat?.F)), brk = (n: string) => n.replace(/\//g, "/\u200b");
   const rIn = (x: T, f: "rating" | "slope", w: boolean) => { const v = rate(x, f, w), was = rate(src.tees.find((q) => q.name === x.name), f, w); return <input key={`${x.name}${f}${w}${part}${was}${draftAt ? "d" : ""}`} className={v !== was ? "ch" : ""} inputMode="decimal" defaultValue={v == null ? "" : f === "rating" ? v.toFixed(1) : v} aria-label={`${x.name} ${w ? "women's " : ""}${f}`} onBlur={(e) => { const n = Number(e.target.value.replace(",", ".")); const next = e.target.value.trim() && Number.isFinite(n) && n > 0 ? (f === "slope" ? Math.round(n) : Math.round(n * 10) / 10) : null; e.target.value = next == null ? "" : f === "rating" ? next.toFixed(1) : String(next); if (next !== v) setRate(x.name, f, w, next); }} />; };
   const stood = src.tees.find((x) => x.name === tee)?.holes || [], missingYards = !!t && c.holes.some((h) => !n0(rowOf(h).yards) && !stood.some((q) => k(q) === k(h) && !n0(q.yards))); // (a hole that never had one does not stop another change)
@@ -175,6 +178,8 @@ export default function ScorecardEditor({ d, id, adminKey, club, onDone, at }: {
       <div className="sce-top"><span className={`cda-chip ${TONE[lvl.level]}`} data-testid="card-level" data-level={lvl.level}>{CARD_LEVEL_LABEL[lvl.level]}</span>
         {lvl.level === "verified" ? <span className="sce-say" data-testid="card-say">{open.length ? `Confirmed, except ${listed(open)}, corrected since.` : d.checked ? "Compared with the course's own scorecard." : "Marked verified earlier."}</span> : lvl.level === "complete" ? <span className="sce-say">Nothing looks wrong. Compare it with the printed card, then mark it verified.</span> : null}</div>
       {lvl.missing.length > 0 && <ul className="sce-todo" data-testid="card-todo">{lvl.missing.slice(0, 6).map((m) => <li key={m}>{lvl.level === "attention" ? <AlertTriangle size={15} aria-hidden /> : null}<span>{m}</span></li>)}</ul>}
+      {asks.length > 0 && <div className="sce-asks" data-testid="card-asks"><p className="sce-note"><span>Read by software. Compare every value with {/^https?:/.test(from) ? <a className="cda-link" href={from} target="_blank" rel="noreferrer">the club's scorecard</a> : "the club's scorecard"}.</span></p>
+        {apart.length > 0 && <details><summary>Not placed: {apart.length}</summary><ul>{apart.map((a, i) => <li key={i}><b>{[a.layout, a.tee || a.row, a.what].filter(Boolean).join(", ")}</b>{a.read ? ` ${a.read}` : ""}{a.why ? `. ${a.why.replace(/^./, (x) => x.toUpperCase())}` : ""}</li>)}</ul></details>}</div>}
       {!c.holes.length ? (
         <>
           <div className="sce-tees" role="group" aria-label="Holes">{([["18", "18 holes"], ["9", "9 holes"], ["nines", "Nines"]] as const).map(([v, l]) => <button key={v} className={kind === v ? "on" : ""} aria-pressed={kind === v} onClick={() => setKind(v)}>{l}</button>)}</div>
@@ -225,8 +230,8 @@ export default function ScorecardEditor({ d, id, adminKey, club, onDone, at }: {
 }
 
 /** One yardage box. "502/613" is typed as the card prints it: the first is played, both are kept. */
-function YardBox({ v, alt, ch, label, put }: { v: number | null; alt?: number[] | null; ch: boolean; label: string; put: (v: number | null, alt?: number[]) => void }) {
+function YardBox({ v, alt, ch, label, hint, put }: { v: number | null; alt?: number[] | null; ch: boolean; label: string; hint?: string; put: (v: number | null, alt?: number[]) => void }) {
   const [typed, setTyped] = useState<string | null>(null), shown = alt && alt.length > 1 && v != null && alt.includes(v) ? alt.join("/") : v == null ? "" : String(v);
-  return <input className={[ch ? "ch" : "", (typed ?? shown).includes("/") ? "two" : ""].join(" ").trim()} inputMode="decimal" value={typed ?? shown} aria-label={label} onBlur={() => setTyped(null)}
+  return <input className={[ch ? "ch" : "", (typed ?? shown).includes("/") ? "two" : ""].join(" ").trim()} inputMode="decimal" value={typed ?? shown} placeholder={hint} aria-label={label} onBlur={() => setTyped(null)}
     onChange={(e) => { const s = e.target.value.replace(/[^\d/]/g, ""), l = s.split("/").filter(Boolean).map(Number); if (l.some((x) => x > 900) || l.length > 2) return; setTyped(s.includes("/") ? s : null); if (l.length === 2 && l.every((x) => x >= 50) && l[0] !== l[1]) put(l[0], l); else if (!s.includes("/")) put(l[0] || null); }} />;
 }

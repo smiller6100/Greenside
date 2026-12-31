@@ -17,7 +17,7 @@ Every row carries: kind, label, values, printed out/in/total, `from` (document, 
   one-method  read once, nothing to check it with         conflict    A and B differ, or the sum is not the printed total: a person looks
 """
 import argparse, gzip, hashlib, io, json, math, re, sqlite3, statistics as st, subprocess, sys, tempfile, time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -445,24 +445,31 @@ COMMON = set("golf course courses club country park municipal county city the of
 words_of = lambda s: set(re.findall(r"[a-z0-9]{3,}", s.lower())) - COMMON
 
 
+PLAIN = set("the of at and golf course courses club country gc cc".split())
+glue = lambda t: re.sub(r"[^a-z]", "", t.lower())
+one_word = lambda name: glue("".join(w for w in re.findall(r"[a-z]{2,}", name.lower()) if w not in PLAIN))
+def joined(name, text):
+    """The whole name, however it is divided: "Fox Creek" in "foxcreekscorecard.jpg", "Idylwyld" in "Idyl-Wyld-2014.jpg". Short names say too little."""
+    return len(n := one_word(name)) >= 7 and n in glue(text)
+
+
 def whose(text, own, others):
     """A site with several courses links to all their cards from every page. The name of another of its courses that the words of a document give, and not
     this course's name: that document is the other one's. None when nothing says so."""
     t = words_of(re.sub(r"([a-z])([A-Z])", r"\1 \2", text)); mine = words_of(own)
-    if mine & t: return None
-    return next((o for o in others if (words_of(o) - mine) & t), None)
+    if mine & t or joined(own, text): return None
+    return next((o for o in others if (words_of(o) - mine) & t or joined(o, text) and one_word(o) not in one_word(own)), None)
 
 
-PLAIN = set("the of at and golf course courses club country gc cc".split())
 def says(d, own, others, about=""):
     """Does something say that this document is the card of `own`, on a site that several courses share? The file's name or the words of its link name it; or the
-    card's own words do and name none of the others (a card may list all its sister courses). "Lake Park" is only ordinary words: then the whole name has to stand in the file's."""
-    mine = words_of(own); file = called(d["name"]); glue = lambda s: re.sub(r"[^a-z]", "", s.lower()); name = [w for w in re.findall(r"[a-z]{3,}", own.lower()) if w not in PLAIN]
-    for w in (glue("".join(w for w in name if w in mine)), glue("".join(name))):
-        if len(w) >= 7 and w in glue(urlparse(d["name"]).path.rsplit("/", 1)[-1]): return True
+    card's own words do and name none of the others (a card may list all its sister courses). A file named after two of them holds two cards. "Lake Park" is only ordinary words: then the whole name has to stand in the file's."""
+    mine = words_of(own); file = called(d["name"]); last = urlparse(d["name"]).path.rsplit("/", 1)[-1]; name = [w for w in re.findall(r"[a-z]{3,}", own.lower()) if w not in PLAIN]
     theirs = set().union(*(words_of(o) for o in others)) - mine if others else set(); split = lambda s: words_of(re.sub(r"([a-z])([A-Z])", r"\1 \2", s))
+    if split(file) & theirs or any(joined(o, last) and one_word(o) not in one_word(own) for o in others): return False
+    if joined(own, last) or len(w := glue("".join(w for w in name if w in mine))) >= 7 and w in glue(last): return True
     if mine & split(file): return True
-    if (split(file) | split(about)) & theirs or not mine: return False
+    if split(about) & theirs or not mine: return False
     if mine & split(about): return True
     return not (words_of(file) - words_of(urlparse(d["name"]).netloc.replace(".", " "))) and bool(mine & set(d["words"])) and not theirs & set(d["words"])
 
@@ -521,11 +528,11 @@ def one_course(docs, holes=None, own="", others=(), read=read_doc, shared=None):
         if not b: continue
         raw = f["raw"] + [{**r, "page": r["page"] + 50} for r in b["raw"]]; rows = G.decide(raw)
         if sum(len(r["holes"]) == 18 for r in rows) > 2: got = [d for d in got if d is not f and d is not b] + [{**f, "raw": raw, "rows": rows, "rates": f["rates"] + b["rates"], "words": f["words"] + b["words"], "also": b["name"]}]
-    ours = [d for d in got if others and mine & set(called(d["name"]).split()) and size(d) > 0]; got.sort(key=lambda d: -size(d)); top = size((ours or got)[0]) if got else 0; got.sort(key=lambda d: (bool(ours) and d not in ours, size(d) < top * 0.7, -(dated.get(d["name"]) or 0) if size(d) >= top * 0.7 else 0, -size(d))); d = got[0] if got else {"name": "", "rows": [], "rates": [], "sha": "", "words": []}; todo, doubt = [], []
+    of_us = lambda d: bool(mine & set(called(d["name"]).split())) or joined(own, urlparse(d["name"]).path.rsplit("/", 1)[-1]); ours = [d for d in got if others and of_us(d) and size(d) > 0]; got.sort(key=lambda d: -size(d)); top = size((ours or got)[0]) if got else 0; got.sort(key=lambda d: (bool(ours) and d not in ours, size(d) < top * 0.7, -(dated.get(d["name"]) or 0) if size(d) >= top * 0.7 else 0, -size(d))); d = got[0] if got else {"name": "", "rows": [], "rates": [], "sha": "", "words": []}; todo, doubt = [], []
     # is it this course's card, and which of its courses?
     said = says(d, own, others, about.get(d["name"], {}).get("words") or "")
     if others and not said: doubt.append("the club's site has several courses and nothing says whose card this is")
-    cards = [d]; others_ = {}; file = lambda x: set(called(x["name"]).split()); elsewhere = lambda x: others and mine & file(d) and file(x) and not mine & file(x)       # a site of several courses: "Grant-26.png" is not a card of Dretzka's
+    cards = [d]; others_ = {}; file = lambda x: set(called(x["name"]).split()); elsewhere = lambda x: others and of_us(d) and file(x) and not of_us(x)       # a site of several courses: "Grant-26.png" is not a card of Dretzka's
     not_ours = [*not_ours, *((x["name"], "another course of the site, by the file's name") for x in got[1:] if elsewhere(x))]; got = [d, *(x for x in got[1:] if not elsewhere(x))] if got else got
     for x in got[1:]:
         both, diff = disagree(d["rows"], x["rows"])
@@ -538,13 +545,16 @@ def one_course(docs, holes=None, own="", others=(), read=read_doc, shared=None):
     if also and not said: doubt.append("the same document was found for " + ", ".join(also) + ": whose card is it?")
     names = [called(x["name"]) for x in cards]
     if len(cards) > 1:
-        if len(set(names)) == len(names) and all(names):
+        if others and not all(of_us(x) for x in cards): cards = [d]; doubt.append("the club's site has cards of several courses, and not every one says whose it is")
+        elif len(set(names)) == len(names) and all(names):
             for x, n in zip(cards, names):
                 for r in x["rows"]: r["layout"] = n.title()
             todo.append("the club has " + str(len(cards)) + " cards with other holes: " + ", ".join(n.title() for n in names) + "; the names come from the files")
         else: cards = [d]; doubt.append("the club has another card with other holes, and nothing says which course is which")
     fronts = {(r["page"], r["block"]) for r in d["rows"] if r["holes"][0] == 1 and r["kind"] == "yards"}
     if len(fronts) > 1: doubt.append(f"{len(fronts)} sets of holes 1 to {'18' if any(len(r['holes']) == 18 for r in d['rows']) else '9'} on one card: which course or nine each is has to be said")
+    twice = [t for t, n in Counter(((r["tee"] or "").lower(), r["holes"][0]) for r in played_twice(d["rows"]) if r["kind"] == "yards" and r["tee"] and not any(q is not r and q["values"] == r["values"] and q["tee"] == r["tee"] for q in d["rows"])).items() if n > 1]
+    if len(twice) > 1 and len(fronts) < 2: doubt.append(f"{len(twice)} tees stand on it twice, each time with other yardages: two sets of holes on one card, and which course each is has to be said")
     for x in cards: x["rows"] = G.addressed(played_twice(x["rows"]))
     rows = [{**r, "from": {"document": x["name"], "sha256": x["sha"], "page": r["page"], "at": r["at"]}} for x in cards for r in x["rows"]]
     if doubt:

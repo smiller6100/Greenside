@@ -147,7 +147,7 @@ SHORT = {"blk": "black", "bla": "black", "blu": "blue", "wht": "white", "whi": "
 def name_of(label):
     """The tee a row's words name: "White 68.9/120" and "WHITE TEE" are White. '' when the words name none."""
     s = re.sub(r"\([^)]*\)", " ", re.sub(r"\d{2}(\.\d)?\s*[/|-]?\s*\d{2,3}(?!\d)|[\d.]+", " ", label)); s = re.sub(r"(?i)\b(tee?s?|yards?|yardage|hole|holes|rating|slope|men'?s?|women'?s?|lad(y|ies)'?s?|hcp|m|w|l)\b", " ", s); s = re.sub(r"(?i)(tees?)\b", " ", s) if any(c in letters(s) for c in COLOURS) else s
-    s = re.sub(r"[^A-Za-z/&\s-]", " ", s); parts = [re.sub(r"\s+", " ", p).strip(" -&") for p in re.split(r"\s*/\s*", s)]; parts = [p for p in parts if len(p) > 1]; return "/".join(" ".join(SHORT.get(x.lower(), x).capitalize() for x in p.split()) for p in parts[:2])
+    s = re.sub(r"[^A-Za-z/&\s-]", " ", s); parts = [re.sub(r"\s+", " ", p).strip(" -&") for p in re.split(r"\s*/\s*", s)]; parts = [p for p in parts if len(p) > 1]; return "/".join(letters(p).capitalize() if letters(p) in COLOURS else " ".join(SHORT.get(x.lower(), x).capitalize() for x in p.split()) for p in parts[:2])  # "G OLD" is Gold
 
 
 def known(n): return bool(n) and all(p.lower() in COLOURS for p in n.split("/"))
