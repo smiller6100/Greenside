@@ -79,6 +79,14 @@ async function run() {
   ok(codes.includes(prodOuting.code), "the matching-env (prod) outing appears on the board");
   ok(!codes.includes(MISM), "a test-env round claiming a prod org is EXCLUDED (environment isolation)");
 
+  // ---- Where a golfer stands is for the staff who run the field, not for the reading role; the whole state of an event only for who runs it ----
+  { const V = await newAccount("Reader"), vi = await J(await post(`/api/org/${org1}/invite`, A, { role: "viewer" })); await post(`/api/org/${org1}/accept`, V, { code: vi.code });
+    const GPS = "ZGPSOUT", hole = { 1: 4 }; await golf.get(golf.idFromName(GPS)).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ outing: true, orgId: org1, env: "prod", lat: 43, lng: -88, players: [{ id: "g1", name: "Gps Golfer", group: "1" }], course: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4 })), scores: { g1: hole }, positions: { g1: { lat: 43.01234, lng: -88.05678, hole: 2, acc: 5, ts: Date.now() } } }) });
+    await orgNs.get(orgNs.idFromName(org1)).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": A.id, "content-type": "application/json" }, body: JSON.stringify({ type: "outing", code: GPS, name: "Located" }) });
+    const run = await (await getBoard(org1, A)).text(), read = await getBoard(org1, V), rt = await read.text();
+    ok(/43\.01234/.test(run), "the staff who run the field see where a golfer is"); ok(read.status === 200 && rt.includes("Located") && !/43\.01234|88\.05678/.test(rt), "the reading role sees the event and the groups, never a coordinate");
+    const bare = (o) => mf.dispatchFetch(`${base}/api/org/${org1}/outing/${GPS}`, { headers: auth(o) }); ok((await bare(V)).status === 403, "the reading role does not get the whole state of an event"); const own = await bare(A), ot = await own.text(); ok(own.status === 200 && !/43\.01234/.test(ot), "and nobody gets coordinates by that address"); }
+
   // ---- No-store: the board response must not be cacheable (defense against stale sensitive state) ----
   ok((await getBoard(org1, A)).headers.get("cache-control") === "no-store", "board responses are marked no-store");
 

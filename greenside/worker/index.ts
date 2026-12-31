@@ -4189,8 +4189,8 @@ const app = {
       const fieldB = computeLiveField(rounds, settingsB, Date.now(), view.rangerSeen || null);
       const intel = { ...intelSummary(rounds as IntelRound[], [...fieldB.groups, ...fieldB.waiting], fieldB.bottlenecks, tv, (rounds0 as any)._dedup || { objects: 0, groups: 0, merged: [] }),
         live: { keys: fieldB.groups.map((g) => g.key), waiting: fieldB.waiting.map((g) => g.key), quiet: fieldB.quiet } };
-      // F3 — never cache or retain a GPS board response across org/account changes.
-      return Response.json(scrubCodes({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: still.keys(view.ranger), seen: still.keys(view.rangerSeen), tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: still.links(view.paceLinks), rounds: clientRounds(rounds), intel }, amap), { headers: { "cache-control": "no-store" } });
+      // F3 — never cache or retain a GPS board response across org/account changes. Where golfers stand is for the people who run the field; the reading role sees the hole.
+      return Response.json(scrubCodes({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: still.keys(view.ranger), seen: still.keys(view.rangerSeen), tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: still.links(view.paceLinks), rounds: can(view.role, "runBoard") ? clientRounds(rounds) : clientRounds(rounds).map((r: any) => ({ ...r, positions: {}, ...(r.state ? { state: { ...r.state, positions: {} } } : {}) })), intel }, amap), { headers: { "cache-control": "no-store" } });
     }
 
     // F-D — PUBLIC clubhouse TV board. Returns ONLY the minimal TvPayload (anonymous tracking number, hole,
@@ -4645,14 +4645,14 @@ const app = {
       const orgId = oview[1], code = oview[2].toUpperCase();
       // Use /meta so we get the org's env alongside the actor's live role (one authoritative call).
       const meta: any = await (await orgStub(orgId).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json();
-      if (!meta.ok || !can(meta.role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (!meta.ok || !can(meta.role, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // the whole state: only who runs the event
       const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/");
       if (!rr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       const st: any = await rr.json();
       if (String(st.orgId || "") !== orgId) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // ownership
       if (String(st.env || "prod") !== String(meta.env || "prod")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // env isolation (gap closed)
       if (!st.outing) return Response.json({ ok: false, error: "not-an-outing" }, { status: 403 }); // outing-type
-      return Response.json({ ok: true, state: st }, { headers: { "cache-control": "no-store" } });
+      delete st.positions; return Response.json({ ok: true, state: st }, { headers: { "cache-control": "no-store" } });
     }
 
     // Stage A.1 — ONE scoped, authorized outing-detail response. Returns only explicitly selected
