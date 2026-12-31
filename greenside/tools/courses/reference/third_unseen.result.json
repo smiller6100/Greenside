@@ -1,0 +1,91 @@
+{
+ "cards": 20,
+ "fields": {
+  "par": {
+   "on the card": 360,
+   "given": 317,
+   "high": 135,
+   "wrong": 2,
+   "misplaced": 0,
+   "high and wrong": 0,
+   "right": 263,
+   "high and right": 135,
+   "not on the card": 34,
+   "not read": 95,
+   "rows not found": 6,
+   "no address": 18
+  },
+  "all": {
+   "on the card": 2578,
+   "given": 2001,
+   "high": 1070,
+   "wrong": 29,
+   "misplaced": 14,
+   "high and wrong": 3,
+   "right": 1500,
+   "high and right": 1067,
+   "not on the card": 174,
+   "not read": 1049,
+   "rows not found": 120,
+   "row given twice": 36,
+   "no address": 262,
+   "given twice": 7
+  },
+  "handicap": {
+   "on the card": 558,
+   "given": 431,
+   "high": 189,
+   "not on the card": 38,
+   "high and wrong": 0,
+   "rows not found": 14,
+   "not read": 201,
+   "right": 350,
+   "high and right": 189,
+   "wrong": 7,
+   "misplaced": 0,
+   "no address": 36
+  },
+  "yards": {
+   "on the card": 1386,
+   "given": 1009,
+   "high": 639,
+   "wrong": 15,
+   "misplaced": 14,
+   "high and wrong": 0,
+   "row given twice": 36,
+   "not read": 617,
+   "no address": 132,
+   "rows not found": 39,
+   "right": 754,
+   "high and right": 639,
+   "not on the card": 72
+  },
+  "totals": {
+   "on the card": 206,
+   "given": 160,
+   "high": 100,
+   "no address": 31,
+   "rows not found": 40,
+   "not read": 89,
+   "right": 112,
+   "high and right": 97,
+   "wrong": 5,
+   "misplaced": 0,
+   "high and wrong": 3,
+   "not on the card": 12
+  },
+  "ratings": {
+   "given": 84,
+   "high": 7,
+   "not on the card": 18,
+   "high and wrong": 0,
+   "no address": 45,
+   "on the card": 68,
+   "right": 21,
+   "high and right": 7,
+   "rows not found": 21,
+   "not read": 47,
+   "given twice": 7
+  }
+ }
+}

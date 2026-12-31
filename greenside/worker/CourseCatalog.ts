@@ -498,7 +498,9 @@ export class CourseCatalog implements DurableObject {
         if (typeof h.teePts !== "object" || Array.isArray(h.teePts) || Object.keys(h.teePts).length > 12) return bad("teePts");
         for (const [k, v] of Object.entries(h.teePts)) { const name = String(k).trim().slice(0, 40); const c = pt(v); if (!name || !c) return bad("teePts"); teePts[name] = c; }
       }
-      out.push({ ref, o, par: Number.isFinite(Number(h.par)) && h.par != null ? Number(h.par) : null, tee, greenC, line, green, tees, fairways, ...(rough !== undefined ? { rough } : {}), hazards, marks, teePts, ...(h.none != null ? { none: [...new Set(h.none as string[])] } : {}) });
+      // `prop`: this hole was placed by GS2 (src/lib/courseSolver.ts) and nobody has looked at it yet. `sure`: the scorecard's distances leave no other place for it.
+      let prop: any; if (h.prop != null) { const why = Array.isArray(h.prop.why) ? h.prop.why.filter((x: any) => typeof x === "string").slice(0, 6).map((x: string) => x.slice(0, 160)) : null, ol = h.prop.other == null ? undefined : pts(h.prop.other.line, 2, 60); if (!why || ol === null) return bad("prop"); prop = { sure: h.prop.sure === true, why, ...(ol ? { other: { line: ol, yards: Number.isFinite(Number(h.prop.other.yards)) ? Math.round(Number(h.prop.other.yards)) : null } } : {}) }; }
+      out.push({ ...(prop ? { prop } : {}), ...(prop || h.built === true ? { built: true } : {}), ref, o, par: Number.isFinite(Number(h.par)) && h.par != null ? Number(h.par) : null, tee, greenC, line, green, tees, fairways, ...(rough !== undefined ? { rough } : {}), hazards, marks, teePts, ...(h.none != null ? { none: [...new Set(h.none as string[])] } : {}) });
     }
     return { holes: out };
   }
@@ -542,6 +544,7 @@ export class CourseCatalog implements DurableObject {
         for (const [k, c] of Object.entries(d.teePts)) next[k] = curT[k] && J(r7(curT[k].c)) === J(c) ? curT[k] : { c, box: null, verified: true, src: "admin", at: Date.now() };
         changes.push({ ref, field: "tee-sets", to: Object.keys(next).length }); if (Object.keys(next).length) h.teeSets = next; else delete h.teeSets; touched = true;
       }
+      if (touched && d.built) h.built = true; // how it came: proposed by GS2 from the scorecard and the map, accepted by a person
       if (touched) { h.adminEdited = true; delete h.coverage; if (Array.isArray(h.tee) && Array.isArray(h.greenC)) h.teeToGreenYds = Math.round(haversineM(h.tee[0], h.tee[1], h.greenC[0], h.greenC[1]) * 1.09361); else delete h.teeToGreenYds; }
       holes.push(h);
     }
@@ -1603,7 +1606,7 @@ export class CourseCatalog implements DurableObject {
       const row: any = sql.exec("SELECT map, version, verified FROM holemaps WHERE coordkey = ?", key).toArray()[0];
       const cur = row ? Number(row.version) || 1 : 0; const wasVerified = !!(row && Number(row.verified));
       if (Number(b.baseVersion) !== cur) return Response.json({ ok: false, error: "stale-map", version: cur }, { status: 409 });
-      let map: any, changes: any[] = [], verified = 0, fromRev: number | null = null, noRef = false;
+      let map: any, changes: any[] = [], verified = 0, fromRev: number | null = null, noRef = false, placed: number[] = [];
       const refAck = String(b?.refAck === true ? "" : b?.refAck || "").trim().slice(0, 300) || (confirmed || b?.refAck === true ? "confirmed by the administrator (no imagery on screen)" : "");
       if (restoring) {
         const rv: any = sql.exec("SELECT id, version, verified, map FROM maprev WHERE id = ? AND coordkey = ?", Number(b.rev) || 0, key).toArray()[0];
@@ -1617,6 +1620,8 @@ export class CourseCatalog implements DurableObject {
         noRef = !!Number(dr.noref);
         if ((Number(dr.base_version) || 0) !== cur) return Response.json({ ok: false, error: "stale-map", version: cur }, { status: 409 });
         let pub: any = null, dh: any[] = []; try { pub = row ? JSON.parse(row.map) : null; dh = JSON.parse(dr.holes); } catch { return Response.json({ ok: false, error: "map-unreadable" }, { status: 500 }); }
+        // A hole GS2 placed and was not sure of is looked at by a person before it can be published. The others are named in the one question before publishing.
+        const doubt = dh.filter((h: any) => h?.prop && !h.prop.sure).map((h: any) => Number(h.ref)).sort((x: number, y: number) => x - y); if (doubt.length) return Response.json({ ok: false, error: "proposals-open", holes: doubt }, { status: 409 }); placed = dh.filter((h: any) => h?.prop).map((h: any) => Number(h.ref)).sort((x: number, y: number) => x - y);
         const built = CourseCatalog.buildFromDraft(pub, dh, idn, dr.outline ? JSON.parse(dr.outline) : undefined); map = built.map; changes = built.changes;
         if (!changes.length && !b.verify) return Response.json({ ok: false, error: "no-changes" }, { status: 400 });
         verified = b.verify || wasVerified ? 1 : 0;
@@ -1634,11 +1639,12 @@ export class CourseCatalog implements DurableObject {
       // P12R3 (acceptance) — what this publish / restore ADDS to the published map is held to the far-from-course rule.
       let pubHoles: any[] = []; try { const pm = row ? JSON.parse(row.map) : null; pubHoles = Array.isArray(pm?.holes) ? pm.holes : []; } catch { pubHoles = []; }
       const geo = this.adminGeoGate(key, pubHoles, Array.isArray(map?.holes) ? map.holes : [], b.geoOverride);
-      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, assoc, override: failsAssoc, off: offHoles, noRef, ...(geo.found ? { far: geo.found } : {}) });
+      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified, assoc, override: failsAssoc, off: offHoles, noRef, ...(placed.length ? { placed } : {}), ...(geo.found ? { far: geo.found } : {}) });
       if (geo.refuse) return geo.refuse;
       // P12F — geometry placed with no imagery or street map on screen is published only with a statement of what it
       // was checked against (recorded on the audit entry and the revision). Missing imagery never publishes silently.
       if (noRef && refAck.length < 12) return Response.json({ ok: false, error: "reference-ack-required", message: "Some positions were placed with no imagery on screen. Check them before you publish." }, { status: 409 });
+      if (placed.length && !confirmed) return Response.json({ ok: false, error: "proposals-unseen", holes: placed }, { status: 409 });
       this.revBaseline(key);
       if (failsAssoc && ciP.cardRev) map.tiedCard = ciP.cardRev; // accepted against this scorecard revision only
       const txt = JSON.stringify(map), now = Date.now();

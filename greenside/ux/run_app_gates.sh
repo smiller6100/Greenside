@@ -126,6 +126,7 @@ ux/course_search_app_test.mjs
 ux/course_access_app_test.mjs
 ux/map_shapes_app_test.mjs
 ux/course_builder_app_test.mjs
+ux/build_course_app_test.mjs
 ux/ctx9_app_test.mjs
 ux/b1_completion_test.mjs
 ux/b1_journey_test.mjs

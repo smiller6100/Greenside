@@ -6138,6 +6138,8 @@ button.cda-tile { cursor: pointer; }
 .mw-hbtn { flex: 0 0 auto; min-width: 44px; height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
 .mw-hbtn.none { border-style: dashed; color: var(--mut); background: transparent; }
 .mw-hbtn.bad { box-shadow: inset 0 -3px 0 var(--error); }
+.mw-hbtn.ask:not(.on) { box-shadow: inset 0 -3px 0 var(--warn); }
+.mw-hts svg { display: block; width: 100%; height: 44px; margin-top: 6px; } .mw-hts .a { fill: var(--sky-soft); } .mw-hts .l { fill: none; stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .mw-hbtn.issue { border: 2px solid var(--error); }
 .mw-hbtn.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .mw-hbtn:focus-visible, .mw-teesel:focus-visible, .mw-discard:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

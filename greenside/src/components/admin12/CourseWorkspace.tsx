@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, Check, Circle, CircleDashed, Pencil, Building2, Archive, ArchiveRestore, ArrowRight } from "lucide-react";
 import CourseQAPanel from "../CourseQAPanel";
 import MapWorkspace, { type MapLink } from "./MapWorkspace";
+import { preparedCard } from "./preparedCard";
 import PinReview from "./PinReview";
 import More from "./More";
 import ClubAccess from "./ClubAccess";
@@ -45,6 +46,13 @@ export default function CourseWorkspace({ id, tab, row, adminKey, onChanged, lin
   const mapDone = steps[2]?.state === "done" && !mv?.draft, stage = lvl && steps.length ? courseStage({ card: { level: lvl.level }, map: { status: mapDone ? (mv?.saved?.verified ? "verified" : "complete") : "none" } }) : null;
   const todo = nextStep(steps), ready = steps.length > 0 && steps[0].state === "done" && lvl!.level !== "attention", off = (qa?.yardageAlerts || []).filter((a: any) => a.level === "alert"), src = Object.keys(qa?.sources || {}).map((k) => (k === "osm" ? "OpenStreetMap" : k)), at = `course/${id}`, tail = fromQ ? `?from=${encodeURIComponent(fromQ)}` : "", show = tab === "history" ? "overview" : tab;
   const goStep = (s: Step) => go(s.id === "card" ? `${at}/scorecard${tail}` : `${at}/map${tail}`);
+  // Build Course: the scorecard already read for this course becomes its unfinished scorecard, to be compared with the club's; with a scorecard, the holes are built.
+  const [read, setRead] = useState<Awaited<ReturnType<typeof preparedCard>>>(null), needsCard = !!qa && todo?.id === "card" && todo.state === "todo" && !card.length && !qa.cardDraft;
+  useEffect(() => { let on = true; setRead(null); if (needsCard) preparedCard(qa.sources, place).then((c) => { if (on) setRead(c); }).catch(() => { /* it is typed or scanned instead */ }); return () => { on = false; }; /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [needsCard, id]);
+  const builds = !!todo && ((todo.id === "card" && !!read) || (todo.id === "map" && !mv?.draft));
+  const buildIt = async () => { if (todo!.id === "map") { go(`${at}/map?build=1${fromQ ? `&from=${encodeURIComponent(fromQ)}` : ""}`); return; } setBusy(true); setMsg(null);
+    try { const { from: url, ask, ...c } = read!, d: any = await (await fetch("/api/admin/courses/carddraft", { method: "POST", headers: H, body: JSON.stringify({ id, op: "save", baseVersion: qa.version, card: { ...c, from: url, ask } }) })).json(); if (d.ok) { onChanged(); go(`${at}/scorecard${tail}`); } else setMsg({ bad: true, text: "The scorecard could not be started. Try again." }); }
+    catch { setMsg({ bad: true, text: "The scorecard could not be started. Check the connection." }); } finally { setBusy(false); } };
   const back = from || { to: "courses", label: "Course Database" };
   return (
     <div data-testid="cda-course" data-tab={show} className="cws">
@@ -69,7 +77,7 @@ export default function CourseWorkspace({ id, tab, row, adminKey, onChanged, lin
             {off.length > 0 && <p className="hint left" data-testid="cws-yards">The map and the scorecard measure differently on {off.length === 1 ? `hole ${off[0].num}` : `holes ${off.slice(0, 6).map((a: any) => a.num).join(", ")}`}. Look at {off.length === 1 ? "it" : "them"} before you verify.</p>}
             <div className="cws-acts">
               {draft && ready && <button className="primary" disabled={busy} onClick={() => void publish()} data-testid="cws-publish">{busy ? "Publishing…" : "Publish course"}</button>}
-              {todo && !archived && <button className={draft && ready ? "ghostbtn" : "primary"} data-testid="cws-todo" onClick={() => goStep(todo)}>{todo.id === "card" ? todo.state === "todo" ? "Add the scorecard" : "Finish the scorecard" : todo.id === "place" ? "Set the location" : "Finish the map"}</button>}
+              {todo && !archived && <button className={draft && ready ? "ghostbtn" : "primary"} data-testid="cws-todo" disabled={busy} onClick={() => (builds ? void buildIt() : goStep(todo))}>{builds ? "Build Course" : todo.id === "card" ? todo.state === "todo" ? "Add the scorecard" : "Finish the scorecard" : todo.id === "place" ? "Set the location" : "Finish the map"}</button>}
               {!draft && !archived && !todo && <span className="cws-live" role="status"><Check size={16} aria-hidden /> Published. Golfers can find and play this course.</span>}
             </div>
           </div>

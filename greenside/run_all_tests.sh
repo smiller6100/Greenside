@@ -257,6 +257,7 @@ bundle worker/displayCourse.ts displaycourse_bundle.mjs   # GAP3
 bundle worker/cardCorrect.ts          cardcorrect_bundle.mjs  # P12E round course / tee correction (pure validators)
 bundle worker/entitlements.ts         entitle_bundle.mjs  # P12 final (H) entitlement decision (pure)
 bundle src/lib/teeCat.ts              teecat_bundle.mjs  # FINAL 2 tee categories (pure rules)
+bundle worker/_build_entry.ts        build_bundle.mjs  # P17-3 holes proposed from the scorecard and the ground (pure)
 # RUNNER:BUNDLES-END
 
 [ "$_LIST" = 1 ] || echo "== running suites =="
@@ -529,6 +530,7 @@ run "Mapped shapes: whole lakes and rivers, islands, what is held back, saved an
 run "A state on OpenStreetMap, course by course: whole list, asked again, read only" "node" worker/state_survey_test.mjs
 run "A whole state read offline from an OpenStreetMap file: the same rules, only what changed" "node" worker/osm_offline_test.mjs
 run "Course builder: found or made by hand, drafts, filled from the map, published once" "node" worker/course_builder_test.mjs
+run "Build Course: holes placed by the whole course, proposals reviewed before anybody plays them, heights on request" "node" worker/course_build_test.mjs
 run "A photographed scorecard: every value read or unknown; link code; map cards and handicaps" "node" worker/scan_card_test.mjs
 run "Course authority: GS2, a linked club's owner and administrators, nobody else; access ends at once" "node" worker/course_access_test.mjs
 run "Scorecard rows: a tee's own, the women's, two printed values, pairs of nines; 19 club cards" "node" worker/card_scope_test.mjs

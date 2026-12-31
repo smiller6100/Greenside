@@ -62,3 +62,21 @@ export function fillMap(elements: any[], at: { lat: number; lng: number; name?: 
   if (!rows.length && !boundary && !have.length) return { ok: false, error: "no-geometry", holes, rows, missing };
   return { ok: true, holes, rows, missing, ...(choose ? { choose: true as const } : {}), ...(boundary ? { boundary } : {}), osmName: std?.osmName || null };
 }
+
+export interface BuildGround { greens: { id: string; c: Pt; ring: Pt[] }[]; tees: { id: string; c: Pt }[]; fairways: Pt[][]; lines: { id: string; ref: number | null; line: Pt[] }[]; house: Pt | null }
+/** Every green, tee box, fairway and hole line OpenStreetMap has on this course's ground, whether or not it says which hole they belong to: what "Build Course"
+ *  (src/lib/courseSolver.ts) places the holes of the scorecard on. The ground is the outline this course has (`ext`, or the smallest one around its place), and a
+ *  little beyond it; without an outline, everything within 1.5 km. */
+export function groundOf(elements: any[], at: { lat: number; lng: number }, ext: string | null): BuildGround {
+  const o: BuildGround = { greens: [], tees: [], fairways: [], lines: [], house: null }, geo = (g: any): Pt[] => (Array.isArray(g) ? g.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lon)).map((p) => [Number(p.lat.toFixed(7)), Number(p.lon.toFixed(7))] as Pt) : []);
+  const mid = (r: Pt[]): Pt => { let a = 0, x = 0, y = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const p = [r[i][0] - r[0][0], r[i][1] - r[0][1]], q = [r[j][0] - r[0][0], r[j][1] - r[0][1]], c = p[0] * q[1] - q[0] * p[1]; a += c; x += (p[0] + q[0]) * c; y += (p[1] + q[1]) * c; } const m = Math.abs(a) < 1e-14 ? [0, 0] : [x / (3 * a), y / (3 * a)]; return [Number((r[0][0] + m[0]).toFixed(7)), Number((r[0][1] + m[1]).toFixed(7))]; };
+  const outlines = (elements || []).filter((e) => e?.tags?.leisure === "golf_course").flatMap((e) => otherCourses([e], "").map((c: any) => ({ id: `${e.type === "relation" ? "r" : "w"}${e.id}`, r: (c.outline.type === "Polygon" ? [c.outline.coordinates[0]] : c.outline.coordinates.map((p: any) => p[0])).map((r: any[]) => ring(r.map((p) => [p[1], p[0]]))) as Pt[][] })));
+  const here: Pt = [at.lat, at.lng], span = (l: Pt[][]) => Math.max(...l.flat().map((p) => metres(p, l[0][0]))), own = outlines.find((x) => ext && x.id === ext) || outlines.filter((x) => x.r.some((r) => inside(here, r))).sort((a, b) => span(a.r) - span(b.r))[0];
+  const near = (p: Pt) => (own ? own.r.some((r) => inside(p, r) || r.some((q) => metres(p, q) < 40)) : metres(p, here) < 1500);
+  for (const e of elements || []) { const t = e?.tags || {}, id = `${e?.type === "relation" ? "r" : e?.type === "node" ? "n" : "w"}${e?.id}`; if (!t.golf) continue;
+    if (t.golf === "hole") { const l = geo(e.geometry); if (l.length > 1 && near(l[l.length - 1])) o.lines.push({ id, ref: /^\d{1,2}$/.test(String(t.ref || "").trim()) ? Number(t.ref) : null, line: l }); continue; }
+    if (t.golf === "tee" && e.type === "node") { const c: Pt = [e.lat, e.lon]; if (okPt(c) && near(c)) o.tees.push({ id, c }); continue; }
+    const r = geo(e.type === "relation" ? (e.members || []).find((m: any) => m?.type === "way" && (m.role || "outer") === "outer")?.geometry : e.geometry); if (r.length < 4) continue; const c = mid(r); if (!near(c)) continue;
+    if (t.golf === "green") o.greens.push({ id, c, ring: r }); else if (t.golf === "tee") o.tees.push({ id, c }); else if (t.golf === "fairway") o.fairways.push(r); else if (t.golf === "clubhouse") o.house = c; }
+  return o;
+}

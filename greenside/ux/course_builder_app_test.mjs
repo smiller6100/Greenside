@@ -58,7 +58,7 @@ async function run(tag) {
   await hit.click(); await id("cws-overview").waitFor({ timeout: 9000 }); const cid = /course\/(c_[^/]+)/.exec(await pg.evaluate(() => location.hash))[1];
   await state("place", "done"); await state("card", "todo"); await state("map", "done"); ok((await id("cws-state").innerText()) === "Not published" && !(await id("cws-publish").count()), `${tag}: a draft; it cannot be published before it has a scorecard`); await whole("Overview"); await shot(pg, "overview_start");
   ok(!(await (await api("/api/courses/search?q=glen%20erin")).json()).courses.some((c) => c.id === cid), `${tag}: no golfer finds a draft`);
-  await id("cws-todo").click(); await id("scorecard-editor").waitFor();
+  ok(/Build Course/.test(await id("cws-todo").innerText()), `${tag}: a course whose scorecard was already read is offered as Build Course (ux/build_course_app_test.mjs goes that way)`); await step("card").locator("button").click(); await id("scorecard-editor").waitFor();      // here the card is given by hand
   if (how === "typed") { await type("whole"); await pg.getByLabel("Blue rating", { exact: true }).fill("70.9"); await pg.getByLabel("Blue slope", { exact: true }).fill("126"); await pg.getByLabel("Blue slope", { exact: true }).blur(); }
   else { await id("card-file").setInputFiles(how === "pdf" ? { name: "card.pdf", mimeType: "application/pdf", buffer: pdf() } : { name: "card.png", mimeType: "image/png", buffer: Buffer.from(await (await fetch(`${TS.url}/sat/15/12000/8300`)).arrayBuffer()) });
     await pg.getByText("Compare every box with the printed scorecard").waitFor({ timeout: 15000 }); ok(scanned?.jpeg && scanned.size > 2000, `${tag}: the ${how} reached the reader as a picture (${JSON.stringify(scanned)})`);

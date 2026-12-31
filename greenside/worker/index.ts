@@ -50,7 +50,7 @@ import { sanitizePrinted, rankCandidates, decide, candidateTokens, nameTokens } 
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
 import { selectedTeeRows, assocReport, assocSummary, cardFromRecord, mapIssues, identityKey, identityFor, geoSigOf, measureHole, parseHoleRef, groupHoles, groupMatchesName, structuralEvidence, structSummary, declaredUnit, inferNumbering, pickLoopByCard, type CardHole } from "../src/lib/holeAssoc"; // P12 §2 / P12R3
-import { fillMap } from "./mapFill"; // Course Workspace: Auto-generate map
+import { fillMap, groundOf } from "./mapFill"; // Course Workspace: Build Course
 import { STATES, groundQuery, nextRow, readCourse, stateQuery, surveyCounts, preparedRows, surveyRows, type SurveyJob } from "./stateSurvey";
 import { SHAPES, closedRing, endsApart, nearPart, toLine, type Whole } from "../src/lib/holeShapes";
 import { loadCourseMap, resolveIdent, stampAssoc, mapKeysFor, keysForRequest, type IdentAt, type MapDeps, type MapLoad } from "./sharedMap"; // P12 round 3
@@ -2413,7 +2413,17 @@ const app = {
         const nines = b.layout ? String(b.layout).slice(2).split("+") : null, card = (rec.holes || []).filter((h: any) => !nines || nines.includes(String(h?.nine || "").toLowerCase().replace(/[^a-z0-9]/g, ""))), want: number[] = nines ? card.map((_: any, i: number) => i + 1) : [...new Set<number>(card.map((h: any) => Number(h.num)))], ext = /^[wr]\d+$/.test(String(rec.ext?.osm || "")) ? String(rec.ext.osm) : null;
         const one = (els: any[], byHand: boolean) => { if (byHand) return parseHoleMap({ elements: els }, at.lat, at.lng, 0, null); const p = ext && !nines ? parseHoleMap({ elements: els }, at.lat, at.lng, 0, null, null, { pickOsm: ext }) : null; return p?.available ? p : parseHoleMap({ elements: els }, at.lat, at.lng, want.length, rec.name); };
         const out = fillMap(raw.elements, { lat: at.lat, lng: at.lng, name: rec.name }, b.holes, { only: Number.isInteger(b.only) ? b.only : null, want: nines || !rec.holes?.length ? (nines ? want : []) : want, keep: b.keep && typeof b.keep === "object" ? b.keep : {} }, one);
-        return Response.json({ ...out, ...(out.error === "partial" ? { error: "provider-unavailable" } : {}) }, { status: out.ok ? 200 : out.error === "partial" ? 503 : 404 });
+        const ground = b.ground === true && out.error !== "partial" ? groundOf(raw.elements, at, ext) : null; // for the holes the map cannot number: the workspace places them by the scorecard (src/lib/courseSolver.ts)
+        return Response.json({ ...out, ...(out.error === "partial" ? { error: "provider-unavailable" } : {}), ...(ground ? { ground } : {}) }, { status: out.ok ? 200 : out.error === "partial" ? 503 : 404 });
+      }
+      // Heights of points of one hole, from the USGS 3D Elevation Program (public domain), for an administrator to look at beside the distances. Nothing is stored and
+      // nothing a golfer sees uses them (docs/review/p17/aerial_and_elevation.md).
+      if (path === "/api/admin/courses/heights" && request.method === "POST") {
+        const b: any = await request.json().catch(() => ({})), pts = (Array.isArray(b.pts) ? b.pts : []).slice(0, 40).map((p: any) => validLatLng(p?.[0], p?.[1])); if (pts.length < 2 || pts.some((p: any) => !p)) return Response.json({ ok: false, error: "bad-points" }, { status: 400 });
+        const q = new URLSearchParams({ geometry: JSON.stringify({ points: pts.map((p: any) => [p.lng, p.lat]), spatialReference: { wkid: 4326 } }), geometryType: "esriGeometryMultipoint", returnFirstValueOnly: "true", interpolation: "RSP_BilinearInterpolation", f: "json" });
+        const r: any = await fetch("https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/getSamples", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": GS_UA }, body: q.toString(), signal: AbortSignal.timeout(15000) }).then((x) => x.json()).catch(() => null);
+        if (!Array.isArray(r?.samples)) return Response.json({ ok: false, error: "provider-unavailable" }, { status: 503 }); const at = new Map<number, any>(r.samples.map((x: any) => [Number(x.locationId), x]));
+        return Response.json({ ok: true, m: pts.map((_: any, i: number) => { const v = Number(at.get(i)?.value); return at.get(i) && String(at.get(i).value).trim() && Number.isFinite(v) ? Number(v.toFixed(2)) : null; }), cell: Math.max(...r.samples.map((x: any) => Number(x.resolution) || 0)) || null });
       }
       if (path === "/api/admin/courses/list" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/adminlist")).text(), { headers: { "content-type": "application/json" } });
       if (path === "/api/admin/courses/activity" && request.method === "GET") { const id = url.searchParams.get("id"); return new Response(await (await catalog(env).fetch(`https://do/adminactivity${validCourseId(id) ? `?key=${encodeURIComponent("cid:" + id)}` : ""}`)).text(), { headers: { "content-type": "application/json" } }); }

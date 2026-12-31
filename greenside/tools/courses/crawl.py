@@ -3,6 +3,8 @@
 
   crawl.py <area folder from osm_extract.py> <work folder> [--sites sites.json] [--only id,id] [--limit 25] [--hosts allowed.txt] [--render]
   crawl.py --report <work folder>
+  crawl.py <work folder> --save memory.json.gz | --load memory.json.gz       what it remembers, without the documents: a run on another machine goes on from
+            there, keeps to every refusal and waiting time, and asks again only for the documents that machine does not have
 
   --sites   {"osm_w123": "https://club.example/"}: an official website a person has confirmed, before the one OpenStreetMap names; or the file discover.py
             writes, where a course has several addresses to try, each with where it came from
@@ -154,6 +156,28 @@ class Store:
         sha = hashlib.sha256(data).hexdigest(); f = self.work / "docs" / sha
         if not f.exists(): t = f.with_suffix(f".{threading.get_ident()}"); t.write_bytes(data); t.replace(f)
         return sha
+
+
+MEMORY = ("course", "host", "page", "doc")
+def save(store, path):
+    """Everything but the clubs' documents and the log of requests, sorted so that the same memory is the same file."""
+    d = {t: sorted((dict(r) for r in store.q(f"SELECT * FROM {t}")), key=lambda r: json.dumps(r, sort_keys=True)) for t in MEMORY}
+    d["host"] = [{**h, "robots": None, "code": None, "at": 0} for h in d["host"] if h["state"] or h["next"]]      # robots.txt is read again there; what stays is who must not be asked, and until when
+    with open(path, "wb") as raw, gzip.GzipFile("", "wb", fileobj=raw, mtime=0) as f: f.write(json.dumps({"kind": "course-crawl-memory", **d}, ensure_ascii=False, separators=(",", ":")).encode())
+    return {t: len(l) for t, l in d.items()}
+def load(store, path):
+    """Into this memory. What is known here already and is newer stays."""
+    d = json.loads(gzip.open(path, "rb").read()); out = {}
+    if d.get("kind") != "course-crawl-memory": raise ValueError("not a crawl's memory")
+    at = {"course": "seen", "host": "at", "page": "at", "doc": "last"}
+    for t in MEMORY:
+        cols = [r["name"] for r in store.q(f"PRAGMA table_info({t})")]; key = [r["name"] for r in store.q(f"PRAGMA table_info({t})") if r["pk"]]; n = 0
+        for r in d[t]:
+            r = {k: v for k, v in r.items() if k in cols}; have = store.q(f"SELECT {at[t]} AS a FROM {t} WHERE " + " AND ".join(f"{k}=?" for k in key), *(r[k] for k in key))
+            if have and ((have[0]["a"] or 0) >= (r.get(at[t]) or 0) and not (t == "host" and r["next"])): continue
+            store.q(f"INSERT OR REPLACE INTO {t}({','.join(r)}) VALUES({','.join('?' * len(r))})", *r.values()); n += 1
+        out[t] = n
+    return out
 
 
 class Net:
@@ -468,8 +492,10 @@ def report(store):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("area", type=Path, nargs="?"); a.add_argument("work", type=Path); a.add_argument("--sites", type=Path); a.add_argument("--hosts", type=Path); a.add_argument("--only", default=""); a.add_argument("--limit", type=int, default=25)
+    a.add_argument("area", type=Path, nargs="?"); a.add_argument("work", type=Path); a.add_argument("--save", type=Path); a.add_argument("--load", type=Path); a.add_argument("--sites", type=Path); a.add_argument("--hosts", type=Path); a.add_argument("--only", default=""); a.add_argument("--limit", type=int, default=25)
     a.add_argument("--render", action="store_true"); a.add_argument("--report", action="store_true"); a.add_argument("--jobs", type=int, default=6); o = a.parse_args(); store = Store(o.work)
+    if o.load: print("remembered", json.dumps(load(store, o.load)))
+    if o.save: print("saved", json.dumps(save(store, o.save))); return 0
     if o.area and not o.report:
         said = json.loads(o.sites.read_text()) if o.sites else {}; hosts = {h.strip() for h in o.hosts.read_text().split()} if o.hosts else None
         rows = [json.loads(l) for l in gzip.open(o.area / "ground.ndjson.gz", "rt")]; same = {}

@@ -37,17 +37,21 @@ import MapDiagnostics, { type DiagSnapshot } from "./MapDiagnostics"; // GAP1(b)
 import { openOverlayCount } from "../../lib/overlay9"; // MODAL9: the one registry of open popups
 import { assocReport, measureHole, geoYards, geoMeters, bearingDeg, type CardHole } from "../../lib/holeAssoc";
 import { moveTee, moveGreenC } from "../../lib/mapEnds";
+import HoleHeights from "./HoleHeights";
 import { framePts } from "../../lib/holeShapes";
+import { placeHolesSoon, type BuildGround, type BuildResult } from "../../lib/courseBuild"; // Build Course: the holes the map does not number, placed by the scorecard
+
 
 type Pt = [number, number];
 type Hz = { kind: "bunker" | "water"; poly: Pt[]; /** islands */ holes?: Pt[][] };
 type Mk = { kind: "bunker" | "water" | "fairway"; pts: Pt[] };   // P12R3: a single point or a polyline (optional in the stored map)
-type DHole = { uid: string; o: number | null; ref: number; par?: number | null; line: Pt[]; tee?: Pt | null; greenC?: Pt | null; green?: Pt[] | null; tees: Pt[][]; fairways: Pt[][]; hazards: Hz[]; marks: Mk[]; teePts: Record<string, Pt>; rough: Pt[][]; /** a person looked: there is none on this hole (not the same as "nobody has drawn one") */ none: NoneKind[] };
+type DHole = { uid: string; o: number | null; ref: number; par?: number | null; line: Pt[]; tee?: Pt | null; greenC?: Pt | null; green?: Pt[] | null; tees: Pt[][]; fairways: Pt[][]; hazards: Hz[]; marks: Mk[]; teePts: Record<string, Pt>; rough: Pt[][]; /** a person looked: there is none on this hole (not the same as "nobody has drawn one") */ none: NoneKind[]; /** placed by GS2, not looked at yet: why there, and the next best place */ prop?: Prop | null; built?: boolean };
+type Prop = { sure: boolean; why: string[]; other?: { line: Pt[]; yards: number | null } };
 type NoneKind = "bunker" | "water";
 type ShapeKind = "green" | "teebox" | "fairway" | "rough" | "bunker" | "water";
 type Tool = "boundary" | "move" | "tee" | "greenC" | "line" | "measure" | "teept" | ShapeKind;
 type Sel = { kind: "line" | "mark" | ShapeKind; idx: number; v: number | null } | null;
-export type MapLink = { layout?: string | null; hole?: number | null; issue?: string | null; msg?: string | null };
+export type MapLink = { layout?: string | null; hole?: number | null; issue?: string | null; msg?: string | null; /** came from "Build Course": it starts by itself, once */ build?: boolean };
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile";
 // The reference layers. Satellite tiles are addressed z/y/x, street-map tiles z/x/y. `maxZ`: deeper views enlarge the
 // deepest tiles rather than request levels the service does not have.
@@ -81,11 +85,12 @@ const toDraft = (holes: any[], fromDraft = false): DHole[] => (holes || []).filt
   marks: (Array.isArray(h.marks) ? h.marks : []).filter((m: any) => m && ["bunker", "water", "fairway"].includes(m.kind)).map((m: any) => ({ kind: m.kind, pts: ring(m.pts) })).filter((m: Mk) => m.pts.length >= 1), teePts: teePtsOf(h, fromDraft), par: h.par ?? null, line: ring(h.line), tee: okPt(h.tee) ? llOf(h.tee) : null, greenC: okPt(h.greenC) ? llOf(h.greenC) : null,
   green: Array.isArray(h.green) && h.green.length >= 3 ? ring(h.green) : null, tees: (h.tees || []).map(ring).filter((r: Pt[]) => r.length >= 3), fairways: (h.fairways || []).map(ring).filter((r: Pt[]) => r.length >= 3),
   hazards: (h.hazards || []).filter((z: any) => z && (z.kind === "bunker" || z.kind === "water") && Array.isArray(z.poly)).map((z: any) => ({ kind: z.kind, poly: ring(z.poly), ...(Array.isArray(z.holes) && z.holes.length ? { holes: z.holes.map(ring) } : {}) })).filter((z: Hz) => z.poly.length >= 3),
-  rough: (h.rough || []).map(ring).filter((r: Pt[]) => r.length >= 3), none: (Array.isArray(h.none) ? h.none : []).filter((k: any) => k === "bunker" || k === "water") }));
+  rough: (h.rough || []).map(ring).filter((r: Pt[]) => r.length >= 3), none: (Array.isArray(h.none) ? h.none : []).filter((k: any) => k === "bunker" || k === "water"),
+  ...(fromDraft && h.prop && Array.isArray(h.prop.why) ? { prop: { sure: h.prop.sure === true, why: h.prop.why, ...(h.prop.other?.line?.length > 1 ? { other: { line: ring(h.prop.other.line), yards: h.prop.other.yards ?? null } } : {}) } } : {}), ...(fromDraft && (h.built || h.prop) ? { built: true } : {}) }));
 const geomKey = (h: DHole) => JSON.stringify([h.line, h.tee, h.greenC, h.green, h.tees, h.fairways, h.hazards, h.rough, h.none, h.marks, Object.keys(h.teePts).sort().map((k) => [k, h.teePts[k]])]);
 const holePts = (h: DHole): Pt[] => [...h.line, ...(h.tee ? [h.tee] : []), ...(h.greenC ? [h.greenC] : []), ...(h.green || []), ...h.tees.flat(), ...h.fairways.flat(), ...h.hazards.flatMap((z) => framePts(z.poly, h.line) as Pt[]), ...h.marks.flatMap((m) => m.pts), ...Object.values(h.teePts)];
 // what the server keeps as the draft: every hole, `o` = its number in the published map it started from
-const serDraft = (hs: DHole[]) => hs.map((h) => ({ ref: h.ref, o: h.o, par: h.par ?? null, tee: h.tee || null, greenC: h.greenC || null, line: h.line.length >= 2 ? h.line : [], green: h.green && h.green.length >= 3 ? h.green : null, tees: h.tees, fairways: h.fairways, hazards: h.hazards, rough: h.rough, none: h.none, marks: h.marks, teePts: h.teePts }));
+const serDraft = (hs: DHole[]) => hs.map((h) => ({ ref: h.ref, o: h.o, par: h.par ?? null, tee: h.tee || null, greenC: h.greenC || null, line: h.line.length >= 2 ? h.line : [], green: h.green && h.green.length >= 3 ? h.green : null, tees: h.tees, fairways: h.fairways, hazards: h.hazards, rough: h.rough, none: h.none, marks: h.marks, teePts: h.teePts, ...(h.prop ? { prop: h.prop } : {}), ...(h.built ? { built: true } : {}) }));
 const dirtyOf = (hs: DHole[], base: DHole[]) => { const b = new Map(base.map((h) => [h.o, h])); const seen = new Set<number>(); let n = 0; for (const h of hs) { const o = h.o != null ? b.get(h.o) : null; if (h.o != null) seen.add(h.o); if (!o || o.ref !== h.ref || geomKey(o) !== geomKey(h)) n++; } for (const h of base) if (h.o != null && !seen.has(h.o)) n++; return n; };
 const M2Y = 1.0936133;
 const NOREF = "|noref";
@@ -201,13 +206,14 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const sizeRef = useRef(size); sizeRef.current = size;
   // The last automatic framing, and whether the administrator has moved the camera since. While they have not, a
   // change in the map's size (first layout, full screen, turning the phone) frames the same thing again.
-  const lastFit = useRef<{ pts: Pt[]; rot: number; course?: any } | null>(null);
+  const lastFit = useRef<{ pts: Pt[]; rot: number; course?: any; top?: number; at: number } | null>(null);
   const moved = useRef(false);
   // A row that comes or goes above or below the map (a hint, "Draft saved") makes it a little taller or shorter. Once work has begun the
   // ground stays where it is on the screen: it is neither fitted again nor centred again, so the next point lands where it is tapped.
+  // Opening a hole brings its own tools with it: that is still the same framing.
   const lastSize = useRef(size), working = hist.length > 1 || draw.length > 0;
-  useLayoutEffect(() => { const was = lastSize.current, dh = size.h - was.h; lastSize.current = size; if (size.w === was.w && dh && Math.abs(dh) <= 160 && (working || moved.current)) { moved.current = true; setCam((c) => { const y = dh / 2 / c.k; return { ...c, cx: c.cx + y * Math.sin(c.rot * D2R), cy: c.cy + y * Math.cos(c.rot * D2R) }; }); return; }
-    const f = lastFit.current; if (f && !moved.current && !refit.current && size.w > 100) fitTo(f.pts, f.rot, f.course); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [size.w, size.h]);
+  useLayoutEffect(() => { const was = lastSize.current, dh = size.h - was.h; lastSize.current = size; if (size.w === was.w && dh && Math.abs(dh) <= 160 && (moved.current || (working && !(lastFit.current && performance.now() - lastFit.current.at < 700)))) { moved.current = true; setCam((c) => { const y = dh / 2 / c.k; return { ...c, cx: c.cx + y * Math.sin(c.rot * D2R), cy: c.cy + y * Math.cos(c.rot * D2R) }; }); return; }
+    const f = lastFit.current; if (f && !moved.current && !refit.current && size.w > 100) fitTo(f.pts, f.rot, f.course, f.top); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [size.w, size.h]);
   const refit = useRef(true);
   useEffect(() => { if (refit.current && view && size.w > 100) { refit.current = false; fitTo((hist[hi] || []).flatMap(holePts), 0, view.course); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [size.w, size.h, view]);
 
@@ -217,16 +223,16 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const U = (x: number, y: number): Pt => { const dx = x - size.w / 2, dy = y - size.h / 2; const X = (dx * cos + dy * sin) / cam.k + cam.cx, Y = (-dx * sin + dy * cos) / cam.k + cam.cy; return [Number(latOf(Y).toFixed(7)), Number(lngOf(X).toFixed(7))]; };
   // Centring uses validated coordinates only: a point that is not on the globe is ignored, and with nothing mapped the
   // course's own stored location is used. With neither, the camera is left alone (the "no location" state says so).
-  function fitTo(pts0: Pt[], rot: number, course?: any) {
+  function fitTo(pts0: Pt[], rot: number, course?: any, top = 0) { // `top`: how much of the picture a panel covers there
     const { w, h } = sizeRef.current;
-    lastFit.current = { pts: pts0, rot, course }; moved.current = false;
+    lastFit.current = { pts: pts0, rot, course, top, at: performance.now() }; moved.current = false;
     const pts = pts0.filter((p) => okLL(p[0], p[1]));
     if (!pts.length) { if (course && okLL(course.lat, course.lng)) setCam({ cx: wx(Number(course.lng)), cy: wy(Number(course.lat)), k: 2 ** 16, rot: 0 }); return; }
     const c = Math.cos(rot * D2R), s = Math.sin(rot * D2R);
     const rp = pts.map((p) => { const X = wx(p[1]), Y = wy(p[0]); return [X * c - Y * s, X * s + Y * c]; });
     const x0 = Math.min(...rp.map((p) => p[0])), x1 = Math.max(...rp.map((p) => p[0])), y0 = Math.min(...rp.map((p) => p[1])), y1 = Math.max(...rp.map((p) => p[1]));
-    const k = Math.min(2 ** 21, Math.min(w / Math.max(1e-9, (x1 - x0) * 1.25), h / Math.max(1e-9, (y1 - y0) * 1.25)));
-    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    const k = Math.min(2 ** 21, Math.min(w / Math.max(1e-9, (x1 - x0) * 1.25), (h - top) / Math.max(1e-9, (y1 - y0) * 1.25)));
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - top / 2 / k;
     const next = { cx: mx * c + my * s, cy: -mx * s + my * c, k, rot };
     if ([next.cx, next.cy, next.k, next.rot].every(Number.isFinite) && next.k > 0) setCam(next);
   }
@@ -235,15 +241,18 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     const dx = x - size.w / 2, dy = y - size.h / 2; const X = (dx * c + dy * s), Y = (-dx * s + dy * c);
     return { ...c0, k, cx: c0.cx + X / c0.k - X / k, cy: c0.cy + Y / c0.k - Y / k };
   }); };
+  const stripRef = useRef<HTMLDivElement>(null);
   const holeUpRef = useRef<(h: DHole) => void>(() => {});
-  const holeUp = (h: DHole) => { const a = h.tee || h.line[0], b = h.greenC || h.line[h.line.length - 1]; const rot = a && b ? -bearingDeg(a, b) : 0; fitTo(holePts(h), rot); };
+  const holeUp = (h: DHole) => { const a = h.tee || h.line[0], b = h.greenC || h.line[h.line.length - 1]; const rot = a && b ? -bearingDeg(a, b) : 0; fitTo(holePts(h), rot, undefined, h.prop ? (sizeRef.current.w < 600 ? 128 : 72) : 0); };
 
   holeUpRef.current = holeUp;
   // ---- draft
   // A step that changes geometry while no reference (imagery or street map) is painted is remembered as such; undo
   // steps back out of it. Renumbering or removing a hole changes no position and is not counted.
-  const commit = (next: DHole[], outline: Pt[][] = bnds[hi] || []) => {
-    const prev = hist[hi]; const geo = next.some((h) => { const p = prev.find((x) => x.uid === h.uid); return holePts(h).length > 0 && (!p || geomKey(p) !== geomKey(h)); });
+  const commit = (next0: DHole[], outline: Pt[][] = bnds[hi] || [], built = false) => {
+    if (busy === "fill" && !built) return; // while the course is being built the draft holds still
+    const prev = hist[hi], next = built ? next0 : next0.map((h) => { const p = h.prop && prev.find((x) => x.uid === h.uid); return p && p.prop === h.prop && geomKey(p) !== geomKey(h) ? { ...h, prop: null } : h; }); // a proposal a person has moved is that person's
+    const geo = next.some((h) => { const p = prev.find((x) => x.uid === h.uid); return holePts(h).length > 0 && (!p || geomKey(p) !== geomKey(h)); });
     const b = !!blind[hi] || (geo && !refOkRef.current);
     setHist((H) => [...H.slice(0, hi + 1), next].slice(-60)); setBlind((B) => [...B.slice(0, hi + 1), b].slice(-60)); setBnds((B) => [...B.slice(0, hi + 1), outline].slice(-60)); setBLive(null); setHi((i) => Math.min(i + 1, 59)); setLive(null); setReview(null);
   };
@@ -409,7 +418,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   const onWheel = (e: React.WheelEvent) => { const p = local(e); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, p.x, p.y); };
 
   // ---- server
-  const errText = (d: any) => d.error === "stale-map" ? "Someone changed this map meanwhile. It has been reloaded; your draft is kept." : d.error === "no-location" ? "This course has no location yet. Set it first." : d.error === "no-changes" ? "Nothing to publish." : d.error === "no-draft" ? "There is no draft to publish." : d.error === "renumber-collision" ? "Two holes would share a number — give each hole its own number." : d.error === "provider-unavailable" ? "Couldn't reach OpenStreetMap just now — try again in a minute." : d.error === "no-geometry" ? "OpenStreetMap has no golf holes drawn here." : d.error === "bad-shape" || d.error === "bad-point" ? `Hole ${d.ref}: that ${d.field || "point"} isn't a valid shape.` : "Couldn't save the map.";
+  const errText = (d: any) => d.error === "stale-map" ? "Someone changed this map meanwhile. It has been reloaded; your draft is kept." : d.error === "no-location" ? "This course has no location yet. Set it first." : d.error === "no-changes" ? "Nothing to publish." : d.error === "proposals-open" || d.error === "proposals-unseen" ? `Check ${holeList((d.holes || []).map(Number))} first.` : d.error === "no-draft" ? "There is no draft to publish." : d.error === "renumber-collision" ? "Two holes would share a number — give each hole its own number." : d.error === "provider-unavailable" ? "Couldn't reach OpenStreetMap just now — try again in a minute." : d.error === "no-geometry" ? "OpenStreetMap has no golf holes drawn here." : d.error === "bad-shape" || d.error === "bad-point" ? `Hole ${d.ref}: that ${d.field || "point"} isn't a valid shape.` : "Couldn't save the map.";
   const post = async (body: any) => (await fetch("/api/admin/courses/mapedit", { method: "POST", headers: H8, body: JSON.stringify(body) })).json();
   // Preview: the server builds what the draft would publish and stamps it exactly as a golfer's request is stamped.
   const doReview = async () => {
@@ -420,10 +429,11 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
   // P13 — nothing has to be written. The server says beforehand what a person should know (it does not match the
   // scorecard, it is far from the course, it was placed with no picture on screen); that is ONE question, in plain
   // words, and only when there is something to ask. Who, when and what changed are recorded by the server.
-  const holeList = (n: number[]) => `hole${n.length > 1 ? "s" : ""} ${n.slice(0, 12).join(", ")}${n.length > 12 ? " and others" : ""}`;
+  const holeList = (n: number[]) => { const l = [...new Set(n)].sort((a, b) => a - b), o: string[] = []; for (let i = 0; i < l.length; ) { let j = i; while (l[j + 1] === l[j] + 1) j++; o.push(j - i > 1 ? `${l[i]} to ${l[j]}` : l.slice(i, j + 1).join(", ")); i = j + 1; } return `hole${l.length > 1 ? "s" : ""} ${o.join(", ")}`; };
   const concerns = (d: any): string[] => { const off: number[] = [...new Set<number>([...(d?.off || []), ...(d?.override ? d?.assoc?.failing || [] : [])].map(Number))].sort((x, y) => x - y); const out: string[] = [];
     if (d?.override && !off.length) out.push("This map does not match the course's scorecard."); else if (off.length) out.push(`${holeList(off).replace(/^h/, "H")} ${off.length > 1 ? "do" : "does"} not match the scorecard.`);
     if (d?.far) out.push(`${d.far.holes?.length ? holeList(d.far.holes).replace(/^h/, "H") : "Part of this map"} would be ${d.far.maxM ? (d.far.maxM / 1000).toFixed(1) + " km" : "a long way"} from this course's saved location.`);
+    if (d?.placed?.length) out.push(`GS2 placed ${holeList(d.placed)} by the scorecard's distances.`);
     if (d?.noRef) out.push("Some positions were placed with no satellite picture or map on screen.");
     return out; };
   const askGo = (why: string[], confirmLabel: string) => (why.length ? askConfirm(`${why.join(" ")} Golfers will see the map as you have it. If the scorecard is what is wrong, you can correct it on the Scorecard tab.`, { title: "Check this first", confirmLabel }) : Promise.resolve(true));
@@ -436,7 +446,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     return send(why.length ? { confirm: true, geoOverride: true } : {});
   };
   const publish = async (verify = false) => {
-    if (!view) return;
+    if (!view) return; if (open9.length) { setFillRes(null); openHole(open9[0]); setMsg(`Before you publish: ${holeList(open9.map((h) => h.ref))} ${open9.length > 1 ? "have" : "has"} to be checked.`); return; }
     if (!(await saveDraft(hist[hi], true))) { setMsg("Couldn't save the draft — check the connection."); return; }
     setBusy("save"); setMsg("");
     try {
@@ -485,27 +495,50 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
     setOsm(null);
   };
 
-  // ---- Auto-generate map: what OpenStreetMap has is laid into the draft. Only what is empty is filled (worker/mapFill.ts); one undo takes it back.
-  const autoFill = async (only: number | null) => {
-    if (!view?.location) return; setBusy("fill"); setMsg(""); setFillRes(null);
+  // ---- Build Course. First what OpenStreetMap says outright is laid into the draft (only what is empty is filled, worker/mapFill.ts). Then the holes of the
+  // scorecard it does not number are placed on its greens and tees by their printed distances (src/lib/courseBuild.ts), as proposals, and get their shapes the
+  // same way. One undo takes all of it back.
+  const ground = useRef<BuildGround | null>(null);
+  const solverCard = () => cardHoles.map((c: any, i: number) => { const num = view?.layout ? i + 1 : Number(c.num), k = cardUnit.unit === "m" ? M2Y : 1, ys = [...((course?.tees || []) as any[]).map((t) => (t.holes || []).find((x: any) => x.num === c.num && (x.nine || "") === (c.nine || ""))?.yards), c.yards].map(Number).filter((y) => y > 0).map((y) => Math.round(y * k)); return { num, par: Number(c.par) || null, yards: [...new Set(ys)] }; });
+  const merge = (now: DHole[], d: any): DHole[] => { const byRef = new Map(now.map((h) => [h.ref, h])); return toDraft(d.holes, true).map((h, i) => ({ ...h, uid: byRef.get(h.ref)?.uid || `a${Date.now()}_${i}`, marks: byRef.get(h.ref)?.marks || h.marks })); };
+  const proposed = (r: BuildResult, into: DHole[]): DHole[] => { const n = new Map(r.placed.map((p) => [p.ref, p])), t = Date.now(); return [...into.filter((h) => !n.has(h.ref)), ...r.placed.map((p): DHole => { const was = into.find((h) => h.ref === p.ref); return { uid: was?.uid || `b${t}_${p.ref}`, o: was?.o ?? null, ref: p.ref, par: null, line: p.line.map(llOf), tee: llOf(p.tee), greenC: llOf(p.greenC), green: null, tees: [], fairways: [], hazards: [], marks: [], teePts: {}, rough: [], none: [], prop: p.prop, built: true }; })].sort((x, y) => x.ref - y.ref); };
+  const put = (next: DHole[], outline: Pt[][]) => { const seen = refOkRef.current; refOkRef.current = true; commit(next, outline, true); refOkRef.current = seen; };
+  const build = async (only: number | null, o: { redo?: boolean; at?: { ref: number; green: Pt } } = {}) => {
+    if (!view?.location) return; setBusy("fill"); setMsg(""); setFillRes(null); setReview(null);
     try {
-      const now = hist[hi], was = new Map(base.map((h) => [h.o, h])), count = (h: DHole) => ({ green: h.green ? 1 : 0, teebox: h.tees.length, fairway: h.fairways.length, rough: h.rough.length, bunker: h.hazards.filter((z) => z.kind === "bunker").length, water: h.hazards.filter((z) => z.kind === "water").length });
-      const keep: Record<string, string[]> = {}; for (const h of now) { const o = h.o != null ? was.get(h.o) : null; if (!o) continue; const a = count(o), b = count(h), k = (Object.keys(a) as (keyof typeof a)[]).filter((x) => a[x] && !b[x]); if (k.length) keep[String(h.ref)] = k; } // removed by hand in this draft: stays removed
-      const d: any = await wf("mapfill", { holes: serDraft(now), only, keep });
-      if (!d.ok) { setMsg(d.error === "no-geometry" ? "OpenStreetMap has nothing drawn here. Draw the holes on the satellite picture." : errText(d)); return; }
-      const byRef = new Map(now.map((h) => [h.ref, h])), next = toDraft(d.holes, true).map((h, i) => ({ ...h, uid: byRef.get(h.ref)?.uid || `a${Date.now()}_${i}`, marks: byRef.get(h.ref)?.marks || h.marks })), outline = !(bnds[hi] || []).length && d.boundary ? outlineOf(d) : bnds[hi] || [];
-      const rows = (d.rows || []).filter((r: any) => r.hole || Object.keys(r.added || {}).length), added = rows.length > 0 || outline !== (bnds[hi] || []);
-      if (added) { const seen = refOkRef.current; refOkRef.current = true; commit(next, outline); refOkRef.current = seen; if (!cur && rows.some((r: any) => r.hole)) fitTo(next.flatMap(holePts), 0, view.course); }
-      if (d.choose && only == null) await loadOsm();
-      setFillRes({ ...d, only, added, outline: outline !== (bnds[hi] || []) });
+      const now = o.redo && only != null ? hist[hi].filter((h) => h.ref !== only) : hist[hi], was = new Map(base.map((h) => [h.o, h])), count = (h: DHole) => ({ green: h.green ? 1 : 0, teebox: h.tees.length, fairway: h.fairways.length, rough: h.rough.length, bunker: h.hazards.filter((z) => z.kind === "bunker").length, water: h.hazards.filter((z) => z.kind === "water").length });
+      const keep: Record<string, string[]> = {}; for (const h of now) { const b0 = h.o != null ? was.get(h.o) : null; if (!b0) continue; const a = count(b0), b = count(h), k = (Object.keys(a) as (keyof typeof a)[]).filter((x) => a[x] && !b[x]); if (k.length) keep[String(h.ref)] = k; } // removed by hand in this draft: stays removed
+      const anew = !!o.redo || !!o.at, d: any = await wf("mapfill", { holes: serDraft(now), only: anew ? null : only, keep, ground: true });
+      if (d.ground) ground.current = d.ground; if (!d.ok && !(d.error === "no-geometry" && d.ground)) { setMsg(d.error === "no-geometry" ? "OpenStreetMap has nothing drawn here. Draw the holes on the satellite picture." : errText(d)); return; }
+      let next = anew ? hist[hi] : d.ok ? merge(now, d) : now; const outline = !(bnds[hi] || []).length && d.boundary && !anew ? outlineOf(d) : bnds[hi] || [], card0 = solverCard(), lacks = card0.filter((c) => { const h = next.find((x) => x.ref === c.num); return !h || !h.greenC || !(h.tee || h.line.length); }).map((c) => c.num);
+      let made: BuildResult | null = null, rows = anew ? [] : (d.rows || []).filter((r: any) => r.hole || Object.keys(r.added || {}).length);
+      if (d.ground && (anew || (only == null ? lacks.length : lacks.includes(only)))) {
+        // choosing another place for one hole moves the other proposals with it; what a person has accepted stays
+        const redo = o.at ? next.filter((h) => h.prop).map((h) => h.ref) : [...lacks, ...(anew && only != null ? [only] : [])]; made = await placeHolesSoon(d.ground, next as any, card0, { redo, ...(o.at ? { at: o.at } : {}) });
+        if (only != null && !o.at) made = { ...made, placed: made.placed.filter((p) => p.ref === only), open: made.open.filter((n) => n === only) };
+        if (made.placed.length) { next = proposed(made, next); const f: any = await wf("mapfill", { holes: serDraft(next), only: null, keep }); if (f.ok) { const mine = new Set(made.placed.map((p) => p.ref)), full = merge(next, f); next = next.map((h) => (mine.has(h.ref) ? full.find((x) => x.ref === h.ref) || h : h)); } rows = [...rows, ...made.placed.map((p) => ({ ref: p.ref, hole: "added", added: {}, notDrawn: [] }))]; }
+      }
+      const added = rows.length > 0 || outline !== (bnds[hi] || []); if (added) { put(next, outline); if (only != null) { const h = next.find((x) => x.ref === only); if (h) { setSelHole(h.uid); holeUp(h); } } else if (rows.some((r: any) => r.hole)) { setSelHole(null); fitTo(next.flatMap(holePts), 0, view.course); } }
+      if (d.choose && only == null && !made?.placed.length) await loadOsm();
+      if (!(o.at && made?.placed.length)) setFillRes({ ...d, rows, missing: made ? made.open : d.missing || [], choose: d.choose && !made?.placed.length, made, only, added, outline: outline !== (bnds[hi] || []) });
     } catch { setMsg("Couldn't reach the map service. Try again."); } finally { setBusy(""); }
   };
+  // the hole on the screen is in view in the strip as well, however it was opened
+  useEffect(() => { const b = stripRef.current, e = b?.querySelector<HTMLElement>(".mw-hbtn.on"); if (b && e && (e.offsetLeft < b.scrollLeft + b.offsetLeft || e.offsetLeft + e.offsetWidth > b.scrollLeft + b.offsetLeft + b.clientWidth)) b.scrollLeft = e.offsetLeft - b.offsetLeft - (b.clientWidth - e.offsetWidth) / 2; }, [selHole, holes.length]);
+  const starts = useRef(!!link?.build), buildRef = useRef(build); buildRef.current = build;
+  useEffect(() => { if (!starts.current || !view || busy || !view.location) return; starts.current = false; history.replaceState(null, "", location.hash.replace(/([?&])build=1&?/, "$1").replace(/[?&]$/, "")); void buildRef.current(null); }, [view, busy]);
+  const open9 = [...holes].filter((h) => h.prop && !h.prop.sure).sort((x, y) => x.ref - y.ref);
+  // "Looks right": the hole is this administrator's now; the next one to look at opens by itself
+  const accept = (uid: string) => { const next = hist[hi].map((h) => (h.uid === uid ? { ...h, prop: null } : h)), me = next.find((h) => h.uid === uid)!; commit(next, undefined, true); const left = next.filter((h) => h.prop && !h.prop.sure).sort((x, y) => x.ref - y.ref), to = left.find((h) => h.ref > me.ref) || left[0]; setFillRes(null); if (to) openHole(to); else wholeCourse(); };
   const FILL_WORD: Record<string, [string, string]> = { green: ["green", "greens"], teebox: ["tee box", "tee boxes"], fairway: ["fairway", "fairways"], rough: ["rough area", "rough areas"], bunker: ["bunker", "bunkers"], water: ["water hazard", "water hazards"] };
   const fillText = (r: any): { got: string; not: string } => {
     const sum: Record<string, number> = {}, holes0 = r.rows.filter((x: any) => x.hole).length, lack: Record<string, number[]> = {}; for (const x of r.rows) { for (const [k, n] of Object.entries(x.added || {})) sum[k] = (sum[k] || 0) + Number(n); for (const k of x.notDrawn || []) (lack[k] ||= []).push(x.ref); }
+    const m = r.made as BuildResult | null, n9 = (l: number[]) => (l.length > 1 ? `Holes ${l.join(", ")}` : `Hole ${l[0]}`);
+    if (m?.reason) return { got: got0(), not: m.reason === "no-yards" ? "The other holes are placed by the scorecard's distances, and some are missing." : `${n9(r.missing)}: ${m.reason === "no-greens" ? "too few greens are on the map" : "nothing on the map fits the scorecard"}. Draw ${r.missing.length > 1 ? "them" : "it"} on the satellite picture.` };
+    function got0() { return holes0 ? `Added ${holes0} hole${holes0 > 1 ? "s" : ""}.` : "Nothing new to add."; }
     const got = [holes0 ? `${holes0} hole${holes0 > 1 ? "s" : ""}` : "", ...Object.entries(sum).map(([k, n]) => `${n} ${FILL_WORD[k][n === 1 ? 0 : 1]}`), r.outline ? "the course outline" : ""].filter(Boolean);
     const all = r.rows.length, word = (k: string) => (k === "bunker" ? "Bunkers" : k === "water" ? "Water" : k === "teebox" ? "Tee boxes" : k === "green" ? "Greens" : k === "fairway" ? "Fairways" : "Rough");
-    const not = [r.missing?.length ? `Holes ${r.missing.join(", ")} are not on OpenStreetMap.` : "", ...["green", "teebox", "fairway", "bunker", "water"].filter((k) => lack[k]?.length).map((k) => `${word(k)}: not drawn on ${lack[k].length === all && all > 1 ? "any of these holes" : holeList(lack[k])}.`)].filter(Boolean);
+    const not = [r.missing?.length ? `${n9(r.missing)} could not be placed. Draw ${r.missing.length > 1 ? "them" : "it"} on the satellite picture.` : "", ...["green", "teebox", "fairway", "bunker", "water"].filter((k) => lack[k]?.length).map((k) => `${word(k)}: not drawn on ${lack[k].length === all && all > 1 ? "any of these holes" : holeList(lack[k])}.`)].filter(Boolean);
     return { got: got.length ? `Added ${got.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "Nothing new to add.", not: not.join(" ") };
   };
 
@@ -662,7 +695,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
         <div className="mw-acts">
           <button className="cda-icon" onClick={undo} disabled={hi === 0} aria-label="Undo"><Undo2 size={18} /></button>
           <button className="cda-icon" onClick={redo} disabled={hi >= hist.length - 1} aria-label="Redo"><Redo2 size={18} /></button>
-          <button className="ghostbtn mw-auto" disabled={!!busy || !hasLoc || !!stale} onClick={() => void autoFill(cur ? cur.ref : null)} aria-label={cur ? `Auto-generate hole ${cur.ref}` : "Auto-generate map"} data-testid="mw-auto"><Sparkles size={16} aria-hidden /> <span className="mw-l">{busy === "fill" ? "Generating…" : cur ? <>Auto-generate <i>hole {cur.ref}</i></> : "Auto-generate map"}</span><span className="mw-s" aria-hidden>{busy === "fill" ? "…" : "Auto"}</span></button>
+          <button className="ghostbtn mw-auto" disabled={!!busy || !hasLoc || !!stale} onClick={() => void build(cur ? cur.ref : null)} aria-label={cur ? `${holePts(cur).length ? "Fill in" : "Build"} hole ${cur.ref}` : "Build Course"} data-testid="mw-auto"><Sparkles size={16} aria-hidden /> <span className="mw-l">{busy === "fill" ? "Building…" : cur ? `${holePts(cur).length ? "Fill in" : "Build"} hole ${cur.ref}` : "Build Course"}</span><span className="mw-s" aria-hidden>{busy === "fill" ? "…" : "Build"}</span></button>
           <button className="ghostbtn mw-pvb" aria-label="Preview" disabled={!!busy || !view?.location || (!dirty && !view?.saved && !liveShown)} onClick={() => void doReview()}><Eye size={16} aria-hidden /> <span className="mw-l">Preview</span></button>
           <button className="primary" disabled={(!dirty && !liveShown) || !!busy || !!stale} onClick={() => void publish()}>{busy === "save" ? "Publishing…" : "Publish"}</button>
           <More id="mw-more" label="More map actions" items={[
@@ -774,10 +807,10 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
           {view?.location && (
             <div className="mw-strip" role="group" aria-label="Holes" data-testid="mw-strip">
               <button className="cda-icon" onClick={() => stepHole(-1)} disabled={!holes.length} aria-label="Previous hole"><ChevronLeft size={18} /></button>
-              <div className="mw-strip-nums">
+              <div className="mw-strip-nums" ref={stripRef}>
                 <button className={`mw-hbtn all ${!cur ? "on" : ""}`} aria-pressed={!cur} onClick={wholeCourse}>All</button>
                 {holeNums.map((n) => { const h = holes.find((x) => x.ref === n); const f = fitOf(n);
-                  return <button key={n} className={`mw-hbtn ${cur && h && cur.uid === h.uid ? "on" : ""} ${h ? "" : "none"} ${f?.verdict === "fails" ? "bad" : ""} ${issue?.hole === n ? "issue" : ""}`} aria-pressed={!!(cur && h && cur.uid === h.uid)} aria-label={`Hole ${n}${h ? "" : ", not mapped: add it"}${issue?.hole === n ? ", has an issue" : ""}`} onClick={() => (h ? openHole(h) : addHole(n))}>{n}</button>; })}
+                  return <button key={n} className={`mw-hbtn ${cur && h && cur.uid === h.uid ? "on" : ""} ${h ? "" : "none"} ${f?.verdict === "fails" ? "bad" : ""} ${h?.prop && !h.prop.sure ? "ask" : ""} ${issue?.hole === n ? "issue" : ""}`} aria-pressed={!!(cur && h && cur.uid === h.uid)} aria-label={`Hole ${n}${h ? (h.prop && !h.prop.sure ? ", check its place" : "") : ", not mapped: add it"}${issue?.hole === n ? ", has an issue" : ""}`} onClick={() => (h ? openHole(h) : addHole(n))}>{n}</button>; })}
               </div>
               <button className="cda-icon" onClick={() => stepHole(1)} disabled={!holes.length} aria-label="Next hole"><ChevronRight size={18} /></button>
             </div>
@@ -836,7 +869,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
               <button className="cda-icon" onClick={() => { moved.current = true; setCam((c) => ({ ...c, rot: 0 })); }} disabled={cam.rot % 360 === 0} aria-label="North up"><Compass size={18} style={{ transform: `rotate(${cam.rot - 45}deg)` }} /></button>
             </div>
             </>}
-            {cur && curCard && tape.length === 0 && (
+            {cur && curCard && !cur.prop && tape.length === 0 && (
               <div className="mw-readout" data-testid="mw-readout">
                 <b>Hole {cur.ref}</b>
                 {curCard.c && <span>Par {curCard.c.par ?? "—"}</span>}
@@ -857,12 +890,24 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
                 {tapeSegs.length > 1 && <ol className="mw-tape-segs" data-testid="mw-tape-segs">{tapeSegs.map((y, i) => <li key={i}>{ydm(y)}</li>)}</ol>}
               </div>
             )}
-      {fillRes && (() => { const t = fillText(fillRes); return (
+      {fillRes && !cur?.prop && (() => { const t = fillText(fillRes); return (
         <div className="mw-fill" data-testid="mw-fill" role="status">
           <span><b>{t.got}</b>{fillRes.choose && fillRes.only == null ? " Several courses or nines are drawn here: choose this one in the list." : ""}{t.not ? ` ${t.not}` : ""}</span>
           {fillRes.added && <button className="ghostbtn" onClick={() => { undo(); setFillRes(null); }}>Undo</button>}
+          {!cur && open9.length > 0 && <button className="primary" onClick={() => { setFillRes(null); openHole(open9[0]); }}>Check {open9.length} hole{open9.length > 1 ? "s" : ""}</button>}
           <button className="cda-icon" onClick={() => setFillRes(null)} aria-label="Close"><X size={18} /></button>
         </div>); })()}
+      {cur?.prop && !fillRes?.made?.reason && (
+        <div className="mw-fill mw-prop" data-testid="mw-prop" data-sure={cur.prop.sure ? "1" : "0"} role="status">
+          <span><b>Is this hole {cur.ref}?</b> {cur.prop.why.join(". ")}.</span>
+          {cur.prop.other && <button className="ghostbtn" disabled={!!busy || !!stale} onClick={() => void build(cur.ref, { at: { ref: cur.ref, green: cur.prop!.other!.line[cur.prop!.other!.line.length - 1] } })}>Other place</button>}
+          <button className="primary" disabled={!!busy || !!stale} onClick={() => accept(cur.uid)}>Looks right</button>
+        </div>)}
+      {!cur && !fillRes && open9.length > 0 && (
+        <div className="mw-fill mw-prop" data-testid="mw-props" role="status">
+          <span><b>{open9.length} hole{open9.length > 1 ? "s" : ""} to check</b></span>
+          <button className="primary" onClick={() => openHole(open9[0])}>Check hole {open9[0].ref}</button>
+        </div>)}
             {(msg || placeMsg) && <p className="mw-msg" role="status">{msg || placeMsg}{msg && <button type="button" className="cda-icon sm" onClick={() => setMsg("")} aria-label="Close the message"><X size={14} /></button>}</p>}
             {busy === "load" && <div className="mw-wait"><span className="spin sm" /> Opening the map…</div>}
             <div className="mw-foot">
@@ -883,6 +928,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
                   {tool === "teept" && <select className="mw-teesel" aria-label="Tee set to place" value={teeSel} onChange={(e) => setTeeName(e.target.value)}>{teeNames.map((n) => <option key={n} value={n}>{n}</option>)}</select>}
                   {tool === "teept" && cur.teePts[teeSel] && <button className="mw-tool del" onClick={() => commit(patch(cur.uid, (h) => { const t = { ...h.teePts }; delete t[teeSel]; return { ...h, teePts: t }; }))}><Trash2 size={15} /> Remove {teeSel} point</button>}
                 </>}
+                {tool === "move" && !sel && cardHoles.length > 0 && holePts(cur).length > 0 && <button className="mw-tool" disabled={!!busy || !!stale} onClick={() => void build(cur.ref, { redo: true })} data-testid="mw-rebuild"><RefreshCw size={15} /> Rebuild hole</button>}
                 {tool === "move" && !sel && <button className="mw-tool del" onClick={() => void removeHole()}><Trash2 size={15} /> Remove hole</button>}
                 {drawing && <><button className="mw-tool go" disabled={draw.length < (tool === "line" ? 2 : tool === "bunker" || tool === "water" || tool === "fairway" ? 1 : 3)} onClick={finishDraw}><Check size={15} /> Finish {TOOL_LABEL[tool].toLowerCase()}</button><button className="mw-tool" onClick={() => { setDraw([]); setTool("move"); }}><X size={15} /> Cancel</button></>}
                 {tool === "move" && sel && <button className="mw-tool del" onClick={deleteSel}><Trash2 size={15} /> {sel.v != null ? "Remove point" : sel.kind === "line" ? "Select a point to remove" : sel.kind === "mark" ? "Delete mark" : `Delete ${TOOL_LABEL[sel.kind as Tool].toLowerCase()}`}</button>}
@@ -895,7 +941,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
                 <button className={`mw-tool ${tool === "boundary" ? "on" : ""}`} aria-pressed={tool === "boundary"} disabled={!hasLoc || locEdit} onClick={() => pickTool(tool === "boundary" ? "move" : "boundary")} data-testid="mw-boundary"><BoxSelect size={15} /> Course outline</button>
                 {tool === "boundary" && draw.length > 0 && <><button className="mw-tool go" disabled={draw.length < 3} onClick={finishDraw}><Check size={15} /> Finish course outline</button><button className="mw-tool" onClick={() => setDraw([])}><X size={15} /> Cancel</button></>}
                 {tool === "boundary" && !draw.length && bnd.length > 0 && <button className="mw-tool del" onClick={() => commit(hist[hi], [])}><Trash2 size={15} /> Remove outline</button>}
-                <span className="mw-hint">{tool === "boundary" ? (draw.length ? "Tap around the course, then Finish." : bnd.length ? "Drag a point, or tap around the course to add another outline." : "Tap around the course, then Finish.") : holes.length ? "Tap a hole to edit it." : view && !view.location ? "This course has no location yet: set it above to start mapping." : "No holes yet: use Auto-generate map, or tap a hole number and draw it."}</span>
+                <span className="mw-hint">{tool === "boundary" ? (draw.length ? "Tap around the course, then Finish." : bnd.length ? "Drag a point, or tap around the course to add another outline." : "Tap around the course, then Finish.") : holes.length ? "Tap a hole to edit it." : view && !view.location ? "This course has no location yet: set it above to start mapping." : "No holes yet: use Build Course, or tap a hole number and draw it."}</span>
               </>
             )}
           </div>
@@ -924,6 +970,7 @@ export default function MapWorkspace({ adminKey, courseId, onChanged, link }: { 
                 <table className="mw-hc-tees"><thead><tr><th>Tee</th><th>Card</th><th>From its point</th></tr></thead>
                   <tbody>{curCard.tees.map((t) => <tr key={t.name}><td>{t.name}</td><td>{t.yards != null ? `${t.yards} ${cardUnit.abbr}` : "—"}</td><td>{t.mapped != null ? `${t.mapped} ${cardUnit.abbr}${t.yards ? ` (${t.mapped - t.yards >= 0 ? "+" : ""}${t.mapped - t.yards})` : ""}` : "no point"}</td></tr>)}</tbody></table>
               ) : curCard.c && Number(curCard.c.yards) > 0 ? <div className="mw-hc-len">Card: {curCard.c.yards} {cardUnit.abbr}</div> : <div className="mw-hc-len">The scorecard has no yardage for this hole.</div>}
+              {cur.line.length > 1 && <HoleHeights key={JSON.stringify([cur.line[0], cur.line[cur.line.length - 1]])} line={cur.line} metric={cardUnit.unit === "m"} adminKey={adminKey} />}
               <ul className="mw-hc-feat" data-testid="mw-hc-feat">{([["green", "Green", cur.green ? 1 : 0], ["teebox", "Tee boxes", cur.tees.length], ["fairway", "Fairway", cur.fairways.length], ["rough", "Rough", cur.rough.length], ["bunker", "Bunkers", cur.hazards.filter((z) => z.kind === "bunker").length + cur.marks.filter((m) => m.kind === "bunker").length], ["water", "Water", cur.hazards.filter((z) => z.kind === "water").length + cur.marks.filter((m) => m.kind === "water").length]] as [ShapeKind, string, number][]).map(([k, w, n]) => { const can = k === "bunker" || k === "water", no = can && cur.none.includes(k); return (
                 <li key={k} data-kind={k} data-state={n ? "drawn" : no ? "none" : "unknown"}><span>{w}</span>{n ? <b>{n}</b> : can ? <button type="button" className={`mw-none ${no ? "on" : ""}`} aria-pressed={no} onClick={() => commit(patch(cur.uid, (h) => ({ ...h, none: no ? h.none.filter((x) => x !== k) : [...h.none, k] })))}>None on this hole</button> : <em>Not drawn</em>}</li>); })}</ul>
               {curCard.warn.length > 0 && <ul className="mw-hc-warn" data-testid="mw-hc-warn">{curCard.warn.map((w, i) => <li key={i}>{w}</li>)}</ul>}
