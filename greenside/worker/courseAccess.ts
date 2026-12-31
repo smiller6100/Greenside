@@ -33,8 +33,8 @@ export async function staffWord(env: any, org: string, by: string): Promise<Staf
   const asked = Date.now(), m = await facilityMember(env, org, acct); return m && m.role ? { org, acct, role: m.role, rev: Number(m.courseRev) || 0, env: m.env, asked } : null;
 }
 /** Why this person may not change this course in this moment (null = may). Reads only what is in the catalog: nothing can happen in between. */
-export function mayNot(sql: any, resolve: (id: string) => string, cid: string, w: StaffWord, org: string): string | null {
-  if (!w || w.org !== org || w.env === "test" || !can(w.role, "editCourse")) return "forbidden";
+export function mayNot(sql: any, resolve: (id: string) => string, cid: string, w: StaffWord, org: string, act: "editCourse" | "setCourse" = "editCourse"): string | null {
+  if (!w || w.org !== org || w.env === "test" || !can(w.role, act)) return "forbidden";
   if (!(Date.now() - w.asked < WORD_MS)) return "staff-check-late"; // it may have changed since, and nobody could tell this object
   sql.exec(STAFF_DDL); if (Number(sql.exec("SELECT rev FROM course_staff WHERE org = ?", org).toArray()[0]?.rev || 0) > w.rev) return "forbidden"; // the staff changed after that answer
   const r = sql.exec("SELECT merged_into, archived FROM courses WHERE id = ?", cid).toArray()[0]; if (!r) return "not-found";
@@ -116,13 +116,17 @@ export type AccessDeps = {
 
 /** /api/org/<club>/course-data…  the club's own course, for its owner and administrators. */
 export async function handleCourseData(path: string, request: Request, env: any, d: AccessDeps): Promise<Response | null> {
-  const m = path.match(/^\/api\/org\/([A-Za-z0-9_-]{1,64})\/course-data(?:\/([A-Za-z0-9_-]{1,64}))?(?:\/(correct|carddraft|scan))?$/); if (!m) return null;
+  const m = path.match(/^\/api\/org\/([A-Za-z0-9_-]{1,64})\/course-data(?:\/([A-Za-z0-9_-]{1,64}))?(?:\/(correct|carddraft|scan|today))?$/); if (!m) return null;
   const [, org, id, what] = m, a = await d.accountAuth(request); if (!a) return J({ ok: false, error: "unauthorized" }, 401);
-  const who = await facilityMember(env, org, a.id); if (!who || !can(who.role, "editCourse")) return J({ ok: false, error: "forbidden" }, 403);
+  const who = await facilityMember(env, org, a.id); if (!who || !can(who.role, !id || what === "today" ? "setCourse" : "editCourse")) return J({ ok: false, error: "forbidden" }, 403);
   const mine: any = await (await d.catalog("courseaccess", { op: "mine", org })).json().catch(() => null); if (!mine?.ok) return J({ ok: false, error: "unavailable" }, 503);
   if (!id) return request.method === "GET" ? J({ ok: true, courses: mine.courses }) : J({ ok: false }, 405);
   const course = mine.courses.find((c: any) => c.id === id); if (!course) return J({ ok: false, error: "forbidden" }, 403);
   const by = `club:${org}:${a.id}`;
+  if (what === "today") { // the course as it is today (courseToday.ts)
+    if (request.method === "GET") return d.catalog("coursetoday", { op: "get", id, org, by }); if (request.method !== "POST") return J({ ok: false }, 405);
+    if (await d.limited(`club-today:${org}`, 3600000, 1200)) return J({ ok: false, error: "rate-limited" }, 429);
+    const t: any = await request.json().catch(() => ({})); return d.catalog("coursetoday", { op: t.op === "get" ? "" : t.op, k: t.k, n: t.n, nine: t.nine, g: t.g, at: t.at, till: t.till, what: t.what, v: t.v, on: t.on, text: t.text, id, org, by, ...(t.op === "done" || t.op === "drop" ? { taskId: t.id } : {}) }); }
   if (!what) { if (request.method !== "GET") return J({ ok: false }, 405);
     const q: any = await (await d.qa(id)).json().catch(() => null); if (!q?.ok) return J({ ok: false, error: "unavailable" }, 503);
     // the scorecard and its history; not who at GS2 worked on it, where else GS2 looked, or somebody else's unfinished draft

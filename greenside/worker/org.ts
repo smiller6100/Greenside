@@ -8,7 +8,7 @@
 // Authorization is ACTION-based: an explicit action→roles table, not a numeric role-rank comparison.
 // Adding a capability therefore can't silently widen some other role's powers (ChatGPT §5).
 
-export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "starter" | "ranger" | "viewer";
+export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "starter" | "ranger" | "superintendent" | "viewer";
 
 export type OrgAction =
   | "view"               // see dashboards / boards; registration counts, names and status (NO contact PII)
@@ -19,6 +19,7 @@ export type OrgAction =
   | "viewContact"        // see registrant contact PII (email/phone) and export registration data (A.2)
   | "editBranding"
   | "editCourse"         // the shared scorecard of a course GS2 gave this club access to
+  | "setCourse"          // that course as it is today: pins, closures, carts, conditions, the crew's tasks (worker/courseToday.ts)
   | "manageStaff"        // invite / revoke staff (not owners)
   | "transferOwnership";
 
@@ -26,7 +27,7 @@ export type OrgAction =
 // where it applies rather than via an implicit "owner can do anything", so no power leaks in by
 // default. Enforced server-side AT THE RESOURCE; the client only hides controls.
 const PERMISSIONS: Record<OrgAction, ReadonlyArray<OrgRole>> = {
-  view:              ["owner", "admin", "manager", "proshop", "starter", "ranger", "viewer"],
+  view:              ["owner", "admin", "manager", "proshop", "starter", "ranger", "superintendent", "viewer"],
   runBoard:          ["owner", "admin", "manager", "proshop"],
   checkIn:           ["owner", "admin", "manager", "proshop", "starter"],
   runField:          ["owner", "admin", "manager", "proshop", "starter", "ranger"],
@@ -40,6 +41,7 @@ const PERMISSIONS: Record<OrgAction, ReadonlyArray<OrgRole>> = {
   editBranding:      ["owner", "admin"],
   // The shared scorecard of a course GS2 gave this club access to (worker/courseAccess.ts). The role alone opens no course.
   editCourse:        ["owner", "admin"],
+  setCourse:         ["owner", "admin", "manager", "proshop", "superintendent"],
   manageStaff:       ["owner", "admin"],
   transferOwnership: ["owner"],
 };

@@ -31,7 +31,7 @@ import { DEFAULT_LAYOUT, fetchDisplay, rememberCourse, rememberLayout, setDispla
 import OrgTournaments from "../components/tournament/OrgTournaments"; // WS-T5 — the club's tournaments for staff
 import { ClubLeagues, ClubCups, CompSwitch, ScopeNote, useClubComps, compCounts } from "../components/facility/ClubCompetitions"; // COURSE-COMP
 import { privateToursAvailable } from "../lib/facilityComp"; // COURSE-COMP
-import { CM_PLACES, CmNavItems, EVENT_SECTIONS, noteClub, openingOf, SectionSwitch, type CmSection, type EventSection } from "../components/facility/CmNav"; import { CmOverview } from "../components/facility/CmOverview"; // P13-NAV
+import { CM_PLACES, CmNavItems, EVENT_SECTIONS, noteClub, openingOf, SectionSwitch, sets, type CmSection, type EventSection } from "../components/facility/CmNav"; import { CmOverview } from "../components/facility/CmOverview"; // P13-NAV
 import { comingUp, courseNow, toDo, whenText } from "../lib/cmNow"; import { cmSectionOf } from "../lib/navRoutes"; // P13-NAV
 import Reports from "../components/facility/CmReports"; import CmCourse from "../components/facility/CmCourse";
 import { useCmDeepLink, CmOutingBuilder } from "../components/intelnav/CmDashboards"; // [INTEL-NAV] facility dashboards
@@ -47,8 +47,8 @@ import ClaimCourse, { myClaims, CLAIM_STATUS, type MyClaim } from "../components
 import GsLoading from "../components/GsLoading"; // LOAD9 — the shared branded loader
 
 const DROP_MS = 120000;   // after this long with no successful poll, sensitive precise state is cleared
-const ROLES: OrgRole[] = ["admin", "manager", "proshop", "starter", "ranger", "viewer"];
-const roleLabel: Record<OrgRole, string> = { owner: "Owner", admin: "Administrator", manager: "Event manager", proshop: "Pro shop", starter: "Starter", ranger: "Ranger", viewer: "Viewer" };
+const ROLES: OrgRole[] = ["admin", "manager", "proshop", "superintendent", "starter", "ranger", "viewer"];
+const roleLabel: Record<OrgRole, string> = { owner: "Owner", admin: "Administrator", manager: "Event manager", proshop: "Pro shop", starter: "Starter", ranger: "Ranger", superintendent: "Superintendent", viewer: "Viewer" };
 
 // COURSE-COMP / P13-NAV — the sections and their menu live in components/facility/CmNav (shared with the desktop rail).
 type Section = CmSection;
@@ -758,7 +758,7 @@ export default function CourseMgmt() {
             {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : live())}
             {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : PaceBoard())}
             {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <Reports orgId={orgId} />)}
-            {section === "course" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : canStaff ? <CmCourse key={orgId} orgId={orgId} /> : <Empty icon={Building2} title="Only the club's owner and administrators can change the course." />)}
+            {section === "course" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : sets(role || "") ? <CmCourse key={orgId} orgId={orgId} canCard={canStaff} /> : <Empty icon={Building2} title="Your role does not set up the course." />)}
             {(section === "staff" || section === "settings") && canStaff && <SectionSwitch label="Management" items={[{ id: "staff", label: "Staff", Icon: Users }, { id: "settings", label: "Settings", Icon: SettingsIcon }]} cur={section} go={(x) => go(x)} />}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}
             {section === "settings" && (noOrg ? <Empty icon={SettingsIcon} title="Select or create a club first." sub2="Head to Overview." /> : SettingsSec())}

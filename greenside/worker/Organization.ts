@@ -189,7 +189,7 @@ export class Organization implements DurableObject {
   // Whoever may no longer keep the club's course (worker/courseAccess.ts): the number goes up in the same put as the membership change, and the
   // catalog has it before this change is confirmed. If the catalog cannot be reached, nobody can write to it either; the alarm tells it again.
   private async courseRevWrites(prior: OrgRole | null | undefined, next: OrgRole | null): Promise<Record<string, unknown>> {
-    return can(prior, "editCourse") && !can(next, "editCourse") ? { courseRev: ((await this.ctx.storage.get<number>("courseRev")) || 0) + 1, courseRevTold: false, courseRevAt: Date.now() } : {};
+    return (["editCourse", "setCourse"] as const).some((x) => can(prior, x) && !can(next, x)) ? { courseRev: ((await this.ctx.storage.get<number>("courseRev")) || 0) + 1, courseRevTold: false, courseRevAt: Date.now() } : {};
   }
   // Only the catalog's own yes, or the end of every answer this club gave before the change (worker/courseAccess.ts, WORD_MS), is a confirmation:
   // the request that takes the right away does not say "done" before one of the two. Until the catalog has said yes the alarm keeps telling it.
@@ -557,7 +557,7 @@ export class Organization implements DurableObject {
       const invites = (await this.ctx.storage.get<Record<string, { role: OrgRole; expiresAt: number; used: boolean }>>("invites")) || {};
       const inv = invites[String(b.code)];
       if (!inv || inv.used || inv.expiresAt < Date.now()) return this.bad("invalid-or-expired");
-      const had = members[String(b.accountId)], order: OrgRole[] = ["owner", "admin", "manager", "proshop", "starter", "ranger", "viewer"];
+      const had = members[String(b.accountId)], order: OrgRole[] = ["owner", "admin", "manager", "proshop", "superintendent", "starter", "ranger", "viewer"];
       if (had && order.indexOf(had) <= order.indexOf(inv.role)) return Response.json({ ok: true, role: had, orgId: meta.orgId, name: meta.name }); // already here with as much: opening a link takes nothing away (an owner's own link left the club without one) and is not used up
       members[String(b.accountId)] = inv.role;
       inv.used = true;
@@ -725,7 +725,7 @@ export class Organization implements DurableObject {
       if (!can(actorRole, "manageStaff")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
       const role = b.role as OrgRole;
-      if (!["admin", "manager", "proshop", "starter", "ranger", "viewer"].includes(role)) return this.bad("bad-role"); // never invite straight to owner
+      if (!["admin", "manager", "proshop", "starter", "ranger", "superintendent", "viewer"].includes(role)) return this.bad("bad-role"); // never invite straight to owner
       const invites = (await this.ctx.storage.get<Record<string, any>>("invites")) || {};
       const code = String(b.code || "");
       if (!code) return this.bad("no-code");
@@ -761,7 +761,7 @@ export class Organization implements DurableObject {
       const newRole = b.newRole as OrgRole;
       const no = await this.alone(async (members) => {
         const actorRole = members[actor], currentRole = members[target];
-        if (!currentRole || !["owner", "admin", "manager", "proshop", "starter", "ranger", "viewer"].includes(newRole)) return this.bad("bad");
+        if (!currentRole || !["owner", "admin", "manager", "proshop", "starter", "ranger", "superintendent", "viewer"].includes(newRole)) return this.bad("bad");
         if (!canChangeRole(actorRole, currentRole, newRole)) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
         // Ownership is never granted by a role change. It moves only through the two-step transfer (the owner offers,
         // the other person accepts, the owner applies), so one tap on a role list cannot hand the club to someone.

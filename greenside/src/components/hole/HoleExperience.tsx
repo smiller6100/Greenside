@@ -8,7 +8,7 @@
 import { diagramCredit } from "../../lib/diagramCredit";
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useOverlay } from "../../lib/overlay9"; // MODAL9
-import { MessageSquareWarning, MapPin, Target, X, RefreshCw, Info, Radius } from "lucide-react";
+import { CloudSun, MessageSquareWarning, MapPin, Target, X, RefreshCw, Info, Radius } from "lucide-react";
 import HoleMap from "../HoleMap";
 import GsLoading from "../GsLoading"; // LOAD9
 import ShotTracker from "../ShotTracker";
@@ -22,6 +22,7 @@ import { awayFromCourse, awayText } from "../../lib/courseRange"; import TrackSh
 import { guessLie } from "../../lib/caddie"; import { GOOD_GPS_M, type Aim } from "../../lib/shotRules"; import { isCurrentFix } from "../../lib/gpsPolicy"; // P16-B
 import { noteShotEnv, parseShotKey, signedIn } from "../../lib/shotStore";
 import { useHoleShots } from "./useHoleShots";
+import { dayOf, holeToday, saidToday } from "../../lib/courseToday"; import TodayNote, { useTodayNote } from "./TodayNote"; // P18
 import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
 import type { HoleFormatAdapter, CardHole } from "./types";
 import { cardYards, type HoleGeometry } from "./useHoleGeometry";
@@ -108,6 +109,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const stood = useRef<{ num: number; ll: number[]; acc: number } | null>(null); // P16-B: held in memory only, for the shot they choose to mark
   const infoRef = useRef<HTMLDivElement>(null);
   useOverlay({ open: infoOpen && satView, onClose: () => setInfoOpen(false), panel: infoRef, lockScroll: false, trapFocus: false });
+  const now = Date.now(), words = useTodayNote(saidToday(holeMap?.today, now)), noMapNote = words.open ? <TodayNote text={words.text} onClose={words.close} /> : null;
   if (p.locating && (lat == null || lng == null)) return wrap(<div className="holemap-empty"><span className="spin sm" /> Finding {p.courseName || "this course"} on the map…</div>, scoringBelow);
   // LOAD9 — the satellite view reserves the map's frame with the shared branded loader while the course geometry
   // arrives (no header/cards that then vanish); the diagram presentation keeps its compact line.
@@ -120,13 +122,13 @@ export default function HoleExperience(p: HoleExperienceProps) {
 
   // P12 §2 — the map for this course is under review (its holes did not match this scorecard): scoring is untouched,
   // no distances are shown, and the golfer is not asked to map our database mid-round.
-  if (holeMap.withheld) return wrap(<div className="holemap-empty" data-testid="map-withheld" data-why={holeMap.why || "unvalidated"}>No hole map for this course yet. Scoring works as normal.</div>, scoringBelow);
+  if (holeMap.withheld) return wrap(<div className="holemap-empty" data-testid="map-withheld" data-why={holeMap.why || "unvalidated"}>No hole map for this course yet. Scoring works as normal.{noMapNote}</div>, scoringBelow);
 
   // P12R §1 — this one hole's map does not match its scorecard row (the rest of the course may be fine): no distances
   // for it, no request to fix it, scoring as normal.
-  if (geo.held.has(hole.num)) return wrap(<div className="holemap-empty" data-testid="hole-withheld">The map for hole {hole.num} is being checked, so its distances are hidden for now. Scoring works as normal.</div>, scoringBelow);
+  if (geo.held.has(hole.num)) return wrap(<div className="holemap-empty" data-testid="hole-withheld">The map for hole {hole.num} is being checked, so its distances are hidden for now. Scoring works as normal.{noMapNote}</div>, scoringBelow);
 
-  const found = geo.find(hole.num);
+  const drawn = geo.find(hole.num), day = drawn ? dayOf(drawn, holeMap.holes, holeMap.today, now) : null, found = drawn ? holeToday(drawn, day) : drawn; // the hole as it is played today (a copy)
   const playable = found && Array.isArray(found.greenC) ? found : null;   // playable once it has a green
   const coordsOk = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
   const captureOk = (p.captureAllowed ?? true) && coordsOk;
@@ -139,13 +141,14 @@ export default function HoleExperience(p: HoleExperienceProps) {
       <div className="holemap-empty hm-nodist" data-testid="no-distances">
         {holeMap?.available ? `Distances aren't available for hole ${hole.num} yet.` : "Distances aren't available for this course yet."} Scoring works as normal.
         {captureOk ? <button className="hm-maplink hm-pinlink" onClick={() => geo.unskip(hole.num)}><MapPin size={13} /> Add my own pin (optional)</button> : null}
+        {noMapNote}
       </div>, scoringBelow);
   }
   const seedTee = found && Array.isArray(found.tee) ? found.tee : null;
   // WS-G — tee-specific origin. A course-QA-verified tee box for the selected tee (or, with full rank evidence,
   // a probable one) moves the measuring origin to that MAPPED box; otherwise the hole line start stays and the
   // caption remains "≈ mapped tee". Never a coordinate computed from a yardage.
-  const teeA = playable ? associateTee({ mapHole: playable, card: { num: hole.num, par: hole.par, yards: cardYds }, tee: p.teeName || null, allTees: p.allTees || null }) : null;
+  const teeA = playable && !day?.tee ? associateTee({ mapHole: playable, card: { num: hole.num, par: hole.par, yards: cardYds }, tee: p.teeName || null, allTees: p.allTees || null }) : null;
   const teeHole = playable && teeA && teeA.origin ? holeForTee(playable, teeA) : playable;
   const hm = teeHole || found || { ref: hole.num, par: hole.par, line: seedTee ? [seedTee, seedTee] : [], tee: seedTee, green: null, greenC: null, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0, endpoints: { tee: !!seedTee, green: false } };
   const hasHole = !!playable;
@@ -158,8 +161,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const geoRow = holeMap?.available && Array.isArray(holeMap.holes)
     ? geometryIntegrity([{ num: hole.num, par: hole.par, yards: cardYds, si: hole.si }], holeMap.holes)[0] : null;
   const assocOn = !!(teeA && teeA.origin);
-  const conflict = !assocOn && geoRow?.status === "conflicting" && geoRow.mappedYds != null && geoRow.cardYds != null;
-  const teeCaption = assocOn ? teeA!.label : null;
+  const conflict = !assocOn && !day?.tee && geoRow?.status === "conflicting" && geoRow.mappedYds != null && geoRow.cardYds != null;
+  const teeCaption = day?.tee ? "Temporary tee" : assocOn ? teeA!.label : null;
   const yardInfo = (
     <div className="hx-info" role="dialog" aria-label={ABOUT} ref={infoRef}>
       <div className="hx-info-hd"><span>{ABOUT}</span><button onClick={() => setInfoOpen(false)} aria-label="Close"><X size={18} /></button></div>
@@ -190,6 +193,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
       <button className={gps ? "on" : ""} onClick={toggleGps}><MapPin size={16} />{gps ? "Stop GPS tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}</button>
       {a.menuExtras}
       {satView && playable && <button role="switch" aria-checked={arcsOn} data-testid="arcs-toggle" onClick={toggleArcs}><Radius size={16} />Distance arcs<i className={"gm-sw" + (arcsOn ? " on" : "")} aria-hidden /></button>}
+      {words.text && !words.open && <button data-testid="today-show" onClick={words.show}><CloudSun size={16} />Course today</button>}
       <button onClick={() => setInfoOpen(true)}><Info size={16} />{ABOUT}</button>
       {a.adviceRestricted ? <p className="gm-note" data-testid="advice-off">{ADVICE_OFF_NOTE}</p>
         : <button className={clubRecOn ? "on" : ""} aria-pressed={clubRecOn} onClick={toggleClubRec}><Target size={16} />{clubRecOn ? "Turn off Smart Caddie" : "Turn on Smart Caddie"}</button>}
@@ -198,6 +202,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
     </>
   );
   const tray = (<>
+    <TodayNote closed={!!day?.closed} hole={hole.num} text={words.open ? words.text : ""} onClose={words.close} />
     {gpsErr && gpsErr !== "locating" && <div className="loc-err oc-note">{gpsErr}</div>}
     {holeMap?.offline && <div className="hm-offline oc-note" role="status"><MapPin size={12} aria-hidden /> Offline: this course's saved map. Distances still work from GPS.</div>}
     {a.tray}
@@ -213,7 +218,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
             onSaveHole={(ends) => geo.saveHole(hole.num, hole.par, ends)}
             onSkip={() => geo.skip(hole.num)} nav={navProp} /></Suspense>
         : satView
-          ? <Suspense fallback={fallback}><HoleMapGL key="holemap-sat" hole={hm as any} me={here} away={away != null ? awayText(away) : null} saving={geo.saving}
+          ? <Suspense fallback={fallback}><HoleMapGL key="holemap-sat" hole={hm as any} pin={day?.pin?.at || null} tempGreen={!!day?.green} me={here} away={away != null ? awayText(away) : null} saving={geo.saving}
               nav={navProp}
               track={a.track}
               players={a.players}

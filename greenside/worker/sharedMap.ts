@@ -28,7 +28,7 @@ import { SHAPES, withholdShapes } from "../src/lib/holeShapes";
 /** A catalog-confirmed identity with everything a shared map is built from. */
 /** An administrator's assignment of a catalog nine ("" = the whole course) to one OpenStreetMap loop of the ground. */
 export type LoopLink = { nine: string; loop: string; start: [number, number] | null };
-export type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean; name?: string | null; holes?: number; cardRev?: string | null; loops?: LoopLink[] | null; /** QA4 — the catalog's identity key (name + a coordinate that was not derived from the name), or null */ idKey?: string | null };
+export type IdentAt = MapIdent & { at?: [number, number] | null; sandbox?: boolean; auth?: boolean; name?: string | null; holes?: number; cardRev?: string | null; loops?: LoopLink[] | null; /** the course as it is today (courseToday.ts), for the golfer's map */ today?: any; /** QA4 — the catalog's identity key (name + a coordinate that was not derived from the name), or null */ idKey?: string | null };
 export type CatalogFetch = (path: string, init?: RequestInit) => Promise<Response>;
 export type MapDeps = {
   cat: CatalogFetch;
@@ -84,7 +84,7 @@ export async function resolveIdent(cat: CatalogFetch, lat: number, lng: number, 
     const wantN = lay ? lay.slice(2).split("+") : [""];
     const ll: LoopLink[] = (Array.isArray(d.loops) ? d.loops : []).filter((x: any) => x && typeof x.nine === "string" && typeof x.loop === "string" && x.loop && x.loop.length <= 60).map((x: any) => ({ nine: x.nine, loop: x.loop, start: Array.isArray(x.start) && num(x.start[0]) != null && num(x.start[1]) != null ? [Number(x.start[0]), Number(x.start[1])] as [number, number] : null }));
     const loops = ll.length === wantN.length && wantN.every((n) => ll.some((x) => x.nine === n)) ? ll : null;
-    return { cid: d.cid, layout: lay, at, sandbox: d.sandbox === true, auth: d.auth === true, name: d.name, holes, cardRev: typeof d.cardRev === "string" ? d.cardRev : null, loops, idKey: typeof d.idKey === "string" && d.idKey.length <= 200 ? d.idKey : null };
+    return { cid: d.cid, layout: lay, at, sandbox: d.sandbox === true, auth: d.auth === true, name: d.name, holes, cardRev: typeof d.cardRev === "string" ? d.cardRev : null, loops, idKey: typeof d.idKey === "string" && d.idKey.length <= 200 ? d.idKey : null, today: d.today && Array.isArray(d.today.marks) ? d.today : null };
   };
   if (!validCourseId(courseId)) {
     // No id (older round, typed name): the catalog may still resolve it when the name is unambiguous at this facility.

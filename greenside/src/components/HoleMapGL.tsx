@@ -117,7 +117,7 @@ const strokesText = (who: string, n: number) => `${who} ${n > 0 ? (who === "You"
 
 const NOT_SHOWN: OnMap = { spread: false, hazards: false };
 
-export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
+export default function HoleMapGL({ pin, tempGreen, shot, away, arcs, onAimed, tray, hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, caddie, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean; standing?: HoleStandingProps };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null };
@@ -141,6 +141,7 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
   // OWNER-3 — per-entity stat capture for the dock (group/match scoring: the stats follow the selected ball).
   trackFor?: (id: string) => { on: boolean; strokes: number; fir?: boolean | null; fairway?: string | null; onFairway?: (v: any) => void; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null } | undefined;
   distApprox?: boolean;               // the mapped tee disagrees materially with the card: distances are approximate
+  /** P18 — where the club says the hole is cut today [lat, lng]; the green and its center stay as they are */ pin?: [number, number] | null; tempGreen?: boolean;
   teeCaption?: string | null;         // WS-G: tee-specific origin caption ("From White tee" / "≈ White tee") when associated
   // WS-A2 — a score/stat write for this match is still in flight: switching the score target needs a second tap.
   scorePending?: boolean;
@@ -289,6 +290,14 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
     }
     return { front, center, back };
   }, [originLL?.[0], originLL?.[1], hole]);
+
+  const pinLL: LL | null = pin && okLL([pin[1], pin[0]]) ? [pin[1], pin[0]] : null, pinYds = pinLL && originLL ? yds(originLL, pinLL) : null;
+  useEffect(() => { // today's flag: it only shows, it is never in the way of a tap or a drag
+    const map = mapRef.current; if (!map || !ready || capture || !pinLL) return;
+    const el = document.createElement("div"); el.className = "gl-flag"; el.setAttribute("role", "img"); el.innerHTML = '<svg width="18" height="26" viewBox="0 0 18 26" aria-hidden="true"><path d="M4 2v22" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M5 2.5l11 4.2L5 11z" fill="#e5383b" stroke="#fff" stroke-width="1"/><circle cx="4" cy="24" r="2" fill="#fff"/></svg>';
+    const mk = new maplibregl.Marker({ element: el, anchor: "bottom-left", offset: [-4, 2] }).setLngLat(pinLL).addTo(map); el.setAttribute("aria-label", "Pin today"); /* (the map library names every marker "Map marker" as it is added) */ return () => { mk.remove(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinLL?.[0], pinLL?.[1], ready, capture, holeSig]);
 
   // Build the hole's GeoJSON (fairways, green, tees, hazards + the center line of play) for the "hole"
   // source. Rebuilt per hole and pushed via setData — no map teardown.
@@ -647,7 +656,7 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
       if (!meMk.current) {
         const el = document.createElement("div");
         el.className = "gl-me"; el.setAttribute("role", "img"); el.setAttribute("aria-label", "You");
-        meMk.current = new maplibregl.Marker({ element: el }).setLngLat(meLL).addTo(map);
+        meMk.current = new maplibregl.Marker({ element: el }).setLngLat(meLL).addTo(map); el.setAttribute("aria-label", "You");
       } else meMk.current.setLngLat(meLL);
     } else if (meMk.current) {
       meMk.current.remove(); meMk.current = null;
@@ -858,10 +867,12 @@ export default function HoleMapGL({ shot, away, arcs, onAimed, tray, hole, me, n
       <div className="glmap-left" style={capture ? { display: "none" } : undefined}>
       <div className="glmap-panel" ref={panelRef}>
         <div className="gp-dist">
+          {pinYds != null && <div className="dist-row hi" data-testid="dist-pin"><span>Pin</span><b>{dShow(pinYds)}</b></div>}
           {gd.back != null && <div className="dist-row" data-testid="dist-back"><span>B</span><b>{dShow(gd.back)}</b></div>}
-          <div className="dist-row hi" data-testid="dist-center"><span>C</span><b>{dShow(gd.center)}</b></div>
+          <div className={`dist-row${pinYds == null ? " hi" : ""}`} data-testid="dist-center"><span>C</span><b>{dShow(gd.center)}</b></div>
           {gd.front != null && <div className="dist-row" data-testid="dist-front"><span>F</span><b>{dShow(gd.front)}</b></div>}
           <div className="dist-cap">{distCap}</div>
+          {tempGreen && <div className="dist-cap dist-temp" data-testid="temp-green">Temporary green</div>}
           {/* GPS is on and right, and the golfer is miles from here: these are the tee's numbers, not theirs */}
           {away && <div className="dist-away" data-testid="dist-away"><span className="sr-only">You are </span>{away} away</div>}
         </div>

@@ -5032,7 +5032,8 @@ const app = {
       const L = await loadCourseMap(mapDeps(env, ctx, { over: await provOver(env, request), count: () => provCount(env, ctx, request) }), { lat, lng, wantHoles, course: gCourse, ident: gIdent, layoutHint: url.searchParams.get("layout") });
       const map: any = L.map, prov = L.prov;
       mcObserve(env, ctx, gIdent, L, "golfer"); // P12R3 — Mapping Center (after the response; catalog identities only)
-      if (!map) return Response.json({ available: false });
+      const gDay = gIdent && (gIdent as IdentAt).today; if (!map) return Response.json({ available: false, ...(gDay ? { today: gDay } : {}) });
+      if (gDay) map.today = gDay; else delete map.today;
       stampAssoc(map, L.card, L.verified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey || osmIdKey(url.searchParams.get("cid"), gIdent, gCourse, lat, lng), banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld");
       if (L.scope) map.scope = L.scope; else delete map.scope;
       if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
@@ -5070,7 +5071,8 @@ const app = {
       if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
       if (map && pIdent && (pIdent as IdentAt).sandbox) map.private = true; // P12R3: the app does not keep the test course's map on the device
       if (map) { normalizeHoleMap(map, L.prov /* RV2: the saved map's own provenance, as the GET path reports it (a map drawn in GS2 was served as "osm") */); map.coverage = coverageReport(map); stampAssoc(map, pCard, pVerified, { authCard: !!L.card, integ: L.integ, cardRev: L.cardRev, idKey: L.idKey || osmIdKey(b.courseId, pIdent, pCourse, lat, lng), banked: L.source !== "live" || L.banked }); if (map.guidance === "withheld") mapMetric(env, ctx, null, "map_withheld"); map = enforceHolds(map, b.hv === 1 || b.hv === "1"); }
-      return Response.json(map || { available: false });
+      const pDay = pIdent && (pIdent as IdentAt).today; if (map) { if (pDay) map.today = pDay; else delete map.today; }
+      return Response.json(map || { available: false, ...(pDay ? { today: pDay } : {}) });
     }
 
     // Progressive assisted mapping: a golfer contributes one hole's green center (and optional tee),

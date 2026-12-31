@@ -21,6 +21,7 @@ import { entitlementDO } from "./entitlements"; // P12 final (H)
 import { issuesDO, issuesNext, issuesSweep, openIssues } from "./issues"; // P16
 import { platformReqDO } from "./platformReq"; // GAP-4
 import { courseAccessDO, mayNot, staffWord } from "./courseAccess";
+import { courseTodayDO, todayFor } from "./courseToday";
 import { opsFlushDO, opsHealthDO } from "./opsHealth"; // P12 final (H)
 import { outsideItsState } from "../src/lib/usStates"; // P15
 import { mcInit, mapCenterDO, mcApply, mcDirect, mcLog, buildReport, mcMetaSet, type McHost } from "./mapCenter"; // P12R3 — Mapping Center
@@ -1123,6 +1124,7 @@ export class CourseCatalog implements DurableObject {
     // P12 final (workstream H) — feature entitlements (worker/entitlements.ts) and read-only operational health (worker/opsHealth.ts).
     if (url.pathname === "/issues" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); if (typeof b.shot === "string" && b.op === "file") b.shot = Uint8Array.from(atob(b.shot), (c) => c.charCodeAt(0)); const out = issuesDO(sql, this.mcHost(), b); if (b.op === "file") await this.issuesArm(); return out; } // P16
     if (url.pathname === "/courseaccess" && request.method === "POST") return courseAccessDO(sql, (x) => this.resolveId(x), await request.json<any>().catch(() => ({})), this.env);
+    if (url.pathname === "/coursetoday" && request.method === "POST") return courseTodayDO(sql, (x) => this.resolveId(x), await request.json<any>().catch(() => ({})), this.env);
     if (url.pathname === "/platformreq" && request.method === "POST") return platformReqDO(sql, await request.json<any>().catch(() => ({}))); // GAP-4g/i
     if (url.pathname === "/entitle" && request.method === "POST") return entitlementDO(sql, await request.json<any>().catch(() => ({})));
     if (url.pathname === "/opsflush" && request.method === "POST") return opsFlushDO(sql, await request.json<any>().catch(() => ({})));
@@ -1360,7 +1362,7 @@ export class CourseCatalog implements DurableObject {
         if (near.length !== 1) return Response.json({ ok: false, reason: near.length ? "ambiguous-name" : "no-match" });
         let holes: any[] = []; try { holes = JSON.parse(near[0].holes || "[]"); } catch { /* */ }
         if (holes.some((h: any) => h && h.nine)) return Response.json({ ok: false, reason: "nines-unknown" });
-        { const ci = this.cardInfo(near[0].id, null); return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]), sandbox: !!Number(near[0].sandbox), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, idKey: this.idKeyOf(near[0].id, null) }); }
+        { const ci = this.cardInfo(near[0].id, null); return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true, lat: Number(near[0].lat), lng: Number(near[0].lng), auth: CourseCatalog.authoritative(near[0]), sandbox: !!Number(near[0].sandbox), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, idKey: this.idKeyOf(near[0].id, null), today: todayFor(sql, near[0].id) }); }
       }
       // P12R §1 — the identity returned is the CANONICAL one: a merged record resolves to its survivor, the catalog's own
       // coordinate (never the caller's) is what a shared map is fetched at, and a facility with more than two named
@@ -1382,7 +1384,7 @@ export class CourseCatalog implements DurableObject {
       // P12R3 — the administrator's nine -> loop assignments for exactly what is being played (all of its nines, or none).
       const lk = this.loopLinks(r.id), wantN = layout ? layout.slice(2).split("+") : [""];
       const loops = wantN.every((n) => lk.has(n)) ? wantN.map((n) => ({ nine: n, loop: lk.get(n)!.loop, start: lk.get(n)!.start })) : null;
-      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, layout: layout || null, loops, idKey: this.idKeyOf(r.id, layout || null) });
+      return Response.json({ ok: true, cid: r.id, name: r.name, lat: r.lat == null ? null : Number(r.lat), lng: r.lng == null ? null : Number(r.lng), sandbox: !!r.sandbox, auth: CourseCatalog.authoritative(r), holes: ci.n, cardRev: ci.cardRev, cardState: ci.state, layout: layout || null, loops, idKey: this.idKeyOf(r.id, layout || null), today: todayFor(sql, r.id) });
     }
     // P12R3 — nine -> OpenStreetMap loop assignments (administrator, audited). The Worker has already checked that the
     // loop exists on this course's ground and supplies its label and first tee.

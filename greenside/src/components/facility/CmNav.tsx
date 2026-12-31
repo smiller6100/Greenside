@@ -14,11 +14,13 @@ export const EVENT_SECTIONS: CmSection[] = ["outings", "tournaments", "leagues",
 /** Course Management has six places. One that holds several sections opens on the one this person was in last, and a switch on top of it moves between them. */
 export type CmPlace = { id: string; label: string; icon: any; sections: CmSection[]; may?: (r: OrgRole | "") => boolean };
 const admin = (r: OrgRole | "") => r === "owner" || r === "admin", runs = (r: OrgRole | "") => admin(r) || r === "manager" || r === "proshop";
+/** who keeps the course from day to day (`setCourse` in worker/org.ts) */
+export const sets = (r: OrgRole | "") => runs(r) || r === "superintendent";
 export const CM_PLACES: CmPlace[] = [
   { id: "overview", label: "Overview", icon: LayoutGrid, sections: ["overview"] },
   { id: "live", label: "Live Course", icon: Activity, sections: ["live", "clubhouse"] },
   { id: "events", label: "Events", icon: CalendarDays, sections: EVENT_SECTIONS },
-  { id: "course", label: "Course Setup", icon: Landmark, sections: ["course"], may: admin },
+  { id: "course", label: "Course Setup", icon: Landmark, sections: ["course"], may: sets },
   { id: "reports", label: "Intelligence", icon: BarChart3, sections: ["reports"] },
   { id: "management", label: "Management", icon: SettingsIcon, sections: ["staff", "settings"], may: runs },
 ];

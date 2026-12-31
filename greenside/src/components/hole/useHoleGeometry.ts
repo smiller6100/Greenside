@@ -154,7 +154,7 @@ export function useHoleGeometry(opts: {
         // distances are withheld (never another hole's map), and the unreliable copy leaves this device.
         if (d && d.available && d.guidance === "withheld") {
           for (const k of [cacheKeyFor(d), holeMapCacheKey(lat, lng, n, scope), holeMapCacheKey(lat, lng, n)]) { try { localStorage.removeItem(k); } catch { /* */ } }
-          setHoleMap({ available: false, withheld: true, why: d.guidanceWhy === "mismatch" ? "mismatch" : "unvalidated" });
+          setHoleMap({ available: false, withheld: true, why: d.guidanceWhy === "mismatch" ? "mismatch" : "unvalidated", ...(d.today ? { today: d.today } : {}) });
           return;
         }
         setHoleMap(d);
