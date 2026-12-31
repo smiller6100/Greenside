@@ -757,7 +757,7 @@ export default function CourseMgmt() {
             </>)}
             {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : live())}
             {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : PaceBoard())}
-            {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <Reports orgId={orgId} />)}
+            {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <Reports orgId={orgId} club={view?.org?.branding?.displayName || view?.org?.name || ""} />)}
             {section === "course" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : sets(role || "") ? <CmCourse key={orgId} orgId={orgId} canCard={canStaff} /> : <Empty icon={Building2} title="Your role does not set up the course." />)}
             {(section === "staff" || section === "settings") && canStaff && <SectionSwitch label="Management" items={[{ id: "staff", label: "Staff", Icon: Users }, { id: "settings", label: "Settings", Icon: SettingsIcon }]} cur={section} go={(x) => go(x)} />}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}

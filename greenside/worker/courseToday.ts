@@ -10,7 +10,7 @@ import { geoYards } from "../src/lib/holeAssoc";
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
 type Kept = Today & { tasks: Task[] };
 const DDL = "CREATE TABLE IF NOT EXISTS course_today (cid TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER)", LOG = "CREATE TABLE IF NOT EXISTS course_today_log (n INTEGER PRIMARY KEY AUTOINCREMENT, cid TEXT NOT NULL, at INTEGER NOT NULL, by_txt TEXT, what TEXT NOT NULL)";
-const LOG_KEEP = 400, TASKS_MAX = 60, DONE_KEEP = 14 * 86400000;
+const LOG_KEEP = 2500, /** a report covers half a year at most */ LOG_SPAN = 186 * 86400000, TASKS_MAX = 60, DONE_KEEP = 14 * 86400000;
 const read = (sql: any, cid: string): Kept => { sql.exec(DDL); let k: any = null; try { k = JSON.parse(String(sql.exec("SELECT body FROM course_today WHERE cid = ?", cid).toArray()[0]?.body || "null")); } catch { /* unreadable: nothing is claimed */ } return { marks: [], cond: [], tasks: [], ...(k || {}) }; };
 /** For the hole map: what counts now, without who said it. */
 export function todayFor(sql: any, cid: string, now = Date.now()): Today | null {
@@ -51,6 +51,8 @@ export async function courseTodayDO(sql: any, resolve: (id: string) => string, b
   const id = resolve(String(b?.id || "")), org = String(b?.org || ""), by = String(b?.by || "").slice(0, 120), word: StaffWord = await staffWord(env, org, by);
   const no = mayNot(sql, resolve, id, word, org, "setCourse"); if (no) return J({ ok: false, error: no }, no === "not-found" ? 404 : no === "forbidden" ? 403 : 409); // nothing is awaited from here to the write
   const now = Date.now(), t = read(sql, id);
+  if (b.op === "get" && b.from > 0 && b.to > b.from) { sql.exec(LOG); // for the club's report: what was done and when, without who
+    return J({ ok: true, log: sql.exec("SELECT at, what FROM course_today_log WHERE cid = ? AND at >= ? AND at <= ? ORDER BY n", id, Math.max(Number(b.from), Number(b.to) - LOG_SPAN), Number(b.to)).toArray().map((r: any) => [Number(r.at), String(r.what)]) }); }
   if (b.op !== "get") {
     const r = change(t, b, by, now); if ("no" in r) return J({ ok: false, error: r.no }, 400);
     const keep: Kept = { ...(todayNow(t, now) || { marks: [], cond: [] }), tasks: t.tasks.filter((x) => !x.done || now - x.done < DONE_KEEP) };

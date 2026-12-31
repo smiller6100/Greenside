@@ -52,7 +52,7 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
     }
     const rt = evRecs.filter((r) => r.anchorAt != null && r.tl.finishAt != null).map((r) => (r.tl.finishAt! - r.anchorAt!) / 60000).filter((m) => m > 30 && m < 600);
     const fins = evRecs.map((r) => r.tl.finishAt).filter((x): x is number => x != null);
-    events.push({ code: rnd.code, src, srcLabel: SOURCE_LABEL[src], facility: rnd.facility || facilityKey(rnd.state, rnd.code), name: rnd.name || rnd.state?.courseName || rnd.code, startsAt: rnd.startsAt ?? null, groups: rows.length, measuredGroups: evRecs.filter((r) => r.tl.measured >= r.holes / 2).length, medianRoundMin: r1(median(rt)), finishSpreadMin: fins.length >= 2 ? r1((Math.max(...fins) - Math.min(...fins)) / 60000) : null });
+    events.push({ code: rnd.code, src, srcLabel: SOURCE_LABEL[src], facility: rnd.facility || facilityKey(rnd.state, rnd.code), name: rnd.name || rnd.state?.courseName || rnd.code, startsAt: rnd.startsAt ?? null, groups: rows.length, golfers: rows.reduce((t, r) => t + r.members.length, 0), finished: rows.filter((r) => r.done).length, measuredGroups: evRecs.filter((r) => r.tl.measured >= r.holes / 2).length, medianRoundMin: r1(median(rt)), finishSpreadMin: fins.length >= 2 ? r1((Math.max(...fins) - Math.min(...fins)) / 60000) : null });
   }
 
   // ---- waits: time on a hole beyond its allowance that is explained by the group in front ----

@@ -247,6 +247,7 @@ bundle worker/_games9_entry.ts        games9_bundle.mjs   # GAMES9
 bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
 bundle worker/_p13nav_entry.ts       p13nav_bundle.mjs # P13 addresses + Course Management figures
 bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
+bundle src/lib/opsReport.ts           ops_report_bundle.mjs     # P18 the club's day, week and month
 bundle src/lib/courseToday.ts         course_today_bundle.mjs  # P18 the course as it is today
 bundle src/lib/holeAssoc.ts           assoc_bundle.mjs  # P12 course measurement + hole association
 bundle worker/_rv1_entry.ts           rv1_bundle.mjs --alias:react=./worker/_mock_react.mjs   # RV1
@@ -535,6 +536,7 @@ run "Course builder: found or made by hand, drafts, filled from the map, publish
 run "Build Course: holes placed by the whole course, proposals reviewed before anybody plays them, heights on request" "node" worker/course_build_test.mjs
 run "A photographed scorecard: every value read or unknown; link code; map cards and handicaps" "node" worker/scan_card_test.mjs
 run "Course authority: GS2, a linked club's owner and administrators, nobody else; access ends at once" "node" worker/course_access_test.mjs
+run "The club's report for a day, a week or a month: evidence, gaps and the same lines as a spreadsheet" "node" worker/ops_report_test.mjs
 run "The course today: pins, closures, words and tasks by the club, nothing in the map or the scorecard" "node" worker/course_today_test.mjs
 run "Scorecard rows: a tee's own, the women's, two printed values, pairs of nines; 19 club cards" "node" worker/card_scope_test.mjs
 run "Prepared courses: preview, one record each, nothing written over, taken back" "node" worker/course_package_test.mjs

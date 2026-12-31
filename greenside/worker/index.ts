@@ -4575,13 +4575,15 @@ const app = {
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
       if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const days = Math.max(1, Math.min(180, Number(url.searchParams.get("days")) || 30));
-      const to = Date.now(), from = to - days * 86400000;
+      // A report names its own days (?from=&to= in milliseconds, at most 186 days); without them, the last `days`.
+      const now = Date.now(), pf = Number(url.searchParams.get("from")), pt = Number(url.searchParams.get("to")), named = pf > 0 && pt > pf;
+      const to = named ? Math.min(pt, now) : now, from = named ? Math.max(pf, to - 186 * 86400000) : to - days * 86400000;
+      if (from >= to) return Response.json({ ok: false, error: "bad-days" }, { status: 400 });
       // F2 — source filter (?src=outing,league,cup,tournament,everyday); absent = every source.
       const srcQ = String(url.searchParams.get("src") || "").split(",").map((x) => x.trim()).filter((x) => (PACE_SOURCES as string[]).includes(x)) as PaceSource[];
       const srcs = new Set<PaceSource>(srcQ.length ? srcQ : PACE_SOURCES);
       const when = (e: any) => Number(e.startsAt ?? e.createdAt) || 0;
-      const owned = (view.events || []).filter((e: any) => (e.type === "outing" && srcs.has("outing")) || (e.type === "tournament" && srcs.has("tournament")))
-        .filter((e: any) => when(e) >= from && when(e) <= to).sort((x: any, y: any) => when(y) - when(x)).slice(0, 40);
+      const owned0 = (view.events || []).filter((e: any) => (e.type === "outing" && srcs.has("outing")) || (e.type === "tournament" && srcs.has("tournament"))); const inTime = owned0.filter((e: any) => when(e) >= from && when(e) <= to).sort((x: any, y: any) => when(y) - when(x)), owned = inTime.slice(0, 40);
       const links = (view.paceLinks || []).filter((l: any) => (l.type === "cup" ? srcs.has("cup") : (srcs.has("everyday") || srcs.has("league"))) && (Number(l.at) || 0) <= to);
       const roundsAll = await loadOrgRounds(orgId, String(view.org?.env || "prod"), owned, { positions: false, progress: true, links, since: from, sim: view.sim });
       const rounds0: any = roundsAll.filter((r: any) => srcs.has(r.src)); rounds0._dedup = (roundsAll as any)._dedup; // [INTEL-NAV]
@@ -4595,7 +4597,7 @@ const app = {
       // P16 — only the club's own events. A shared round, a club league round still in play and a Ryder Cup are here for pace
       // ("never names, scores or locations", PaceShare): their scores are not read, not even for an average.
       const scoring = buildScoringStats(rounds.filter((r: any) => !r.paceOnly && !r._club));
-      return Response.json(scrubCodes({ ok: true, days, sources: [...srcs], report, scoring, dedup: (rounds0 as any)._dedup || null }, amapR), { headers: { "cache-control": "no-store" } });
+      return Response.json(scrubCodes({ ok: true, days, sources: [...srcs], from, to, capped: inTime.length > owned.length ? { shown: owned.length, of: inTime.length } : null, report, scoring, dedup: (rounds0 as any)._dedup || null }, amapR), { headers: { "cache-control": "no-store" } });
     }
 
     // P16 — Course Intelligence: totals about the club's own course from its own events (rules in lib/courseIntel). Read

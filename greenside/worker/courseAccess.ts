@@ -124,7 +124,7 @@ export async function handleCourseData(path: string, request: Request, env: any,
   const course = mine.courses.find((c: any) => c.id === id); if (!course) return J({ ok: false, error: "forbidden" }, 403);
   const by = `club:${org}:${a.id}`;
   if (what === "today") { // the course as it is today (courseToday.ts)
-    if (request.method === "GET") return d.catalog("coursetoday", { op: "get", id, org, by }); if (request.method !== "POST") return J({ ok: false }, 405);
+    if (request.method === "GET") { const q = new URL(request.url).searchParams; return d.catalog("coursetoday", { op: "get", id, org, by, from: Number(q.get("from")) || 0, to: Number(q.get("to")) || 0 }); } if (request.method !== "POST") return J({ ok: false }, 405);
     if (await d.limited(`club-today:${org}`, 3600000, 1200)) return J({ ok: false, error: "rate-limited" }, 429);
     const t: any = await request.json().catch(() => ({})); return d.catalog("coursetoday", { op: t.op === "get" ? "" : t.op, k: t.k, n: t.n, nine: t.nine, g: t.g, at: t.at, till: t.till, what: t.what, v: t.v, on: t.on, text: t.text, id, org, by, ...(t.op === "done" || t.op === "drop" ? { taskId: t.id } : {}) }); }
   if (!what) { if (request.method !== "GET") return J({ ok: false }, 405);
