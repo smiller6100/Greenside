@@ -10,9 +10,10 @@
 import { boot, until, tileServer, wx, wy, ROOT } from "./p12f_boot.mjs";
 import { GROUND, CARD, truth, yards, nominatim, overpass } from "./course_builder_ground.mjs";
 import { evidenceDir } from "./evidence_dir.mjs"; import { blockProduction } from "./p12_netguard.mjs"; import { freePort } from "./free_port.mjs";
-import { mkdirSync } from "node:fs"; import { join } from "node:path"; import zlib from "node:zlib";
+import { mkdirSync, readFileSync, readdirSync } from "node:fs"; import { join } from "node:path"; import zlib from "node:zlib";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; if (process.env.V) console.log("  ok:", m); } else { FAIL++; console.log("  FAIL:", m); } };
+const LISTFILE = readdirSync(join(ROOT, "dist/assets")).filter((f) => /^wi-.*\.js$/.test(f)).find((f) => readFileSync(join(ROOT, "dist/assets", f), "utf8").includes("Open Database License")); // the ready list of Wisconsin
 const SHOTS = evidenceDir(ROOT, "p16", "builder"), SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(SHOTS, { recursive: true });
 const A = "/api/admin/courses/", flat = (s) => String(s || "").replace(/\s+/g, " ").trim(), m = (a, b) => yards([a, b]) / 1.0936133;
 /** A one-page PDF with text, made here. */
@@ -27,6 +28,7 @@ async function run(tag) {
   let scanned = null; const cardOf = (key) => CARD.map((h) => ({ ...h, yards: yards(truth(key, h.num)) }));
   const context = async () => { const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, hasTouch: W < 1000, isMobile: W < 1000 });
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|overpass|nominatim|basemaps/, (r) => r.abort());
+    await ctx.route(`**/assets/${LISTFILE}`, (r) => r.abort()); // without the ready list, so the state is read course by course
     await ctx.route(/server\.arcgisonline\.com.*tile\/(\d+)\/(\d+)\/(\d+)/, async (r) => { const q = /tile\/(\d+)\/(\d+)\/(\d+)/.exec(r.request().url()), t = await fetch(`${TS.url}/sat/${q[1]}/${q[2]}/${q[3]}`).catch(() => null); return t ? r.fulfill({ status: 200, contentType: "image/png", body: Buffer.from(await t.arrayBuffer()) }).catch(() => {}) : r.abort(); });
     // the reader of pictures is an outside service: what it answers is given here, with one box it could not read
     await ctx.route(/\/api\/admin\/courses\/scan/, async (r) => { const b = r.request().postDataBuffer(); scanned = { size: b?.length || 0, jpeg: !!b && b[0] === 0xff && b[1] === 0xd8 }; const c = cardOf("whole").map((h) => (h.num === 7 ? { ...h, yards: null } : h)); return r.fulfill({ json: { name: "Glen Erin", holes: c, tees: [{ name: "Blue", rating: 70.9, slope: 126, holes: c }], defaultTee: "Blue" } }); });
@@ -100,7 +102,7 @@ async function run(tag) {
   const m0 = (await adm(`${A}mapview?id=${cid}`)).saved.version, t4 = truth("whole", 4), nt = [t4[0][0] + 0.00008, t4[0][1]]; await pg.locator(".mw-hbtn", { hasText: /^4$/ }).click(); await pg.waitForTimeout(300); await pg.locator(".mw-tool.mw-t-tee").click(); await tap(nt); await draft(cid, () => true); await publishMap(); const mv = await adm(`${A}mapview?id=${cid}`), h4 = mv.saved.map.holes.find((h) => h.ref === 4); ok(mv.saved.version === m0 + 1 && m(h4.tee, nt) < 4, `${tag}: and the verified map as a new revision (${m0} to ${mv.saved.version})`);
   await id("mw-more").locator("button").first().click(); await btn("History").click(); await id("mw-revs").waitFor({ timeout: 8000 }); const revs = flat(await id("mw-revs").innerText()); ok(new RegExp(`Version ${m0}\\b`).test(revs) && new RegExp(`Version ${m0 + 1}\\b`).test(revs), `${tag}: with the earlier one kept to go back to`);
 
-  await go("#/admin/courses?f=playable"); await pg.locator(".cda-row", { hasText: "Glen Erin" }).waitFor({ timeout: 9000 }); await go("#/admin/courses?f=mapped"); await pg.locator(".cda-row", { hasText: "Glen Erin" }).waitFor({ timeout: 9000 }); await whole("Course Database"); await shot(pg, "database"); await go("#/admin/imports"); await btn("Read Wisconsin").waitFor({ timeout: 9000 }); await btn("Read Wisconsin").click(); await pg.locator(".stw-run", { hasText: "Done" }).waitFor({ timeout: 40000 }); await whole("Statewide Imports"); const n = (l) => pg.locator('[data-testid="stw-counts"] .cda-tile', { hasText: l }).locator("b").innerText().then(Number); ok((await n("Courses found")) === 3 && (await n("In GS2")) === 3 && (await n("Not read")) === 0, `${tag}: the statewide list knows all three are in GS2`); await shot(pg, "statewide");
+  await go("#/admin/courses?f=playable"); await pg.locator(".cda-row", { hasText: "Glen Erin" }).waitFor({ timeout: 9000 }); await go("#/admin/courses?f=mapped"); await pg.locator(".cda-row", { hasText: "Glen Erin" }).waitFor({ timeout: 9000 }); await whole("Course Database"); await shot(pg, "database"); await go("#/admin/imports"); await btn("Read Wisconsin").waitFor({ timeout: 9000 }); await btn("Read Wisconsin").click(); await pg.locator(".stw-run", { hasText: "Done" }).waitFor({ timeout: 40000 }); await whole("Statewide Imports"); const n = (l) => pg.locator('[data-testid="stw-counts"] .cda-tile', { hasText: l }).locator("b").innerText().then(Number); ok((await n("Courses found")) === 3 && Number(await pg.locator('[data-testid="cda-imports"] .cda-filters button', { hasText: /^In GS2/ }).locator("i").innerText()) === 3 && (await n("Not read")) === 0, `${tag}: the statewide list knows all three are in GS2`); await shot(pg, "statewide");
   await ctx.close(); await browser.close(); await B.close(); TS.close();
 }
 const HOLES = (r) => r.course || [];
